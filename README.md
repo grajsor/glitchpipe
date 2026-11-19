@@ -43,7 +43,15 @@ Generated keys, the random password and the logs live in `tests/sshd/out/`
 is `fixture-passphrase`. `SSH_TEST_HOST` overrides `127.0.0.1` if WSL's
 localhost forwarding is off.
 
-The 44 tests cover `known_hosts` parsing/matching/appending (including
+When trying the fixture by hand, point the key field at the **absolute path** of
+`tests\sshd\out\client_ed25519` (or `client_ecdsa384`, `client_rsa3072`,
+`client_ed25519_enc`). Those keys are not in the app's key dropdown, which lists
+only `~/.ssh/id_*`; using your own key there gets the expected
+`authentication failed: the server refused the key ~/.ssh/id_ed25519`. The
+message now names the refused key so this is visible without reading the server
+log.
+
+The 45 tests cover `known_hosts` parsing/matching/appending (including
 `@revoked` taking precedence over an earlier matching entry), the exact applied
 allow-list, and the live behaviour: all three key types, RSA signing with
 `rsa-sha2-512`, encrypted/wrong key, password and keyboard-interactive, ML-KEM
@@ -82,7 +90,7 @@ whole bundle is extracted to `%TEMP%\.net\Ssh.App\<hash>` on first start; the
 published folder then contains exactly one file:
 
 ```
-Ssh.App.exe   153,777,108 bytes (146.7 MiB)
+Ssh.App.exe   153,781,204 bytes (146.7 MiB)
 ```
 
 The exe was verified from a fresh folder containing only that file: it started

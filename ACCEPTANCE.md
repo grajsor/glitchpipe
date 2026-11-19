@@ -1,6 +1,6 @@
 # Manual acceptance — revision 1
 
-Everything automatable is already covered by `dotnet test` (44 tests) and
+Everything automatable is already covered by `dotnet test` (45 tests) and
 `smoke.ps1`. This file is the human pass from PLAN.md section 7: click through it
 with the app in front of you. Do not automate these with foreground keystrokes;
 the person at the keyboard drives, the agent only reads results.
@@ -15,6 +15,27 @@ dotnet run --project src/Ssh.App/Ssh.App.csproj -c Release   # or artifacts/publ
 
 The fixture password is in `tests/sshd/out/password`; the encrypted client key's
 passphrase is `fixture-passphrase`.
+
+**The fixture client keys are not in the app's key dropdown.** That dropdown
+lists only `~/.ssh/id_*`; the test keys live in `tests\sshd\out\` and must be
+typed or pasted as absolute Windows paths:
+
+```powershell
+$fixture = (Resolve-Path 'tests\sshd\out').Path
+$fixture
+# C:\Users\bmr\repos\ssh\tests\sshd\out
+
+"$fixture\client_ed25519"       # ED25519
+"$fixture\client_ecdsa384"      # ECDSA
+"$fixture\client_rsa3072"       # RSA, signs with rsa-sha2-512
+"$fixture\client_ed25519_enc"   # encrypted, passphrase fixture-passphrase
+```
+
+If you point at your own `~/.ssh/id_ed25519` instead, the server correctly
+refuses it (it is only authorized for your own hosts), and the message line now
+names the key:
+
+`authentication failed: the server refused the key ~/.ssh/id_ed25519`
 
 To keep your real `~/.ssh/known_hosts` untouched while checking prompts, launch
 with a temporary file (this is a diagnostic hook, not a setting):
@@ -31,7 +52,7 @@ stops only the fixture processes.
 ## Automated, already green
 
 - `dotnet build ssh.slnx -c Release`: 0 warnings, 0 errors.
-- `dotnet test`: 44 passed; with the fixture down the live tests are skipped.
+- `dotnet test`: 45 passed; with the fixture down the live tests are skipped.
 - `pwsh -File smoke.ps1`: all UI Automation checks pass.
 - Published exe from a folder containing only `Ssh.App.exe`: connects.
 
@@ -39,13 +60,14 @@ stops only the fixture processes.
 
 ### Connect and auth
 
-- [ ] **Key types.** `sshtest@127.0.0.1:2222` with `client_ed25519`,
-      `client_ecdsa384`, `client_rsa3072` → shell prompt each time. The status
-      line shows `connected · mlkem768x25519-sha256 · chacha20-poly1305@openssh.com ·
+- [ ] **Key types.** `sshtest@127.0.0.1:2222` with the fixture paths from the
+      setup block — `"$fixture\client_ed25519"`, `"$fixture\client_ecdsa384"`,
+      `"$fixture\client_rsa3072"` → shell prompt each time. The status line
+      shows `connected · mlkem768x25519-sha256 · chacha20-poly1305@openssh.com ·
       ssh-ed25519 SHA256:… · cols×rows`.
-- [ ] **Encrypted key.** `client_ed25519_enc` without a passphrase → message
-      `key is encrypted — enter passphrase` in amber and the path field swaps to
-      a password box. `fixture-passphrase` → connected; a wrong one →
+- [ ] **Encrypted key.** `"$fixture\client_ed25519_enc"` without a passphrase →
+      message `key is encrypted — enter passphrase` in amber and the path field
+      swaps to a password box. `fixture-passphrase` → connected; a wrong one →
       `wrong passphrase for the key`.
 - [ ] **Password on :2222.** Auth `password`, fixture password → shell.
 - [ ] **Keyboard-interactive on :2223.** Same password, auth `password` → shell

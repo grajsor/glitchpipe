@@ -195,14 +195,15 @@ public sealed class LiveTests
         int port,
         AuthRequest auth,
         string? knownHosts = null,
-        Func<HostKeyQuestion, bool>? ask = null)
+        Func<HostKeyQuestion, bool>? ask = null,
+        string user = PasswordUser)
     {
         Session? session = null;
         try
         {
             session = new Session();
             await session.ConnectAsync(
-                $"{PasswordUser}@{TestHost}:{port}",
+                $"{user}@{TestHost}:{port}",
                 auth,
                 120,
                 40,
@@ -290,6 +291,22 @@ public sealed class LiveTests
 
         Assert.IsNotNull(error);
         StringAssert.Contains(error.Message, "wrong passphrase");
+    }
+
+    [TestMethod]
+    public async Task Key_refusal_names_the_key_file()
+    {
+        // The fixture only authorizes sshtest; an unknown user gets the same
+        // permission-denied path as an unauthorized key and the message names
+        // the key that was offered.
+        SshConnectException? error = await ConnectFailureAsync(
+            ModernPort,
+            KeyAuth("client_ed25519"),
+            user: "ssh-fixture-unknown-user");
+
+        Assert.IsNotNull(error);
+        StringAssert.StartsWith(error.Message, "authentication failed");
+        StringAssert.Contains(error.Message, "client_ed25519");
     }
 
     [TestMethod]

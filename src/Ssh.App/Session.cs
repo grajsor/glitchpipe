@@ -599,7 +599,9 @@ public sealed partial class Session : IAsyncDisposable
             case SshAuthenticationException:
                 return auth.Kind == AuthKind.Password
                     ? "authentication failed: the server refused the password"
-                    : "authentication failed: the server refused the key";
+                    : auth.KeyPath.Length > 0
+                        ? $"authentication failed: the server refused the key {OneLine(auth.KeyPath)}"
+                        : "authentication failed: the server refused the key";
 
             case SshOperationTimeoutException:
                 return $"timed out connecting to {DisplayHost(host, port)} after 10 s";

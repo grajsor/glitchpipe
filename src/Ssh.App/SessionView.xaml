@@ -59,6 +59,7 @@
                           IsEditable="True"
                           IsTextSearchEnabled="False"
                           StaysOpenOnEdit="True"
+                          ToolTip="key file path — ~/.ssh/id_* are listed; type any other path"
                           automation:AutomationProperties.Name="Key path"
                           automation:AutomationProperties.AutomationId="KeyPathField" />
                 <TextBlock x:Name="KeyPlaceholder"
