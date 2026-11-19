@@ -1,0 +1,484 @@
+using System.IO;
+using Ssh.App;
+using System.Net.Sockets;
+using System.Text;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Ssh.Tests;
+
+/// <summary>
+/// Exercises Session against the WSL sshd fixture. When the fixture is not up
+/// every test is Inconclusive, so `dotnet test` stays green on a machine
+/// without WSL.
+/// </summary>
+[TestClass]
+public sealed class LiveTests
+{
+    private const string PasswordUser = "sshtest";
+    private const string Passphrase = "fixture-passphrase";
+    private const int ModernPort = 2222;
+    private const int KeyboardPort = 2223;
+    private const int LegacyPort = 2224;
+
+    private static readonly Lazy<bool> FixtureUp = new(() => PortIsOpen(TestHost, ModernPort));
+
+    private string _directory = string.Empty;
+
+    [TestInitialize]
+    public void Initialize()
+    {
+        RequireFixture();
+        _directory = Path.Combine(Path.GetTempPath(), "ssh-live-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_directory);
+    }
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        if (Directory.Exists(_directory))
+        {
+            Directory.Delete(_directory, recursive: true);
+        }
+    }
+
+    // ------------------------------------------------------------- fixture
+
+    private static string RepoRoot
+    {
+        get
+        {
+            DirectoryInfo? current = new(AppContext.BaseDirectory);
+            while (current is not null)
+            {
+                if (File.Exists(Path.Combine(current.FullName, "tests", "sshd", "up.sh")))
+                {
+                    return current.FullName;
+                }
+
+                current = current.Parent;
+            }
+
+            throw new InvalidOperationException("repository root not found");
+        }
+    }
+
+    private static string OutDirectory => Path.Combine(RepoRoot, "tests", "sshd", "out");
+
+    private static string TestHost =>
+        Environment.GetEnvironmentVariable("SSH_TEST_HOST") is { Length: > 0 } host ? host : "127.0.0.1";
+
+    private static void RequireFixture()
+    {
+        if (!FixtureUp.Value)
+        {
+            Assert.Inconclusive(
+                $"sshd fixture is down at {TestHost}:{ModernPort}. Run: wsl.exe -e bash tests/sshd/up.sh");
+        }
+    }
+
+    private static bool PortIsOpen(string host, int port)
+    {
+        try
+        {
+            using var client = new TcpClient();
+            Task connect = client.ConnectAsync(host, port);
+            return connect.Wait(TimeSpan.FromSeconds(2)) && client.Connected;
+        }
+        catch (Exception ex) when (ex is SocketException or AggregateException)
+        {
+            return false;
+        }
+    }
+
+    private static string Password => File.ReadAllText(Path.Combine(OutDirectory, "password")).Trim();
+
+    private static string KeyPath(string name) => Path.Combine(OutDirectory, name);
+
+    private static AuthRequest PasswordAuth(string? password = null) => new()
+    {
+        Kind = AuthKind.Password,
+        Password = password ?? Password,
+    };
+
+    private static AuthRequest KeyAuth(string keyName, string? passphrase = null) => new()
+    {
+        Kind = AuthKind.Key,
+        KeyPath = KeyPath(keyName),
+        Passphrase = passphrase,
+    };
+
+    private string NewKnownHostsPath(string? content = null)
+    {
+        string path = Path.Combine(_directory, $"known_hosts-{Guid.NewGuid():N}");
+        if (content is not null)
+        {
+            File.WriteAllText(path, content, new UTF8Encoding(false));
+        }
+
+        return path;
+    }
+
+    // ------------------------------------------------------------- helpers
+
+    private sealed class ShellCapture
+    {
+        private readonly Decoder _decoder = new UTF8Encoding(false).GetDecoder();
+        private readonly StringBuilder _text = new();
+        private readonly Lock _gate = new();
+
+        public void Append(byte[] data)
+        {
+            lock (_gate)
+            {
+                char[] buffer = new char[data.Length + 4];
+                int count = _decoder.GetChars(data, 0, data.Length, buffer, 0);
+                _text.Append(buffer, 0, count);
+            }
+        }
+
+        public string Text
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _text.ToString();
+                }
+            }
+        }
+
+        public async Task<bool> WaitForAsync(string marker, TimeSpan timeout)
+        {
+            DateTime deadline = DateTime.UtcNow + timeout;
+            while (DateTime.UtcNow < deadline)
+            {
+                if (Text.Contains(marker, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                await Task.Delay(25);
+            }
+
+            return false;
+        }
+    }
+
+    private async Task<(Session Session, ShellCapture Output)> OpenShellAsync(
+        int port,
+        AuthRequest auth,
+        string? knownHosts = null,
+        Func<HostKeyQuestion, bool>? ask = null)
+    {
+        var session = new Session();
+        var output = new ShellCapture();
+        session.DataReceived += output.Append;
+        try
+        {
+            await session.ConnectAsync(
+                $"{PasswordUser}@{TestHost}:{port}",
+                auth,
+                120,
+                40,
+                knownHosts ?? NewKnownHostsPath(),
+                ask ?? (_ => true));
+            return (session, output);
+        }
+        catch
+        {
+            await session.DisposeAsync();
+            throw;
+        }
+    }
+
+    private async Task<SshConnectException?> ConnectFailureAsync(
+        int port,
+        AuthRequest auth,
+        string? knownHosts = null,
+        Func<HostKeyQuestion, bool>? ask = null)
+    {
+        Session? session = null;
+        try
+        {
+            session = new Session();
+            await session.ConnectAsync(
+                $"{PasswordUser}@{TestHost}:{port}",
+                auth,
+                120,
+                40,
+                knownHosts ?? NewKnownHostsPath(),
+                ask ?? (_ => true));
+            return null;
+        }
+        catch (SshConnectException ex)
+        {
+            return ex;
+        }
+        finally
+        {
+            if (session is not null)
+            {
+                await session.DisposeAsync();
+            }
+        }
+    }
+
+    private static Task WriteAsync(Session session, string text)
+    {
+        session.Write(Encoding.UTF8.GetBytes(text));
+        return Task.CompletedTask;
+    }
+
+    // --------------------------------------------------------------- tests
+
+    [TestMethod]
+    [DataRow("client_ed25519")]
+    [DataRow("client_ecdsa384")]
+    [DataRow("client_rsa3072")]
+    public async Task Each_client_key_logs_in_and_echoes(string keyName)
+    {
+        (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, KeyAuth(keyName));
+        await using (session)
+        {
+            string marker = $"echo marker-{keyName}";
+            await WriteAsync(session, marker + "\r");
+            Assert.IsTrue(await output.WaitForAsync(marker, TimeSpan.FromSeconds(10)), output.Text);
+        }
+    }
+
+    [TestMethod]
+    public async Task Rsa_key_authenticates_with_rsa_sha2_512()
+    {
+        // modern.conf removes rsa-sha2-256 from PubkeyAcceptedAlgorithms, so a
+        // successful RSA login proves the rsa-sha2-512 signature was used.
+        (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, KeyAuth("client_rsa3072"));
+        await using (session)
+        {
+            await WriteAsync(session, "echo rsa-sha512\r");
+            Assert.IsTrue(await output.WaitForAsync("rsa-sha512", TimeSpan.FromSeconds(10)), output.Text);
+        }
+    }
+
+    [TestMethod]
+    public async Task Encrypted_key_works_with_the_right_passphrase()
+    {
+        (Session session, ShellCapture output) = await OpenShellAsync(
+            ModernPort,
+            KeyAuth("client_ed25519_enc", Passphrase));
+        await using (session)
+        {
+            await WriteAsync(session, "echo encrypted-ok\r");
+            Assert.IsTrue(await output.WaitForAsync("encrypted-ok", TimeSpan.FromSeconds(10)), output.Text);
+        }
+    }
+
+    [TestMethod]
+    public async Task Encrypted_key_without_passphrase_asks_for_one()
+    {
+        SshConnectException? error = await ConnectFailureAsync(ModernPort, KeyAuth("client_ed25519_enc"));
+
+        Assert.IsNotNull(error);
+        Assert.AreEqual("key is encrypted — enter passphrase", error.Message);
+    }
+
+    [TestMethod]
+    public async Task Encrypted_key_with_wrong_passphrase_says_so()
+    {
+        SshConnectException? error = await ConnectFailureAsync(
+            ModernPort,
+            KeyAuth("client_ed25519_enc", "not-the-passphrase"));
+
+        Assert.IsNotNull(error);
+        StringAssert.Contains(error.Message, "wrong passphrase");
+    }
+
+    [TestMethod]
+    public async Task Password_logs_in_on_modern()
+    {
+        (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, PasswordAuth());
+        await using (session)
+        {
+            await WriteAsync(session, "echo password-ok\r");
+            Assert.IsTrue(await output.WaitForAsync("password-ok", TimeSpan.FromSeconds(10)), output.Text);
+        }
+    }
+
+    [TestMethod]
+    public async Task Wrong_password_fails_with_the_auth_message_on_modern()
+    {
+        SshConnectException? error = await ConnectFailureAsync(ModernPort, PasswordAuth("definitely-wrong"));
+
+        Assert.IsNotNull(error);
+        StringAssert.Contains(error.Message, "authentication failed");
+        StringAssert.Contains(error.Message, "password");
+    }
+
+    [TestMethod]
+    public async Task Password_works_through_keyboard_interactive_on_kbd()
+    {
+        (Session session, ShellCapture output) = await OpenShellAsync(KeyboardPort, PasswordAuth());
+        await using (session)
+        {
+            await WriteAsync(session, "echo kbd-ok\r");
+            Assert.IsTrue(await output.WaitForAsync("kbd-ok", TimeSpan.FromSeconds(10)), output.Text);
+        }
+    }
+
+    [TestMethod]
+    public async Task Wrong_password_fails_through_keyboard_interactive_on_kbd()
+    {
+        SshConnectException? error = await ConnectFailureAsync(KeyboardPort, PasswordAuth("definitely-wrong"));
+
+        Assert.IsNotNull(error);
+        StringAssert.Contains(error.Message, "authentication failed");
+        StringAssert.Contains(error.Message, "password");
+    }
+
+    [TestMethod]
+    public async Task Modern_negotiates_mlkem_and_the_modern_cipher()
+    {
+        (Session session, _) = await OpenShellAsync(ModernPort, PasswordAuth());
+        await using (session)
+        {
+            Assert.AreEqual("mlkem768x25519-sha256", session.KeyExchangeAlgorithm);
+            Assert.AreEqual("chacha20-poly1305@openssh.com", session.CipherAlgorithm);
+            Assert.AreEqual("ssh-ed25519", session.HostKeyAlgorithm);
+            StringAssert.StartsWith(session.HostKeyFingerprint, "SHA256:");
+        }
+    }
+
+    [TestMethod]
+    public async Task Shell_advertises_xterm_256color_and_truecolor()
+    {
+        (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, PasswordAuth());
+        await using (session)
+        {
+            await WriteAsync(session, "echo \"$TERM $COLORTERM\"\r");
+            Assert.IsTrue(
+                await output.WaitForAsync("xterm-256color truecolor", TimeSpan.FromSeconds(10)),
+                output.Text);
+            Assert.IsTrue(session.ColorTermAdvertised, "the server accepted COLORTERM");
+        }
+    }
+
+    [TestMethod]
+    public async Task Legacy_instance_fails_before_any_authentication()
+    {
+        string logPath = Path.Combine(OutDirectory, "legacy.log");
+        long before = File.Exists(logPath) ? new FileInfo(logPath).Length : 0;
+
+        SshConnectException? error = await ConnectFailureAsync(LegacyPort, PasswordAuth());
+
+        Assert.IsNotNull(error);
+        StringAssert.StartsWith(error.Message, "no common key exchange");
+        StringAssert.Contains(error.Message, "diffie-hellman-group14-sha1");
+
+        await Task.Delay(150);
+        string appended = ReadFrom(logPath, before);
+        Assert.IsFalse(appended.Contains("userauth", StringComparison.OrdinalIgnoreCase), appended);
+        Assert.IsFalse(appended.Contains("Accepted", StringComparison.Ordinal), appended);
+    }
+
+    [TestMethod]
+    public async Task Empty_known_hosts_asks_and_declining_aborts()
+    {
+        string path = NewKnownHostsPath();
+        var questions = new List<HostKeyQuestion>();
+
+        SshConnectException? error = await ConnectFailureAsync(
+            ModernPort,
+            PasswordAuth(),
+            path,
+            question =>
+            {
+                questions.Add(question);
+                return false;
+            });
+
+        Assert.IsNotNull(error);
+        StringAssert.Contains(error.Message, "was not trusted");
+        Assert.AreEqual(1, questions.Count);
+        Assert.AreEqual("ED25519", questions[0].KeyType);
+        StringAssert.StartsWith(questions[0].Fingerprint, "SHA256:");
+        Assert.IsFalse(File.Exists(path), "declining must not append to known_hosts");
+    }
+
+    [TestMethod]
+    public async Task Accepted_unknown_host_is_appended_and_next_connection_does_not_ask()
+    {
+        string path = NewKnownHostsPath();
+        var questions = new List<HostKeyQuestion>();
+
+        (Session first, _) = await OpenShellAsync(
+            ModernPort,
+            PasswordAuth(),
+            path,
+            question =>
+            {
+                questions.Add(question);
+                return true;
+            });
+        await first.DisposeAsync();
+
+        Assert.AreEqual(1, questions.Count);
+        string stored = File.ReadAllText(path);
+        StringAssert.Contains(stored, $"[{TestHost}]:{ModernPort} ssh-ed25519 ");
+
+        bool askedAgain = false;
+        (Session second, _) = await OpenShellAsync(
+            ModernPort,
+            PasswordAuth(),
+            path,
+            _ =>
+            {
+                askedAgain = true;
+                return false;
+            });
+        await second.DisposeAsync();
+
+        Assert.IsFalse(askedAgain, "a stored key must not ask again");
+    }
+
+    [TestMethod]
+    public async Task Changed_host_key_fails_without_a_prompt()
+    {
+        byte[] other = new byte[32];
+        Random.Shared.NextBytes(other);
+        string path = NewKnownHostsPath(
+            $"[{TestHost}]:{ModernPort} ssh-ed25519 {Convert.ToBase64String(other)}\n");
+        bool asked = false;
+
+        SshConnectException? error = await ConnectFailureAsync(
+            ModernPort,
+            PasswordAuth(),
+            path,
+            _ =>
+            {
+                asked = true;
+                return true;
+            });
+
+        Assert.IsNotNull(error);
+        StringAssert.Contains(error.Message, "host key changed");
+        StringAssert.Contains(error.Message, "SHA256:");
+        Assert.IsFalse(asked, "a changed key is a hard failure, never a prompt");
+    }
+
+    private static string ReadFrom(string path, long offset)
+    {
+        if (!File.Exists(path))
+        {
+            return string.Empty;
+        }
+
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        if (offset >= stream.Length)
+        {
+            return string.Empty;
+        }
+
+        stream.Seek(offset, SeekOrigin.Begin);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+}

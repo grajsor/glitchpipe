@@ -1,0 +1,240 @@
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Ssh.App;
+
+public enum KnownHostsState
+{
+    /// <summary>The host and key are present and match.</summary>
+    Known,
+
+    /// <summary>No entry for this host key type.</summary>
+    Unknown,
+
+    /// <summary>An entry for this key type exists with a different key.</summary>
+    Changed,
+
+    /// <summary>The matching key is marked <c>@revoked</c>.</summary>
+    Revoked,
+}
+
+public sealed record KnownHostsResult(KnownHostsState State, string KeyType, string Fingerprint);
+
+/// <summary>
+/// Reads, matches and appends OpenSSH <c>known_hosts</c> entries: plain and
+/// hashed (<c>|1|salt|hash</c>) host names, comma-separated host lists,
+/// <c>[host]:port</c> forms, and the <c>@revoked</c> / <c>@cert-authority</c>
+/// markers (the latter is ignored in revision 1).
+/// </summary>
+public sealed class KnownHosts
+{
+    private readonly Lock _gate = new();
+
+    public KnownHosts(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        Path = path;
+    }
+
+    public string Path { get; }
+
+    /// <summary>True when the lookup name must carry the port: not 22.</summary>
+    public static string LookupName(string host, int port)
+        => port == 22 ? host : $"[{host}]:{port}";
+
+    /// <summary>RSA signature names share one known_hosts key type.</summary>
+    public static string NormalizeKeyType(string keyType)
+        => keyType is "rsa-sha2-256" or "rsa-sha2-512" ? "ssh-rsa" : keyType;
+
+    public static string Fingerprint(byte[] keyBlob)
+        => "SHA256:" + Convert.ToBase64String(SHA256.HashData(keyBlob)).TrimEnd('=');
+
+    public KnownHostsResult Check(string host, int port, string keyType, byte[] keyBlob)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(host);
+        ArgumentException.ThrowIfNullOrEmpty(keyType);
+        ArgumentNullException.ThrowIfNull(keyBlob);
+
+        string lookup = LookupName(host, port);
+        string wantedType = NormalizeKeyType(keyType);
+        string? storedType = null;
+        string? storedFingerprint = null;
+
+        lock (_gate)
+        {
+            if (!File.Exists(Path))
+            {
+                return new KnownHostsResult(KnownHostsState.Unknown, keyType, Fingerprint(keyBlob));
+            }
+
+            foreach (string rawLine in File.ReadLines(Path))
+            {
+                string line = rawLine.Trim();
+                if (line.Length == 0 || line[0] == '#')
+                {
+                    continue;
+                }
+
+                bool revoked = false;
+                if (line[0] == '@')
+                {
+                    int space = line.IndexOf(' ', StringComparison.Ordinal);
+                    if (space < 0)
+                    {
+                        continue;
+                    }
+
+                    string marker = line[..space];
+                    if (marker == "@cert-authority")
+                    {
+                        // Not used in revision 1: certificate keys are not offered.
+                        continue;
+                    }
+
+                    if (marker != "@revoked")
+                    {
+                        continue;
+                    }
+
+                    revoked = true;
+                    line = line[(space + 1)..].TrimStart();
+                }
+
+                string[] fields = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length < 3 || !HostsFieldMatches(fields[0], lookup))
+                {
+                    continue;
+                }
+
+                string entryType = NormalizeKeyType(fields[1]);
+                if (!string.Equals(entryType, wantedType, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                byte[] entryBlob;
+                try
+                {
+                    entryBlob = Convert.FromBase64String(fields[2]);
+                }
+                catch (FormatException)
+                {
+                    continue;
+                }
+
+                if (CryptographicOperations.FixedTimeEquals(entryBlob, keyBlob))
+                {
+                    return new KnownHostsResult(
+                        revoked ? KnownHostsState.Revoked : KnownHostsState.Known,
+                        fields[1],
+                        Fingerprint(entryBlob));
+                }
+
+                if (!revoked)
+                {
+                    storedType ??= fields[1];
+                    storedFingerprint ??= Fingerprint(entryBlob);
+                }
+            }
+        }
+
+        if (storedType is not null)
+        {
+            return new KnownHostsResult(KnownHostsState.Changed, storedType, storedFingerprint!);
+        }
+
+        return new KnownHostsResult(KnownHostsState.Unknown, keyType, Fingerprint(keyBlob));
+    }
+
+    /// <summary>
+    /// Appends a new plain entry. Port 22 is written as <c>host</c>, every other
+    /// port as <c>[host]:port</c>.
+    /// </summary>
+    public void Append(string host, int port, string keyType, byte[] keyBlob)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(host);
+        ArgumentException.ThrowIfNullOrEmpty(keyType);
+        ArgumentNullException.ThrowIfNull(keyBlob);
+
+        string fullPath = System.IO.Path.GetFullPath(Path);
+        string? directory = System.IO.Path.GetDirectoryName(fullPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        string entry = $"{LookupName(host, port)} {NormalizeKeyType(keyType)} {Convert.ToBase64String(keyBlob)}\n";
+
+        lock (_gate)
+        {
+            bool needsNewline = false;
+            if (File.Exists(fullPath) && new FileInfo(fullPath).Length > 0)
+            {
+                using var reader = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                reader.Seek(-1, SeekOrigin.End);
+                needsNewline = reader.ReadByte() != '\n';
+            }
+
+            using var stream = new FileStream(fullPath, FileMode.Append, FileAccess.Write, FileShare.Read);
+            using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            if (needsNewline)
+            {
+                writer.Write('\n');
+            }
+
+            writer.Write(entry);
+        }
+    }
+
+    private static bool HostsFieldMatches(string field, string lookup)
+    {
+        foreach (string raw in field.Split(','))
+        {
+            string pattern = raw.Trim();
+            if (pattern.Length == 0)
+            {
+                continue;
+            }
+
+            if (pattern.StartsWith("|1|", StringComparison.Ordinal))
+            {
+                if (HashedMatches(pattern, lookup))
+                {
+                    return true;
+                }
+            }
+            else if (string.Equals(pattern, lookup, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HashedMatches(string pattern, string lookup)
+    {
+        string[] parts = pattern.Split('|');
+        if (parts.Length != 4 || parts[1] != "1")
+        {
+            return false;
+        }
+
+        try
+        {
+            byte[] salt = Convert.FromBase64String(parts[2]);
+            byte[] expected = Convert.FromBase64String(parts[3]);
+            // The OpenSSH hashed known_hosts format (|1|salt|hash) is HMAC-SHA1
+            // by definition; this is not a security choice of ours.
+#pragma warning disable CA5350 // Do Not Use Weak Cryptographic Algorithms
+            byte[] actual = HMACSHA1.HashData(salt, Encoding.UTF8.GetBytes(lookup));
+#pragma warning restore CA5350 // Do Not Use Weak Cryptographic Algorithms
+            return CryptographicOperations.FixedTimeEquals(expected, actual);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+}
