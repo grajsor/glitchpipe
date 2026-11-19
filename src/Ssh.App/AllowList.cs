@@ -31,12 +31,16 @@ public static class AllowList
         "rsa-sha2-256",
     ];
 
+    /// <summary>
+    /// Same three AEAD ciphers everywhere; the order follows the CPU. With AES
+    /// instructions AES-GCM costs both ends less CPU than ChaCha20 (SSH.NET:
+    /// 0.48 s against 0.80 s for 96 MB, documentation/BENCHMARKS.md), so it
+    /// goes first; without them ChaCha20 is the faster one.
+    /// </summary>
     public static readonly string[] Cipher =
-    [
-        "chacha20-poly1305@openssh.com",
-        "aes256-gcm@openssh.com",
-        "aes128-gcm@openssh.com",
-    ];
+        System.Runtime.Intrinsics.X86.Aes.IsSupported || System.Runtime.Intrinsics.Arm.Aes.IsSupported
+            ? ["aes256-gcm@openssh.com", "aes128-gcm@openssh.com", "chacha20-poly1305@openssh.com"]
+            : ["chacha20-poly1305@openssh.com", "aes256-gcm@openssh.com", "aes128-gcm@openssh.com"];
 
     public static readonly string[] Mac =
     [

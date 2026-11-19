@@ -367,7 +367,7 @@ public sealed class LiveTests
         await using (session)
         {
             Assert.AreEqual("mlkem768x25519-sha256", session.KeyExchangeAlgorithm);
-            Assert.AreEqual("chacha20-poly1305@openssh.com", session.CipherAlgorithm);
+            Assert.AreEqual(AllowList.Cipher[0], session.CipherAlgorithm);
             Assert.AreEqual("ssh-ed25519", session.HostKeyAlgorithm);
             StringAssert.StartsWith(session.HostKeyFingerprint, "SHA256:");
         }

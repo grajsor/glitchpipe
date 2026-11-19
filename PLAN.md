@@ -5,6 +5,37 @@ key or a password and get a working modern terminal. The look is
 [DESIGNGUIDE.md](DESIGNGUIDE.md) applied as-is; the workshop rules come from
 [TOOLING.md](TOOLING.md) (written for cfetch, carried over where they apply).
 
+## Changes since this plan
+
+**2026-11-20: the terminal is native.** xterm.js in WebView2 (sections 2, 3,
+5 and phase 2 below) was replaced by **Microsoft.Terminal.Wpf**, the WPF
+control from the Windows Terminal codebase, through the NuGet package
+`CI.Microsoft.Terminal.Wpf` 1.25.260303002. That package is a third-party
+repackage; its binaries are Microsoft-signed, which a test checks on every run.
+
+What changes against the plan below:
+
+- **Output** goes from `Session`'s reader thread straight into the control,
+  which parses synchronously; that is the backpressure. There is no page, no
+  bridge messages, no flow window.
+- **Gaps the control leaves are filled in `TerminalBridge.cs` and
+  `SessionView`:**
+  - mouse reporting to programs;
+  - bracketed paste on right-click and `Ctrl+Shift+V`;
+  - the copy gestures;
+  - a steady cursor under reduced motion.
+- **The ANSI palette** from section 4 is set through the control's theme;
+  colours are unchanged.
+- **Cipher order:** AES-256-GCM goes first on CPUs with AES instructions,
+  ChaCha20 elsewhere. The allow-list itself is unchanged.
+- **Why:** documentation/BENCHMARKS.md. Against the WebView2 version it uses
+  about half the CPU and a third of the memory. Against Windows Terminal +
+  ssh.exe it uses 17 % less CPU and the same memory, and is faster on
+  colour-heavy output.
+
+The rest of this plan stays as written, for the record of how revision 1
+was specified.
+
 ## 1. Scope
 
 ### Revision 1 does
@@ -23,7 +54,8 @@ key or a password and get a working modern terminal. The look is
   alternate screen, bracketed paste, resize.
 - Colour: ANSI 16 (`SGR 30–37/90–97`, `40–47/100–107`), 256-colour
   (`SGR 38;5;n` / `48;5;n`) and 24-bit TrueColor (`SGR 38;2;r;g;b` /
-  `48;2;r;g;b`, both `;` and `:` separators), all rendered by xterm.js.
+  `48;2;r;g;b`, both `;` and `:` separators), all rendered by the terminal
+  (xterm.js at first; the Windows Terminal control since 2026-11-20).
   Advertised to the remote by `TERM=xterm-256color` and an env request
   `COLORTERM=truecolor`. Ubuntu/Debian sshd accepts `COLORTERM` by default
   (`AcceptEnv`); where a server refuses it, the session still opens.
@@ -190,9 +222,10 @@ one `SessionView` + `Session` per tab.
   section 10.2. Scrollback 10 000 lines.
 - Deliberate departures, listed in the DESIGNGUIDE addendum: inside the
   terminal **every key goes to the remote** (`Esc`, `Ctrl+C`, `/`, `F5`,
-  `Alt+…`); copy is `Ctrl+Shift+C` (no copy-on-select), paste
-  `Ctrl+Shift+V` / right-click. `Ctrl+Shift+V` uses bracketed paste when the
-  remote enabled it (xterm.js does this).
+  `Alt+…`); copy is `Ctrl+Shift+C`, a double-click or `Shift`+double-click on a word, or a `Shift`+drag
+  selection (there is no general copy-on-select), paste `Ctrl+Shift+V` /
+  right-click. `Ctrl+Shift+V` uses bracketed paste when the remote enabled it
+  (xterm.js does this).
 
 ## 5. How the parts talk
 

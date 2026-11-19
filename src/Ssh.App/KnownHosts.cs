@@ -40,13 +40,25 @@ public sealed class KnownHosts
     public string Path { get; }
 
     /// <summary>
-    /// The name OpenSSH looks up and writes: lowercased (ssh(1) lowercases the
-    /// host), bracketed with the port when it is not 22.
+    /// The name OpenSSH looks up and writes, bracketed with the port when it is
+    /// not 22. Like ssh(1): host names are lowercased; IP literals are not
+    /// lowercased but canonicalised (<c>FE80:0::1</c> → <c>fe80::1</c>), and an
+    /// IPv6 <c>%scope</c> is kept as typed, since interface names are
+    /// case-sensitive.
     /// </summary>
     public static string LookupName(string host, int port)
     {
-        string name = host.ToLowerInvariant();
+        string name = CanonicalHost(host);
         return port == 22 ? name : $"[{name}]:{port}";
+    }
+
+    private static string CanonicalHost(string host)
+    {
+        int percent = host.IndexOf('%', StringComparison.Ordinal);
+        string address = percent < 0 ? host : host[..percent];
+        return System.Net.IPAddress.TryParse(address, out System.Net.IPAddress? ip)
+            ? ip.ToString() + (percent < 0 ? string.Empty : host[percent..])
+            : host.ToLowerInvariant();
     }
 
     /// <summary>

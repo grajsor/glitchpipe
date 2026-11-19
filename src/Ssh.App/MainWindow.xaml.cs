@@ -29,7 +29,6 @@ public partial class MainWindow : Window
     private SessionView AddTab(string? target = null, bool focusTarget = false)
     {
         var view = new SessionView();
-        view.TabKeyPressed += OnTabKeyPressed;
         if (!string.IsNullOrWhiteSpace(target))
         {
             view.SetTarget(target);
@@ -58,30 +57,6 @@ public partial class MainWindow : Window
 
         _active = view;
         view.RefreshFocus();
-    }
-
-    private void OnTabKeyPressed(string action)
-    {
-        if (_active is null)
-        {
-            return;
-        }
-
-        switch (action)
-        {
-            case "new":
-                AddTab(focusTarget: true);
-                break;
-            case "close":
-                CloseTab(_active);
-                break;
-            case "next":
-                CycleTab(1);
-                break;
-            case "prev":
-                CycleTab(-1);
-                break;
-        }
     }
 
     private void CycleTab(int delta)

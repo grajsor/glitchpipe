@@ -1,35 +1,27 @@
 using System.Diagnostics;
 using System.IO;
-using System.Net;
-using System.Net.Http;
-using System.Net.Sockets;
-using System.Net.WebSockets;
-using System.Text;
-using System.Text.Json;
+using System.Runtime.InteropServices;
+using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
+using System.Windows.Automation.Text;
 
 namespace Ssh.Tests;
 
 /// <summary>
-/// Drives the real Ssh.App.exe for the acceptance tests without the keyboard
-/// or mouse: WPF controls through UI Automation patterns, the terminal page
-/// through the WebView2 DevTools protocol. The app gets its own WebView2
-/// profile and a temporary known_hosts, so the user's own state is untouched
-/// (recent.json is restored by the tests).
+/// Drives the real Ssh.App.exe for the acceptance tests. WPF controls go
+/// through UI Automation patterns. The native terminal is read through its
+/// UI Automation TextPattern and driven with window messages posted to its
+/// own window: no SendInput, so the user's keyboard and mouse are never
+/// touched. The app gets a temporary known_hosts (recent.json is restored by
+/// the tests).
 /// </summary>
 internal sealed class AppDriver : IAsyncDisposable
 {
     private readonly Process _process;
-    private readonly int _cdpPort;
-    private readonly Dictionary<string, Cdp> _pages = [];
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(5) };
 
-    private AppDriver(Process process, int cdpPort, string directory, AutomationElement window)
+    private AppDriver(Process process, string directory, AutomationElement window)
     {
         _process = process;
-        _cdpPort = cdpPort;
         Directory_ = directory;
         Window = window;
     }
@@ -47,11 +39,8 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public static async Task<AppDriver> StartAsync(string exe, string directory, IDictionary<string, string>? env = null)
     {
-        int port = FreePort();
         var info = new ProcessStartInfo(exe) { UseShellExecute = false };
         info.Environment["SSH_KNOWN_HOSTS"] = Path.Combine(directory, "known_hosts");
-        info.Environment["WEBVIEW2_USER_DATA_FOLDER"] = Path.Combine(directory, "webview");
-        info.Environment["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = $"--remote-debugging-port={port}";
         foreach (KeyValuePair<string, string> pair in env ?? new Dictionary<string, string>())
         {
             info.Environment[pair.Key] = pair.Value;
@@ -70,17 +59,10 @@ internal sealed class AppDriver : IAsyncDisposable
             throw new InvalidOperationException("no main window within 30 s");
         }
 
-        var driver = new AppDriver(process, port, directory, AutomationElement.FromHandle(process.MainWindowHandle));
+        var driver = new AppDriver(process, directory, AutomationElement.FromHandle(process.MainWindowHandle));
         // The handle exists before the first layout; wait for the connect row.
         await WaitAsync(() => driver.Find("TargetField") is { Current.IsEnabled: true }, TimeSpan.FromSeconds(15), "the connect row");
         return driver;
-    }
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     // ------------------------------------------------------------------ WPF
@@ -279,105 +261,44 @@ internal sealed class AppDriver : IAsyncDisposable
 
     // ----------------------------------------------------------- terminal
 
-    /// <summary>The DevTools connection to the visible tab's terminal page.</summary>
-    public async Task<Cdp> ActivePageAsync()
+    private static readonly PropertyCondition TerminalCondition = new(AutomationElement.ClassNameProperty, "WPFTermControl");
+
+    /// <summary>The terminal of the visible tab.</summary>
+    public async Task<Term> ActiveTerminalAsync()
     {
         var watch = Stopwatch.StartNew();
         while (watch.Elapsed < TimeSpan.FromSeconds(15))
         {
-            foreach (Cdp page in await PagesAsync())
+            try
             {
-                if (await page.EvalAsync<string>("document.visibilityState") == "visible")
+                foreach (AutomationElement element in Window.FindAll(TreeScope.Descendants, TerminalCondition))
                 {
-                    return page;
+                    if (!element.Current.IsOffscreen && element.Current.NativeWindowHandle != 0)
+                    {
+                        return Term.For(element);
+                    }
                 }
+            }
+            catch (ElementNotAvailableException)
+            {
+                // The tree changed under us; ask again.
             }
 
             await Task.Delay(100);
         }
 
-        throw new TimeoutException("no visible terminal page");
+        throw new TimeoutException("no visible terminal");
     }
 
-    public async Task<IReadOnlyList<Cdp>> PagesAsync()
-    {
-        string json = await Http.GetStringAsync(new Uri($"http://127.0.0.1:{_cdpPort}/json/list"));
-        var pages = new List<Cdp>();
-        foreach (JsonElement target in JsonElement.Parse(json).EnumerateArray())
-        {
-            if (target.GetProperty("type").GetString() != "page" ||
-                target.GetProperty("url").GetString()?.StartsWith("https://ssh.term/", StringComparison.Ordinal) != true)
-            {
-                continue;
-            }
-
-            string socket = target.GetProperty("webSocketDebuggerUrl").GetString()!;
-            if (!_pages.TryGetValue(socket, out Cdp? page))
-            {
-                page = await Cdp.ConnectAsync(socket);
-                _ = await page.SendAsync("Emulation.setFocusEmulationEnabled", new { enabled = true });
-                _pages[socket] = page;
-            }
-
-            pages.Add(page);
-        }
-
-        return pages;
-    }
-
-    /// <summary>Process and WebView2 working set (or private bytes), in MB.</summary>
+    /// <summary>Working set (or private bytes) of the app, in MB. One process: no browser.</summary>
     public double WorkingSetMb(bool privateBytes = false)
     {
         _process.Refresh();
-        long total = privateBytes ? _process.PrivateMemorySize64 : _process.WorkingSet64;
-        string profile = Path.Combine(Directory_, "webview");
-        foreach (Process child in Process.GetProcessesByName("msedgewebview2"))
-        {
-            try
-            {
-                if (CommandLine(child.Id)?.Contains(profile, StringComparison.OrdinalIgnoreCase) == true)
-                {
-                    total += privateBytes ? child.PrivateMemorySize64 : child.WorkingSet64;
-                }
-            }
-            catch (InvalidOperationException)
-            {
-                // Exited while we looked.
-            }
-        }
-
-        return total / (1024.0 * 1024.0);
-    }
-
-    private static readonly Dictionary<int, string?> CommandLines = [];
-
-    private static string? CommandLine(int pid)
-    {
-        if (CommandLines.TryGetValue(pid, out string? cached))
-        {
-            return cached;
-        }
-
-        var info = new ProcessStartInfo("powershell", $"-NoProfile -Command \"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine\"")
-        {
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        using Process query = Process.Start(info)!;
-        string line = query.StandardOutput.ReadToEnd();
-        query.WaitForExit();
-        CommandLines[pid] = line;
-        return line;
+        return (privateBytes ? _process.PrivateMemorySize64 : _process.WorkingSet64) / (1024.0 * 1024.0);
     }
 
     public async ValueTask DisposeAsync()
     {
-        foreach (Cdp page in _pages.Values)
-        {
-            page.Dispose();
-        }
-
         if (!_process.HasExited)
         {
             _process.Kill(entireProcessTree: true);
@@ -388,111 +309,54 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 }
 
-/// <summary>Minimal Chrome DevTools Protocol client for one page.</summary>
-internal sealed class Cdp : IDisposable
+/// <summary>
+/// One tab's native terminal: text through UI Automation, typing and mouse
+/// through window messages posted to the terminal's own window.
+/// </summary>
+internal sealed class Term
 {
-    private readonly ClientWebSocket _socket = new();
-    private readonly SemaphoreSlim _gate = new(1, 1);
-    private int _id;
+    private static readonly Dictionary<IntPtr, Term> Known = [];
+    private readonly AutomationElement _element;
 
-    public static async Task<Cdp> ConnectAsync(string url)
+    private Term(AutomationElement element)
     {
-        var cdp = new Cdp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await cdp._socket.ConnectAsync(new Uri(url), timeout.Token);
-        return cdp;
+        _element = element;
+        Hwnd = new IntPtr(element.Current.NativeWindowHandle);
     }
 
-    public async Task<JsonElement> SendAsync(string method, object? parameters = null)
-    {
-        await _gate.WaitAsync();
-        try
-        {
-            int id = ++_id;
-            byte[] request = JsonSerializer.SerializeToUtf8Bytes(new { id, method, @params = parameters ?? new { } });
-            await _socket.SendAsync(request, WebSocketMessageType.Text, true, CancellationToken.None);
+    public IntPtr Hwnd { get; }
 
-            byte[] buffer = new byte[1 << 16];
-            while (true)
+    public AutomationElement Element => _element;
+
+    /// <summary>The same Term for the same window, so tests can compare tabs.</summary>
+    public static Term For(AutomationElement element)
+    {
+        var hwnd = new IntPtr(element.Current.NativeWindowHandle);
+        lock (Known)
+        {
+            if (!Known.TryGetValue(hwnd, out Term? term))
             {
-                using var message = new MemoryStream();
-                WebSocketReceiveResult result;
-                do
-                {
-                    result = await _socket.ReceiveAsync(buffer, CancellationToken.None);
-                    message.Write(buffer, 0, result.Count);
-                }
-                while (!result.EndOfMessage);
-
-                using JsonDocument document = JsonDocument.Parse(message.ToArray());
-                JsonElement root = document.RootElement;
-                if (!root.TryGetProperty("id", out JsonElement responseId) || responseId.GetInt32() != id)
-                {
-                    continue; // an event
-                }
-
-                if (root.TryGetProperty("error", out JsonElement error))
-                {
-                    throw new InvalidOperationException($"{method}: {error}");
-                }
-
-                return root.GetProperty("result").Clone();
+                term = new Term(element);
+                Known[hwnd] = term;
             }
-        }
-        finally
-        {
-            _gate.Release();
+
+            return term;
         }
     }
 
-    public async Task<T?> EvalAsync<T>(string expression)
-    {
-        JsonElement result = await SendAsync("Runtime.evaluate", new { expression, returnByValue = true, awaitPromise = true });
-        if (result.TryGetProperty("exceptionDetails", out JsonElement exception))
-        {
-            throw new InvalidOperationException($"{expression}: {exception}");
-        }
+    private TextPattern Pattern => (TextPattern)_element.GetCurrentPattern(TextPattern.Pattern);
 
-        JsonElement value = result.GetProperty("result");
-        return value.TryGetProperty("value", out JsonElement v) ? v.Deserialize<T>() : default;
-    }
+    /// <summary>
+    /// Everything the terminal holds, one line per row. UI Automation pads
+    /// every row with spaces to the full width; those are trimmed.
+    /// </summary>
+    public string Text() => string.Join(
+        '\n',
+        Pattern.DocumentRange.GetText(-1).Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n')
+            .Split('\n')
+            .Select(line => line.TrimEnd()));
 
-    public async Task TypeAsync(string text)
-    {
-        _ = await EvalAsync<object>("window.sshFocus()");
-        _ = await SendAsync("Input.insertText", new { text });
-    }
-
-    public async Task KeyAsync(string key, string code, int virtualKey, int modifiers = 0, string? text = null)
-    {
-        _ = await EvalAsync<object>("window.sshFocus()");
-        _ = await SendAsync("Input.dispatchKeyEvent", new
-        {
-            type = text is null ? "rawKeyDown" : "keyDown",
-            key,
-            code,
-            windowsVirtualKeyCode = virtualKey,
-            modifiers,
-            text = text ?? string.Empty,
-        });
-        _ = await SendAsync("Input.dispatchKeyEvent", new { type = "keyUp", key, code, windowsVirtualKeyCode = virtualKey, modifiers });
-    }
-
-    public Task EnterAsync() => KeyAsync("Enter", "Enter", 13, text: "\r");
-
-    public Task EscapeAsync() => KeyAsync("Escape", "Escape", 27, text: "\u001b");
-
-    public Task CtrlAsync(char letter, bool shift = false) =>
-        KeyAsync(letter.ToString(), "Key" + char.ToUpperInvariant(letter), char.ToUpperInvariant(letter), shift ? 10 : 2);
-
-    public async Task RunAsync(string command)
-    {
-        await TypeAsync(command);
-        await EnterAsync();
-    }
-
-    public Task<bool> ContainsAsync(string marker) =>
-        EvalAsync<bool>($"window.sshProbe().buffer.includes({JsonSerializer.Serialize(marker)})");
+    public Task<bool> ContainsAsync(string marker) => Task.FromResult(Text().Contains(marker, StringComparison.Ordinal));
 
     public async Task WaitForAsync(string marker, TimeSpan? timeout = null)
     {
@@ -500,7 +364,7 @@ internal sealed class Cdp : IDisposable
         TimeSpan limit = timeout ?? TimeSpan.FromSeconds(15);
         while (watch.Elapsed < limit)
         {
-            if (await ContainsAsync(marker))
+            if (Text().Contains(marker, StringComparison.Ordinal))
             {
                 return;
             }
@@ -508,78 +372,320 @@ internal sealed class Cdp : IDisposable
             await Task.Delay(50);
         }
 
-        string buffer = await EvalAsync<JsonElement>("window.sshProbe()") is { ValueKind: JsonValueKind.Object } probe
-            ? probe.GetProperty("buffer").GetString() ?? string.Empty
-            : string.Empty;
-        throw new TimeoutException($"'{marker}' not in the terminal after {limit.TotalSeconds:0} s. Tail:\n{Tail(buffer, 15)}");
+        string tail = string.Join('\n', Text().TrimEnd().Split('\n').TakeLast(15));
+        throw new TimeoutException($"'{marker}' not in the terminal after {limit.TotalSeconds:0} s. Tail:\n{tail}");
     }
 
-    private static string Tail(string text, int lines) =>
-        string.Join('\n', text.TrimEnd().Split('\n').TakeLast(lines));
+    // ------------------------------------------------------------- input
 
-    /// <summary>Screenshot of the page and the cell grid geometry, for pixel checks.</summary>
-    public async Task<TerminalPixels> CaptureAsync()
+    public Task TypeAsync(string text)
     {
-        JsonElement geometry = await EvalAsync<JsonElement>("window.sshGeometry()");
-        JsonElement shot = await SendAsync("Page.captureScreenshot", new { format = "png" });
-        byte[] png = Convert.FromBase64String(shot.GetProperty("data").GetString()!);
-        return new TerminalPixels(png, geometry);
+        foreach (char c in text)
+        {
+            _ = PostMessage(Hwnd, WmChar, c, 1);
+        }
+
+        return Task.Delay(30);
     }
 
-    public void Dispose()
+    public Task EnterAsync() => TypeAsync("\r");
+
+    public Task CtrlAsync(char letter) => TypeAsync(((char)(char.ToUpperInvariant(letter) - '@')).ToString());
+
+    /// <summary>Esc as a key press (the control turns VK_ESCAPE into ESC).</summary>
+    public Task EscapeAsync()
     {
-        _socket.Dispose();
-        _gate.Dispose();
+        _ = PostMessage(Hwnd, WmKeyDown, 0x1B, 0x00010001);
+        _ = PostMessage(Hwnd, WmKeyUp, 0x1B, unchecked((nint)0xC0010001));
+        return Task.Delay(30);
     }
+
+    public async Task RunAsync(string command)
+    {
+        await TypeAsync(command);
+        await EnterAsync();
+    }
+
+    // ------------------------------------------------------------- mouse
+
+    private const int MkLButton = 1;
+    private const int MkShift = 4;
+
+    public async Task MouseAsync(uint message, double x, double y, int keys)
+    {
+        _ = PostMessage(Hwnd, message, keys, Point(x, y));
+        await Task.Delay(15);
+    }
+
+    public async Task DoubleClickAsync(double x, double y, bool shift = false)
+    {
+        int keys = shift ? MkShift : 0;
+        await MouseAsync(WmMouseMove, x, y, keys);
+        await MouseAsync(WmLButtonDown, x, y, keys | MkLButton);
+        await MouseAsync(WmLButtonUp, x, y, keys);
+        await MouseAsync(WmLButtonDown, x, y, keys | MkLButton);
+        await MouseAsync(WmLButtonUp, x, y, keys);
+    }
+
+    public async Task ShiftDragAsync(double fromX, double fromY, double toX, double toY)
+    {
+        await MouseAsync(WmMouseMove, fromX, fromY, MkShift);
+        await MouseAsync(WmLButtonDown, fromX, fromY, MkShift | MkLButton);
+        await MouseAsync(WmMouseMove, (fromX + toX) / 2, (fromY + toY) / 2, MkShift | MkLButton);
+        await MouseAsync(WmMouseMove, toX, toY, MkShift | MkLButton);
+        await MouseAsync(WmLButtonUp, toX, toY, MkShift);
+    }
+
+    public async Task RightClickAsync(double x, double y)
+    {
+        await MouseAsync(WmRButtonDown, x, y, 2);
+        await MouseAsync(WmRButtonUp, x, y, 0);
+    }
+
+    // ------------------------------------------------------- geometry
+
+    /// <summary>Client rectangle (physical pixels) of the last occurrence of <paramref name="needle"/>.</summary>
+    public Rect RectOf(string needle) => Measure(needle).Rect;
+
+    /// <summary>
+    /// Width of one cell, measured as the difference between the needle and
+    /// the needle one character shorter: the control's text rectangles run a
+    /// cell past the text, so dividing by the length is wrong.
+    /// </summary>
+    public double CellWidth(string needle) => Measure(needle).Cell;
+
+    private (Rect Rect, double Cell) Measure(string needle)
+    {
+        TextPatternRange range = Pattern.DocumentRange.FindText(needle, backward: true, ignoreCase: false)
+            ?? throw new InvalidOperationException($"'{needle}' is not in the terminal");
+        Rect screen = Union(range.GetBoundingRectangles(), needle);
+        TextPatternRange shorter = range.Clone();
+        _ = shorter.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, -1);
+        double cell = screen.Width - Union(shorter.GetBoundingRectangles(), needle).Width;
+        if (cell <= 0)
+        {
+            cell = screen.Width / needle.Length;
+        }
+
+        var origin = new NativePoint { X = (int)Math.Round(screen.X), Y = (int)Math.Round(screen.Y) };
+        _ = ScreenToClient(Hwnd, ref origin);
+        return (new Rect(origin.X, origin.Y, screen.Width, screen.Height), cell);
+    }
+
+    private static Rect Union(Rect[] rects, string needle)
+    {
+        if (rects.Length == 0)
+        {
+            throw new InvalidOperationException($"'{needle}' is not visible");
+        }
+
+        Rect all = rects[0];
+        foreach (Rect more in rects.Skip(1))
+        {
+            all.Union(more);
+        }
+
+        return all;
+    }
+
+    /// <summary>Client coordinates of the centre of the cell <paramref name="offset"/> columns into <paramref name="needle"/>.</summary>
+    public (double X, double Y) CellCenter(string needle, int offset)
+    {
+        (Rect rect, double cell) = Measure(needle);
+        return (rect.X + ((offset + 0.5) * cell), rect.Y + (rect.Height / 2));
+    }
+
+    /// <summary>
+    /// A capture of the rendered terminal. <paramref name="reference"/> is
+    /// text known to start at (<paramref name="column"/>, <paramref name="row"/>)
+    /// of the screen; it fixes the cell grid.
+    /// </summary>
+    public Task<TerminalPixels> CaptureAsync(string reference, int column, int row)
+    {
+        (Rect rect, double width) = Measure(reference);
+        return Task.FromResult(TerminalPixels.Capture(Hwnd, rect.X - (column * width), rect.Y - (row * rect.Height), width, rect.Height));
+    }
+
+    private static nint Point(double x, double y) => (nint)((((int)y & 0xFFFF) << 16) | ((int)x & 0xFFFF));
+
+    public const uint WmMouseMove = 0x200;
+    public const uint WmLButtonDown = 0x201;
+    public const uint WmLButtonUp = 0x202;
+    public const uint WmRButtonDown = 0x204;
+    public const uint WmRButtonUp = 0x205;
+    private const uint WmKeyDown = 0x100;
+    private const uint WmKeyUp = 0x101;
+    private const uint WmChar = 0x102;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ScreenToClient(IntPtr hwnd, ref NativePoint point);
 }
 
+/// <summary>Pixels of the rendered terminal window (PrintWindow with full content, so DirectX output is included).</summary>
 internal sealed class TerminalPixels
 {
-    private readonly byte[] _pixels;
+    private readonly byte[] _bgra;
     private readonly int _stride;
     private readonly double _left;
     private readonly double _top;
     private readonly double _cellWidth;
     private readonly double _cellHeight;
-    private readonly double _dpr;
 
-    public TerminalPixels(byte[] png, JsonElement geometry)
+    private TerminalPixels(byte[] bgra, int width, int height, double left, double top, double cellWidth, double cellHeight)
     {
-        using var stream = new MemoryStream(png);
-        BitmapSource frame = new FormatConvertedBitmap(
-            BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0],
-            PixelFormats.Bgra32,
-            null,
-            0);
-        Width = frame.PixelWidth;
-        Height = frame.PixelHeight;
-        _stride = Width * 4;
-        _pixels = new byte[_stride * Height];
-        frame.CopyPixels(_pixels, _stride, 0);
-
-        _left = geometry.GetProperty("left").GetDouble();
-        _top = geometry.GetProperty("top").GetDouble();
-        Columns = geometry.GetProperty("cols").GetInt32();
-        Rows = geometry.GetProperty("rows").GetInt32();
-        _cellWidth = geometry.GetProperty("width").GetDouble() / Columns;
-        _cellHeight = geometry.GetProperty("height").GetDouble() / Rows;
-        _dpr = geometry.GetProperty("dpr").GetDouble();
+        _bgra = bgra;
+        Width = width;
+        Height = height;
+        _stride = width * 4;
+        _left = left;
+        _top = top;
+        _cellWidth = cellWidth;
+        _cellHeight = cellHeight;
     }
 
     public int Width { get; }
 
     public int Height { get; }
 
-    public int Columns { get; }
+    public double CellWidth => _cellWidth;
 
-    public int Rows { get; }
-
-    /// <summary>The colour at the centre of a viewport cell, as #RRGGBB.</summary>
-    public string Cell(int column, int row)
+    /// <summary>Saves the capture as PNG (for looking at a failure).</summary>
+    public void Save(string path)
     {
-        int x = (int)((_left + ((column + 0.5) * _cellWidth)) * _dpr);
-        int y = (int)((_top + ((row + 0.5) * _cellHeight)) * _dpr);
-        int i = (y * _stride) + (x * 4);
-        return $"#{_pixels[i + 2]:X2}{_pixels[i + 1]:X2}{_pixels[i]:X2}";
+        var bitmap = System.Windows.Media.Imaging.BitmapSource.Create(Width, Height, 96, 96, System.Windows.Media.PixelFormats.Bgr32, null, _bgra, _stride);
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+        using FileStream file = File.Create(path);
+        encoder.Save(file);
     }
+
+    public override string ToString() => $"{Width}x{Height} px, origin ({_left:0.0}, {_top:0.0}), cell {_cellWidth:0.00}x{_cellHeight:0.00}";
+
+    /// <summary>Whole cells across the capture.</summary>
+    public int Columns => (int)((Width - _left) / _cellWidth);
+
+    /// <summary>The colour at the centre of a cell, as #RRGGBB.</summary>
+    public string Cell(int column, int row) => At((int)(_left + ((column + 0.5) * _cellWidth)), (int)(_top + ((row + 0.5) * _cellHeight)));
+
+    /// <summary>Every colour inside a cell (for glyph checks).</summary>
+    public IEnumerable<string> CellPixels(int column, int row)
+    {
+        for (int y = (int)(_top + (row * _cellHeight)); y < (int)(_top + ((row + 1) * _cellHeight)); y++)
+        {
+            for (int x = (int)(_left + (column * _cellWidth)); x < (int)(_left + ((column + 1) * _cellWidth)); x++)
+            {
+                yield return At(x, y);
+            }
+        }
+    }
+
+    private string At(int x, int y)
+    {
+        int i = (y * _stride) + (x * 4);
+        return $"#{_bgra[i + 2]:X2}{_bgra[i + 1]:X2}{_bgra[i]:X2}";
+    }
+
+    public static TerminalPixels Capture(IntPtr hwnd, double left, double top, double cellWidth, double cellHeight)
+    {
+        _ = GetClientRect(hwnd, out NativeRect client);
+        int width = client.Right - client.Left;
+        int height = client.Bottom - client.Top;
+        IntPtr screen = GetDC(IntPtr.Zero);
+        IntPtr memory = CreateCompatibleDC(screen);
+        IntPtr bitmap = CreateCompatibleBitmap(screen, width, height);
+        IntPtr old = SelectObject(memory, bitmap);
+        try
+        {
+            _ = PrintWindow(hwnd, memory, 2 /* PW_RENDERFULLCONTENT */);
+            var header = new BitmapInfoHeader
+            {
+                Size = Marshal.SizeOf<BitmapInfoHeader>(),
+                Width = width,
+                Height = -height, // top-down
+                Planes = 1,
+                BitCount = 32,
+            };
+            byte[] pixels = new byte[width * height * 4];
+            _ = SelectObject(memory, old);
+            _ = GetDIBits(memory, bitmap, 0, (uint)height, pixels, ref header, 0);
+            return new TerminalPixels(pixels, width, height, left, top, cellWidth, cellHeight);
+        }
+        finally
+        {
+            _ = DeleteObject(bitmap);
+            _ = DeleteDC(memory);
+            _ = ReleaseDC(IntPtr.Zero, screen);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BitmapInfoHeader
+    {
+        public int Size;
+        public int Width;
+        public int Height;
+        public short Planes;
+        public short BitCount;
+        public int Compression;
+        public int SizeImage;
+        public int XPelsPerMeter;
+        public int YPelsPerMeter;
+        public int ClrUsed;
+        public int ClrImportant;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetClientRect(IntPtr hwnd, out NativeRect rect);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr dc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int width, int height);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteObject(IntPtr obj);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteDC(IntPtr dc);
+
+    [DllImport("gdi32.dll")]
+    private static extern int GetDIBits(IntPtr dc, IntPtr bitmap, uint start, uint lines, byte[] bits, ref BitmapInfoHeader info, uint usage);
 }

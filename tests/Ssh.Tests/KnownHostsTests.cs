@@ -274,6 +274,18 @@ public sealed class KnownHostsTests
     }
 
     [TestMethod]
+    [DataRow("NAS.Example", 22, "nas.example")]
+    [DataRow("NAS.Example", 2222, "[nas.example]:2222")]
+    [DataRow("FE80:0:0::1", 22, "fe80::1")]
+    [DataRow("FE80::1%Eth0", 22, "fe80::1%Eth0")]
+    [DataRow("fe80:0::1%eth0", 2222, "[fe80::1%eth0]:2222")]
+    [DataRow("10.0.0.5", 22, "10.0.0.5")]
+    public void Lookup_names_follow_ssh_names_lowercased_addresses_canonical(string host, int port, string expected)
+    {
+        Assert.AreEqual(expected, KnownHosts.LookupName(host, port));
+    }
+
+    [TestMethod]
     public void Known_types_lists_normalized_types_for_the_host_only()
     {
         string file =

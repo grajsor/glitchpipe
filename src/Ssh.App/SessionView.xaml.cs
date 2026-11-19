@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
-using System.Text;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
@@ -11,33 +11,21 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Interop;
 using System.Windows.Threading;
-using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.Wpf;
+using Microsoft.Terminal.Wpf;
 
 namespace Ssh.App;
 
 /// <summary>One tab: connect row, message line, terminal card and status line.</summary>
 public partial class SessionView : UserControl, INotifyPropertyChanged
 {
-    private const string TerminalHostName = "ssh.term";
-
-    // Flow control: characters decoded but not yet parsed by xterm.js. Above
-    // High the session's reader waits (and through it the server); below Low
-    // it runs again. Without this a flood (`yes`, a big `cat`) queues in the
-    // renderer without limit and Ctrl+C takes as long as the queue to show.
-    private const long FlowHigh = 1024 * 1024;
-    private const long FlowLow = 256 * 1024;
-    private readonly object _flowGate = new();
-    private long _inFlight;
-    private static Task<CoreWebView2Environment>? environmentTask;
-
     private readonly ObservableCollection<string> _recent = [];
     private readonly ObservableCollection<string> _keys = [];
-    private readonly Lock _dataGate = new();
-    private readonly Decoder _decoder = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetDecoder();
-    private readonly StringBuilder _pending = new();
-    private readonly DispatcherTimer _flushTimer;
+
+    // Output goes from the session straight into the native control; it parses
+    // synchronously on the session's reader thread, which is the backpressure.
+    private readonly TerminalBridge _bridge = new();
 
     private string _tabTitle = "new";
     private string _badgeText = string.Empty;
@@ -53,18 +41,26 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private uint _rows = 40;
 
     private Session? _session;
-    private WebView2? _webView;
-    private TaskCompletionSource? _terminalReady;
+    private TerminalControl? _terminal;
+    private HwndHost? _terminalHost;
+    private IntPtr _terminalHwnd;
+    private ThreadMessageEventHandler? _mouseFilter;
+
+    // Mouse state for the terminal window (UI thread only).
+    private int _buttonsDown;
+    private (int Column, int Row) _lastMotionCell = (-1, -1);
+    private bool _selectionGesture;
+    private bool _stripShift;
+    private int _gestureClicks;
+    private int _lastDownTime;
+    private IntPtr _lastDownPoint;
+    private IntPtr _gestureStart;
 
     public SessionView()
     {
         InitializeComponent();
 
-        _flushTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
-        {
-            Interval = TimeSpan.FromMilliseconds(8),
-        };
-        _flushTimer.Tick += (_, _) => FlushPending();
+        _bridge.Resized += OnTerminalResized;
 
         TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler(TargetField_TextChanged));
         KeyPathField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler(KeyPathField_TextChanged));
@@ -76,9 +72,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
-
-    /// <summary>Tab keys the terminal caught before xterm.js saw them.</summary>
-    public event Action<string>? TabKeyPressed;
 
     public string TabTitle
     {
@@ -140,9 +133,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        if (IsConnected && _webView is not null)
+        if (IsConnected && _terminal is not null)
         {
-            _ = FocusTerminalAsync();
+            FocusTerminal();
         }
         else
         {
@@ -154,11 +147,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         _disposed = true;
         _connected = false;
-        ReleaseFlow();
-        _flushTimer.Stop();
-        lock (_dataGate)
+        _bridge.Session = null;
+        if (_mouseFilter is not null)
         {
-            _pending.Clear();
+            ComponentDispatcher.ThreadFilterMessage -= _mouseFilter;
+            _mouseFilter = null;
         }
 
         Session? session = _session;
@@ -168,19 +161,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _ = DisposeSessionAsync(session);
         }
 
-        if (_webView is not null)
+        if (_terminal is not null)
         {
-            WebView2 view = _webView;
-            _webView = null;
+            HwndHost? host = _terminalHost;
+            _terminal = null;
+            _terminalHost = null;
+            _terminalHwnd = IntPtr.Zero;
             TerminalHost.Content = null;
-            try
-            {
-                view.Dispose();
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
-            {
-                // The browser process may already be gone.
-            }
+            host?.Dispose();
         }
     }
 
@@ -286,7 +274,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             await EnsureTerminalAsync();
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or COMException or TimeoutException)
         {
             _connecting = false;
             ConnectButton.IsEnabled = true;
@@ -297,7 +285,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         var session = new Session();
-        session.DataReceived += OnSessionData;
+        session.DataReceived += _bridge.Output;
         session.Closed += OnSessionClosed;
 
         try
@@ -351,6 +339,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         _session = session;
+        _bridge.Session = session;
         _connected = true;
         _connecting = false;
         StopBusy();
@@ -364,13 +353,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ShowMessage(string.Empty, "Dim");
         AddRecent(target);
         UpdateConnectedStatus();
-        await FocusTerminalAsync();
+        FocusTerminal();
     }
 
     private async Task DisconnectAsync(string reason)
     {
         Session? session = _session;
         _session = null;
+        _bridge.Session = null;
         _connected = false;
         if (session is not null)
         {
@@ -457,120 +447,114 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     // --------------------------------------------------------------- terminal
 
-    private static Task<CoreWebView2Environment> EnvironmentTask =>
-        environmentTask ??= CreateEnvironmentAsync();
-
-    private static async Task<CoreWebView2Environment> CreateEnvironmentAsync()
-    {
-        string folder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ssh",
-            "webview");
-        Directory.CreateDirectory(folder);
-        return await CoreWebView2Environment.CreateAsync(null, folder);
-    }
-
+    /// <summary>
+    /// Creates the native terminal (the Windows Terminal control) for this tab
+    /// and waits for its first layout, so the shell opens at the real grid size.
+    /// </summary>
     private async Task EnsureTerminalAsync()
     {
-        if (_webView is not null)
+        if (_terminal is not null)
         {
             return;
         }
 
-        string termFolder = Path.Combine(AppContext.BaseDirectory, "term");
-        if (!File.Exists(Path.Combine(termFolder, "index.html")))
-        {
-            throw new InvalidOperationException($"terminal files are missing from {termFolder}");
-        }
-
-        var webView = new WebView2
-        {
-            Visibility = Visibility.Visible,
-            DefaultBackgroundColor = System.Drawing.Color.Black,
-        };
-
-        TerminalHost.Content = webView;
+        var terminal = new TerminalControl();
+        TerminalHost.Content = terminal;
         TerminalHost.Visibility = Visibility.Visible;
         EmptyText.Visibility = Visibility.Collapsed;
 
-        try
+        if (!terminal.IsLoaded)
         {
-            await webView.EnsureCoreWebView2Async(await EnvironmentTask);
-        }
-        catch
-        {
-            TerminalHost.Content = null;
-            TerminalHost.Visibility = Visibility.Collapsed;
-            EmptyText.Visibility = Visibility.Visible;
-            webView.Dispose();
-            throw;
-        }
-
-        CoreWebView2 core = webView.CoreWebView2;
-        // F5/Ctrl+R would reload the page and drop the terminal; Ctrl+P, Ctrl+F
-        // and friends are browser features, not terminal ones. Editing keys
-        // (Ctrl+C/V) are not affected by this setting.
-        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
-        core.Settings.AreDefaultContextMenusEnabled = false;
-        core.Settings.AreDefaultScriptDialogsEnabled = false;
-        core.Settings.AreDevToolsEnabled = false;
-        core.Settings.IsStatusBarEnabled = false;
-        core.Settings.IsZoomControlEnabled = false;
-        core.Settings.IsSwipeNavigationEnabled = false;
-        core.Settings.IsPasswordAutosaveEnabled = false;
-        core.Settings.IsGeneralAutofillEnabled = false;
-        core.Settings.AreHostObjectsAllowed = false;
-        core.Settings.IsWebMessageEnabled = true;
-
-        core.SetVirtualHostNameToFolderMapping(
-            TerminalHostName,
-            termFolder,
-            CoreWebView2HostResourceAccessKind.DenyCors);
-
-        core.NavigationStarting += (_, e) =>
-        {
-            if (!e.Uri.StartsWith($"https://{TerminalHostName}/", StringComparison.OrdinalIgnoreCase))
+            var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnLoaded(object sender, RoutedEventArgs e) => loaded.TrySetResult();
+            terminal.Loaded += OnLoaded;
+            try
             {
-                e.Cancel = true;
+                await loaded.Task.WaitAsync(TimeSpan.FromSeconds(15));
             }
-        };
-        core.NewWindowRequested += (_, e) => e.Handled = true;
-        core.DownloadStarting += (_, e) => e.Cancel = true;
-        core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
-        core.WebMessageReceived += OnWebMessageReceived;
-        // A crashed renderer never acks what it was given: release the reader,
-        // and say so rather than leave a terminal that silently shows nothing.
-        core.ProcessFailed += (_, e) =>
-        {
-            _ = Interlocked.Exchange(ref _inFlight, 0);
-            ReleaseFlow();
-            TerminalFailed($"the terminal stopped ({e.ProcessFailedKind})");
-        };
-
-        // Nothing may be posted before the page listens: a message sent while
-        // the navigation is still running is dropped, its ack never comes and
-        // flow control would hold the tab forever. 'ready' also carries the
-        // real grid size, so the shell opens at the right width.
-        // FlushPending checks TerminalReady before posting anything.
-        _terminalReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _webView = webView;
-        core.Navigate($"https://{TerminalHostName}/index.html");
-        try
-        {
-            await _terminalReady.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            finally
+            {
+                terminal.Loaded -= OnLoaded;
+            }
         }
-        catch (TimeoutException)
+
+        // DESIGNGUIDE: Cascadia Mono at 13 px (10 pt); colours are real ANSI.
+        terminal.SetTheme(MakeTheme(), "Cascadia Mono", 10, Colors.Black);
+        terminal.Connection = _bridge;
+        _bridge.Show(CursorStyleSequence);
+        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+
+        _terminal = terminal;
+        _terminalHost = FindHwndHost(terminal);
+        _terminalHwnd = _terminalHost?.Handle ?? IntPtr.Zero;
+        _columns = (uint)Math.Max(terminal.Columns, 1);
+        _rows = (uint)Math.Max(terminal.Rows, 1);
+        if (_terminalHwnd != IntPtr.Zero)
         {
-            _webView = null;
-            TerminalHost.Content = null;
-            TerminalHost.Visibility = Visibility.Collapsed;
-            EmptyText.Visibility = Visibility.Visible;
-            webView.Dispose();
-            throw new InvalidOperationException("the terminal page did not load within 15 s");
+            _mouseFilter = FilterTerminalMessage;
+            ComponentDispatcher.ThreadFilterMessage += _mouseFilter;
         }
     }
 
-    private bool TerminalReady => _terminalReady is { Task.IsCompletedSuccessfully: true };
+    /// <summary>The standard xterm ANSI palette (PLAN.md section 4), not design tokens.</summary>
+    private static TerminalTheme MakeTheme() => new()
+    {
+        DefaultBackground = Rgb(0x000000),
+        DefaultForeground = Rgb(0xE5E5E5),
+        DefaultSelectionBackground = Rgb(0x264F78),
+        // Reduced motion: no blinking cursor when Windows animations are off.
+        CursorStyle = SystemParameters.ClientAreaAnimation ? CursorStyle.BlinkingBlock : CursorStyle.SteadyBlock,
+        ColorTable =
+        [
+            Rgb(0x000000), Rgb(0xCD0000), Rgb(0x00CD00), Rgb(0xCDCD00), Rgb(0x0000EE), Rgb(0xCD00CD), Rgb(0x00CDCD), Rgb(0xE5E5E5),
+            Rgb(0x7F7F7F), Rgb(0xFF0000), Rgb(0x00FF00), Rgb(0xFFFF00), Rgb(0x5C5CFF), Rgb(0xFF00FF), Rgb(0x00FFFF), Rgb(0xFFFFFF),
+        ],
+    };
+
+    /// <summary>
+    /// DECSCUSR for the cursor this machine wants: the control blinks whatever
+    /// the theme says, so reduced motion (Windows animation effects off) asks
+    /// for a steady block the VT way. A program may still change it.
+    /// </summary>
+    private static string CursorStyleSequence => SystemParameters.ClientAreaAnimation ? "\u001b[1 q" : "\u001b[2 q";
+
+    /// <summary>0xRRGGBB as a Win32 COLORREF (0x00BBGGRR).</summary>
+    private static uint Rgb(int rgb) => (uint)(((rgb >> 16) & 0xFF) | (rgb & 0xFF00) | ((rgb & 0xFF) << 16));
+
+    private static HwndHost? FindHwndHost(DependencyObject root)
+    {
+        if (root is HwndHost host)
+        {
+            return host;
+        }
+
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            if (FindHwndHost(VisualTreeHelper.GetChild(root, i)) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private void OnTerminalResized(uint columns, uint rows)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(() => OnTerminalResized(columns, rows));
+            return;
+        }
+
+        _columns = Math.Max(columns, 1);
+        _rows = Math.Max(rows, 1);
+        _session?.Resize(_columns, _rows);
+        if (IsConnected)
+        {
+            UpdateConnectedStatus();
+        }
+    }
 
     private void TerminalFailed(string reason)
     {
@@ -578,207 +562,325 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ShowMessage($"{reason} · close this tab and open a new one", "Bad");
     }
 
-    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    private void FocusTerminal()
     {
-        try
+        if (_terminal is null)
         {
-            using JsonDocument document = JsonDocument.Parse(e.WebMessageAsJson);
-            JsonElement root = document.RootElement;
-            string type = root.TryGetProperty("t", out JsonElement t) ? t.GetString() ?? string.Empty : string.Empty;
-            switch (type)
-            {
-                case "ready":
-                    _terminalReady?.TrySetResult();
-                    if (!SystemParameters.ClientAreaAnimation)
-                    {
-                        _ = SetCursorBlinkAsync(false);
-                    }
-
-                    goto case "size";
-                case "size":
-                    if (root.TryGetProperty("c", out JsonElement c) && c.TryGetUInt32(out uint columns) && columns > 0)
-                    {
-                        _columns = columns;
-                    }
-
-                    if (root.TryGetProperty("r", out JsonElement r) && r.TryGetUInt32(out uint rows) && rows > 0)
-                    {
-                        _rows = rows;
-                    }
-
-                    _session?.Resize(_columns, _rows);
-                    if (IsConnected)
-                    {
-                        UpdateConnectedStatus();
-                    }
-
-                    break;
-
-                case "in":
-                    if (root.TryGetProperty("d", out JsonElement d) && d.GetString() is { Length: > 0 } text)
-                    {
-                        _session?.Write(Encoding.UTF8.GetBytes(text));
-                    }
-
-                    break;
-
-                case "ack":
-                    if (root.TryGetProperty("n", out JsonElement n) && n.TryGetInt64(out long acked) && acked > 0)
-                    {
-                        OnTerminalAck(acked);
-                    }
-
-                    break;
-
-                case "copy":
-                    _ = CopySelectionAsync();
-                    break;
-
-                case "paste":
-                    _ = PasteAsync();
-                    break;
-
-                case "tab":
-                    if (root.TryGetProperty("a", out JsonElement action) && action.GetString() is { Length: > 0 } name)
-                    {
-                        TabKeyPressed?.Invoke(name);
-                    }
-
-                    break;
-            }
+            return;
         }
-        catch (JsonException)
+
+        _terminal.Focus();
+        if (_terminalHwnd != IntPtr.Zero)
         {
-            // Ignore malformed messages: they are not part of the bridge.
+            _ = SetFocus(_terminalHwnd);
         }
     }
 
-    private async Task CopySelectionAsync()
+    /// <summary>Copies the selection (the control clears it as it hands it over).</summary>
+    private void CopySelection()
     {
-        if (_webView is null)
+        string? text = _terminal?.GetSelectedText();
+        if (string.IsNullOrEmpty(text))
         {
             return;
         }
 
         try
         {
-            string result = await _webView.ExecuteScriptAsync("window.sshGetSelection()");
-            string? selection = JsonSerializer.Deserialize<string>(result);
-            if (!string.IsNullOrEmpty(selection))
-            {
-                Clipboard.SetText(selection);
-            }
+            Clipboard.SetText(text);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        catch (ExternalException)
         {
-            // Clipboard access can fail while another process owns it.
+            // Another process holds the clipboard; the selection is simply not copied.
         }
     }
 
-    private async Task PasteAsync()
+    /// <summary>
+    /// Pastes the clipboard as typed input, inside bracketed-paste markers when
+    /// the program asked for them (the native control's own paste does not).
+    /// </summary>
+    private void Paste()
     {
-        if (_webView is null || !Clipboard.ContainsText())
+        if (_session is null)
         {
             return;
         }
 
-        string text = Clipboard.GetText();
+        string text;
+        try
+        {
+            if (!Clipboard.ContainsText())
+            {
+                return;
+            }
+
+            text = Clipboard.GetText();
+        }
+        catch (ExternalException)
+        {
+            return;
+        }
+
         if (text.Length == 0)
         {
             return;
         }
 
-        try
-        {
-            string json = JsonSerializer.Serialize(text);
-            await _webView.ExecuteScriptAsync($"window.sshPaste({json})");
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
-        {
-            // Clipboard access can fail while another process owns it.
-        }
+        // Terminals send Enter as CR. A pasted end-of-paste marker would let
+        // the rest of the text escape bracketed paste and run as typed input.
+        text = text.Replace("\r\n", "\r", StringComparison.Ordinal)
+            .Replace('\n', '\r')
+            .Replace("\u001b[201~", string.Empty, StringComparison.Ordinal);
+        _bridge.Send(_bridge.Modes.BracketedPaste ? $"\u001b[200~{text}\u001b[201~" : text);
     }
 
-    private async Task SetCursorBlinkAsync(bool on)
+    /// <summary>
+    /// Sees every mouse message for the terminal window before the native
+    /// control does (it runs in WPF's message loop). The control renders and
+    /// selects but neither reports the mouse to programs nor brackets pastes,
+    /// so those are done here:
+    /// <list type="bullet">
+    /// <item>a program that enabled mouse reporting gets the events (Shift
+    /// bypasses it to select, as in xterm);</item>
+    /// <item>right-click pastes;</item>
+    /// <item>double-click and Shift+double-click copy the word, Shift+drag
+    /// copies a fresh selection (never an extension of an earlier one).</item>
+    /// </list>
+    /// </summary>
+    private void FilterTerminalMessage(ref MSG msg, ref bool handled)
     {
-        if (_webView is null)
+        if (handled || msg.hwnd != _terminalHwnd || msg.message < WmMouseMove || msg.message > WmMouseWheel)
         {
             return;
         }
 
-        try
+        int keys = (int)((long)msg.wParam & 0xFFFF);
+        bool shift = (keys & MkShift) != 0;
+        MouseTracking tracking = _bridge.Modes.Mouse;
+        if (tracking != MouseTracking.None && _session is not null && !shift && !_selectionGesture)
         {
-            await _webView.ExecuteScriptAsync($"window.sshSetCursorBlink({(on ? "true" : "false")})");
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
-        {
-            // The page may not be ready yet.
-        }
-    }
-
-    private async Task FocusTerminalAsync()
-    {
-        if (_webView is null)
-        {
+            handled = true;
+            ReportMouse(msg, keys, tracking);
             return;
         }
 
-        _webView.Focus();
-        try
+        switch (msg.message)
         {
-            await _webView.ExecuteScriptAsync("window.sshFocus()");
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
-        {
-            // The page may not be ready yet.
-        }
-    }
+            case WmRButtonDown or WmRButtonDblClk:
+                handled = true;
+                FocusTerminal();
+                return;
 
-    // ------------------------------------------------------------------- bytes
+            case WmRButtonUp:
+                handled = true;
+                Paste();
+                return;
 
-    private void OnSessionData(byte[] data)
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        int count;
-        lock (_dataGate)
-        {
-            char[] buffer = new char[data.Length + 4];
-            count = _decoder.GetChars(data, 0, data.Length, buffer, 0);
-            _pending.Append(buffer, 0, count);
-        }
-
-        try
-        {
-            Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
-            {
-                if (!_flushTimer.IsEnabled)
+            case WmLButtonDown or WmLButtonDblClk:
+                _gestureClicks = CountClicks(msg);
+                _gestureStart = msg.lParam;
+                if (shift)
                 {
-                    _flushTimer.Start();
+                    _selectionGesture = true;
+                    // Without mouse reporting the control reads Shift as
+                    // "extend the earlier selection": hand it a plain click so
+                    // the selection starts fresh at the pointer. With mouse
+                    // reporting on, Shift is what makes the control select at
+                    // all, so it stays.
+                    _stripShift = tracking == MouseTracking.None;
+                    StripShift(ref msg, keys);
                 }
-            });
-        }
-        catch (InvalidOperationException)
-        {
-            // The tab is closing.
-        }
 
-        // This runs on the session's reader thread: waiting here is the
-        // backpressure. The ack handler re-opens the gate below FlowLow.
-        if (Interlocked.Add(ref _inFlight, count) > FlowHigh)
-        {
-            lock (_flowGate)
-            {
-                while (!_disposed && Interlocked.Read(ref _inFlight) > FlowLow)
+                return;
+
+            case WmMouseMove:
+                if (_selectionGesture)
                 {
-                    _ = Monitor.Wait(_flowGate, 250);
+                    StripShift(ref msg, keys);
                 }
-            }
+
+                return;
+
+            case WmLButtonUp:
+                bool copy = _gestureClicks >= 2 || (_selectionGesture && Distance(msg.lParam, _gestureStart) > 3);
+                if (_selectionGesture)
+                {
+                    StripShift(ref msg, keys);
+                    _selectionGesture = false;
+                }
+
+                if (copy)
+                {
+                    // After the control has finished the selection.
+                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, CopySelection);
+                }
+
+                return;
         }
     }
+
+    private void StripShift(ref MSG msg, int keys)
+    {
+        if (_stripShift)
+        {
+            msg.wParam = (IntPtr)(keys & ~MkShift);
+        }
+    }
+
+    private int CountClicks(MSG msg)
+    {
+        int clicks = msg.message == WmLButtonDblClk ||
+            (unchecked(msg.time - _lastDownTime) <= GetDoubleClickTime() && Distance(msg.lParam, _lastDownPoint) <= 4)
+            ? _gestureClicks + 1
+            : 1;
+        _lastDownTime = msg.time;
+        _lastDownPoint = msg.lParam;
+        return clicks;
+    }
+
+    private void ReportMouse(MSG msg, int keys, MouseTracking tracking)
+    {
+        bool control = (keys & MkControl) != 0;
+        bool alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+        (int column, int row) = CellAt(msg);
+        bool sgr = _bridge.Modes.SgrMouse;
+        string? report = null;
+
+        switch (msg.message)
+        {
+            case WmLButtonDown or WmLButtonDblClk or WmMButtonDown or WmMButtonDblClk or WmRButtonDown or WmRButtonDblClk:
+                int pressed = ButtonOf(msg.message);
+                _buttonsDown |= 1 << pressed;
+                _ = SetCapture(_terminalHwnd);
+                FocusTerminal();
+                report = MouseReport.Encode(pressed, false, false, column, row, alt && tracking != MouseTracking.X10, control && tracking != MouseTracking.X10, sgr);
+                break;
+
+            case WmLButtonUp or WmMButtonUp or WmRButtonUp:
+                int released = ButtonOf(msg.message);
+                _buttonsDown &= ~(1 << released);
+                if (_buttonsDown == 0)
+                {
+                    _ = ReleaseCapture();
+                }
+
+                if (tracking != MouseTracking.X10)
+                {
+                    report = MouseReport.Encode(released, true, false, column, row, alt, control, sgr);
+                }
+
+                break;
+
+            case WmMouseMove:
+                bool held = _buttonsDown != 0;
+                if ((tracking == MouseTracking.AnyEvent || (tracking == MouseTracking.ButtonEvent && held)) &&
+                    (column, row) != _lastMotionCell)
+                {
+                    int button = (_buttonsDown & 1) != 0 ? MouseReport.Left : (_buttonsDown & 2) != 0 ? MouseReport.Middle : held ? MouseReport.Right : -1;
+                    report = MouseReport.Encode(button, false, true, column, row, alt, control, sgr);
+                }
+
+                break;
+
+            case WmMouseWheel:
+                if (tracking != MouseTracking.X10)
+                {
+                    int wheel = (short)(((long)msg.wParam >> 16) & 0xFFFF) > 0 ? MouseReport.WheelUp : MouseReport.WheelDown;
+                    report = MouseReport.Encode(wheel, false, false, column, row, alt, control, sgr);
+                }
+
+                break;
+        }
+
+        _lastMotionCell = (column, row);
+        if (report is not null)
+        {
+            _bridge.Send(report);
+        }
+    }
+
+    private static int ButtonOf(int message) => message switch
+    {
+        WmLButtonDown or WmLButtonUp or WmLButtonDblClk => MouseReport.Left,
+        WmMButtonDown or WmMButtonUp or WmMButtonDblClk => MouseReport.Middle,
+        _ => MouseReport.Right,
+    };
+
+    /// <summary>The zero-based cell under the pointer, clamped to the grid.</summary>
+    private (int Column, int Row) CellAt(MSG msg)
+    {
+        var point = new NativePoint { X = (short)((long)msg.lParam & 0xFFFF), Y = (short)(((long)msg.lParam >> 16) & 0xFFFF) };
+        if (msg.message == WmMouseWheel)
+        {
+            // Wheel messages carry screen coordinates.
+            _ = ScreenToClient(_terminalHwnd, ref point);
+        }
+
+        _ = GetClientRect(_terminalHwnd, out NativeRect client);
+        int width = Math.Max(client.Right - client.Left, 1);
+        int height = Math.Max(client.Bottom - client.Top, 1);
+        int columns = (int)Math.Max(_columns, 1);
+        int rows = (int)Math.Max(_rows, 1);
+        return (Math.Clamp(point.X * columns / width, 0, columns - 1), Math.Clamp(point.Y * rows / height, 0, rows - 1));
+    }
+
+    private static int Distance(IntPtr a, IntPtr b)
+    {
+        int ax = (short)((long)a & 0xFFFF), ay = (short)(((long)a >> 16) & 0xFFFF);
+        int bx = (short)((long)b & 0xFFFF), by = (short)(((long)b >> 16) & 0xFFFF);
+        return Math.Abs(ax - bx) + Math.Abs(ay - by);
+    }
+
+    private const int WmMouseMove = 0x200;
+    private const int WmLButtonDown = 0x201;
+    private const int WmLButtonUp = 0x202;
+    private const int WmLButtonDblClk = 0x203;
+    private const int WmRButtonDown = 0x204;
+    private const int WmRButtonUp = 0x205;
+    private const int WmRButtonDblClk = 0x206;
+    private const int WmMButtonDown = 0x207;
+    private const int WmMButtonUp = 0x208;
+    private const int WmMButtonDblClk = 0x209;
+    private const int WmMouseWheel = 0x20A;
+    private const int MkShift = 0x4;
+    private const int MkControl = 0x8;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetFocus(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetCapture(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll")]
+    private static extern int GetDoubleClickTime();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ScreenToClient(IntPtr hwnd, ref NativePoint point);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetClientRect(IntPtr hwnd, out NativeRect rect);
 
     /// <summary>
     /// A program that was full-screen when the connection ended never undoes its
@@ -791,103 +893,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         // (1000/1002/1003/1005/1006/1015/1016), focus reporting (1004),
         // bracketed paste (2004), application cursor keys (1), cursor shown
         // (25), full scroll region, ASCII charset, default colours.
-        const string reset =
+        _bridge.Show(
             "\u001b[?1049l\u001b[?1047l\u001b[?47l" +
             "\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?1016l" +
-            "\u001b[?1004l\u001b[?2004l\u001b[?1l\u001b[?25h\u001b[r\u001b(B\u001b[0m";
-        lock (_dataGate)
-        {
-            _pending.Append(reset);
-        }
-
-        _ = Interlocked.Add(ref _inFlight, reset.Length);
-        _flushTimer.Start();
+            "\u001b[?1004l\u001b[?2004l\u001b[?1l\u001b[?25h\u001b[r\u001b(B\u001b[0m" + CursorStyleSequence);
     }
-
-    private void OnTerminalAck(long count)
-    {
-        if (Interlocked.Add(ref _inFlight, -count) <= FlowLow)
-        {
-            ReleaseFlow();
-        }
-    }
-
-    private void ReleaseFlow()
-    {
-        lock (_flowGate)
-        {
-            Monitor.PulseAll(_flowGate);
-        }
-    }
-
-    private void FlushPending()
-    {
-        if (_disposed)
-        {
-            _flushTimer.Stop();
-            lock (_dataGate)
-            {
-                _pending.Clear();
-            }
-
-            return;
-        }
-
-        string? text = null;
-        lock (_dataGate)
-        {
-            if (_pending.Length > 0)
-            {
-                text = _pending.ToString();
-                _pending.Clear();
-            }
-        }
-
-        if (text is not null)
-        {
-            // Held back until the page listens (see EnsureTerminalAsync).
-            CoreWebView2? core = TerminalReady ? _webView?.CoreWebView2 : null;
-            if (core is null)
-            {
-                lock (_dataGate)
-                {
-                    _pending.Insert(0, text);
-                }
-
-                return;
-            }
-
-            try
-            {
-                core.PostWebMessageAsString(text);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
-            {
-                // The browser went away between the check and the post. This
-                // text is lost and no ack will come for it: release the reader
-                // and say that the terminal is gone.
-                OnTerminalAck(text.Length);
-                TerminalFailed($"the terminal stopped ({ex.GetType().Name})");
-                return;
-            }
-
-            TextDisplayed?.Invoke(text);
-        }
-
-        bool empty;
-        lock (_dataGate)
-        {
-            empty = _pending.Length == 0;
-        }
-
-        if (empty)
-        {
-            _flushTimer.Stop();
-        }
-    }
-
-    /// <summary>Test hook: the text just handed to xterm.js.</summary>
-    internal event Action<string>? TextDisplayed;
 
     // ------------------------------------------------------------------- state
 
@@ -907,6 +917,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
             Session? session = _session;
             _session = null;
+            _bridge.Session = null;
             _connected = false;
             if (session is not null)
             {
@@ -1111,6 +1122,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private async void SessionView_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        // WPF sees keys before the native terminal does; these two are ours.
+        if (IsConnected && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key is Key.C or Key.V)
+        {
+            e.Handled = true;
+            if (e.Key == Key.C)
+            {
+                CopySelection();
+            }
+            else
+            {
+                Paste();
+            }
+
+            return;
+        }
+
         if (e.Key != Key.Enter || IsConnected || _connecting || Keyboard.FocusedElement is Button)
         {
             return;

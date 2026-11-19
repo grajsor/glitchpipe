@@ -99,7 +99,7 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <!-- WPF cannot draw over WebView2 (airspace), so the busy line is
+                <!-- WPF cannot draw over the native terminal window (airspace), so the busy line is
                      inside the card above the terminal, not on top of it. -->
                 <Grid x:Name="BusyLine"
                       Grid.Row="0"

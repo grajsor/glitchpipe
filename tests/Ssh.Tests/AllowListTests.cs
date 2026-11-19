@@ -114,7 +114,7 @@ public sealed class AllowListTests
 
         Assert.AreEqual("mlkem768x25519-sha256", info.KeyExchangeAlgorithms.Keys.First());
         Assert.AreEqual("ssh-ed25519", info.HostKeyAlgorithms.Keys.First());
-        Assert.AreEqual("chacha20-poly1305@openssh.com", info.Encryptions.Keys.First());
+        Assert.AreEqual(AllowList.Cipher[0], info.Encryptions.Keys.First());
         Assert.AreEqual("hmac-sha2-512-etm@openssh.com", info.HmacAlgorithms.Keys.First());
     }
 }

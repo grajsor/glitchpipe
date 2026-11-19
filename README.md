@@ -1,12 +1,14 @@
 # ssh
 
-A Windows SSH client: one host per tab, a real xterm-compatible terminal, and a
-deliberately modern algorithm allow-list. Revision 1 of [PLAN.md](PLAN.md), in
-.NET 11 / WPF, with the look from [DESIGNGUIDE.md](DESIGNGUIDE.md).
+A Windows SSH client: one host per tab, a real xterm-compatible terminal (the
+Windows Terminal control), and a deliberately modern algorithm allow-list.
+Revision 1 of [PLAN.md](PLAN.md), in .NET 11 / WPF, with the look from
+[DESIGNGUIDE.md](DESIGNGUIDE.md).
 
 ## Requirements
 
-- Windows 10/11 with the WebView2 Runtime (it ships with Windows 11).
+- Windows 10/11 (x64). Nothing else to install: the terminal is a native
+  control inside the exe.
 - .NET 11 SDK (`11.0.100` used here) to build.
 - WSL with an Ubuntu distribution for the live tests. The tests use the WSL
   sshd fixture on `localhost:2222–2224`; without it they are **Inconclusive**,
@@ -52,40 +54,49 @@ localhost forwarding is off.
 When trying the fixture by hand, point the key field at the **absolute path** of
 `tests\sshd\out\client_ed25519` (or `client_ecdsa384`, `client_rsa3072`,
 `client_ed25519_enc`). Those keys are not in the app's key dropdown, which lists
-only `~/.ssh/id_*`; using your own key there gets the expected
-`authentication failed: the server refused the key ~/.ssh/id_ed25519`. The
-message now names the refused key so this is visible without reading the server
-log.
+only `~/.ssh/id_*`. With your own key the fixture refuses it, and the message
+names the key: `authentication failed: the server refused the key ~/.ssh/id_ed25519`.
 
-The 66 unit and live tests cover `known_hosts` parsing/matching/appending
-(hashed, wildcard and negated patterns, `@revoked` including `@revoked *`,
-lowercase host names), host names that would corrupt a known_hosts line, the
-exact applied allow-list, and the live behaviour: all three key types, RSA
-signing with `rsa-sha2-512`, encrypted/wrong key, password and
-keyboard-interactive, ML-KEM negotiation, `TERM`/`COLORTERM`, the legacy
-failure before auth, unknown, changed and revoked host keys, preferring a host
-key type that known_hosts already holds, and that 32 MB of output is not kept
-in memory after delivery.
+The 85 unit and live tests cover:
+- **known_hosts:** parsing, matching and appending, with hashed, wildcard and
+  negated patterns, `@revoked` including `@revoked *`, and host names
+  lowercased and IP literals canonical, as ssh(1) does. Host names that would
+  corrupt a known_hosts line are rejected.
+- **The allow-list** as actually applied.
+- **The terminal bridge:** mode tracking (mouse, SGR, bracketed paste), mouse
+  report encodings, UTF-8 split across reads, and that the native terminal
+  binaries are signed by Microsoft.
+- **Live behaviour:**
+  - all three key types, RSA signing with `rsa-sha2-512`, encrypted and wrong
+    keys, password and keyboard-interactive;
+  - ML-KEM negotiation, `TERM`/`COLORTERM`, the legacy failure before auth;
+  - unknown, changed and revoked host keys, and preferring a host key type
+    known_hosts already holds;
+  - 32 MB of output not kept in memory after delivery.
 
-The 11 acceptance tests (`TestCategory=Acceptance`, only with
+The 12 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe; see [ACCEPTANCE.md](ACCEPTANCE.md).
 
 ## Smoke test
 
 ```powershell
-pwsh -File smoke.ps1                      # artifacts/publish/Ssh.App.exe
-pwsh -File smoke.ps1 -Exe src\Ssh.App\bin\Release\net11.0-windows\Ssh.App.exe
+pwsh -File smoke.ps1 -Exe .\Ssh.App.exe
 ```
 
 It starts the exe, finds the window through UI Automation, checks the connect
 row and its accessible names, the `new` tab pill and the `not connected` text,
 closes the window, and exits with the number of failures.
 
-PLAN.md section 7 is in [ACCEPTANCE.md](ACCEPTANCE.md): almost all of it is
-automated by the acceptance tests, which use UI Automation and the WebView2
-DevTools protocol and send no OS keystrokes. What still needs a person (a real
-host, keyboard-only use, mouse, 150 % DPI, window chrome, the look) is listed
-there.
+PLAN.md section 7 is in [ACCEPTANCE.md](ACCEPTANCE.md). Almost all of it is
+automated by the acceptance tests, which never use OS keystrokes or the mouse.
+They work through:
+- UI Automation, for the WPF controls and the terminal's text;
+- window messages posted to the app's own terminal window, for typing and
+  clicks;
+- captures of that window, for exact colours.
+
+What still needs a person is listed there: a real host, keyboard shortcuts,
+mouse gestures with a real Shift key, 150 % DPI, window chrome and the look.
 
 ## Publish
 
@@ -98,98 +109,158 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 ```
 
 `IncludeAllContentForSelfExtract` is required for .NET 11 WPF single-file: the
-C++/CLI `DirectWriteForwarder.dll` does not load from inside the bundle. The
-whole bundle is extracted to `%TEMP%\.net\Ssh.App\<hash>` on first start; the
-published folder then contains exactly one file:
+C++/CLI `DirectWriteForwarder.dll` does not load from inside the bundle. It
+also carries the terminal's native `Microsoft.Terminal.Control.dll`. The whole
+bundle is extracted to `%TEMP%\.net\Ssh.App\<hash>` on first start. The SDK
+warns about this mode (`NETSDK1244`); that is expected, not an error.
+
+The published folder then contains exactly one file:
 
 ```
-Ssh.App.exe   153,793,492 bytes (146.7 MiB)
+Ssh.App.exe   152,666,215 bytes (145.6 MiB)
 ```
 
-The exe was verified from a fresh folder containing only that file: it started
-in 0.6 s and connected to the fixture. It is unsigned, so SmartScreen may show
-"Windows protected your PC" for a fresh local build.
+The exe is unsigned, so SmartScreen may show "Windows protected your PC" for a
+fresh local build.
 
 ## What revision 1 does
 
-- `user@host[:port]`, host key checked against `~/.ssh/known_hosts` (plain,
-  hashed, comma lists, `[host]:port`, `@revoked`; `@cert-authority` ignored).
-  Unknown keys ask with the SHA256 fingerprint and **No** default; accepted
-  keys are appended. A changed key is a hard failure with no override.
-- Private keys (OpenSSH ed25519/ecdsa/rsa with `rsa-sha2-*`) or a password sent
-  as `password` or `keyboard-interactive`. Encrypted keys prompt in place for
-  the passphrase; nothing is persisted.
-- One shell per tab over `xterm-256color` with `IUTF8`, `ERASE=0x7F` and
-  `COLORTERM=truecolor`. ANSI 16, the 256-colour cube, and 24-bit TrueColor are
-  rendered by xterm.js 6.0.0 (fit 0.11.0, webgl 0.19.0, unicode11 0.9.0,
-  vendored in `src/Ssh.App/term/`).
-- Tabs with state words (`connecting`, `closed`, `failed`), `+`, middle-click
-  and context-menu close, `Ctrl+Shift+T/W`, `Ctrl+Tab`/`Ctrl+Shift+Tab`, and a
-  count in the window-close confirmation.
-- Status line with the negotiated KEX, cipher, host-key algorithm, fingerprint
-  and grid size.
+- **Host keys:** `user@host[:port]`, checked against `~/.ssh/known_hosts`
+  (plain, hashed, patterns, `[host]:port`, `@revoked`; `@cert-authority`
+  ignored).
+  - Unknown keys ask with the SHA256 fingerprint and **No** as the default;
+    accepted keys are appended.
+  - A changed key is a hard failure with no override.
+  - Key types already on record are preferred in negotiation.
+- **Authentication:** private keys (OpenSSH ed25519/ecdsa/rsa with
+  `rsa-sha2-*`) or a password sent as `password` or `keyboard-interactive`.
+  Encrypted keys prompt in place for the passphrase; nothing is persisted.
+- **Terminal:** one shell per tab over `xterm-256color` with `IUTF8`,
+  `ERASE=0x7F` and `COLORTERM=truecolor`. ANSI 16, the 256-colour cube and
+  24-bit TrueColor are rendered by the Windows Terminal control
+  (Microsoft.Terminal.Wpf 1.25).
+- **Tabs:** state words (`connecting`, `closed`, `failed`), `+`,
+  middle-click and context-menu close, `Ctrl+Shift+T/W`,
+  `Ctrl+Tab`/`Ctrl+Shift+Tab`, and a count in the window-close confirmation.
+- **Copy and paste:**
+  - `Ctrl+Shift+C` copies the selection.
+  - Double-click and `Shift`+double-click copy the word under the pointer.
+  - `Shift`+drag copies a fresh selection.
+  - `Ctrl+Shift+V` and right-click paste, bracketed when the program asked.
+- **Mouse:** reported to programs that ask for it (tmux, vim, htop), in SGR or
+  legacy encoding.
+- **Status line:** the negotiated KEX, cipher, host-key algorithm,
+  fingerprint and grid size.
 
 Not in revision 1: agent/Pageant, port forwarding, SFTP, jump hosts,
 `~/.ssh/config`, certificates, saved passwords, a Log page, a light theme.
 
 ## Notes from the implementation
 
-**SSH.NET 2026.0.1 environment request.** `ShellStream.ChangeWindowSize` and
-`TerminalModes.IUTF8` are public, as PLAN.md assumed. A public `env` channel
-request is not: `EnvironmentVariableRequestInfo` and
-`ChannelSession.SendEnvironmentVariableRequest` are internal, and
-`ConnectionInfo.ChannelRequests` only registers *inbound* request types. An
-OpenSSH server also only accepts `env` while the session is still larval
-(before the shell request). `Session.OpenShellWithEnvironment` therefore uses
-the pinned library's own channel through `ShellStream`'s non-public
-constructor and drives it in the correct order: open, pty, `env
-COLORTERM=truecolor`, shell. If those internals ever move, it falls back to the
-public `CreateShellStream` and the shell still opens (only `COLORTERM` is
-missing). `LiveTests.Shell_advertises_xterm_256color_and_truecolor` proves the
-result with `echo "$TERM $COLORTERM"` → `xterm-256color truecolor`.
+**The terminal is the Windows Terminal control.**
+- **What it is:** Microsoft.Terminal.Wpf, the WPF control from the Windows
+  Terminal codebase, with its native VT parser and renderer.
+- **Where it comes from:** `CI.Microsoft.Terminal.Wpf` 1.25.260303002 on
+  nuget.org. That package is a third-party repackage of Microsoft's CI build;
+  the binaries inside are Authenticode-signed by Microsoft Corporation, and
+  `TerminalBridgeTests.Terminal_binaries_are_signed_by_microsoft` checks that
+  on every test run.
+- **Why:** it replaced xterm.js in WebView2, which cost about twice the CPU
+  and three times the memory (documentation/BENCHMARKS.md).
+
+**What the control does not do, and this app does** (`TerminalBridge.cs`,
+`SessionView.FilterTerminalMessage`):
+- **How:** the app tracks the program's terminal modes from the output stream
+  (mouse tracking and encoding, bracketed paste) and sees every mouse message
+  for the terminal window before the control does.
+- **Mouse reporting:** programs that enabled it get the events.
+- **Paste:** right-click and `Ctrl+Shift+V` paste through the app, with
+  bracketed-paste markers when the program asked for them. A pasted
+  end-of-paste marker is stripped, so pasted text cannot escape.
+- **Copy gestures:** double-click, Shift+double-click and Shift+drag copy.
+  The control clears its selection as it hands the text over.
+- **Shift with mouse reporting on:** Shift bypasses reporting, so the control
+  selects. It reads the physical Shift key for this, so the tests cannot
+  check it.
+- **Reduced motion:** with Windows animation effects off, the app asks for a
+  steady cursor with `DECSCUSR 2`. The control ignores the theme's cursor
+  style for blinking.
+
+**Output path.** The session drains SSH.NET's `ShellStream` with a read loop;
+its `DataReceived` event alone leaves every byte in its buffer. The reader
+decodes UTF-8 and hands the text straight to the control, which parses it
+synchronously on that thread. That is the backpressure: no acknowledgements
+or flow window are needed. More than 1 MiB unread in `ShellStream` also
+pauses SSH.NET's receive thread, and with it TCP. Endless output (`yes`)
+holds memory flat (241 → 223 MB), and `Ctrl+C` reaches the prompt in about
+110 ms.
+
+**Cipher order.** The allow-list is unchanged; only its order follows the
+CPU. With AES instructions AES-256-GCM goes first: SSH.NET needs 0.55 s
+instead of ~1.1 s for 96 MB, and the server saves too. Without them ChaCha20
+goes first.
 
 **Terminal colours are not design tokens.** The interface uses the palette in
-`Theme.xaml`; the terminal uses the real ANSI palette set explicitly in
-`term/index.html`. The 16 colours were sampled from a screenshot and match the
-table in PLAN.md exactly (`#0000EE` blue, `#CD0000` red, and so on); the 256
-cube/grey ramp and 24-bit gradients pass through unchanged.
+`Theme.xaml`. The terminal uses the real xterm ANSI palette, set in
+`SessionView.MakeTheme`; the acceptance tests check all 16, the 256 cube/grey
+ramp and 24-bit colours pixel by pixel.
 
-**Memory with tabs.** Every tab owns a WebView2, and inactive tabs are
-collapsed rather than destroyed so their scrollback and programs survive.
-Measured on this machine at 125% DPI by the acceptance tests, counting the app
-**and every WebView2 process it starts** (browser, GPU, utility, one renderer
-per tab): one connected tab ≈ 518 MB working set; five connected tabs running
-`top` ≈ 971 MB working set / 691 MB private. The earlier figure of 219 MB / 161
-MB counted only `Ssh.App.exe`. Shared pages make the working-set sum an upper
-bound; private bytes are the better number.
+**Memory with tabs.** Each tab owns one native terminal. Inactive tabs are
+hidden, not destroyed, so their scrollback and programs survive. Five
+connected tabs running `top` use about 264 MB, all in one process.
 
-**Output flow control.** The session drains SSH.NET's `ShellStream` with a
-read loop (its `DataReceived` event alone leaves every byte in its buffer), and
-xterm.js acknowledges what it has parsed. More than 1 MiB of unparsed text
-pauses the reader, and more than 1 MiB unread in `ShellStream` pauses SSH.NET's
-receive thread and with it TCP. Endless output (`yes`) therefore holds memory
-flat and `Ctrl+C` shows within ~70 ms; 50 MB of `base64` takes ~1.8 s.
+**SSH.NET 2026.0.1 environment request.** A public `env` channel request does
+not exist in SSH.NET 2026.0.1:
+- `EnvironmentVariableRequestInfo` and
+  `ChannelSession.SendEnvironmentVariableRequest` are internal;
+- an OpenSSH server only accepts `env` before the shell request.
+
+`Session.OpenShellWithEnvironment` therefore drives the pinned library's own
+channel through `ShellStream`'s non-public constructor: open, pty,
+`env COLORTERM=truecolor`, shell. If those internals move, it falls back to
+the public `CreateShellStream`; the shell still opens, only `COLORTERM` is
+missing.
 
 **tmux TrueColor.** `tmux info | grep -i RGB` shows tmux's `setrgbb`/`setrgbf`
-capabilities, but tmux 3.6's stock `terminal-features` for `xterm*` does not
-include the `RGB` flag, so it also prints `RGB: [missing]`. If you want tmux to
-advertise the flag itself, add this on the remote side (not in this client):
+capabilities. tmux 3.6's stock `terminal-features` for `xterm*` does not
+include the `RGB` flag, so it also prints `RGB: [missing]`. To have tmux
+advertise the flag, add this on the remote side (not in this client):
 
 ```
 set -as terminal-features 'xterm*:RGB'
 ```
 
-**tmux/vim/htop/less** were exercised against the fixture: vim reflows on
-resize, `Esc` reaches vim, `Ctrl+C` interrupts, multi-line pasted text is
-bracketed by bash, `exit` closes the tab cleanly, emoji and CJK keep their
-width, and `htop`/`tmux` render with colour and the alternate screen.
+## Benchmarks
+
+Full tables, method and explanation:
+[documentation/BENCHMARKS.md](documentation/BENCHMARKS.md).
+
+Compared with Windows Terminal 1.25 + `ssh.exe` 9.5 on the same server, in the
+same session:
+
+| | Windows Terminal + ssh.exe | this app |
+|---|---:|---:|
+| Plain text | 54.8 MB/s | 50.9 MB/s |
+| Colour-heavy output | 77.2 MB/s | 85.4 MB/s |
+| Client CPU, 96 MB | 1.94 s | 1.61 s |
+| Memory, one session | ~243 MB | ~248 MB |
+
+The first version (xterm.js in WebView2) managed 34.1 / 44.3 MB/s and used
+3.89 s of CPU and ~714 MB.
+
+```powershell
+$env:SSH_BENCH = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
+dotnet test tests/Ssh.Tests -c Release --filter TestCategory=Benchmark --logger "console;verbosity=detailed"
+```
 
 ## Layout
 
 ```
 ssh.slnx, Directory.Build.props, build.ps1, smoke.ps1
 AGENTS.md (how the project is kept), ACCEPTANCE.md, RECOMMENDATIONS.md
-src/Ssh.App/        WPF app, Theme.xaml, Session.cs, KnownHosts.cs, term/
-tests/Ssh.Tests/    KnownHostsTests, AllowListTests, LiveTests, AcceptanceTests (+ AppDriver)
+src/Ssh.App/        WPF app, Theme.xaml, Session.cs, KnownHosts.cs, AllowList.cs, TerminalBridge.cs
+tests/Ssh.Tests/    KnownHostsTests, AllowListTests, TerminalBridgeTests, LiveTests,
+                    AcceptanceTests (+ AppDriver), Benchmarks
 tests/sshd/         up.sh, down.sh, modern.conf, kbd.conf, legacy.conf
+documentation/      BENCHMARKS.md
 ```

@@ -8,16 +8,27 @@
     <AssemblyName>Ssh.App</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon />
+    <!-- The terminal control ships x64/arm64/x86 native builds; pick one. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+    <!--
+      The Windows Terminal control (native VT parser and renderer). The NuGet
+      package is a third-party repackage of Microsoft's CI build; the binaries
+      inside are Authenticode-signed by Microsoft Corporation, which
+      TerminalBinaryTests checks on every test run.
+    -->
+    <PackageReference Include="CI.Microsoft.Terminal.Wpf" Version="1.25.260303002" />
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- xterm.js files are served from this folder through a virtual host mapping. -->
-    <Content Include="term\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
+  <!-- The package ships an 85 MB native .pdb next to the DLL; it is not part of the app. -->
+  <Target Name="DropPackagePdbs" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
 
 </Project>
