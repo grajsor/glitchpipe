@@ -327,6 +327,16 @@ and re-check every contrast pair.
 }
 ```
 
+### 3.8 Terminal content
+
+Terminal content is not interface, and its colours are not design tokens. A
+terminal emulator must render the standard ANSI palette so that programs can
+predict what their escapes mean; re-theming it with `Panel`, `Acc` and the rest
+would make `ls`, vim and htop lie. `ssh` therefore sets the 16 ANSI colours,
+the default background and foreground explicitly in `term/index.html`, and
+passes 256-colour and 24-bit escapes through unchanged. No `Theme.xaml` token is
+added for terminal content, and the terminal card's black well is not `Bg`.
+
 ---
 
 ## 4. Typography
@@ -1309,3 +1319,20 @@ reference's to fix.
 | 15 | Focus on job-row icons and filter clear | `FocusVisualStyle` is null and there is no focus trigger | 1 px `Acc` focus border like other buttons |
 | 16 | Screen-reader table access | `QuietDataGrid`/`QuietItemsControl` return null automation peers | keep table semantics; see 8.1 |
 | 17 | Icon-button names | job icons and caption buttons do not set `AutomationProperties.Name` (the clear button does) | set an accessible name on every icon-only button |
+
+---
+
+## 15. ssh addendum (this application)
+
+Deliberate departures from this guide for a terminal client. Everything else
+follows sections 1–13.
+
+| # | Area | Decision |
+|---|---|---|
+| 1 | Terminal keys | Inside the terminal every key goes to the remote, including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`. Copy is `Ctrl+Shift+C` (no copy-on-select); paste is `Ctrl+Shift+V` or right-click. When the remote enabled bracketed paste, xterm.js wraps pasted text in it. |
+| 2 | Terminal colours | The ANSI palette from section 3.8, not design tokens; 256-colour and 24-bit escapes pass through unchanged. |
+| 3 | Tab pills | Header pills per 6.2 with a state word (`connecting`, `closed`, `failed`); names shrink with `…`; the trailing `+` is an action, not a view. Colour reinforces the word, never replaces it. |
+| 4 | Confirmation dialogs | Native `MessageBox`, Yes/No, **No** default: unknown host key, close a connected tab, close the window with connected tabs. Changed host keys never prompt. |
+| 5 | Status line | 11 px `Dim`; a disconnected reason is `Bad` when it is a failure and stays `Dim` for a normal close. |
+| 6 | Busy line | The 2 px `Acc` sweep sits in the terminal card above WebView2 (WPF cannot draw over the HWND) and is disabled when `SystemParameters.ClientAreaAnimation` is false; the xterm cursor blink is switched off with it. |
+| 7 | Terminal content | xterm.js content is its own surface, painted `#000000`, and is never given a design token or a light theme. |

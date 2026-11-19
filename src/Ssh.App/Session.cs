@@ -80,6 +80,8 @@ public sealed partial class Session : IAsyncDisposable
     private bool _disposed;
     private string? _hostKeyReject;
     private string? _lastError;
+    private CancellationTokenSource? _monitor;
+    private int _closedRaised;
 
     public event Action<byte[]>? DataReceived;
 
@@ -353,6 +355,9 @@ public sealed partial class Session : IAsyncDisposable
         shell.DataReceived += (_, e) => DataReceived?.Invoke(e.Data);
         shell.Closed += (_, _) => OnShellClosed();
         shell.ErrorOccurred += (_, e) => _lastError = OneLine(e.Exception.Message);
+
+        _monitor = new CancellationTokenSource();
+        _ = MonitorConnectionAsync(_monitor.Token);
     }
 
     public void Write(ReadOnlySpan<byte> data)
@@ -385,6 +390,7 @@ public sealed partial class Session : IAsyncDisposable
 
         _disposed = true;
         _disposing = true;
+        _monitor?.Cancel();
 
         ShellStream? shell;
         SshClient? client;
@@ -417,8 +423,41 @@ public sealed partial class Session : IAsyncDisposable
             // Shutdown best effort.
         }
 
+        _monitor?.Dispose();
+        _monitor = null;
         keyFile?.Dispose();
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// ShellStream disposes itself when the session drops but does not raise
+    /// Closed; poll the client so a killed server or lost socket reaches the
+    /// UI even when no data was flowing.
+    /// </summary>
+    private async Task MonitorConnectionAsync(CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                await Task.Delay(500, token).ConfigureAwait(false);
+                SshClient? client = _client;
+                if (client is null)
+                {
+                    return;
+                }
+
+                if (!client.IsConnected)
+                {
+                    RaiseClosed(_lastError is { Length: > 0 } error ? error : "connection lost");
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // DisposeAsync cancelled the monitor.
+        }
     }
 
     private void VerifyHostKey(
@@ -507,14 +546,15 @@ public sealed partial class Session : IAsyncDisposable
         }
     }
 
-    private void OnShellClosed()
+    private void OnShellClosed() => RaiseClosed(_lastError is { Length: > 0 } ? _lastError : "connection closed");
+
+    private void RaiseClosed(string reason)
     {
-        if (_disposing)
+        if (_disposing || Interlocked.Exchange(ref _closedRaised, 1) != 0)
         {
             return;
         }
 
-        string reason = _lastError is { Length: > 0 } ? _lastError : "connection closed";
         Closed?.Invoke(reason);
     }
 

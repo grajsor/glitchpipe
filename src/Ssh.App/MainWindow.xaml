@@ -98,6 +98,7 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Button Style="{StaticResource TabPill}"
+                                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
                                             Tag="{Binding View.IsActive, Converter={StaticResource OnOff}}"
                                             Click="TabPill_Click"
                                             MouseDown="TabPill_MouseDown"
@@ -128,6 +129,7 @@
 
                         <Button x:Name="NewTabButton"
                                 Style="{StaticResource TabPill}"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True"
                                 Content="+"
                                 ToolTip="New tab"
                                 Click="NewTab_Click"

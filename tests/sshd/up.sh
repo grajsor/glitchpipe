@@ -78,6 +78,7 @@ cat "$OUT"/client_ed25519.pub \
 sudo chown sshtest:sshtest /home/sshtest/.ssh/authorized_keys
 sudo chmod 600 /home/sshtest/.ssh/authorized_keys
 
+
 # --- 4. daemons ------------------------------------------------------------
 start_instance() { # start_instance <name> <port> <config>
   local name=$1 port=$2 conf=$3 pidfile="$OUT/$1.pid"
@@ -93,17 +94,22 @@ start_instance() { # start_instance <name> <port> <config>
   # Validate first: a rejected algorithm must fail loudly, not silently.
   sudo "$SSHD" -t -f "$runconf"
   sudo "$SSHD" -D -e -f "$runconf" >"$OUT/$name.log" 2>&1 &
-  local pid=$!
-  echo "$pid" >"$pidfile"
+  local wrapper=$!
+  local pid
   local i
   for i in $(seq 1 100); do
     if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
       exec 3>&- 2>/dev/null || true
       exec 3<&- 2>/dev/null || true
+      # $! is the sudo wrapper; sudo may fork, so record the real listener.
+      pid="$(sudo ss -ltnpH "sport = :$port" 2>/dev/null |
+        sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+      [[ -n $pid ]] || pid=$wrapper
+      echo "$pid" >"$pidfile"
       say "$name up on $port (pid $pid)"
       return 0
     fi
-    if ! sudo kill -0 "$pid" 2>/dev/null; then
+    if ! sudo kill -0 "$wrapper" 2>/dev/null; then
       cat "$OUT/$name.log" >&2 || true
       die "$name died while starting; see out/$name.log"
     fi

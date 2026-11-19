@@ -4,7 +4,8 @@
              xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
              FontFamily="{StaticResource Mono}"
              FontSize="13"
-             Background="Transparent">
+             Background="Transparent"
+             PreviewKeyDown="SessionView_PreviewKeyDown">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -22,7 +23,7 @@
                 <ColumnDefinition Width="8" />
                 <ColumnDefinition Width="300" />
                 <ColumnDefinition Width="8" />
-                <ColumnDefinition Width="92" />
+                <ColumnDefinition Width="112" />
             </Grid.ColumnDefinitions>
 
             <Grid Grid.Column="0">
@@ -77,7 +78,6 @@
             <Button x:Name="ConnectButton"
                     Grid.Column="6"
                     Content="Connect"
-                    automation:AutomationProperties.Name="Connect"
                     automation:AutomationProperties.AutomationId="ConnectButton"
                     Click="ConnectButton_Click" />
         </Grid>
@@ -86,7 +86,6 @@
         <Grid Grid.Row="1" MinHeight="18" Margin="0,0,0,4">
             <TextBlock x:Name="MessageText"
                        Style="{StaticResource Message}"
-                       automation:AutomationProperties.Name="Message"
                        automation:AutomationProperties.AutomationId="MessageLine"
                        Text="" />
         </Grid>
@@ -139,7 +138,6 @@
                    Style="{StaticResource Status}"
                    Margin="0,6,0,0"
                    Text="not connected"
-                   automation:AutomationProperties.Name="Status"
                    automation:AutomationProperties.AutomationId="StatusLine" />
     </Grid>
 </UserControl>
