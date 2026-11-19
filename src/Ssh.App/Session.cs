@@ -368,17 +368,32 @@ public sealed partial class Session : IAsyncDisposable
             return;
         }
 
-        shell.Write(data);
-        // The span overload only fills ShellStream's write buffer; Flush is
-        // what turns it into a channel data message.
-        shell.Flush();
+        try
+        {
+            shell.Write(data);
+            // The span overload only fills ShellStream's write buffer; Flush is
+            // what turns it into a channel data message.
+            shell.Flush();
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or SshException or IOException or SocketException)
+        {
+            // A keystroke races a dying connection; the status line reports it.
+        }
     }
 
     public void Resize(uint columns, uint rows)
     {
         Columns = Math.Max(columns, 1);
         Rows = Math.Max(rows, 1);
-        _shell?.ChangeWindowSize(Columns, Rows, Columns * CellPixelWidth, Rows * CellPixelHeight);
+
+        try
+        {
+            _shell?.ChangeWindowSize(Columns, Rows, Columns * CellPixelWidth, Rows * CellPixelHeight);
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or SshException or IOException or SocketException)
+        {
+            // The terminal may resize one last time while the session closes.
+        }
     }
 
     public ValueTask DisposeAsync()

@@ -43,7 +43,8 @@ Generated keys, the random password and the logs live in `tests/sshd/out/`
 is `fixture-passphrase`. `SSH_TEST_HOST` overrides `127.0.0.1` if WSL's
 localhost forwarding is off.
 
-The 42 tests cover `known_hosts` parsing/matching/appending, the exact applied
+The 44 tests cover `known_hosts` parsing/matching/appending (including
+`@revoked` taking precedence over an earlier matching entry), the exact applied
 allow-list, and the live behaviour: all three key types, RSA signing with
 `rsa-sha2-512`, encrypted/wrong key, password and keyboard-interactive, ML-KEM
 negotiation, `TERM`/`COLORTERM`, the legacy failure before auth, and unknown,
@@ -59,6 +60,11 @@ pwsh -File smoke.ps1 -Exe src\Ssh.App\bin\Release\net11.0-windows\Ssh.App.exe
 It starts the exe, finds the window through UI Automation, checks the connect
 row and its accessible names, the `new` tab pill and the `not connected` text,
 closes the window, and exits with the number of failures.
+
+The human pass from PLAN.md section 7 — real hosts, 150 % DPI, system menu,
+keyboard-only, five tabs with `top` — is written out as a checklist in
+[ACCEPTANCE.md](ACCEPTANCE.md). It is meant to be driven by a person: the
+window-level keystrokes must not be automated over someone else's desktop.
 
 ## Publish
 
@@ -150,7 +156,7 @@ width, and `htop`/`tmux` render with colour and the alternate screen.
 ## Layout
 
 ```
-ssh.slnx, Directory.Build.props, smoke.ps1
+ssh.slnx, Directory.Build.props, smoke.ps1, ACCEPTANCE.md
 src/Ssh.App/        WPF app, Theme.xaml, Session.cs, KnownHosts.cs, term/
 tests/Ssh.Tests/    KnownHostsTests, AllowListTests, LiveTests
 tests/sshd/         up.sh, down.sh, modern.conf, kbd.conf, legacy.conf

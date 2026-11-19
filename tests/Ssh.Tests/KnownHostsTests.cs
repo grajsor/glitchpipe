@@ -117,6 +117,18 @@ public sealed class KnownHostsTests
     }
 
     [TestMethod]
+    public void Match_after_a_mismatched_entry_of_the_same_type_is_known()
+    {
+        byte[] right = Blob(9, 1);
+        string file =
+            $"example.com ssh-ed25519 {Convert.ToBase64String(Blob(9, 2))}\n" +
+            $"example.com ssh-ed25519 {Convert.ToBase64String(right)}\n";
+        var hosts = new KnownHosts(Write(file));
+
+        Assert.AreEqual(KnownHostsState.Known, hosts.Check("example.com", 22, "ssh-ed25519", right).State);
+    }
+
+    [TestMethod]
     public void Different_key_for_same_type_is_changed_with_stored_fingerprint()
     {
         byte[] stored = Blob(4, 4, 4);
@@ -133,6 +145,18 @@ public sealed class KnownHostsTests
     {
         byte[] blob = Blob(6, 6, 6);
         var hosts = new KnownHosts(Write($"@revoked example.com ssh-ed25519 {Convert.ToBase64String(blob)}\n"));
+
+        Assert.AreEqual(KnownHostsState.Revoked, hosts.Check("example.com", 22, "ssh-ed25519", blob).State);
+    }
+
+    [TestMethod]
+    public void Revoked_marker_beats_an_earlier_known_entry()
+    {
+        byte[] blob = Blob(6, 6, 6);
+        string file =
+            $"example.com ssh-ed25519 {Convert.ToBase64String(blob)}\n" +
+            $"@revoked example.com ssh-ed25519 {Convert.ToBase64String(blob)}\n";
+        var hosts = new KnownHosts(Write(file));
 
         Assert.AreEqual(KnownHostsState.Revoked, hosts.Check("example.com", 22, "ssh-ed25519", blob).State);
     }

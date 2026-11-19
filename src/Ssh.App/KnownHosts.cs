@@ -60,6 +60,8 @@ public sealed class KnownHosts
         string wantedType = NormalizeKeyType(keyType);
         string? storedType = null;
         string? storedFingerprint = null;
+        string? matchedType = null;
+        string? matchedFingerprint = null;
 
         lock (_gate)
         {
@@ -125,10 +127,19 @@ public sealed class KnownHosts
 
                 if (CryptographicOperations.FixedTimeEquals(entryBlob, keyBlob))
                 {
-                    return new KnownHostsResult(
-                        revoked ? KnownHostsState.Revoked : KnownHostsState.Known,
-                        fields[1],
-                        Fingerprint(entryBlob));
+                    // A @revoked entry wins even if a normal entry comes first:
+                    // keep scanning, never return Known early.
+                    if (revoked)
+                    {
+                        return new KnownHostsResult(
+                            KnownHostsState.Revoked,
+                            fields[1],
+                            Fingerprint(entryBlob));
+                    }
+
+                    matchedType ??= fields[1];
+                    matchedFingerprint ??= Fingerprint(entryBlob);
+                    continue;
                 }
 
                 if (!revoked)
@@ -137,6 +148,11 @@ public sealed class KnownHosts
                     storedFingerprint ??= Fingerprint(entryBlob);
                 }
             }
+        }
+
+        if (matchedType is not null)
+        {
+            return new KnownHostsResult(KnownHostsState.Known, matchedType, matchedFingerprint!);
         }
 
         if (storedType is not null)

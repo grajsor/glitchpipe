@@ -144,6 +144,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         _disposed = true;
         _connected = false;
+        _flushTimer.Stop();
+        lock (_dataGate)
+        {
+            _pending.Clear();
+        }
 
         Session? session = _session;
         _session = null;
@@ -341,10 +346,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ConnectButton.IsEnabled = true;
         ConnectButton.Content = "Disconnect";
         PasswordField.Clear();
-        PasswordField.Visibility = Visibility.Collapsed;
-        KeyPathField.Visibility = Visibility.Visible;
-        KeyPlaceholder.Visibility = string.IsNullOrEmpty(KeyPathField.Text) ? Visibility.Visible : Visibility.Collapsed;
         _passphraseMode = false;
+        ApplyAuthVisibility();
         TabTitle = $"{session.User}@{session.Host}";
         ClearBadge();
         ShowMessage(string.Empty, "Dim");
@@ -365,6 +368,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         ConnectButton.Content = "Connect";
         PasswordField.Clear();
+        ApplyAuthVisibility();
         SetBadge("closed", DimBrush);
         ShowMessage(string.Empty, "Dim");
         StatusText.Text = $"disconnected · {reason}";
@@ -398,10 +402,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void EnterPassphraseMode()
     {
         _passphraseMode = true;
-        KeyPathField.Visibility = Visibility.Collapsed;
-        KeyPlaceholder.Visibility = Visibility.Collapsed;
         PasswordField.Clear();
-        PasswordField.Visibility = Visibility.Visible;
+        ApplyAuthVisibility();
         PasswordField.Focus();
     }
 
@@ -409,12 +411,33 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         _passphraseMode = false;
         PasswordField.Clear();
-        if (AuthCombo.SelectedIndex == 0)
+        ApplyAuthVisibility();
+    }
+
+    /// <summary>
+    /// One place decides which of the key-path and password controls is in the
+    /// field: key, password, or the in-place passphrase for an encrypted key.
+    /// </summary>
+    private void ApplyAuthVisibility()
+    {
+        if (KeyPathField is null || PasswordField is null || AuthCombo is null)
         {
-            KeyPathField.Visibility = Visibility.Visible;
-            PasswordField.Visibility = Visibility.Collapsed;
-            KeyPlaceholder.Visibility = string.IsNullOrEmpty(KeyPathField.Text) ? Visibility.Visible : Visibility.Collapsed;
+            return;
         }
+
+        if (_passphraseMode)
+        {
+            KeyPathField.Visibility = Visibility.Collapsed;
+            KeyPlaceholder.Visibility = Visibility.Collapsed;
+            PasswordField.Visibility = Visibility.Visible;
+            return;
+        }
+
+        bool password = AuthCombo.SelectedIndex == 1;
+        KeyPathField.Visibility = password ? Visibility.Collapsed : Visibility.Visible;
+        PasswordField.Visibility = password ? Visibility.Visible : Visibility.Collapsed;
+        KeyPlaceholder.Visibility =
+            !password && string.IsNullOrEmpty(KeyPathField.Text) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // --------------------------------------------------------------- terminal
@@ -652,6 +675,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void OnSessionData(byte[] data)
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         lock (_dataGate)
         {
             char[] buffer = new char[data.Length + 4];
@@ -677,6 +705,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void FlushPending()
     {
+        if (_disposed)
+        {
+            _flushTimer.Stop();
+            lock (_dataGate)
+            {
+                _pending.Clear();
+            }
+
+            return;
+        }
+
         string? text = null;
         lock (_dataGate)
         {
@@ -700,7 +739,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return;
             }
 
-            core.PostWebMessageAsString(text);
+            try
+            {
+                core.PostWebMessageAsString(text);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
+            {
+                // The browser went away between the check and the post.
+                return;
+            }
+
             TextDisplayed?.Invoke(text);
         }
 
@@ -969,20 +1017,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         _passphraseMode = false;
         PasswordField.Clear();
-
-        if (AuthCombo.SelectedIndex == 1)
-        {
-            KeyPathField.Visibility = Visibility.Collapsed;
-            KeyPlaceholder.Visibility = Visibility.Collapsed;
-            PasswordField.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            KeyPathField.Visibility = Visibility.Visible;
-            PasswordField.Visibility = Visibility.Collapsed;
-            KeyPlaceholder.Visibility = string.IsNullOrEmpty(KeyPathField.Text) ? Visibility.Visible : Visibility.Collapsed;
-        }
-
+        ApplyAuthVisibility();
         ShowMessage(string.Empty, "Dim");
     }
 }

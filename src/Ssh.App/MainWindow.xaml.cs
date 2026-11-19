@@ -256,12 +256,9 @@ public partial class MainWindow : Window
         bool maximized = WindowState == WindowState.Maximized;
         Root.Margin = maximized ? new Thickness(8) : new Thickness(0);
         MaximizeGlyph.Data = Geometry.Parse(maximized ? RestoreGlyphData : MaximizeGlyphData);
-        AutomationProperties.SetName(MaximizeGlyph, maximized ? "Restore" : "Maximize");
-        if (MaximizeGlyph.Parent is Button maximizeButton)
-        {
-            AutomationProperties.SetName(maximizeButton, maximized ? "Restore" : "Maximize");
-            maximizeButton.ToolTip = maximized ? "Restore" : "Maximize";
-        }
+        string name = maximized ? "Restore" : "Maximize";
+        AutomationProperties.SetName(MaximizeButton, name);
+        MaximizeButton.ToolTip = name;
     }
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)

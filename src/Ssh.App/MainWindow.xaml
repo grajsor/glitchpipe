@@ -148,7 +148,8 @@
                               Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                               StrokeThickness="1" />
                     </Button>
-                    <Button Style="{StaticResource CaptionButton}"
+                    <Button x:Name="MaximizeButton"
+                            Style="{StaticResource CaptionButton}"
                             Click="Maximize_Click"
                             automation:AutomationProperties.Name="Maximize"
                             automation:AutomationProperties.AutomationId="MaximizeButton"
