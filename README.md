@@ -15,8 +15,14 @@ deliberately modern algorithm allow-list. Revision 1 of [PLAN.md](PLAN.md), in
 ## Build
 
 ```powershell
-dotnet build ssh.slnx -c Release
+.\build.ps1               # dotnet test, then publish .\Ssh.App.exe into this folder
+.\build.ps1 -NoTest       # publish only
+.\build.ps1 -Acceptance   # then the UI acceptance tests against that exe (they open windows)
 ```
+
+`build.ps1` publishes the single-file exe (section Publish) and copies it to
+the repository root as `Ssh.App.exe` (gitignored). For a plain build:
+`dotnet build ssh.slnx -c Release`.
 
 ## Tests
 
@@ -51,12 +57,18 @@ only `~/.ssh/id_*`; using your own key there gets the expected
 message now names the refused key so this is visible without reading the server
 log.
 
-The 45 tests cover `known_hosts` parsing/matching/appending (including
-`@revoked` taking precedence over an earlier matching entry), the exact applied
-allow-list, and the live behaviour: all three key types, RSA signing with
-`rsa-sha2-512`, encrypted/wrong key, password and keyboard-interactive, ML-KEM
-negotiation, `TERM`/`COLORTERM`, the legacy failure before auth, and unknown,
-changed and revoked host keys.
+The 66 unit and live tests cover `known_hosts` parsing/matching/appending
+(hashed, wildcard and negated patterns, `@revoked` including `@revoked *`,
+lowercase host names), host names that would corrupt a known_hosts line, the
+exact applied allow-list, and the live behaviour: all three key types, RSA
+signing with `rsa-sha2-512`, encrypted/wrong key, password and
+keyboard-interactive, ML-KEM negotiation, `TERM`/`COLORTERM`, the legacy
+failure before auth, unknown, changed and revoked host keys, preferring a host
+key type that known_hosts already holds, and that 32 MB of output is not kept
+in memory after delivery.
+
+The 11 acceptance tests (`TestCategory=Acceptance`, only with
+`SSH_ACCEPTANCE=1`) drive the real exe; see [ACCEPTANCE.md](ACCEPTANCE.md).
 
 ## Smoke test
 
@@ -69,10 +81,11 @@ It starts the exe, finds the window through UI Automation, checks the connect
 row and its accessible names, the `new` tab pill and the `not connected` text,
 closes the window, and exits with the number of failures.
 
-The human pass from PLAN.md section 7 — real hosts, 150 % DPI, system menu,
-keyboard-only, five tabs with `top` — is written out as a checklist in
-[ACCEPTANCE.md](ACCEPTANCE.md). It is meant to be driven by a person: the
-window-level keystrokes must not be automated over someone else's desktop.
+PLAN.md section 7 is in [ACCEPTANCE.md](ACCEPTANCE.md): almost all of it is
+automated by the acceptance tests, which use UI Automation and the WebView2
+DevTools protocol and send no OS keystrokes. What still needs a person (a real
+host, keyboard-only use, mouse, 150 % DPI, window chrome, the look) is listed
+there.
 
 ## Publish
 
@@ -90,7 +103,7 @@ whole bundle is extracted to `%TEMP%\.net\Ssh.App\<hash>` on first start; the
 published folder then contains exactly one file:
 
 ```
-Ssh.App.exe   153,781,204 bytes (146.7 MiB)
+Ssh.App.exe   153,793,492 bytes (146.7 MiB)
 ```
 
 The exe was verified from a fresh folder containing only that file: it started
@@ -143,9 +156,19 @@ cube/grey ramp and 24-bit gradients pass through unchanged.
 
 **Memory with tabs.** Every tab owns a WebView2, and inactive tabs are
 collapsed rather than destroyed so their scrollback and programs survive.
-Measured on this machine at 125% DPI: five tabs connected to the fixture at
-`169×33` use about **219 MB working set / 161 MB private**, with one browser
-process. An earlier five-tab mix (two connected, three empty) was 181 MB.
+Measured on this machine at 125% DPI by the acceptance tests, counting the app
+**and every WebView2 process it starts** (browser, GPU, utility, one renderer
+per tab): one connected tab ≈ 518 MB working set; five connected tabs running
+`top` ≈ 971 MB working set / 691 MB private. The earlier figure of 219 MB / 161
+MB counted only `Ssh.App.exe`. Shared pages make the working-set sum an upper
+bound; private bytes are the better number.
+
+**Output flow control.** The session drains SSH.NET's `ShellStream` with a
+read loop (its `DataReceived` event alone leaves every byte in its buffer), and
+xterm.js acknowledges what it has parsed. More than 1 MiB of unparsed text
+pauses the reader, and more than 1 MiB unread in `ShellStream` pauses SSH.NET's
+receive thread and with it TCP. Endless output (`yes`) therefore holds memory
+flat and `Ctrl+C` shows within ~70 ms; 50 MB of `base64` takes ~1.8 s.
 
 **tmux TrueColor.** `tmux info | grep -i RGB` shows tmux's `setrgbb`/`setrgbf`
 capabilities, but tmux 3.6's stock `terminal-features` for `xterm*` does not
@@ -164,8 +187,9 @@ width, and `htop`/`tmux` render with colour and the alternate screen.
 ## Layout
 
 ```
-ssh.slnx, Directory.Build.props, smoke.ps1, ACCEPTANCE.md
+ssh.slnx, Directory.Build.props, build.ps1, smoke.ps1
+AGENTS.md (how the project is kept), ACCEPTANCE.md, RECOMMENDATIONS.md
 src/Ssh.App/        WPF app, Theme.xaml, Session.cs, KnownHosts.cs, term/
-tests/Ssh.Tests/    KnownHostsTests, AllowListTests, LiveTests
+tests/Ssh.Tests/    KnownHostsTests, AllowListTests, LiveTests, AcceptanceTests (+ AppDriver)
 tests/sshd/         up.sh, down.sh, modern.conf, kbd.conf, legacy.conf
 ```

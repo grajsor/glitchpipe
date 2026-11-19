@@ -237,6 +237,85 @@ public sealed class KnownHostsTests
     }
 
     [TestMethod]
+    public void Revoked_wildcard_entry_revokes_the_key_for_every_host()
+    {
+        byte[] blob = Blob(6, 6, 6);
+        string file =
+            $"example.com ssh-ed25519 {Convert.ToBase64String(blob)}\n" +
+            $"@revoked * ssh-ed25519 {Convert.ToBase64String(blob)}\n";
+        var hosts = new KnownHosts(Write(file));
+
+        Assert.AreEqual(KnownHostsState.Revoked, hosts.Check("example.com", 22, "ssh-ed25519", blob).State);
+        Assert.AreEqual(KnownHostsState.Revoked, hosts.Check("other.net", 2222, "ssh-ed25519", blob).State);
+    }
+
+    [TestMethod]
+    public void Wildcard_and_negated_patterns_follow_openssh()
+    {
+        byte[] blob = Blob(4, 4, 4);
+        var hosts = new KnownHosts(Write($"*.corp.example,!bad.corp.example ssh-ed25519 {Convert.ToBase64String(blob)}\n"));
+
+        Assert.AreEqual(KnownHostsState.Known, hosts.Check("db.corp.example", 22, "ssh-ed25519", blob).State);
+        Assert.AreEqual(KnownHostsState.Unknown, hosts.Check("bad.corp.example", 22, "ssh-ed25519", blob).State);
+        Assert.AreEqual(KnownHostsState.Unknown, hosts.Check("corp.example", 22, "ssh-ed25519", blob).State);
+    }
+
+    [TestMethod]
+    public void Host_names_are_matched_and_appended_lowercase()
+    {
+        byte[] blob = Blob(3, 1, 4);
+        string path = Write($"nas.example ssh-ed25519 {Convert.ToBase64String(blob)}\n");
+        var hosts = new KnownHosts(path);
+
+        Assert.AreEqual(KnownHostsState.Known, hosts.Check("NAS.Example", 22, "ssh-ed25519", blob).State);
+
+        hosts.Append("Other.Example", 2222, "ssh-ed25519", blob);
+        StringAssert.Contains(File.ReadAllText(path), "[other.example]:2222 ssh-ed25519 ");
+    }
+
+    [TestMethod]
+    public void Known_types_lists_normalized_types_for_the_host_only()
+    {
+        string file =
+            $"nas ssh-rsa {Convert.ToBase64String(Blob(1))}\n" +
+            $"nas ecdsa-sha2-nistp256 {Convert.ToBase64String(Blob(2))}\n" +
+            $"other ssh-ed25519 {Convert.ToBase64String(Blob(3))}\n" +
+            $"@revoked nas ssh-ed25519 {Convert.ToBase64String(Blob(4))}\n";
+        var hosts = new KnownHosts(Write(file));
+
+        Assert.AreEqual(
+            "ecdsa-sha2-nistp256,ssh-rsa",
+            string.Join(',', hosts.KnownTypes("nas", 22).Order(StringComparer.Ordinal)));
+        Assert.AreEqual(0, hosts.KnownTypes("nas", 2222).Count);
+    }
+
+    [TestMethod]
+    [DataRow("user@a,b")]
+    [DataRow("user@host name")]
+    [DataRow("user@*.example")]
+    [DataRow("user@host#x")]
+    [DataRow("user@[a b]:22")]
+    [DataRow("user@host:")]
+    [DataRow("user@[nas]:")]
+    [DataRow("user@host:22:33")]
+    public void Targets_whose_host_would_corrupt_known_hosts_are_rejected(string target)
+    {
+        Assert.ThrowsExactly<SshConnectException>(() => Session.ParseTarget(target));
+    }
+
+    [TestMethod]
+    [DataRow("me@nas", "me", "nas", 22)]
+    [DataRow("me@nas:2222", "me", "nas", 2222)]
+    [DataRow("me@[fe80::1%eth0]:22", "me", "fe80::1%eth0", 22)]
+    [DataRow("me@fe80::1", "me", "fe80::1", 22)]
+    [DataRow("me@[::1]:2222", "me", "::1", 2222)]
+    [DataRow("first.last@host-1.example.com", "first.last", "host-1.example.com", 22)]
+    public void Ordinary_targets_still_parse(string target, string user, string host, int port)
+    {
+        Assert.AreEqual((user, host, port), Session.ParseTarget(target));
+    }
+
+    [TestMethod]
     public void Fingerprint_is_openssh_style_sha256()
     {
         string fingerprint = KnownHosts.Fingerprint(Blob(1, 2, 3));

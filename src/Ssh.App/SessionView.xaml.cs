@@ -21,6 +21,15 @@ namespace Ssh.App;
 public partial class SessionView : UserControl, INotifyPropertyChanged
 {
     private const string TerminalHostName = "ssh.term";
+
+    // Flow control: characters decoded but not yet parsed by xterm.js. Above
+    // High the session's reader waits (and through it the server); below Low
+    // it runs again. Without this a flood (`yes`, a big `cat`) queues in the
+    // renderer without limit and Ctrl+C takes as long as the queue to show.
+    private const long FlowHigh = 1024 * 1024;
+    private const long FlowLow = 256 * 1024;
+    private readonly object _flowGate = new();
+    private long _inFlight;
     private static Task<CoreWebView2Environment>? environmentTask;
 
     private readonly ObservableCollection<string> _recent = [];
@@ -45,6 +54,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private Session? _session;
     private WebView2? _webView;
+    private TaskCompletionSource? _terminalReady;
 
     public SessionView()
     {
@@ -144,6 +154,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         _disposed = true;
         _connected = false;
+        ReleaseFlow();
         _flushTimer.Stop();
         lock (_dataGate)
         {
@@ -366,6 +377,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             await session.DisposeAsync();
         }
 
+        ResetTerminalModes();
         ConnectButton.Content = "Connect";
         PasswordField.Clear();
         ApplyAuthVisibility();
@@ -387,9 +399,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         Dispatcher.Invoke(() =>
         {
             Window? owner = Window.GetWindow(this);
-            string text =
-                $"first connection to {Session.DisplayHost(question.Host, question.Port)} · " +
-                $"{question.KeyType} {question.Fingerprint} · trust and remember?";
+            string display = Session.DisplayHost(question.Host, question.Port);
+            string text = question.OtherKnownTypes.Count == 0
+                ? $"first connection to {display} · {question.KeyType} {question.Fingerprint} · trust and remember?"
+                : $"known_hosts has {string.Join(", ", question.OtherKnownTypes)} for {display}, " +
+                  $"but the server sent a new {question.KeyType} key {question.Fingerprint}. " +
+                  "This is expected only if the server's keys were changed on purpose · trust and remember?";
             MessageBoxResult result = owner is null
                 ? MessageBox.Show(text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
                 : MessageBox.Show(owner, text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
@@ -492,6 +507,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         CoreWebView2 core = webView.CoreWebView2;
+        // F5/Ctrl+R would reload the page and drop the terminal; Ctrl+P, Ctrl+F
+        // and friends are browser features, not terminal ones. Editing keys
+        // (Ctrl+C/V) are not affected by this setting.
+        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.Settings.AreDefaultScriptDialogsEnabled = false;
         core.Settings.AreDevToolsEnabled = false;
@@ -519,9 +538,44 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         core.DownloadStarting += (_, e) => e.Cancel = true;
         core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
         core.WebMessageReceived += OnWebMessageReceived;
+        // A crashed renderer never acks what it was given: release the reader,
+        // and say so rather than leave a terminal that silently shows nothing.
+        core.ProcessFailed += (_, e) =>
+        {
+            _ = Interlocked.Exchange(ref _inFlight, 0);
+            ReleaseFlow();
+            TerminalFailed($"the terminal stopped ({e.ProcessFailedKind})");
+        };
 
-        core.Navigate($"https://{TerminalHostName}/index.html");
+        // Nothing may be posted before the page listens: a message sent while
+        // the navigation is still running is dropped, its ack never comes and
+        // flow control would hold the tab forever. 'ready' also carries the
+        // real grid size, so the shell opens at the right width.
+        // FlushPending checks TerminalReady before posting anything.
+        _terminalReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _webView = webView;
+        core.Navigate($"https://{TerminalHostName}/index.html");
+        try
+        {
+            await _terminalReady.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        catch (TimeoutException)
+        {
+            _webView = null;
+            TerminalHost.Content = null;
+            TerminalHost.Visibility = Visibility.Collapsed;
+            EmptyText.Visibility = Visibility.Visible;
+            webView.Dispose();
+            throw new InvalidOperationException("the terminal page did not load within 15 s");
+        }
+    }
+
+    private bool TerminalReady => _terminalReady is { Task.IsCompletedSuccessfully: true };
+
+    private void TerminalFailed(string reason)
+    {
+        SetBadge("failed", BadBrush);
+        ShowMessage($"{reason} · close this tab and open a new one", "Bad");
     }
 
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -534,6 +588,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             switch (type)
             {
                 case "ready":
+                    _terminalReady?.TrySetResult();
                     if (!SystemParameters.ClientAreaAnimation)
                     {
                         _ = SetCursorBlinkAsync(false);
@@ -563,6 +618,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                     if (root.TryGetProperty("d", out JsonElement d) && d.GetString() is { Length: > 0 } text)
                     {
                         _session?.Write(Encoding.UTF8.GetBytes(text));
+                    }
+
+                    break;
+
+                case "ack":
+                    if (root.TryGetProperty("n", out JsonElement n) && n.TryGetInt64(out long acked) && acked > 0)
+                    {
+                        OnTerminalAck(acked);
                     }
 
                     break;
@@ -680,10 +743,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
+        int count;
         lock (_dataGate)
         {
             char[] buffer = new char[data.Length + 4];
-            int count = _decoder.GetChars(data, 0, data.Length, buffer, 0);
+            count = _decoder.GetChars(data, 0, data.Length, buffer, 0);
             _pending.Append(buffer, 0, count);
         }
 
@@ -700,6 +764,59 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         catch (InvalidOperationException)
         {
             // The tab is closing.
+        }
+
+        // This runs on the session's reader thread: waiting here is the
+        // backpressure. The ack handler re-opens the gate below FlowLow.
+        if (Interlocked.Add(ref _inFlight, count) > FlowHigh)
+        {
+            lock (_flowGate)
+            {
+                while (!_disposed && Interlocked.Read(ref _inFlight) > FlowLow)
+                {
+                    _ = Monitor.Wait(_flowGate, 250);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// A program that was full-screen when the connection ended never undoes its
+    /// modes. Leave them with the connection: back to the normal screen (where
+    /// the scrollback is), no mouse reporting or bracketed paste, cursor shown.
+    /// </summary>
+    private void ResetTerminalModes()
+    {
+        // Alternate screens (1049/1047/47), mouse reporting and encodings
+        // (1000/1002/1003/1005/1006/1015/1016), focus reporting (1004),
+        // bracketed paste (2004), application cursor keys (1), cursor shown
+        // (25), full scroll region, ASCII charset, default colours.
+        const string reset =
+            "\u001b[?1049l\u001b[?1047l\u001b[?47l" +
+            "\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?1016l" +
+            "\u001b[?1004l\u001b[?2004l\u001b[?1l\u001b[?25h\u001b[r\u001b(B\u001b[0m";
+        lock (_dataGate)
+        {
+            _pending.Append(reset);
+        }
+
+        _ = Interlocked.Add(ref _inFlight, reset.Length);
+        _flushTimer.Start();
+    }
+
+    private void OnTerminalAck(long count)
+    {
+        if (Interlocked.Add(ref _inFlight, -count) <= FlowLow)
+        {
+            ReleaseFlow();
+        }
+    }
+
+    private void ReleaseFlow()
+    {
+        lock (_flowGate)
+        {
+            Monitor.PulseAll(_flowGate);
         }
     }
 
@@ -728,7 +845,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         if (text is not null)
         {
-            CoreWebView2? core = _webView?.CoreWebView2;
+            // Held back until the page listens (see EnsureTerminalAsync).
+            CoreWebView2? core = TerminalReady ? _webView?.CoreWebView2 : null;
             if (core is null)
             {
                 lock (_dataGate)
@@ -745,7 +863,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
             catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
             {
-                // The browser went away between the check and the post.
+                // The browser went away between the check and the post. This
+                // text is lost and no ack will come for it: release the reader
+                // and say that the terminal is gone.
+                OnTerminalAck(text.Length);
+                TerminalFailed($"the terminal stopped ({ex.GetType().Name})");
                 return;
             }
 
@@ -791,6 +913,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 _ = DisposeSessionAsync(session);
             }
 
+            ResetTerminalModes();
             ConnectButton.Content = "Connect";
             SetBadge("closed", DimBrush);
             StatusText.Text = $"disconnected · {reason}";
@@ -868,48 +991,53 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void LoadRecent()
     {
+        foreach (string target in ReadRecentFile())
+        {
+            _recent.Add(target);
+        }
+    }
+
+    private static List<string> ReadRecentFile()
+    {
         try
         {
-            if (!File.Exists(RecentPath))
-            {
-                return;
-            }
-
-            foreach (string target in JsonSerializer.Deserialize<List<string>>(File.ReadAllText(RecentPath)) ?? [])
-            {
-                if (!string.IsNullOrWhiteSpace(target))
-                {
-                    _recent.Add(target);
-                }
-            }
+            return File.Exists(RecentPath)
+                ? [.. (JsonSerializer.Deserialize<List<string>>(File.ReadAllText(RecentPath)) ?? [])
+                    .Where(target => !string.IsNullOrWhiteSpace(target))]
+                : [];
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
-            _recent.Clear();
+            return [];
         }
     }
 
     private void AddRecent(string target)
     {
-        for (int i = _recent.Count - 1; i >= 0; i--)
+        // Other tabs write the same file: start from what is on disk, not from
+        // this tab's copy, or each tab would drop the others' targets.
+        List<string> recent = ReadRecentFile();
+        _ = recent.RemoveAll(item => string.Equals(item, target, StringComparison.OrdinalIgnoreCase));
+        recent.Insert(0, target);
+        if (recent.Count > 20)
         {
-            if (string.Equals(_recent[i], target, StringComparison.OrdinalIgnoreCase))
-            {
-                _recent.RemoveAt(i);
-            }
+            recent.RemoveRange(20, recent.Count - 20);
         }
 
-        _recent.Insert(0, target);
-        while (_recent.Count > 20)
+        string typed = TargetField.Text;
+        _recent.Clear();
+        foreach (string item in recent)
         {
-            _recent.RemoveAt(_recent.Count - 1);
+            _recent.Add(item);
         }
+
+        TargetField.Text = typed;
 
         try
         {
             string directory = Path.GetDirectoryName(RecentPath)!;
             Directory.CreateDirectory(directory);
-            File.WriteAllText(RecentPath, JsonSerializer.Serialize(_recent));
+            File.WriteAllText(RecentPath, JsonSerializer.Serialize(recent));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

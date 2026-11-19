@@ -186,7 +186,9 @@
   if (window.chrome && window.chrome.webview) {
     window.chrome.webview.addEventListener('message', (event) => {
       if (typeof event.data === 'string') {
-        terminal.write(event.data);
+        // The ack is the host's flow control: it counts what xterm has parsed.
+        const length = event.data.length;
+        terminal.write(event.data, () => post({ t: 'ack', n: length }));
       }
     });
   }
@@ -239,6 +241,33 @@
           bg: cell.getBgColor(),
           bgMode: cell.getBgColorMode()
         };
+      }
+    }
+    return null;
+  };
+
+  // Diagnostics: where the cell grid sits on the page, for pixel checks, and
+  // per-cell text and width of the first line containing needle.
+  window.sshGeometry = () => {
+    const screen = document.querySelector('.xterm-screen').getBoundingClientRect();
+    return {
+      left: screen.left, top: screen.top, width: screen.width, height: screen.height,
+      cols: terminal.cols, rows: terminal.rows, dpr: window.devicePixelRatio,
+      viewportY: terminal.buffer.active.viewportY
+    };
+  };
+  window.sshCells = (needle, count) => {
+    const buffer = terminal.buffer.active;
+    for (let y = 0; y < buffer.length; y++) {
+      const line = buffer.getLine(y);
+      const text = line ? line.translateToString(true) : '';
+      if (line && text.includes(needle)) {
+        const cells = [];
+        for (let x = 0; x < count && x < terminal.cols; x++) {
+          const cell = line.getCell(x);
+          cells.push([cell.getChars(), cell.getWidth()]);
+        }
+        return cells;
       }
     }
     return null;

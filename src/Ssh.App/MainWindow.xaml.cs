@@ -264,7 +264,7 @@ public partial class MainWindow : Window
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         int connected = Tabs.Count(tab => tab.IsConnected);
-        if (connected > 0 && !Confirm($"{connected} sessions open · close all?"))
+        if (connected > 0 && !Confirm(connected == 1 ? "1 session open · close it?" : $"{connected} sessions open · close all?"))
         {
             e.Cancel = true;
             return;

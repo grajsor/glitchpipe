@@ -3,3 +3,4 @@ obj/
 artifacts/
 tests/sshd/out/
 *.user
+/Ssh.App.exe

@@ -38,6 +38,13 @@ public sealed class HostKeyQuestion
 
     public required string Fingerprint { get; init; }
 
+    /// <summary>
+    /// Other key types known_hosts already holds for this host (friendly
+    /// names, e.g. <c>RSA</c>). Non-empty means the server presented a type we
+    /// have never seen for a host we know: the UI must say so.
+    /// </summary>
+    public IReadOnlyList<string> OtherKnownTypes { get; init; } = [];
+
     public bool Accept { get; set; }
 }
 
@@ -69,6 +76,17 @@ public sealed partial class Session : IAsyncDisposable
 {
     private const string TerminalName = "xterm-256color";
     private const int ShellBufferSize = 64 * 1024;
+
+    /// <summary>
+    /// Bytes ShellStream may hold unread before SSH.NET's receive thread is
+    /// paused. SSH.NET adjusts the channel window on receipt whatever the
+    /// reader does, so pausing that thread (and with it TCP) is the only
+    /// backpressure there is.
+    /// </summary>
+    private const int MaxUnreadBytes = 1024 * 1024;
+
+    private static readonly System.Buffers.SearchValues<char> NotInHost =
+        System.Buffers.SearchValues.Create(" \t,*?!#|[]\"'\\/@");
     private const uint CellPixelWidth = 8;
     private const uint CellPixelHeight = 17;
 
@@ -82,7 +100,13 @@ public sealed partial class Session : IAsyncDisposable
     private string? _lastError;
     private CancellationTokenSource? _monitor;
     private int _closedRaised;
+    private readonly System.Threading.Channels.Channel<byte[]> _outgoing =
+        System.Threading.Channels.Channel.CreateUnbounded<byte[]>(new() { SingleReader = true });
 
+    /// <summary>
+    /// Raised on the session's reader thread, in order. A slow handler slows
+    /// the remote down instead of buffering without limit.
+    /// </summary>
     public event Action<byte[]>? DataReceived;
 
     public event Action<string>? Closed;
@@ -152,7 +176,7 @@ public sealed partial class Session : IAsyncDisposable
             host = rest[1..close];
             string tail = rest[(close + 1)..];
             portText = tail.StartsWith(':') ? tail[1..] : string.Empty;
-            if (tail.Length > 0 && !tail.StartsWith(':'))
+            if ((tail.Length > 0 && !tail.StartsWith(':')) || tail == ":")
             {
                 throw new SshConnectException("target must be user@host[:port]");
             }
@@ -164,6 +188,10 @@ public sealed partial class Session : IAsyncDisposable
             {
                 host = rest[..colon];
                 portText = rest[(colon + 1)..];
+                if (portText.Length == 0)
+                {
+                    throw new SshConnectException("target must be user@host[:port]");
+                }
             }
             else
             {
@@ -172,7 +200,18 @@ public sealed partial class Session : IAsyncDisposable
             }
         }
 
-        if (host.Length == 0)
+        // More than one colon without brackets is only a bare IPv6 address
+        // (as ssh(1) accepts it, port 22); anything else is ambiguous.
+        if (host.Contains(':', StringComparison.Ordinal) &&
+            !(System.Net.IPAddress.TryParse(host, out System.Net.IPAddress? address) &&
+              address.AddressFamily == AddressFamily.InterNetworkV6))
+        {
+            throw new SshConnectException("target must be user@host[:port]");
+        }
+
+        // These would change the meaning of a known_hosts line (a list, a
+        // pattern, a comment or a second field), so they are never a host.
+        if (host.Length == 0 || host.AsSpan().IndexOfAny(NotInHost) >= 0 || host.Any(char.IsControl))
         {
             throw new SshConnectException("target must be user@host[:port]");
         }
@@ -307,6 +346,7 @@ public sealed partial class Session : IAsyncDisposable
             ChannelCloseTimeout = TimeSpan.FromSeconds(5),
         };
         AllowList.Apply(connectionInfo);
+        PreferKnownHostKeyTypes(connectionInfo, host, port, knownHosts);
 
         var client = new SshClient(connectionInfo)
         {
@@ -352,32 +392,77 @@ public sealed partial class Session : IAsyncDisposable
         HostKeyAlgorithm = connectionInfo.CurrentHostKeyAlgorithm ?? string.Empty;
         ServerVersion = connectionInfo.ServerVersion ?? string.Empty;
 
-        shell.DataReceived += (_, e) => DataReceived?.Invoke(e.Data);
-        shell.Closed += (_, _) => OnShellClosed();
+        // Runs on SSH.NET's receive thread after the bytes were buffered: while
+        // the reader is behind, hold that thread so TCP pushes back on the server.
+        shell.DataReceived += (_, _) =>
+        {
+            while (shell.Length > MaxUnreadBytes && !_disposing)
+            {
+                Thread.Sleep(5);
+            }
+        };
         shell.ErrorOccurred += (_, e) => _lastError = OneLine(e.Exception.Message);
+
+        _ = Task.Factory.StartNew(() => ReadLoop(shell), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        _ = Task.Run(() => WriteLoopAsync(shell), CancellationToken.None);
 
         _monitor = new CancellationTokenSource();
         _ = MonitorConnectionAsync(_monitor.Token);
     }
 
+    /// <summary>
+    /// Queues bytes for the remote. Never blocks: a large paste or a full
+    /// remote window must not stall the caller (the UI thread).
+    /// </summary>
     public void Write(ReadOnlySpan<byte> data)
     {
-        ShellStream? shell = _shell;
-        if (shell is null)
+        if (_shell is not null && !data.IsEmpty)
         {
-            return;
+            _ = _outgoing.Writer.TryWrite(data.ToArray());
         }
+    }
 
+    /// <summary>
+    /// Drains ShellStream. ShellStream keeps every received byte until Read is
+    /// called, so reading (not its DataReceived event) is what frees memory.
+    /// Read returns 0 once the channel or session is gone and the buffer is empty.
+    /// </summary>
+    private void ReadLoop(ShellStream shell)
+    {
+        byte[] buffer = new byte[64 * 1024];
         try
         {
-            shell.Write(data);
-            // The span overload only fills ShellStream's write buffer; Flush is
-            // what turns it into a channel data message.
-            shell.Flush();
+            int count;
+            while ((count = shell.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                DataReceived?.Invoke(buffer.AsSpan(0, count).ToArray());
+            }
         }
         catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or SshException or IOException or SocketException)
         {
-            // A keystroke races a dying connection; the status line reports it.
+            _lastError ??= OneLine(ex.Message);
+        }
+
+        RaiseClosed(_lastError is { Length: > 0 } error ? error : "connection closed");
+    }
+
+    private async Task WriteLoopAsync(ShellStream shell)
+    {
+        try
+        {
+            await foreach (byte[] data in _outgoing.Reader.ReadAllAsync().ConfigureAwait(false))
+            {
+                shell.Write(data, 0, data.Length);
+                // Write only fills ShellStream's buffer; Flush sends it.
+                shell.Flush();
+            }
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or SshException or IOException or SocketException)
+        {
+            // Input can no longer reach the remote: the session is over even if
+            // reads still work. Say why instead of ignoring keystrokes.
+            _lastError ??= $"cannot send to the server: {OneLine(ex.Message)}";
+            RaiseClosed(_lastError);
         }
     }
 
@@ -406,6 +491,7 @@ public sealed partial class Session : IAsyncDisposable
         _disposed = true;
         _disposing = true;
         _monitor?.Cancel();
+        _ = _outgoing.Writer.TryComplete();
 
         ShellStream? shell;
         SshClient? client;
@@ -526,6 +612,11 @@ public sealed partial class Session : IAsyncDisposable
                     Port = port,
                     KeyType = friendly,
                     Fingerprint = fingerprint,
+                    OtherKnownTypes = [.. KnownTypesOrEmpty(hosts, host, port)
+                        .Where(type => type != KnownHosts.NormalizeKeyType(keyType))
+                        .Select(FriendlyKeyType)
+                        .Distinct(StringComparer.Ordinal)
+                        .Order(StringComparer.Ordinal)],
                 };
 
                 bool accepted;
@@ -561,8 +652,6 @@ public sealed partial class Session : IAsyncDisposable
         }
     }
 
-    private void OnShellClosed() => RaiseClosed(_lastError is { Length: > 0 } ? _lastError : "connection closed");
-
     private void RaiseClosed(string reason)
     {
         if (_disposing || Interlocked.Exchange(ref _closedRaised, 1) != 0)
@@ -571,6 +660,41 @@ public sealed partial class Session : IAsyncDisposable
         }
 
         Closed?.Invoke(reason);
+    }
+
+    /// <summary>
+    /// What ssh(1) does: when known_hosts already holds keys for this host,
+    /// ask for those types first, so a server that still has them presents one
+    /// we can verify instead of a new type that could only be trusted blindly.
+    /// </summary>
+    private static void PreferKnownHostKeyTypes(ConnectionInfo info, string host, int port, string knownHostsPath)
+    {
+        IReadOnlySet<string> known = KnownTypesOrEmpty(new KnownHosts(knownHostsPath), host, port);
+        if (known.Count == 0)
+        {
+            return;
+        }
+
+        int position = 0;
+        foreach (string name in AllowList.HostKey)
+        {
+            if (known.Contains(KnownHosts.NormalizeKeyType(name)) && info.HostKeyAlgorithms.ContainsKey(name))
+            {
+                info.HostKeyAlgorithms.SetPosition(name, position++);
+            }
+        }
+    }
+
+    private static IReadOnlySet<string> KnownTypesOrEmpty(KnownHosts hosts, string host, int port)
+    {
+        try
+        {
+            return hosts.KnownTypes(host, port);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new HashSet<string>();
+        }
     }
 
     private static string FriendlyKeyType(string keyType) => keyType switch
@@ -655,7 +779,13 @@ public sealed partial class Session : IAsyncDisposable
                 "client compression" or "server compression" => "compression",
                 var other => other,
             };
-            return $"no common {kind}: server offers only {match.Groups["offers"].Value}";
+            // ext-info-* and kex-strict-* are protocol markers sent in the kex
+            // list, not algorithms anyone could pick.
+            string offers = string.Join(',', match.Groups["offers"].Value
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(name => !name.StartsWith("ext-info-", StringComparison.Ordinal) &&
+                               !name.StartsWith("kex-strict-", StringComparison.Ordinal)));
+            return $"no common {kind}: server offers only {offers}";
         }
 
         if (message.Contains("No suitable authentication method", StringComparison.OrdinalIgnoreCase))

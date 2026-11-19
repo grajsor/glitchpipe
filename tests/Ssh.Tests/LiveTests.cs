@@ -125,11 +125,20 @@ public sealed class LiveTests
         private readonly Decoder _decoder = new UTF8Encoding(false).GetDecoder();
         private readonly StringBuilder _text = new();
         private readonly Lock _gate = new();
+        private bool _stopped;
+
+        /// <summary>Stop keeping text, for tests that measure memory.</summary>
+        public void Stop() => _stopped = true;
 
         public void Append(byte[] data)
         {
             lock (_gate)
             {
+                if (_stopped)
+                {
+                    return;
+                }
+
                 char[] buffer = new char[data.Length + 4];
                 int count = _decoder.GetChars(data, 0, data.Length, buffer, 0);
                 _text.Append(buffer, 0, count);
@@ -387,8 +396,7 @@ public sealed class LiveTests
         SshConnectException? error = await ConnectFailureAsync(LegacyPort, PasswordAuth());
 
         Assert.IsNotNull(error);
-        StringAssert.StartsWith(error.Message, "no common key exchange");
-        StringAssert.Contains(error.Message, "diffie-hellman-group14-sha1");
+        Assert.AreEqual("no common key exchange: server offers only diffie-hellman-group14-sha1", error.Message);
 
         await Task.Delay(150);
         string appended = ReadFrom(logPath, before);
@@ -479,6 +487,83 @@ public sealed class LiveTests
         StringAssert.Contains(error.Message, "host key changed");
         StringAssert.Contains(error.Message, "SHA256:");
         Assert.IsFalse(asked, "a changed key is a hard failure, never a prompt");
+    }
+
+    [TestMethod]
+    public async Task A_known_key_type_is_negotiated_before_a_preferred_unknown_one()
+    {
+        // Only the fixture's ECDSA host key is stored. Without preferring it the
+        // client would negotiate ed25519 and ask as if the host were new.
+        string ecdsa = File.ReadAllText(Path.Combine(OutDirectory, "host_ecdsa256.pub")).Split(' ')[1];
+        string path = NewKnownHostsPath($"[{TestHost}]:{ModernPort} ecdsa-sha2-nistp256 {ecdsa}\n");
+        bool asked = false;
+
+        (Session session, _) = await OpenShellAsync(ModernPort, PasswordAuth(), path, _ =>
+        {
+            asked = true;
+            return false;
+        });
+        await using (session)
+        {
+            Assert.IsFalse(asked, "the stored ECDSA key must be used without a prompt");
+            Assert.AreEqual("ecdsa-sha2-nistp256", session.HostKeyAlgorithm);
+        }
+    }
+
+    [TestMethod]
+    public async Task A_new_key_type_for_a_known_host_is_asked_with_a_warning()
+    {
+        // The fixture has no P-521 host key, so it presents ed25519 for a host
+        // that known_hosts only knows by an ECDSA key.
+        byte[] other = new byte[40];
+        Random.Shared.NextBytes(other);
+        string path = NewKnownHostsPath(
+            $"[{TestHost}]:{ModernPort} ecdsa-sha2-nistp521 {Convert.ToBase64String(other)}\n");
+        var questions = new List<HostKeyQuestion>();
+
+        SshConnectException? error = await ConnectFailureAsync(ModernPort, PasswordAuth(), path, question =>
+        {
+            questions.Add(question);
+            return false;
+        });
+
+        Assert.IsNotNull(error);
+        Assert.AreEqual(1, questions.Count);
+        Assert.AreEqual("ED25519", questions[0].KeyType);
+        Assert.AreEqual("ECDSA", string.Join(',', questions[0].OtherKnownTypes));
+    }
+
+    [TestMethod]
+    public async Task Delivered_output_is_not_retained_by_the_session()
+    {
+        // SSH.NET's ShellStream keeps every received byte in its read buffer
+        // until someone calls Read. 32 MB of output must not stay on the heap
+        // once it has been delivered.
+        (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, PasswordAuth());
+        await using (session)
+        {
+            long delivered = 0;
+            session.DataReceived += data => Interlocked.Add(ref delivered, data.Length);
+            output.Stop();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            long before = GC.GetTotalMemory(forceFullCollection: true);
+
+            await WriteAsync(session, "head -c 33554432 /dev/zero | tr '\\0' x; echo; echo flood-done\r");
+            DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
+            while (Interlocked.Read(ref delivered) < 33_554_432 && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(50);
+            }
+
+            Assert.IsTrue(Interlocked.Read(ref delivered) >= 33_554_432, $"only {delivered} bytes arrived");
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            long retained = GC.GetTotalMemory(forceFullCollection: true) - before;
+            // The leak this guards against held 64 MB here; 16 MB leaves room
+            // for unrelated allocations without hiding it.
+            Assert.IsTrue(retained < 16 * 1024 * 1024, $"{retained / (1024 * 1024)} MB still held after delivery");
+        }
     }
 
     private static string ReadFrom(string path, long offset)

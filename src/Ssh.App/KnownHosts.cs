@@ -39,9 +39,50 @@ public sealed class KnownHosts
 
     public string Path { get; }
 
-    /// <summary>True when the lookup name must carry the port: not 22.</summary>
+    /// <summary>
+    /// The name OpenSSH looks up and writes: lowercased (ssh(1) lowercases the
+    /// host), bracketed with the port when it is not 22.
+    /// </summary>
     public static string LookupName(string host, int port)
-        => port == 22 ? host : $"[{host}]:{port}";
+    {
+        string name = host.ToLowerInvariant();
+        return port == 22 ? name : $"[{name}]:{port}";
+    }
+
+    /// <summary>
+    /// Key types (normalized, e.g. <c>ssh-rsa</c> for any RSA signature) that
+    /// non-revoked entries already hold for this host. Used to prefer those
+    /// types in negotiation, and to warn when a server presents another one.
+    /// </summary>
+    public IReadOnlySet<string> KnownTypes(string host, int port)
+    {
+        string lookup = LookupName(host, port);
+        var types = new HashSet<string>(StringComparer.Ordinal);
+        lock (_gate)
+        {
+            if (!File.Exists(Path))
+            {
+                return types;
+            }
+
+            foreach (string rawLine in File.ReadLines(Path))
+            {
+                string line = rawLine.Trim();
+                if (line.Length == 0 || line[0] is '#' or '@')
+                {
+                    continue;
+                }
+
+                string[] fields = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length >= 3 && HostsFieldMatches(fields[0], lookup))
+                {
+                    _ = types.Add(NormalizeKeyType(fields[1]));
+                }
+            }
+        }
+
+        return types;
+    }
 
     /// <summary>RSA signature names share one known_hosts key type.</summary>
     public static string NormalizeKeyType(string keyType)
@@ -203,8 +244,13 @@ public sealed class KnownHosts
         }
     }
 
+    /// <summary>
+    /// OpenSSH host-list semantics: comma-separated patterns with <c>*</c> and
+    /// <c>?</c> wildcards; a matching <c>!pattern</c> vetoes the whole line.
+    /// </summary>
     private static bool HostsFieldMatches(string field, string lookup)
     {
+        bool matched = false;
         foreach (string raw in field.Split(','))
         {
             string pattern = raw.Trim();
@@ -215,18 +261,28 @@ public sealed class KnownHosts
 
             if (pattern.StartsWith("|1|", StringComparison.Ordinal))
             {
-                if (HashedMatches(pattern, lookup))
-                {
-                    return true;
-                }
+                matched |= HashedMatches(pattern, lookup);
+                continue;
             }
-            else if (string.Equals(pattern, lookup, StringComparison.Ordinal))
+
+            bool negated = pattern[0] == '!';
+            if (negated)
             {
-                return true;
+                pattern = pattern[1..];
+            }
+
+            if (System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pattern, lookup, ignoreCase: true))
+            {
+                if (negated)
+                {
+                    return false;
+                }
+
+                matched = true;
             }
         }
 
-        return false;
+        return matched;
     }
 
     private static bool HashedMatches(string pattern, string lookup)
