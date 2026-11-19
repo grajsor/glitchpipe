@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup>
+    <!-- The one place the target framework is named. -->
+    <SshTfm>net11.0-windows</SshTfm>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <AnalysisMode>Recommended</AnalysisMode>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <Deterministic>true</Deterministic>
+    <UseLayoutRounding>true</UseLayoutRounding>
+    <!-- Release symbols are switched off so NuGet PDBs do not follow the exe. -->
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <EnableDefaultNoneItems>false</EnableDefaultNoneItems>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+</Project>

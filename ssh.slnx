@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Ssh.App/Ssh.App.csproj" />
+  <Project Path="tests/Ssh.Tests/Ssh.Tests.csproj" />
+</Solution>

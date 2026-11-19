@@ -1,0 +1,3 @@
+* text=auto eol=lf
+tests/sshd/*.conf text eol=lf
+tests/sshd/*.sh text eol=lf

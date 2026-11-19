@@ -1,0 +1,84 @@
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace Ssh.App;
+
+public partial class App : Application
+{
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        if (Environment.GetEnvironmentVariable("SSH_TRACE_BINDINGS") is { Length: > 0 } tracePath)
+        {
+            System.Diagnostics.PresentationTraceSources.Refresh();
+            var writer = new StreamWriter(tracePath, append: false) { AutoFlush = true };
+            System.Diagnostics.PresentationTraceSources.DataBindingSource.Listeners.Add(
+                new System.Diagnostics.TextWriterTraceListener(writer));
+            System.Diagnostics.PresentationTraceSources.DataBindingSource.Switch.Level =
+                System.Diagnostics.SourceLevels.Warning;
+        }
+
+        string? screenshot = null;
+        (double Width, double Height)? size = null;
+        for (int i = 0; i + 1 < e.Args.Length; i++)
+        {
+            switch (e.Args[i])
+            {
+                case "--screenshot":
+                    screenshot = e.Args[++i];
+                    break;
+                case "--size":
+                    string[] parts = e.Args[++i].Split('x');
+                    if (parts.Length == 2 &&
+                        double.TryParse(parts[0], CultureInfo.InvariantCulture, out double w) &&
+                        double.TryParse(parts[1], CultureInfo.InvariantCulture, out double h))
+                    {
+                        size = (w, h);
+                    }
+
+                    break;
+            }
+        }
+
+        var window = new MainWindow();
+        MainWindow = window;
+        if (size is { } s)
+        {
+            window.Width = s.Width;
+            window.Height = s.Height;
+        }
+
+        window.Show();
+
+        // Diagnostic hook used by the phase checks: render the window to a PNG
+        // and exit. It never runs in normal use.
+        if (screenshot is not null)
+        {
+            window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+            {
+                Capture(window, screenshot);
+                Shutdown();
+            });
+        }
+    }
+
+    private static void Capture(Window window, string path)
+    {
+        DpiScale dpi = VisualTreeHelper.GetDpi(window);
+        int width = (int)Math.Round(window.ActualWidth * dpi.DpiScaleX);
+        int height = (int)Math.Round(window.ActualHeight * dpi.DpiScaleY);
+        var bitmap = new RenderTargetBitmap(width, height, 96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32);
+        bitmap.Render(window);
+
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using FileStream stream = File.Create(path);
+        encoder.Save(stream);
+    }
+}
