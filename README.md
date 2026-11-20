@@ -1,6 +1,6 @@
-# ssh
+# fkshh
 
-**A fast, modern SSH client for Windows.** One host per tab, a real
+**fkshh** is a fast, modern SSH client for Windows. One host per tab, a real
 xterm-compatible terminal (the Windows Terminal control), saved sessions with
 folders, and a deliberately modern algorithm allow-list. One self-contained
 `.exe`, nothing to install.
@@ -15,7 +15,7 @@ server (`time cat`), so a client that can't keep up slows the transfer down.
 
 | Client | Plain text, 96 MB | Colour output, 21 MB | Client CPU (plain) | Peak memory |
 |---|---:|---:|---:|---:|
-| **this app** | **1.76 s** · 54.4 MB/s | **0.23 s** · 90.9 MB/s | **1.72 s** | 246 MB |
+| **fkshh** | **1.76 s** · 54.4 MB/s | **0.23 s** · 90.9 MB/s | **1.72 s** | 246 MB |
 | Windows Terminal 1.25 + ssh.exe | 1.83 s · 52.5 MB/s | 0.28 s · 76.1 MB/s | 2.27 s | 327 MB ¹ |
 | SecureCRT 9.7 | 19.5 s · 4.9 MB/s | 2.38 s · 8.8 MB/s | 19.3 s | 115 MB |
 | PuTTY 0.85 | 46.6 s · 2.1 MB/s | 3.33 s · 6.3 MB/s | 41.7 s | **28 MB** |
@@ -29,12 +29,12 @@ on 2026-11-20: median of three runs, one machine, all four clients in one sittin
 - **Level with Windows Terminal + ssh.exe on plain text** (54.4 vs 52.5 MB/s:
   both are held back by the server's pseudo-terminal). **19 % faster on colour,
   24 % less CPU, and less memory.**
-- **Where it loses:** memory against PuTTY (28 MB) and SecureCRT (115 MB). The
-  app carries .NET, WPF and the Windows Terminal renderer in one process.
+- **Where it loses:** memory against PuTTY (28 MB) and SecureCRT (115 MB).
+  fkshh carries .NET, WPF and the Windows Terminal renderer in one process.
 - **Typing:** 0.50 ms from a keystroke to its echo parsed by the terminal.
 
 ¹ Windows Terminal's memory includes its other open windows.
-Settings: the other clients ran at 169×33 cells with ChaCha20; the app ran at
+Settings: the other clients ran at 169×33 cells with ChaCha20; fkshh ran at
 154×48 cells (more to draw) with AES-256-GCM. Same `IUTF8` terminal mode for
 every client. Method, every per-process number and how to rerun it:
 [documentation/BENCHMARKS.md](documentation/BENCHMARKS.md).
@@ -108,7 +108,7 @@ localhost forwarding is off.
 
 When trying the fixture by hand, point the key field at the **absolute path** of
 `tests\sshd\out\client_ed25519` (or `client_ecdsa384`, `client_rsa3072`,
-`client_ed25519_enc`). Those keys are not in the app's key dropdown, which lists
+`client_ed25519_enc`). Those keys are not in fkshh's key dropdown, which lists
 only `~/.ssh/id_*`. With your own key the fixture refuses it, and the message
 names the key: `authentication failed: the server refused the key ~/.ssh/id_ed25519`.
 
@@ -160,7 +160,7 @@ The acceptance tests are the executable checklist. Almost all of it is
 automated by the acceptance tests, which never use OS keystrokes or the mouse.
 They work through:
 - UI Automation, for the WPF controls and the terminal's text;
-- window messages posted to the app's own terminal window, for typing and
+- window messages posted to fkshh's own terminal window, for typing and
   clicks;
 - captures of that window, for exact colours.
 
@@ -192,7 +192,7 @@ Ssh.App.exe   152,780,903 bytes (145.7 MiB)
 The exe is unsigned, so SmartScreen may show "Windows protected your PC" for a
 fresh local build.
 
-## What the app does
+## What fkshh does
 
 Revision 1, plus saved sessions from revision 2 and the host editor from
 revision 3.
@@ -291,13 +291,13 @@ blocks, certificates, a Log page, a light theme. Passphrases are never saved.
   and it uses less CPU and memory than Windows Terminal + ssh.exe
   (documentation/BENCHMARKS.md).
 
-**What the control does not do, and this app does** (`TerminalBridge.cs`,
+**What the control does not do, and fkshh does** (`TerminalBridge.cs`,
 `SessionView.FilterTerminalMessage`):
-- **How:** the app tracks the program's terminal modes from the output stream
+- **How:** fkshh tracks the program's terminal modes from the output stream
   (mouse tracking and encoding, bracketed paste) and sees every mouse message
   for the terminal window before the control does.
 - **Mouse reporting:** programs that enabled it get the events.
-- **Paste:** right-click and `Ctrl+Shift+V` paste through the app, with
+- **Paste:** right-click and `Ctrl+Shift+V` paste through fkshh, with
   bracketed-paste markers when the program asked for them. The clipboard is
   filtered like Windows Terminal (C0/C1 controls and DEL except tab/CR/LF,
   LF folded to CR), so pasted text cannot carry an escape or a marker.
@@ -306,7 +306,7 @@ blocks, certificates, a Log page, a light theme. Passphrases are never saved.
 - **Shift with mouse reporting on:** Shift bypasses reporting, so the control
   selects. It reads the physical Shift key for this, so the tests cannot
   check it.
-- **Reduced motion:** with Windows animation effects off, the app asks for a
+- **Reduced motion:** with Windows animation effects off, fkshh asks for a
   steady cursor with `DECSCUSR 2`. The control ignores the theme's cursor
   style for blinking.
 
@@ -359,13 +359,13 @@ set -as terminal-features 'xterm*:RGB'
 Full tables, method and explanation:
 [documentation/BENCHMARKS.md](documentation/BENCHMARKS.md).
 
-The headline table is at the top ([How fast](#how-fast)): this app, Windows
+The headline table is at the top ([How fast](#how-fast)): fkshh, Windows
 Terminal 1.25 + `ssh.exe` 9.5, SecureCRT 9.7 and PuTTY 0.85, all four measured on
 2026-11-20 in one sitting. Also measured: five connected tabs take 265 MB, and
 a keystroke's echo is parsed by the terminal 0.50 ms after the key.
 
 Plain text is limited by the server's pseudo-terminal for both. `IUTF8`,
-which the app sends for correct Backspace over UTF-8, costs the server
+which fkshh sends for correct Backspace over UTF-8, costs the server
 4–12 %; Windows' `ssh.exe` doesn't send it, so the benchmark sets it for
 every client.
 

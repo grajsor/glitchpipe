@@ -12,7 +12,7 @@ costs in CPU and memory, and where that cost goes.
 | Date | 2026-11-20 |
 | Machine | AMD Ryzen 7 9800X3D (AES instructions), Windows 11 Enterprise 26300, 125 % DPI |
 | Server | the WSL sshd fixture on the same PC (`tests/sshd`, port 2222) |
-| This app | `Ssh.App.exe` with the `VtModes` plain-text skip, native terminal (Microsoft.Terminal.Wpf 1.25), SSH.NET 2026.0.1 |
+| fkshh | `Ssh.App.exe` with the `VtModes` plain-text skip, native terminal (Microsoft.Terminal.Wpf 1.25), SSH.NET 2026.0.1 |
 | Reference | Windows Terminal 1.25.3131.0 + `OpenSSH_for_Windows_9.5p2` |
 | Grid | 152 × 44 for both terminals |
 | Terminal modes | the same for every client: `IUTF8` on (see [Terminal modes](#terminal-modes-iutf8)) |
@@ -29,7 +29,7 @@ started):
 
 | Client | Plain, 96 MB | Colour, 21 MB | CPU, plain | CPU, colour | Peak memory |
 |---|---:|---:|---:|---:|---:|
-| **this app** | **1.76 s** · 54.4 MB/s | **0.23 s** · 90.9 MB/s | **1.72 s** | **0.47 s** | 246 MB |
+| **fkshh** | **1.76 s** · 54.4 MB/s | **0.23 s** · 90.9 MB/s | **1.72 s** | **0.47 s** | 246 MB |
 | Windows Terminal 1.25 + ssh.exe 9.5 | 1.83 s · 52.5 MB/s | 0.28 s · 76.1 MB/s | 2.27 s | 0.55 s | 327 MB (with its other windows) |
 | SecureCRT 9.7.1 | 19.51 s · 4.9 MB/s | 2.38 s · 8.8 MB/s | 19.34 s | 2.50 s | 115 MB |
 | PuTTY 0.85 | 46.61 s · 2.1 MB/s | 3.33 s · 6.3 MB/s | 41.67 s | 3.14 s | 28 MB |
@@ -50,17 +50,17 @@ How each was driven (`Benchmarks.cs`, `Terminal_*`):
   /ACCEPTHOSTKEYS /L /PASSWORD`, and a VBScript (`/SCRIPT`) that waits for the
   prompt and sends the `run.sh` command. Only SecureCRT processes the run
   started are measured and closed.
-- **Windows Terminal + ssh.exe** and **this app** as below. The app's window
+- **Windows Terminal + ssh.exe** and **fkshh** as below. fkshh's window
   gave it 154×48 cells (more to draw than 169×33) and it negotiated
   AES-256-GCM.
 
 PuTTY and SecureCRT draw every update of a fast stream; Windows Terminal and
-this app use the same renderer, which coalesces frames. That is the 10–26×.
+fkshh use the same renderer, which coalesces frames. That is the 10–26×.
 PuTTY's 28 MB is the smallest footprint by far.
 
 ## Summary
 
-| | Windows Terminal + ssh.exe | **this app** | |
+| | Windows Terminal + ssh.exe | **fkshh** | |
 |---|---:|---:|---|
 | Throughput, plain text (96 MB) | 52.9 MB/s | **52.4 MB/s** | level |
 | Throughput, colour-heavy (21 MB) | 74.7 MB/s | **91.3 MB/s** | 22 % faster |
@@ -76,7 +76,7 @@ PuTTY's 28 MB is the smallest footprint by far.
 and its memory grew from session to session (300 → 314 MB plain).
 ² Measuring it would need real OS keystrokes, which the tests never send.
 
-**In short:** with the same terminal settings on the server, the app
+**In short:** with the same terminal settings on the server, fkshh
 - is level with Windows Terminal + ssh.exe on plain text;
 - is clearly faster on colour-heavy output;
 - uses less CPU and less memory, in one process instead of three;
@@ -92,9 +92,9 @@ they show the ceiling of each SSH implementation on this server.
 | `ssh.exe` → NUL (transport only) | ChaCha20 | 50.8 MB/s | 79.2 MB/s | 1.64 s |
 | SSH.NET → discard (transport only) | ChaCha20 | 51.3 MB/s | — | 1.06 s |
 | SSH.NET → discard (transport only) | AES-256-GCM | 51.1 MB/s | — | 0.69 s |
-| this app's `Session` → discard (transport only) | AES-256-GCM | 51.1 MB/s | 86.8 MB/s | 0.77 s |
+| fkshh's `Session` → discard (transport only) | AES-256-GCM | 51.1 MB/s | 86.8 MB/s | 0.77 s |
 | **Windows Terminal + `ssh.exe`** | ChaCha20 (OpenSSH's default) | **52.9 MB/s** | **74.7 MB/s** | 2.00 s |
-| **this app** | AES-256-GCM (its default with AES instructions) | **52.4 MB/s** | **91.3 MB/s** | 1.81 s |
+| **fkshh** | AES-256-GCM (its default with AES instructions) | **52.4 MB/s** | **91.3 MB/s** | 1.81 s |
 
 How to read it:
 
@@ -102,10 +102,10 @@ How to read it:
   without a terminal drawing the output, lands at 51–53 MB/s. That ceiling
   is the server's pseudo-terminal in WSL. Neither client's drawing slows it
   down.
-- **Colour-heavy output is faster in the app than in Windows Terminal,** and
+- **Colour-heavy output is faster in fkshh than in Windows Terminal,** and
   faster than `ssh.exe` writing into NUL. Windows Terminal passes the output
   through ConPTY (OpenConsole), which parses it once and re-encodes it, then
-  parses it again itself. The app hands it to the terminal control once.
+  parses it again itself. fkshh hands it to the terminal control once.
 - **The cipher doesn't change speed on this CPU, only CPU time.** SSH.NET
   reaches about 51 MB/s with either cipher, but AES-GCM needs about a third
   less CPU (0.69 against 1.06 s). On a CPU without AES instructions ChaCha20
@@ -113,7 +113,7 @@ How to read it:
 
 ## Terminal modes (IUTF8)
 
-The app asks the server's pseudo-terminal for `IUTF8`. With it, the line
+fkshh asks the server's pseudo-terminal for `IUTF8`. With it, the line
 editing the terminal itself provides (in `cat > file`, shell `read`, some
 password prompts) erases a whole UTF-8 character on Backspace instead of one
 byte of it. OpenSSH from a Linux desktop sends `IUTF8` too, because local
@@ -133,13 +133,13 @@ runs at the same speed as `ssh.exe` once both use the same modes. Earlier
 runs of this benchmark left each client's modes as they were. That made
 Windows Terminal + ssh.exe look about 9 % faster on plain text, a gap that
 came entirely from `IUTF8`. `run.sh` now sets `stty iutf8` for every client.
-Correct Backspace is worth the server's cost, so the app keeps `IUTF8`.
+Correct Backspace is worth the server's cost, so fkshh keeps `IUTF8`.
 
 ## Where the CPU and memory go
 
 Client CPU time and peak memory for the 96 MB plain-text transfer, by job.
 
-| Job | Windows Terminal + ssh.exe | this app (one process) |
+| Job | Windows Terminal + ssh.exe | fkshh (one process) |
 |---|---|---|
 | SSH: decrypt, protocol, channel | `ssh.exe` 1.08 s, 14 MB | `Session` (SSH.NET, AES-GCM) ~0.8 s |
 | Pseudo-console between SSH and terminal | OpenConsole (ConPTY) 0.38 s, 13 MB | — (output goes straight to the control) |
@@ -149,17 +149,17 @@ Client CPU time and peak memory for the 96 MB plain-text transfer, by job.
 | **Peak memory** | **310 MB** (WindowsTerminal ~285 MB¹) | **244 MB** |
 
 ³ Measured separately: `VtModes.Feed` on 96 MB of the same kind of text in
-16 KiB chunks, outside the app.
+16 KiB chunks, outside fkshh.
 
 How to read it:
 
 - **Both terminals do the same drawing work.** Microsoft.Terminal.Wpf is the
   control from the Windows Terminal codebase, with the same native VT parser
   and renderer.
-- **The app saves CPU in two places:**
+- **fkshh saves CPU in two places:**
   - SSH.NET with AES-GCM costs less than OpenSSH with ChaCha20;
   - there is no ConPTY doing a second parse.
-- **`VtModes` costs next to nothing on plain text.** The app follows the
+- **`VtModes` costs next to nothing on plain text.** fkshh follows the
   program's terminal modes itself, because the control does not expose them.
   Only an escape sequence can change a mode, so `VtModes` jumps over plain
   text with a vectorised `IndexOf('\u001b')`:
@@ -175,17 +175,17 @@ How to read it:
 
 ## Keystroke echo
 
-A character is posted to the app's terminal window, as a key would arrive,
+A character is posted to fkshh's terminal window, as a key would arrive,
 and travels through the control, SSH and bash back to the terminal. Two
 clocks time each of 60 keys:
 
 | Clock | median | p90 | best |
 |---|---:|---:|---:|
-| Inside the app: key handed to the session → echo parsed into the control's screen buffer (`SSH_ECHO_TRACE`) | **0.50 ms** | 0.62 ms | 0.41 ms |
+| Inside fkshh: key handed to the session → echo parsed into the control's screen buffer (`SSH_ECHO_TRACE`) | **0.50 ms** | 0.62 ms | 0.41 ms |
 | In the test: key posted → the terminal's UI Automation text-changed event | 2.3 ms | 2.7 ms | 1.7 ms |
 
 - **The difference is UI Automation.** About 1.8 ms is the event's trip to
-  another process, not the app.
+  another process, not fkshh.
 - **Drawing comes after both clocks.** The control's renderer is native and
   exposes no hook for when a frame is presented. The echo appears on the
   renderer's next frame, as it does in Windows Terminal.
@@ -243,22 +243,22 @@ comes from the acceptance test `Five_tabs_and_a_server_going_away`.
   buffered in between make every client's time a slight overestimate, by
   about the same amount.
 - **Ciphers.** `ssh.exe` and Windows Terminal use ChaCha20, OpenSSH's own
-  first choice. The app uses its default, AES-256-GCM on this CPU. The
+  first choice. fkshh uses its default, AES-256-GCM on this CPU. The
   transport rows show both ciphers in SSH.NET.
 - **No keystrokes or mouse input.**
   - Windows Terminal is started from its command line.
-  - The app is driven through UI Automation and window messages posted to
+  - fkshh is driven through UI Automation and window messages posted to
     its own terminal window.
 - **The echo clocks.** With `SSH_ECHO_TRACE` set to a file:
-  - the app timestamps each single key it sends;
+  - fkshh timestamps each single key it sends;
   - when the matching echo has gone through the control's synchronous parse,
     it appends the elapsed milliseconds to that file.
 
-  Without the variable the app does one null check per output chunk.
+  Without the variable fkshh does one null check per output chunk.
 - **CPU and memory are sampled from the client processes during the
   transfer:**
   - for Windows Terminal: WindowsTerminal, OpenConsole and ssh.exe;
-  - for the app: its single process.
+  - for fkshh: its single process.
 
   CPU is the process CPU time at the end minus at the start. Memory is the
   peak working set.

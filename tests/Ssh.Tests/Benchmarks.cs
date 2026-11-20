@@ -12,7 +12,7 @@ namespace Ssh.Tests;
 /// <summary>
 /// Where does the time go: SSH transport or terminal rendering? The same files
 /// are streamed through native OpenSSH (ssh.exe), SSH.NET, Windows Terminal +
-/// ssh.exe, and this app. Each run is timed on the server
+/// ssh.exe, and fkshh. Each run is timed on the server
 /// (<c>time cat file</c> in <c>run.sh</c>); every client applies backpressure, so
 /// <c>cat</c> can only finish once the client has taken nearly all of it.
 /// Opens windows; only with <c>SSH_BENCH=1</c>:
@@ -662,9 +662,9 @@ public sealed class Benchmarks
         Assert.IsTrue(times.Count >= 50, $"only {times.Count} echoes seen");
         Assert.IsTrue(inside.Count >= 50, $"only {inside.Count} echoes traced in the app");
         TestContext.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"BENCH | keystroke echo round trip (this app) | median {inside[inside.Count / 2]:0.00} ms | p90 {inside[(int)(inside.Count * 0.9)]:0.00} ms | best {inside[0]:0.00} ms (in the app: key to echo parsed by the control)"));
+            $"BENCH | keystroke echo round trip (fkshh) | median {inside[inside.Count / 2]:0.00} ms | p90 {inside[(int)(inside.Count * 0.9)]:0.00} ms | best {inside[0]:0.00} ms (in the app: key to echo parsed by the control)"));
         TestContext.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"BENCH | keystroke echo round trip (this app) | median {times[times.Count / 2]:0.0} ms | p90 {times[(int)(times.Count * 0.9)]:0.0} ms | best {times[0]:0.0} ms (to the UIA text event)"));
+            $"BENCH | keystroke echo round trip (fkshh) | median {times[times.Count / 2]:0.0} ms | p90 {times[(int)(times.Count * 0.9)]:0.0} ms | best {times[0]:0.0} ms (to the UIA text event)"));
     }
 
     [TestMethod]
@@ -694,7 +694,7 @@ public sealed class Benchmarks
                 await page.RunAsync("clear");
             }
 
-            Report("this app (native terminal)", file, runs);
+            Report("fkshh (native terminal)", file, runs);
         }
     }
 }
