@@ -95,6 +95,9 @@ public sealed class Benchmarks
             #!/bin/bash
             label=$1; file=$2
             umask 022
+            # Same terminal modes for every client. IUTF8 slows the server's pty
+            # output (~12 % here); the app sends it, Windows' ssh.exe does not.
+            stty iutf8
             rm -f /tmp/bench/$label.time
             touch /tmp/bench/$label.start
             sleep 1.5

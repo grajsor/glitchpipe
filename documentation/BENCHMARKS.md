@@ -11,9 +11,10 @@ costs in CPU and memory, and where that cost goes.
 | Date | 2026-11-20 |
 | Machine | AMD Ryzen 7 9800X3D (AES instructions), Windows 11 Enterprise 26300, 125 % DPI |
 | Server | the WSL sshd fixture on the same PC (`tests/sshd`, port 2222) |
-| This app | `Ssh.App.exe` at `5e59fa0`, native terminal (Microsoft.Terminal.Wpf 1.25), SSH.NET 2026.0.1 |
+| This app | `Ssh.App.exe` at `24b4afd`, native terminal (Microsoft.Terminal.Wpf 1.25), SSH.NET 2026.0.1 |
 | Reference | Windows Terminal 1.25.3131.0 + `OpenSSH_for_Windows_9.5p2` |
 | Grid | 152 × 44 for both terminals |
+| Terminal modes | the same for every client: `IUTF8` on (see [Terminal modes](#terminal-modes-iutf8)) |
 
 Every test runs each transfer three times and keeps the median. The whole
 suite ran three times, in three sessions; each figure below is the median of
@@ -23,11 +24,11 @@ those three session medians. Single sessions moved by up to ±5 %.
 
 | | Windows Terminal + ssh.exe | **this app** | |
 |---|---:|---:|---|
-| Throughput, plain text (96 MB) | 57.6 MB/s | **52.3 MB/s** | 9 % slower |
-| Throughput, colour-heavy (21 MB) | 76.9 MB/s | **91.7 MB/s** | 19 % faster |
-| Client CPU, plain text | 1.89 s | **1.88 s** | the same |
-| Client CPU, colour-heavy | 0.53 s | **0.48 s** | 9 % less |
-| Peak memory, one session | 275 MB¹ | **249 MB** | |
+| Throughput, plain text (96 MB) | 51.3 MB/s | **52.4 MB/s** | level |
+| Throughput, colour-heavy (21 MB) | 75.0 MB/s | **88.2 MB/s** | 18 % faster |
+| Client CPU, plain text | 2.03 s | **1.69 s** | 17 % less |
+| Client CPU, colour-heavy | 0.48 s | **0.48 s** | the same |
+| Peak memory, one session | 288 MB¹ | **239 MB** | |
 | Memory, five connected tabs running `top` | — | **265 MB** | |
 | Processes per window | 3 | **1** | |
 | Keystroke echo round trip | not measurable² | **2.1 ms** median, 2.5 ms p90³ | |
@@ -37,14 +38,10 @@ those three session medians. Single sessions moved by up to ±5 %.
 ³ Posted key to the terminal's UI Automation text-changed event, which adds
 cross-process event delivery, so it is an upper bound.
 
-**In short:**
-- **Colour-heavy output:** the app is clearly faster.
-- **Plain text:** the app is a little slower.
-- **CPU and memory:** about the same as Windows Terminal + ssh.exe, in one
-  process instead of three.
-
-The plain-text gap is in the app's SSH session layer, not in its terminal
-(see Throughput).
+**In short:** with the same terminal settings on the server, the app
+- is level with Windows Terminal + ssh.exe on plain text;
+- is clearly faster on colour-heavy output;
+- uses less CPU and less memory, in one process instead of three.
 
 ## Throughput
 
@@ -53,30 +50,51 @@ they show the ceiling of each SSH implementation on this server.
 
 | Client | cipher | plain 96 MB | colour 21 MB | client CPU, plain |
 |---|---|---:|---:|---:|
-| `ssh.exe` → NUL (transport only) | ChaCha20 | 57.2 MB/s | 84.7 MB/s | 1.42 s |
-| SSH.NET → discard (transport only) | ChaCha20 | 56.4 MB/s | — | 0.78 s |
-| SSH.NET → discard (transport only) | AES-256-GCM | 57.1 MB/s | — | 0.69 s |
-| this app's `Session` → discard (transport only) | AES-256-GCM | 51.3 MB/s | 85.4 MB/s | 0.70 s |
-| **Windows Terminal + `ssh.exe`** | ChaCha20 (OpenSSH's default) | **57.6 MB/s** | **76.9 MB/s** | 1.89 s |
-| **this app** | AES-256-GCM (its default with AES instructions) | **52.3 MB/s** | **91.7 MB/s** | 1.88 s |
+| `ssh.exe` → NUL (transport only) | ChaCha20 | 51.0 MB/s | 81.1 MB/s | 1.53 s |
+| SSH.NET → discard (transport only) | ChaCha20 | 50.7 MB/s | — | 1.09 s |
+| SSH.NET → discard (transport only) | AES-256-GCM | 49.8 MB/s | — | 0.72 s |
+| this app's `Session` → discard (transport only) | AES-256-GCM | 50.2 MB/s | 85.7 MB/s | 0.81 s |
+| **Windows Terminal + `ssh.exe`** | ChaCha20 (OpenSSH's default) | **51.3 MB/s** | **75.0 MB/s** | 2.03 s |
+| **this app** | AES-256-GCM (its default with AES instructions) | **52.4 MB/s** | **88.2 MB/s** | 1.69 s |
 
 How to read it:
 
-- **Plain text: drawing costs the app nothing.** The app reaches the speed of
-  its own `Session` with the output thrown away (52.3 against 51.3 MB/s,
-  within noise). Windows Terminal likewise matches `ssh.exe` into NUL.
-- **The 9 % plain-text gap is in `Session`, not in the terminal.**
-  `Session` → discard reaches 51.3 MB/s, while bare SSH.NET on the same
-  connection reaches 57.1 MB/s. Something between SSH.NET's `ShellStream`
-  and the read loop costs about 10 %. That is the next thing to look at.
-- **Colour-heavy output is faster than Windows Terminal,** and faster than
-  `ssh.exe` writing into NUL. Windows Terminal passes the output through
-  ConPTY (OpenConsole), which parses it once and re-encodes it, then parses
-  it again itself. The app hands it to the terminal control once.
-- **The cipher hardly matters for speed on this CPU.** SSH.NET reaches
-  56–57 MB/s with either cipher, but AES-GCM uses about 10 % less CPU (0.69
-  against 0.78 s). On a CPU without AES instructions ChaCha20 goes first
-  (`AllowList.Cipher`).
+- **Plain text runs at the server's limit for everyone.** Every row, with or
+  without a terminal drawing the output, lands at 50–52 MB/s. That ceiling
+  is the server's pseudo-terminal in WSL. Neither client's drawing slows it
+  down.
+- **Colour-heavy output is faster in the app than in Windows Terminal,** and
+  faster than `ssh.exe` writing into NUL. Windows Terminal passes the output
+  through ConPTY (OpenConsole), which parses it once and re-encodes it, then
+  parses it again itself. The app hands it to the terminal control once.
+- **The cipher doesn't change speed on this CPU, only CPU time.** SSH.NET
+  reaches about 50 MB/s with either cipher, but AES-GCM needs about a third
+  less CPU (0.72 against 1.09 s). On a CPU without AES instructions ChaCha20
+  goes first (`AllowList.Cipher`).
+
+## Terminal modes (IUTF8)
+
+The app asks the server's pseudo-terminal for `IUTF8`. With it, the line
+editing the terminal itself provides (in `cat > file`, shell `read`, some
+password prompts) erases a whole UTF-8 character on Backspace instead of one
+byte of it. OpenSSH from a Linux desktop sends `IUTF8` too, because local
+terminals there have it on. Windows' `ssh.exe` does not (`stty -a` shows
+`-iutf8`).
+
+`IUTF8` makes the Linux pseudo-terminal slower at output. Measured with
+`ssh.exe -tt` → NUL and `cat` of 96 MB, switching only `stty iutf8`:
+
+| Server | without `IUTF8` | with `IUTF8` | cost |
+|---|---:|---:|---:|
+| WSL fixture (this PC) | 60.4 MB/s | 53.3 MB/s | ~12 % |
+| Raspberry Pi 5, Linux 6.12, over the LAN | 70.0 MB/s | 67.4 MB/s | ~4 % |
+
+That cost is on the server and does not depend on the client: bare SSH.NET
+runs at the same speed as `ssh.exe` once both use the same modes. Earlier
+runs of this benchmark left each client's modes as they were. That made
+Windows Terminal + ssh.exe look about 9 % faster on plain text, a gap that
+came entirely from `IUTF8`. `run.sh` now sets `stty iutf8` for every client.
+Correct Backspace is worth the server's cost, so the app keeps `IUTF8`.
 
 ## Where the CPU and memory go
 
@@ -84,33 +102,30 @@ Client CPU time and peak memory for the 96 MB plain-text transfer, by job.
 
 | Job | Windows Terminal + ssh.exe | this app (one process) |
 |---|---|---|
-| SSH: decrypt, protocol, channel | `ssh.exe` 1.05 s, 13 MB | `Session` (SSH.NET, AES-GCM) ~0.70 s |
-| Pseudo-console between SSH and terminal | OpenConsole (ConPTY) 0.34 s, 13 MB | — (output goes straight to the control) |
+| SSH: decrypt, protocol, channel | `ssh.exe` 1.16 s, 13 MB | `Session` (SSH.NET, AES-GCM) ~0.8 s |
+| Pseudo-console between SSH and terminal | OpenConsole (ConPTY) 0.31 s, 13 MB | — (output goes straight to the control) |
 | Mode tracking for mouse and paste | — (the terminal owns its modes) | `VtModes` ~0.3–0.45 s⁴ |
-| UTF-8 decode, VT parse, screen buffer, drawing | WindowsTerminal 0.55 s | Microsoft.Terminal.Wpf: the rest, ~0.8 s |
-| **Total CPU** | **1.89 s** | **1.88 s** |
-| **Peak memory** | **275 MB** (WindowsTerminal 255 MB¹) | **249 MB** |
+| UTF-8 decode, VT parse, screen buffer, drawing | WindowsTerminal 0.56 s | Microsoft.Terminal.Wpf: the rest, ~0.5 s |
+| **Total CPU** | **2.03 s** | **1.69 s** |
+| **Peak memory** | **288 MB** (WindowsTerminal ~260 MB¹) | **239 MB** |
 
 ⁴ Measured separately: `VtModes.Feed` on 96 MB of the same text in 16 KiB
-chunks, outside the app. The current parser and the one before it take the
-same time.
+chunks, outside the app.
 
 How to read it:
 
 - **Both terminals do the same drawing work.** Microsoft.Terminal.Wpf is the
   control from the Windows Terminal codebase, with the same native VT parser
   and renderer.
-- **The two setups spend CPU in different places:**
-  - Windows Terminal + ssh.exe pays for OpenSSH's heavier SSH work and a
-    second parse in ConPTY.
-  - The app pays for SSH.NET and for following the program's terminal modes
-    itself (`VtModes`), because the control does not expose them.
+- **The app saves CPU in two places:**
+  - SSH.NET with AES-GCM costs less than OpenSSH with ChaCha20;
+  - there is no ConPTY doing a second parse.
 
-  The two come out equal.
-- **`VtModes` is the obvious saving.** It reads every character, but only an
-  escape sequence can change a mode. Skipping plain text with a vectorised
-  `IndexOf('\u001b')` would remove most of its 0.3–0.45 s, about a fifth of
-  the app's CPU.
+  It spends some of that on following the program's terminal modes itself
+  (`VtModes`), because the control does not expose them.
+- **`VtModes` is the obvious next saving.** It reads every character, but
+  only an escape sequence can change a mode. Skipping plain text with a
+  vectorised `IndexOf('\u001b')` would remove most of its 0.3–0.45 s.
 
 ## Is Windows Terminal really in the loop?
 
@@ -124,13 +139,12 @@ A capture of the window taken mid-run showed it streaming the base64 file.
 
 ## What could still improve
 
-1. **`Session` throughput:** find the ~10 % between bare SSH.NET and the
-   app's read loop. That gap is the whole plain-text difference.
-2. **`VtModes`:** skip text without an escape sequence, as described above.
-3. **A faster server.** WSL's pseudo-terminal on the same PC is the ceiling
-   for everyone here. Client differences beyond it need a remote Linux
-   server.
-4. **Echo latency** is measured only to a UI Automation event. A timestamp
+1. **`VtModes`:** skip text without an escape sequence (see above).
+2. **A faster server.** WSL's pseudo-terminal on the same PC is the ceiling
+   for everyone here. The Pi 5 over the LAN is already faster (67–70 MB/s
+   for `ssh.exe` → NUL) and would show client differences this machine
+   cannot.
+3. **Echo latency** is measured only to a UI Automation event. A timestamp
    from inside the control, taken when it draws the echo, would give a
    tighter figure.
 
@@ -153,9 +167,9 @@ comes from the acceptance test `Five_tabs_and_a_server_going_away`.
   - `plain`: 96 MB of base64 text, 100-character lines;
   - `colour`: 21 MB of lines full of 256-colour and 24-bit colour codes.
 
-  Each client runs the same `run.sh`, which does `time cat <file>`. Run labels
-  are unique per session, so a result file left over from an earlier run is
-  never read.
+  Each client runs the same `run.sh`, which sets `stty iutf8` and then does
+  `time cat <file>`. Run labels are unique per session, so a result file
+  left over from an earlier run is never read.
 - **Timed on the server.** Every client pushes back when it falls behind
   (TCP, the SSH window, the terminal parsing on the reader thread), so `cat`
   finishes only after the client has taken nearly all the data. The few MB
@@ -189,3 +203,6 @@ comes from the acceptance test `Five_tabs_and_a_server_going_away`.
   other window.
 - **Short runs are coarse.** The colour-heavy file takes about 0.25 s, close
   to the CPU-time resolution (~15 ms), so its CPU figures are rough.
+- **Single-session spread.** The app's plain-text CPU ranged from 1.63 to
+  2.53 s across the three sessions (the 2.53 s session looks like
+  interference). The medians above keep that out.

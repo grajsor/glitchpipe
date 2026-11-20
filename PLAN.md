@@ -30,8 +30,8 @@ What changes against the plan below:
   ChaCha20 elsewhere. The allow-list itself is unchanged.
 - **Why:** documentation/BENCHMARKS.md. Against the WebView2 version it
   used about half the CPU and a third of the memory. Against Windows
-  Terminal + ssh.exe it uses the same CPU and memory, and is faster on
-  colour-heavy output.
+  Terminal + ssh.exe (same terminal modes) it is level on plain text, 18 %
+  faster on colour-heavy output, and uses 17 % less CPU and less memory.
 
 The rest of this plan stays as written, for the record of how revision 1
 was specified.

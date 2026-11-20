@@ -182,7 +182,7 @@ Saved sessions are revision 2; they never store a password or passphrase.
   `TerminalBridgeTests.Terminal_binaries_are_signed_by_microsoft` checks that
   on every test run.
 - **Why:** it is Windows Terminal's own parser and renderer in one process,
-  and it costs the same CPU and memory as Windows Terminal + ssh.exe
+  and it uses less CPU and memory than Windows Terminal + ssh.exe
   (documentation/BENCHMARKS.md).
 
 **What the control does not do, and this app does** (`TerminalBridge.cs`,
@@ -253,16 +253,21 @@ set -as terminal-features 'xterm*:RGB'
 Full tables, method and explanation:
 [documentation/BENCHMARKS.md](documentation/BENCHMARKS.md).
 
-Compared with Windows Terminal 1.25 + `ssh.exe` 9.5 on the same server
-(2026-11-20, median of three sessions):
+Compared with Windows Terminal 1.25 + `ssh.exe` 9.5 on the same server, with
+the same terminal modes (2026-11-20, median of three sessions):
 
 | | Windows Terminal + ssh.exe | this app |
 |---|---:|---:|
-| Plain text | 57.6 MB/s | 52.3 MB/s |
-| Colour-heavy output | 76.9 MB/s | 91.7 MB/s |
-| Client CPU, 96 MB plain | 1.89 s | 1.88 s |
-| Peak memory, one session | 275 MB | 249 MB |
+| Plain text | 51.3 MB/s | 52.4 MB/s |
+| Colour-heavy output | 75.0 MB/s | 88.2 MB/s |
+| Client CPU, 96 MB plain | 2.03 s | 1.69 s |
+| Peak memory, one session | 288 MB | 239 MB |
 | Five connected tabs | — | 265 MB |
+
+Plain text is limited by the server's pseudo-terminal for both. `IUTF8`,
+which the app sends for correct Backspace over UTF-8, costs the server
+4–12 %; Windows' `ssh.exe` doesn't send it, so the benchmark sets it for
+every client.
 
 ```powershell
 $env:SSH_BENCH = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
