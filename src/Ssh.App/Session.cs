@@ -20,11 +20,15 @@ public sealed class AuthRequest
 {
     public AuthKind Kind { get; init; }
 
+    /// <summary>Empty for a key request means the OpenSSH default key.</summary>
     public string KeyPath { get; init; } = string.Empty;
 
     public string? Passphrase { get; set; }
 
     public string? Password { get; set; }
+
+    /// <summary>Display names of the keys offered, for refusal messages.</summary>
+    public IReadOnlyList<string> KeyPaths { get; set; } = [];
 }
 
 /// <summary>An unknown host key: the UI decides whether to trust it.</summary>
@@ -64,6 +68,15 @@ public sealed class SshConnectException : Exception
         : base(message, innerException)
     {
     }
+
+    /// <summary>The concrete encrypted key the user must unlock, when known.</summary>
+    public string? KeyPath { get; init; }
+
+    /// <summary>
+    /// The server refused the key but said a password (or keyboard-interactive)
+    /// may still work, so the UI can ask for one, as ssh(1) does.
+    /// </summary>
+    public bool PasswordAllowed { get; init; }
 }
 
 /// <summary>
@@ -74,8 +87,8 @@ public sealed class SshConnectException : Exception
 /// </summary>
 public sealed partial class Session : IAsyncDisposable
 {
-    private const string TerminalName = "xterm-256color";
     private const int ShellBufferSize = 64 * 1024;
+    private static readonly string[] DefaultKeyNames = ["id_rsa", "id_ecdsa", "id_ed25519"];
 
     /// <summary>
     /// Bytes ShellStream may hold unread before SSH.NET's receive thread is
@@ -93,7 +106,7 @@ public sealed partial class Session : IAsyncDisposable
     private readonly Lock _gate = new();
     private SshClient? _client;
     private ShellStream? _shell;
-    private PrivateKeyFile? _keyFile;
+    private List<PrivateKeyFile>? _keyFiles;
     private bool _disposing;
     private bool _disposed;
     private string? _hostKeyReject;
@@ -142,6 +155,9 @@ public sealed partial class Session : IAsyncDisposable
     public string HostKeyFingerprint { get; private set; } = string.Empty;
 
     public string ServerVersion { get; private set; } = string.Empty;
+
+    /// <summary>The TERM value sent to the server.</summary>
+    public string TerminalType { get; private set; } = TerminalTypes.Default;
 
     /// <summary>True when the server accepted <c>COLORTERM=truecolor</c>.</summary>
     public bool ColorTermAdvertised { get; private set; }
@@ -254,6 +270,172 @@ public sealed partial class Session : IAsyncDisposable
         ".ssh",
         "known_hosts");
 
+    /// <summary>The folder OpenSSH's default key lookup uses; SSH_KEY_DIR overrides it for tests.</summary>
+    public static string KeyDirectory
+    {
+        get
+        {
+            string? overridePath = Environment.GetEnvironmentVariable("SSH_KEY_DIR");
+            return string.IsNullOrWhiteSpace(overridePath)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh")
+                : ExpandPath(overridePath);
+        }
+    }
+
+    /// <summary>
+    /// The files OpenSSH without -i tries, in its order, if they exist:
+    /// id_rsa, id_ecdsa, id_ed25519.
+    /// </summary>
+    public static IReadOnlyList<string> DefaultKeyFiles()
+    {
+        string directory = KeyDirectory;
+        return DefaultKeyNames
+            .Select(name => Path.Combine(directory, name))
+            .Where(File.Exists)
+            .ToArray();
+    }
+
+    /// <summary>
+    /// A key path as typed or saved: <c>~/.ssh/name</c> means the key folder,
+    /// so it names the same file <see cref="DisplayKey"/> shows (SSH_KEY_DIR in tests).
+    /// </summary>
+    public static string ResolveKeyPath(string path)
+    {
+        string trimmed = path.Trim();
+        return trimmed.StartsWith("~/.ssh/", StringComparison.Ordinal) || trimmed.StartsWith(@"~\.ssh\", StringComparison.Ordinal)
+            ? Path.Combine(KeyDirectory, trimmed[7..])
+            : ExpandPath(trimmed);
+    }
+
+    /// <summary>Display name for a key: ~/.ssh/name for the key folder, else the path.</summary>
+    public static string DisplayKey(string path)
+    {
+        string expanded = ResolveKeyPath(path);
+        string directory = Path.GetFullPath(KeyDirectory);
+        string full = Path.GetFullPath(expanded);
+        if (string.Equals(Path.GetDirectoryName(full), directory, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"~/.ssh/{Path.GetFileName(full)}";
+        }
+
+        return path;
+    }
+
+    private static List<PrivateKeyFile> LoadExplicitKey(AuthRequest auth)
+    {
+        string keyPath = ResolveKeyPath(auth.KeyPath);
+        auth.KeyPaths = [DisplayKey(auth.KeyPath)];
+        try
+        {
+            return [new PrivateKeyFile(keyPath, auth.Passphrase)];
+        }
+        catch (SshPassPhraseNullOrEmptyException ex)
+        {
+            throw new SshConnectException(
+                $"key is encrypted — enter passphrase for {DisplayKey(auth.KeyPath)}", ex)
+            {
+                KeyPath = keyPath,
+            };
+        }
+        catch (FileNotFoundException ex)
+        {
+            throw new SshConnectException($"key file not found: {keyPath}", ex);
+        }
+        catch (DirectoryNotFoundException ex)
+        {
+            throw new SshConnectException($"key file not found: {keyPath}", ex);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw new SshConnectException($"cannot read key file: {keyPath}", ex);
+        }
+        catch (Exception ex) when (ex is SshException or CryptographicException)
+        {
+            string message = ex is SshException && ex.Message.Contains("random check bytes", StringComparison.OrdinalIgnoreCase)
+                ? "wrong passphrase for the key"
+                : OneLine(ex.Message);
+            throw new SshConnectException(message, ex);
+        }
+    }
+
+    private static List<PrivateKeyFile> LoadDefaultKeys(AuthRequest auth)
+    {
+        IReadOnlyList<string> candidates = DefaultKeyFiles();
+        if (candidates.Count == 0)
+        {
+            throw new SshConnectException("no default key in ~/.ssh (id_rsa, id_ecdsa, id_ed25519)");
+        }
+
+        var unencrypted = new List<(string Path, PrivateKeyFile File)>();
+        var encrypted = new List<string>();
+        foreach (string path in candidates)
+        {
+            try
+            {
+                unencrypted.Add((path, new PrivateKeyFile(path)));
+            }
+            catch (SshPassPhraseNullOrEmptyException)
+            {
+                encrypted.Add(path);
+            }
+            catch (Exception ex) when (ex is SshException or CryptographicException or IOException or UnauthorizedAccessException)
+            {
+                DisposeKeys(unencrypted.Select(item => item.File).ToList());
+                throw new SshConnectException($"could not read default key {DisplayKey(path)}: {OneLine(ex.Message)}", ex);
+            }
+        }
+
+        if (unencrypted.Count > 0)
+        {
+            auth.KeyPaths = unencrypted.Select(item => DisplayKey(item.Path)).ToArray();
+            return unencrypted.Select(item => item.File).ToList();
+        }
+
+        string encryptedPath = encrypted[0];
+        if (string.IsNullOrEmpty(auth.Passphrase))
+        {
+            throw new SshConnectException(
+                $"key is encrypted — enter passphrase for {DisplayKey(encryptedPath)}")
+            {
+                KeyPath = encryptedPath,
+            };
+        }
+
+        try
+        {
+            var file = new PrivateKeyFile(encryptedPath, auth.Passphrase);
+            auth.KeyPaths = [DisplayKey(encryptedPath)];
+            return [file];
+        }
+        catch (Exception ex) when (ex is SshException or CryptographicException)
+        {
+            string message = ex is SshException && ex.Message.Contains("random check bytes", StringComparison.OrdinalIgnoreCase)
+                ? $"wrong passphrase for the key {DisplayKey(encryptedPath)}"
+                : OneLine(ex.Message);
+            throw new SshConnectException(message, ex);
+        }
+    }
+
+    private static void DisposeKeys(List<PrivateKeyFile>? keyFiles)
+    {
+        if (keyFiles is null)
+        {
+            return;
+        }
+
+        foreach (PrivateKeyFile file in keyFiles)
+        {
+            try
+            {
+                file.Dispose();
+            }
+            catch (Exception ex) when (ex is SshException or ObjectDisposedException)
+            {
+                // Shutdown best effort.
+            }
+        }
+    }
+
     public async Task ConnectAsync(
         string target,
         AuthRequest auth,
@@ -261,12 +443,18 @@ public sealed partial class Session : IAsyncDisposable
         uint rows,
         string knownHostsPath,
         Func<HostKeyQuestion, bool> askHostKey,
+        string terminal = TerminalTypes.Default,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(auth);
         ArgumentNullException.ThrowIfNull(askHostKey);
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!TerminalTypes.IsValid(terminal))
+        {
+            throw new SshConnectException("terminal type must be xterm-256color, xterm-direct or xterm");
+        }
 
+        TerminalType = terminal;
         (string user, string host, int port) = ParseTarget(target);
         Columns = Math.Max(columns, 1);
         Rows = Math.Max(rows, 1);
@@ -274,45 +462,22 @@ public sealed partial class Session : IAsyncDisposable
         _lastError = null;
         ColorTermAdvertised = false;
 
-        PrivateKeyFile? keyFile = null;
+        var keyFiles = new List<PrivateKeyFile>();
         var methods = new List<AuthenticationMethod>();
         if (auth.Kind == AuthKind.Key)
         {
-            string keyPath = ExpandPath(auth.KeyPath);
-            if (keyPath.Length == 0)
+            List<PrivateKeyFile> loaded;
+            if (string.IsNullOrWhiteSpace(auth.KeyPath))
             {
-                throw new SshConnectException("no key file selected");
+                loaded = LoadDefaultKeys(auth);
+            }
+            else
+            {
+                loaded = LoadExplicitKey(auth);
             }
 
-            try
-            {
-                keyFile = new PrivateKeyFile(keyPath, auth.Passphrase);
-            }
-            catch (SshPassPhraseNullOrEmptyException ex)
-            {
-                throw new SshConnectException("key is encrypted — enter passphrase", ex);
-            }
-            catch (FileNotFoundException ex)
-            {
-                throw new SshConnectException($"key file not found: {keyPath}", ex);
-            }
-            catch (DirectoryNotFoundException ex)
-            {
-                throw new SshConnectException($"key file not found: {keyPath}", ex);
-            }
-            catch (UnauthorizedAccessException ex)
-            {
-                throw new SshConnectException($"cannot read key file: {keyPath}", ex);
-            }
-            catch (Exception ex) when (ex is SshException or CryptographicException)
-            {
-                string message = ex is SshException && ex.Message.Contains("random check bytes", StringComparison.OrdinalIgnoreCase)
-                    ? "wrong passphrase for the key"
-                    : OneLine(ex.Message);
-                throw new SshConnectException(message, ex);
-            }
-
-            methods.Add(new PrivateKeyAuthenticationMethod(user, keyFile));
+            keyFiles.AddRange(loaded);
+            methods.Add(new PrivateKeyAuthenticationMethod(user, keyFiles.Cast<IPrivateKeySource>().ToArray()));
         }
         else
         {
@@ -362,9 +527,14 @@ public sealed partial class Session : IAsyncDisposable
         catch (Exception ex)
         {
             string message = DescribeConnectError(ex, auth, host, port);
-            keyFile?.Dispose();
+            // After a refused key the server lists the methods that can still
+            // succeed; ssh(1) goes on to ask for a password when one is there.
+            bool passwordAllowed = auth.Kind == AuthKind.Key && ex is SshAuthenticationException &&
+                methods[0].AllowedAuthentications is { } allowed &&
+                allowed.Any(method => method is "password" or "keyboard-interactive");
+            DisposeKeys(keyFiles);
             client.Dispose();
-            throw new SshConnectException(message, ex);
+            throw new SshConnectException(message, ex) { PasswordAllowed = passwordAllowed };
         }
 
         ShellStream shell;
@@ -375,12 +545,12 @@ public sealed partial class Session : IAsyncDisposable
         catch (Exception ex)
         {
             string message = DescribeConnectError(ex, auth, host, port);
-            keyFile?.Dispose();
+            DisposeKeys(keyFiles);
             client.Dispose();
             throw new SshConnectException(message, ex);
         }
 
-        _keyFile = keyFile;
+        _keyFiles = keyFiles;
         _client = client;
         _shell = shell;
         Host = host;
@@ -495,15 +665,15 @@ public sealed partial class Session : IAsyncDisposable
 
         ShellStream? shell;
         SshClient? client;
-        PrivateKeyFile? keyFile;
+        List<PrivateKeyFile>? keyFiles;
         lock (_gate)
         {
             shell = _shell;
             client = _client;
-            keyFile = _keyFile;
+            keyFiles = _keyFiles;
             _shell = null;
             _client = null;
-            _keyFile = null;
+            _keyFiles = null;
         }
 
         try
@@ -526,7 +696,7 @@ public sealed partial class Session : IAsyncDisposable
 
         _monitor?.Dispose();
         _monitor = null;
-        keyFile?.Dispose();
+        DisposeKeys(keyFiles);
         return ValueTask.CompletedTask;
     }
 
@@ -721,11 +891,22 @@ public sealed partial class Session : IAsyncDisposable
                 return "key is encrypted — enter passphrase";
 
             case SshAuthenticationException:
-                return auth.Kind == AuthKind.Password
-                    ? "authentication failed: the server refused the password"
-                    : auth.KeyPath.Length > 0
-                        ? $"authentication failed: the server refused the key {OneLine(auth.KeyPath)}"
-                        : "authentication failed: the server refused the key";
+                if (auth.Kind == AuthKind.Password)
+                {
+                    return "authentication failed: the server refused the password";
+                }
+
+                if (auth.KeyPaths.Count > 0)
+                {
+                    string keys = string.Join(", ", auth.KeyPaths);
+                    return auth.KeyPaths.Count == 1
+                        ? $"authentication failed: the server refused the key {keys}"
+                        : $"authentication failed: the server refused the keys {keys}";
+                }
+
+                return auth.KeyPath.Length > 0
+                    ? $"authentication failed: the server refused the key {OneLine(auth.KeyPath)}"
+                    : "authentication failed: the server refused the key";
 
             case SshOperationTimeoutException:
                 return $"timed out connecting to {DisplayHost(host, port)} after 10 s";
@@ -849,7 +1030,7 @@ public sealed partial class Session : IAsyncDisposable
             // public path: the shell still opens, only COLORTERM is missing.
             ColorTermAdvertised = false;
             return client.CreateShellStream(
-                TerminalName,
+                TerminalType,
                 Columns,
                 Rows,
                 Columns * CellPixelWidth,
@@ -910,7 +1091,7 @@ public sealed partial class Session : IAsyncDisposable
                 channelType,
                 channel,
                 "SendPseudoTerminalRequest",
-                TerminalName,
+                TerminalType,
                 Columns,
                 Rows,
                 Columns * CellPixelWidth,

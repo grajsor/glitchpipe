@@ -177,7 +177,8 @@ public sealed class LiveTests
         int port,
         AuthRequest auth,
         string? knownHosts = null,
-        Func<HostKeyQuestion, bool>? ask = null)
+        Func<HostKeyQuestion, bool>? ask = null,
+        string terminal = TerminalTypes.Default)
     {
         var session = new Session();
         var output = new ShellCapture();
@@ -190,7 +191,8 @@ public sealed class LiveTests
                 120,
                 40,
                 knownHosts ?? NewKnownHostsPath(),
-                ask ?? (_ => true));
+                ask ?? (_ => true),
+                terminal: terminal);
             return (session, output);
         }
         catch
@@ -205,7 +207,8 @@ public sealed class LiveTests
         AuthRequest auth,
         string? knownHosts = null,
         Func<HostKeyQuestion, bool>? ask = null,
-        string user = PasswordUser)
+        string user = PasswordUser,
+        string terminal = TerminalTypes.Default)
     {
         Session? session = null;
         try
@@ -217,7 +220,8 @@ public sealed class LiveTests
                 120,
                 40,
                 knownHosts ?? NewKnownHostsPath(),
-                ask ?? (_ => true));
+                ask ?? (_ => true),
+                terminal: terminal);
             return null;
         }
         catch (SshConnectException ex)
@@ -288,7 +292,9 @@ public sealed class LiveTests
         SshConnectException? error = await ConnectFailureAsync(ModernPort, KeyAuth("client_ed25519_enc"));
 
         Assert.IsNotNull(error);
-        Assert.AreEqual("key is encrypted — enter passphrase", error.Message);
+        StringAssert.StartsWith(error.Message, "key is encrypted — enter passphrase");
+        StringAssert.Contains(error.Message, "client_ed25519_enc");
+        StringAssert.Contains(error.KeyPath!, "client_ed25519_enc");
     }
 
     [TestMethod]
@@ -301,6 +307,147 @@ public sealed class LiveTests
         Assert.IsNotNull(error);
         StringAssert.Contains(error.Message, "wrong passphrase");
     }
+
+    [TestMethod]
+    public async Task Every_terminal_type_reaches_the_server()
+    {
+        foreach (string terminal in TerminalTypes.All)
+        {
+            (Session session, ShellCapture output) = await OpenShellAsync(
+                ModernPort,
+                KeyAuth("client_ed25519"),
+                terminal: terminal);
+            await using (session)
+            {
+                await WriteAsync(session, $"echo term-{terminal}-$TERM-$COLORTERM\r");
+                Assert.IsTrue(
+                    await output.WaitForAsync($"term-{terminal}-{terminal}-truecolor", TimeSpan.FromSeconds(10)),
+                    output.Text);
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task Default_key_connects_when_id_ed25519_is_present()
+    {
+        string directory = NewKeyDirectory();
+        string? previous = Environment.GetEnvironmentVariable("SSH_KEY_DIR");
+        try
+        {
+            File.Copy(KeyPath("client_ed25519"), Path.Combine(directory, "id_ed25519"));
+            (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, DefaultKeyAuth());
+            await using (session)
+            {
+                await WriteAsync(session, "echo default-key-ok\r");
+                Assert.IsTrue(await output.WaitForAsync("default-key-ok", TimeSpan.FromSeconds(10)), output.Text);
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_KEY_DIR", previous);
+        }
+    }
+
+    [TestMethod]
+    public async Task Default_key_offers_the_unencrypted_keys_and_ignores_the_encrypted_one()
+    {
+        string directory = NewKeyDirectory();
+        string? previous = Environment.GetEnvironmentVariable("SSH_KEY_DIR");
+        try
+        {
+            File.Copy(KeyPath("host_rsa3072"), Path.Combine(directory, "id_rsa"));
+            File.Copy(KeyPath("client_ed25519_enc"), Path.Combine(directory, "id_ecdsa"));
+            File.Copy(KeyPath("client_ed25519"), Path.Combine(directory, "id_ed25519"));
+            (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, DefaultKeyAuth());
+            await using (session)
+            {
+                await WriteAsync(session, "echo default-mixed-ok\r");
+                Assert.IsTrue(await output.WaitForAsync("default-mixed-ok", TimeSpan.FromSeconds(10)), output.Text);
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_KEY_DIR", previous);
+        }
+    }
+
+    [TestMethod]
+    public async Task Default_key_prompts_for_the_first_encrypted_key()
+    {
+        string directory = NewKeyDirectory();
+        string? previous = Environment.GetEnvironmentVariable("SSH_KEY_DIR");
+        try
+        {
+            File.Copy(KeyPath("client_ed25519_enc"), Path.Combine(directory, "id_ed25519"));
+            SshConnectException? error = await ConnectFailureAsync(ModernPort, DefaultKeyAuth());
+
+            Assert.IsNotNull(error);
+            StringAssert.StartsWith(error.Message, "key is encrypted — enter passphrase for ~/.ssh/id_ed25519");
+            StringAssert.EndsWith(error.KeyPath!, "id_ed25519");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_KEY_DIR", previous);
+        }
+    }
+
+    [TestMethod]
+    public async Task Empty_default_key_folder_fails_inline()
+    {
+        string directory = NewKeyDirectory();
+        string? previous = Environment.GetEnvironmentVariable("SSH_KEY_DIR");
+        try
+        {
+            _ = NewKeyDirectory();
+            SshConnectException? error = await ConnectFailureAsync(ModernPort, DefaultKeyAuth());
+
+            Assert.IsNotNull(error);
+            Assert.AreEqual(
+                "no default key in ~/.ssh (id_rsa, id_ecdsa, id_ed25519)",
+                error.Message);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_KEY_DIR", previous);
+        }
+    }
+
+    [TestMethod]
+    public async Task Refused_default_keys_are_all_named()
+    {
+        string directory = NewKeyDirectory();
+        string? previous = Environment.GetEnvironmentVariable("SSH_KEY_DIR");
+        try
+        {
+            File.Copy(KeyPath("host_rsa3072"), Path.Combine(directory, "id_rsa"));
+            File.Copy(KeyPath("host_ed25519"), Path.Combine(directory, "id_ed25519"));
+            SshConnectException? error = await ConnectFailureAsync(ModernPort, DefaultKeyAuth());
+
+            Assert.IsNotNull(error);
+            StringAssert.StartsWith(error.Message, "authentication failed: the server refused the keys ");
+            Assert.IsTrue(error.PasswordAllowed, "the server still offers password auth: the UI may ask for it");
+            StringAssert.Contains(error.Message, "~/.ssh/id_rsa");
+            StringAssert.Contains(error.Message, "~/.ssh/id_ed25519");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_KEY_DIR", previous);
+        }
+    }
+
+    private string NewKeyDirectory()
+    {
+        string directory = Path.Combine(_directory, "keys-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        Environment.SetEnvironmentVariable("SSH_KEY_DIR", directory);
+        return directory;
+    }
+
+    private static AuthRequest DefaultKeyAuth() => new()
+    {
+        Kind = AuthKind.Key,
+        KeyPath = string.Empty,
+    };
 
     [TestMethod]
     public async Task Key_refusal_names_the_key_file()

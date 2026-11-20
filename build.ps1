@@ -3,13 +3,15 @@
 #
 #   .\build.ps1              # dotnet test (live tests need the WSL fixture), then publish
 #   .\build.ps1 -NoTest      # publish only
-#   .\build.ps1 -Acceptance  # also the UI acceptance tests, against the published exe
+#   .\build.ps1 -Acceptance        # also the UI acceptance tests of the new functions (~1 min)
+#   .\build.ps1 -Acceptance -Full  # every acceptance test, the basic app's regression set too
 #
 # The exe is self-contained single-file win-x64 (see README "Publish" for why
 # IncludeAllContentForSelfExtract is required on .NET 11 WPF).
 param(
     [switch]$NoTest,
-    [switch]$Acceptance
+    [switch]$Acceptance,
+    [switch]$Full
 )
 
 Set-StrictMode -Version Latest
@@ -46,7 +48,10 @@ if ($Acceptance) {
     $env:SSH_ACCEPTANCE = '1'
     $env:SSH_ACCEPTANCE_EXE = $target
     try {
-        dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --filter TestCategory=Acceptance
+        # The basic app (host keys, key types, pixels, flood, five tabs, ...) is
+        # TestCategory=Regression and runs only with -Full.
+        $filter = if ($Full) { 'TestCategory=Acceptance' } else { 'TestCategory=Acceptance&TestCategory!=Regression' }
+        dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --filter $filter
         if ($LASTEXITCODE -ne 0) { throw "acceptance tests failed ($LASTEXITCODE)" }
     }
     finally {

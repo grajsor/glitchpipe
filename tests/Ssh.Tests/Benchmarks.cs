@@ -416,6 +416,184 @@ public sealed class Benchmarks
         }
     }
 
+    private static string FixturePassword => File.ReadAllText(Path.Combine(RepoRoot, "tests", "sshd", "out", "password")).Trim();
+
+    /// <summary>Processes of <paramref name="name"/> this run started (never the user's own).</summary>
+    private static Func<IReadOnlyList<Process>> StartedSince(string name, DateTime launched) => () =>
+        [.. Process.GetProcessesByName(name).Where(p =>
+        {
+            try
+            {
+                return p.StartTime >= launched;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+        })];
+
+    [TestMethod]
+    public async Task Terminal_putty()
+    {
+        // Portable putty.exe (official build, not installed): SSH_BENCH_PUTTY.
+        string putty = Environment.GetEnvironmentVariable("SSH_BENCH_PUTTY") ?? string.Empty;
+        if (!File.Exists(putty))
+        {
+            Assert.Inconclusive("set SSH_BENCH_PUTTY to a putty.exe");
+        }
+
+        // The window size and cipher come from a saved session; PuTTY keeps
+        // those in the registry. Everything it adds is removed afterwards.
+        const string root = @"Software\SimonTatham";
+        bool hadRoot = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(root) is not null;
+        string seed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "putty.rnd");
+        bool hadSeed = File.Exists(seed);
+        string passwordFile = Path.Combine(work, "putty-password");
+        File.WriteAllText(passwordFile, FixturePassword);
+        try
+        {
+            using (Microsoft.Win32.RegistryKey session = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(root + @"\PuTTY\Sessions\ssh-bench"))
+            {
+                session.SetValue("TermWidth", Columns, Microsoft.Win32.RegistryValueKind.DWord);
+                session.SetValue("TermHeight", Rows, Microsoft.Win32.RegistryValueKind.DWord);
+                session.SetValue("Cipher", "chacha20,aes,3des,WARN,des,blowfish,arcfour");
+                session.SetValue("CloseOnExit", 1, Microsoft.Win32.RegistryValueKind.DWord);
+                session.SetValue("ScrollbackLines", 10000, Microsoft.Win32.RegistryValueKind.DWord);
+            }
+
+            foreach (string file in Files)
+            {
+                var runs = new List<Run>();
+                for (int i = 0; i < Runs; i++)
+                {
+                    string label = $"putty-{file}-{i}";
+                    string command = Path.Combine(work, $"putty-{label}.cmd");
+                    File.WriteAllText(command, Remote(label, file));
+                    DateTime launched = DateTime.Now.AddSeconds(-1);
+                    var info = new ProcessStartInfo(putty) { UseShellExecute = false };
+                    foreach (string arg in new[]
+                    {
+                        "-load", "ssh-bench", "-ssh", "-P", "2222", "-l", "sshtest", "-pwfile", passwordFile,
+                        "-hostkey", "SHA256:2jqxO1RY3ZVh1k3YkjdiEgEfXak9bocBCJ/wI7vBJmo", "-m", command, "127.0.0.1",
+                    })
+                    {
+                        info.ArgumentList.Add(arg);
+                    }
+
+                    using Process launcher = Process.Start(info)!;
+                    runs.Add(await MeasureAsync(label, StartedSince("putty", launched), _ => "putty.exe (SSH + terminal)"));
+                    await Task.Delay(3000); // closes on a clean exit
+                    foreach (Process left in StartedSince("putty", launched)())
+                    {
+                        left.Kill();
+                    }
+                }
+
+                Report("PuTTY 0.85", file, runs);
+            }
+        }
+        finally
+        {
+            File.Delete(passwordFile);
+            if (hadRoot)
+            {
+                Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(root + @"\PuTTY\Sessions\ssh-bench", throwOnMissingSubKey: false);
+            }
+            else
+            {
+                Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(root, throwOnMissingSubKey: false);
+            }
+
+            if (!hadSeed && File.Exists(seed))
+            {
+                File.Delete(seed);
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task Terminal_securecrt()
+    {
+        string crt = @"C:\Program Files\VanDyke Software\Clients\SecureCRT.exe";
+        if (!File.Exists(crt))
+        {
+            Assert.Inconclusive("SecureCRT is not installed");
+        }
+
+        // A configuration folder of its own (/F): the user's sessions, host
+        // keys and settings are never read or written.
+        string config = Path.Combine(work, "securecrt-config");
+        string defaults = Path.Combine(config, "Sessions", "Default.ini");
+        if (!File.Exists(defaults))
+        {
+            // The first start writes the default session; then it is adjusted.
+            DateTime first = DateTime.Now.AddSeconds(-1);
+            using Process created = Process.Start(new ProcessStartInfo(crt) { UseShellExecute = false, ArgumentList = { "/F", config } })!;
+            await Task.Delay(5000);
+            foreach (Process p in StartedSince("SecureCRT", first)())
+            {
+                p.Kill();
+                p.WaitForExit(5000);
+            }
+        }
+
+        // Same grid, scrollback and cipher order as PuTTY and Windows Terminal + ssh.exe.
+        string ini = File.ReadAllText(defaults);
+        ini = System.Text.RegularExpressions.Regex.Replace(ini, "D:\"Rows\"=[0-9a-f]{8}", $"D:\"Rows\"={Rows:x8}");
+        ini = System.Text.RegularExpressions.Regex.Replace(ini, "D:\"Cols\"=[0-9a-f]{8}", $"D:\"Cols\"={Columns:x8}");
+        ini = System.Text.RegularExpressions.Regex.Replace(ini, "D:\"Scrollback\"=[0-9a-f]{8}", $"D:\"Scrollback\"={10000:x8}");
+        ini = System.Text.RegularExpressions.Regex.Replace(ini, "S:\"Cipher List\"=[^\r\n]*", "S:\"Cipher List\"=chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr");
+        File.WriteAllText(defaults, ini);
+        foreach (string file in Files)
+        {
+            var runs = new List<Run>();
+            for (int i = 0; i < Runs; i++)
+            {
+                string label = $"crt-{file}-{i}";
+                string script = Path.Combine(work, $"crt-{label}.vbs");
+                File.WriteAllText(script, $$"""
+                    #$language = "VBScript"
+                    #$interface = "1.0"
+                    Sub Main
+                      crt.Screen.Synchronous = True
+                      crt.Screen.WaitForString "$ ", 30
+                      crt.Screen.Synchronous = False
+                      crt.Screen.Send "{{Remote(label, file)}}; exit" & vbCr
+                    End Sub
+                    """);
+                DateTime launched = DateTime.Now.AddSeconds(-1);
+                var info = new ProcessStartInfo(crt) { UseShellExecute = false };
+                foreach (string arg in new[]
+                {
+                    "/F", config, "/SCRIPT", script, "/SSH2", "/ACCEPTHOSTKEYS", "/L", "sshtest",
+                    "/PASSWORD", FixturePassword, "/P", "2222", "127.0.0.1",
+                })
+                {
+                    info.ArgumentList.Add(arg);
+                }
+
+                using Process launcher = Process.Start(info)!;
+                Func<IReadOnlyList<Process>> mine = StartedSince("SecureCRT", launched);
+                var waiting = Stopwatch.StartNew();
+                while (mine().Count == 0)
+                {
+                    Assert.IsTrue(waiting.Elapsed < TimeSpan.FromSeconds(20), "no new SecureCRT process: the launch may have gone to an already running one");
+                    await Task.Delay(100);
+                }
+
+                runs.Add(await MeasureAsync(label, mine, _ => "SecureCRT (SSH + terminal)"));
+                await Task.Delay(2500);
+                foreach (Process left in mine())
+                {
+                    left.Kill();
+                    left.WaitForExit(5000);
+                }
+            }
+
+            Report("SecureCRT 9.7", file, runs);
+        }
+    }
+
     private static string AppExe => Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_EXE") is { Length: > 0 } published
         ? published
         : Path.Combine(RepoRoot, "src", "Ssh.App", "bin", "Release", "net11.0-windows", "win-x64", "Ssh.App.exe");
@@ -424,17 +602,23 @@ public sealed class Benchmarks
     public async Task Terminal_keystroke_echo_latency()
     {
         // A character is posted to the terminal window (as a key would arrive),
-        // goes through the control, SSH and bash, and the echo is drawn. The
-        // clock stops at the terminal's UI Automation text-changed event, so
-        // the cross-process event delivery is included: an upper bound.
+        // goes through the control, SSH and bash, and the echo comes back. Two
+        // clocks: inside the app (SSH_ECHO_TRACE: key sent to the control → its
+        // echo parsed into the control's buffer), and here, stopped by the
+        // terminal's UI Automation text-changed event, which adds cross-process
+        // event delivery: an upper bound.
         string directory = Path.Combine(work, "app-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
-        await using AppDriver app = await AppDriver.StartAsync(AppExe, directory);
+        string trace = Path.Combine(directory, "echo.txt");
+        await using AppDriver app = await AppDriver.StartAsync(AppExe, directory, new Dictionary<string, string> { ["SSH_ECHO_TRACE"] = trace });
+        app.BringToFront();
+        await Task.Delay(250);
         _ = await app.ConnectAsync("sshtest@127.0.0.1:2222", keyPath: key);
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync("PS1='$ '; echo lat-$((1+1))");
         await page.WaitForAsync("lat-2");
         await Task.Delay(500);
+        File.Delete(trace); // only the measured keys below
 
         var changed = new SemaphoreSlim(0);
         var clock = Stopwatch.StartNew();
@@ -472,9 +656,13 @@ public sealed class Benchmarks
                 System.Windows.Automation.TextPattern.TextChangedEvent, page.Element, handler);
         }
 
+        List<double> inside = [.. File.ReadAllLines(trace).Select(line => double.Parse(line, CultureInfo.InvariantCulture)).Order()];
         await page.TypeAsync("\u0015");
         times.Sort();
         Assert.IsTrue(times.Count >= 50, $"only {times.Count} echoes seen");
+        Assert.IsTrue(inside.Count >= 50, $"only {inside.Count} echoes traced in the app");
+        TestContext.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"BENCH | keystroke echo round trip (this app) | median {inside[inside.Count / 2]:0.00} ms | p90 {inside[(int)(inside.Count * 0.9)]:0.00} ms | best {inside[0]:0.00} ms (in the app: key to echo parsed by the control)"));
         TestContext.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"BENCH | keystroke echo round trip (this app) | median {times[times.Count / 2]:0.0} ms | p90 {times[(int)(times.Count * 0.9)]:0.0} ms | best {times[0]:0.0} ms (to the UIA text event)"));
     }

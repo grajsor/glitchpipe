@@ -103,6 +103,7 @@
                                             Click="TabPill_Click"
                                             MouseDown="TabPill_MouseDown"
                                             automation:AutomationProperties.Name="{Binding View.TabAutomationName}"
+                                            automation:AutomationProperties.ItemStatus="{Binding View.IsActive, Converter={StaticResource OnOff}}"
                                             automation:AutomationProperties.AutomationId="TabPill">
                                         <Button.ContextMenu>
                                             <ContextMenu>
@@ -121,6 +122,16 @@
                                                            Text="{Binding View.BadgeText}"
                                                            Foreground="{Binding View.BadgeBrush}" />
                                             </Border>
+                                            <Button Style="{StaticResource TabClose}"
+                                                    shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                                    ToolTip="Close tab"
+                                                    Click="TabClose_Click"
+                                                    automation:AutomationProperties.Name="{Binding View.TabAutomationName, StringFormat=Close {0}}"
+                                                    automation:AutomationProperties.AutomationId="TabCloseButton">
+                                                <Path Data="M1,1 L7,7 M7,1 L1,7"
+                                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                      StrokeThickness="1" />
+                                            </Button>
                                         </StackPanel>
                                     </Button>
                                 </DataTemplate>
@@ -138,7 +149,48 @@
                     </StackPanel>
                 </Grid>
 
+                <!-- Questions are asked here, over the tab pills, not in a system
+                     dialog (the host-key prompt excepted). Not over the terminal: WPF
+                     cannot draw on the native terminal window. Cancel is the default. -->
+                <Grid x:Name="ConfirmBar"
+                      Grid.Column="1"
+                      Margin="14,0,0,0"
+                      Panel.ZIndex="1"
+                      Background="{StaticResource Panel}"
+                      Visibility="Collapsed"
+                      shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="ConfirmText"
+                                   Foreground="{StaticResource Warn}"
+                                   VerticalAlignment="Center"
+                                   automation:AutomationProperties.AutomationId="ConfirmText" />
+                        <Button x:Name="ConfirmYesButton"
+                                Style="{StaticResource Button.Small}"
+                                Margin="14,0,0,0"
+                                Click="ConfirmYes_Click"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                automation:AutomationProperties.AutomationId="ConfirmYesButton" />
+                        <Button x:Name="ConfirmCancelButton"
+                                Content="Cancel"
+                                Style="{StaticResource Button.Small}"
+                                Margin="6,0,0,0"
+                                Click="ConfirmCancel_Click"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                automation:AutomationProperties.AutomationId="ConfirmCancelButton" />
+                    </StackPanel>
+                </Grid>
+
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="SessionsButton"
+                            Style="{StaticResource TabPill}"
+                            Content="Sessions"
+                            Tag="off"
+                            Margin="0,0,10,0"
+                            Click="SessionsButton_Click"
+                            automation:AutomationProperties.Name="Sessions"
+                            automation:AutomationProperties.ItemStatus="off"
+                            automation:AutomationProperties.AutomationId="SessionsButton"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True" />
                     <Button Style="{StaticResource CaptionButton}"
                             Click="Minimize_Click"
                             automation:AutomationProperties.Name="Minimize"
@@ -173,8 +225,9 @@
         </Border>
 
         <!-- ================================ content ================================ -->
-        <Grid Grid.Row="1" Margin="14,10,14,14">
+        <Grid Grid.Row="1" Margin="8,6,8,8">
             <Grid x:Name="TabHostsGrid" />
+            <local:SessionsPage x:Name="SessionsPage" Visibility="Collapsed" />
         </Grid>
     </Grid>
 </Window>

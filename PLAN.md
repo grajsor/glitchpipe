@@ -1,614 +1,995 @@
 # PLAN.md
 
-A Windows SSH client in .NET 11 / WPF. Revision 1: connect to one host with a
-key or a password and get a working modern terminal. The look is
-[DESIGNGUIDE.md](DESIGNGUIDE.md) applied as-is; the workshop rules come from
-[TOOLING.md](TOOLING.md) (written for cfetch, carried over where they apply).
+A Windows SSH client in .NET 11 / WPF, built to this plan. The look is
+[DESIGNGUIDE.md](DESIGNGUIDE.md); how the project is kept is
+[AGENTS.md](AGENTS.md).
 
-## Changes since this plan
+Revisions 1 and 2 are done and shipped:
+- **Revision 1:** connect, host keys, key and password auth, terminal, tabs.
+- **Revision 2:** saved sessions in the disconnected card.
 
-**2026-11-20: the terminal is native.** xterm.js in WebView2 (sections 2, 3,
-5 and phase 2 below) was replaced by **Microsoft.Terminal.Wpf**, the WPF
-control from the Windows Terminal codebase, through the NuGet package
-`CI.Microsoft.Terminal.Wpf` 1.25.260303002. That package is a third-party
-repackage; its binaries are Microsoft-signed, which a test checks on every run.
+Their full specification is in git history (`git show d5b2ce4:PLAN.md`).
+Section 1 keeps what still binds every change. Sections 2–8 are
+**revision 3: the host editor**; section 10 is **revision 4: the console
+list** (saved connections in the console, their menu and Properties, and
+saved passwords).
 
-What changes against the plan below:
+## 1. Standing decisions
 
-- **Output** goes from `Session`'s reader thread straight into the control,
-  which parses synchronously; that is the backpressure. There is no page, no
-  bridge messages, no flow window.
-- **Gaps the control leaves are filled in `TerminalBridge.cs` and
-  `SessionView`:**
-  - mouse reporting to programs;
-  - bracketed paste on right-click and `Ctrl+Shift+V`;
-  - the copy gestures;
-  - a steady cursor under reduced motion.
-- **The ANSI palette** from section 4 is set through the control's theme;
-  colours are unchanged.
-- **Cipher order:** AES-256-GCM goes first on CPUs with AES instructions,
-  ChaCha20 elsewhere. The allow-list itself is unchanged.
-- **Why:** documentation/BENCHMARKS.md. Against the WebView2 version it
-  used about half the CPU and a third of the memory. Against Windows
-  Terminal + ssh.exe (same terminal modes) it is level on plain text, 18 %
-  faster on colour-heavy output, and uses 17 % less CPU and less memory.
+### 1.1 What the app is, and is not
 
-The rest of this plan stays as written, for the record of how revision 1
-was specified.
+- One SSH session per tab, in a native terminal (Microsoft.Terminal.Wpf).
+- **Host keys:**
+  - verified against OpenSSH `known_hosts` before any authentication;
+  - unknown keys ask with **No** as the default;
+  - a changed key is a hard failure with no override.
+- **Authentication:** OpenSSH private keys (ed25519, ecdsa, rsa with
+  `rsa-sha2-*`), or a password sent as `password` or `keyboard-interactive`.
+- **Secrets:**
+  - passphrases and key material are never stored;
+  - a saved session's password may be saved, only in Windows Credential
+    Manager (section 10.3): never in a file, log or message.
+- **Not in the app:** agent / Pageant, port forwarding, SFTP, jump hosts,
+  certificates, a light theme. Adding one is a plan change first.
 
-## 1. Scope
+### 1.2 “Modern only”: the allow-list
 
-### Revision 1 does
-
-- Connect to `user@host[:port]` over TCP.
-- Verify the host key against `~/.ssh/known_hosts` (OpenSSH format, plain and
-  hashed entries). Unknown host: native confirm with the SHA256 fingerprint,
-  **No** default; accepted keys are appended. Changed key: hard failure, no
-  override button.
-- Authenticate with:
-  - a private key file (OpenSSH format; ed25519, ecdsa, rsa via
-    `rsa-sha2-256/512`), with passphrase prompt when encrypted;
-  - a password, sent as `password` **or** `keyboard-interactive` (many PAM
-    servers only offer the latter; it is still “a password” to the user).
-- Open interactive shells: PTY `xterm-256color`, UTF-8 only, mouse,
-  alternate screen, bracketed paste, resize.
-- Colour: ANSI 16 (`SGR 30–37/90–97`, `40–47/100–107`), 256-colour
-  (`SGR 38;5;n` / `48;5;n`) and 24-bit TrueColor (`SGR 38;2;r;g;b` /
-  `48;2;r;g;b`, both `;` and `:` separators), all rendered by the terminal
-  (xterm.js at first; the Windows Terminal control since 2026-11-20).
-  Advertised to the remote by `TERM=xterm-256color` and an env request
-  `COLORTERM=truecolor`. Ubuntu/Debian sshd accepts `COLORTERM` by default
-  (`AcceptEnv`); where a server refuses it, the session still opens.
-- Tabs: several sessions in one window, one per tab, each with its own
-  connect row, terminal and status line. Tabs are independent; one dropping
-  never touches the others.
-- Show negotiated algorithms and the host fingerprint in the status line.
-
-### Revision 1 does not
-
-Agent / Pageant, port forwarding, SFTP, jump hosts, `~/.ssh/config`,
-certificates, saved passwords, a Log page, a light theme, dragging tabs
-between windows, a tab overflow menu. Saved connection profiles are revision 2
-(section 10); the rest are later revisions (section 9), not scaffolding now.
-
-### “Modern only”: the allow-list
-
-SSH.NET 2026.0.1 ships legacy algorithms; we remove them from
-`ConnectionInfo` before connecting. Anything not listed is never offered.
+Anything not listed is never offered (`AllowList.cs`). Adding an algorithm is
+a change to this table first.
 
 | Kind | Allowed, in preference order |
 |---|---|
 | Key exchange | `mlkem768x25519-sha256`, `sntrup761x25519-sha512`, `sntrup761x25519-sha512@openssh.com`, `curve25519-sha256`, `curve25519-sha256@libssh.org`, `ecdh-sha2-nistp256/384/521` |
 | Host key | `ssh-ed25519`, `ecdsa-sha2-nistp256/384/521`, `rsa-sha2-512`, `rsa-sha2-256` |
-| Cipher | `chacha20-poly1305@openssh.com`, `aes256-gcm@openssh.com`, `aes128-gcm@openssh.com` |
-| MAC | `hmac-sha2-512-etm@openssh.com`, `hmac-sha2-256-etm@openssh.com` (only used if a non-AEAD cipher ever is; none is) |
+| Cipher | `aes256-gcm@openssh.com`, `aes128-gcm@openssh.com`, `chacha20-poly1305@openssh.com` on CPUs with AES instructions; ChaCha20 first otherwise |
+| MAC | `hmac-sha2-512-etm@openssh.com`, `hmac-sha2-256-etm@openssh.com` (only for a non-AEAD cipher; none is allowed) |
 | Compression | `none` |
 | User key | ed25519, ecdsa, rsa (signed with `rsa-sha2-*`) |
 
-Dropped on purpose: every `diffie-hellman-*`, `ssh-rsa` (SHA-1), DSA, CBC and
-CTR ciphers, non-ETM and SHA-1 MACs, PuTTY `.ppk`/ssh.com/PEM-3DES key files.
-A server with none of the allowed algorithms fails with one sentence naming
-the kind that did not match (e.g. “no common cipher: server offers only
-aes128-cbc”). That is the intended outcome, not a bug.
+### 1.3 Terminal colours
 
-Terminal side: xterm-compatible only. No VT52, no codepages, no 8-bit C1
-controls, no Telnet-era options.
+The terminal uses the real xterm palette (`SessionView.MakeTheme`), never
+design tokens:
 
-## 2. Stack
-
-| Part | Choice | Why |
+| ANSI | normal | bright |
 |---|---|---|
-| Runtime | .NET 11 (SDK 11.0.100 installed), `net11.0-windows`, `win-x64` | asked for |
-| UI | WPF | DESIGNGUIDE is a WPF theme; section 10.3 maps straight onto it |
-| SSH | `SSH.NET` 2026.0.1 (pinned) | supports every algorithm in the allow-list, OpenSSH keys, keyboard-interactive, `ShellStream` resize |
-| Terminal | `@xterm/xterm` 6.0.0 + `addon-fit` 0.11.0, `addon-webgl` 0.19.0, `addon-unicode11` 0.9.0, vendored as files | a correct VT/xterm emulator is months of work; xterm.js is what VS Code uses |
-| Terminal host | `Microsoft.Web.WebView2` 1.0.4314.35 (pinned), runtime ships with Windows 11 | hosts xterm.js; no network, files served from a virtual host mapping |
-| Tests | MSTest, as in TOOLING.md | |
+| black | `#000000` | `#7F7F7F` |
+| red | `#CD0000` | `#FF0000` |
+| green | `#00CD00` | `#00FF00` |
+| yellow | `#CDCD00` | `#FFFF00` |
+| blue | `#0000EE` | `#5C5CFF` |
+| magenta | `#CD00CD` | `#FF00FF` |
+| cyan | `#00CDCD` | `#00FFFF` |
+| white | `#E5E5E5` | `#FFFFFF` |
 
-Versions were current on 2026-11-19; pin exactly, per TOOLING.md.
+Colours 16–255 are the standard xterm cube and grey ramp, and 24-bit colour
+passes through exactly. The default background is `#000000` and the default
+foreground `#E5E5E5`.
 
-## 3. Layout
+## 2. Revision 3: the host editor
 
-```
-ssh.slnx
-Directory.Build.props        # TFM in one place, TreatWarningsAsErrors, AnalysisLevel=latest, no Release PDBs
-.gitattributes               # * text=auto eol=lf
-src/Ssh.App/
-  Ssh.App.csproj
-  app.manifest               # PerMonitorV2
-  App.xaml(.cs)
-  Theme.xaml                 # every token and template; views use keys only
-  MainWindow.xaml(.cs)       # chrome, tab pills, hosts the SessionViews
-  SessionView.xaml(.cs)      # one tab: connect row, message line, terminal card, status line
-  Session.cs                 # allow-list, connect, auth, shell stream, events
-  KnownHosts.cs              # read/match/append ~/.ssh/known_hosts
-  term/index.html            # xterm.js page + bridge, theme from Theme tokens
-  term/xterm.js, xterm.css, addon-*.js
-tests/Ssh.Tests/
-  Ssh.Tests.csproj
-  KnownHostsTests.cs
-  AllowListTests.cs
-  LiveTests.cs               # against the WSL sshd fixture; skipped (Inconclusive) when it is down
-tests/sshd/
-  up.sh                      # WSL: install, keys, test user, start the sshd instances
-  down.sh                    # stops only the pids up.sh wrote
-  modern.conf, kbd.conf, legacy.conf
-  .gitignore                 # generated keys and pidfiles
-```
+A **`Sessions`** button in the header opens a page that lists saved hosts,
+grouped in folders, with a filter. On that page you select a host and edit it
+in place: name, folder, host, port, user, authentication, key and terminal
+type. You open a host in a tab from there, and you can import hosts from
+`~/.ssh/config`.
 
-No interfaces, no DI container, no MVVM framework: one window, code-behind,
-one `SessionView` + `Session` per tab.
+Revision 3 does:
 
-## 4. Look (DESIGNGUIDE applied)
+- **A host list:** every saved session, with host, port, user, auth, key and
+  terminal type.
+- **Folders:** one level. A session is in one folder or in none. Folder
+  headers show the count, collapse, and can be renamed in place.
+- **A filter box:** narrows the list by name, host, user or folder as you
+  type.
+- **An editor** for the selected session, or a new one:
+  - name, folder, host, port (default 22) and user;
+  - auth `key` or `password`;
+  - the key: `default` or a specific file;
+  - the terminal type.
+- **`default` key** means what `ssh` does without `-i` (section 4.1).
+- **Terminal type** is chosen from a short fixed list (section 4.2).
+- **Actions:** New, Duplicate, Delete (asking first, section 10.7), Save,
+  Revert, and Open in a tab.
+- **Import from `~/.ssh/config`:** shows a preview of the concrete `Host`
+  entries with `HostName`, `User`, `Port` and `IdentityFile` resolved the way
+  OpenSSH resolves them. You pick which to import and into which folder. The
+  import is a one-time copy; the config file is only read.
+- **The disconnected card keeps its saved-session list** for quick connects.
+  Its Edit takes you to the host editor, and editing happens only there.
+- **Old `sessions.json` files keep working:** version 1 files are read and
+  upgraded on the first save, with a backup copy kept.
 
-```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│ [▣] ssh  v0.1   [bmr@nas] [root@pi closed] [new] [+]                 – □ ×  │ 48 px header
-├──────────────────────────────────────────────────────────────────────────────┤
-│ [ bmr@nas:22                ▾] [ key ▾ ][ ~/.ssh/id_ed25519        ] [Connect]│ connect row, 10 px below header
-│ message line (18 px min): errors Bad, left · prompts Warn                     │
-│ ┌ card ─────────────────────────────────────────────────────────────────────┐│
-│ │▔▔▔ 2 px busy line while connecting/authenticating                         ││
-│ │ $ _                                                                       ││ terminal fills remaining height
-│ │                                                                           ││
-│ └───────────────────────────────────────────────────────────────────────────┘│
-│ connected · curve25519-sha256 · chacha20-poly1305 · ssh-ed25519 SHA256:… · 120×40 │ Dim status line
-└──────────────────────────────────────────────────────────────────────────────┘
-```
+Revision 3 does **not**:
 
-- Window 1280 × 840, min 900 × 520, custom chrome per 6.1 (42 px caption,
-  6 px resize border, 46 × 48 caption buttons, close red on hover only,
-  8 px maximize inset). App mark: 20 px rounded square, `Acc` `>_` glyph.
-- Tabs are the guide's view-tab pills (6.2) in the header, one per session,
-  after the version label: inactive transparent/`Line`/`Dim`, hover
-  `RowHover`/`Fg`, active `BtnBg`/`BtnLine`/`Bright`. Active state is
-  data-driven, not a toggle.
-  - Label is `user@host` (just `new` before the first connect). A tab that
-    is not connected carries a neutral 11 px badge after the name:
-    `connecting`, `closed`, `failed`. Every state has a word; colour only
-    reinforces it.
-  - A trailing `+` pill (tooltip and accessible name `New tab`) opens a tab
-    with an empty connect row and focuses the target field.
-  - Close: middle-click, `Ctrl+Shift+W`, or the pill's context menu
-    (`Close tab`, `Duplicate tab`, which opens the same target in a new tab).
-    No ✕ inside the pill: it could not reach the 24 px hit target at pill
-    height. Closing a connected tab asks first (native, No default).
-  - Pills opt out of the caption drag region. Names shrink with `…` down to
-    10 characters. Past that, pills clip. The ceiling is about 8 tabs at
-    1280 px; an overflow menu comes when someone hits it.
-  - Keys (taken before the terminal sees them): `Ctrl+Shift+T` new tab,
-    `Ctrl+Shift+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` next/previous.
-  - Closing the window with connected tabs: one native confirm naming the
-    count (`3 sessions open · close all?`), No default.
-- Connect row (per tab): editable combo for the target (last 20 targets in
-  `%APPDATA%\ssh\recent.json`, no secrets), combo `key` / `password`, then
-  either the key path (combo of `~/.ssh/id_*` without `.pub`, editable) or a
-  `PasswordBox`. Neutral `Connect` button; becomes `Disconnect` when
-  connected. Labels lowercase, actions Title Case.
-- Passphrase: when the key is encrypted the message line says
-  `key is encrypted — enter passphrase` in `Warn` and the path field swaps to a
-  `PasswordBox` in place. No modal.
-- Unknown host key: native `MessageBox`, Yes/No, **No** default, text
-  `first connection to nas:22 · ED25519 SHA256:… · trust and remember?`.
-- Errors inline in `Bad`, one sentence, no toasts.
-- Terminal card: the card itself is interface (1 px `Line` border, radius
-  6). Everything inside it, including its 8 px inner padding, is terminal
-  and painted the terminal background, so there is no seam. xterm.js font
-  `"Cascadia Mono", Consolas, "Courier New"`, 13 px, line height 1.35 →
-  check it renders crisp; fall back to 1.2 if cells look loose.
-- **Terminal colours are real ANSI, not design tokens.** The DESIGNGUIDE
-  palette is for the interface only and never reaches the terminal. The
-  16 colours are the standard xterm defaults, set explicitly in
-  `index.html` so they don't depend on xterm.js's own (Tango) defaults:
+- store a password, a passphrase or key material (section 1.1; revision 4
+  adds saved passwords in Credential Manager, section 10.3);
+- write to `~/.ssh/config`, or keep saved sessions in sync with it. Import
+  copies once; importing again skips names that already exist;
+- import `Match` blocks, `ProxyJump` / `ProxyCommand`, forwarding or any other
+  option the app does not have. The preview names what each host leaves
+  behind;
+- nest folders, or add tags, import/export of `sessions.json`, or sync;
+- change how a connection is made: host keys, the allow-list and auth stay
+  as they are;
+- add a keyboard shortcut that the terminal would lose. `Ctrl+F` works only
+  while the page has focus, where no terminal is listening.
 
-  | ANSI | normal | bright |
-  |---|---|---|
-  | black | `#000000` | `#7F7F7F` |
-  | red | `#CD0000` | `#FF0000` |
-  | green | `#00CD00` | `#00FF00` |
-  | yellow | `#CDCD00` | `#FFFF00` |
-  | blue | `#0000EE` | `#5C5CFF` |
-  | magenta | `#CD00CD` | `#FF00FF` |
-  | cyan | `#00CDCD` | `#00FFFF` |
-  | white | `#E5E5E5` | `#FFFFFF` |
+## 3. Data: `sessions.json` version 2
 
-  Colours 16–255 are the standard xterm 6×6×6 cube (16–231) and 24-step grey
-  ramp (232–255), computed by xterm.js. They aren't overridden. 24-bit colour
-  passes through exactly; no palette quantisation (the webgl renderer keeps
-  full RGB). Default background
-  `#000000`, default foreground `#E5E5E5` (ANSI white); cursor and selection
-  stay xterm.js defaults. No `Theme.xaml` tokens are added for the terminal.
-  DESIGNGUIDE.md gets a short “3.8 Terminal content” note saying so.
-- Scrollbar: xterm's viewport styled with the 11 px thumb-only CSS from
-  section 10.2. Scrollback 10 000 lines.
-- Deliberate departures, listed in the DESIGNGUIDE addendum: inside the
-  terminal **every key goes to the remote** (`Esc`, `Ctrl+C`, `/`, `F5`,
-  `Alt+…`); copy is `Ctrl+Shift+C`, a double-click or `Shift`+double-click on a word, or a `Shift`+drag
-  selection (there is no general copy-on-select), paste `Ctrl+Shift+V` /
-  right-click. `Ctrl+Shift+V` uses bracketed paste when the remote enabled it
-  (xterm.js does this).
-
-## 5. How the parts talk
-
-```
-xterm.js  ──onData(string)──▶ postMessage {t:"in",d}      ─▶ ShellStream.Write(UTF-8)
-xterm.js  ──onResize────────▶ postMessage {t:"size",c,r}  ─▶ ShellStream.ChangeWindowSize
-ShellStream.DataReceived ─▶ UTF-8 Decoder (stateful) ─▶ 8 ms batch ─▶ PostWebMessageAsString ─▶ term.write
-```
-
-- One stateful `Decoder` so multi-byte characters split across packets
-  survive. Batching keeps `cat bigfile` from flooding the UI thread.
-- Shell opened with `CreateShellStream("xterm-256color", cols, rows, px w,
-  px h, 64 KiB, modes)` where modes set `IUTF8` and `ERASE` = `0x7F`. Cols and
-  rows come from `fit` *before* the shell opens, so the first prompt is the
-  right width.
-- Keepalive 30 s (`SshClient.KeepAliveInterval`). Remote close or socket
-  loss: terminal stays readable, status line `disconnected · <reason>` in
-  `Dim`/`Bad`, button back to `Connect`.
-- The password/passphrase string is passed to SSH.NET and the field cleared
-  right after auth; nothing is persisted.
-- WebView2 airspace: WPF cannot draw over the terminal, so the busy line sits
-  in the card *above* the WebView2, not on top of it. If focus/IME/keyboard
-  routing misbehaves with the HWND control, try `WebView2CompositionControl`
-  before writing workarounds.
-- WebView2 locked down: `SetVirtualHostNameToFolderMapping` for `term/`,
-  `NavigationStarting` cancels anything else, dev tools and context menu off
-  in Release, `AreDefaultScriptDialogsEnabled = false`. Links in the terminal
-  are not clickable in rev 1.
-- WebView2 user-data folder in `%LOCALAPPDATA%\ssh\webview` (not beside the
-  exe, which may be read-only or Low-integrity).
-- Tabs: one `WebView2` per tab, all created from one shared
-  `CoreWebView2Environment` (one browser process; one renderer per tab).
-  Inactive tabs are collapsed, not destroyed, so scrollback and running
-  programs survive tab switches. A closed tab disposes its `Session` and its
-  `WebView2`. The tab keys are caught in `AcceleratorKeyPressed` (and on the
-  WPF window) before xterm.js sees them; every other key goes to the remote.
-
-## 6. Phases
-
-Each phase ends with its check passing. Commit per phase, files staged by
-name.
-
-### Phase 0 — scaffold and theme
-
-1. `ssh.slnx`, `Directory.Build.props`, `.gitattributes`, both projects,
-   pinned packages, `app.manifest` with PerMonitorV2.
-2. `Theme.xaml`: every token from DESIGNGUIDE 3.1–3.3 (interface only; the
-   terminal palette lives in `index.html`); Mono font resource; Button, Button.Small (≥ 24 px), TextBox,
-   PasswordBox, ComboBox, Card, Tab, ToolTip, ScrollBar, busy line — with the
-   section 14 fixes built in (checkbox border `Dim`, focus on icon buttons,
-   automation names on caption buttons).
-3. `MainWindow`: chrome, header, empty connect row, empty card with
-   `not connected` in `Dim`.
-
-**Check:** `dotnet build -c Release` warning-free; the window opens at
-1280 × 840 and 900 × 520, at 100 % and 125 %, and looks like the guide;
-`Alt+F4`, snap and the system menu work.
-
-### Phase 1 — SSH core, no UI
-
-1. `KnownHosts`: parse `host`, `[host]:port`, comma lists, `|1|salt|hash`
-   (HMAC-SHA1), markers `@revoked` (reject) and `@cert-authority` (ignore in
-   rev 1); match by key type + blob; append new entries in plain form
-   `[host]:port` only when port ≠ 22.
-2. `Session.ConnectAsync(target, auth, cols, rows, knownHostsPath)`: the
-   path is a parameter so tests use a temp file and never touch the user's
-   `~/.ssh/known_hosts`. Build `ConnectionInfo`,
-   apply the allow-list, hook `HostKeyReceived` → `KnownHosts` → ask the UI
-   via a callback, auth methods: `PrivateKeyAuthenticationMethod` with
-   `PrivateKeyFile(path, passphrase)`, or `PasswordAuthenticationMethod` +
-   `KeyboardInteractiveAuthenticationMethod` answering every echo-off prompt
-   with the password. Expose `Data`, `Closed`, `Write`, `Resize`, the
-   negotiated algorithm names, and `DisposeAsync`.
-3. Map SSH.NET exceptions to one-line messages: auth refused, no common
-   algorithm (name the kind), host key changed, encrypted key without
-   passphrase / wrong passphrase, DNS, refused, timeout (10 s connect).
-
-**Test fixture (WSL Ubuntu 26.04, OpenSSH 10.2, passwordless sudo):**
-
-`tests/sshd/up.sh`, run as `wsl.exe -e bash tests/sshd/up.sh`, is
-idempotent:
-
-1. `sudo apt-get install -y openssh-server vim htop tmux` if missing, then
-   `sudo systemctl disable --now ssh.socket ssh.service`. The tests start
-   their own instances; there's no reason to keep a port-22 daemon running.
-2. Create the user `sshtest` with a password generated at random and written
-   to `tests/sshd/out/password` (gitignored). Create the user only if
-   missing.
-3. Generate host keys (ed25519, ecdsa-256, rsa-3072) and client keys
-   (ed25519, ecdsa-384, rsa-3072, and ed25519 encrypted with a known
-   passphrase) into `tests/sshd/out/`; authorize the client public keys for
-   `sshtest`.
-4. Start three foreground daemons in the background as root:
-   `sudo /usr/sbin/sshd -D -e -f <conf>`, one per port. Root is needed
-   because password and PAM auth can't read `/etc/shadow` otherwise. Write
-   the pids to `out/*.pid`.
-
-| Instance | Port | Config |
-|---|---|---|
-| `modern` | 2222 | the allow-list from section 1 (`KexAlgorithms`, `Ciphers`, `MACs`, `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms`); `PubkeyAuthentication yes`, `PasswordAuthentication yes`, `KbdInteractiveAuthentication no` |
-| `kbd` | 2223 | same algorithms; `PasswordAuthentication no`, `KbdInteractiveAuthentication yes`, `UsePAM yes` |
-| `legacy` | 2224 | only `diffie-hellman-group14-sha1`, `aes128-cbc`, `hmac-sha1`, `ssh-rsa` (whatever 10.2 still compiles in; `up.sh` checks with `sshd -T` and fails loudly if a config is rejected) |
-
-`down.sh` kills only the pids in `out/*.pid`. It never runs
-`pkill sshd`, per TOOLING.md. Windows reaches the daemons on
-`localhost:2222–2224` through WSL's NAT localhost forwarding. If that is off,
-`up.sh` prints the WSL IP and the tests read `SSH_TEST_HOST`.
-
-**Check:**
-- `KnownHostsTests`: plain, hashed, bracketed port, multiple keys per host,
-  revoked, mismatch, append round-trip.
-- `AllowListTests`: after configuration, `ConnectionInfo` contains exactly
-  the allow-list.
-- `LiveTests` (fixture up; `Inconclusive` if not, so `dotnet test` stays
-  green on a machine without WSL):
-  - each client key type logs in on `modern`; `echo` round-trips;
-    `rsa` signs with `rsa-sha2-512`;
-  - the encrypted key works with the right passphrase and gives the
-    passphrase message with the wrong one;
-  - password on `modern`, password via keyboard-interactive on `kbd`, and a
-    wrong password fails with the auth message on both;
-  - negotiated kex is `mlkem768x25519-sha256` (OpenSSH 10 prefers it);
-  - in the opened shell `echo "$TERM $COLORTERM"` returns
-    `xterm-256color truecolor` (fixture configs set
-    `AcceptEnv LANG LC_* COLORTERM`);
-  - `legacy` fails with “no common key exchange …” before any auth is
-    attempted (sshd log `-e` shows no auth line);
-  - an empty temp known_hosts goes to the prompt callback, and declining
-    aborts; a temp known_hosts holding a different key for `[localhost]:2222`
-    → host-key-changed failure.
-
-### Phase 2 — terminal
-
-1. Vendor xterm.js files into `term/` (from the npm tarballs, versions in
-   section 2; record them in a comment at the top of `index.html`).
-2. `index.html`: the xterm ANSI palette from section 4, fit on resize with a 50 ms
-   debounce, webgl addon with DOM fallback on context loss, unicode11
-   active, `Ctrl+Shift+C/V` handlers, message bridge.
-3. Wire `Session` ↔ WebView2 as in section 5.
-
-**Check (manual, against the WSL `modern` instance as `sshtest`; `up.sh`
-installed the programs):** `vim`, `htop`, `tmux` with mouse,
-`less` on a large file, `cat` of a 50 MB file stays responsive, resize while
-in `vim` reflows, `printf '\e[38;2;255;100;0mTRUE\e[0m'`, emoji and CJK
-width, `Ctrl+C` interrupts, `Esc` reaches `vim`, paste of multi-line text is
-bracketed in `bash`, `exit` closes cleanly, and
-`for i in 0 1 2 3 4 5 6 7; do printf '\e[3%sm■\e[9%sm■' $i $i; done` shows
-the xterm palette from section 4 (pure `#0000EE` blue, not a themed one);
-`for i in $(seq 0 255); do printf '\e[48;5;%sm  ' $i; done; printf '\e[0m\n'`
-shows the full 256 cube and grey ramp; a 24-bit gradient
-(`awk 'BEGIN{for(i=0;i<80;i++)printf "\033[48;2;%d;%d;%dm ",i*3,255-i*3,128;print "\033[0m"}'`)
-is smooth with no banding; `echo $COLORTERM` prints `truecolor`; `vim` with
-`termguicolors` and `tmux` (`tmux info | grep -i RGB`) both see TrueColor.
-
-### Phase 3 — connect flow and tabs
-
-1. `SessionView`: connect row, recent targets, key/password switch,
-   passphrase-in-place, host key dialog, busy line, message line, status
-   line.
-2. Tabs in `MainWindow`: pills with state badges, `+`, context menu,
-   middle-click, the tab keys, close confirmations (tab and window). The
-   window opens with one `new` tab.
-3. Keyboard: `Enter` in the connect row connects; focus moves into the
-   terminal on connect and back to the target field on disconnect; switching
-   tabs puts focus where it last was in that tab.
-4. Disconnect / remote exit / network loss handling per tab: pill badge
-   `closed` or `failed`, terminal stays readable, other tabs unaffected.
-5. Reduced motion: no busy-line sweep when
-   `SystemParameters.ClientAreaAnimation` is false; xterm cursor blink off.
-
-**Check:** a `smoke.ps1` in the style of TOOLING.md — start the published exe,
-find the window through UI Automation, assert the connect row controls, their
-automation names and the `not connected` text, close it, exit code =
-failures. Then the manual list in section 7.
-
-### Phase 4 — publish
-
-Self-contained single-file `win-x64` with `IncludeAllContentForSelfExtract`
-(TOOLING.md: .NET 11 WPF dies in the bundle without it), `term/` included as
-content, one `.exe` in the publish folder, `icacls` to Medium integrity, note
-the exe size.
-
-**Check:** the published exe runs from a fresh folder and connects.
-
-## 7. Acceptance (rev 1 done when all pass)
-
-Automated by `LiveTests` against the WSL fixture: key types, encrypted key,
-password, keyboard-interactive, legacy rejection and host-key mismatch.
-Repeat them once by hand in the UI, against the fixture, to see the
-messages:
-
-- [ ] ed25519 / ecdsa / rsa key → shell.
-- [ ] Encrypted key: passphrase prompt in place; wrong passphrase says so.
-- [ ] Password on `:2222`, keyboard-interactive password on `:2223`.
-- [ ] First connection asks; second does not; edited `known_hosts` entry →
-      hard failure naming the fingerprint.
-- [ ] `:2224` → “no common …” message.
-- [ ] One real host of yours, not the fixture.
-- [ ] Phase 2 terminal list.
-- [ ] Five tabs on the fixture at once (mix of key and password), `top`
-      running in each; switching keeps scrollback and output; `Ctrl+Tab`
-      cycles even while `vim` has focus.
-- [ ] `down.sh` while tabs are connected: every tab shows `closed` with a
-      reason; reconnecting one does not touch the others.
-- [ ] Closing a connected tab asks; closing the window asks once with the
-      count; No keeps everything.
-- [ ] Memory with five tabs noted in the README (WebView2 renderer per tab).
-- [ ] Window at 900 × 520 and 150 % DPI; moved between monitors with
-      different scaling stays sharp.
-- [ ] Keyboard-only: target, auth, connect, use the shell, disconnect.
-
-## 8. Risks
-
-| Risk | Plan |
-|---|---|
-| WebView2 eats or misroutes keys (`F10`, `Alt`, `Ctrl+Tab`) | test early in phase 2; `AcceleratorKeyPressed` to stop WPF handling; composition control as fallback |
-| `ShellStream.ChangeWindowSize`, `TerminalModes.IUTF8` and a public way to send an `env` channel request (for `COLORTERM`) assumed from memory, not checked against 2026.0.1 | confirm first thing in phase 1; if one is missing, send that channel request ourselves (`window-change` / `env`, both trivial SSH messages) |
-| SSH.NET's `ShellStream` buffering adds latency | read via `DataReceived` event, not `Read` polling; measure keystroke echo on a LAN host |
-| Some servers only have `diffie-hellman-group16/18` or `aes*-ctr` (old RHEL/FIPS) | they fail by design; the message names what the server offered. Revisit only if a real host the user needs fails |
-| xterm.js webgl on odd GPUs/RDP | DOM renderer fallback on context loss |
-| .NET 11 single-file WPF quirks | TOOLING.md already solved the `DirectWriteForwarder` case |
-| OpenSSH 10.2 may no longer compile in some legacy algorithms the `legacy` config names | `up.sh` validates with `sshd -T`; swap in any non-allow-listed algorithm that still exists, since the test only needs “nothing in common” |
-| One WebView2 renderer per tab costs memory (~tens of MB each) | measure at five tabs; if it hurts, move to one WebView2 hosting several xterm instances, which is a bigger bridge but one renderer |
-| WSL localhost forwarding off or WSL stopped | tests go `Inconclusive`, not red; `SSH_TEST_HOST` overrides the host |
-
-## 9. Later revisions (not now)
-
-1. `~/.ssh/config` (`Host`, `HostName`, `User`, `Port`, `IdentityFile`).
-2. Windows OpenSSH agent (`\\.\pipe\openssh-ssh-agent`) for keys.
-3. Log page (DESIGNGUIDE 7.13) with connection stages.
-4. Local/remote port forwarding; jump host (`ProxyJump`).
-5. SFTP as a second view with the data table from 7.7.
-6. Tab overflow menu, tab reordering, tear-off to a new window.
-7. Saved connection profiles (revision 2, specified in section 10).
-
-## 10. Revision 2 — saved sessions
-
-Revision 1 remembers only the last 20 targets in `recent.json`; it does not
-remember whether a target used a key, or where that key is. Revision 2 adds
-named **saved sessions** locally, including the key **path** — never the key
-itself, its passphrase, or a password.
-
-A saved session is connection metadata, not a live session: opening it starts
-a fresh SSH connection in a tab. Scrollback, running programs and the TCP
-session are not restored.
-
-### 10.1 Scope
-
-Revision 2 does:
-
-- save a named session with `user@host[:port]`, `key` or `password` auth, and
-  for `key` the key path;
-- keep several saved sessions and show them when a tab is not connected;
-- select one to fill the connect row, save/update the current details, rename,
-  edit and delete with a native confirmation;
-- keep the connect row usable for one-off targets, and keep `recent.json`;
-- open several saved sessions in several tabs (one fresh connection each).
-
-Revision 2 does **not**:
-
-- store key material, passwords, passphrases, or copy a key file;
-- auto-connect on startup, restore a live session, or reconnect silently;
-- read `~/.ssh/config`, use an agent, or sync profiles between machines;
-- replace `known_hosts`; every saved-session connection still verifies the
-  host key through the existing flow.
-
-### 10.2 Storage
-
-File: `%APPDATA%\ssh\sessions.json`, overridable with `SSH_SESSIONS` so tests
-and acceptance runs never touch the real file. `recent.json` stays separate.
+File: `%APPDATA%\ssh\sessions.json`. As today, `SSH_SESSIONS` overrides the
+path so tests never touch the real file.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "sessions": [
     {
       "name": "nas",
-      "target": "bmr@nas:22",
+      "folder": "home",
+      "host": "nas.lan",
+      "port": 22,
+      "user": "bmr",
       "auth": "key",
-      "keyPath": "~/.ssh/id_ed25519"
+      "keyPath": "",
+      "terminal": "xterm-256color"
     }
   ]
 }
 ```
 
-- `name`: trimmed, 1–60 characters, unique case-insensitively; display only,
-  never used as a path.
-- `target`: validated with `Session.ParseTarget`; at most 512 characters.
-- `auth`: exactly `key` or `password`.
-- `keyPath`: required for `key`, empty for `password`; at most 1024
-  characters, stored as typed (`~` stays `~`) and expanded only at connect
-  time. It may point outside the home directory because the user chose it.
-- No other fields are read or written. In particular there is no password,
-  passphrase, key blob, fingerprint or known-host field.
-- Missing file: empty list. Malformed file or unknown `version`: show
-  `saved sessions could not be read` inline, keep the existing file untouched,
-  and disable saving until it is fixed. Never silently overwrite it.
-- Writes are atomic (temporary file in the same directory, then replace) and
-  happen only on an explicit save, update, rename or delete.
-- At most 100 sessions. A duplicate name gets a numeric suffix only when it is
-  auto-generated; a user-entered duplicate is refused inline.
+| Field | Rule |
+|---|---|
+| `name` | trimmed, 1–60 characters, no control characters, unique ignoring case (across all folders); display only, never a path |
+| `folder` | trimmed, 0–40 characters, no control characters; empty = no folder. Folders compare ignoring case, and the first spelling saved is kept |
+| `host` | 1–253 characters; the same characters `Session.ParseTarget` accepts. An IPv6 literal is stored without brackets |
+| `port` | 1–65535, default 22 |
+| `user` | 1–64 characters; no whitespace, `@`, `:` or control characters |
+| `auth` | `key` or `password` |
+| `keyPath` | for `key`: empty = `default` (section 4.1), or a path of at most 1024 characters, stored as typed (`~` stays `~`) and expanded at connect time. For `password`: always empty |
+| `terminal` | one of the values in section 4.2; a missing value means `xterm-256color` |
 
-### 10.3 UI
+**Folders have no settings and no entry of their own.** A folder exists while
+at least one session is in it. Renaming a folder rewrites every session in it,
+in one save.
 
-The connect row keeps its current shape and width. When the tab is **not
-connected**, the terminal card shows the saved-session guide instead of an
-empty terminal:
+**Loading and saving:**
+
+- **Version 1** files (`target`, `auth`, `keyPath`) are read:
+  - `target` is split with `Session.ParseTarget`;
+  - `folder` is empty;
+  - `terminal` becomes `xterm-256color`;
+  - a stored key path is kept as it is.
+- **Nothing is written on load.** The first save over a version 1 file first
+  copies it to `sessions.v1.json`, once, and then writes version 2.
+- **Malformed file or unknown version:** one `Bad` sentence; the file is not
+  changed, and saving stays off until it is fixed (as in revision 2). An
+  older build of the app that meets a version 2 file shows that same error
+  and does not overwrite it.
+- **Writes** are atomic (temporary file, then replace) and happen only on an
+  explicit Save, Duplicate, Delete, folder rename or Import.
+- **Another window changed the file:** every write first checks that the file
+  is unchanged since this page loaded it (last write time and length). If it
+  changed, the write is refused with
+  `sessions.json changed outside this window · reload to see it` instead of
+  overwriting.
+- At most 100 sessions.
+
+The connect row, `recent.json` and one-off connections stay as they are.
+
+## 4. Behaviour
+
+### 4.1 The default key
+
+`default` follows OpenSSH without `-i`. It considers, in this order, the
+files that exist among `id_rsa`, `id_ecdsa` and `id_ed25519` in the key folder
+(`%USERPROFILE%\.ssh`, or `SSH_KEY_DIR` for tests):
+
+1. Every one that loads without a passphrase is offered to the server, in
+   that order, in one connection (SSH.NET accepts several key files).
+2. If none loads without a passphrase, the first encrypted one asks for its
+   passphrase in place, through the existing prompt, which names the file.
+3. If the folder has none of them, Connect fails inline with
+   `no default key in ~/.ssh (id_rsa, id_ecdsa, id_ed25519)`.
+4. If the server refuses them all, the message names every key offered.
+
+The editor shows what `default` resolves to on this machine as a `Dim` note
+under the field, for example `tries ~/.ssh/id_ed25519`. The key dropdown
+lists `default`, then each `id_*` file in the key folder (without `.pub`),
+and accepts a typed path. `Browse…` opens the native file dialog in the key
+folder.
+
+The key-folder dropdown in the connect row also reads `SSH_KEY_DIR`, so no
+test reads the real `~/.ssh`.
+
+### 4.2 Terminal type
+
+The terminal itself is always the Windows Terminal control. The terminal type
+is the name the server is told (`TERM`), which decides which escape codes
+programs send:
+
+| Value | Use |
+|---|---|
+| `xterm-256color` (default) | every modern server |
+| `xterm-direct` | programs that read 24-bit colour from terminfo; needs that terminfo entry on the server (`ncurses-term` on Debian/Ubuntu) |
+| `xterm` | old servers without an `xterm-256color` entry |
+
+`COLORTERM=truecolor` is sent for all three, because the control renders
+24-bit colour whatever `TERM` says. Nothing outside this list is accepted. In
+particular there is no `vt100`, `linux` or `screen`, because the emulator is
+not those terminals.
+
+`Session.ConnectAsync` takes the terminal type as a parameter. The PTY
+request and the status line use it, and one-off connections from the connect
+row keep `xterm-256color`.
+
+### 4.3 Opening a session
+
+- **`Open`** on the page (or double-click / Enter on a row) has two cases:
+  - If the active tab is a `new` tab, the session fills that tab's connect
+    row and connects in it.
+  - Otherwise a new tab opens and connects.
+
+  Either way the page closes and the tab shows.
+- **What still asks:** a password session asks for its password in the
+  tab's connect row, and an encrypted key asks for its passphrase in place.
+  Both work exactly as they do for a typed connection.
+- **Linked tabs:** a tab opened from a session remembers it, including its
+  terminal type, for reconnects. Editing the tab's connect row target unlinks
+  it, and the tab then connects with `xterm-256color` like any one-off.
+- **Edits affect only future connections.** Editing a saved session never
+  touches a tab that is already open.
+- **The disconnected card's list:**
+  - it stays flat, sorted by folder and then name, with names shown as
+    `home / nas`;
+  - `Connect` works as today, and now carries the terminal type;
+  - `Edit` opens the host editor with that row selected;
+  - `Delete` moves to the editor;
+  - `Save current connection` stays, and saves version 2 with no folder and
+    `xterm-256color`.
+
+### 4.4 Folders
+
+- **The table** groups sessions under folder header rows, sorted by name,
+  ignoring case. Sessions without a folder come first, with no header.
+- **A header row** shows a chevron, the folder name and the count, for
+  example `home  3`.
+  - Click, Enter, or Left/Right collapse and expand it.
+  - Collapse state lives only in this window; every folder starts expanded.
+- **Moving a session:** the editor's `folder` field is an editable combo of
+  the existing folders. Typing a new name creates the folder on Save, and
+  clearing it moves the session out.
+- **Rename:** `F2` or `Rename` on a header opens an inline field in place.
+  - Enter saves every session in that folder, in one write.
+  - Renaming onto an existing folder merges the two, without asking; the
+    sessions keep their own names.
+  - Escape cancels.
+- **No Delete Folder action.** A folder disappears when its last session
+  leaves it, or is deleted.
+- **New Session** while a folder header or a session in a folder is selected
+  starts with that folder filled in.
+
+### 4.5 Filter
+
+- **A filter box** sits at the start of the page's action row:
+  - placeholder `filter`;
+  - `Ctrl+F` focuses it while the page has focus;
+  - `Escape` in it clears it.
+- **Matching:** the filter matches as you type, by case-insensitive
+  substring, against name, folder, host and user. A space separates words,
+  and every word must match.
+- **Folders:** a folder with no matching session hides. A collapsed folder
+  that has matches opens while the filter is set, and collapses again when
+  it is cleared.
+- **Count line:** `3 of 12 sessions` while filtering, `12 sessions`
+  otherwise.
+- **Hidden selection:** if the selected session is filtered out, the editor
+  keeps showing it, so unsaved edits are never lost, and the table shows no
+  selection.
+- **Not remembered:** the filter text isn't kept when the page closes.
+
+### 4.6 Import from `~/.ssh/config`
+
+The file is `%USERPROFILE%\.ssh\config`, or `SSH_CONFIG` for tests. It is only
+read, never written, and nothing in it is executed.
+
+**Parser (`SshConfig.cs`)**, following `ssh_config(5)` for what it reads:
+
+- One directive per line: `keyword value` or `keyword=value`.
+  - Keywords match ignoring case.
+  - Values may be double-quoted.
+  - `#` starts a comment.
+  - CRLF line endings and a UTF-8 BOM are fine.
+- `Host` lines take several patterns, with `*`, `?` and `!` negation.
+- **For each concrete alias**, every `Host` block is evaluated in file order
+  against it, as `ssh -G` does:
+  - a block applies if any pattern matches and no negated one does;
+  - the **first** value seen for a keyword wins, so `Host *` defaults at the
+    end fill only what is still unset.
+- **Concrete aliases** are `Host` patterns without `*`, `?` or `!`. Those are
+  what the preview lists.
+- **Keywords read:** `HostName`, `User`, `Port` and `IdentityFile`; for
+  `IdentityFile`, the first one. More than one becomes a note, for example
+  `2 more IdentityFile lines not imported`.
+- **Tokens:**
+  - in `HostName`: `%h` (the alias) and `%%`;
+  - in `IdentityFile`: `~`, `%d` (home), `%u` (local user), `%h`, `%r` (the
+    remote user) and `%%`;
+  - a value with any other token is skipped, with a note.
+- **`Include`:**
+  - followed, with globs;
+  - a relative path resolves against `~/.ssh`;
+  - nesting is limited to 16 levels (OpenSSH's limit);
+  - a missing file is ignored, as OpenSSH does.
+- **`Match` blocks** are skipped up to the next `Host` or `Match` line and
+  reported once: `Match blocks are not imported`. This means
+  `Match exec … ` never runs.
+- **Keywords the app has no use for** are listed per host as notes: for
+  example, `ProxyJump` → `needs a jump host (not supported)`, and
+  `LocalForward` → `forwarding not imported`.
+- **Values the app would refuse** make the row unselectable, with the reason:
+  - a host that fails the section 3 host rule;
+  - a port out of range;
+  - a user with `@`.
+- **Defaults:** missing `User` → the Windows user name (what `ssh` uses);
+  missing `Port` → 22; missing `IdentityFile` → `default`.
+
+**Preview** (inline on the page; no dialog):
+
+- **Opening it:** `Import from ~/.ssh/config` in the action row replaces the
+  table and editor with the import card. If the file is missing:
+  `no ~/.ssh/config found`.
+- **One row per concrete alias**, in file order. Columns:
+  - a checkbox;
+  - name (the alias);
+  - host, port and user;
+  - key (`default` or the path);
+  - notes, in `Warn` for left-behind options and `Bad` for refusals.
+- **Which rows start checked:** valid rows whose name is not saved yet. A
+  name that already exists is unchecked, with the note `already saved`.
+  Refused rows can't be checked.
+- **Destination:** a `folder` field, default `ssh config`; empty imports
+  without a folder.
+- **Terminal type:** `xterm-256color` for every imported session.
+- **Buttons:** `Import N sessions` (disabled at 0, and when N would pass 100)
+  and `Cancel`.
+- **Import:** writes the checked rows in one save, closes the preview, and
+  selects the first imported session in the table.
+
+### 4.7 The page
+
+- **The page replaces the content area; the header stays.** Tab pills stay
+  visible and every terminal keeps running behind the page. While the page
+  is shown:
+  - the `Sessions` button is the active pill (data-driven, DESIGNGUIDE 6.2);
+  - no tab pill shows as active.
+- **Leaving the page:** the `Sessions` button again, a tab pill, `+`, or
+  `Escape` when focus isn't in a field.
+- **Unsaved changes:** switching rows, New, Duplicate, Rename folder, an
+  import, leaving the page, or closing the window with unsaved edits asks in
+  the page, not in a system dialog: a bar over the button row says
+  `unsaved changes to nas` with `Save`, `Discard Changes` and `Keep Editing`
+  (the default; `Escape` too). Save or Discard Changes then carries on with
+  what was asked.
+- **Validation is inline:** one `Bad` sentence above the editor, and the
+  field in error gets an `Acc` focus border. Save stays enabled, so pressing
+  it shows the reason.
+
+## 5. Look
+
+Header, right cluster (DESIGNGUIDE 6.1): `Sessions` sits before the caption
+buttons, as a header pill (6.2), Title Case like `Log` and `Settings` in the
+guide. Accessible name `Sessions`, AutomationId `SessionsButton`.
 
 ```
-saved sessions
-┌──────────────────────────────────────────────────────────────────────────┐
-│ nas        bmr@nas:22                         key       Connect Edit Del │
-│ pi         root@pi                            password  Connect Edit Del │
-└──────────────────────────────────────────────────────────────────────────┘
-Save current connection
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ [▣] ssh v0.1  [bmr@nas] [new] [+]                          [Sessions]  – □ × │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ [ filter            ] [New Session] [Import from ~/.ssh/config]              │ action row, 10 px below header
+│ ┌ card ───────────────────────────────────────────────────────────────────┐  │
+│ │ name       host            port  user   auth   key             terminal │  │ 26 px header strip
+│ │ scratch    10.0.0.9          22  root   pass…  —               xterm    │  │ no folder: first, no header
+│ │ ▾ home  2                                                               │  │ folder header row
+│ │   nas      nas.lan           22  bmr    key    default         xterm-256color │
+│ │   pi       SIGNER_HOST       22  bmr    key    ~/.ssh/id_ed2…  xterm-256color │
+│ │ ▸ work  5                                                               │  │ collapsed
+│ └─────────────────────────────────────────────────────────────────────────┘  │
+│ 8 sessions                                                                   │ count line, Dim
+│ SESSION                                                                      │ H2 eyebrow
+│ ┌ card ───────────────────────────────────────────────────────────────────┐  │
+│ │ name       [ nas                         ]                               │  │
+│ │ folder     [ home                      ▾ ]                               │  │
+│ │ host       [ nas.lan                     ]   port [ 22    ]              │  │
+│ │ user       [ bmr                         ]                               │  │
+│ │ auth       [ key ▾ ]                                                     │  │
+│ │ key        [ default                   ▾ ] [Browse…]                     │  │
+│ │            tries ~/.ssh/id_ed25519                                       │  │ Dim note
+│ │ terminal   [ xterm-256color ▾ ]                                          │  │
+│ └─────────────────────────────────────────────────────────────────────────┘  │
+│ message line                      [Delete] [Duplicate] [Revert] [Save] [Open] │ right-aligned
+└──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- Empty state, one sentence plus the guide:
-  `no saved sessions yet · enter a target above, then Save current connection`.
-- Selecting a row fills the connect row with its target, auth and key path;
-  double-clicking the row connects. The tab's normal `Connect` button still
-  starts the connection, so a saved row is never a second, hidden connect
-  mechanism.
-- `Save current connection` appears only while disconnected. It checks the
-  fields with the same rules as Connect, then shows one inline name field with
-  `Save` and `Cancel`; the default name is `user@host`. Escape cancels.
-- With a saved row selected, the action reads `Update <name>`; `Save as new`
-  is a separate quiet action. Editing a row fills the connect row and opens
-  the name field. Renaming is an inline text field in the row, not a dialog.
-- `Delete` asks first: `delete saved session nas?`, native Yes/No, **No**
-  default. Nothing is deleted until Yes.
-- The list is keyboard reachable: Up/Down moves, Enter connects, Edit/Save and
-  Delete are ordinary buttons with accessible names (`Edit nas`, `Delete nas`),
-  and the name field has a visible `Acc` focus ring.
-- A saved `password` session leaves the password box empty every time; a saved
-  encrypted-key session still swaps the key field for the passphrase prompt in
-  place. Neither ever writes a secret.
-- Multiple sessions: a saved session can be opened in any tab; `+` opens a new
-  tab, where the same list is available. The same saved session may be open in
-  several tabs.
-- Storage errors are inline in `Bad`, one sentence, no toasts. A missing key
-  file is reported when Connect starts, not when the profile is selected.
+Import preview, in place of the table and editor:
 
-The visual rules are section 16 of [DESIGNGUIDE.md](DESIGNGUIDE.md).
+```
+│ IMPORT FROM ~/.ssh/config                                                    │ H2 eyebrow
+│ ┌ card ───────────────────────────────────────────────────────────────────┐  │
+│ │ [ ] name     host           port user  key              notes            │  │
+│ │ [x] nas      nas.lan          22 bmr   default                           │  │
+│ │ [ ] pi       SIGNER_HOST      22 bmr   ~/.ssh/id_ed2…   already saved    │  │
+│ │ [x] build    build.corp     2200 ci    ~/.ssh/ci_key    needs a jump host (not supported) │
+│ │ [ ] old      old.corp         22 root  default          user root@x is not valid │
+│ └─────────────────────────────────────────────────────────────────────────┘  │
+│ Match blocks are not imported                                                │ Dim
+│ folder [ ssh config        ]                        [Cancel] [Import 2 sessions] │
+```
 
-### 10.4 Security
+- **Host table:** DESIGNGUIDE 7.7, with 28 px rows and the `RowSel` selection.
+  - Column widths: name 1.2*, host 2*, port 60 (right-aligned), user 120,
+    auth 92 (neutral badge), key 160, terminal 130.
+  - Below 1100 px window width, the key and terminal columns hide (6.3).
+  - The table takes the remaining height and scrolls.
+- **Folder header rows:** 28 px, `Bg` background (like the table header
+  strip), name in `Fg`, count in 11 px `Dim`, and an 8 × 4 chevron in `Dim`
+  (`Fg` on hover). Sessions in a folder indent 16 px in the name column.
+- **Filter box:** DESIGNGUIDE 7.3, 240 px wide.
+- **Editor card:** the settings table of 7.14. Key column 120, value column
+  flexible; the port field is 80 px. Labels lowercase, actions Title Case.
+- **Buttons:** `Delete` is neutral, with `Bad` text only on hover, never
+  filled red. `Save` is the default button, not `Open`.
+- **Import card:** the same table rules, with a checkbox column (7.4) of
+  32 px and a flexible notes column.
+- **Empty states**, one `Dim` sentence each:
+  - no sessions: `no saved sessions yet · New Session or Import from ~/.ssh/config`;
+  - filter without matches: `no session matches “xyz”`.
+- **At 900 × 520:** the action row, table header, two rows, the editor card
+  and the button row fit, and the table scrolls. In the action row, the
+  import button's label shortens to `Import…` below 1000 px.
+- **New tokens:** none. Any new colour would be a token in `Theme.xaml`
+  first, documented in DESIGNGUIDE.md.
 
-- The profile file contains hostnames, usernames, auth choice and key paths —
-  metadata, but no secret. It inherits `%APPDATA%`'s user ACL.
-- A saved key path is not proof the key is safe: the existing file permissions
-  and the SSH.NET key loader still apply; the app never copies the key.
-- No password or passphrase is ever written, logged or put in `recent.json`.
-  The field is cleared after auth exactly as in revision 1.
-- Saving is explicit; changing a target or key for a one-off connection never
-  silently rewrites a profile.
-- A saved session cannot skip the host-key check, the allow-list or
-  authentication. It is only a set of form values.
+DESIGNGUIDE.md gets a section 17 for this page. Its section 16 is updated:
+the card's list keeps Connect and Edit, and editing moves to the page.
 
-### 10.5 Tests and acceptance
+## 6. Steps
 
-Unit, `SavedSessionStoreTests`:
+Work on a branch, in order. **A step is done only when its check passes,
+with the result quoted in the change description:**
+- the listed tests, new and existing;
+- `.\build.ps1` at 0 warnings.
 
-- round-trip several profiles, `key` and `password`, with and without `~`;
-- malformed JSON, unknown version, duplicate names, name/target/path limits;
-- missing file is empty; atomic write leaves no temporary file;
-- the serialized JSON contains no `password`, `passphrase` or key material;
-- `SSH_SESSIONS` isolates the file.
+Steps that change anything visible also run `.\build.ps1 -Acceptance` with
+the fixture up (`wsl.exe -e bash tests/sshd/up.sh`). Each new test must fail
+before its step's change and pass after it. Docs (README, ACCEPTANCE.md)
+change in the step that changes behaviour. Commit per step when asked.
 
-Acceptance, `Saved_sessions_round_trip_and_delete`:
+Test isolation, for every new test:
+- **Driver variables:** `AppDriver` sets `SSH_SESSIONS`, `SSH_KNOWN_HOSTS`,
+  `SSH_KEY_DIR` and `SSH_CONFIG` to the test's own folder.
+- **Never the real files:** no test reads or writes the real `~/.ssh`, the
+  real `~/.ssh/config` or the real `sessions.json`.
+- **Fixture keys:** they are copied into that folder under `id_*` names when
+  a test needs default keys.
 
-- with a temporary `SSH_SESSIONS`, save two profiles, open both in two tabs,
-  close and reopen the app, confirm both are listed and one still connects;
-- edit a profile, try a duplicate name, delete with No then Yes;
-- verify the JSON has no secret fields and the real profile file was untouched.
+### Step 0: baseline
 
-Manual: encrypted key prompts every time; password profile leaves the password
-box empty; missing key reports inline; corrupt file reports read-only and is
-not overwritten.
+Branch from `master`. Run everything once so later failures are new
+failures.
 
-### 10.6 Phases
+**Check:**
+- `.\build.ps1 -Acceptance`: all unit, live and acceptance tests pass;
+- `pwsh -File smoke.ps1 -Exe .\Ssh.App.exe` passes.
 
-- **R2.1** `SavedSession` model and store, env override, unit tests.
-- **R2.2** saved-session list in the disconnected card, save and update.
-- **R2.3** edit, rename, delete, multiple tabs; acceptance test.
-- **R2.4** README, ACCEPTANCE row, manual pass, publish and size note.
+### Step 1: data model and store, version 2
+
+- **`SavedSession`:** becomes `Name`, `Folder`, `Host`, `Port`, `User`,
+  `Auth`, `KeyPath` and `Terminal`, with validation per section 3. `Target`
+  becomes a computed `user@host[:port]`, so the card list and the connect row
+  keep working.
+- **`SavedSessionStore`:**
+  - reads version 1 and 2 and writes version 2;
+  - makes the one-time `sessions.v1.json` backup;
+  - detects that the file changed since it was loaded (section 3);
+  - has one `RenameFolder` operation that rewrites every session in a folder
+    in one write.
+- **Rest of the app:** builds unchanged, and the card list shows the same
+  rows.
+
+**Check:** new tests in `SavedSessionStoreTests`:
+- every field rule in section 3, at its limits and one past;
+- folder comparison ignores case and keeps the first spelling;
+- `RenameFolder`: in one write, merging into an existing folder, and a name
+  clash between sessions is impossible (names are unique across folders);
+- version 1 file → load → identical rows, file bytes unchanged;
+- first save over version 1 → `sessions.v1.json` equals the original and the
+  new file is version 2; a second save does not touch the backup;
+- an unknown version, or a version 2 file with an unknown `terminal`, is an
+  error and the file is unchanged;
+- any write after an outside change is refused; a write after a reload works;
+- the JSON still holds no `password`, `passphrase` or key material
+  (existing test, extended to version 2).
+
+The existing acceptance test `Saved_sessions_round_trip_edit_and_delete`
+must still pass.
+
+### Step 2: terminal type and default key in `Session`
+
+- **Terminal type:** `ConnectAsync` takes it, validated against section 4.2.
+  The PTY request and the status line use it.
+- **Default key:** an `AuthRequest` with `Kind = Key` and an empty `KeyPath`
+  means the default key (section 4.1), from `SSH_KEY_DIR` or `~/.ssh`. The
+  messages are the ones in section 4.1.
+- **`SessionView.LoadKeys`:** also reads `SSH_KEY_DIR`.
+
+**Check:**
+- **`LiveTests`, against the fixture:**
+  - `$TERM` matches each of the three terminal types;
+  - `COLORTERM` is still `truecolor`.
+- **`LiveTests`, `SSH_KEY_DIR` with fixture keys:**
+  - only `id_ed25519` present → connects;
+  - an unauthorised `id_rsa` plus an authorised `id_ed25519` → connects;
+  - only an encrypted `id_ed25519` → the passphrase is asked for that file;
+  - an empty folder → the `no default key` message;
+  - only unauthorised keys → the message names each one.
+- **Unit:** an unknown terminal type is rejected before any network I/O.
+- **The output path is unchanged:** the benchmark echo test (`SSH_BENCH=1`,
+  `Terminal_keystroke_echo_latency`) stays within 10 % of 0.50 ms.
+
+### Step 3: the `Sessions` button and an empty page
+
+- **Header:** the `Sessions` pill (section 5) toggles a page that replaces
+  `TabHostsGrid`, using section 4.7's rules for active state and leaving the
+  page.
+- **Page:** only the action row and the empty table card for now.
+- **Terminals:** hidden, not destroyed, while the page is shown, so the
+  native window cannot draw over the page.
+
+**Check:** new acceptance test `Sessions_button_opens_the_page_and_tabs_keep_running`:
+- **Setup:** connect a tab, start `seq 1 300000` slowly (`sleep 0.01`
+  between lines).
+- **Page shows:** open the page; it shows, the `Sessions` pill is active and
+  no tab pill is.
+- **Terminal keeps running:** a capture of the window shows the page, not
+  terminal pixels.
+- **Back:** after 2 s, go back with the tab pill; the terminal shows output
+  later than when the page opened.
+- **Other ways out:** `Escape` and `+` also leave the page (`+` opens a tab).
+
+Manual: the page at 900 × 520 and at 150 % DPI.
+
+### Step 4: the host table
+
+- **Table:** section 5's table bound to the store, with the count line and
+  the empty state. Folder grouping comes in step 10; until then the table is
+  flat.
+- **Read errors:** a read error shows section 3's sentence.
+- **Narrow windows:** the column hiding below 1100 px.
+
+**Check:** new acceptance test `Host_table_lists_version_1_and_2_files`:
+- **Version 2:** with a seeded version 2 file of three sessions, the UIA rows
+  show every column's text, and the count line reads `3 sessions`.
+- **Version 1:** with a seeded version 1 file, its rows show as version 2
+  would, and the file is unchanged.
+- **Malformed file:** the error sentence shows, there is no table, and New
+  Session is disabled.
+- **Empty or missing file:** the empty-state sentence.
+- **Narrow window:** at 1000 px width, the key and terminal headers are
+  absent.
+
+### Step 5: the editor (new, edit, save, revert)
+
+- **Editor card:** section 5's card for the selected row, with `New Session`
+  starting a blank one: no folder, port 22, auth `key`, key `default`,
+  terminal `xterm-256color`.
+- **Save:**
+  - validates (section 3);
+  - writes the file and keeps the row selected;
+  - the table updates in place.
+- **Revert:** restores the last saved values.
+- **Unsaved changes:** section 4.7's question when switching rows or leaving
+  the page.
+- **Folder field:** a plain text field for now; it becomes a combo in
+  step 10.
+
+**Check:**
+- **Unit:** the editor's validation produces the right message for each
+  field rule, so the step-1 rules aren't duplicated in the view.
+- **New acceptance test `Host_editor_creates_edits_and_validates`:**
+  - **Create:** New Session, fill all fields, Save → the row appears and the
+    file holds exactly those values.
+  - **Edit:** change the port and Save → the file changes; Revert after an
+    edit → the field returns to the saved value.
+  - **Validation:** an empty host, port `0`, port `65536`, a user with `@`,
+    or a duplicate name (any case) → one `Bad` sentence each, and nothing is
+    written.
+  - **Unsaved changes:** an edit, then a click on another row → the page's
+    unsaved-changes bar (section 4.7). Keep Editing keeps the edit, Discard
+    Changes drops it.
+  - **Outside change:** the file changed under the page → Save is refused
+    with the reload sentence.
+
+### Step 6: the key field
+
+- **Dropdown:** `default` plus `SSH_KEY_DIR`'s `id_*` files, an editable
+  path, the resolved-default note, and `Browse…`.
+- **Password auth:** switching auth to `password` hides the key field and
+  clears `keyPath` on save.
+
+**Check:** extend `Host_editor_creates_edits_and_validates`:
+- **Dropdown items:** with `SSH_KEY_DIR` holding `id_ed25519`, `id_rsa` and
+  `id_rsa.pub`, the dropdown lists `default`, `~/.ssh/id_ed25519` and
+  `~/.ssh/id_rsa`, and no `.pub` file.
+- **The note:** reads `tries ~/.ssh/id_rsa, ~/.ssh/id_ed25519`.
+- **A typed path** is saved as typed.
+- **`password`, then Save** → the file has `keyPath: ""`.
+
+Manual: `Browse…` opens in the key folder, and the chosen file lands in the
+field. A file dialog can't be driven without OS input.
+
+### Step 7: the terminal field
+
+**Change:** the terminal dropdown, with section 4.2's three values and a
+`Dim` one-line note per value.
+
+**Check:** extend `Host_editor_creates_edits_and_validates`. Only those three
+values are offered, and the saved file holds the chosen one.
+
+### Step 8: Delete and Duplicate
+
+- **Delete:** asks `delete saved session nas?` in the header bar (section
+  10.7), with Cancel as the default.
+- **Duplicate:** creates `nas (2)` (then `(3)`) with the same values,
+  selected and saved.
+
+**Check:** new acceptance test `Delete_and_duplicate_ask_and_act`:
+- **Delete, No:** the row and the file are unchanged.
+- **Delete, Yes:** the row is gone, the file has no entry, and the selection
+  moves to the next row.
+- **Duplicate twice:** `nas (2)` and `nas (3)` exist with identical fields.
+- **Limit:** at 100 sessions, Duplicate and New Session are disabled and say
+  why.
+
+### Step 9: Open from the page
+
+**Change:** section 4.3. `Open`, double-click or Enter opens the session in
+the active `new` tab or in a new tab, connects, and the tab is linked.
+
+**Check:** new acceptance test `Opening_a_session_connects_with_its_settings`:
+- **Key and terminal:** a key session with terminal `xterm`, opened from a
+  `new` tab, connects in that same tab, and `echo $TERM` prints `xterm`.
+- **New tab:** opening a second session while the first is connected adds a
+  tab, and the first is untouched.
+- **Password session:** the tab shows the password box empty and connects
+  after the password is typed. Nothing new appears in `sessions.json` or
+  `recent.json`.
+- **Default key:** with `SSH_KEY_DIR` holding the fixture key as
+  `id_ed25519`, the session connects.
+- **Reconnect:** after `exit`, Connect in the same tab still uses the
+  session's terminal type.
+- **Edits don't reach open tabs:** editing the session while its tab is open
+  doesn't change that tab.
+
+### Step 10: folders
+
+- **Change:** section 4.4:
+  - folder header rows with count and collapse;
+  - sessions without a folder first;
+  - the editor's folder combo;
+  - New Session inherits the selected folder;
+  - in-place rename with `F2` / `Rename` (one write, merge allowed).
+- **Grouping:** use WPF's own grouping on the table's collection view, not a
+  hand-made tree, so the table keeps its row and header automation for UIA.
+
+**Check:** new acceptance test `Folders_group_collapse_and_rename`:
+- **Grouping:** with a seeded file of sessions in `home` (2), `work` (3) and
+  none (1), the table shows the folderless session first, then `home  2` and
+  `work  3`, sorted, with UIA group items.
+- **Collapse:** collapsing `work` hides its three rows. Expanding shows them,
+  and a reopened page starts expanded.
+- **Moving:** setting a session's folder to `lab` and saving creates `lab  1`.
+  Clearing it moves the session to the top, and `lab` disappears.
+- **Rename:** renaming `home` to `Home Lab` gives one write, and both sessions
+  are in `Home Lab`. Renaming `Home Lab` to `work` merges into `work  5`.
+  Escape in the rename field changes nothing.
+- **New Session:** with a session in `work` selected, New Session starts with
+  folder `work`.
+
+### Step 11: filter
+
+**Change:** section 4.5: the filter box, `Ctrl+F`, the count line, hiding of
+empty folders and auto-expand, and the editor keeping a filtered-out
+selection.
+
+**Check:**
+- **Unit:** the match function, for words, case, every field, an empty
+  filter and leading or trailing spaces.
+- **New acceptance test `Filter_narrows_the_table`:** with 12 seeded sessions
+  across folders:
+  - **Matching:** typing `pi` shows the matching rows and `n of 12 sessions`;
+    folders without matches are hidden.
+  - **Words:** `bmr home` must match both words.
+  - **Collapsed folder:** with a match inside, it opens while the filter is
+    set, and is collapsed again after `Escape` clears it.
+  - **Hidden selection:** the selected session filtered out still shows in
+    the editor, with an unsaved edit intact.
+  - **No match:** the `no session matches` sentence.
+  - **`Ctrl+F`:** posted to the page window, it focuses the filter. A real
+    `Ctrl` can't be posted, so the test calls the same command through its
+    UIA invoke, and the real chord is on the manual list.
+
+### Step 12: the `~/.ssh/config` parser
+
+**Change:** `SshConfig.cs` per section 4.6: no UI, no writes, no process
+started.
+
+**Check:** new `SshConfigTests` (unit):
+- **Syntax:** `keyword value`, `keyword=value`, quoted values, comments,
+  CRLF, BOM, mixed-case keywords.
+- **Patterns:** several patterns on one `Host` line; `*` and `?`; `!` negation
+  vetoing a block; only concrete aliases listed.
+- **First value wins:** a later `Host *` fills only unset keywords; an earlier
+  `Host *` wins over a specific block (OpenSSH order).
+- **Tokens:** `HostName %h.lan`, `IdentityFile ~/.ssh/%h_ed25519`, `%%`; an
+  unknown token gets a skip note.
+- **`Include`:** relative to `~/.ssh`, globs, a missing file ignored,
+  recursion stopped at 16 with a note.
+- **`Match`:** blocks skipped and reported once. A `Match exec` line is
+  parsed, never run: the test points it at a command that would create a
+  file, and the file must not exist.
+- **Notes:** `ProxyJump` and `LocalForward`; refused rows (a port out of
+  range, a host with a space, a user with `@`); defaults (`User` → Windows
+  user, `Port` → 22, no `IdentityFile` → `default`).
+- **Cross-check against OpenSSH:** where `ssh.exe` exists, `ssh.exe -G
+  <alias> -F <config>` agrees with the parser on `hostname`, `user`, `port`
+  and the first `identityfile`, for every alias in the test configs.
+  - The configs have no `Match exec`, so `ssh -G` runs nothing either.
+  - Without `ssh.exe`, this check is Inconclusive, not passed.
+
+### Step 13: import preview
+
+**Change:** section 4.6's preview card, the folder field, `Import N sessions`
+and `Cancel`.
+
+**Check:** new acceptance test `Import_from_ssh_config`. `SSH_CONFIG` points
+at a test config with five aliases:
+- **Rows:** the preview shows five rows with their resolved values and notes.
+  - The existing name is unchecked with `already saved`.
+  - The `ProxyJump` host is checked, with its note.
+  - The invalid one can't be checked.
+  - `Match blocks are not imported` shows.
+- **Import:** with folder `ssh config`, `Import 3 sessions` adds three rows
+  under `ssh config  3` in one write.
+- **Unchanged files:** the config file's bytes are unchanged.
+- **Importing again:** all rows show `already saved`, and the button reads
+  `Import 0 sessions`, disabled.
+- **Cancel:** changes nothing.
+- **Limit:** at 98 saved sessions, checking three rows disables Import and
+  says why.
+- **No config:** a missing `SSH_CONFIG` file shows `no ~/.ssh/config found`.
+- **It connects:** one imported session opens and connects to the fixture
+  (the config names `127.0.0.1`, port 2222, `sshtest` and the fixture key).
+
+### Step 14: the disconnected card follows
+
+- **Card list:**
+  - flat, sorted by folder then name, shown as `folder / name`;
+  - `Connect` carries the terminal type;
+  - `Edit` opens the page with that row selected;
+  - `Delete` is removed from the card.
+- **`Save current connection`:** writes version 2.
+
+**Check:**
+- **`Saved_sessions_round_trip_edit_and_delete`:** updated to the new card,
+  with editing through the page.
+- **Card Edit:** a new assertion that `Edit` on a card row opens the page
+  with that row selected, its folder expanded and the filter cleared.
+- **Everything else:** all other acceptance tests still pass.
+
+### Step 15: keyboard, accessibility, small windows
+
+- **Keyboard:**
+  - Tab order: filter → action buttons → table (one stop) → editor fields →
+    buttons;
+  - in the table, Up/Down move across sessions and folder headers;
+    Left/Right collapse and expand; Enter opens a session or toggles a
+    folder; `F2` renames a folder; `Delete` asks;
+  - in a field, `Escape` reverts that field.
+- **Accessible names:** every control has one; rows expose their cells, and
+  folder headers expose their expand/collapse state.
+
+**Check:**
+- **New acceptance test `Host_editor_keyboard_and_names`, with UIA only:**
+  - every control on the page, the editor and the import card has a
+    non-empty name;
+  - the table exposes rows, groups with the ExpandCollapse pattern, and
+    header items;
+  - the window at 900 × 520 shows the action row, two rows, the whole editor
+    and the button row inside the window bounds.
+- **Manual:** Tab order and `Ctrl+F` with a real keyboard; 150 % DPI; a
+  screen reader reads the folder, row and field names.
+
+### Step 16: docs, publish, full run
+
+- **README:**
+  - what the app does;
+  - `sessions.json` version 2 with folders, and the backup;
+  - the import, and what it leaves behind;
+  - `SSH_KEY_DIR` and `SSH_CONFIG`;
+  - the test counts.
+- **ACCEPTANCE.md:** a row per new test, plus the manual items from steps 3,
+  6, 11 and 15.
+- **DESIGNGUIDE.md:** section 17 (page, folders, filter, import card), and
+  the section 16 update.
+- **AGENTS.md:** layout (`SshConfig.cs`, new tests) and the key-folder and
+  config rules for tests.
+
+**Check:**
+- `.\build.ps1 -Acceptance`: all green, with the counts quoted;
+- `smoke.ps1` passes;
+- the published exe's size before and after, in the change description;
+- the manual list walked once against the fixture and the Pi 5
+  (`bmr@SIGNER_HOST`) as the real host, including an import from a real
+  `~/.ssh/config` copy pointed at with `SSH_CONFIG`.
+
+## 7. Acceptance (revision 3 is done when all pass)
+
+| Item | Test |
+|---|---|
+| Version 2 store with folders, migration with a backup, folder rename, outside-change refusal, no secrets | `SavedSessionStoreTests` (step 1) |
+| Terminal type reaches `$TERM`; default key follows OpenSSH order and messages | `LiveTests` (step 2) |
+| `Sessions` opens and leaves the page; terminals keep running | `Sessions_button_opens_the_page_and_tabs_keep_running` |
+| Table lists version 1 and 2 files; errors; empty state; narrow columns | `Host_table_lists_version_1_and_2_files` |
+| Create, edit, revert, validate, key field, terminal field, unsaved-changes question | `Host_editor_creates_edits_and_validates` |
+| Delete asks (No default); Duplicate; 100 limit | `Delete_and_duplicate_ask_and_act` |
+| Open uses the session's key, terminal and tab rules; password still asked; nothing secret written | `Opening_a_session_connects_with_its_settings` |
+| Folders group, collapse, move, rename and merge | `Folders_group_collapse_and_rename` |
+| Filter by words over name, folder, host and user; auto-expand; selection kept | `Filter_narrows_the_table` and its unit tests |
+| `~/.ssh/config` parsed like OpenSSH (agrees with `ssh -G`); nothing executed | `SshConfigTests` (step 12) |
+| Import preview, notes, refusals, duplicates, limit, one write, config untouched; an import connects | `Import_from_ssh_config` |
+| Card list: folder / name; Connect/Edit; Save current connection writes version 2 | `Saved_sessions_round_trip_edit_and_delete` (updated) |
+| Names, groups, table structure, fit at 900 × 520 | `Host_editor_keyboard_and_names` |
+| Browse dialog, real `Ctrl+F` and Tab order, 150 % DPI, screen reader, a real host, a real config | manual (ACCEPTANCE.md) |
+
+## 8. Risks
+
+| Risk | Plan |
+|---|---|
+| A version 1 file is lost or garbled by the upgrade | nothing is written on load; the first save keeps `sessions.v1.json`; step 1 tests both |
+| Two app windows overwrite each other's edits | every write is refused if the file changed since load (step 1, step 5) |
+| The native terminal window draws over the page (airspace) | terminals are hidden while the page is shown; step 3 checks the pixels |
+| Offering several default keys trips the server's `MaxAuthTries` (default 6) | at most three default keys; the message names them |
+| `xterm-direct` is missing on a server | the note says so; `xterm-256color` stays the default |
+| The config parser disagrees with OpenSSH | step 12 cross-checks against `ssh.exe -G`; the preview shows every resolved value before anything is saved |
+| A config runs code (`Match exec`, `ProxyCommand`) | the parser never starts a process; step 12 proves `Match exec` does not run |
+| WPF grouping breaks the table's UIA structure or keyboard paging | step 10 tests UIA groups; step 15 tests keys; a hand-made list is the fallback, kept to one control |
+| A rename merges folders by accident | merging only moves sessions between folders; names stay unique, and nothing is lost or overwritten |
+| `Browse…` can't be automated | it's on the manual list; typed paths, the same code path after the dialog, are automated |
+| Header crowding at 900 px with many tabs | `Sessions` sits in the fixed right cluster; tab pills clip first (as today) |
+
+## 9. Later revisions
+
+1. Windows OpenSSH agent for keys.
+2. Port forwarding and jump hosts, per saved session; the import would then
+   carry `ProxyJump` and `LocalForward` instead of noting them.
+3. Nested folders, if one level stops being enough.
+4. SFTP as a second view.
+
+## 10. Revision 4: the console list
+
+Asked for after revision 3: the console is where saved connections live.
+
+### 10.1 What a new tab shows
+
+- A tab that is not connected shows its saved connections in the console
+  area, as revision 3's card does, from the first window on.
+- Each row keeps its `Connect` button; `Properties` replaces `Edit`.
+- The connect row keeps `Save` (before connecting) and the status line keeps
+  `Save` and `Disconnect` (while connected).
+
+### 10.2 The row menu
+
+Right-click on a row (or the Menu key, or `Shift+F10`) opens:
+
+| Item | Does |
+|---|---|
+| `Connect` | fills this tab and connects, as the row's button |
+| `Connect in New Tab` | a new tab connects with this session |
+| `Properties` | the properties form for this row (10.4) |
+| `Duplicate` | `NAME (2)`, with every field; it shares the target's saved password (one per `user@host[:port]`) |
+| `Delete` | asks `delete saved session NAME?` (section 10.7), Cancel default; removes its saved password when no other password session uses the same target |
+| `Show in Sessions` | the Sessions page with this row selected |
+
+`Enter` connects, `Delete` deletes (asking), `F2`/`Alt+Enter` opens Properties.
+
+### 10.3 Saved passwords
+
+- **Where:** Windows Credential Manager, one generic credential per target,
+  named `ssh:user@host[:port]`, persisted on this machine for this Windows
+  user (DPAPI-encrypted by Windows). `SSH_CREDENTIAL_PREFIX` replaces `ssh:`
+  for tests, which delete what they write.
+- **Never:** in `sessions.json`, `recent.json`, a log, a message, an
+  accessible name, or the clipboard. The password box is cleared after use.
+- **Use:** connecting a password session (from the list, the page, a
+  duplicate tab or a reconnect) uses the saved password when the password box
+  is empty. A refused saved password says
+  `authentication failed: the server refused the saved password` and the box
+  waits for a typed one; the saved one stays until Properties changes it.
+- **Not saved:** passphrases, and passwords of one-off connections.
+
+### 10.4 Properties
+
+An in-place form in the console area, replacing the list until Save or
+Cancel:
+
+| Field | Notes |
+|---|---|
+| name, folder, host, port, user | validated as on the page (section 3) |
+| auth | `key` or `password` |
+| password | for `password` auth: a password box. Empty keeps the saved one; `saved` / `not saved` beside it; `Forget saved password` removes it |
+| key | for `key` auth: `default`, the `id_*` files, any path, `Browse…` |
+| terminal | `xterm-256color`, `xterm-direct`, `xterm` |
+
+- Save writes `sessions.json` once (refusing an outside change, as the page
+  does), then the password: a typed one is saved; changing the target moves
+  a saved one to the new target; switching to `key` forgets it if no other
+  password session uses that target.
+- Cancel and `Escape` change nothing. Errors are inline under the form.
+- **The Sessions page editor follows the same rule:** saving a changed target
+  moves the saved password, switching to `key` forgets it (unless another
+  password session uses that target), and Delete forgets it the same way.
+
+### 10.5 Steps (each step's tests pass before the next)
+
+1. **`SavedPasswords`** (Credential Manager read/write/delete) with a unit
+   test that round-trips a password under a test prefix and deletes it.
+2. **Connect uses a saved password**, and a refused one says so. Acceptance:
+   `Saved_password_connects_and_a_refused_one_asks`.
+3. **The row menu** (10.2). Acceptance: `Console_list_menu_acts`.
+4. **Properties** (10.4), including the password. Acceptance:
+   `Properties_edit_a_saved_connection_in_place`.
+5. **Docs:** README, AGENTS.md security invariant, and this section.
+
+### 10.6 Acceptance
+
+| Item | Test |
+|---|---|
+| A saved password connects without asking; nothing secret in `sessions.json` | `Saved_password_connects_and_a_refused_one_asks` |
+| A wrong saved password is refused by name and the box waits | same |
+| Menu: Connect, Connect in New Tab, Duplicate, Delete (No default), Show in Sessions | `Console_list_menu_acts` |
+| Properties changes user, auth, password, key, terminal; Cancel changes nothing | `Properties_edit_a_saved_connection_in_place` |
+| The page editor moves a saved password with the target and forgets it for key auth | `Page_editor_moves_and_forgets_a_saved_password` |
+
+### 10.7 Questions in the app, not in system dialogs
+
+- Deleting a saved session (page or console), closing a connected tab and
+  closing the window with connected tabs ask in the **header bar**, over the
+  tab pills: the question in `Warn`, an action button (`Delete`, `Close`,
+  `Close All`) and `Cancel`, which is the default (`Escape` too). Not over
+  the terminal: WPF cannot draw on the native terminal window, and the
+  terminal never resizes for a question.
+- Unsaved edits on the Sessions page use the page's own bar (section 4.7).
+- **The unknown host-key prompt stays a native dialog** with **No** as the
+  default: it is a security decision and must not be missed.
+- Acceptance: every test that deletes or closes answers the header bar and
+  asserts no system dialog appeared (`AppDriver.WaitConfirmAsync`).
+
+### 10.8 A refused key falls back to the password
+
+Like ssh(1): when the server refuses the key but lists `password` or
+`keyboard-interactive` as still possible, the tab switches to password auth,
+says `authentication failed: the server refused the key … · enter the password`
+and focuses the password box. Enter connects with it. Live:
+`Refused_default_keys_are_all_named` (`PasswordAllowed`); acceptance:
+`A_refused_key_asks_for_the_password_like_ssh`.
+
+### 10.9 The copy box
+
+`Shift`+click, `Shift`+double-click and `Shift`+drag no longer copy straight
+away. A box opens at the pointer with what the gesture picked (the word for a
+click, the selection otherwise), editable; `Copy` (or Enter) puts the edited
+text on the clipboard; `Cancel`, Escape, a click in the terminal, another tab
+or the window losing focus close it without copying. It is a popup (its own
+window), so it can sit over the native terminal. Plain double-click still
+copies the word at once; right-click still pastes. Acceptance:
+`Shift_gestures_open_an_editable_copy_box`.

@@ -1,0 +1,412 @@
+<UserControl x:Class="Ssh.App.SessionsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
+             FontFamily="{StaticResource Mono}"
+             FontSize="13"
+             Focusable="True"
+             Background="{StaticResource Bg}"
+             SizeChanged="Page_SizeChanged"
+             PreviewKeyDown="Page_PreviewKeyDown"
+             automation:AutomationProperties.Name="Sessions page"
+             automation:AutomationProperties.AutomationId="SessionsPage">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="240" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBox x:Name="FilterField"
+                         Grid.Column="0"
+                         TextChanged="FilterField_TextChanged"
+                         PreviewKeyDown="FilterField_PreviewKeyDown"
+                         automation:AutomationProperties.Name="Filter"
+                         automation:AutomationProperties.AutomationId="FilterField"
+                         ToolTip="filter by name, folder, host or user" />
+                <Button x:Name="NewSessionButton"
+                        Grid.Column="2"
+                        Content="New Session"
+                        Click="NewSessionButton_Click"
+                        automation:AutomationProperties.Name="New Session"
+                        automation:AutomationProperties.AutomationId="NewSessionButton" />
+                <Button x:Name="ImportButton"
+                        Grid.Column="4"
+                        Content="Import from ~/.ssh/config"
+                        Click="ImportButton_Click"
+                        automation:AutomationProperties.Name="Import from ~/.ssh/config"
+                        automation:AutomationProperties.AutomationId="ImportButton" />
+            </Grid>
+
+            <Grid x:Name="FolderRenamePanel" Margin="0,6,0,0" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="240" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="rename folder" Foreground="{StaticResource Dim}"
+                           VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBox x:Name="FolderRenameField" Grid.Column="1"
+                         automation:AutomationProperties.Name="Folder name"
+                         automation:AutomationProperties.AutomationId="FolderRenameField" />
+                <Button x:Name="FolderRenameSave" Grid.Column="2" Content="Save" Margin="8,0,0,0"
+                        Click="FolderRenameSave_Click"
+                        automation:AutomationProperties.Name="Save folder"
+                        automation:AutomationProperties.AutomationId="FolderRenameSave" />
+                <Button x:Name="FolderRenameCancel" Grid.Column="3" Content="Cancel" Margin="4,0,0,0"
+                        Click="FolderRenameCancel_Click"
+                        automation:AutomationProperties.Name="Cancel folder"
+                        automation:AutomationProperties.AutomationId="FolderRenameCancel" />
+            </Grid>
+        </StackPanel>
+
+        <Border Grid.Row="1" Style="{StaticResource Card}">
+            <Grid>
+                <TextBlock x:Name="EmptyText"
+                           Style="{StaticResource EmptyState}"
+                           Text="no saved sessions yet · New Session or Import from ~/.ssh/config"
+                           Margin="16,12,16,12"
+                           TextWrapping="Wrap"
+                           automation:AutomationProperties.AutomationId="SessionsEmptyText" />
+
+                <ListView x:Name="HostTable"
+                          Style="{StaticResource SessionsList}"
+                          ItemContainerStyle="{StaticResource SessionsListItem}"
+                          KeyboardNavigation.TabNavigation="Once"
+                          SelectionChanged="HostTable_SelectionChanged"
+                          MouseDoubleClick="HostTable_MouseDoubleClick"
+                          PreviewKeyDown="HostTable_PreviewKeyDown"
+                          Visibility="Collapsed"
+                          automation:AutomationProperties.Name="Saved sessions"
+                          automation:AutomationProperties.AutomationId="SessionsTable">
+                    <ListView.View>
+                        <GridView ColumnHeaderContainerStyle="{StaticResource SessionsGridViewHeader}">
+                            <GridViewColumn Header="name" Width="180" DisplayMemberBinding="{Binding Name}" />
+                            <GridViewColumn Header="host" Width="280" DisplayMemberBinding="{Binding Host}" />
+                            <GridViewColumn Header="port" Width="60" DisplayMemberBinding="{Binding Port}" />
+                            <GridViewColumn Header="user" Width="120" DisplayMemberBinding="{Binding User}" />
+                            <GridViewColumn Header="auth" Width="92" DisplayMemberBinding="{Binding AuthDisplay}" />
+                            <GridViewColumn x:Name="KeyColumn" Header="key" Width="160" DisplayMemberBinding="{Binding KeyDisplay}" />
+                            <GridViewColumn x:Name="TerminalColumn" Header="terminal" Width="130" DisplayMemberBinding="{Binding Terminal}" />
+                        </GridView>
+                    </ListView.View>
+                    <ListView.GroupStyle>
+                        <GroupStyle>
+                            <GroupStyle.ContainerStyle>
+                                <Style TargetType="GroupItem">
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="GroupItem">
+                                                <Expander Style="{StaticResource SessionsGroupHeader}"
+                                                          IsExpanded="True"
+                                                          Expanded="Folder_Expanded"
+                                                          Collapsed="Folder_Collapsed">
+                                                    <ItemsPresenter />
+                                                </Expander>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </GroupStyle.ContainerStyle>
+                        </GroupStyle>
+                    </ListView.GroupStyle>
+                </ListView>
+
+                <TextBlock x:Name="ErrorText"
+                           Style="{StaticResource Message}"
+                           Foreground="{StaticResource Bad}"
+                           Margin="16,12,16,12"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed"
+                           automation:AutomationProperties.AutomationId="SessionsErrorText" />
+            </Grid>
+        </Border>
+
+        <TextBlock x:Name="CountLine"
+                   Grid.Row="2"
+                   Style="{StaticResource Status}"
+                   Text="0 sessions"
+                   Margin="0,6,0,0"
+                   automation:AutomationProperties.AutomationId="SessionsCount" />
+
+        <StackPanel Grid.Row="3" Margin="0,10,0,0">
+            <TextBlock Text="SESSION"
+                       FontSize="12"
+                       Foreground="{StaticResource Dim}" />
+            <TextBlock x:Name="EditorError"
+                       Style="{StaticResource Message}"
+                       Foreground="{StaticResource Bad}"
+                       TextWrapping="Wrap"
+                       Margin="0,3,0,0"
+                       Visibility="Collapsed"
+                       automation:AutomationProperties.AutomationId="EditorError" />
+        </StackPanel>
+
+        <Border x:Name="EditorCard" Grid.Row="4" Style="{StaticResource Card}" Padding="12,8,12,10" Margin="0,6,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="120" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="name" Margin="0,4,8,4" Foreground="{StaticResource Dim}" />
+                <TextBox x:Name="EditorNameField" Grid.Row="0" Grid.Column="1" Margin="0,2,0,2"
+                         PreviewKeyDown="EditorField_PreviewKeyDown"
+                         automation:AutomationProperties.Name="Session name"
+                         automation:AutomationProperties.AutomationId="EditorNameField" />
+
+                <TextBlock Grid.Row="1" Grid.Column="0" Text="folder" Margin="0,4,8,4" Foreground="{StaticResource Dim}" />
+                <ComboBox x:Name="EditorFolderField" Grid.Row="1" Grid.Column="1" Margin="0,2,0,2"
+                          IsEditable="True"
+                          IsTextSearchEnabled="True"
+                          PreviewKeyDown="EditorField_PreviewKeyDown"
+                          automation:AutomationProperties.Name="Folder"
+                          automation:AutomationProperties.AutomationId="EditorFolderField" />
+
+                <TextBlock Grid.Row="2" Grid.Column="0" Text="host" Margin="0,4,8,4" Foreground="{StaticResource Dim}" />
+                <Grid Grid.Row="2" Grid.Column="1" Margin="0,2,0,2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="80" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="EditorHostField" Grid.Column="0"
+                             PreviewKeyDown="EditorField_PreviewKeyDown"
+                             automation:AutomationProperties.Name="Host"
+                             automation:AutomationProperties.AutomationId="EditorHostField" />
+                    <TextBox x:Name="EditorPortField" Grid.Column="2"
+                             PreviewKeyDown="EditorField_PreviewKeyDown"
+                             automation:AutomationProperties.Name="Port"
+                             automation:AutomationProperties.AutomationId="EditorPortField" />
+                </Grid>
+
+                <TextBlock Grid.Row="3" Grid.Column="0" Text="user" Margin="0,4,8,4" Foreground="{StaticResource Dim}" />
+                <TextBox x:Name="EditorUserField" Grid.Row="3" Grid.Column="1" Margin="0,2,0,2"
+                         PreviewKeyDown="EditorField_PreviewKeyDown"
+                         automation:AutomationProperties.Name="User"
+                         automation:AutomationProperties.AutomationId="EditorUserField" />
+
+                <TextBlock Grid.Row="4" Grid.Column="0" Text="auth" Margin="0,4,8,4" Foreground="{StaticResource Dim}" />
+                <ComboBox x:Name="EditorAuthCombo" Grid.Row="4" Grid.Column="1" Margin="0,2,0,2"
+                          SelectionChanged="EditorAuthCombo_SelectionChanged"
+                          automation:AutomationProperties.Name="Authentication"
+                          automation:AutomationProperties.AutomationId="EditorAuthCombo">
+                    <ComboBoxItem Content="key" />
+                    <ComboBoxItem Content="password" />
+                </ComboBox>
+
+                <TextBlock x:Name="EditorKeyLabel" Grid.Row="5" Grid.Column="0" Text="key" Margin="0,4,8,4" Foreground="{StaticResource Dim}" />
+                <Grid x:Name="EditorKeyBox" Grid.Row="5" Grid.Column="1" Margin="0,2,0,2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <ComboBox x:Name="EditorKeyField"
+                              IsEditable="True"
+                              IsTextSearchEnabled="False"
+                              StaysOpenOnEdit="True"
+                              PreviewKeyDown="EditorField_PreviewKeyDown"
+                              automation:AutomationProperties.Name="Key"
+                              automation:AutomationProperties.AutomationId="EditorKeyField" />
+                    <Button x:Name="EditorKeyBrowse"
+                            Grid.Column="2"
+                            Content="Browse…"
+                            Click="EditorKeyBrowse_Click"
+                            automation:AutomationProperties.Name="Browse key"
+                            automation:AutomationProperties.AutomationId="EditorKeyBrowse" />
+                    <TextBlock x:Name="EditorKeyNote"
+                               Grid.Row="1"
+                               Grid.ColumnSpan="3"
+                               Style="{StaticResource Status}"
+                               Margin="0,3,0,0"
+                               TextWrapping="Wrap"
+                               automation:AutomationProperties.AutomationId="EditorKeyNote" />
+                </Grid>
+
+                <TextBlock Grid.Row="6" Grid.Column="0" Text="terminal" Margin="0,4,8,4" Foreground="{StaticResource Dim}" />
+                <StackPanel Grid.Row="6" Grid.Column="1" Margin="0,2,0,2">
+                    <ComboBox x:Name="EditorTerminalCombo"
+                              SelectionChanged="EditorTerminalCombo_SelectionChanged"
+                              automation:AutomationProperties.Name="Terminal type"
+                              automation:AutomationProperties.AutomationId="EditorTerminalCombo">
+                        <ComboBoxItem Content="xterm-256color" />
+                        <ComboBoxItem Content="xterm-direct" />
+                        <ComboBoxItem Content="xterm" />
+                    </ComboBox>
+                    <TextBlock x:Name="EditorTerminalNote"
+                               Style="{StaticResource Status}"
+                               Margin="0,3,0,0"
+                               automation:AutomationProperties.AutomationId="EditorTerminalNote" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="5" Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="EditorMessage"
+                       Style="{StaticResource Message}"
+                       Foreground="{StaticResource Dim}"
+                       VerticalAlignment="Center"
+                       automation:AutomationProperties.AutomationId="EditorMessage" />
+
+            <!-- Unsaved changes, asked in place (no system dialog). Covers the
+                 button row while it shows; Keep Editing is the default. -->
+            <Grid x:Name="LeaveBar"
+                  Grid.ColumnSpan="2"
+                  Panel.ZIndex="1"
+                  Background="{StaticResource Bg}"
+                  Visibility="Collapsed"
+                  automation:AutomationProperties.AutomationId="LeaveBar">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="LeaveText"
+                           Style="{StaticResource Message}"
+                           Foreground="{StaticResource Warn}"
+                           VerticalAlignment="Center"
+                           automation:AutomationProperties.AutomationId="LeaveText" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button x:Name="LeaveSaveButton" Content="Save" Margin="0,0,6,0"
+                            Click="LeaveSave_Click"
+                            automation:AutomationProperties.AutomationId="LeaveSaveButton" />
+                    <Button x:Name="LeaveDiscardButton" Content="Discard Changes" Margin="0,0,6,0"
+                            Click="LeaveDiscard_Click"
+                            automation:AutomationProperties.AutomationId="LeaveDiscardButton" />
+                    <Button x:Name="LeaveKeepButton" Content="Keep Editing"
+                            Click="LeaveKeep_Click"
+                            automation:AutomationProperties.AutomationId="LeaveKeepButton" />
+                </StackPanel>
+            </Grid>
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button x:Name="RenameFolderButton" Content="Rename folder" Margin="0,0,6,0"
+                        Click="RenameFolderAction_Click"
+                        automation:AutomationProperties.Name="Rename folder"
+                        automation:AutomationProperties.AutomationId="RenameFolderButton" />
+                <Button x:Name="DeleteButton" Content="Delete" Margin="0,0,6,0"
+                        Click="DeleteButton_Click"
+                        automation:AutomationProperties.Name="Delete"
+                        automation:AutomationProperties.AutomationId="DeleteButton" />
+                <Button x:Name="DuplicateButton" Content="Duplicate" Margin="0,0,6,0"
+                        Click="DuplicateButton_Click"
+                        automation:AutomationProperties.Name="Duplicate"
+                        automation:AutomationProperties.AutomationId="DuplicateButton" />
+                <Button x:Name="RevertButton" Content="Revert" Margin="0,0,6,0"
+                        Click="RevertButton_Click"
+                        automation:AutomationProperties.Name="Revert"
+                        automation:AutomationProperties.AutomationId="RevertButton" />
+                <Button x:Name="SaveButton" Content="Save" IsDefault="True" Margin="0,0,6,0"
+                        Click="SaveButton_Click"
+                        automation:AutomationProperties.Name="Save"
+                        automation:AutomationProperties.AutomationId="SaveButton" />
+                <Button x:Name="OpenButton" Content="Open"
+                        Click="OpenButton_Click"
+                        automation:AutomationProperties.Name="Open"
+                        automation:AutomationProperties.AutomationId="OpenButton" />
+            </StackPanel>
+        </Grid>
+
+        <Grid x:Name="ImportPanel" Grid.RowSpan="6" Background="{StaticResource Bg}" Visibility="Collapsed"
+              automation:AutomationProperties.AutomationId="ImportPanel">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Grid.Row="0" Text="IMPORT FROM ~/.ssh/config" FontSize="12"
+                       Foreground="{StaticResource Dim}" Margin="0,0,0,8" />
+
+            <Border Grid.Row="1" Style="{StaticResource Card}">
+                <ListView x:Name="ImportList"
+                          Style="{StaticResource SessionsList}"
+                          ItemContainerStyle="{StaticResource SessionsListItem}"
+                          automation:AutomationProperties.Name="Import preview"
+                          automation:AutomationProperties.AutomationId="ImportList">
+                    <ListView.View>
+                        <GridView ColumnHeaderContainerStyle="{StaticResource SessionsGridViewHeader}">
+                            <GridViewColumn Header="" Width="32">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}"
+                                                  IsEnabled="{Binding CanSelect}"
+                                                  automation:AutomationProperties.Name="{Binding Name, StringFormat=Import {0}}" />
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                            <GridViewColumn Header="name" Width="150" DisplayMemberBinding="{Binding Name}" />
+                            <GridViewColumn Header="host" Width="220" DisplayMemberBinding="{Binding HostName}" />
+                            <GridViewColumn Header="port" Width="60" DisplayMemberBinding="{Binding Port}" />
+                            <GridViewColumn Header="user" Width="110" DisplayMemberBinding="{Binding User}" />
+                            <GridViewColumn Header="key" Width="170" DisplayMemberBinding="{Binding KeyDisplay}" />
+                            <GridViewColumn Header="notes" Width="300" DisplayMemberBinding="{Binding Note}" />
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+            </Border>
+
+            <TextBlock x:Name="ImportGlobalNotes" Grid.Row="2" Style="{StaticResource Status}"
+                       Margin="0,6,0,0" TextWrapping="Wrap"
+                       automation:AutomationProperties.AutomationId="ImportGlobalNotes" />
+
+            <Grid Grid.Row="3" Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="240" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="folder" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBox x:Name="ImportFolderField" Grid.Column="1"
+                         Text="ssh config"
+                         TextChanged="ImportFolderField_TextChanged"
+                         automation:AutomationProperties.Name="Import folder"
+                         automation:AutomationProperties.AutomationId="ImportFolderField" />
+                <TextBlock x:Name="ImportMessage" Grid.Column="2" Style="{StaticResource Message}"
+                           Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="12,0,0,0"
+                           automation:AutomationProperties.AutomationId="ImportMessage" />
+                <Button x:Name="ImportCancelButton" Grid.Column="3" Content="Cancel" Margin="0,0,8,0"
+                        Click="ImportCancel_Click"
+                        automation:AutomationProperties.Name="Cancel import"
+                        automation:AutomationProperties.AutomationId="ImportCancelButton" />
+                <Button x:Name="ImportSessionsButton" Grid.Column="4" Content="Import 0 sessions"
+                        Click="ImportSessions_Click"
+                        automation:AutomationProperties.Name="Import sessions"
+                        automation:AutomationProperties.AutomationId="ImportSessionsButton" />
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

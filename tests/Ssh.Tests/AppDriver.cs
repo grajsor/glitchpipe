@@ -34,6 +34,10 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public string SessionsPath => Path.Combine(Directory_, "sessions.json");
 
+    public string ConfigPath => Path.Combine(Directory_, "config");
+
+    public string KeyDirectory => Path.Combine(Directory_, "keys");
+
     public int ProcessId => _process.Id;
 
     /// <summary>Host-key prompts ConnectAsync answered with Yes.</summary>
@@ -44,6 +48,10 @@ internal sealed class AppDriver : IAsyncDisposable
         var info = new ProcessStartInfo(exe) { UseShellExecute = false };
         info.Environment["SSH_KNOWN_HOSTS"] = Path.Combine(directory, "known_hosts");
         info.Environment["SSH_SESSIONS"] = Path.Combine(directory, "sessions.json");
+        info.Environment["SSH_CONFIG"] = Path.Combine(directory, "config");
+        info.Environment["SSH_KEY_DIR"] = Path.Combine(directory, "keys");
+        info.Environment["SSH_CREDENTIAL_PREFIX"] = PrefixFor(directory);
+        Directory.CreateDirectory(Path.Combine(directory, "keys"));
         foreach (KeyValuePair<string, string> pair in env ?? new Dictionary<string, string>())
         {
             info.Environment[pair.Key] = pair.Value;
@@ -81,10 +89,36 @@ internal sealed class AppDriver : IAsyncDisposable
     public void SetValue(string automationId, string value) =>
         ((ValuePattern)Get(automationId).GetCurrentPattern(ValuePattern.Pattern)).SetValue(value);
 
+    public string Value(string automationId) =>
+        ((ValuePattern)Get(automationId).GetCurrentPattern(ValuePattern.Pattern)).Current.Value;
+
+    public string ComboSelection(string automationId)
+    {
+        AutomationElement combo = Get(automationId);
+        if (!combo.TryGetCurrentPattern(SelectionPattern.Pattern, out object? pattern))
+        {
+            return string.Empty;
+        }
+
+        AutomationElement[] selected = ((SelectionPattern)pattern).Current.GetSelection();
+        return selected.Length > 0 ? selected[0].Current.Name : string.Empty;
+    }
+
     public void Invoke(string automationId) =>
         ((InvokePattern)Get(automationId).GetCurrentPattern(InvokePattern.Pattern)).Invoke();
 
     public bool IsShown(string automationId) => Find(automationId) is { } element && !element.Current.IsOffscreen;
+
+    public string AllText() => string.Join('\n', Window
+        .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
+        .Cast<AutomationElement>()
+        .Select(element => element.Current.Name));
+
+    public string[] HeaderNames() => Window
+        .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.HeaderItem))
+        .Cast<AutomationElement>()
+        .Select(element => element.Current.Name)
+        .ToArray();
 
     public AutomationElement? FindListItem(string name) => Window.FindFirst(TreeScope.Descendants, new AndCondition(
         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
@@ -103,13 +137,106 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public void SelectAuth(string name)
     {
-        AutomationElement combo = Get("AuthCombo");
+        SelectCombo("AuthCombo", name);
+    }
+
+    public void SelectCombo(string automationId, string name)
+    {
+        AutomationElement combo = Get(automationId);
         var expand = (ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern);
         expand.Expand();
         AutomationElement item = combo.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name))
-            ?? throw new InvalidOperationException($"auth item {name} not found");
+            ?? throw new InvalidOperationException($"{automationId} item {name} not found");
         ((SelectionItemPattern)item.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
         expand.Collapse();
+    }
+
+    public string[] ComboItems(string automationId)
+    {
+        AutomationElement combo = Get(automationId);
+        var expand = (ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern);
+        expand.Expand();
+        string[] items = combo.FindAll(TreeScope.Descendants, new PropertyCondition(
+                AutomationElement.ControlTypeProperty, ControlType.ListItem))
+            .Cast<AutomationElement>()
+            .Select(item => item.Current.Name)
+            .ToArray();
+        expand.Collapse();
+        return items;
+    }
+
+    public AutomationElement? FindDataItem(string name) => Window.FindFirst(TreeScope.Descendants, new AndCondition(
+        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem),
+        new PropertyCondition(AutomationElement.NameProperty, name)));
+
+    public AutomationElement? FindGroup(string name) => Window.FindFirst(TreeScope.Descendants, new AndCondition(
+        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Group),
+        new PropertyCondition(AutomationElement.NameProperty, name)));
+
+    public AutomationElement? FindCheckBox(string name) => Window.FindFirst(TreeScope.Descendants, new AndCondition(
+        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox),
+        new PropertyCondition(AutomationElement.NameProperty, name)));
+
+    public ToggleState CheckBoxState(string name)
+    {
+        AutomationElement check = FindCheckBox(name)
+            ?? throw new InvalidOperationException($"checkbox {name} not found");
+        return ((TogglePattern)check.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState;
+    }
+
+    public void Toggle(string name)
+    {
+        AutomationElement button = FindButton(name)
+            ?? throw new InvalidOperationException($"toggle {name} not found");
+        ((TogglePattern)button.GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+    }
+
+    public void ToggleGroup(string name)
+    {
+        AutomationElement group = FindGroup(name)
+            ?? throw new InvalidOperationException($"group {name} not found");
+        var pattern = (ExpandCollapsePattern)group.GetCurrentPattern(ExpandCollapsePattern.Pattern);
+        if (pattern.Current.ExpandCollapseState == ExpandCollapseState.Expanded)
+        {
+            pattern.Collapse();
+        }
+        else
+        {
+            pattern.Expand();
+        }
+    }
+
+    public void SelectDataItem(string name)
+    {
+        AutomationElement item = FindDataItem(name)
+            ?? throw new InvalidOperationException($"data item {name} not found");
+        ((SelectionItemPattern)item.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+    }
+
+    public AutomationElement[] CloseTabButtons() =>
+        [.. Window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabCloseButton")).Cast<AutomationElement>()];
+
+    /// <summary>
+    /// Opens an element's context menu with the Menu key, posted to the app's
+    /// own window after UI Automation focuses the element (no OS input).
+    /// </summary>
+    public async Task OpenContextMenuAsync(AutomationElement element)
+    {
+        element.SetFocus();
+        await Task.Delay(50);
+        await KeyAsync(0x5D); // VK_APPS
+    }
+
+    /// <summary>A menu item of this process's open context menu (a popup window of its own).</summary>
+    public async Task<AutomationElement> WaitMenuItemAsync(string name, TimeSpan timeout)
+    {
+        var condition = new AndCondition(
+            new PropertyCondition(AutomationElement.ProcessIdProperty, Window.Current.ProcessId),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
+            new PropertyCondition(AutomationElement.NameProperty, name));
+        AutomationElement? item = null;
+        await WaitAsync(() => (item = AutomationElement.RootElement.FindFirst(TreeScope.Descendants, condition)) is not null, timeout, $"menu item {name}");
+        return item!;
     }
 
     /// <summary>The tab pills. The window always has one, so an empty answer
@@ -275,6 +402,94 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public void Close() => ((WindowPattern)Window.GetCurrentPattern(WindowPattern.Pattern)).Close();
 
+    /// <summary>Bring the app window forward without any OS input.</summary>
+    public void BringToFront() => SetForegroundWindow(new IntPtr(Window.Current.NativeWindowHandle));
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll", EntryPoint = "IsWindowVisible")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisibleNative(IntPtr hwnd);
+
+    public static bool IsWindowVisible(IntPtr hwnd) => IsWindowVisibleNative(hwnd);
+
+    public Task EscapeAsync()
+    {
+        var hwnd = new IntPtr(Window.Current.NativeWindowHandle);
+        _ = PostMessage(hwnd, 0x100, 0x1B, 0x00010001);
+        _ = PostMessage(hwnd, 0x101, 0x1B, unchecked((nint)0xC0010001));
+        return Task.Delay(30);
+    }
+
+    /// <summary>The window of the app's UI thread that has keyboard focus: where real typing goes.</summary>
+    public IntPtr FocusedHwnd()
+    {
+        uint thread = GetWindowThreadProcessId(new IntPtr(Window.Current.NativeWindowHandle), out _);
+        var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        return GetGUIThreadInfo(thread, ref info) ? info.Focus : IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// Types like a keyboard: characters, then Enter, posted to whichever
+    /// window has keyboard focus (no OS input).
+    /// </summary>
+    public async Task TypeIntoFocusAsync(string text, bool enter)
+    {
+        IntPtr hwnd = FocusedHwnd();
+        foreach (char c in text)
+        {
+            _ = PostMessage(hwnd, 0x102, c, 1); // WM_CHAR
+        }
+
+        if (enter)
+        {
+            _ = PostMessage(hwnd, 0x100, 0x0D, 0x001C0001); // WM_KEYDOWN VK_RETURN
+            _ = PostMessage(hwnd, 0x102, '\r', 0x001C0001);
+            _ = PostMessage(hwnd, 0x101, 0x0D, unchecked((nint)0xC01C0001));
+        }
+
+        await Task.Delay(150);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public int Size;
+        public int Flags;
+        public IntPtr Active;
+        public IntPtr Focus;
+        public IntPtr Capture;
+        public IntPtr MenuOwner;
+        public IntPtr MoveSize;
+        public IntPtr Caret;
+        public int CaretLeft;
+        public int CaretTop;
+        public int CaretRight;
+        public int CaretBottom;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+
+    public Task KeyAsync(int virtualKey)
+    {
+        var hwnd = new IntPtr(Window.Current.NativeWindowHandle);
+        nint down = (nint)(0x00000001 | ((long)virtualKey << 16));
+        nint up = (nint)(0xC0000001L | ((long)virtualKey << 16));
+        _ = PostMessage(hwnd, 0x100, virtualKey, down);
+        _ = PostMessage(hwnd, 0x101, virtualKey, up);
+        return Task.Delay(30);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
+
     public bool HasExited => _process.HasExited;
 
     // ----------------------------------------------------------- terminal
@@ -324,6 +539,122 @@ internal sealed class AppDriver : IAsyncDisposable
         }
 
         _process.Dispose();
+        DeleteCredentials(CredentialPrefix);
+    }
+
+    // ------------------------------------------------------- saved passwords
+
+    /// <summary>
+    /// The Credential Manager prefix this app instance uses instead of
+    /// <c>ssh:</c>, unique per test folder, so the user's own credentials are
+    /// never read or written; everything under it is deleted on dispose.
+    /// </summary>
+    public string CredentialPrefix => PrefixFor(Directory_);
+
+    private static string PrefixFor(string directory) => $"ssh-test-{Path.GetFileName(directory)}:";
+
+    /// <summary>The app's saved password for a target, read under this instance's prefix.</summary>
+    public string? SavedPassword(string target) => WithPrefix(() => Ssh.App.SavedPasswords.Read(target));
+
+    /// <summary>Saves a password as the app would, under this instance's prefix.</summary>
+    public void SavePassword(string target, string password) =>
+        WithPrefix(() => { Ssh.App.SavedPasswords.Write(target, password); return (string?)null; });
+
+    private T WithPrefix<T>(Func<T> action)
+    {
+        string? previous = Environment.GetEnvironmentVariable("SSH_CREDENTIAL_PREFIX");
+        Environment.SetEnvironmentVariable("SSH_CREDENTIAL_PREFIX", CredentialPrefix);
+        try
+        {
+            return action();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_CREDENTIAL_PREFIX", previous);
+        }
+    }
+
+    private static void DeleteCredentials(string prefix)
+    {
+        if (!CredEnumerate(prefix + "*", 0, out int count, out IntPtr list))
+        {
+            return;
+        }
+
+        try
+        {
+            var names = new List<string>();
+            for (int i = 0; i < count; i++)
+            {
+                IntPtr credential = Marshal.ReadIntPtr(list, i * IntPtr.Size);
+                // CREDENTIALW: Flags, Type, then TargetName (pointer-aligned).
+                names.Add(Marshal.PtrToStringUni(Marshal.ReadIntPtr(credential, 8))!);
+            }
+
+            foreach (string name in names.Where(name => name.StartsWith(prefix, StringComparison.Ordinal)))
+            {
+                _ = CredDelete(name, 1, 0);
+            }
+        }
+        finally
+        {
+            CredFree(list);
+        }
+    }
+
+    [DllImport("advapi32.dll", EntryPoint = "CredEnumerateW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CredEnumerate(string filter, int flags, out int count, out IntPtr credentials);
+
+    [DllImport("advapi32.dll", EntryPoint = "CredDeleteW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CredDelete(string target, int type, int flags);
+
+    [DllImport("advapi32.dll")]
+    private static extern void CredFree(IntPtr buffer);
+
+    /// <summary>
+    /// Waits for a question in the header bar (the app's own prompt, not a
+    /// system dialog) and returns its text. Cancel must be the default.
+    /// </summary>
+    public async Task<string> WaitConfirmAsync()
+    {
+        await WaitAsync(() => IsShown("ConfirmCancelButton"), TimeSpan.FromSeconds(10), "the question in the header");
+        await WaitAsync(() => Get("ConfirmCancelButton").Current.HasKeyboardFocus, TimeSpan.FromSeconds(5), "Cancel as the default");
+        if (Dialog() is not null)
+        {
+            throw new InvalidOperationException("a system dialog appeared instead of the header question");
+        }
+
+        return Text("ConfirmText");
+    }
+
+    public void ConfirmYes() => Invoke("ConfirmYesButton");
+
+    public void ConfirmCancel() => Invoke("ConfirmCancelButton");
+
+    /// <summary>An element in any of this app's windows, popups included (they are top-level windows of their own).</summary>
+    public AutomationElement? FindInApp(string automationId)
+    {
+        var mine = new PropertyCondition(AutomationElement.ProcessIdProperty, Window.Current.ProcessId);
+        var id = new PropertyCondition(AutomationElement.AutomationIdProperty, automationId);
+        foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
+        {
+            if (top.FindFirst(TreeScope.Descendants, id) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Opens a saved-session row's menu and invokes one of its items.</summary>
+    public async Task RowMenuAsync(string row, string item)
+    {
+        AutomationElement element = FindListItem(row) ?? throw new InvalidOperationException($"saved session {row} not found");
+        await OpenContextMenuAsync(element);
+        Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
     }
 }
 

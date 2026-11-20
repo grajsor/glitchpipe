@@ -11,75 +11,145 @@ public enum SavedSessionAuth
     Password,
 }
 
+public static class TerminalTypes
+{
+    public const string Default = "xterm-256color";
+    public const string Direct = "xterm-direct";
+    public const string Xterm = "xterm";
+
+    public static readonly string[] All = [Default, Direct, Xterm];
+
+    public static bool IsValid(string? value) => value is Default or Direct or Xterm;
+}
+
 /// <summary>
-/// A named connection profile. It holds only what the user typed: host/user,
-/// auth choice and the key <em>path</em>. Passwords, passphrases and key bytes
-/// have no field here and are never persisted.
+/// A named connection profile. It holds only what the user typed: name, folder,
+/// host/user/port, auth choice, the key <em>path</em> and terminal type. Passwords,
+/// passphrases and key bytes have no field here and are never persisted.
 /// </summary>
 public sealed record SavedSession
 {
     public string Name { get; init; } = string.Empty;
 
-    public string Target { get; init; } = string.Empty;
+    public string Folder { get; init; } = string.Empty;
+
+    public string Host { get; init; } = string.Empty;
+
+    public int Port { get; init; } = 22;
+
+    public string User { get; init; } = string.Empty;
 
     public SavedSessionAuth Auth { get; init; } = SavedSessionAuth.Key;
 
+    /// <summary>Empty means the OpenSSH default key (no <c>-i</c>).</summary>
     public string KeyPath { get; init; } = string.Empty;
+
+    public string Terminal { get; init; } = TerminalTypes.Default;
+
+    [JsonIgnore]
+    public string Target => TargetOf(User, Host, Port);
 
     [JsonIgnore]
     public string AuthDisplay => Auth == SavedSessionAuth.Key ? "key" : "password";
+
+    [JsonIgnore]
+    public string KeyDisplay => KeyPath.Length == 0 ? "default" : KeyPath;
+
+    [JsonIgnore]
+    public string CardName => Folder.Length == 0 ? Name : $"{Folder} / {Name}";
+
+    public static string TargetOf(string user, string host, int port)
+    {
+        string renderedHost = host.Contains(':', StringComparison.Ordinal) ? $"[{host}]" : host;
+        return port == 22 ? $"{user}@{renderedHost}" : $"{user}@{renderedHost}:{port}";
+    }
+
+    /// <summary>Case-insensitive, all words must match name, folder, host or user.</summary>
+    public static bool MatchesFilter(SavedSession session, string filter)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        string[] words = filter.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        foreach (string word in words)
+        {
+            if (!session.Name.Contains(word, StringComparison.OrdinalIgnoreCase) &&
+                !session.Folder.Contains(word, StringComparison.OrdinalIgnoreCase) &&
+                !session.Host.Contains(word, StringComparison.OrdinalIgnoreCase) &&
+                !session.User.Contains(word, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     public static bool TryValidate(SavedSession session, out string error)
     {
         ArgumentNullException.ThrowIfNull(session);
 
         string name = session.Name.Trim();
-        if (name.Length is 0 or > 60)
+        if (name.Length is 0 or > 60 || name.Any(char.IsControl))
         {
-            error = "session name must be 1–60 characters";
+            error = "name must be 1–60 characters and contain no control characters";
             return false;
         }
 
-        if (name.Any(char.IsControl))
+        string folder = session.Folder.Trim();
+        if (folder.Length > 40 || folder.Any(char.IsControl))
         {
-            error = "session name contains a control character";
+            error = "folder must be 0–40 characters and contain no control characters";
             return false;
         }
 
-        string target = session.Target.Trim();
-        if (target.Length is 0 or > 512)
+        string host = session.Host.Trim();
+        if (host.Length is 0 or > 253 || host.Any(char.IsControl) || host.Any(char.IsWhiteSpace) ||
+            host.IndexOfAny(['@', ',', '#', '[', ']', '/', '\\', '?', '*']) >= 0)
         {
-            error = "target must be 1–512 characters";
+            error = "host must be 1–253 characters and a valid host name or IP address";
             return false;
         }
 
         try
         {
-            _ = Session.ParseTarget(target);
+            _ = Session.ParseTarget(TargetOf("user", host, 22));
         }
         catch (Exception ex) when (ex is ArgumentException or SshConnectException)
         {
-            error = "target must be user@host[:port]";
+            error = "host must be 1–253 characters and a valid host name or IP address";
+            return false;
+        }
+
+        if (session.Port is < 1 or > 65535)
+        {
+            error = "port must be 1–65535";
+            return false;
+        }
+
+        string user = session.User.Trim();
+        if (user.Length is 0 or > 64 || user.Any(char.IsWhiteSpace) ||
+            user.IndexOfAny(['@', ':']) >= 0 || user.Any(char.IsControl))
+        {
+            error = "user must be 1–64 characters without whitespace, @ or :";
             return false;
         }
 
         if (session.Auth == SavedSessionAuth.Key)
         {
-            if (session.KeyPath.Length is 0 or > 1024)
+            if (session.KeyPath.Length > 1024 || session.KeyPath.Any(char.IsControl))
             {
-                error = "key path must be 1–1024 characters";
-                return false;
-            }
-
-            if (session.KeyPath.Any(char.IsControl))
-            {
-                error = "key path contains a control character";
+                error = "key path must be 0–1024 characters and contain no control characters";
                 return false;
             }
         }
         else if (session.KeyPath.Length != 0)
         {
-            error = "a password session cannot store a key path";
+            error = "password auth cannot store a key path";
+            return false;
+        }
+
+        if (!TerminalTypes.IsValid(session.Terminal))
+        {
+            error = "terminal type must be xterm-256color, xterm-direct or xterm";
             return false;
         }
 
@@ -90,24 +160,29 @@ public sealed record SavedSession
     public SavedSession Normalized() => this with
     {
         Name = Name.Trim(),
-        Target = Target.Trim(),
+        Folder = Folder.Trim(),
+        Host = Host.Trim(),
+        User = User.Trim(),
         KeyPath = Auth == SavedSessionAuth.Key ? KeyPath.Trim() : string.Empty,
+        Terminal = string.IsNullOrWhiteSpace(Terminal) ? TerminalTypes.Default : Terminal.Trim(),
     };
 }
 
 public sealed record SavedSessionLoadResult(
     IReadOnlyList<SavedSession> Sessions,
     string? Error,
-    bool FileExists);
+    bool FileExists,
+    int Version = 0);
 
 /// <summary>
 /// Reads and writes <c>%APPDATA%\ssh\sessions.json</c>. The file is metadata
-/// only; <see cref="Ssh.App.SavedSession"/> has no secret fields. A malformed
-/// file is reported, never silently replaced.
+/// only; <see cref="Ssh.App.SavedSession"/> has no secret fields. Version 1
+/// files are read and upgraded on the first save, keeping one
+/// <c>sessions.v1.json</c> backup.
 /// </summary>
 public sealed class SavedSessionStore
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
     public const int MaxSessions = 100;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -117,6 +192,9 @@ public sealed class SavedSessionStore
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
+
+    private FileStamp? _loaded;
+    private int _loadedVersion;
 
     public SavedSessionStore(string? filePath = null)
     {
@@ -139,10 +217,14 @@ public sealed class SavedSessionStore
         }
     }
 
+    public string BackupPath => Path.Combine(Path.GetDirectoryName(FilePath)!, "sessions.v1.json");
+
     public SavedSessionLoadResult Load()
     {
         if (!File.Exists(FilePath))
         {
+            _loaded = new FileStamp(false, 0, default);
+            _loadedVersion = 0;
             return new SavedSessionLoadResult([], null, FileExists: false);
         }
 
@@ -153,78 +235,120 @@ public sealed class SavedSessionStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _loaded = Stamp();
             return new SavedSessionLoadResult([], $"could not read {FileName}: {ex.Message}", FileExists: true);
         }
 
-        SavedSessionFile? file;
+        _loaded = Stamp();
+        SessionFile? file;
         try
         {
-            file = JsonSerializer.Deserialize<SavedSessionFile>(text, JsonOptions);
+            file = JsonSerializer.Deserialize<SessionFile>(text, JsonOptions);
         }
         catch (JsonException)
         {
-            return new SavedSessionLoadResult([], $"{FileName} is not valid saved-session JSON", FileExists: true);
+            _loadedVersion = 0;
+            return new SavedSessionLoadResult([], $"{FileName} is not valid saved-session JSON", FileExists: true, _loadedVersion);
         }
 
-        if (file is null || file.Version != CurrentVersion || file.Sessions is null)
+        if (file is null || file.Version is not (1 or 2) || file.Sessions is null)
         {
-            return new SavedSessionLoadResult([], $"{FileName} has an unsupported version", FileExists: true);
+            _loadedVersion = 0;
+            return new SavedSessionLoadResult([], $"{FileName} has an unsupported version", FileExists: true, _loadedVersion);
         }
 
+        _loadedVersion = file.Version;
         var sessions = new List<SavedSession>(file.Sessions.Count);
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (SavedSession session in file.Sessions)
+        foreach (SessionJson session in file.Sessions)
         {
-            SavedSession normalized = session.Normalized();
-            if (!SavedSession.TryValidate(normalized, out string error))
+            if (!TryFromJson(session, file.Version, out SavedSession? converted, out string? reason))
             {
-                return new SavedSessionLoadResult([], $"{FileName}: {error}", FileExists: true);
+                _loadedVersion = 0;
+                return new SavedSessionLoadResult([], $"{FileName}: {reason}", FileExists: true, file.Version);
             }
 
-            if (!names.Add(normalized.Name))
-            {
-                return new SavedSessionLoadResult([], $"{FileName}: duplicate session name '{normalized.Name}'", FileExists: true);
-            }
-
-            sessions.Add(normalized);
+            sessions.Add(converted!);
         }
 
-        if (sessions.Count > MaxSessions)
+        if (!TryPrepare(sessions, out IReadOnlyList<SavedSession> prepared, out string? error))
         {
-            return new SavedSessionLoadResult([], $"{FileName} has more than {MaxSessions} sessions", FileExists: true);
+            _loadedVersion = 0;
+            return new SavedSessionLoadResult([], $"{FileName}: {error}", FileExists: true, file.Version);
         }
 
-        return new SavedSessionLoadResult(sessions, null, FileExists: true);
+        return new SavedSessionLoadResult(prepared, null, FileExists: true, file.Version);
     }
 
     public void Save(IReadOnlyList<SavedSession> sessions)
     {
         ArgumentNullException.ThrowIfNull(sessions);
+        EnsureUnchanged();
         if (sessions.Count > MaxSessions)
         {
             throw new InvalidOperationException($"at most {MaxSessions} saved sessions are supported");
         }
 
-        var normalized = new List<SavedSession>(sessions.Count);
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (SavedSession session in sessions)
+        if (!TryPrepare(sessions, out IReadOnlyList<SavedSession> prepared, out string? error))
         {
-            SavedSession clean = session.Normalized();
-            if (!SavedSession.TryValidate(clean, out string error))
-            {
-                throw new InvalidOperationException(error);
-            }
-
-            if (!names.Add(clean.Name))
-            {
-                throw new InvalidOperationException($"a saved session named '{clean.Name}' already exists");
-            }
-
-            normalized.Add(clean);
+            throw new InvalidOperationException(error);
         }
 
+        if (_loadedVersion == 1 && File.Exists(FilePath) && !File.Exists(BackupPath))
+        {
+            File.Copy(FilePath, BackupPath);
+        }
+
+        Write(prepared);
+        _loadedVersion = CurrentVersion;
+        _loaded = Stamp();
+    }
+
+    /// <summary>
+    /// Rewrites every session in <paramref name="oldFolder"/> to one folder name,
+    /// in a single write. Merging into an existing folder keeps that folder's
+    /// first spelling.
+    /// </summary>
+    public IReadOnlyList<SavedSession> RenameFolder(
+        IReadOnlyList<SavedSession> sessions,
+        string oldFolder,
+        string newFolder)
+    {
+        ArgumentNullException.ThrowIfNull(sessions);
+        if (!TryValidateFolder(newFolder, out string error))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        string wanted = newFolder.Trim();
+        if (wanted.Length == 0)
+        {
+            throw new InvalidOperationException("folder must be 1–40 characters");
+        }
+
+        string old = oldFolder.Trim();
+        List<SavedSession> matches = sessions
+            .Where(session => string.Equals(session.Folder, old, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (matches.Count == 0)
+        {
+            throw new InvalidOperationException($"folder '{oldFolder}' does not exist");
+        }
+
+        SavedSession? existing = sessions.FirstOrDefault(session =>
+            !matches.Contains(session) &&
+            string.Equals(session.Folder, wanted, StringComparison.OrdinalIgnoreCase));
+        string target = existing is null ? wanted : existing.Folder;
+        var updated = sessions
+            .Select(session => matches.Contains(session) ? session with { Folder = target } : session)
+            .ToList();
+        Save(updated);
+        return updated;
+    }
+
+    private void Write(IReadOnlyList<SavedSession> sessions)
+    {
         string json = JsonSerializer.Serialize(
-            new SavedSessionFile { Version = CurrentVersion, Sessions = normalized },
+            new SessionFile { Version = CurrentVersion, Sessions = sessions.Select(ToJson).ToList() },
             JsonOptions);
         string directory = Path.GetDirectoryName(FilePath)!;
         Directory.CreateDirectory(directory);
@@ -243,12 +367,188 @@ public sealed class SavedSessionStore
         }
     }
 
+    private void EnsureUnchanged()
+    {
+        if (_loaded is { } expected && Stamp() != expected)
+        {
+            throw new InvalidOperationException("sessions.json changed outside this window · reload to see it");
+        }
+    }
+
+    private FileStamp Stamp()
+    {
+        if (!File.Exists(FilePath))
+        {
+            return new FileStamp(false, 0, default);
+        }
+
+        var info = new FileInfo(FilePath);
+        return new FileStamp(true, info.Length, info.LastWriteTimeUtc);
+    }
+
+    private static bool TryFromJson(SessionJson json, int version, out SavedSession? session, out string? error)
+    {
+        session = null;
+        error = null;
+        string name = json.Name ?? string.Empty;
+        SavedSessionAuth auth = json.Auth ?? SavedSessionAuth.Key;
+        string keyPath = json.KeyPath ?? string.Empty;
+        string terminal = string.IsNullOrWhiteSpace(json.Terminal) ? TerminalTypes.Default : json.Terminal;
+
+        if (version == 1)
+        {
+            if (string.IsNullOrWhiteSpace(json.Target))
+            {
+                error = "a version 1 session has no target";
+                return false;
+            }
+
+            try
+            {
+                (string user, string host, int port) = Session.ParseTarget(json.Target);
+                session = new SavedSession
+                {
+                    Name = name,
+                    Host = host,
+                    Port = port,
+                    User = user,
+                    Auth = auth,
+                    KeyPath = keyPath,
+                    Terminal = terminal,
+                };
+                return true;
+            }
+            catch (Exception ex) when (ex is ArgumentException or SshConnectException)
+            {
+                error = "a version 1 target is not user@host[:port]";
+                return false;
+            }
+        }
+
+        session = new SavedSession
+        {
+            Name = name,
+            Folder = json.Folder ?? string.Empty,
+            Host = json.Host ?? string.Empty,
+            Port = json.Port ?? 22,
+            User = json.User ?? string.Empty,
+            Auth = auth,
+            KeyPath = keyPath,
+            Terminal = terminal,
+        };
+        return true;
+    }
+
+    private static bool TryPrepare(
+        IReadOnlyList<SavedSession> sessions,
+        out IReadOnlyList<SavedSession> prepared,
+        out string? error)
+    {
+        var result = new List<SavedSession>(sessions.Count);
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var folders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (SavedSession session in sessions)
+        {
+            SavedSession normalized = session.Normalized();
+            if (!TryValidate(normalized, out string reason))
+            {
+                prepared = [];
+                error = reason;
+                return false;
+            }
+
+            if (!names.Add(normalized.Name))
+            {
+                prepared = [];
+                error = $"duplicate session name '{normalized.Name}'";
+                return false;
+            }
+
+            if (normalized.Folder.Length > 0)
+            {
+                if (!folders.TryGetValue(normalized.Folder, out string? spelling))
+                {
+                    spelling = normalized.Folder;
+                    folders.Add(spelling, spelling);
+                }
+
+                normalized = normalized with { Folder = spelling };
+            }
+
+            result.Add(normalized);
+        }
+
+        if (result.Count > MaxSessions)
+        {
+            prepared = [];
+            error = $"more than {MaxSessions} sessions";
+            return false;
+        }
+
+        prepared = result;
+        error = null;
+        return true;
+    }
+
+    private static bool TryValidate(SavedSession session, out string error) =>
+        SavedSession.TryValidate(session, out error);
+
+    private static bool TryValidateFolder(string folder, out string error)
+    {
+        string trimmed = folder.Trim();
+        if (trimmed.Length is 0 or > 40 || trimmed.Any(char.IsControl))
+        {
+            error = "folder must be 1–40 characters and contain no control characters";
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
+    private static SessionJson ToJson(SavedSession session) => new()
+    {
+        Name = session.Name,
+        Folder = session.Folder,
+        Host = session.Host,
+        Port = session.Port,
+        User = session.User,
+        Auth = session.Auth,
+        KeyPath = session.KeyPath,
+        Terminal = session.Terminal,
+    };
+
     private string FileName => Path.GetFileName(FilePath);
 
-    private sealed class SavedSessionFile
+    private readonly record struct FileStamp(bool Exists, long Length, DateTime LastWriteTimeUtc);
+
+    private sealed class SessionFile
     {
         public int Version { get; init; }
 
-        public List<SavedSession>? Sessions { get; init; }
+        public List<SessionJson>? Sessions { get; init; }
+    }
+
+    private sealed class SessionJson
+    {
+        public string? Name { get; init; }
+
+        public string? Folder { get; init; }
+
+        public string? Host { get; init; }
+
+        public int? Port { get; init; }
+
+        public string? User { get; init; }
+
+        public SavedSessionAuth? Auth { get; init; }
+
+        public string? KeyPath { get; init; }
+
+        public string? Terminal { get; init; }
+
+        // Version 1 only.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Target { get; init; }
     }
 }

@@ -14,11 +14,16 @@ public partial class MainWindow : Window
     private const string RestoreGlyphData = "M3,1 L9,1 L9,7 M1,3 L7,3 L7,9 L1,9 Z";
 
     private SessionView? _active;
+    private Action? _onConfirm;
+    private bool _closeConfirmed;
+    private bool _sessionsOpen;
 
     public MainWindow()
     {
         InitializeComponent();
         DataContext = this;
+        SessionsPage.CloseRequested += () => CloseSessionsPage();
+        SessionsPage.OpenRequested += OpenSavedSession;
         AddTab(focusTarget: true);
     }
 
@@ -26,17 +31,20 @@ public partial class MainWindow : Window
 
     public ObservableCollection<TabInfo> TabInfos { get; } = [];
 
-    private SessionView AddTab(string? target = null, bool focusTarget = false)
+    /// <summary>Null when the sessions page has unsaved edits the user kept.</summary>
+    private SessionView? AddTab(bool focusTarget = false)
     {
-        var view = new SessionView();
-        if (!string.IsNullOrWhiteSpace(target))
+        if (_sessionsOpen && !CloseSessionsPage(() => AddTab(focusTarget)))
         {
-            view.SetTarget(target);
+            return null;
         }
 
+        var view = new SessionView();
         Tabs.Add(view);
         TabInfos.Add(new TabInfo(view));
         TabHostsGrid.Children.Add(view);
+        view.EditSessionRequested += OpenSessionsForEdit;
+        view.OpenInNewTabRequested += OpenInNewTab;
         SelectTab(view);
 
         if (focusTarget)
@@ -49,6 +57,11 @@ public partial class MainWindow : Window
 
     private void SelectTab(SessionView view)
     {
+        if (_sessionsOpen && !CloseSessionsPage(() => SelectTab(view)))
+        {
+            return;
+        }
+
         foreach (SessionView tab in Tabs)
         {
             tab.IsActive = ReferenceEquals(tab, view);
@@ -73,12 +86,31 @@ public partial class MainWindow : Window
 
     private void CloseTab(SessionView view)
     {
-        if (view.IsConnected && !Confirm("close this session?"))
+        if (Tabs.Count == 1)
+        {
+            // Like Windows Terminal: the last tab closes the window, which
+            // asks about a connected session itself.
+            Close();
+            return;
+        }
+
+        if (view.IsConnected)
+        {
+            Ask("close this session?", "Close", () => RemoveTab(view));
+            return;
+        }
+
+        RemoveTab(view);
+    }
+
+    private void RemoveTab(SessionView view)
+    {
+        int index = Tabs.IndexOf(view);
+        if (index < 0)
         {
             return;
         }
 
-        int index = Tabs.IndexOf(view);
         Tabs.Remove(view);
         TabInfos.Remove(TabInfos.First(info => ReferenceEquals(info.View, view)));
         TabHostsGrid.Children.Remove(view);
@@ -93,16 +125,40 @@ public partial class MainWindow : Window
         SelectTab(Tabs[Math.Min(index, Tabs.Count - 1)]);
     }
 
-    private bool Confirm(string text)
+    /// <summary>
+    /// Asks a question in the header bar instead of a system dialog.
+    /// <paramref name="onYes"/> runs only for the action button; Cancel (the
+    /// default, and Escape) drops it. A new question replaces a pending one.
+    /// </summary>
+    public void Ask(string question, string yes, Action onYes)
     {
-        MessageBoxResult result = MessageBox.Show(
-            this,
-            text,
-            "ssh",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question,
-            MessageBoxResult.No);
-        return result == MessageBoxResult.Yes;
+        _onConfirm = onYes;
+        ConfirmText.Text = question;
+        ConfirmYesButton.Content = yes;
+        ConfirmBar.Visibility = Visibility.Visible;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => ConfirmCancelButton.Focus());
+    }
+
+    private void ConfirmYes_Click(object sender, RoutedEventArgs e)
+    {
+        Action? onYes = _onConfirm;
+        HideConfirm();
+        onYes?.Invoke();
+    }
+
+    private void ConfirmCancel_Click(object sender, RoutedEventArgs e)
+    {
+        HideConfirm();
+        if (!_sessionsOpen)
+        {
+            _active?.RefreshFocus();
+        }
+    }
+
+    private void HideConfirm()
+    {
+        _onConfirm = null;
+        ConfirmBar.Visibility = Visibility.Collapsed;
     }
 
     // ---------------------------------------------------------------- tabs
@@ -125,7 +181,119 @@ public partial class MainWindow : Window
         }
     }
 
+    private void TabClose_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true; // not a click on the pill itself
+        if (sender is FrameworkElement { DataContext: TabInfo info })
+        {
+            CloseTab(info.View);
+        }
+    }
+
     private void NewTab_Click(object sender, RoutedEventArgs e) => AddTab(focusTarget: true);
+
+    // ------------------------------------------------------------- sessions page
+
+    private void SessionsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sessionsOpen)
+        {
+            _ = CloseSessionsPage();
+        }
+        else
+        {
+            OpenSessionsPage();
+        }
+    }
+
+    private async void OpenSavedSession(SavedSession session)
+    {
+        if (_sessionsOpen && !CloseSessionsPage(() => OpenSavedSession(session)))
+        {
+            return;
+        }
+
+        if ((_active is { IsNewTab: true } ? _active : AddTab()) is not { } view)
+        {
+            return;
+        }
+
+        SelectTab(view);
+        await view.OpenSavedSessionAsync(session);
+    }
+
+    private async void OpenInNewTab(SavedSession session)
+    {
+        if (AddTab() is { } view)
+        {
+            await view.OpenSavedSessionAsync(session);
+        }
+    }
+
+    private void OpenSessionsForEdit(SavedSession session)
+    {
+        if (!_sessionsOpen)
+        {
+            OpenSessionsPage();
+        }
+
+        SessionsPage.SelectSession(session.Name);
+    }
+
+    private void OpenSessionsPage()
+    {
+        _sessionsOpen = true;
+        SessionsPage.Visibility = Visibility.Visible;
+        TabHostsGrid.Visibility = Visibility.Collapsed;
+        foreach (SessionView tab in Tabs)
+        {
+            tab.IsActive = false;
+            tab.Visibility = Visibility.Collapsed;
+        }
+
+        SessionsButton.Tag = "on";
+        AutomationProperties.SetItemStatus(SessionsButton, "on");
+        SessionsPage.Open();
+    }
+
+    /// <summary>
+    /// False while the page asks about unsaved changes; its Save or Discard
+    /// Changes then closes it and runs <paramref name="then"/>.
+    /// </summary>
+    private bool CloseSessionsPage(Action? then = null)
+    {
+        if (!_sessionsOpen)
+        {
+            return true;
+        }
+
+        if (!SessionsPage.TryLeave(() =>
+            {
+                if (CloseSessionsPage())
+                {
+                    then?.Invoke();
+                }
+            }))
+        {
+            return false;
+        }
+
+        _sessionsOpen = false;
+        SessionsPage.Visibility = Visibility.Collapsed;
+        TabHostsGrid.Visibility = Visibility.Visible;
+        SessionsButton.Tag = "off";
+        AutomationProperties.SetItemStatus(SessionsButton, "off");
+        if (_active is not null && Tabs.Contains(_active))
+        {
+            SelectTab(_active);
+        }
+        else if (Tabs.Count > 0)
+        {
+            SelectTab(Tabs[^1]);
+        }
+
+        return true;
+    }
 
     private static SessionView? ViewFromMenu(object sender)
     {
@@ -151,11 +319,19 @@ public partial class MainWindow : Window
         }
     }
 
-    private void DuplicateTabMenu_Click(object sender, RoutedEventArgs e)
+    private async void DuplicateTabMenu_Click(object sender, RoutedEventArgs e)
     {
-        if (ViewFromMenu(sender) is { } view)
+        if (ViewFromMenu(sender) is not { } view)
         {
-            AddTab(view.Target, focusTarget: true);
+            return;
+        }
+
+        // A copy connects like the original: same target, auth, key and
+        // terminal type (a password tab waits for its password).
+        SavedSession? settings = view.DuplicateSettings();
+        if (AddTab(focusTarget: settings is null) is { } copy && settings is not null)
+        {
+            await copy.OpenSavedSessionAsync(settings);
         }
     }
 
@@ -163,6 +339,13 @@ public partial class MainWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && ConfirmBar.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            ConfirmCancel_Click(sender, e);
+            return;
+        }
+
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         if (!ctrl)
@@ -238,10 +421,24 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        int connected = Tabs.Count(tab => tab.IsConnected);
-        if (connected > 0 && !Confirm(connected == 1 ? "1 session open · close it?" : $"{connected} sessions open · close all?"))
+        if (_sessionsOpen && !SessionsPage.TryLeave(Close))
         {
             e.Cancel = true;
+            return;
+        }
+
+        int connected = Tabs.Count(tab => tab.IsConnected);
+        if (connected > 0 && !_closeConfirmed)
+        {
+            e.Cancel = true;
+            Ask(
+                connected == 1 ? "1 session open · close it?" : $"{connected} sessions open · close all?",
+                connected == 1 ? "Close" : "Close All",
+                () =>
+                {
+                    _closeConfirmed = true;
+                    Close();
+                });
             return;
         }
 

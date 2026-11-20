@@ -142,6 +142,23 @@ public sealed class TerminalBridgeTests
     }
 
     [TestMethod]
+    public void Plain_text_between_sequences_is_skipped_without_losing_state()
+    {
+        // Text, C0 and C1 controls and an OSC title around the modes, split at
+        // every position, so the Ground fast path meets every boundary.
+        const string stream = "plain\u0018text\u009b?1000h\u001b[?1002hmore\u0007\u001b]0;t\u001b[?2004l\u0007tail\u001b[?2004h\u001b[?1006h end";
+        for (int split = 0; split <= stream.Length; split++)
+        {
+            var modes = new VtModes();
+            modes.Feed(stream[..split]);
+            modes.Feed(stream[split..]);
+            Assert.AreEqual(MouseTracking.ButtonEvent, modes.Mouse, $"split {split}");
+            Assert.IsTrue(modes.BracketedPaste, $"split {split}");
+            Assert.IsTrue(modes.SgrMouse, $"split {split}");
+        }
+    }
+
+    [TestMethod]
     public void Mouse_modes_fall_back_to_the_next_active_mode()
     {
         var modes = new VtModes();

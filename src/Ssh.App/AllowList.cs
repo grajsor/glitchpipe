@@ -3,7 +3,7 @@ using Renci.SshNet;
 namespace Ssh.App;
 
 /// <summary>
-/// The modern-only allow-list from PLAN.md section 1. Everything else SSH.NET
+/// The modern-only allow-list from PLAN.md section 1.2. Everything else SSH.NET
 /// ships is removed from <see cref="ConnectionInfo"/> before connecting, so it
 /// is never offered.
 /// </summary>

@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
 using System.Text;
 using Microsoft.Terminal.Wpf;
 
@@ -81,9 +84,25 @@ public sealed class VtModes
         ArgumentNullException.ThrowIfNull(text);
         lock (_gate)
         {
-            foreach (char c in text)
+            ReadOnlySpan<char> rest = text;
+            while (!rest.IsEmpty)
             {
-                Step(c);
+                // In Ground only ESC changes state (C0, C1 and printable text
+                // leave it there), so plain text is skipped with a vectorised
+                // search instead of being stepped through one char at a time.
+                if (_state == State.Ground)
+                {
+                    int escape = rest.IndexOf('\u001b');
+                    if (escape < 0)
+                    {
+                        return;
+                    }
+
+                    rest = rest[escape..];
+                }
+
+                Step(rest[0]);
+                rest = rest[1..];
             }
         }
     }
@@ -420,8 +439,18 @@ public static class MouseReport
 /// </summary>
 public sealed class TerminalBridge : ITerminalConnection
 {
+    /// <summary>
+    /// Benchmark hook: with <c>SSH_ECHO_TRACE</c> set to a file, the time from
+    /// sending a single key to the control having parsed its echo is appended
+    /// to that file in milliseconds, one line per key.
+    /// </summary>
+    private static readonly string? EchoTracePath =
+        Environment.GetEnvironmentVariable("SSH_ECHO_TRACE") is { Length: > 0 } path ? path : null;
+
     private readonly Decoder _decoder = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetDecoder();
     private readonly Lock _gate = new();
+    private long _echoSent;
+    private char _echoKey;
 
     public event EventHandler<TerminalOutputEventArgs>? TerminalOutput;
 
@@ -457,6 +486,10 @@ public sealed class TerminalBridge : ITerminalConnection
 
         Modes.Feed(text);
         TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(text));
+        if (EchoTracePath is not null)
+        {
+            TraceEcho(text);
+        }
     }
 
     /// <summary>Input for the remote (keys, paste, mouse reports).</summary>
@@ -464,7 +497,24 @@ public sealed class TerminalBridge : ITerminalConnection
     {
         if (text.Length > 0)
         {
+            if (EchoTracePath is not null && text.Length == 1)
+            {
+                _echoKey = text[0];
+                Volatile.Write(ref _echoSent, Stopwatch.GetTimestamp());
+            }
+
             Session?.Write(Encoding.UTF8.GetBytes(text));
+        }
+    }
+
+    private void TraceEcho(string text)
+    {
+        long sent = Volatile.Read(ref _echoSent);
+        if (sent != 0 && text.Contains(_echoKey, StringComparison.Ordinal))
+        {
+            _echoSent = 0;
+            double ms = Stopwatch.GetElapsedTime(sent).TotalMilliseconds;
+            File.AppendAllText(EchoTracePath!, ms.ToString("0.000", CultureInfo.InvariantCulture) + "\n");
         }
     }
 

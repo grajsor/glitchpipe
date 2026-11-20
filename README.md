@@ -1,9 +1,63 @@
 # ssh
 
-A Windows SSH client: one host per tab, a real xterm-compatible terminal (the
-Windows Terminal control), and a deliberately modern algorithm allow-list.
-Revisions 1 and 2 of [PLAN.md](PLAN.md), in .NET 11 / WPF, with the look from
-[DESIGNGUIDE.md](DESIGNGUIDE.md).
+**A fast, modern SSH client for Windows.** One host per tab, a real
+xterm-compatible terminal (the Windows Terminal control), saved sessions with
+folders, and a deliberately modern algorithm allow-list. One self-contained
+`.exe`, nothing to install.
+
+![A connected tab running htop](documentation/images/connected.png)
+
+## How fast
+
+The same 96 MB of plain text and 21 MB of colour-heavy output, streamed from the
+same server, through each client's own window. The time is measured on the
+server (`time cat`), so a client that can't keep up slows the transfer down.
+
+| Client | Plain text, 96 MB | Colour output, 21 MB | Client CPU (plain) | Peak memory |
+|---|---:|---:|---:|---:|
+| **this app** | **1.76 s** · 54.4 MB/s | **0.23 s** · 90.9 MB/s | **1.72 s** | 246 MB |
+| Windows Terminal 1.25 + ssh.exe | 1.83 s · 52.5 MB/s | 0.28 s · 76.1 MB/s | 2.27 s | 327 MB ¹ |
+| SecureCRT 9.7 | 19.5 s · 4.9 MB/s | 2.38 s · 8.8 MB/s | 19.3 s | 115 MB |
+| PuTTY 0.85 | 46.6 s · 2.1 MB/s | 3.33 s · 6.3 MB/s | 41.7 s | **28 MB** |
+| Mac OS 9 + NiftyTelnet SSH (1999) | 99 s behind everyone else 🐢 | still dithering | yes | 8 MB, if you're lucky |
+
+The Mac OS 9 row is a joke, not a measurement. Every other number was measured
+on 2026-11-20: median of three runs, one machine, all four clients in one sitting.
+
+- **26× faster than PuTTY and 11× faster than SecureCRT** on plain text, with 24×
+  and 11× less CPU. On colour output: 14× and 10×.
+- **Level with Windows Terminal + ssh.exe on plain text** (54.4 vs 52.5 MB/s:
+  both are held back by the server's pseudo-terminal). **19 % faster on colour,
+  24 % less CPU, and less memory.**
+- **Where it loses:** memory against PuTTY (28 MB) and SecureCRT (115 MB). The
+  app carries .NET, WPF and the Windows Terminal renderer in one process.
+- **Typing:** 0.50 ms from a keystroke to its echo parsed by the terminal.
+
+¹ Windows Terminal's memory includes its other open windows.
+Settings: the other clients ran at 169×33 cells with ChaCha20; the app ran at
+154×48 cells (more to draw) with AES-256-GCM. Same `IUTF8` terminal mode for
+every client. Method, every per-process number and how to rerun it:
+[documentation/BENCHMARKS.md](documentation/BENCHMARKS.md).
+
+## What it looks like
+
+A new tab lists your saved sessions in the console. Right-click one for
+**Connect**, **Connect in New Tab**, **Properties**, **Duplicate**, **Delete**
+and **Show in Sessions**.
+
+![Saved sessions in a new tab](documentation/images/saved-sessions.png)
+
+**Properties** edits a session in place: user, host, port, auth, key, terminal
+type, and a password that's kept in Windows Credential Manager, never in a file.
+
+![Properties of a saved session](documentation/images/properties.png)
+
+**Sessions** manages them all: folders, filter, and import from `~/.ssh/config`.
+
+![The Sessions page](documentation/images/sessions-page.png)
+
+The plan and its standing decisions are in [PLAN.md](PLAN.md); the look is
+[DESIGNGUIDE.md](DESIGNGUIDE.md). Built with .NET 11 / WPF.
 
 ## Requirements
 
@@ -19,7 +73,8 @@ Revisions 1 and 2 of [PLAN.md](PLAN.md), in .NET 11 / WPF, with the look from
 ```powershell
 .\build.ps1               # dotnet test, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest       # publish only
-.\build.ps1 -Acceptance   # then the UI acceptance tests against that exe (they open windows)
+.\build.ps1 -Acceptance        # then the new functions' UI acceptance tests (~1 min, opens windows)
+.\build.ps1 -Acceptance -Full  # every acceptance test, the basic app's regression set too (~2.5 min)
 ```
 
 `build.ps1` publishes the single-file exe (section Publish) and copies it to
@@ -57,7 +112,7 @@ When trying the fixture by hand, point the key field at the **absolute path** of
 only `~/.ssh/id_*`. With your own key the fixture refuses it, and the message
 names the key: `authentication failed: the server refused the key ~/.ssh/id_ed25519`.
 
-The 97 unit and live tests cover:
+The 121 unit and live tests cover:
 - **known_hosts:** parsing, matching and appending, with hashed, wildcard and
   negated patterns, `@revoked` including `@revoked *`, and host names
   lowercased and IP literals canonical, as ssh(1) does. Host names that would
@@ -66,19 +121,30 @@ The 97 unit and live tests cover:
 - **The terminal bridge:** mode tracking (mouse, SGR, bracketed paste), mouse
   report encodings, UTF-8 split across reads, and that the native terminal
   binaries are signed by Microsoft.
-- **Saved sessions:** round-trip of key and password profiles, malformed
-  files, duplicate names, limits, atomic writes, and that the JSON contains
-  no password, passphrase or key-material field.
+- **Saved sessions:** version 1→2 migration, version 2 round-trip, every
+  field, folders, duplicate names, the 100-profile limit, atomic writes, v1
+  backup, outside changes, and that the JSON contains no password,
+  passphrase or key-material field.
+- **The `~/.ssh/config` reader:** quoting, comments, `Host` wildcards and
+  negation, first value wins, `Include` globs and relative paths, tokens,
+  `Match` blocks that are reported and never executed, notes and refusals,
+  and agreement with `ssh -G` on the fixture machine.
 - **Live behaviour:**
   - all three key types, RSA signing with `rsa-sha2-512`, encrypted and wrong
     keys, password and keyboard-interactive;
-  - ML-KEM negotiation, `TERM`/`COLORTERM`, the legacy failure before auth;
+  - default key lookup in `~/.ssh` (or `SSH_KEY_DIR`), unencrypted keys
+    offered together, and the encrypted one prompting;
+  - ML-KEM negotiation, `TERM`/`COLORTERM`, every terminal type, the legacy
+    failure before auth;
   - unknown, changed and revoked host keys, and preferring a host key type
     known_hosts already holds;
   - 32 MB of output not kept in memory after delivery.
 
-The 13 acceptance tests (`TestCategory=Acceptance`, only with
-`SSH_ACCEPTANCE=1`) drive the real exe; see [ACCEPTANCE.md](ACCEPTANCE.md).
+The 33 acceptance tests (`TestCategory=Acceptance`, only with
+`SSH_ACCEPTANCE=1`) drive the real exe through `AcceptanceTests`. The 12 for
+the basic app (host keys, key types, colours, programs, flood, five tabs, copy
+gestures, cursor blink) are also `TestCategory=Regression` and run only with
+`-Full`; the default run is the new functions (21 tests, about a minute).
 
 ## Smoke test
 
@@ -90,7 +156,7 @@ It starts the exe, finds the window through UI Automation, checks the connect
 row and its accessible names, the `new` tab pill and the `not connected` text,
 closes the window, and exits with the number of failures.
 
-PLAN.md section 7 is in [ACCEPTANCE.md](ACCEPTANCE.md). Almost all of it is
+The acceptance tests are the executable checklist. Almost all of it is
 automated by the acceptance tests, which never use OS keystrokes or the mouse.
 They work through:
 - UI Automation, for the WPF controls and the terminal's text;
@@ -120,7 +186,7 @@ warns about this mode (`NETSDK1244`); that is expected, not an error.
 The published folder then contains exactly one file:
 
 ```
-Ssh.App.exe   152,686,695 bytes (145.6 MiB)
+Ssh.App.exe   152,780,903 bytes (145.7 MiB)
 ```
 
 The exe is unsigned, so SmartScreen may show "Windows protected your PC" for a
@@ -128,7 +194,8 @@ fresh local build.
 
 ## What the app does
 
-Revision 1, plus saved sessions from revision 2.
+Revision 1, plus saved sessions from revision 2 and the host editor from
+revision 3.
 
 - **Host keys:** `user@host[:port]`, checked against `~/.ssh/known_hosts`
   (plain, hashed, patterns, `[host]:port`, `@revoked`; `@cert-authority`
@@ -140,36 +207,75 @@ Revision 1, plus saved sessions from revision 2.
 - **Authentication:** private keys (OpenSSH ed25519/ecdsa/rsa with
   `rsa-sha2-*`) or a password sent as `password` or `keyboard-interactive`.
   Encrypted keys prompt in place for the passphrase; nothing is persisted.
-- **Saved sessions (revision 2):** named local profiles remember the target,
-  `key`/`password` choice and, for a key, its path. Several profiles can be
-  saved and opened in different tabs. Passwords, passphrases and key material
-  are never saved; an encrypted key still prompts every time. Profiles are in
+- **Saved sessions (revision 3):** named local profiles remember the target,
+  folder, `key`/`password` choice, key path and terminal type. Profiles are in
   `%APPDATA%\ssh\sessions.json` (`SSH_SESSIONS` overrides it for tests).
-  While a tab is disconnected, its card lists the saved sessions: fill the
-  connect row and choose `Save current connection`, or select a row to fill
-  the row. `Edit` changes a profile and `Delete` asks first; `+` opens another
-  tab for another profile. Selecting or reopening a profile never connects by
-  itself.
-- **Terminal:** one shell per tab over `xterm-256color` with `IUTF8`,
+  - **Saved passwords** (revision 4): set in Properties, kept only in Windows
+    Credential Manager as `ssh:user@host[:port]` (encrypted for your Windows
+    user), never in a file. A password session with one connects without
+    asking; a refused one says `the server refused the saved password` and
+    asks. Editing the host, port or user (in Properties or on the Sessions
+    page) moves it; switching to key auth or deleting the session forgets it.
+    Passphrases and key material are never saved.
+  - **The console list** (revision 4): a tab that is not connected lists the
+    saved sessions. Right-click (or the Menu key) for `Connect`,
+    `Connect in New Tab`, `Properties`, `Duplicate`, `Delete` and
+    `Show in Sessions`; `F2` opens Properties and `Delete` deletes.
+    Properties edits name, folder, host, port, user, auth, password, key and
+    terminal type in place.
+  - `Sessions` opens a page over the tabs; terminals keep running underneath.
+  - The table groups by folder (folderless first), with a count and a chevron;
+    `Filter` matches words in name, folder, host and user.
+  - `New Session` edits in place; `Delete` asks and `Duplicate` acts there; the
+    editor holds folder, host/port, user, auth, key and terminal type.
+  - The key field offers the default lookup and the `id_*` files under
+    `~/.ssh` (or `SSH_KEY_DIR`); `default` tries unencrypted keys together.
+  - Terminal types are `xterm-256color` (default), `xterm-direct` and `xterm`.
+  - `Import from ~/.ssh/config` previews concrete aliases with resolved
+    values, notes and refusals; selected rows are written to one folder in one
+    write. `Match` blocks are reported, never executed. The config is only
+    read, never changed.
+  - While a tab is disconnected, its card lists the profiles as
+    `folder / name`, sorted by folder then name. `Connect` uses the saved
+    terminal type, `Edit` opens the page with that row selected and its folder
+    expanded, and `+` opens another tab. The card has no Delete.
+  - `Save` is next to `Connect`, and in the status line while connected. Its
+    name starts as the tab's saved session (keep it to update that session,
+    folder and terminal type included) or a suggestion (a new session).
+- **Terminal:** one shell per tab over `xterm-256color` (or the saved
+  session's terminal type) with `IUTF8`,
   `ERASE=0x7F` and `COLORTERM=truecolor`. ANSI 16, the 256-colour cube and
   24-bit TrueColor are rendered by the Windows Terminal control
   (Microsoft.Terminal.Wpf 1.25).
-- **Tabs:** state words (`connecting`, `closed`, `failed`), `+`,
-  middle-click and context-menu close, `Ctrl+Shift+T/W`,
-  `Ctrl+Tab`/`Ctrl+Shift+Tab`, and a count in the window-close confirmation.
+- **Console first:** a connected tab has no connect row or message line; the
+  terminal starts under the header, and `Save`/`Disconnect` sit at the right
+  of the status line. The connect row returns when the tab disconnects.
+- **Questions:** deleting, closing a connected tab and closing the window ask
+  in the header bar (Cancel is the default); unsaved edits on the Sessions
+  page ask in the page. Only the unknown host-key prompt is a Windows dialog.
+- **A refused key** falls back to the password, like ssh(1), when the server
+  still allows one: the tab switches to `password` and asks in place.
+- **Tabs:** state words (`connecting`, `closed`, `failed`), `+`, a close
+  button on every pill (closing the last tab closes the window), middle-click,
+  the pill menu (`Close tab`, `Duplicate tab`: a copy with the same target,
+  auth, key and terminal type that connects at once, or asks for the
+  password), `Ctrl+Shift+T/W`, `Ctrl+Tab`/`Ctrl+Shift+Tab`, and a count in the
+  window-close confirmation.
 - **Copy and paste:**
   - `Ctrl+Shift+C` copies the selection.
-  - Double-click and `Shift`+double-click copy the word under the pointer.
-  - `Shift`+drag copies a fresh selection.
+  - Double-click copies the word under the pointer.
+  - `Shift`+click (the word), `Shift`+double-click (the word) and
+    `Shift`+drag (a fresh selection) open a **copy box** at the pointer with
+    that text, editable; `Copy` or Enter puts it on the clipboard, `Cancel`,
+    Escape or a click elsewhere drops it.
   - `Ctrl+Shift+V` and right-click paste, bracketed when the program asked.
 - **Mouse:** reported to programs that ask for it (tmux, vim, htop), in SGR or
   legacy encoding.
 - **Status line:** the negotiated KEX, cipher, host-key algorithm,
-  fingerprint and grid size.
+  fingerprint, terminal type and grid size.
 
-Not in revision 1: agent/Pageant, port forwarding, SFTP, jump hosts,
-`~/.ssh/config`, certificates, saved passwords, a Log page, a light theme.
-Saved sessions are revision 2; they never store a password or passphrase.
+Not supported: agent/Pageant, port forwarding, SFTP, jump hosts, `Match`
+blocks, certificates, a Log page, a light theme. Passphrases are never saved.
 
 ## Notes from the implementation
 
@@ -253,16 +359,10 @@ set -as terminal-features 'xterm*:RGB'
 Full tables, method and explanation:
 [documentation/BENCHMARKS.md](documentation/BENCHMARKS.md).
 
-Compared with Windows Terminal 1.25 + `ssh.exe` 9.5 on the same server, with
-the same terminal modes (2026-11-20, median of three sessions):
-
-| | Windows Terminal + ssh.exe | this app |
-|---|---:|---:|
-| Plain text | 51.3 MB/s | 52.4 MB/s |
-| Colour-heavy output | 75.0 MB/s | 88.2 MB/s |
-| Client CPU, 96 MB plain | 2.03 s | 1.69 s |
-| Peak memory, one session | 288 MB | 239 MB |
-| Five connected tabs | — | 265 MB |
+The headline table is at the top ([How fast](#how-fast)): this app, Windows
+Terminal 1.25 + `ssh.exe` 9.5, SecureCRT 9.7 and PuTTY 0.85, all four measured on
+2026-11-20 in one sitting. Also measured: five connected tabs take 265 MB, and
+a keystroke's echo is parsed by the terminal 0.50 ms after the key.
 
 Plain text is limited by the server's pseudo-terminal for both. `IUTF8`,
 which the app sends for correct Backspace over UTF-8, costs the server
@@ -271,14 +371,18 @@ every client.
 
 ```powershell
 $env:SSH_BENCH = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
+$env:SSH_BENCH_PUTTY = "C:\path\to\putty.exe"   # optional: portable PuTTY
 dotnet test tests/Ssh.Tests -c Release --filter TestCategory=Benchmark --logger "console;verbosity=detailed"
 ```
+
+The README screenshots are retaken with `SSH_SCREENSHOTS=1` (`Screenshots.cs`,
+made-up saved sessions and the WSL test server, written to `documentation/images/`).
 
 ## Layout
 
 ```
 ssh.slnx, Directory.Build.props, build.ps1, smoke.ps1
-AGENTS.md (how the project is kept), ACCEPTANCE.md
+AGENTS.md (how the project is kept)
 src/Ssh.App/        WPF app, Theme.xaml, Session.cs, KnownHosts.cs, AllowList.cs,
                     TerminalBridge.cs, PasteFilter.cs, SavedSession.cs
 tests/Ssh.Tests/    KnownHostsTests, AllowListTests, TerminalBridgeTests, LiveTests,
