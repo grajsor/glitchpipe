@@ -68,7 +68,8 @@ was specified.
 
 Agent / Pageant, port forwarding, SFTP, jump hosts, `~/.ssh/config`,
 certificates, saved passwords, a Log page, a light theme, dragging tabs
-between windows, a tab overflow menu. Each is a later revision (section 9), not scaffolding now.
+between windows, a tab overflow menu. Saved connection profiles are revision 2
+(section 10); the rest are later revisions (section 9), not scaffolding now.
 
 ### “Modern only”: the allow-list
 
@@ -459,3 +460,155 @@ messages:
 4. Local/remote port forwarding; jump host (`ProxyJump`).
 5. SFTP as a second view with the data table from 7.7.
 6. Tab overflow menu, tab reordering, tear-off to a new window.
+7. Saved connection profiles (revision 2, specified in section 10).
+
+## 10. Revision 2 — saved sessions
+
+Revision 1 remembers only the last 20 targets in `recent.json`; it does not
+remember whether a target used a key, or where that key is. Revision 2 adds
+named **saved sessions** locally, including the key **path** — never the key
+itself, its passphrase, or a password.
+
+A saved session is connection metadata, not a live session: opening it starts
+a fresh SSH connection in a tab. Scrollback, running programs and the TCP
+session are not restored.
+
+### 10.1 Scope
+
+Revision 2 does:
+
+- save a named session with `user@host[:port]`, `key` or `password` auth, and
+  for `key` the key path;
+- keep several saved sessions and show them when a tab is not connected;
+- select one to fill the connect row, save/update the current details, rename,
+  edit and delete with a native confirmation;
+- keep the connect row usable for one-off targets, and keep `recent.json`;
+- open several saved sessions in several tabs (one fresh connection each).
+
+Revision 2 does **not**:
+
+- store key material, passwords, passphrases, or copy a key file;
+- auto-connect on startup, restore a live session, or reconnect silently;
+- read `~/.ssh/config`, use an agent, or sync profiles between machines;
+- replace `known_hosts`; every saved-session connection still verifies the
+  host key through the existing flow.
+
+### 10.2 Storage
+
+File: `%APPDATA%\ssh\sessions.json`, overridable with `SSH_SESSIONS` so tests
+and acceptance runs never touch the real file. `recent.json` stays separate.
+
+```json
+{
+  "version": 1,
+  "sessions": [
+    {
+      "name": "nas",
+      "target": "bmr@nas:22",
+      "auth": "key",
+      "keyPath": "~/.ssh/id_ed25519"
+    }
+  ]
+}
+```
+
+- `name`: trimmed, 1–60 characters, unique case-insensitively; display only,
+  never used as a path.
+- `target`: validated with `Session.ParseTarget`; at most 512 characters.
+- `auth`: exactly `key` or `password`.
+- `keyPath`: required for `key`, empty for `password`; at most 1024
+  characters, stored as typed (`~` stays `~`) and expanded only at connect
+  time. It may point outside the home directory because the user chose it.
+- No other fields are read or written. In particular there is no password,
+  passphrase, key blob, fingerprint or known-host field.
+- Missing file: empty list. Malformed file or unknown `version`: show
+  `saved sessions could not be read` inline, keep the existing file untouched,
+  and disable saving until it is fixed. Never silently overwrite it.
+- Writes are atomic (temporary file in the same directory, then replace) and
+  happen only on an explicit save, update, rename or delete.
+- At most 100 sessions. A duplicate name gets a numeric suffix only when it is
+  auto-generated; a user-entered duplicate is refused inline.
+
+### 10.3 UI
+
+The connect row keeps its current shape and width. When the tab is **not
+connected**, the terminal card shows the saved-session guide instead of an
+empty terminal:
+
+```
+saved sessions
+┌──────────────────────────────────────────────────────────────────────────┐
+│ nas        bmr@nas:22                         key       Connect Edit Del │
+│ pi         root@pi                            password  Connect Edit Del │
+└──────────────────────────────────────────────────────────────────────────┘
+Save current connection
+```
+
+- Empty state, one sentence plus the guide:
+  `no saved sessions yet · enter a target above, then Save current connection`.
+- Selecting a row fills the connect row with its target, auth and key path;
+  double-clicking the row connects. The tab's normal `Connect` button still
+  starts the connection, so a saved row is never a second, hidden connect
+  mechanism.
+- `Save current connection` appears only while disconnected. It checks the
+  fields with the same rules as Connect, then shows one inline name field with
+  `Save` and `Cancel`; the default name is `user@host`. Escape cancels.
+- With a saved row selected, the action reads `Update <name>`; `Save as new`
+  is a separate quiet action. Editing a row fills the connect row and opens
+  the name field. Renaming is an inline text field in the row, not a dialog.
+- `Delete` asks first: `delete saved session nas?`, native Yes/No, **No**
+  default. Nothing is deleted until Yes.
+- The list is keyboard reachable: Up/Down moves, Enter connects, Edit/Save and
+  Delete are ordinary buttons with accessible names (`Edit nas`, `Delete nas`),
+  and the name field has a visible `Acc` focus ring.
+- A saved `password` session leaves the password box empty every time; a saved
+  encrypted-key session still swaps the key field for the passphrase prompt in
+  place. Neither ever writes a secret.
+- Multiple sessions: a saved session can be opened in any tab; `+` opens a new
+  tab, where the same list is available. The same saved session may be open in
+  several tabs.
+- Storage errors are inline in `Bad`, one sentence, no toasts. A missing key
+  file is reported when Connect starts, not when the profile is selected.
+
+The visual rules are section 16 of [DESIGNGUIDE.md](DESIGNGUIDE.md).
+
+### 10.4 Security
+
+- The profile file contains hostnames, usernames, auth choice and key paths —
+  metadata, but no secret. It inherits `%APPDATA%`'s user ACL.
+- A saved key path is not proof the key is safe: the existing file permissions
+  and the SSH.NET key loader still apply; the app never copies the key.
+- No password or passphrase is ever written, logged or put in `recent.json`.
+  The field is cleared after auth exactly as in revision 1.
+- Saving is explicit; changing a target or key for a one-off connection never
+  silently rewrites a profile.
+- A saved session cannot skip the host-key check, the allow-list or
+  authentication. It is only a set of form values.
+
+### 10.5 Tests and acceptance
+
+Unit, `SavedSessionStoreTests`:
+
+- round-trip several profiles, `key` and `password`, with and without `~`;
+- malformed JSON, unknown version, duplicate names, name/target/path limits;
+- missing file is empty; atomic write leaves no temporary file;
+- the serialized JSON contains no `password`, `passphrase` or key material;
+- `SSH_SESSIONS` isolates the file.
+
+Acceptance, `Saved_sessions_round_trip_and_delete`:
+
+- with a temporary `SSH_SESSIONS`, save two profiles, open both in two tabs,
+  close and reopen the app, confirm both are listed and one still connects;
+- edit a profile, try a duplicate name, delete with No then Yes;
+- verify the JSON has no secret fields and the real profile file was untouched.
+
+Manual: encrypted key prompts every time; password profile leaves the password
+box empty; missing key reports inline; corrupt file reports read-only and is
+not overwritten.
+
+### 10.6 Phases
+
+- **R2.1** `SavedSession` model and store, env override, unit tests.
+- **R2.2** saved-session list in the disconnected card, save and update.
+- **R2.3** edit, rename, delete, multiple tabs; acceptance test.
+- **R2.4** README, ACCEPTANCE row, manual pass, publish and size note.

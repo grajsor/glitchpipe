@@ -107,6 +107,83 @@ public sealed class TerminalBridgeTests
     }
 
     [TestMethod]
+    public void Modes_are_parsed_like_the_native_control()
+    {
+        var modes = new VtModes();
+
+        // Numeric parameters are integers: leading zeros are still 2004.
+        modes.Feed("\u001b[?02004h");
+        Assert.IsTrue(modes.BracketedPaste, "leading zeros");
+        modes.Feed("\u001b[?2004l");
+
+        // C0 controls are executed without leaving the current parser state.
+        modes.Feed("\u001b\u0007[?2004h");
+        Assert.IsTrue(modes.BracketedPaste, "BEL between ESC and [");
+        modes.Feed("\u001b[?2004l");
+        modes.Feed("\u001b[?20\u0007" + "04h");
+        Assert.IsTrue(modes.BracketedPaste, "BEL inside CSI");
+        modes.Feed("\u001b[?2004l");
+        modes.Feed("\u001b[?20\u007f" + "04h");
+        Assert.IsTrue(modes.BracketedPaste, "DEL inside CSI");
+        modes.Feed("\u001b[?2004l");
+        modes.Feed("\u001b[?20\u009b" + "04h");
+        Assert.IsTrue(modes.BracketedPaste, "C1 inside CSI");
+        modes.Feed("\u001b[?2004l");
+
+        // C1 controls are output data, not CSI, in Windows Terminal.
+        modes.Feed("\u009b?2004h");
+        Assert.IsFalse(modes.BracketedPaste, "C1 CSI must be ignored");
+
+        // Intermediates and subparameters are not DECSET.
+        modes.Feed("\u001b[?2004$h");
+        Assert.IsFalse(modes.BracketedPaste, "intermediate");
+        modes.Feed("\u001b[?2004:1h");
+        Assert.IsFalse(modes.BracketedPaste, "subparameter");
+    }
+
+    [TestMethod]
+    public void Mouse_modes_fall_back_to_the_next_active_mode()
+    {
+        var modes = new VtModes();
+        modes.Feed("\u001b[?1000h");
+        Assert.AreEqual(MouseTracking.Normal, modes.Mouse);
+        modes.Feed("\u001b[?1002h");
+        Assert.AreEqual(MouseTracking.ButtonEvent, modes.Mouse);
+        modes.Feed("\u001b[?1002l");
+        Assert.AreEqual(MouseTracking.Normal, modes.Mouse, "1000 is still enabled");
+        modes.Feed("\u001b[?1000l");
+        Assert.AreEqual(MouseTracking.None, modes.Mouse);
+        modes.Feed("\u001b[?1003h");
+        Assert.AreEqual(MouseTracking.AnyEvent, modes.Mouse);
+        modes.Feed("\u001b[?1000h");
+        Assert.AreEqual(MouseTracking.AnyEvent, modes.Mouse);
+        modes.Feed("\u001b[?1003l");
+        Assert.AreEqual(MouseTracking.Normal, modes.Mouse);
+    }
+
+    [TestMethod]
+    public void Paste_is_filtered_like_windows_terminal()
+    {
+        const string evil = "safe\u001b[201~\rrm -rf /\u009b31m\u007f\tend";
+        string filtered = PasteFilter.Filter(evil);
+
+        // ESC/C1/DEL are gone; the printable remainder of a forged marker is
+        // harmless text. Tab and CR stay; LF is folded to CR.
+        Assert.AreEqual("safe[201~\rrm -rf /31m\tend", filtered);
+        Assert.IsFalse(filtered.Contains('\u001b'));
+        Assert.AreEqual("a\rb\rc", PasteFilter.Filter("a\nb\r\nc"));
+    }
+
+    [TestMethod]
+    public void Bracketed_paste_cannot_carry_an_escape_marker()
+    {
+        string payload = PasteFilter.ForTerminal("x\u001b[201~\u001b[200~y", bracketedPaste: true);
+
+        Assert.AreEqual("\u001b[200~x[201~[200~y\u001b[201~", payload);
+        Assert.AreEqual(2, payload.Split('\u001b').Length - 1, "only the wrapper markers carry ESC");
+    }
+
+    [TestMethod]
     public void Terminal_binaries_are_signed_by_microsoft()
     {
         // The NuGet package is a third-party repackage: what we ship must still

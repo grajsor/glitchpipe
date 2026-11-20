@@ -1,4 +1,4 @@
-# Acceptance — revision 1
+# Acceptance — revisions 1 and 2
 
 PLAN.md section 7, as checks. Almost all of it is automated: the acceptance
 tests start the real `Ssh.App.exe` against the WSL sshd fixture. They work
@@ -29,18 +29,20 @@ dotnet test tests/Ssh.Tests -c Release --filter TestCategory=Acceptance --logger
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` or
 `.\build.ps1` never opens windows. Each test gets a temporary `known_hosts`
-(`SSH_KNOWN_HOSTS`), `%APPDATA%\ssh\recent.json` is restored afterwards, and
-the clipboard is snapshotted and restored in full around the copy and paste
-tests. The tabs test stops and restarts the fixture (`down.sh`/`up.sh`).
+(`SSH_KNOWN_HOSTS`), a temporary `sessions.json` (`SSH_SESSIONS`), and
+`%APPDATA%\ssh\recent.json` is restored afterwards; the clipboard is
+snapshotted and restored in full around the copy and paste tests. The tabs
+test stops and restarts the fixture (`down.sh`/`up.sh`).
 
 The detailed logger prints the measurements below.
 
 ## Automated (`tests/Ssh.Tests/AcceptanceTests.cs`)
 
-**Last full run:** 2026-11-20, 125 % DPI, against the published single-file
-exe with the native terminal. `build.ps1` sets `SSH_ACCEPTANCE_EXE`; without
-it the tests use the bin build. All green: 97 tests in total, 12 of them
-acceptance, in one `.\build.ps1 -Acceptance` run.
+**Last full acceptance run:** 2026-11-20, 125 % DPI, against the published
+single-file exe with the native terminal and saved sessions: all green, 13 of
+13 acceptance in one `.uild.ps1 -Acceptance` run (1 min 9 s). Plain
+discovery is 117 tests: 97 non-acceptance/non-benchmark pass, 20 skipped
+(13 acceptance + 7 benchmark).
 
 | Checklist item | Test | Result |
 |---|---|---|
@@ -49,6 +51,7 @@ acceptance, in one `.\build.ps1 -Acceptance` run.
 | Second connection and a new tab to the same host do not ask; known_hosts gets one `[127.0.0.1]:2222 ssh-ed25519 …` line | same | ✓ |
 | Encrypted key: `key is encrypted — enter passphrase`, path field swaps to a password box; wrong → `wrong passphrase for the key`; right → connected | `Encrypted_key_asks_for_its_passphrase_in_place` | ✓ |
 | Password on :2222, keyboard-interactive on :2223; wrong password on both → `authentication failed: the server refused the password`, pill shows `failed` | `Password_keyboard_interactive_and_wrong_passwords` | ✓ |
+| Save a password profile and a key profile; restart the app; edit one; delete the other with No then Yes. Key profile stores the path, never the key or a passphrase | `Saved_sessions_round_trip_edit_and_delete` | ✓ targeted run 2026-11-20; two profiles in one temporary `sessions.json`, no secret fields |
 | Changed key → `host key changed for [127.0.0.1]:2222 — server sent ED25519 SHA256:…, stored SHA256:…`, no prompt | `Changed_key_and_legacy_server_fail_inline_without_a_prompt` | ✓ |
 | A new key type for a known host is announced (`known_hosts has ECDSA for [127.0.0.1]:2222, but the server sent a new ED25519 key …`), **No** default, nothing appended | `A_new_key_type_for_a_known_host_is_announced_with_no_as_default` | ✓ |
 | Legacy :2224 → `no common key exchange: server offers only diffie-hellman-group14-sha1` | same | ✓ |
@@ -83,6 +86,8 @@ Also automated elsewhere:
   COLORTERM, rsa-sha2-512, output not retained after delivery.
 - **`TerminalBridgeTests.cs`:** mode tracking, mouse report encodings, split
   UTF-8, Microsoft signatures on the terminal binaries.
+- **`SavedSessionStoreTests.cs`:** profile round-trip, malformed JSON,
+  duplicates, limits, atomic writes and the no-secret property set.
 
 ## Still manual
 

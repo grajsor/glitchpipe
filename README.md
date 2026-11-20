@@ -2,7 +2,7 @@
 
 A Windows SSH client: one host per tab, a real xterm-compatible terminal (the
 Windows Terminal control), and a deliberately modern algorithm allow-list.
-Revision 1 of [PLAN.md](PLAN.md), in .NET 11 / WPF, with the look from
+Revisions 1 and 2 of [PLAN.md](PLAN.md), in .NET 11 / WPF, with the look from
 [DESIGNGUIDE.md](DESIGNGUIDE.md).
 
 ## Requirements
@@ -57,7 +57,7 @@ When trying the fixture by hand, point the key field at the **absolute path** of
 only `~/.ssh/id_*`. With your own key the fixture refuses it, and the message
 names the key: `authentication failed: the server refused the key ~/.ssh/id_ed25519`.
 
-The 85 unit and live tests cover:
+The 97 unit and live tests cover:
 - **known_hosts:** parsing, matching and appending, with hashed, wildcard and
   negated patterns, `@revoked` including `@revoked *`, and host names
   lowercased and IP literals canonical, as ssh(1) does. Host names that would
@@ -66,6 +66,9 @@ The 85 unit and live tests cover:
 - **The terminal bridge:** mode tracking (mouse, SGR, bracketed paste), mouse
   report encodings, UTF-8 split across reads, and that the native terminal
   binaries are signed by Microsoft.
+- **Saved sessions:** round-trip of key and password profiles, malformed
+  files, duplicate names, limits, atomic writes, and that the JSON contains
+  no password, passphrase or key-material field.
 - **Live behaviour:**
   - all three key types, RSA signing with `rsa-sha2-512`, encrypted and wrong
     keys, password and keyboard-interactive;
@@ -74,7 +77,7 @@ The 85 unit and live tests cover:
     known_hosts already holds;
   - 32 MB of output not kept in memory after delivery.
 
-The 12 acceptance tests (`TestCategory=Acceptance`, only with
+The 13 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe; see [ACCEPTANCE.md](ACCEPTANCE.md).
 
 ## Smoke test
@@ -117,13 +120,15 @@ warns about this mode (`NETSDK1244`); that is expected, not an error.
 The published folder then contains exactly one file:
 
 ```
-Ssh.App.exe   152,666,215 bytes (145.6 MiB)
+Ssh.App.exe   152,686,695 bytes (145.6 MiB)
 ```
 
 The exe is unsigned, so SmartScreen may show "Windows protected your PC" for a
 fresh local build.
 
-## What revision 1 does
+## What the app does
+
+Revision 1, plus saved sessions from revision 2.
 
 - **Host keys:** `user@host[:port]`, checked against `~/.ssh/known_hosts`
   (plain, hashed, patterns, `[host]:port`, `@revoked`; `@cert-authority`
@@ -135,6 +140,16 @@ fresh local build.
 - **Authentication:** private keys (OpenSSH ed25519/ecdsa/rsa with
   `rsa-sha2-*`) or a password sent as `password` or `keyboard-interactive`.
   Encrypted keys prompt in place for the passphrase; nothing is persisted.
+- **Saved sessions (revision 2):** named local profiles remember the target,
+  `key`/`password` choice and, for a key, its path. Several profiles can be
+  saved and opened in different tabs. Passwords, passphrases and key material
+  are never saved; an encrypted key still prompts every time. Profiles are in
+  `%APPDATA%\ssh\sessions.json` (`SSH_SESSIONS` overrides it for tests).
+  While a tab is disconnected, its card lists the saved sessions: fill the
+  connect row and choose `Save current connection`, or select a row to fill
+  the row. `Edit` changes a profile and `Delete` asks first; `+` opens another
+  tab for another profile. Selecting or reopening a profile never connects by
+  itself.
 - **Terminal:** one shell per tab over `xterm-256color` with `IUTF8`,
   `ERASE=0x7F` and `COLORTERM=truecolor`. ANSI 16, the 256-colour cube and
   24-bit TrueColor are rendered by the Windows Terminal control
@@ -154,6 +169,7 @@ fresh local build.
 
 Not in revision 1: agent/Pageant, port forwarding, SFTP, jump hosts,
 `~/.ssh/config`, certificates, saved passwords, a Log page, a light theme.
+Saved sessions are revision 2; they never store a password or passphrase.
 
 ## Notes from the implementation
 
@@ -175,8 +191,9 @@ Not in revision 1: agent/Pageant, port forwarding, SFTP, jump hosts,
   for the terminal window before the control does.
 - **Mouse reporting:** programs that enabled it get the events.
 - **Paste:** right-click and `Ctrl+Shift+V` paste through the app, with
-  bracketed-paste markers when the program asked for them. A pasted
-  end-of-paste marker is stripped, so pasted text cannot escape.
+  bracketed-paste markers when the program asked for them. The clipboard is
+  filtered like Windows Terminal (C0/C1 controls and DEL except tab/CR/LF,
+  LF folded to CR), so pasted text cannot carry an escape or a marker.
 - **Copy gestures:** double-click, Shift+double-click and Shift+drag copy.
   The control clears its selection as it hands the text over.
 - **Shift with mouse reporting on:** Shift bypasses reporting, so the control
@@ -257,10 +274,11 @@ dotnet test tests/Ssh.Tests -c Release --filter TestCategory=Benchmark --logger 
 
 ```
 ssh.slnx, Directory.Build.props, build.ps1, smoke.ps1
-AGENTS.md (how the project is kept), ACCEPTANCE.md, RECOMMENDATIONS.md
-src/Ssh.App/        WPF app, Theme.xaml, Session.cs, KnownHosts.cs, AllowList.cs, TerminalBridge.cs
+AGENTS.md (how the project is kept), ACCEPTANCE.md
+src/Ssh.App/        WPF app, Theme.xaml, Session.cs, KnownHosts.cs, AllowList.cs,
+                    TerminalBridge.cs, PasteFilter.cs, SavedSession.cs
 tests/Ssh.Tests/    KnownHostsTests, AllowListTests, TerminalBridgeTests, LiveTests,
-                    AcceptanceTests (+ AppDriver), Benchmarks
+                    SavedSessionStoreTests, AcceptanceTests (+ AppDriver), Benchmarks
 tests/sshd/         up.sh, down.sh, modern.conf, kbd.conf, legacy.conf
 documentation/      BENCHMARKS.md
 ```

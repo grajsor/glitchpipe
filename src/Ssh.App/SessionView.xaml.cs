@@ -22,6 +22,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 {
     private readonly ObservableCollection<string> _recent = [];
     private readonly ObservableCollection<string> _keys = [];
+    private readonly ObservableCollection<SavedSession> _savedSessions = [];
+    private readonly SavedSessionStore _savedStore = new();
+    private SavedSession? _saveOriginal;
+    private bool _savedReadOnly;
 
     // Output goes from the session straight into the native control; it parses
     // synchronously on the session's reader thread, which is the backpressure.
@@ -69,6 +73,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         LoadKeys();
         TargetField.ItemsSource = _recent;
         KeyPathField.ItemsSource = _keys;
+        SavedSessionsList.ItemsSource = _savedSessions;
+        ShowSavedSessions();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -139,13 +145,402 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
         else
         {
+            if (!_connecting && SavedSessionEditor.Visibility != Visibility.Visible)
+            {
+                LoadSavedSessions();
+            }
+
             TargetField.Focus();
         }
     }
 
-    public void DisposeSession()
+    // ------------------------------------------------------------- saved sessions
+
+    private void ShowSavedSessions()
     {
-        _disposed = true;
+        if (IsConnected || _connecting)
+        {
+            return;
+        }
+
+        TerminalSurface.Background = (Brush)FindResource("Panel");
+        SavedSessionsPanel.Visibility = Visibility.Visible;
+        EmptyText.Visibility = Visibility.Visible;
+        TerminalHost.Visibility = Visibility.Collapsed;
+        LoadSavedSessions();
+    }
+
+    private void ShowTerminalSurface()
+    {
+        SavedSessionsPanel.Visibility = Visibility.Collapsed;
+        EmptyText.Visibility = Visibility.Collapsed;
+        TerminalHost.Visibility = Visibility.Visible;
+        TerminalSurface.Background = Brushes.Black;
+    }
+
+    private void LoadSavedSessions()
+    {
+        SavedSessionLoadResult result = _savedStore.Load();
+        _savedSessions.Clear();
+        foreach (SavedSession session in result.Sessions)
+        {
+            _savedSessions.Add(session);
+        }
+
+        _savedReadOnly = result.Error is not null;
+        bool error = _savedReadOnly;
+        SavedSessionsList.Visibility = !error && _savedSessions.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SavedSessionsEmpty.Visibility = !error && _savedSessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SavedSessionsError.Text = result.Error is null ? string.Empty : $"saved sessions could not be read · {result.Error}";
+        SavedSessionsError.Visibility = error ? Visibility.Visible : Visibility.Collapsed;
+        SaveSessionButton.IsEnabled = !_savedReadOnly;
+        SaveAsNewButton.IsEnabled = !_savedReadOnly;
+        HideSavedEditor();
+    }
+
+    private void SavedSessionsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SavedSessionsList.SelectedItem is SavedSession session)
+        {
+            ApplySavedSession(session);
+            SaveSessionButton.Content = $"Update {session.Name}";
+            SaveAsNewButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            SaveSessionButton.Content = "Save current connection";
+            SaveAsNewButton.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void ApplySavedSession(SavedSession session)
+    {
+        _passphraseMode = false;
+        PasswordField.Clear();
+        TargetField.Text = session.Target;
+        AuthCombo.SelectedIndex = session.Auth == SavedSessionAuth.Key ? 0 : 1;
+        KeyPathField.Text = session.KeyPath;
+        _keyPath = session.KeyPath;
+        ApplyAuthVisibility();
+    }
+
+    private void SaveSessionButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_savedReadOnly)
+        {
+            return;
+        }
+
+        SavedSession? selected = SavedSessionsList.SelectedItem as SavedSession;
+        string name = selected?.Name ?? UniqueName(SuggestedName(TargetField.Text));
+        if (!TryReadCurrentSession(name, out _, out string error))
+        {
+            ShowSavedSessionsError(error);
+            return;
+        }
+
+        ShowSavedEditor(name, selected);
+    }
+
+    private void SaveAsNewButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_savedReadOnly)
+        {
+            return;
+        }
+
+        string name = UniqueName(SuggestedName(TargetField.Text));
+        if (!TryReadCurrentSession(name, out _, out string error))
+        {
+            ShowSavedSessionsError(error);
+            return;
+        }
+
+        ShowSavedEditor(name, original: null);
+    }
+
+    private void ShowSavedEditor(string name, SavedSession? original)
+    {
+        _saveOriginal = original;
+        SavedSessionsError.Visibility = Visibility.Collapsed;
+        SavedSessionNameField.Text = name;
+        SavedSessionEditor.Visibility = Visibility.Visible;
+        SaveSessionButton.IsEnabled = false;
+        SaveAsNewButton.IsEnabled = false;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            SavedSessionNameField.Focus();
+            SavedSessionNameField.SelectAll();
+        });
+    }
+
+    private void HideSavedEditor()
+    {
+        SavedSessionEditor.Visibility = Visibility.Collapsed;
+        _saveOriginal = null;
+        SaveSessionButton.IsEnabled = !_savedReadOnly;
+        SaveAsNewButton.IsEnabled = !_savedReadOnly;
+    }
+
+    private void SavedSessionCancel_Click(object sender, RoutedEventArgs e)
+    {
+        HideSavedEditor();
+        SavedSessionsError.Visibility = Visibility.Collapsed;
+    }
+
+    private void SavedSessionConfirm_Click(object sender, RoutedEventArgs e)
+    {
+        if (_savedReadOnly)
+        {
+            return;
+        }
+
+        string name = SavedSessionNameField.Text.Trim();
+        if (!TryReadCurrentSession(name, out SavedSession session, out string error))
+        {
+            ShowSavedSessionsError(error);
+            return;
+        }
+
+        var sessions = _savedSessions.ToList();
+        int index = _saveOriginal is null ? -1 : sessions.IndexOf(_saveOriginal);
+        if (index >= 0)
+        {
+            sessions[index] = session;
+        }
+        else
+        {
+            sessions.Add(session);
+        }
+
+        if (sessions.Where((_, i) => i != (index >= 0 ? index : sessions.Count - 1))
+            .Any(other => string.Equals(other.Name, session.Name, StringComparison.OrdinalIgnoreCase)))
+        {
+            ShowSavedSessionsError($"a saved session named '{session.Name}' already exists");
+            return;
+        }
+
+        try
+        {
+            _savedStore.Save(sessions);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            ShowSavedSessionsError($"saved sessions could not be written · {ex.Message}");
+            return;
+        }
+
+        _savedSessions.Clear();
+        foreach (SavedSession saved in sessions)
+        {
+            _savedSessions.Add(saved);
+        }
+
+        HideSavedEditor();
+        SavedSessionsList.SelectedItem = _savedSessions.FirstOrDefault(
+            item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase));
+        SavedSessionsList.Visibility = _savedSessions.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SavedSessionsEmpty.Visibility = _savedSessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SavedSessionsError.Visibility = Visibility.Collapsed;
+        ShowMessage($"saved session {session.Name}", "Dim");
+    }
+
+    private void SavedSessionConnect_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not SavedSession session)
+        {
+            return;
+        }
+
+        ApplySavedSession(session);
+        SavedSessionsList.SelectedItem = session;
+        _ = ConnectAsync();
+    }
+
+    private void SavedSessionEdit_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not SavedSession session)
+        {
+            return;
+        }
+
+        ApplySavedSession(session);
+        SavedSessionsList.SelectedItem = session;
+        ShowSavedEditor(session.Name, session);
+    }
+
+    private void SavedSessionDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not SavedSession session)
+        {
+            return;
+        }
+
+        DeleteSavedSession(session);
+    }
+
+    private void DeleteSavedSession(SavedSession session)
+    {
+        Window? owner = Window.GetWindow(this);
+        MessageBoxResult answer = owner is null
+            ? MessageBox.Show(
+                $"delete saved session {session.Name}?",
+                "ssh",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question,
+                MessageBoxResult.No)
+            : MessageBox.Show(
+                owner,
+                $"delete saved session {session.Name}?",
+                "ssh",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question,
+                MessageBoxResult.No);
+        if (answer != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        var sessions = _savedSessions.Where(item => !ReferenceEquals(item, session)).ToList();
+        try
+        {
+            _savedStore.Save(sessions);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            ShowSavedSessionsError($"saved sessions could not be written · {ex.Message}");
+            return;
+        }
+
+        _savedSessions.Remove(session);
+        if (_saveOriginal is not null && ReferenceEquals(_saveOriginal, session))
+        {
+            HideSavedEditor();
+        }
+
+        SavedSessionsList.Visibility = _savedSessions.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SavedSessionsEmpty.Visibility = _savedSessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SavedSessionsError.Visibility = Visibility.Collapsed;
+        ShowMessage($"deleted saved session {session.Name}", "Dim");
+    }
+
+    private void SavedSessionsList_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.FocusedElement is Button)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            ConnectSelectedSaved();
+        }
+        else if (e.Key == Key.E && SavedSessionsList.SelectedItem is SavedSession session)
+        {
+            e.Handled = true;
+            ApplySavedSession(session);
+            ShowSavedEditor(session.Name, session);
+        }
+        else if (e.Key == Key.Delete && SavedSessionsList.SelectedItem is SavedSession doomed)
+        {
+            e.Handled = true;
+            DeleteSavedSession(doomed);
+        }
+    }
+
+    private void SavedSessionsList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (FindAncestor<Button>(e.OriginalSource as DependencyObject) is not null)
+        {
+            return;
+        }
+
+        ConnectSelectedSaved();
+    }
+
+    private void ConnectSelectedSaved()
+    {
+        if (SavedSessionsList.SelectedItem is not SavedSession session)
+        {
+            return;
+        }
+
+        ApplySavedSession(session);
+        _ = ConnectAsync();
+    }
+
+    private bool TryReadCurrentSession(string name, out SavedSession session, out string error)
+    {
+        SavedSessionAuth auth = AuthCombo.SelectedIndex == 1 ? SavedSessionAuth.Password : SavedSessionAuth.Key;
+        string keyPath = auth == SavedSessionAuth.Key
+            ? (KeyPathField.Text.Trim() is { Length: > 0 } typed ? typed : _keyPath)
+            : string.Empty;
+        session = new SavedSession
+        {
+            Name = name,
+            Target = TargetField.Text,
+            Auth = auth,
+            KeyPath = keyPath,
+        };
+        return SavedSession.TryValidate(session, out error);
+    }
+
+    private static string SuggestedName(string target)
+    {
+        string name;
+        try
+        {
+            (string user, string host, _) = Session.ParseTarget(target);
+            name = $"{user}@{host}";
+        }
+        catch (Exception ex) when (ex is ArgumentException or SshConnectException)
+        {
+            name = target.Trim();
+        }
+
+        name = name.Length == 0 ? "session" : name;
+        return name.Length > 60 ? name[..60] : name;
+    }
+
+    private string UniqueName(string name)
+    {
+        string baseName = name.Length > 55 ? name[..55] : name;
+        string candidate = baseName;
+        for (int suffix = 2; _savedSessions.Any(
+                 session => string.Equals(session.Name, candidate, StringComparison.OrdinalIgnoreCase));
+             suffix++)
+        {
+            candidate = $"{baseName} ({suffix})";
+        }
+
+        return candidate;
+    }
+
+    private void ShowSavedSessionsError(string error)
+    {
+        SavedSessionsError.Text = error;
+        SavedSessionsError.Visibility = Visibility.Visible;
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? current)
+        where T : DependencyObject
+    {
+        while (current is not null)
+        {
+            if (current is T match)
+            {
+                return match;
+            }
+
+            current = VisualTreeHelper.GetParent(current);
+        }
+
+        return null;
+    }
+
+    public void DisposeSession()
+    {        _disposed = true;
         _connected = false;
         _bridge.Session = null;
         if (_mouseFilter is not null)
@@ -262,6 +657,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             };
         }
 
+        ShowTerminalSurface();
         _connecting = true;
         ConnectButton.IsEnabled = false;
         SetBadge("connecting", AccBrush);
@@ -281,6 +677,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             StopBusy();
             SetBadge("failed", BadBrush);
             ShowMessage($"terminal could not start: {ex.Message}", "Bad");
+            ShowSavedSessions();
             return;
         }
 
@@ -325,6 +722,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 StatusText.Foreground = DimBrush;
             }
 
+            ShowSavedSessions();
             return;
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException or OperationCanceledException)
@@ -335,6 +733,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ConnectButton.IsEnabled = true;
             SetBadge("failed", BadBrush);
             ShowMessage(ex.Message, "Bad");
+            ShowSavedSessions();
             return;
         }
 
@@ -375,6 +774,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ShowMessage(string.Empty, "Dim");
         StatusText.Text = $"disconnected · {reason}";
         StatusText.Foreground = DimBrush;
+        ShowSavedSessions();
         TargetField.Focus();
     }
 
@@ -626,30 +1026,55 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        // Terminals send Enter as CR. A pasted end-of-paste marker would let
-        // the rest of the text escape bracketed paste and run as typed input.
-        text = text.Replace("\r\n", "\r", StringComparison.Ordinal)
-            .Replace('\n', '\r')
-            .Replace("\u001b[201~", string.Empty, StringComparison.Ordinal);
-        _bridge.Send(_bridge.Modes.BracketedPaste ? $"\u001b[200~{text}\u001b[201~" : text);
+        // Match Windows Terminal's paste filter: drop C0/C1 controls (which
+        // includes every escape character), fold LF to CR, then bracket the
+        // whole payload when the program asked for bracketed paste. With ESC
+        // gone, pasted text cannot forge an end-of-paste marker.
+        _bridge.Send(PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste));
     }
 
     /// <summary>
-    /// Sees every mouse message for the terminal window before the native
+    /// Sees every input message for the terminal window before the native
     /// control does (it runs in WPF's message loop). The control renders and
     /// selects but neither reports the mouse to programs nor brackets pastes,
     /// so those are done here:
     /// <list type="bullet">
     /// <item>a program that enabled mouse reporting gets the events (Shift
     /// bypasses it to select, as in xterm);</item>
-    /// <item>right-click pastes;</item>
+    /// <item>right-click and the native paste shortcuts paste through
+    /// <see cref="Paste"/> instead of the control's unfiltered paste;</item>
     /// <item>double-click and Shift+double-click copy the word, Shift+drag
     /// copies a fresh selection (never an extension of an earlier one).</item>
     /// </list>
     /// </summary>
     private void FilterTerminalMessage(ref MSG msg, ref bool handled)
     {
-        if (handled || msg.hwnd != _terminalHwnd || msg.message < WmMouseMove || msg.message > WmMouseWheel)
+        if (handled || msg.hwnd != _terminalHwnd)
+        {
+            return;
+        }
+
+        if (msg.message == WmPaste)
+        {
+            handled = true;
+            Paste();
+            return;
+        }
+
+        if (msg.message is WmKeyDown or WmSysKeyDown)
+        {
+            // The native control also handles Shift+Insert and Ctrl+Shift+V;
+            // send those through the filtered app paste instead.
+            if (IsConnected && IsPasteShortcut((int)(long)msg.wParam))
+            {
+                handled = true;
+                Paste();
+            }
+
+            return;
+        }
+
+        if (msg.message < WmMouseMove || msg.message > WmMouseWheel)
         {
             return;
         }
@@ -717,6 +1142,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
                 return;
         }
+    }
+
+    private static bool IsPasteShortcut(int virtualKey)
+    {
+        ModifierKeys modifiers = Keyboard.Modifiers;
+        return (virtualKey == VkInsert && modifiers == ModifierKeys.Shift) ||
+            (virtualKey == VkV && modifiers == (ModifierKeys.Control | ModifierKeys.Shift));
     }
 
     private void StripShift(ref MSG msg, int keys)
@@ -831,6 +1263,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         return Math.Abs(ax - bx) + Math.Abs(ay - by);
     }
 
+    private const int WmKeyDown = 0x100;
+    private const int WmSysKeyDown = 0x104;
+    private const int WmPaste = 0x302;
     private const int WmMouseMove = 0x200;
     private const int WmLButtonDown = 0x201;
     private const int WmLButtonUp = 0x202;
@@ -844,6 +1279,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private const int WmMouseWheel = 0x20A;
     private const int MkShift = 0x4;
     private const int MkControl = 0x8;
+    private const int VkInsert = 0x2D;
+    private const int VkV = 0x56;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint
@@ -931,6 +1368,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             StatusText.Foreground = reason.Contains("closed", StringComparison.OrdinalIgnoreCase)
                 ? DimBrush
                 : BadBrush;
+            ShowSavedSessions();
             TargetField.Focus();
         });
     }

@@ -53,6 +53,7 @@ public partial class App : Application
             window.Height = s.Height;
         }
 
+        PlaceOnPrimaryWorkArea(window);
         window.Show();
 
         // Diagnostic hook used by the phase checks: render the window to a PNG
@@ -65,6 +66,18 @@ public partial class App : Application
                 Shutdown();
             });
         }
+    }
+
+    private static void PlaceOnPrimaryWorkArea(Window window)
+    {
+        // CenterScreen follows the monitor under the pointer. On a narrow
+        // portrait monitor, a 1280-DIP window can be wider than that monitor
+        // and end up almost entirely off-screen. Start on the primary work
+        // area instead; the user can move it afterwards.
+        Rect work = SystemParameters.WorkArea;
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Left = work.Left + Math.Max(0, (work.Width - window.Width) / 2);
+        window.Top = work.Top + Math.Max(0, (work.Height - window.Height) / 2);
     }
 
     private static void Capture(Window window, string path)

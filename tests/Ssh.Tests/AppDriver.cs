@@ -32,6 +32,8 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public string KnownHostsPath => Path.Combine(Directory_, "known_hosts");
 
+    public string SessionsPath => Path.Combine(Directory_, "sessions.json");
+
     public int ProcessId => _process.Id;
 
     /// <summary>Host-key prompts ConnectAsync answered with Yes.</summary>
@@ -41,6 +43,7 @@ internal sealed class AppDriver : IAsyncDisposable
     {
         var info = new ProcessStartInfo(exe) { UseShellExecute = false };
         info.Environment["SSH_KNOWN_HOSTS"] = Path.Combine(directory, "known_hosts");
+        info.Environment["SSH_SESSIONS"] = Path.Combine(directory, "sessions.json");
         foreach (KeyValuePair<string, string> pair in env ?? new Dictionary<string, string>())
         {
             info.Environment[pair.Key] = pair.Value;
@@ -82,6 +85,21 @@ internal sealed class AppDriver : IAsyncDisposable
         ((InvokePattern)Get(automationId).GetCurrentPattern(InvokePattern.Pattern)).Invoke();
 
     public bool IsShown(string automationId) => Find(automationId) is { } element && !element.Current.IsOffscreen;
+
+    public AutomationElement? FindListItem(string name) => Window.FindFirst(TreeScope.Descendants, new AndCondition(
+        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
+        new PropertyCondition(AutomationElement.NameProperty, name)));
+
+    public AutomationElement? FindButton(string name) => Window.FindFirst(TreeScope.Descendants, new AndCondition(
+        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+        new PropertyCondition(AutomationElement.NameProperty, name)));
+
+    public void InvokeButton(string name)
+    {
+        AutomationElement button = FindButton(name)
+            ?? throw new InvalidOperationException($"button {name} not found");
+        ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+    }
 
     public void SelectAuth(string name)
     {

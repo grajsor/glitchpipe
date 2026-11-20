@@ -900,4 +900,77 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(watch.ElapsedMilliseconds < 5000, $"Ctrl+C took {watch.ElapsedMilliseconds} ms to show");
         }
     }
+
+    [TestMethod]
+    public async Task Saved_sessions_round_trip_edit_and_delete()
+    {
+        await using (AppDriver app = await StartAsync())
+        {
+            Assert.IsTrue(app.IsShown("SavedSessionsEmpty"), "the empty guide is shown");
+            app.SetValue("TargetField", Modern);
+            app.SelectAuth("password");
+            app.Invoke("SaveSessionButton");
+            await AppDriver.WaitAsync(() => app.IsShown("SavedSessionConfirmButton"), Short, "the session name field");
+            app.SetValue("SavedSessionNameField", "nas");
+            app.Invoke("SavedSessionConfirmButton");
+            await AppDriver.WaitAsync(() => app.FindListItem("nas") is not null, Short, "saved session nas");
+
+            app.SetValue("TargetField", Keyboard);
+            app.SelectAuth("key");
+            app.SetValue("KeyPathField", Out("client_ed25519"));
+            app.Invoke("SaveAsNewButton");
+            await AppDriver.WaitAsync(() => app.IsShown("SavedSessionConfirmButton"), Short, "the second session name field");
+            app.SetValue("SavedSessionNameField", "kbd");
+            app.Invoke("SavedSessionConfirmButton");
+            await AppDriver.WaitAsync(
+                () => app.FindListItem("nas") is not null && app.FindListItem("kbd") is not null,
+                Short,
+                "two saved sessions");
+
+            string json = File.ReadAllText(app.SessionsPath);
+            using JsonDocument document = JsonDocument.Parse(json);
+            JsonElement[] sessions = document.RootElement.GetProperty("sessions")
+                .EnumerateArray().ToArray();
+            JsonElement kbd = sessions.Single(session => session.GetProperty("name").GetString() == "kbd");
+            Assert.AreEqual("key", kbd.GetProperty("auth").GetString());
+            StringAssert.EndsWith(kbd.GetProperty("keyPath").GetString(), "client_ed25519");
+
+            string[] properties = sessions[0]
+                .EnumerateObject().Select(property => property.Name).ToArray();
+            CollectionAssert.DoesNotContain(properties, "password");
+            CollectionAssert.DoesNotContain(properties, "passphrase");
+            CollectionAssert.DoesNotContain(properties, "keyMaterial");
+        }
+
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(
+                () => app.FindListItem("nas") is not null && app.FindListItem("kbd") is not null,
+                Short,
+                "profiles after restart");
+
+            app.InvokeButton("Edit nas");
+            await AppDriver.WaitAsync(() => app.IsShown("SavedSessionConfirmButton"), Short, "edit name field");
+            Assert.AreEqual("nas", ((ValuePattern)app.Get("SavedSessionNameField")
+                .GetCurrentPattern(ValuePattern.Pattern)).Current.Value);
+            app.SetValue("SavedSessionNameField", "nas2");
+            app.Invoke("SavedSessionConfirmButton");
+            await AppDriver.WaitAsync(() => app.FindListItem("nas2") is not null, Short, "renamed session");
+            Assert.IsNull(app.FindListItem("nas"), "the old name is gone");
+
+            app.InvokeButton("Delete kbd");
+            AutomationElement dialog = await app.WaitDialogAsync(Short);
+            StringAssert.Contains(AppDriver.DialogText(dialog), "delete saved session kbd?");
+            Assert.IsTrue(AppDriver.DialogButton(dialog, "No").Current.HasKeyboardFocus, "No must be the default button");
+            AppDriver.Click(AppDriver.DialogButton(dialog, "No"));
+            await Task.Delay(250);
+            Assert.IsNotNull(app.FindListItem("kbd"), "No keeps the profile");
+
+            app.InvokeButton("Delete kbd");
+            dialog = await app.WaitDialogAsync(Short);
+            AppDriver.Click(AppDriver.DialogButton(dialog, "Yes"));
+            await AppDriver.WaitAsync(() => app.FindListItem("kbd") is null, Short, "deleted profile");
+            Assert.IsNotNull(app.FindListItem("nas2"), "the other profile stays");
+        }
+    }
 }

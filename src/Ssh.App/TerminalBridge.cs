@@ -14,19 +14,63 @@ public enum MouseTracking
 }
 
 /// <summary>
-/// The terminal modes this app must act on itself because the native control
-/// does not: mouse reporting (and its SGR encoding) and bracketed paste. Fed
-/// with the same output the control renders; only <c>CSI ? Pm h/l</c> and
-/// <c>ESC c</c> matter, everything else passes through.
+/// Tracks the terminal modes this app must act on itself because the native
+/// control does not expose them: mouse reporting (and its SGR encoding) and
+/// bracketed paste. It follows the Windows Terminal output parser's rules for
+/// the pieces that matter (C0/C1 handling, numeric parameters, intermediates,
+/// subparameters and control strings) so it cannot drift from the control and
+/// send an unbracketed paste or the wrong mouse report.
 /// </summary>
 public sealed class VtModes
 {
+    private enum State
+    {
+        Ground,
+        Escape,
+        EscapeIntermediate,
+        CsiEntry,
+        CsiParam,
+        CsiIntermediate,
+        CsiIgnore,
+        Osc,
+        OscTermination,
+        Dcs,
+        SosPmApc,
+    }
+
     private readonly Lock _gate = new();
     private readonly StringBuilder _parameters = new();
-    private int _state; // 0 ground, 1 after ESC, 2 in CSI
+    private State _state = State.Ground;
     private bool _private;
+    private bool _intermediate;
+    private bool _subParameter;
+    private bool _x10;
+    private bool _normal;
+    private bool _buttonEvent;
+    private bool _anyEvent;
 
-    public MouseTracking Mouse { get; private set; }
+    public MouseTracking Mouse
+    {
+        get
+        {
+            if (_anyEvent)
+            {
+                return MouseTracking.AnyEvent;
+            }
+
+            if (_buttonEvent)
+            {
+                return MouseTracking.ButtonEvent;
+            }
+
+            if (_normal)
+            {
+                return MouseTracking.Normal;
+            }
+
+            return _x10 ? MouseTracking.X10 : MouseTracking.None;
+        }
+    }
 
     public bool SgrMouse { get; private set; }
 
@@ -46,109 +90,270 @@ public sealed class VtModes
 
     private void Step(char c)
     {
+        // Windows Terminal only accepts C1 controls in its input parser; the
+        // output parser (which is what this mirrors) ignores them entirely.
+        if (c >= '\u0080' && c <= '\u009f')
+        {
+            return;
+        }
+
+        // CAN and SUB cancel any sequence in progress; every other C0 control
+        // (and DEL) is executed or ignored without changing parser state. That
+        // includes BEL, except inside OSC where it ends the string.
+        if (c != '\u001b' && (c < ' ' || c == '\u007f'))
+        {
+            if (c is '\u0018' or '\u001a')
+            {
+                _state = State.Ground;
+            }
+            else if (_state == State.Osc && c == '\a')
+            {
+                _state = State.Ground;
+            }
+
+            return;
+        }
+
         switch (_state)
         {
-            case 0:
+            case State.Ground:
                 if (c == '\u001b')
                 {
-                    _state = 1;
+                    _state = State.Escape;
                 }
 
                 break;
 
-            case 1:
-                if (c == '[')
-                {
-                    _state = 2;
-                    _private = false;
-                    _parameters.Clear();
-                }
-                else
-                {
-                    if (c == 'c')
-                    {
-                        // RIS: a full reset turns every mode off.
-                        Mouse = MouseTracking.None;
-                        SgrMouse = false;
-                        BracketedPaste = false;
-                    }
-
-                    _state = c == '\u001b' ? 1 : 0;
-                }
-
+            case State.Escape:
+                Escape(c);
                 break;
 
-            default:
-                if (c == '?' && _parameters.Length == 0 && !_private)
+            case State.EscapeIntermediate:
+                if (c == '\u001b')
                 {
-                    _private = true;
-                }
-                else if (char.IsAsciiDigit(c) || c == ';')
-                {
-                    _parameters.Append(c);
+                    _state = State.Escape;
                 }
                 else if (c >= '@' && c <= '~')
                 {
-                    if (_private && (c == 'h' || c == 'l'))
-                    {
-                        foreach (string mode in _parameters.ToString().Split(';', StringSplitOptions.RemoveEmptyEntries))
-                        {
-                            Apply(mode, c == 'h');
-                        }
-                    }
+                    _state = State.Ground;
+                }
 
-                    _state = 0;
+                break;
+
+            case State.CsiEntry:
+            case State.CsiParam:
+                Csi(c);
+                break;
+
+            case State.CsiIntermediate:
+            case State.CsiIgnore:
+                if (c == '\u001b')
+                {
+                    _state = State.Escape;
+                }
+                else if (c >= '@' && c <= '~')
+                {
+                    _state = State.Ground;
+                }
+
+                break;
+
+            case State.Osc:
+                if (c == '\a')
+                {
+                    _state = State.Ground;
                 }
                 else if (c == '\u001b')
                 {
-                    _state = 1;
+                    _state = State.OscTermination;
                 }
-                else if (c < ' ' || c > '/')
+
+                break;
+
+            case State.OscTermination:
+                if (c == '\\')
                 {
-                    // Not a CSI after all (or a control char inside it): drop it.
-                    _state = 0;
+                    _state = State.Ground;
+                }
+                else
+                {
+                    // Windows Terminal terminates the OSC on ESC and feeds the
+                    // next character to the escape parser.
+                    _state = State.Escape;
+                    Escape(c);
+                }
+
+                break;
+
+            case State.Dcs:
+            case State.SosPmApc:
+                if (c == '\u001b')
+                {
+                    _state = State.Escape;
                 }
 
                 break;
         }
     }
 
-    private void Apply(string mode, bool on)
+    private void Escape(char c)
     {
+        switch (c)
+        {
+            case '\u001b':
+                _state = State.Escape;
+                break;
+            case '[':
+                ResetCsi();
+                _state = State.CsiEntry;
+                break;
+            case ']':
+                _state = State.Osc;
+                break;
+            case 'P':
+                _state = State.Dcs;
+                break;
+            case 'X' or '^' or '_':
+                _state = State.SosPmApc;
+                break;
+            case 'c':
+                // RIS: a full reset turns every mode off.
+                _x10 = false;
+                _normal = false;
+                _buttonEvent = false;
+                _anyEvent = false;
+                SgrMouse = false;
+                BracketedPaste = false;
+                _state = State.Ground;
+                break;
+            default:
+                _state = c >= ' ' && c <= '/' ? State.EscapeIntermediate : State.Ground;
+                break;
+        }
+    }
 
+    private void Csi(char c)
+    {
+        if (_state == State.CsiEntry &&
+            (c == '<' || c == '=' || c == '>' || c == '?'))
+        {
+            _private = c == '?';
+            _state = State.CsiParam;
+            return;
+        }
+
+        if (char.IsAsciiDigit(c))
+        {
+            if (!_subParameter)
+            {
+                _parameters.Append(c);
+            }
+
+            _state = State.CsiParam;
+            return;
+        }
+
+        if (c == ';')
+        {
+            if (!_subParameter)
+            {
+                _parameters.Append(c);
+            }
+
+            _state = State.CsiParam;
+            return;
+        }
+
+        if (c == ':')
+        {
+            _subParameter = true;
+            _state = State.CsiParam;
+            return;
+        }
+
+        if (c is '<' or '=' or '>' or '?')
+        {
+            // A parameter byte after the first position is not a DECSET/DECRST.
+            _state = State.CsiIgnore;
+            return;
+        }
+
+        if (c >= ' ' && c <= '/')
+        {
+            _intermediate = true;
+            _state = State.CsiIntermediate;
+            return;
+        }
+
+        if (c == '\u001b')
+        {
+            _state = State.Escape;
+            return;
+        }
+
+        if (c >= '@' && c <= '~')
+        {
+            if (_state == State.CsiParam)
+            {
+                ApplyParameters(c);
+            }
+
+            _state = State.Ground;
+            return;
+        }
+
+        // C0 and DEL inside a CSI are executed/ignored without ending it.
+    }
+
+    private void ApplyParameters(char final)
+    {
+        if (!_private || _intermediate || _subParameter || final is not ('h' or 'l'))
+        {
+            return;
+        }
+
+        bool on = final == 'h';
+        foreach (string raw in _parameters.ToString().Split(';'))
+        {
+            if (raw.Length > 0 && int.TryParse(raw, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out int mode))
+            {
+                Apply(mode, on);
+            }
+        }
+    }
+
+    private void Apply(int mode, bool on)
+    {
         switch (mode)
         {
-            case "9":
-                SetMouse(MouseTracking.X10, on);
+            case 9:
+                _x10 = on;
                 break;
-            case "1000":
-                SetMouse(MouseTracking.Normal, on);
+            case 1000:
+                _normal = on;
                 break;
-            case "1002":
-                SetMouse(MouseTracking.ButtonEvent, on);
+            case 1002:
+                _buttonEvent = on;
                 break;
-            case "1003":
-                SetMouse(MouseTracking.AnyEvent, on);
+            case 1003:
+                _anyEvent = on;
                 break;
-            case "1006":
+            case 1006:
                 SgrMouse = on;
                 break;
-            case "2004":
+            case 2004:
                 BracketedPaste = on;
                 break;
         }
     }
 
-    private void SetMouse(MouseTracking tracking, bool on)
+    private void ResetCsi()
     {
-        if (on)
-        {
-            Mouse = tracking;
-        }
-        else if (Mouse == tracking)
-        {
-            Mouse = MouseTracking.None;
-        }
+        _parameters.Clear();
+        _private = false;
+        _intermediate = false;
+        _subParameter = false;
     }
 }
 
