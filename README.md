@@ -181,8 +181,9 @@ Saved sessions are revision 2; they never store a password or passphrase.
   the binaries inside are Authenticode-signed by Microsoft Corporation, and
   `TerminalBridgeTests.Terminal_binaries_are_signed_by_microsoft` checks that
   on every test run.
-- **Why:** it replaced xterm.js in WebView2, which cost about twice the CPU
-  and three times the memory (documentation/BENCHMARKS.md).
+- **Why:** it is Windows Terminal's own parser and renderer in one process,
+  and it costs the same CPU and memory as Windows Terminal + ssh.exe
+  (documentation/BENCHMARKS.md).
 
 **What the control does not do, and this app does** (`TerminalBridge.cs`,
 `SessionView.FilterTerminalMessage`):
@@ -252,18 +253,16 @@ set -as terminal-features 'xterm*:RGB'
 Full tables, method and explanation:
 [documentation/BENCHMARKS.md](documentation/BENCHMARKS.md).
 
-Compared with Windows Terminal 1.25 + `ssh.exe` 9.5 on the same server, in the
-same session:
+Compared with Windows Terminal 1.25 + `ssh.exe` 9.5 on the same server
+(2026-11-20, median of three sessions):
 
 | | Windows Terminal + ssh.exe | this app |
 |---|---:|---:|
-| Plain text | 54.8 MB/s | 50.9 MB/s |
-| Colour-heavy output | 77.2 MB/s | 85.4 MB/s |
-| Client CPU, 96 MB | 1.94 s | 1.61 s |
-| Memory, one session | ~243 MB | ~248 MB |
-
-The first version (xterm.js in WebView2) managed 34.1 / 44.3 MB/s and used
-3.89 s of CPU and ~714 MB.
+| Plain text | 57.6 MB/s | 52.3 MB/s |
+| Colour-heavy output | 76.9 MB/s | 91.7 MB/s |
+| Client CPU, 96 MB plain | 1.89 s | 1.88 s |
+| Peak memory, one session | 275 MB | 249 MB |
+| Five connected tabs | — | 265 MB |
 
 ```powershell
 $env:SSH_BENCH = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"

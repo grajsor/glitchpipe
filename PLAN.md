@@ -28,9 +28,9 @@ What changes against the plan below:
   colours are unchanged.
 - **Cipher order:** AES-256-GCM goes first on CPUs with AES instructions,
   ChaCha20 elsewhere. The allow-list itself is unchanged.
-- **Why:** documentation/BENCHMARKS.md. Against the WebView2 version it uses
-  about half the CPU and a third of the memory. Against Windows Terminal +
-  ssh.exe it uses 17 % less CPU and the same memory, and is faster on
+- **Why:** documentation/BENCHMARKS.md. Against the WebView2 version it
+  used about half the CPU and a third of the memory. Against Windows
+  Terminal + ssh.exe it uses the same CPU and memory, and is faster on
   colour-heavy output.
 
 The rest of this plan stays as written, for the record of how revision 1
