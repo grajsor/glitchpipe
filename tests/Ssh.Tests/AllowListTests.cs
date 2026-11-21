@@ -52,6 +52,16 @@ public sealed class AllowListTests
     }
 
     [TestMethod]
+    public void User_keys_sign_with_sha2_only_and_certificates_come_first()
+    {
+        CollectionAssert.DoesNotContain(AllowList.UserKey, "ssh-rsa");
+        CollectionAssert.DoesNotContain(AllowList.UserKey, "ssh-rsa-cert-v01@openssh.com");
+        CollectionAssert.DoesNotContain(AllowList.UserKey, "ssh-dss");
+        Assert.IsTrue(AllowList.UserKey.TakeWhile(name => name.EndsWith("-cert-v01@openssh.com", StringComparison.Ordinal)).Count() == 6,
+            "the six certificate forms, before the plain keys");
+    }
+
+    [TestMethod]
     public void Compression_is_none_only()
     {
         ConnectionInfo info = NewConnectionInfo();

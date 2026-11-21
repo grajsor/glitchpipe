@@ -37,7 +37,7 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | A legacy-only server fails before auth: `no common key exchange: server offers only …` | **R** same |
 | A new key type for a known host is announced as such, **No** default, nothing appended | **R** `A_new_key_type_for_a_known_host_is_announced_with_no_as_default` |
 | Key types known_hosts holds are negotiated first; `@revoked` wins; hashed and wildcard lines match | `LiveTests`, `KnownHostsTests` |
-| Only allow-listed algorithms are offered; compression only when asked | `AllowListTests` |
+| Only allow-listed algorithms are offered; compression only when asked; user keys never sign with SHA-1 | `AllowListTests`, `LiveTests.An_rsa_key_never_offers_sha1` |
 | The terminal binaries are signed by Microsoft | `TerminalBridgeTests.Terminal_binaries_are_signed_by_microsoft` |
 | No password, passphrase or key material in `sessions.json` | `SavedSessionStoreTests.Serialized_file_has_no_secret_fields`, `Opening_a_session_connects_with_its_settings` |
 
@@ -48,6 +48,7 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | An encrypted key asks for its passphrase in place; wrong → `wrong passphrase for the key`; right → connected | **R** `Encrypted_key_asks_for_its_passphrase_in_place` |
 | Password on 2222 and keyboard-interactive on 2223; a wrong one → `authentication failed: the server refused the password`, pill `failed` | **R** `Password_keyboard_interactive_and_wrong_passwords` |
 | `default` offers the unencrypted `id_*` keys together, asks for the first encrypted one, names every refused key, and says when there are none | `LiveTests` (`Default_key_…`, `Refused_default_keys_are_all_named`) |
+| A certificate beside the key logs in a key that is not in authorized_keys (ed25519, and RSA with `rsa-sha2-512-cert-v01`); one for another principal is refused; one for another key is named | `LiveTests` (`A_certificate_next_to_the_key_logs_in`, `A_certificate_for_another_principal_is_refused`, `A_certificate_for_another_key_is_named`) |
 | A refused key switches to password and asks, like ssh(1) | `A_refused_key_asks_for_the_password_like_ssh` |
 | A saved password connects without asking; a refused one says `the server refused the saved password` and waits | `Saved_password_connects_and_a_refused_one_asks` |
 | The Sessions page editor moves a saved password with the target and forgets it for key auth | `Page_editor_moves_and_forgets_a_saved_password` |

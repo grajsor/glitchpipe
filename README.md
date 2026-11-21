@@ -91,7 +91,9 @@ the right.
    - **key:** pick `default` (the keys OpenSSH tries: `~/.ssh/id_rsa`,
      `id_ecdsa`, `id_ed25519`), one of your `~/.ssh/id_*` keys, or
      **Browse…** for any other key file. An encrypted key asks for its
-     passphrase in place; passphrases are never saved.
+     passphrase in place; passphrases are never saved. An OpenSSH
+     certificate beside the key (`id_ed25519-cert.pub`) is used
+     automatically, as `ssh` does.
    - **password:** type it. Tick **save password** to keep it for next time.
    - **kerberos:** nothing to type: your Windows logon's ticket
      ([Kerberos](#kerberos)).
@@ -275,8 +277,8 @@ question about a server's unknown host key.
   keys are appended in OpenSSH's format; existing lines are never rewritten.
 - **Only modern algorithms** are offered: ML-KEM and sntrup761 hybrids,
   curve25519 and ECDH key exchange; ed25519, ECDSA and `rsa-sha2-*` host
-  keys; AES-GCM and ChaCha20-Poly1305. Compression only when a connection asks
-  for it. A server that offers nothing else fails before login, naming what it
+  keys; AES-GCM and ChaCha20-Poly1305. User keys sign with SHA-2 only, never
+  `ssh-rsa`. Compression only when a connection asks for it. A server that offers nothing else fails before login, naming what it
   offered.
 - **Secrets:** passphrases and key material are never stored; a saved password
   lives only in Windows Credential Manager; nothing secret goes into a file, a
@@ -337,7 +339,7 @@ The fixture runs in WSL:
 
 | Instance | Port | Auth |
 |---|---|---|
-| modern | 2222 | key or password, allow-list algorithms only |
+| modern | 2222 | key, certificate (it trusts the fixture's user CA) or password, allow-list algorithms only |
 | kbd | 2223 | key or keyboard-interactive password |
 | legacy | 2224 | legacy algorithms only, so the client must refuse at key exchange |
 | kerberos | 2225 | Kerberos (`gssapi-with-mic`) or password; no keys |
@@ -357,7 +359,7 @@ field at the **absolute path** of `tests\sshd\out\client_ed25519` (or
 `client_ecdsa384`, `client_rsa3072`, `client_ed25519_enc`); those keys are
 not in the `~/.ssh/id_*` list.
 
-The 189 unit and live tests cover `known_hosts`, the allow-list as applied,
+The 195 unit and live tests cover `known_hosts`, the allow-list as applied,
 the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the `~/.ssh/config`
 reader (cross-checked with `ssh -G`), the environment and forward parsers, and
@@ -366,7 +368,8 @@ default-key lookup, every host-key state, ML-KEM, `TERM`/`COLORTERM`,
 compression, environment variables, local, remote and SOCKS forwards,
 SOCKS4, SOCKS5 and HTTP proxies (with a password, a wrong one, none there),
 jump hosts (both host keys, an unreachable target, a refused or encrypted jump
-login), telling
+login), certificates (ed25519 and RSA, another principal, another key, no
+SHA-1), telling
 a lost connection from an `exit`, and output not kept in memory.
 
 The 41 acceptance tests (`TestCategory=Acceptance`, only with

@@ -400,7 +400,7 @@ public sealed partial class Session : IAsyncDisposable
         auth.KeyPaths = [DisplayKey(auth.KeyPath)];
         try
         {
-            return [new PrivateKeyFile(keyPath, auth.Passphrase)];
+            return [OpenKey(keyPath, auth.Passphrase)];
         }
         catch (SshPassPhraseNullOrEmptyException ex)
         {
@@ -445,7 +445,7 @@ public sealed partial class Session : IAsyncDisposable
         {
             try
             {
-                unencrypted.Add((path, new PrivateKeyFile(path)));
+                unencrypted.Add((path, OpenKey(path, null)));
             }
             catch (SshPassPhraseNullOrEmptyException)
             {
@@ -476,7 +476,7 @@ public sealed partial class Session : IAsyncDisposable
 
         try
         {
-            var file = new PrivateKeyFile(encryptedPath, auth.Passphrase);
+            var file = OpenKey(encryptedPath, auth.Passphrase);
             auth.KeyPaths = [DisplayKey(encryptedPath)];
             return [file];
         }
@@ -486,6 +486,28 @@ public sealed partial class Session : IAsyncDisposable
                 ? $"wrong passphrase for the key {DisplayKey(encryptedPath)}"
                 : OneLine(ex.Message);
             throw new SshConnectException(message, ex);
+        }
+    }
+
+    /// <summary>
+    /// A key and, as OpenSSH finds it, the certificate <c>&lt;key&gt;-cert.pub</c>
+    /// beside it (PLAN.md 2.3). A certificate for another key is an error.
+    /// </summary>
+    private static PrivateKeyFile OpenKey(string path, string? passphrase)
+    {
+        string certificate = path + "-cert.pub";
+        if (!File.Exists(certificate))
+        {
+            return new PrivateKeyFile(path, passphrase);
+        }
+
+        try
+        {
+            return new PrivateKeyFile(path, passphrase, certificate);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new SshConnectException($"{DisplayKey(certificate)} does not certify {DisplayKey(path)}", ex);
         }
     }
 
@@ -948,7 +970,7 @@ public sealed partial class Session : IAsyncDisposable
             }
 
             keyFiles.AddRange(loaded);
-            methods.Add(new PrivateKeyAuthenticationMethod(user, keyFiles.Cast<IPrivateKeySource>().ToArray()));
+            methods.Add(new PrivateKeyAuthenticationMethod(user, keyFiles.Select(AllowList.OnlyAllowed).ToArray()));
         }
         else if (auth.Kind == AuthKind.Kerberos)
         {

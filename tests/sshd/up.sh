@@ -72,6 +72,28 @@ genkey "$OUT/client_ecdsa384" ecdsa 384 ""
 genkey "$OUT/client_rsa3072" rsa 3072 ""
 genkey "$OUT/client_ed25519_enc" ed25519 "" "$PASSPHRASE"
 
+# A user CA and keys it certifies. None of these keys is in authorized_keys:
+# they log in on modern only through their certificate.
+genkey "$OUT/user_ca" ed25519 "" ""
+genkey "$OUT/client_cert_ed25519" ed25519 "" ""
+genkey "$OUT/client_cert_rsa" rsa 3072 ""
+genkey "$OUT/client_cert_other" ed25519 "" ""
+certify() { # certify <key> <principal>
+  [[ -s $1-cert.pub ]] && return 0
+  say "certifying $(basename "$1") for $2"
+  # ssh-keygen refuses a CA key others can read, and files under /mnt/c always
+  # look that way: sign with a private copy in WSL's own /tmp.
+  local ca
+  ca="$(mktemp)"
+  cp "$OUT/user_ca" "$ca"
+  chmod 600 "$ca"
+  ssh-keygen -q -s "$ca" -I fkshh-fixture -n "$2" "$1.pub"
+  rm -f "$ca"
+}
+certify "$OUT/client_cert_ed25519" sshtest
+certify "$OUT/client_cert_rsa" sshtest
+certify "$OUT/client_cert_other" somebody-else
+
 # Authorize the four fixture public keys for sshtest.
 sudo install -d -o sshtest -g sshtest -m 700 /home/sshtest/.ssh
 cat "$OUT"/client_ed25519.pub \
@@ -149,10 +171,10 @@ start_instance() { # start_instance <name> <port> <config> [VAR=value ...]
     return 0
   fi
   rm -f "$pidfile" "$OUT/$name.log"
-  # The committed configs keep relative HostKey paths; sudo resets the working
+  # The committed configs keep relative out/ paths; sudo resets the working
   # directory, so make an absolute-path copy under out/ and run that.
   local runconf="$OUT/$name.conf"
-  sed "s|^HostKey out/|HostKey $OUT/|" "$conf" >"$runconf"
+  sed -e "s|^HostKey out/|HostKey $OUT/|" -e "s|^TrustedUserCAKeys out/|TrustedUserCAKeys $OUT/|" "$conf" >"$runconf"
   # Validate first: a rejected algorithm must fail loudly, not silently.
   sudo env "$@" "$SSHD" -t -f "$runconf"
   sudo env "$@" "$SSHD" -D -e -f "$runconf" >"$OUT/$name.log" 2>&1 &

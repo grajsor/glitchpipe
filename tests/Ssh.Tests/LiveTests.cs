@@ -802,6 +802,62 @@ public sealed class LiveTests
         Assert.IsFalse(error.Retryable);
     }
 
+    // Certificates (PLAN.md 2.3): keys certified by the fixture's user CA and
+    // not in authorized_keys, so only the certificate can log them in.
+
+    [TestMethod]
+    [DataRow("client_cert_ed25519", "ED25519-CERT")]
+    [DataRow("client_cert_rsa", "RSA-CERT")]
+    public async Task A_certificate_next_to_the_key_logs_in(string keyName, string logType)
+    {
+        (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, KeyAuth(keyName));
+        await using (session)
+        {
+            await WriteAsync(session, "echo cert-$((8+1))\r");
+            Assert.IsTrue(await output.WaitForAsync("cert-9", TimeSpan.FromSeconds(10)), output.Text);
+        }
+
+        // modern.conf accepts rsa-sha2-512-cert-v01 and not ssh-rsa-cert-v01:
+        // the RSA certificate signed with SHA-512.
+        using var stream = new FileStream(Path.Combine(OutDirectory, "modern.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        string log = await reader.ReadToEndAsync();
+        string accepted = log.Split('\n').Last(line => line.Contains("Accepted publickey for sshtest", StringComparison.Ordinal));
+        StringAssert.Contains(accepted, $" {logType} ");
+        StringAssert.Contains(accepted, "ID fkshh-fixture");
+    }
+
+    [TestMethod]
+    public async Task A_certificate_for_another_principal_is_refused()
+    {
+        SshConnectException? error = await ConnectFailureAsync(ModernPort, KeyAuth("client_cert_other"));
+        Assert.IsNotNull(error);
+        StringAssert.StartsWith(error.Message, "authentication failed: the server refused the key ");
+    }
+
+    [TestMethod]
+    public async Task A_certificate_for_another_key_is_named()
+    {
+        File.Copy(KeyPath("client_cert_other"), Path.Combine(_directory, "id_mixed"));
+        File.Copy(KeyPath("client_cert_ed25519-cert.pub"), Path.Combine(_directory, "id_mixed-cert.pub"));
+        SshConnectException? error = await ConnectFailureAsync(ModernPort, new AuthRequest { Kind = AuthKind.Key, KeyPath = Path.Combine(_directory, "id_mixed") });
+        Assert.IsNotNull(error);
+        StringAssert.EndsWith(error.Message, "id_mixed-cert.pub does not certify " + Path.Combine(_directory, "id_mixed"));
+    }
+
+    [TestMethod]
+    public void An_rsa_key_never_offers_sha1()
+    {
+        using var plain = new Renci.SshNet.PrivateKeyFile(KeyPath("client_rsa3072"));
+        using var certified = new Renci.SshNet.PrivateKeyFile(KeyPath("client_cert_rsa"), null, KeyPath("client_cert_rsa-cert.pub"));
+        Assert.IsTrue(certified.HostKeyAlgorithms.Any(algorithm => algorithm.Name == "ssh-rsa-cert-v01@openssh.com"), "SSH.NET would offer it");
+
+        Assert.AreEqual("rsa-sha2-512,rsa-sha2-256",
+            string.Join(",", AllowList.OnlyAllowed(plain).HostKeyAlgorithms.Select(algorithm => algorithm.Name)));
+        Assert.AreEqual("rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,rsa-sha2-512,rsa-sha2-256",
+            string.Join(",", AllowList.OnlyAllowed(certified).HostKeyAlgorithms.Select(algorithm => algorithm.Name)));
+    }
+
     // A lost connection (PLAN.md 3.7) is told apart from the shell ending.
 
     [TestMethod]

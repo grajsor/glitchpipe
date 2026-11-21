@@ -12,16 +12,16 @@ fkshh is a Windows SSH client: one session per tab, in a native terminal (the
 Windows Terminal control), with saved sessions, a deliberately modern
 algorithm allow-list and nothing to install.
 
-**In the app:** key, password, keyboard-interactive and Kerberos
-authentication; saved sessions in folders, with passwords in Windows
+**In the app:** key (with or without an OpenSSH certificate), password,
+keyboard-interactive and Kerberos authentication; saved sessions in folders, with passwords in Windows
 Credential Manager; import from `~/.ssh/config`; sessions that connect at
 startup; reconnect after a lost connection; per-connection keepalive,
 compression, environment variables, port forwarding, a proxy, a jump host
 and terminal font; a settings page for the defaults and the interface font.
 
-**Not in the app:** an SSH agent or Pageant, agent
-forwarding, X11 forwarding, certificates, Kerberos delegation (all planned,
-section 11), SFTP, `Match` blocks, a light theme. Adding anything is a change
+**Not in the app:** an SSH agent or Pageant, agent forwarding, X11
+forwarding, Kerberos delegation (all planned, section 11), host certificates
+(`@cert-authority`), SFTP, `Match` blocks, a light theme. Adding anything is a change
 to this file first.
 
 ## 2. Security
@@ -51,7 +51,7 @@ a change to this table first.
 | Cipher | `aes256-gcm@openssh.com`, `aes128-gcm@openssh.com`, `chacha20-poly1305@openssh.com` on CPUs with AES instructions; ChaCha20 first otherwise |
 | MAC | `hmac-sha2-512-etm@openssh.com`, `hmac-sha2-256-etm@openssh.com` (only for a non-AEAD cipher; none is allowed) |
 | Compression | `none`; a connection that asks for compression (3.4): `zlib@openssh.com`, then `none` |
-| User key | ed25519, ecdsa, rsa (signed with `rsa-sha2-*`) |
+| User key | ed25519, ecdsa, rsa (signed with `rsa-sha2-*`), and their OpenSSH certificates (`ssh-ed25519-cert-v01@openssh.com`, `ecdsa-sha2-nistp256/384/521-cert-v01@openssh.com`, `rsa-sha2-512/256-cert-v01@openssh.com`) first. Never `ssh-rsa` or `ssh-rsa-cert-v01@openssh.com` (SHA-1), which SSH.NET would offer after a refusal |
 
 ### 2.3 Authentication
 
@@ -59,7 +59,9 @@ The form's `auth` is one of:
 
 - **key:** a file picked from the list (never typed): `default`, the
   `~/.ssh/id_*` files, or one chosen with `Browse…`. An encrypted key asks for
-  its passphrase in place, naming the file.
+  its passphrase in place, naming the file. A certificate is found as OpenSSH
+  finds it, `<key>-cert.pub` beside the key, and offered before the plain
+  key; one that certifies another key says `… -cert.pub does not certify …`.
 - **password:** sent as `password`, and as the answer to
   `keyboard-interactive` prompts.
 - **kerberos:** `gssapi-with-mic` (RFC 4462 section 3) with the Kerberos V5
@@ -490,8 +492,9 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 - **Unit** for pure logic: `known_hosts`, the allow-list, parsers (config,
   environment, forwards), the stores.
 - **Live,** against the WSL sshd fixture (`tests/sshd/up.sh`): instances on
-  2222 (modern), 2223 (keyboard-interactive), 2224 (legacy only) and 2225
-  (Kerberos), and a private MIT realm `SSHTEST.TEST` (KDC on 127.0.0.1:8888,
+  2222 (modern; it also trusts the fixture's user CA), 2223
+  (keyboard-interactive), 2224 (legacy only) and 2225 (Kerberos), and a
+  private MIT realm `SSHTEST.TEST` (KDC on 127.0.0.1:8888,
   everything in `tests/sshd/out/krb5`). Windows cannot reach that KDC without
   changing system settings, so Kerberos live tests make their tokens with MIT
   GSS-API in WSL (`tests/sshd/gss_client.sh`, `AuthRequest.KerberosContext`).
@@ -525,14 +528,12 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 
 In order, each with its tests before the next:
 
-1. **Certificates:** `<key>-cert.pub` next to the key or a chosen file; the
-   allow-list gains the `*-cert-v01@openssh.com` user-key types.
-2. **Agent:** keys from the Windows OpenSSH agent or Pageant (tests use an
+1. **Agent:** keys from the Windows OpenSSH agent or Pageant (tests use an
    in-process agent on their own pipe, never the user's).
-3. **Agent forwarding,** off by default and shown in the status line while
+2. **Agent forwarding,** off by default and shown in the status line while
    on (needs SSH.NET patch work).
-4. **X11 forwarding,** the same.
-5. **Kerberos delegation,** off by default, per connection.
-6. **Benchmarks** for the options above against the current numbers.
+3. **X11 forwarding,** the same.
+4. **Kerberos delegation,** off by default, per connection.
+5. **Benchmarks** for the options above against the current numbers.
 
 Later, if asked: nested folders, SFTP as a second view.

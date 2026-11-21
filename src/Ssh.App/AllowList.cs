@@ -56,6 +56,39 @@ public static class AllowList
     /// </summary>
     public static readonly string[] CompressionOptIn = ["zlib@openssh.com", "none"];
 
+    /// <summary>
+    /// What a user key may sign with, and certificates for those keys (PLAN.md
+    /// 2.3). SSH.NET would also offer <c>ssh-rsa</c> and
+    /// <c>ssh-rsa-cert-v01@openssh.com</c> (SHA-1) after a refusal.
+    /// </summary>
+    public static readonly string[] UserKey =
+    [
+        "ssh-ed25519-cert-v01@openssh.com",
+        "ecdsa-sha2-nistp256-cert-v01@openssh.com",
+        "ecdsa-sha2-nistp384-cert-v01@openssh.com",
+        "ecdsa-sha2-nistp521-cert-v01@openssh.com",
+        "rsa-sha2-512-cert-v01@openssh.com",
+        "rsa-sha2-256-cert-v01@openssh.com",
+        "ssh-ed25519",
+        "ecdsa-sha2-nistp256",
+        "ecdsa-sha2-nistp384",
+        "ecdsa-sha2-nistp521",
+        "rsa-sha2-512",
+        "rsa-sha2-256",
+    ];
+
+    /// <summary>The key with only its allow-listed signature algorithms, in SSH.NET's order (certificate first).</summary>
+    public static IPrivateKeySource OnlyAllowed(IPrivateKeySource key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return new AllowedKey([.. key.HostKeyAlgorithms.Where(algorithm => UserKey.Contains(algorithm.Name, StringComparer.Ordinal))]);
+    }
+
+    private sealed class AllowedKey(IReadOnlyCollection<Renci.SshNet.Security.HostAlgorithm> algorithms) : IPrivateKeySource
+    {
+        public IReadOnlyCollection<Renci.SshNet.Security.HostAlgorithm> HostKeyAlgorithms { get; } = algorithms;
+    }
+
     public static void Apply(ConnectionInfo info, bool compression = false)
     {
         ArgumentNullException.ThrowIfNull(info);
