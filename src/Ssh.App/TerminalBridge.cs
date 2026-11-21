@@ -79,6 +79,9 @@ public sealed class VtModes
 
     public bool BracketedPaste { get; private set; }
 
+    /// <summary>On the alternate screen (47, 1047, 1049): vim, less, top.</summary>
+    public bool AlternateScreen { get; private set; }
+
     public void Feed(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -364,6 +367,9 @@ public sealed class VtModes
             case 2004:
                 BracketedPaste = on;
                 break;
+            case 47 or 1047 or 1049:
+                AlternateScreen = on;
+                break;
         }
     }
 
@@ -461,6 +467,9 @@ public sealed class TerminalBridge : ITerminalConnection
 
     public Session? Session { get; set; }
 
+    /// <summary>Keys typed while there is no session (the reconnect prompt's <c>r</c>).</summary>
+    public event Action<string>? InputWithoutSession;
+
     /// <summary>Bytes from the remote, on the session's reader thread.</summary>
     public void Output(byte[] data)
     {
@@ -503,7 +512,14 @@ public sealed class TerminalBridge : ITerminalConnection
                 Volatile.Write(ref _echoSent, Stopwatch.GetTimestamp());
             }
 
-            Session?.Write(Encoding.UTF8.GetBytes(text));
+            if (Session is { } session)
+            {
+                session.Write(Encoding.UTF8.GetBytes(text));
+            }
+            else
+            {
+                InputWithoutSession?.Invoke(text);
+            }
         }
     }
 

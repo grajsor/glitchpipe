@@ -3,7 +3,8 @@
 #
 # Run from Windows with:  wsl.exe -e bash tests/sshd/up.sh
 #
-# Starts three foreground sshd daemons (as root) on ports 2222-2224 and writes
+# Starts four foreground sshd daemons (as root) on ports 2222-2225 and a
+# Kerberos KDC (as you) on 8888, and writes
 # their pids to tests/sshd/out/.  Everything generated (keys, password, logs)
 # lives in out/ and is gitignored.  Re-running replaces nothing that already
 # works: packages, user, keys and daemons are all checked first.
@@ -21,7 +22,7 @@ die() { printf 'up.sh: error: %s\n' "$*" >&2; exit 1; }
 
 # --- 1. packages -----------------------------------------------------------
 missing=()
-for p in openssh-server vim htop tmux python3; do
+for p in openssh-server vim htop tmux python3 krb5-kdc krb5-admin-server krb5-user python3-gssapi; do
   dpkg -s "$p" >/dev/null 2>&1 || missing+=("$p")
 done
 if ((${#missing[@]})); then
@@ -34,6 +35,8 @@ fi
 # The tests start their own daemons; port 22 is not used.
 sudo systemctl disable --now ssh.socket 2>/dev/null || true
 sudo systemctl disable --now ssh.service 2>/dev/null || true
+# Nor the packaged KDC: the fixture runs its own realm (section 4).
+sudo systemctl disable --now krb5-kdc.service krb5-admin-server.service 2>/dev/null || true
 
 # --- 2. test user ----------------------------------------------------------
 if ! id sshtest >/dev/null 2>&1; then
@@ -78,10 +81,69 @@ cat "$OUT"/client_ed25519.pub \
 sudo chown sshtest:sshtest /home/sshtest/.ssh/authorized_keys
 sudo chmod 600 /home/sshtest/.ssh/authorized_keys
 
+# --- 4. Kerberos -----------------------------------------------------------
+# A private MIT realm, SSHTEST.TEST, with its KDC on 127.0.0.1:8888. Config,
+# database, sshd's keytab and ticket caches all live in out/krb5: KRB5_CONFIG
+# points there, so the distro's /etc/krb5.conf is neither read nor changed.
+REALM=SSHTEST.TEST
+KRB="$OUT/krb5"
+mkdir -p "$KRB"
+cat >"$KRB/krb5.conf" <<EOF
+[libdefaults]
+  default_realm = $REALM
+  dns_lookup_kdc = false
+  dns_lookup_realm = false
+  dns_canonicalize_hostname = false
+  rdns = false
+[realms]
+  $REALM = {
+    kdc = 127.0.0.1:8888
+  }
+EOF
+cat >"$KRB/kdc.conf" <<EOF
+[kdcdefaults]
+  kdc_listen = 127.0.0.1:8888
+  kdc_tcp_listen = 127.0.0.1:8888
+[realms]
+  $REALM = {
+    database_name = $KRB/principal
+    key_stash_file = $KRB/stash
+    acl_file = $KRB/kadm5.acl
+    max_life = 7d
+  }
+[logging]
+  kdc = FILE:$KRB/kdc.log
+EOF
+export KRB5_CONFIG="$KRB/krb5.conf" KRB5_KDC_PROFILE="$KRB/kdc.conf"
+if [[ ! -s $KRB/sshd.keytab ]]; then
+  say "creating realm $REALM"
+  rm -f "$KRB"/principal* "$KRB/stash"
+  /usr/sbin/kdb5_util create -s -r "$REALM" -P "$(python3 -c 'import secrets; print(secrets.token_hex(16))')" >/dev/null
+  /usr/sbin/kadmin.local -q "addprinc -randkey host/localhost" >/dev/null
+  /usr/sbin/kadmin.local -q "addprinc -randkey host/127.0.0.1" >/dev/null
+  /usr/sbin/kadmin.local -q "ktadd -k $KRB/sshd.keytab host/localhost host/127.0.0.1" >/dev/null
+fi
+# sshtest's Kerberos password is the fixture password, set on every run.
+/usr/sbin/kadmin.local -q "addprinc -pw $PASS sshtest" >/dev/null 2>&1 ||
+  /usr/sbin/kadmin.local -q "cpw -pw $PASS sshtest" >/dev/null
 
-# --- 4. daemons ------------------------------------------------------------
-start_instance() { # start_instance <name> <port> <config>
+if [[ -s $OUT/kdc.pid ]] && kill -0 "$(cat "$OUT/kdc.pid")" 2>/dev/null; then
+  say "kdc already running (pid $(cat "$OUT/kdc.pid")) on 8888"
+else
+  /usr/sbin/krb5kdc -n >/dev/null 2>&1 &
+  echo $! >"$OUT/kdc.pid"
+  for i in $(seq 1 50); do
+    (exec 3<>/dev/tcp/127.0.0.1/8888) 2>/dev/null && break
+    kill -0 "$(cat "$OUT/kdc.pid")" 2>/dev/null || die "kdc died while starting; see out/krb5/kdc.log"
+    sleep 0.1
+  done
+  say "kdc up on 8888 (pid $(cat "$OUT/kdc.pid"))"
+fi
+
+# --- 5. daemons ------------------------------------------------------------
+start_instance() { # start_instance <name> <port> <config> [VAR=value ...]
   local name=$1 port=$2 conf=$3 pidfile="$OUT/$1.pid"
+  shift 3
   if [[ -s $pidfile ]] && sudo kill -0 "$(cat "$pidfile")" 2>/dev/null; then
     say "$name already running (pid $(cat "$pidfile")) on $port"
     return 0
@@ -92,8 +154,8 @@ start_instance() { # start_instance <name> <port> <config>
   local runconf="$OUT/$name.conf"
   sed "s|^HostKey out/|HostKey $OUT/|" "$conf" >"$runconf"
   # Validate first: a rejected algorithm must fail loudly, not silently.
-  sudo "$SSHD" -t -f "$runconf"
-  sudo "$SSHD" -D -e -f "$runconf" >"$OUT/$name.log" 2>&1 &
+  sudo env "$@" "$SSHD" -t -f "$runconf"
+  sudo env "$@" "$SSHD" -D -e -f "$runconf" >"$OUT/$name.log" 2>&1 &
   local wrapper=$!
   local pid
   local i
@@ -122,9 +184,11 @@ start_instance() { # start_instance <name> <port> <config>
 start_instance modern 2222 "$PWD/modern.conf"
 start_instance kbd 2223 "$PWD/kbd.conf"
 start_instance legacy 2224 "$PWD/legacy.conf"
+start_instance kerberos 2225 "$PWD/kerberos.conf" \
+  KRB5_CONFIG="$KRB/krb5.conf" KRB5_KTNAME="FILE:$KRB/sshd.keytab"
 
 # WSL's localhost forwarding is normally on.  If it is not, the tests can use
 # SSH_TEST_HOST: print the address to use.
 say "WSL address: $(hostname -I | awk '{print $1}')"
-say "fixture is up: localhost:2222 (modern), :2223 (kbd), :2224 (legacy)"
+say "fixture is up: localhost:2222 (modern), :2223 (kbd), :2224 (legacy), :2225 (kerberos)"
 say "password: $PASS_FILE   passphrase: $PASSPHRASE"

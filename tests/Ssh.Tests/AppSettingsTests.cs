@@ -1,0 +1,68 @@
+using System.IO;
+using System.Windows.Media;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Ssh.App;
+
+namespace Ssh.Tests;
+
+[TestClass]
+public sealed class AppSettingsTests
+{
+    [TestMethod]
+    public void Settings_round_trip_and_a_bad_file_means_the_defaults()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "ssh-settings-" + Guid.NewGuid().ToString("N") + ".json");
+        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
+        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
+        try
+        {
+            Assert.AreEqual(new AppSettings(), AppSettings.Load(), "no file: the defaults");
+            Assert.AreEqual("Cascadia Mono", AppSettings.Current.TerminalFont);
+            Assert.AreEqual(10, AppSettings.Current.TerminalFontSize);
+
+            var chosen = new AppSettings { InterfaceFont = "Consolas", TerminalFont = "Consolas", TerminalFontSize = 14 };
+            AppSettings.Save(chosen);
+            Assert.AreEqual(chosen, AppSettings.Load());
+            StringAssert.Contains(File.ReadAllText(path), "\"terminalFontSize\": 14");
+
+            File.WriteAllText(path, """{ "terminalFont": "Consolas", "terminalFontSize": 99 }""");
+            Assert.AreEqual(new AppSettings(), AppSettings.Load(), "an out-of-range size: the defaults");
+            File.WriteAllText(path, "not json");
+            Assert.AreEqual(new AppSettings(), AppSettings.Load(), "unreadable: the defaults");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
+            File.Delete(path);
+            _ = AppSettings.Load();
+        }
+    }
+
+    [TestMethod]
+    public void Font_rules_are_enforced()
+    {
+        Assert.IsTrue(AppSettings.TryValidate(new AppSettings(), out _));
+        Assert.IsFalse(AppSettings.TryValidate(new AppSettings { TerminalFontSize = 5 }, out _));
+        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { TerminalFontSize = 6 }, out _));
+        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { TerminalFontSize = 36 }, out _));
+        Assert.IsFalse(AppSettings.TryValidate(new AppSettings { TerminalFontSize = 37 }, out _));
+        Assert.IsFalse(AppSettings.TryValidate(new AppSettings { TerminalFont = "" }, out _));
+        Assert.IsFalse(AppSettings.TryValidate(new AppSettings { InterfaceFont = "A, B" }, out _), "one family, no list");
+        Assert.IsFalse(AppSettings.TryValidate(new AppSettings { InterfaceFont = "bad\nfont" }, out _));
+        Assert.AreEqual(30, new AppSettings().KeepAliveSeconds, "the keepalive the app always had");
+        Assert.IsFalse(new AppSettings().Compression, "compression is opt-in");
+        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { KeepAliveSeconds = 0 }, out _));
+        Assert.IsFalse(AppSettings.TryValidate(new AppSettings { KeepAliveSeconds = 3601 }, out _));
+    }
+
+    [TestMethod]
+    public void Only_monospace_families_are_offered()
+    {
+        Assert.IsTrue(MonospaceFonts.IsMonospace(new FontFamily("Consolas")));
+        Assert.IsTrue(MonospaceFonts.IsMonospace(new FontFamily("Courier New")));
+        Assert.IsFalse(MonospaceFonts.IsMonospace(new FontFamily("Arial")));
+        Assert.IsFalse(MonospaceFonts.IsMonospace(new FontFamily("Segoe UI")));
+        CollectionAssert.Contains(MonospaceFonts.All.ToArray(), "Consolas");
+        CollectionAssert.DoesNotContain(MonospaceFonts.All.ToArray(), "Arial");
+    }
+}

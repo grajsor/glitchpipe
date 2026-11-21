@@ -12,7 +12,7 @@
         WindowStyle="None"
         Background="{StaticResource Bg}"
         Foreground="{StaticResource Fg}"
-        FontFamily="{StaticResource Mono}"
+        FontFamily="{DynamicResource Mono}"
         FontSize="13"
         TextOptions.TextFormattingMode="Display"
         UseLayoutRounding="True"
@@ -181,6 +181,16 @@
                 </Grid>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="SettingsButton"
+                            Style="{StaticResource TabPill}"
+                            Content="Settings"
+                            Tag="off"
+                            Margin="0,0,10,0"
+                            Click="SettingsButton_Click"
+                            automation:AutomationProperties.Name="Settings"
+                            automation:AutomationProperties.ItemStatus="off"
+                            automation:AutomationProperties.AutomationId="SettingsButton"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True" />
                     <Button x:Name="SessionsButton"
                             Style="{StaticResource TabPill}"
                             Content="Sessions"
@@ -228,6 +238,7 @@
         <Grid Grid.Row="1" Margin="8,6,8,8">
             <Grid x:Name="TabHostsGrid" />
             <local:SessionsPage x:Name="SessionsPage" Visibility="Collapsed" />
+            <local:SettingsPage x:Name="SettingsPage" Visibility="Collapsed" />
         </Grid>
     </Grid>
 </Window>

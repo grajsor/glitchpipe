@@ -19,6 +19,7 @@ public sealed class LiveTests
     private const int ModernPort = 2222;
     private const int KeyboardPort = 2223;
     private const int LegacyPort = 2224;
+    private const int KerberosPort = 2225;
 
     private static readonly Lazy<bool> FixtureUp = new(() => PortIsOpen(TestHost, ModernPort));
 
@@ -474,6 +475,265 @@ public sealed class LiveTests
             await WriteAsync(session, "echo password-ok\r");
             Assert.IsTrue(await output.WaitForAsync("password-ok", TimeSpan.FromSeconds(10)), output.Text);
         }
+    }
+
+    // Per-connection options (PLAN.md 13.2).
+
+    private async Task<(Session Session, ShellCapture Output)> OpenWithOptionsAsync(ConnectOptions options)
+    {
+        var session = new Session();
+        var output = new ShellCapture();
+        session.DataReceived += output.Append;
+        try
+        {
+            await session.ConnectAsync(
+                $"{PasswordUser}@{TestHost}:{ModernPort}", KeyAuth("client_ed25519"), 120, 40, NewKnownHostsPath(), _ => true, options: options);
+            return (session, output);
+        }
+        catch
+        {
+            await session.DisposeAsync();
+            throw;
+        }
+    }
+
+    [TestMethod]
+    public async Task Compression_negotiates_zlib_and_output_survives()
+    {
+        (Session session, ShellCapture output) = await OpenWithOptionsAsync(new ConnectOptions { Compression = true });
+        await using (session)
+        {
+            Assert.AreEqual("zlib@openssh.com", session.CompressionAlgorithm);
+            await WriteAsync(session, "seq 1 200000 | md5sum | cut -c1-8; echo done-$((6*7))\r");
+            Assert.IsTrue(await output.WaitForAsync("done-42", TimeSpan.FromSeconds(20)), output.Text);
+            // md5 of `seq 1 200000`: the bytes came through zlib intact.
+            StringAssert.Contains(output.Text, "0e10426a", output.Text);
+        }
+
+        (Session plain, _) = await OpenWithOptionsAsync(new ConnectOptions());
+        await using (plain)
+        {
+            Assert.AreEqual("none", plain.CompressionAlgorithm, "off unless asked for");
+        }
+    }
+
+    [TestMethod]
+    public async Task Environment_is_sent_and_refusals_are_named()
+    {
+        // The fixture accepts LANG, LC_* and COLORTERM (modern.conf AcceptEnv).
+        var options = new ConnectOptions
+        {
+            Environment = [new("LC_FKSHH", "hello world"), new("FKSHH_REFUSED", "x")],
+            KeepAlive = TimeSpan.Zero,
+        };
+        (Session session, ShellCapture output) = await OpenWithOptionsAsync(options);
+        await using (session)
+        {
+            Assert.AreEqual("FKSHH_REFUSED", string.Join(",", session.RefusedEnvironment));
+            Assert.IsTrue(session.ColorTermAdvertised, "COLORTERM is still sent first");
+            await WriteAsync(session, "echo \"env-$LC_FKSHH-${FKSHH_REFUSED:-unset}\"\r");
+            Assert.IsTrue(await output.WaitForAsync("env-hello world-unset", TimeSpan.FromSeconds(10)), output.Text);
+        }
+    }
+
+    // Port forwards (PLAN.md 13.2). The server end of a local or dynamic
+    // forward is the fixture's own sshd: its banner proves the bytes went
+    // through the tunnel.
+
+    private static int FreePort()
+    {
+        var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    private static async Task<string> ReadLineAsync(NetworkStream stream)
+    {
+        var line = new StringBuilder();
+        byte[] one = new byte[1];
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (await stream.ReadAsync(one, timeout.Token) == 1 && one[0] != '\n')
+        {
+            line.Append((char)one[0]);
+        }
+
+        return line.ToString().TrimEnd('\r');
+    }
+
+    [TestMethod]
+    public async Task Local_and_dynamic_forwards_reach_the_server_side()
+    {
+        int local = FreePort();
+        int socks = FreePort();
+        Assert.IsTrue(PortForward.TryParseAll($"L {local}:127.0.0.1:{ModernPort}\nD {socks}", out IReadOnlyList<PortForward> forwards, out _));
+        (Session session, _) = await OpenWithOptionsAsync(new ConnectOptions { Forwards = forwards });
+        await using (session)
+        {
+            Assert.AreEqual($"L {local},D {socks}", string.Join(",", session.ActiveForwards));
+            Assert.AreEqual(0, session.FailedForwards.Count);
+
+            using (var client = new TcpClient())
+            {
+                await client.ConnectAsync(System.Net.IPAddress.Loopback, local);
+                StringAssert.StartsWith(await ReadLineAsync(client.GetStream()), "SSH-2.0-OpenSSH", "through L");
+            }
+
+            // SOCKS5, no authentication, CONNECT 127.0.0.1:2222 as the server sees it.
+            using (var client = new TcpClient())
+            {
+                await client.ConnectAsync(System.Net.IPAddress.Loopback, socks);
+                NetworkStream stream = client.GetStream();
+                await stream.WriteAsync(new byte[] { 5, 1, 0 });
+                byte[] choice = new byte[2];
+                await stream.ReadExactlyAsync(choice);
+                Assert.AreEqual(0, choice[1], "no authentication");
+                await stream.WriteAsync(new byte[] { 5, 1, 0, 1, 127, 0, 0, 1, ModernPort >> 8, ModernPort & 0xFF });
+                byte[] reply = new byte[10];
+                await stream.ReadExactlyAsync(reply);
+                Assert.AreEqual(0, reply[1], "the SOCKS connect succeeded");
+                StringAssert.StartsWith(await ReadLineAsync(stream), "SSH-2.0-OpenSSH", "through D");
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task A_remote_forward_brings_a_server_connection_back_here()
+    {
+        using var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        int here = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        int there = Random.Shared.Next(30000, 40000);
+        Task answer = Task.Run(async () =>
+        {
+            using TcpClient accepted = await listener.AcceptTcpClientAsync();
+            await accepted.GetStream().WriteAsync("hello-remote\n"u8.ToArray());
+            await Task.Delay(500);
+        });
+
+        Assert.IsTrue(PortForward.TryParseAll($"R {there}:127.0.0.1:{here}", out IReadOnlyList<PortForward> forwards, out _));
+        (Session session, ShellCapture output) = await OpenWithOptionsAsync(new ConnectOptions { Forwards = forwards });
+        await using (session)
+        {
+            Assert.AreEqual($"R {there}", string.Join(",", session.ActiveForwards), string.Join(",", session.FailedForwards));
+            await WriteAsync(session, $"exec 3<>/dev/tcp/127.0.0.1/{there} && head -c 12 <&3; echo; echo r-$((20+1))\r");
+            Assert.IsTrue(await output.WaitForAsync("r-21", TimeSpan.FromSeconds(10)), output.Text);
+            StringAssert.Contains(output.Text, "hello-remote");
+            await answer.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    [TestMethod]
+    public async Task A_forward_that_cannot_listen_is_named_and_the_session_stays()
+    {
+        using var taken = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        taken.Start();
+        int busy = ((System.Net.IPEndPoint)taken.LocalEndpoint).Port;
+        int free = FreePort();
+        Assert.IsTrue(PortForward.TryParseAll($"L {busy}:127.0.0.1:22\nL {free}:127.0.0.1:22", out IReadOnlyList<PortForward> forwards, out _));
+        (Session session, ShellCapture output) = await OpenWithOptionsAsync(new ConnectOptions { Forwards = forwards });
+        await using (session)
+        {
+            Assert.AreEqual($"L {free}", string.Join(",", session.ActiveForwards));
+            Assert.AreEqual(1, session.FailedForwards.Count);
+            StringAssert.StartsWith(session.FailedForwards[0], $"L {busy} (");
+            await WriteAsync(session, "echo still-$((1+2))\r");
+            Assert.IsTrue(await output.WaitForAsync("still-3", TimeSpan.FromSeconds(10)), output.Text);
+        }
+    }
+
+    // A lost connection (PLAN.md 14) is told apart from the shell ending.
+
+    [TestMethod]
+    [DataRow("exit", false, DisplayName = "exit is not a loss")]
+    [DataRow("kill -9 $PPID", true, DisplayName = "a killed connection is a loss")]
+    public async Task Closed_says_whether_the_connection_was_lost(string command, bool lost)
+    {
+        (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+        await using (session)
+        {
+            var closed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            session.Closed += reason => closed.TrySetResult(reason);
+            await WriteAsync(session, "echo ready-$((40+2))\r");
+            Assert.IsTrue(await output.WaitForAsync("ready-42", TimeSpan.FromSeconds(10)), output.Text);
+            await WriteAsync(session, command + "\r");
+
+            string reason = await closed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.AreEqual(lost, session.ConnectionLost, reason);
+        }
+    }
+
+    [TestMethod]
+    public async Task A_refused_port_is_retryable_and_a_wrong_password_is_not()
+    {
+        SshConnectException? down = await ConnectFailureAsync(2299, PasswordAuth());
+        SshConnectException? refused = await ConnectFailureAsync(ModernPort, PasswordAuth("definitely-wrong"));
+
+        Assert.IsNotNull(down);
+        Assert.IsTrue(down.Retryable, down.Message);
+        Assert.IsNotNull(refused);
+        Assert.IsFalse(refused.Retryable, refused.Message);
+    }
+
+    // Kerberos (gssapi-with-mic) against the fixture realm on 2225; the
+    // context is MIT GSS-API in WSL (WslKerberosContext).
+
+    private static AuthRequest KerberosAuth(string service = "host@127.0.0.1") => new()
+    {
+        Kind = AuthKind.Kerberos,
+        KerberosContext = _ => new WslKerberosContext(RepoRoot, service),
+    };
+
+    private static void RequireKerberosFixture()
+    {
+        if (!PortIsOpen(TestHost, KerberosPort))
+        {
+            Assert.Inconclusive($"kerberos sshd is down at {TestHost}:{KerberosPort}. Run: wsl.exe -e bash tests/sshd/up.sh");
+        }
+    }
+
+    [TestMethod]
+    public async Task Kerberos_logs_in_with_gssapi_with_mic()
+    {
+        RequireKerberosFixture();
+        (Session session, ShellCapture output) = await OpenShellAsync(KerberosPort, KerberosAuth());
+        await using (session)
+        {
+            await WriteAsync(session, "echo kerberos-ok $(whoami)\r");
+            Assert.IsTrue(await output.WaitForAsync($"kerberos-ok {PasswordUser}", TimeSpan.FromSeconds(10)), output.Text);
+        }
+    }
+
+    [TestMethod]
+    public async Task Kerberos_for_another_user_is_refused()
+    {
+        RequireKerberosFixture();
+        SshConnectException? error = await ConnectFailureAsync(KerberosPort, KerberosAuth(), user: "nobody");
+
+        Assert.IsNotNull(error);
+        Assert.AreEqual("authentication failed: the server refused kerberos", error.Message);
+    }
+
+    [TestMethod]
+    public async Task Kerberos_context_errors_reach_the_message()
+    {
+        RequireKerberosFixture();
+        SshConnectException? error = await ConnectFailureAsync(KerberosPort, KerberosAuth("host@no-such-host.test"));
+
+        Assert.IsNotNull(error);
+        StringAssert.StartsWith(error.Message, "kerberos: ");
+        StringAssert.Contains(error.Message, "not found in Kerberos database");
+    }
+
+    [TestMethod]
+    public async Task Kerberos_against_a_server_without_it_says_so()
+    {
+        RequireKerberosFixture();
+        SshConnectException? error = await ConnectFailureAsync(ModernPort, KerberosAuth());
+
+        Assert.IsNotNull(error);
+        Assert.AreEqual("the server does not offer kerberos (gssapi-with-mic)", error.Message);
     }
 
     [TestMethod]

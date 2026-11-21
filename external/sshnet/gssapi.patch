@@ -1,0 +1,658 @@
+diff --git a/src/Renci.SshNet/GssapiWithMicAuthenticationMethod.cs b/src/Renci.SshNet/GssapiWithMicAuthenticationMethod.cs
+new file mode 100644
+index 0000000..2a50427
+--- /dev/null
++++ b/src/Renci.SshNet/GssapiWithMicAuthenticationMethod.cs
+@@ -0,0 +1,202 @@
++using System;
++using System.Collections.Concurrent;
++using System.Linq;
++using System.Text;
++using System.Threading;
++
++using Renci.SshNet.Common;
++using Renci.SshNet.Messages;
++using Renci.SshNet.Messages.Authentication;
++
++namespace Renci.SshNet
++{
++    /// <summary>
++    /// Provides <c>gssapi-with-mic</c> authentication (RFC 4462 section 3) with the Kerberos V5 mechanism.
++    /// </summary>
++    public class GssapiWithMicAuthenticationMethod : AuthenticationMethod
++    {
++        /// <summary>
++        /// The DER encoding of the Kerberos V5 mechanism OID, 1.2.840.113554.1.2.2.
++        /// </summary>
++        internal static readonly byte[] KerberosOid = { 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x12, 0x01, 0x02, 0x02 };
++
++        private static readonly string[] MessageNames =
++            {
++                "SSH_MSG_USERAUTH_GSSAPI_RESPONSE",
++                "SSH_MSG_USERAUTH_GSSAPI_TOKEN",
++                "SSH_MSG_USERAUTH_GSSAPI_ERROR",
++                "SSH_MSG_USERAUTH_GSSAPI_ERRTOK",
++            };
++
++        private readonly IGssapiContext _context;
++        private readonly ConcurrentQueue<Message> _received = new ConcurrentQueue<Message>();
++        private AutoResetEvent _messageReceived = new AutoResetEvent(initialState: false);
++        private bool _isDisposed;
++
++        /// <summary>
++        /// Initializes a new instance of the <see cref="GssapiWithMicAuthenticationMethod"/> class.
++        /// </summary>
++        /// <param name="username">The username.</param>
++        /// <param name="context">The security context, used for one authentication attempt.</param>
++        /// <exception cref="ArgumentException"><paramref name="username"/> is whitespace or <see langword="null"/>.</exception>
++        /// <exception cref="ArgumentNullException"><paramref name="context"/> is <see langword="null"/>.</exception>
++        public GssapiWithMicAuthenticationMethod(string username, IGssapiContext context)
++            : base(username)
++        {
++            ArgumentNullException.ThrowIfNull(context);
++
++            _context = context;
++        }
++
++        /// <summary>
++        /// Gets the name of the authentication method.
++        /// </summary>
++        public override string Name
++        {
++            get { return "gssapi-with-mic"; }
++        }
++
++        /// <summary>
++        /// Gets the error the server reported with <c>SSH_MSG_USERAUTH_GSSAPI_ERROR</c>, if any.
++        /// </summary>
++        public string ServerError { get; private set; }
++
++        /// <summary>
++        /// Authenticates the specified session.
++        /// </summary>
++        /// <param name="session">The session to authenticate.</param>
++        /// <returns>The result of the authentication process.</returns>
++        public override AuthenticationResult Authenticate(Session session)
++        {
++            ArgumentNullException.ThrowIfNull(session);
++
++            session.UserAuthenticationSuccessReceived += Session_MessageReceived;
++            session.UserAuthenticationFailureReceived += Session_MessageReceived;
++            session.GssapiMessageReceived += Session_MessageReceived;
++            foreach (var name in MessageNames)
++            {
++                session.RegisterMessage(name);
++            }
++
++            try
++            {
++                session.SendMessage(new RequestMessageGssapi(ServiceName.Connection, Username, KerberosOid));
++                while (true)
++                {
++                    session.WaitOnHandle(_messageReceived);
++                    while (_received.TryDequeue(out var message))
++                    {
++                        var result = Process(session, message);
++                        if (result.HasValue)
++                        {
++                            return result.Value;
++                        }
++                    }
++                }
++            }
++            finally
++            {
++                foreach (var name in MessageNames)
++                {
++                    session.UnRegisterMessage(name);
++                }
++
++                session.GssapiMessageReceived -= Session_MessageReceived;
++                session.UserAuthenticationFailureReceived -= Session_MessageReceived;
++                session.UserAuthenticationSuccessReceived -= Session_MessageReceived;
++            }
++        }
++
++        /// <summary>
++        /// The data the MIC covers (RFC 4462 section 3.5).
++        /// </summary>
++        /// <param name="sessionId">The session identifier.</param>
++        /// <param name="username">The user name.</param>
++        /// <returns>The encoded data.</returns>
++        internal static byte[] MicData(byte[] sessionId, string username)
++        {
++            using (var stream = new SshDataStream(256))
++            {
++                stream.WriteBinary(sessionId);
++                stream.WriteByte(RequestMessage.AuthenticationMessageCode);
++                stream.Write(username, Encoding.UTF8);
++                stream.Write("ssh-connection", Encoding.ASCII);
++                stream.Write("gssapi-with-mic", Encoding.ASCII);
++                return stream.ToArray();
++            }
++        }
++
++        /// <inheritdoc/>
++        protected override void Dispose(bool disposing)
++        {
++            if (_isDisposed)
++            {
++                return;
++            }
++
++            if (disposing)
++            {
++                var messageReceived = _messageReceived;
++                if (messageReceived != null)
++                {
++                    _messageReceived = null;
++                    messageReceived.Dispose();
++                }
++
++                _isDisposed = true;
++            }
++
++            base.Dispose(disposing);
++        }
++
++        private AuthenticationResult? Process(Session session, Message message)
++        {
++            switch (message)
++            {
++                case SuccessMessage:
++                    return AuthenticationResult.Success;
++                case FailureMessage failure:
++                    AllowedAuthentications = failure.AllowedAuthentications;
++                    return failure.PartialSuccess ? AuthenticationResult.PartialSuccess : AuthenticationResult.Failure;
++                case GssapiResponseMessage response:
++                    if (!response.MechanismOid.SequenceEqual(KerberosOid))
++                    {
++                        throw new SshAuthenticationException("The server chose a GSS-API mechanism other than Kerberos.");
++                    }
++
++                    Continue(session, inputToken: null);
++                    return null;
++                case GssapiTokenMessage token:
++                    Continue(session, token.Token);
++                    return null;
++                case GssapiErrorMessage error:
++                    ServerError = error.Message;
++                    return null;
++                default:
++                    // SSH_MSG_USERAUTH_GSSAPI_ERRTOK: the failure that follows carries the outcome.
++                    return null;
++            }
++        }
++
++        private void Continue(Session session, byte[] inputToken)
++        {
++            var outputToken = _context.Step(inputToken, out var isComplete);
++            if (outputToken.Length > 0)
++            {
++                session.SendMessage(new GssapiTokenMessage(outputToken));
++            }
++
++            if (isComplete)
++            {
++                session.SendMessage(new GssapiMicMessage(_context.GetMic(MicData(session.SessionId, Username))));
++            }
++        }
++
++        private void Session_MessageReceived<T>(object sender, MessageEventArgs<T> e)
++            where T : Message
++        {
++            _received.Enqueue(e.Message);
++            _ = _messageReceived?.Set();
++        }
++    }
++}
+diff --git a/src/Renci.SshNet/IGssapiContext.cs b/src/Renci.SshNet/IGssapiContext.cs
+new file mode 100644
+index 0000000..89d9572
+--- /dev/null
++++ b/src/Renci.SshNet/IGssapiContext.cs
+@@ -0,0 +1,28 @@
++namespace Renci.SshNet
++{
++    /// <summary>
++    /// The client side of one GSS-API security context for the Kerberos V5 mechanism
++    /// (OID 1.2.840.113554.1.2.2), as used by <see cref="GssapiWithMicAuthenticationMethod"/>.
++    /// </summary>
++    /// <remarks>
++    /// Implementations wrap the platform's GSS-API or SSPI. Errors are reported by throwing;
++    /// the exception ends the connection attempt.
++    /// </remarks>
++    public interface IGssapiContext
++    {
++        /// <summary>
++        /// Performs one step of <c>GSS_Init_sec_context</c>.
++        /// </summary>
++        /// <param name="inputToken">The token from the server, or <see langword="null"/> for the first call.</param>
++        /// <param name="isComplete"><see langword="true"/> when the context is established.</param>
++        /// <returns>The token to send to the server; empty when there is none.</returns>
++        byte[] Step(byte[] inputToken, out bool isComplete);
++
++        /// <summary>
++        /// Computes <c>GSS_GetMIC</c> over <paramref name="message"/> with the established context.
++        /// </summary>
++        /// <param name="message">The data to sign.</param>
++        /// <returns>The MIC token.</returns>
++        byte[] GetMic(byte[] message);
++    }
++}
+diff --git a/src/Renci.SshNet/Messages/Authentication/GssapiErrorMessage.cs b/src/Renci.SshNet/Messages/Authentication/GssapiErrorMessage.cs
+new file mode 100644
+index 0000000..d5b1c37
+--- /dev/null
++++ b/src/Renci.SshNet/Messages/Authentication/GssapiErrorMessage.cs
+@@ -0,0 +1,58 @@
++using System;
++using System.Text;
++
++namespace Renci.SshNet.Messages.Authentication
++{
++    /// <summary>
++    /// Represents the SSH_MSG_USERAUTH_GSSAPI_ERROR message (RFC 4462).
++    /// </summary>
++    internal sealed class GssapiErrorMessage : Message
++    {
++        /// <inheritdoc/>
++        public override string MessageName
++        {
++            get { return "SSH_MSG_USERAUTH_GSSAPI_ERROR"; }
++        }
++
++        /// <inheritdoc/>
++        public override byte MessageNumber
++        {
++            get { return 64; }
++        }
++
++        /// <summary>
++        /// Gets the GSS-API major status.
++        /// </summary>
++        public uint MajorStatus { get; private set; }
++
++        /// <summary>
++        /// Gets the mechanism-specific minor status.
++        /// </summary>
++        public uint MinorStatus { get; private set; }
++
++        /// <summary>
++        /// Gets the error message.
++        /// </summary>
++        public string Message { get; private set; }
++
++        /// <inheritdoc/>
++        protected override void LoadData()
++        {
++            MajorStatus = ReadUInt32();
++            MinorStatus = ReadUInt32();
++            Message = ReadString(Encoding.UTF8);
++            _ = ReadString(Ascii); // language tag
++        }
++
++        /// <inheritdoc/>
++        protected override void SaveData()
++        {
++            throw new NotSupportedException();
++        }
++
++        internal override void Process(Session session)
++        {
++            session.OnGssapiMessageReceived(this);
++        }
++    }
++}
+diff --git a/src/Renci.SshNet/Messages/Authentication/GssapiErrorTokenMessage.cs b/src/Renci.SshNet/Messages/Authentication/GssapiErrorTokenMessage.cs
+new file mode 100644
+index 0000000..b001139
+--- /dev/null
++++ b/src/Renci.SshNet/Messages/Authentication/GssapiErrorTokenMessage.cs
+@@ -0,0 +1,51 @@
++using System;
++
++namespace Renci.SshNet.Messages.Authentication
++{
++    /// <summary>
++    /// Represents the SSH_MSG_USERAUTH_GSSAPI_ERRTOK message (RFC 4462).
++    /// </summary>
++    internal sealed class GssapiErrorTokenMessage : Message
++    {
++        /// <summary>
++        /// Initializes a new instance of the <see cref="GssapiErrorTokenMessage"/> class.
++        /// </summary>
++        public GssapiErrorTokenMessage()
++        {
++        }
++
++        /// <inheritdoc/>
++        public override string MessageName
++        {
++            get { return "SSH_MSG_USERAUTH_GSSAPI_ERRTOK"; }
++        }
++
++        /// <inheritdoc/>
++        public override byte MessageNumber
++        {
++            get { return 65; }
++        }
++
++        /// <summary>
++        /// Gets the GSS-API error token.
++        /// </summary>
++        public byte[] Token { get; private set; }
++
++        /// <inheritdoc/>
++        protected override void LoadData()
++        {
++            Token = ReadBinary();
++        }
++
++        /// <inheritdoc/>
++        protected override void SaveData()
++        {
++            throw new NotSupportedException();
++        }
++
++        internal override void Process(Session session)
++        {
++            session.OnGssapiMessageReceived(this);
++        }
++    }
++}
+diff --git a/src/Renci.SshNet/Messages/Authentication/GssapiMicMessage.cs b/src/Renci.SshNet/Messages/Authentication/GssapiMicMessage.cs
+new file mode 100644
+index 0000000..3d754f3
+--- /dev/null
++++ b/src/Renci.SshNet/Messages/Authentication/GssapiMicMessage.cs
+@@ -0,0 +1,59 @@
++using System;
++
++namespace Renci.SshNet.Messages.Authentication
++{
++    /// <summary>
++    /// Represents the SSH_MSG_USERAUTH_GSSAPI_MIC message (RFC 4462).
++    /// </summary>
++    internal sealed class GssapiMicMessage : Message
++    {
++        /// <summary>
++        /// Initializes a new instance of the <see cref="GssapiMicMessage"/> class.
++        /// </summary>
++        /// <param name="mic">The MIC over the session data.</param>
++        public GssapiMicMessage(byte[] mic)
++        {
++            Mic = mic;
++        }
++
++        /// <inheritdoc/>
++        public override string MessageName
++        {
++            get { return "SSH_MSG_USERAUTH_GSSAPI_MIC"; }
++        }
++
++        /// <inheritdoc/>
++        public override byte MessageNumber
++        {
++            get { return 66; }
++        }
++
++        /// <summary>
++        /// Gets the MIC over the session data.
++        /// </summary>
++        public byte[] Mic { get; private set; }
++
++        /// <inheritdoc/>
++        protected override int BufferCapacity
++        {
++            get { return base.BufferCapacity + 4 + Mic.Length; }
++        }
++
++        /// <inheritdoc/>
++        protected override void LoadData()
++        {
++            throw new NotSupportedException();
++        }
++
++        /// <inheritdoc/>
++        protected override void SaveData()
++        {
++            WriteBinaryString(Mic);
++        }
++
++        internal override void Process(Session session)
++        {
++            throw new NotSupportedException();
++        }
++    }
++}
+diff --git a/src/Renci.SshNet/Messages/Authentication/GssapiResponseMessage.cs b/src/Renci.SshNet/Messages/Authentication/GssapiResponseMessage.cs
+new file mode 100644
+index 0000000..a50244f
+--- /dev/null
++++ b/src/Renci.SshNet/Messages/Authentication/GssapiResponseMessage.cs
+@@ -0,0 +1,51 @@
++using System;
++
++namespace Renci.SshNet.Messages.Authentication
++{
++    /// <summary>
++    /// Represents the SSH_MSG_USERAUTH_GSSAPI_RESPONSE message (RFC 4462).
++    /// </summary>
++    internal sealed class GssapiResponseMessage : Message
++    {
++        /// <summary>
++        /// Initializes a new instance of the <see cref="GssapiResponseMessage"/> class.
++        /// </summary>
++        public GssapiResponseMessage()
++        {
++        }
++
++        /// <inheritdoc/>
++        public override string MessageName
++        {
++            get { return "SSH_MSG_USERAUTH_GSSAPI_RESPONSE"; }
++        }
++
++        /// <inheritdoc/>
++        public override byte MessageNumber
++        {
++            get { return 60; }
++        }
++
++        /// <summary>
++        /// Gets the mechanism OID the server chose, DER encoded.
++        /// </summary>
++        public byte[] MechanismOid { get; private set; }
++
++        /// <inheritdoc/>
++        protected override void LoadData()
++        {
++            MechanismOid = ReadBinary();
++        }
++
++        /// <inheritdoc/>
++        protected override void SaveData()
++        {
++            throw new NotSupportedException();
++        }
++
++        internal override void Process(Session session)
++        {
++            session.OnGssapiMessageReceived(this);
++        }
++    }
++}
+diff --git a/src/Renci.SshNet/Messages/Authentication/GssapiTokenMessage.cs b/src/Renci.SshNet/Messages/Authentication/GssapiTokenMessage.cs
+new file mode 100644
+index 0000000..5fdc5d2
+--- /dev/null
++++ b/src/Renci.SshNet/Messages/Authentication/GssapiTokenMessage.cs
+@@ -0,0 +1,64 @@
++namespace Renci.SshNet.Messages.Authentication
++{
++    /// <summary>
++    /// Represents the SSH_MSG_USERAUTH_GSSAPI_TOKEN message (RFC 4462).
++    /// </summary>
++    internal sealed class GssapiTokenMessage : Message
++    {
++        /// <summary>
++        /// Initializes a new instance of the <see cref="GssapiTokenMessage"/> class.
++        /// </summary>
++        public GssapiTokenMessage()
++        {
++        }
++
++        /// <summary>
++        /// Initializes a new instance of the <see cref="GssapiTokenMessage"/> class.
++        /// </summary>
++        /// <param name="token">The GSS-API token.</param>
++        public GssapiTokenMessage(byte[] token)
++        {
++            Token = token;
++        }
++
++        /// <inheritdoc/>
++        public override string MessageName
++        {
++            get { return "SSH_MSG_USERAUTH_GSSAPI_TOKEN"; }
++        }
++
++        /// <inheritdoc/>
++        public override byte MessageNumber
++        {
++            get { return 61; }
++        }
++
++        /// <summary>
++        /// Gets the GSS-API token.
++        /// </summary>
++        public byte[] Token { get; private set; }
++
++        /// <inheritdoc/>
++        protected override int BufferCapacity
++        {
++            get { return base.BufferCapacity + 4 + Token.Length; }
++        }
++
++        /// <inheritdoc/>
++        protected override void LoadData()
++        {
++            Token = ReadBinary();
++        }
++
++        /// <inheritdoc/>
++        protected override void SaveData()
++        {
++            WriteBinaryString(Token);
++        }
++
++        internal override void Process(Session session)
++        {
++            session.OnGssapiMessageReceived(this);
++        }
++    }
++}
+diff --git a/src/Renci.SshNet/Messages/Authentication/RequestMessageGssapi.cs b/src/Renci.SshNet/Messages/Authentication/RequestMessageGssapi.cs
+new file mode 100644
+index 0000000..74d561a
+--- /dev/null
++++ b/src/Renci.SshNet/Messages/Authentication/RequestMessageGssapi.cs
+@@ -0,0 +1,40 @@
++namespace Renci.SshNet.Messages.Authentication
++{
++    /// <summary>
++    /// Represents a "gssapi-with-mic" SSH_MSG_USERAUTH_REQUEST message offering one mechanism (RFC 4462 section 3.2).
++    /// </summary>
++    internal sealed class RequestMessageGssapi : RequestMessage
++    {
++        /// <summary>
++        /// Initializes a new instance of the <see cref="RequestMessageGssapi"/> class.
++        /// </summary>
++        /// <param name="serviceName">The name of the service.</param>
++        /// <param name="username">The user name.</param>
++        /// <param name="mechanismOid">The DER encoded mechanism OID.</param>
++        public RequestMessageGssapi(ServiceName serviceName, string username, byte[] mechanismOid)
++            : base(serviceName, username, "gssapi-with-mic")
++        {
++            MechanismOid = mechanismOid;
++        }
++
++        /// <summary>
++        /// Gets the DER encoded mechanism OID.
++        /// </summary>
++        public byte[] MechanismOid { get; }
++
++        /// <inheritdoc/>
++        protected override int BufferCapacity
++        {
++            get { return base.BufferCapacity + 4 + 4 + MechanismOid.Length; }
++        }
++
++        /// <inheritdoc/>
++        protected override void SaveData()
++        {
++            base.SaveData();
++
++            Write(1U);
++            WriteBinaryString(MechanismOid);
++        }
++    }
++}
+diff --git a/src/Renci.SshNet/Session.cs b/src/Renci.SshNet/Session.cs
+index ac548b2..2c1f206 100644
+--- a/src/Renci.SshNet/Session.cs
++++ b/src/Renci.SshNet/Session.cs
+@@ -402,6 +402,11 @@ public string ClientVersion
+         /// </summary>
+         internal event EventHandler<MessageEventArgs<PublicKeyMessage>> UserAuthenticationPublicKeyReceived;
+ 
++        /// <summary>
++        /// Occurs when a GSS-API authentication message (RFC 4462) is received from the server.
++        /// </summary>
++        internal event EventHandler<MessageEventArgs<Message>> GssapiMessageReceived;
++
+         /// <summary>
+         /// Occurs when <see cref="KeyExchangeDhGroupExchangeGroup"/> message is received from the server.
+         /// </summary>
+@@ -1665,6 +1670,11 @@ internal void OnUserAuthenticationPublicKeyReceived(PublicKeyMessage message)
+             UserAuthenticationPublicKeyReceived?.Invoke(this, new MessageEventArgs<PublicKeyMessage>(message));
+         }
+ 
++        internal void OnGssapiMessageReceived(Message message)
++        {
++            GssapiMessageReceived?.Invoke(this, new MessageEventArgs<Message>(message));
++        }
++
+         /// <summary>
+         /// Called when <see cref="GlobalRequestMessage"/> message received.
+         /// </summary>
+diff --git a/src/Renci.SshNet/SshMessageFactory.cs b/src/Renci.SshNet/SshMessageFactory.cs
+index 9985e16..e411505 100644
+--- a/src/Renci.SshNet/SshMessageFactory.cs
++++ b/src/Renci.SshNet/SshMessageFactory.cs
+@@ -56,7 +56,11 @@ internal sealed class SshMessageFactory
+                 new MessageMetadata<KeyExchangeDhReplyMessage>(29, "SSH_MSG_KEXDH_REPLY", 31),
+                 new MessageMetadata<KeyExchangeDhGroupExchangeReply>(30, "SSH_MSG_KEX_DH_GEX_REPLY", 33),
+                 new MessageMetadata<KeyExchangeEcdhReplyMessage>(31, "SSH_MSG_KEX_ECDH_REPLY", 31),
+-                new MessageMetadata<KeyExchangeHybridReplyMessage>(32, "SSH_MSG_KEX_HYBRID_REPLY", 31)
++                new MessageMetadata<KeyExchangeHybridReplyMessage>(32, "SSH_MSG_KEX_HYBRID_REPLY", 31),
++                new MessageMetadata<GssapiResponseMessage>(33, "SSH_MSG_USERAUTH_GSSAPI_RESPONSE", 60),
++                new MessageMetadata<GssapiTokenMessage>(34, "SSH_MSG_USERAUTH_GSSAPI_TOKEN", 61),
++                new MessageMetadata<GssapiErrorMessage>(35, "SSH_MSG_USERAUTH_GSSAPI_ERROR", 64),
++                new MessageMetadata<GssapiErrorTokenMessage>(36, "SSH_MSG_USERAUTH_GSSAPI_ERRTOK", 65)
+             };
+ 
+         private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
+diff --git a/version.json b/version.json
+index 47fd8a1..0c7ecab 100644
+--- a/version.json
++++ b/version.json
+@@ -1,6 +1,6 @@
+ {
+   "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
+-  "version": "2026.0.1",
++  "version": "2026.0.1-gssapi.1",
+   "assemblyVersion": {
+     "precision": "revision"
+   },

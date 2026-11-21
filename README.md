@@ -2,8 +2,9 @@
 
 **fkshh** is a fast, modern SSH client for Windows. One host per tab, a real
 xterm-compatible terminal (the Windows Terminal control), a session manager
-with folders, saved passwords and sessions that connect at startup, and a
-deliberately modern algorithm allow-list. One self-contained `.exe`, nothing to
+with folders, saved passwords and sessions that connect at startup, Kerberos
+single sign-on, automatic reconnect, your choice of fonts, and a deliberately
+modern algorithm allow-list. One self-contained `.exe`, nothing to
 install.
 
 ## Get it
@@ -14,7 +15,7 @@ In PowerShell:
 ```powershell
 git clone https://scm.safehex.se/bmr/shh.git fkshh
 cd fkshh
-.\build.ps1          # runs the tests, then builds .\Ssh.App.exe
+.\build.ps1          # builds SSH.NET with the Kerberos patch, runs the tests, builds .\Ssh.App.exe
 .\Ssh.App.exe
 ```
 
@@ -83,15 +84,23 @@ the right.
 1. **Host** and **port**. You can also type `user@host:port` in the host field
    (or pick a recent target from its list); fkshh splits it into host, user
    and port.
-2. **User.** Left empty, it's your Windows user name, as with `ssh`.
+2. **User.** Left empty, **if empty** decides, as in PuTTY: `Windows user`
+   (the default, as with `ssh`) logs in as your Windows user name; `ask
+   (login as)` says `login as: enter the user name` when you connect and
+   waits for it.
 3. **Auth:**
    - **key:** pick `default` (the keys OpenSSH tries: `~/.ssh/id_rsa`,
      `id_ecdsa`, `id_ed25519`), one of your `~/.ssh/id_*` keys, or
      **Browse…** for any other key file. An encrypted key asks for its
      passphrase in place; passphrases are never saved.
    - **password:** type it. Tick **save password** to keep it for next time.
+   - **kerberos:** nothing to type. fkshh asks Windows for your logon's
+     Kerberos ticket for `host/<host as typed>` and logs in with
+     `gssapi-with-mic`, as PuTTY does (see [Kerberos](#kerberos)).
 4. **Terminal:** `xterm-256color` suits every modern server; `xterm-direct`
    for 24-bit colour in programs that support it; `xterm` for old servers.
+   Next to it, **font** and **size** for this connection's terminal; `default`
+   and empty use the [Settings](#settings) page's.
 5. **Connect**, or press Enter. The first connection to a host shows its key's
    fingerprint and asks, with **No** as the default.
 
@@ -138,6 +147,81 @@ and your config is never changed. Terminals keep running behind the page.
 
 ![The Sessions page](documentation/images/sessions-page.png)
 
+### Advanced options
+
+**Show Advanced** in the connect form opens the options most connections never
+need. They are saved with the session, and a session that uses one opens with
+them shown. Empty (or `default`) uses the [Settings](#settings) page's value.
+
+| Option | What it does |
+|---|---|
+| keepalive | seconds between keepalive messages, so idle connections through firewalls stay up; `0` turns them off. Empty: 30 s |
+| compression | `zlib` compresses after login (`zlib@openssh.com`, like `ssh -C`), worth it on slow links only; `off`; `default` (off). The status line shows `zlib` when it is on |
+| environment | `NAME=value` per line, sent to the server as `env` requests. The server's `AcceptEnv` decides; names it refuses show in the status line (`env not accepted: …`) |
+| forwards | port forwards, one per line, as OpenSSH writes them (below) |
+
+```
+L 8080:intranet:80        local: 127.0.0.1:8080 here → intranet:80, reached from the server
+R 9000:127.0.0.1:22       remote: the server's 127.0.0.1:9000 → 127.0.0.1:22 here
+D 1080                    dynamic: a SOCKS4/5 proxy on 127.0.0.1:1080
+L 0.0.0.0:8080:db:5432    an address first: listen there instead of 127.0.0.1
+L [::1]:8080:[fe80::1]:80 IPv6 in brackets
+```
+
+Every forward listens on 127.0.0.1 (this machine's for `L` and `D`, the
+server's for `R`) unless you type an address. Active forwards show in the
+status line (`fwd L 8080, D 1080`). One that can't listen (the port is taken,
+or the server refuses) is named there (`fwd failed: L 8080 (…)`) and the
+session carries on; if the target behind a forward is down, only that one
+connection closes.
+
+### Settings
+
+**Settings** (top right, next to Sessions) sets what every session uses when it
+says `default`, and the look of the interface. **Save** applies it at once,
+also to connected tabs; leaving the page without saving drops the changes.
+
+| Setting | Default | Per connection |
+|---|---|---|
+| interface font | Cascadia Mono (installed monospace families only) | – |
+| terminal font, size | Cascadia Mono, 10 pt (6–36) | font, size |
+| keepalive | 30 s (0 off, up to 3600) | keepalive |
+| compression | off | compression |
+
+Settings live in `%APPDATA%\ssh\settings.json`; sessions in
+`%APPDATA%\ssh\sessions.json`. Neither holds a password or key.
+
+### When the connection drops
+
+If the connection breaks (the network goes, the server restarts) and you didn't
+`exit` or press **Disconnect**, the tab keeps its terminal and scrollback and
+says so:
+
+```
+[connection lost: An established connection was aborted by the server · reconnecting every 15 s · r retries now]
+[reconnected after 3 attempts]
+```
+
+- It tries again every **15 s**. Press `r` to try now.
+- After **5 minutes** of failures it stops and waits:
+  `[could not reconnect for 5 minutes: … · press r to retry]`. `r` tries and
+  starts another five minutes; Escape gives up and shows the connect screen.
+- Key, Kerberos and saved-password sessions retry on their own. One that
+  needed a typed password or passphrase waits for `r`, which opens the form
+  and asks for it: fkshh never keeps a typed secret.
+- A refused login or a changed host key stops at once with the reason; it is
+  never retried.
+
+### Kerberos
+
+Pick **kerberos** as auth on a domain-joined Windows logon. fkshh asks Windows
+(SSPI) for your ticket for `host/<host as typed>`, so the server's principal
+must be known to the domain under that name: if the short name fails with
+`kerberos: the domain does not know host/x`, type the host's full name. Your
+ticket is never forwarded to the server, and GSSAPI key exchange is not used,
+so the host key is still checked first. Kerberos needs no password, so a
+session with it reconnects on its own.
+
 ### In the terminal
 
 | | |
@@ -159,9 +243,11 @@ The plan and its standing decisions are in [PLAN.md](PLAN.md); the look is
 - Windows 10/11 (x64). Nothing else to install: the terminal is a native
   control inside the exe.
 - .NET 11 SDK (`11.0.100` used here) to build.
+- git and network access on the first build: SSH.NET is fetched from its
+  repository and built with the Kerberos patch (section Notes).
 - WSL with an Ubuntu distribution for the live tests. The tests use the WSL
-  sshd fixture on `localhost:2222–2224`; without it they are **Inconclusive**,
-  so `dotnet test` stays green on a machine without WSL.
+  sshd fixture on `localhost:2222–2225` and its Kerberos KDC; without it they
+  are **Inconclusive**, so `dotnet test` stays green on a machine without WSL.
 
 ## Build
 
@@ -173,13 +259,14 @@ The plan and its standing decisions are in [PLAN.md](PLAN.md); the look is
 ```
 
 `build.ps1` publishes the single-file exe (section Publish) and copies it to
-the repository root as `Ssh.App.exe` (gitignored). For a plain build:
-`dotnet build ssh.slnx -c Release`.
+the repository root as `Ssh.App.exe` (gitignored). For a plain build, after
+one `.\build.ps1` (or `.\external\sshnet\build.ps1`) has made the SSH.NET
+package: `dotnet build ssh.slnx -c Release`.
 
 ## Tests
 
 ```powershell
-# fixture: three sshd instances, keys, user; idempotent
+# fixture: four sshd instances, a Kerberos KDC, keys, user; idempotent
 wsl.exe -e bash tests/sshd/up.sh
 
 dotnet test tests/Ssh.Tests/Ssh.Tests.csproj -c Release
@@ -195,6 +282,14 @@ The fixture creates:
 | modern | 2222 | key or password, allow-list algorithms only |
 | kbd | 2223 | key or keyboard-interactive password |
 | legacy | 2224 | legacy algorithms only, so the client must refuse at kex |
+| kerberos | 2225 | Kerberos (`gssapi-with-mic`, realm `SSHTEST.TEST`) or password; no keys |
+
+The KDC for `SSHTEST.TEST` listens on `127.0.0.1:8888` inside WSL; its
+config, database and sshd's keytab are in `tests/sshd/out/krb5` (the distro's
+`/etc/krb5.conf` is not used). Windows cannot use that realm without system
+changes, so the Kerberos live tests make their tokens with MIT GSS-API in WSL
+(`tests/sshd/gss_client.sh`). The app's own Kerberos (Windows SSPI) is tested
+by hand against a domain host.
 
 Generated keys, the random password and the logs live in `tests/sshd/out/`
 (gitignored). The password is in `out/password`; the encrypted key's passphrase
@@ -207,7 +302,7 @@ When trying the fixture by hand, point the key field at the **absolute path** of
 only `~/.ssh/id_*`. With your own key the fixture refuses it, and the message
 names the key: `authentication failed: the server refused the key ~/.ssh/id_ed25519`.
 
-The 122 unit and live tests cover:
+The 162 unit and live tests cover:
 - **known_hosts:** parsing, matching and appending, with hashed, wildcard and
   negated patterns, `@revoked` including `@revoked *`, and host names
   lowercased and IP literals canonical, as ssh(1) does. Host names that would
@@ -227,19 +322,36 @@ The 122 unit and live tests cover:
 - **Live behaviour:**
   - all three key types, RSA signing with `rsa-sha2-512`, encrypted and wrong
     keys, password and keyboard-interactive;
+  - Kerberos (`gssapi-with-mic`, MIC checked by sshd), a refused principal,
+    a context error, and a server without Kerberos;
   - default key lookup in `~/.ssh` (or `SSH_KEY_DIR`), unencrypted keys
     offered together, and the encrypted one prompting;
   - ML-KEM negotiation, `TERM`/`COLORTERM`, every terminal type, the legacy
     failure before auth;
   - unknown, changed and revoked host keys, and preferring a host key type
     known_hosts already holds;
-  - 32 MB of output not kept in memory after delivery.
+  - 32 MB of output not kept in memory after delivery;
+  - compression (`zlib@openssh.com`, 200 000 lines through it intact),
+    environment variables accepted and refused, local, remote and SOCKS5
+    forwards, and a forward whose port is taken;
+  - a cut connection told apart from `exit`, and which failures are worth
+    retrying.
+- **Settings and parsers:** `settings.json` round-trip and bad files, font
+  and keepalive limits, monospace detection, environment lines, and port
+  forward lines (good, bad, IPv6, limits).
 
-The 35 acceptance tests (`TestCategory=Acceptance`, only with
+The 39 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through `AcceptanceTests`. The 12 for
 the basic app (host keys, key types, colours, programs, flood, five tabs, copy
 gestures, cursor blink) are also `TestCategory=Regression` and run only with
-`-Full`; the default run is the new functions (23 tests, about a minute and a half).
+`-Full`; the default run is the new functions (27 tests, about two minutes).
+Each test window takes focus: don't type while they run.
+
+The app reads these variables so tests never touch your own files or wait
+minutes: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`, `SSH_CONFIG`,
+`SSH_KEY_DIR`, `SSH_CREDENTIAL_PREFIX` (paths and the Credential Manager
+prefix), and `SSH_RECONNECT_INTERVAL` / `SSH_RECONNECT_GIVEUP` (seconds;
+15 and 300 otherwise).
 
 ## Smoke test
 
@@ -289,8 +401,10 @@ fresh local build.
 
 ## What fkshh does
 
-Revision 1, plus saved sessions from revision 2 and the host editor from
-revision 3.
+Revision 1, plus saved sessions (revision 2), the host editor (3), the
+console list and saved passwords (4), the connect screen (5), Kerberos (6),
+reconnect (8), and settings, fonts, advanced options and port forwarding
+(revision 7, steps 1–3). [PLAN.md](PLAN.md) has each in full.
 
 - **Host keys:** `user@host[:port]`, checked against `~/.ssh/known_hosts`
   (plain, hashed, patterns, `[host]:port`, `@revoked`; `@cert-authority`
@@ -300,10 +414,16 @@ revision 3.
   - A changed key is a hard failure with no override.
   - Key types already on record are preferred in negotiation.
 - **Authentication:** private keys (OpenSSH ed25519/ecdsa/rsa with
-  `rsa-sha2-*`) or a password sent as `password` or `keyboard-interactive`.
-  Encrypted keys prompt in place for the passphrase; nothing is persisted.
+  `rsa-sha2-*`), a password sent as `password` or `keyboard-interactive`, or
+  Kerberos as `gssapi-with-mic` through Windows SSPI (no delegation, no
+  GSSAPI key exchange). Encrypted keys prompt in place for the passphrase;
+  nothing is persisted.
+  - **An empty user** is the Windows user name, or (per session, `ask (login
+    as)`) asked for when connecting, as PuTTY's "when username is not
+    specified".
 - **Saved sessions:** named local profiles remember the target, folder,
-  `key`/`password` choice, key path, terminal type and whether to connect at
+  `key`/`password`/`kerberos` choice, key path, terminal type, terminal font,
+  the empty-user choice, the advanced options and whether to connect at
   startup. Profiles are in `%APPDATA%\ssh\sessions.json` (`SSH_SESSIONS`
   overrides it for tests).
   - **The connect screen** (revision 5): every tab that is not connected shows
@@ -363,11 +483,21 @@ revision 3.
   - `Ctrl+Shift+V` and right-click paste, bracketed when the program asked.
 - **Mouse:** reported to programs that ask for it (tmux, vim, htop), in SGR or
   legacy encoding.
+- **Settings page:** interface font, default terminal font and size,
+  default keepalive and compression; applied at once to connected tabs.
+- **Advanced options** per connection: keepalive, `zlib@openssh.com`
+  compression (opt-in on the allow-list), environment variables and port
+  forwards (local, remote, dynamic SOCKS4/5).
+- **Reconnect:** a lost connection keeps the tab's terminal, retries every
+  15 s for 5 minutes, then waits for `r`; never for refusals, never with a
+  typed secret.
 - **Status line:** the negotiated KEX, cipher, host-key algorithm,
-  fingerprint, terminal type and grid size.
+  fingerprint, terminal type and grid size; `zlib`, active and failed
+  forwards and refused environment variables when there are any.
 
-Not supported: agent/Pageant, port forwarding, SFTP, jump hosts, `Match`
-blocks, certificates, a Log page, a light theme. Passphrases are never saved.
+Not supported yet: proxies, jump hosts, agent/Pageant, certificates (the
+next steps of [PLAN.md](PLAN.md) section 13); SFTP, `Match` blocks, a Log
+page, a light theme. Passphrases are never saved.
 
 ## Notes from the implementation
 
@@ -425,6 +555,27 @@ ramp and 24-bit colours pixel by pixel.
 hidden, not destroyed, so their scrollback and programs survive. Five
 connected tabs running `top` use about 264 MB, all in one process.
 
+**Exit or loss.** SSH.NET raises `ShellStream.Closed` only for the server's
+channel close, never for a broken connection, so that is what tells an `exit`
+from a loss. After an `exit` OpenSSH drops TCP at once and SSH.NET raises
+`Closed` on another thread, so `Session` waits up to 500 ms for it before
+calling the end a loss.
+
+**Reconnect keeps the scrollback in place.** Resetting the scroll region
+homes the cursor, and leaving the alternate screen restores a saved cursor
+even when none was saved; the reset after a disconnect therefore saves and
+restores the cursor around the one and only leaves the alternate screen when
+the terminal is on it (`VtModes.AlternateScreen`).
+
+**SSH.NET with the Kerberos patch.** SSH.NET has no GSS-API support and keeps
+what it would need internal. `external/sshnet/build.ps1` fetches upstream's
+2026.0.1 tag by commit, applies `external/sshnet/gssapi.patch`
+(`IGssapiContext`, `GssapiWithMicAuthenticationMethod`, RFC 4462 messages)
+and packs `SSH.NET 2026.0.1-gssapi.1` into `external/sshnet/packages`
+(gitignored), which `nuget.config` makes the only source for SSH.NET. A change
+to the patch needs a new version there and in `Ssh.App.csproj`, because NuGet
+caches packages by version.
+
 **SSH.NET 2026.0.1 environment request.** A public `env` channel request does
 not exist in SSH.NET 2026.0.1:
 - `EnvironmentVariableRequestInfo` and
@@ -473,12 +624,16 @@ made-up saved sessions and the WSL test server, written to `documentation/images
 ## Layout
 
 ```
-ssh.slnx, Directory.Build.props, build.ps1, smoke.ps1
+ssh.slnx, Directory.Build.props, nuget.config, build.ps1, smoke.ps1
 AGENTS.md (how the project is kept)
 src/Ssh.App/        WPF app, Theme.xaml, Session.cs, KnownHosts.cs, AllowList.cs,
-                    TerminalBridge.cs, PasteFilter.cs, SavedSession.cs
+                    TerminalBridge.cs, PasteFilter.cs, SavedSession.cs, Kerberos.cs,
+                    AppSettings.cs + SettingsPage (settings.json), PortForward.cs
 tests/Ssh.Tests/    KnownHostsTests, AllowListTests, TerminalBridgeTests, LiveTests,
-                    SavedSessionStoreTests, AcceptanceTests (+ AppDriver), Benchmarks
-tests/sshd/         up.sh, down.sh, modern.conf, kbd.conf, legacy.conf
+                    SavedSessionStoreTests, AppSettingsTests, PortForwardTests,
+                    AcceptanceTests (+ AppDriver), WslKerberosContext, Benchmarks
+tests/sshd/         up.sh, down.sh, modern.conf, kbd.conf, legacy.conf, kerberos.conf,
+                    gss_client.sh/.py (Kerberos tokens for LiveTests)
+external/sshnet/    gssapi.patch, build.ps1: SSH.NET with Kerberos
 documentation/      BENCHMARKS.md
 ```

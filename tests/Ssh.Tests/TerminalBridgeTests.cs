@@ -9,6 +9,21 @@ namespace Ssh.Tests;
 public sealed class TerminalBridgeTests
 {
     [TestMethod]
+    public void The_alternate_screen_is_tracked()
+    {
+        var modes = new VtModes();
+        Assert.IsFalse(modes.AlternateScreen);
+        modes.Feed("\u001b[?1049h");
+        Assert.IsTrue(modes.AlternateScreen, "vim, less, top");
+        modes.Feed("\u001b[?1049l");
+        Assert.IsFalse(modes.AlternateScreen);
+        modes.Feed("\u001b[?47h");
+        Assert.IsTrue(modes.AlternateScreen, "the old form");
+        modes.Feed("\u001b[?1047l");
+        Assert.IsFalse(modes.AlternateScreen);
+    }
+
+    [TestMethod]
     public void Mouse_and_paste_modes_follow_decset_and_decrst()
     {
         var modes = new VtModes();

@@ -1,0 +1,55 @@
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Ssh.App;
+
+namespace Ssh.Tests;
+
+[TestClass]
+public sealed class PortForwardTests
+{
+    [TestMethod]
+    [DataRow("L 8080:localhost:80", ForwardKind.Local, "127.0.0.1", 8080, "localhost", 80)]
+    [DataRow("l 0.0.0.0:8080:db.lan:5432", ForwardKind.Local, "0.0.0.0", 8080, "db.lan", 5432)]
+    [DataRow("R 9000:127.0.0.1:22", ForwardKind.Remote, "127.0.0.1", 9000, "127.0.0.1", 22)]
+    [DataRow("R 0.0.0.0:9000:localhost:22", ForwardKind.Remote, "0.0.0.0", 9000, "localhost", 22)]
+    [DataRow("D 1080", ForwardKind.Dynamic, "127.0.0.1", 1080, "", 0)]
+    [DataRow("D [::1]:1080", ForwardKind.Dynamic, "::1", 1080, "", 0)]
+    [DataRow("  L [::1]:8080:[fe80::1]:80  ", ForwardKind.Local, "::1", 8080, "fe80::1", 80)]
+    public void Forwards_parse_as_openssh_writes_them(string line, ForwardKind kind, string bind, int port, string host, int hostPort)
+    {
+        Assert.IsTrue(PortForward.TryParse(line, out PortForward? forward), line);
+        Assert.AreEqual(new PortForward(kind, bind, port, host, hostPort), forward);
+        Assert.IsTrue(PortForward.TryParse(forward.ToString(), out PortForward? again), forward.ToString());
+        Assert.AreEqual(forward, again, "ToString parses back");
+    }
+
+    [TestMethod]
+    [DataRow("X 1:a:2")]
+    [DataRow("L 8080")]
+    [DataRow("L8080:a:80")]
+    [DataRow("L 0:a:80")]
+    [DataRow("L 70000:a:80")]
+    [DataRow("L 8080:a:")]
+    [DataRow("L 8080:a b:80")]
+    [DataRow("D")]
+    [DataRow("D a:b:1080")]
+    [DataRow("L [::1:8080:a:80")]
+    [DataRow("R 9000:user@host:22")]
+    [DataRow("L 8080:a:80\u001b")]
+    public void Bad_forwards_are_refused(string line)
+    {
+        Assert.IsFalse(PortForward.TryParse(line, out _), line);
+        Assert.IsFalse(PortForward.TryParseAll(line, out _, out string error), line);
+        StringAssert.StartsWith(error, "forward: ");
+    }
+
+    [TestMethod]
+    public void A_list_ignores_blank_lines_and_has_a_limit()
+    {
+        Assert.IsTrue(PortForward.TryParseAll("L 8080:a:80\r\n\n   \nD 1080\n", out IReadOnlyList<PortForward> forwards, out _));
+        Assert.AreEqual("L 8080,D 1080", string.Join(",", forwards.Select(forward => forward.Display)));
+
+        string many = string.Join('\n', Enumerable.Range(1, 33).Select(i => $"D {1000 + i}"));
+        Assert.IsFalse(PortForward.TryParseAll(many, out _, out string error));
+        Assert.AreEqual("forward: at most 32", error);
+    }
+}

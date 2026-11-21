@@ -34,6 +34,8 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public string SessionsPath => Path.Combine(Directory_, "sessions.json");
 
+    public string SettingsPath => Path.Combine(Directory_, "settings.json");
+
     public string ConfigPath => Path.Combine(Directory_, "config");
 
     public string KeyDirectory => Path.Combine(Directory_, "keys");
@@ -48,6 +50,7 @@ internal sealed class AppDriver : IAsyncDisposable
         var info = new ProcessStartInfo(exe) { UseShellExecute = false };
         info.Environment["SSH_KNOWN_HOSTS"] = Path.Combine(directory, "known_hosts");
         info.Environment["SSH_SESSIONS"] = Path.Combine(directory, "sessions.json");
+        info.Environment["SSH_SETTINGS"] = Path.Combine(directory, "settings.json");
         info.Environment["SSH_CONFIG"] = Path.Combine(directory, "config");
         info.Environment["SSH_KEY_DIR"] = Path.Combine(directory, "keys");
         info.Environment["SSH_CREDENTIAL_PREFIX"] = PrefixFor(directory);

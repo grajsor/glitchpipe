@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -586,7 +587,11 @@ public sealed partial class AcceptanceTests
         }
 
         // Reconnecting one tab leaves the others closed. The password is asked
-        // again: it is never kept.
+        // again: it is never kept, so the tab waits for r, which opens the form
+        // with the password box (PLAN.md 14).
+        StringAssert.Contains(app.Text("StatusLine"), "press r to reconnect");
+        await pages[0].TypeAsync("r");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine") == "enter the password to reconnect", Short, "r asks for the password");
         Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value);
         app.SetValue("PasswordField", Password);
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
@@ -1140,6 +1145,207 @@ public sealed partial class AcceptanceTests
         }
 
         Assert.IsNull(app.SavedPassword("sshtest@127.0.0.1:2222"), "key auth forgets the saved password");
+    }
+
+    [TestMethod]
+    public async Task Empty_user_asks_like_putty_and_kerberos_is_offered()
+    {
+        await using AppDriver app = await StartAsync();
+
+        // "if empty: ask": Connect asks "login as" in the form and waits.
+        Assert.AreEqual($"Windows user ({Environment.UserName})", app.ComboSelection("UserModeCombo"), "the default, as ssh");
+        app.SetValue("TargetField", "127.0.0.1:2222");
+        app.SetValue("UserField", string.Empty);
+        app.SelectCombo("UserModeCombo", "ask (login as)");
+        app.SelectAuth("password");
+        app.SetValue("PasswordField", Password);
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine") == "login as: enter the user name", Short, "login as");
+        Assert.IsTrue(app.Get("UserField").Current.HasKeyboardFocus, "the user field waits for the name");
+        app.SetValue("UserField", "sshtest");
+        StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+        app.Invoke("DisconnectButton");
+
+        // Kerberos needs neither key nor password; SSPI has no ticket for the
+        // fixture realm, so the message comes from the Kerberos step.
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the connect screen");
+        app.SetValue("TargetField", "127.0.0.1:2225");
+        app.SelectAuth("kerberos");
+        Assert.IsFalse(app.IsShown("KeyPathField"), "kerberos has no key field");
+        Assert.IsFalse(app.IsShown("PasswordField"), "kerberos has no password field");
+        await app.PressConnectAsync(expectConnected: false, "127.0.0.1:2225");
+        StringAssert.StartsWith(app.Text("MessageLine"), "kerberos: ");
+
+        // Saved with an empty user and "Windows user": both kept as typed.
+        app.SetValue("UserField", string.Empty);
+        app.SelectCombo("UserModeCombo", $"Windows user ({Environment.UserName})");
+        app.SetValue("FormName", "krb");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.FindListItem("krb") is not null, Short, "the saved row");
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
+        JsonElement row = document.RootElement.GetProperty("sessions").EnumerateArray().Single();
+        Assert.AreEqual("kerberos", row.GetProperty("auth").GetString());
+        Assert.AreEqual(string.Empty, row.GetProperty("user").GetString());
+        Assert.IsFalse(row.GetProperty("askUser").GetBoolean());
+        Assert.AreEqual(string.Empty, row.GetProperty("keyPath").GetString());
+    }
+
+    [TestMethod]
+    public async Task A_lost_connection_retries_then_waits_for_r()
+    {
+        // 15 s and 5 minutes in the app; 1 s and 4 s here.
+        var env = new Dictionary<string, string> { ["SSH_RECONNECT_INTERVAL"] = "1", ["SSH_RECONNECT_GIVEUP"] = "4" };
+        await using AppDriver app = await StartAsync(env);
+        StringAssert.StartsWith(await app.ConnectAsync(Modern, keyPath: Out("client_ed25519")), "connected");
+        Term term = await app.ActiveTerminalAsync();
+
+        // The connection is cut: the terminal says so, keeps its scrollback and reconnects.
+        await term.RunAsync("echo before-$((1+1))");
+        await term.WaitForAsync("before-2");
+        await term.RunAsync("kill -9 $PPID");
+        await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
+        StringAssert.Contains(term.Text(), "reconnecting every 1 s · r retries now");
+        await term.WaitForAsync("[reconnected after 1 attempt]", TimeSpan.FromSeconds(15));
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected again");
+        StringAssert.Contains(term.Text(), "before-2", "the scrollback stays");
+
+        // The server stays away: after the give-up time the tab waits for r.
+        Note(Fixture("down.sh").Trim());
+        try
+        {
+            await term.WaitForAsync("[could not reconnect for 4 s: ", TimeSpan.FromSeconds(30));
+            StringAssert.Contains(app.Text("StatusLine"), "press r to reconnect");
+            Assert.IsFalse(app.IsShown("ConnectButton"), "the terminal stays, not the connect screen");
+        }
+        finally
+        {
+            StringAssert.Contains(Fixture("up.sh"), "fixture is up");
+        }
+
+        await term.TypeAsync("r");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), TimeSpan.FromSeconds(20), "r reconnects");
+
+        // exit is not a loss: the connect screen, no retry.
+        await term.RunAsync("exit");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the connect screen after exit");
+        StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · connection closed");
+    }
+
+    [TestMethod]
+    public async Task Advanced_options_reach_the_server_and_are_kept()
+    {
+        await using AppDriver app = await StartAsync();
+
+        // Hidden until asked for; "default" names the settings page's value.
+        Assert.IsFalse(app.IsShown("EnvironmentField"));
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("EnvironmentField"), Short, "the advanced options");
+        Assert.AreEqual("default (off)", app.ComboSelection("CompressionCombo"));
+        Assert.AreEqual("empty: 30 s", app.Text("KeepAliveHint"));
+
+        app.SetValue("EnvironmentField", "no equals here");
+        app.SetValue("TargetField", Modern);
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine").StartsWith("environment: ", StringComparison.Ordinal), Short, "a refused line");
+
+        app.SetValue("EnvironmentField", "LC_FKSHH_UI=from the form\nFKSHH_NOT_ACCEPTED=1");
+        app.SelectCombo("CompressionCombo", "zlib");
+        app.SetValue("KeepAliveField", "10");
+        int forward;
+        using (var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+        {
+            probe.Start();
+            forward = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        }
+
+        app.SetValue("ForwardsField", $"L {forward}:127.0.0.1:2222");
+        StringAssert.EndsWith(
+            await app.ConnectAsync(Modern, keyPath: Out("client_ed25519")),
+            $" · zlib · fwd L {forward} · env not accepted: FKSHH_NOT_ACCEPTED");
+        using (var client = new System.Net.Sockets.TcpClient())
+        {
+            await client.ConnectAsync(System.Net.IPAddress.Loopback, forward);
+            byte[] banner = new byte[7];
+            await client.GetStream().ReadExactlyAsync(banner);
+            Assert.AreEqual("SSH-2.0", System.Text.Encoding.ASCII.GetString(banner), "the forward reaches the server's sshd");
+        }
+
+        Term term = await app.ActiveTerminalAsync();
+        await term.RunAsync("echo \"ui-$LC_FKSHH_UI\"");
+        await term.WaitForAsync("ui-from the form");
+        app.Invoke("DisconnectButton");
+        await AppDriver.WaitAsync(() => app.IsShown("SaveSessionButton"), Short, "the connect screen");
+
+        // Saved with the session, and the Sessions page editor keeps what it does not show.
+        app.SetValue("FormName", "adv");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.FindListItem("adv") is not null, Short, "the saved row");
+        app.InvokeButton("Sessions");
+        await AppDriver.WaitAsync(() => app.IsShown("SessionsTable"), Short, "the table");
+        app.SelectDataItem("adv");
+        app.SetValue("EditorFolderField", "lab");
+        app.Invoke("SaveButton");
+        await AppDriver.WaitAsync(() => File.ReadAllText(app.SessionsPath).Contains("\"folder\": \"lab\"", StringComparison.Ordinal), Short, "the page's save");
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
+        JsonElement row = document.RootElement.GetProperty("sessions").EnumerateArray().Single();
+        Assert.AreEqual(10, row.GetProperty("keepAlive").GetInt32());
+        Assert.IsTrue(row.GetProperty("compression").GetBoolean());
+        Assert.AreEqual("LC_FKSHH_UI=from the form\nFKSHH_NOT_ACCEPTED=1", row.GetProperty("environment").GetString());
+        Assert.AreEqual($"L {forward}:127.0.0.1:2222", row.GetProperty("forwards").GetString());
+    }
+
+    [TestMethod]
+    public async Task Fonts_follow_the_settings_and_the_session()
+    {
+        await using AppDriver app = await StartAsync();
+
+        async Task<int> ColumnsAsync(string marker)
+        {
+            Term term = await app.ActiveTerminalAsync();
+            await term.RunAsync($"echo {marker}-$(tput cols)");
+            await AppDriver.WaitAsync(
+                () => System.Text.RegularExpressions.Regex.IsMatch(term.Text(), $@"{marker}-\d+"), Short, marker);
+            return int.Parse(System.Text.RegularExpressions.Regex.Match(term.Text(), $@"{marker}-(\d+)").Groups[1].Value, CultureInfo.InvariantCulture);
+        }
+
+        StringAssert.StartsWith(await app.ConnectAsync(Modern, Password), "connected");
+        int atDefault = await ColumnsAsync("first");
+
+        // A new default terminal size reaches the connected tab at once.
+        app.Invoke("SettingsButton");
+        await AppDriver.WaitAsync(() => app.IsShown("TerminalFontSizeField"), Short, "the settings page");
+        Assert.AreEqual("10", app.Value("TerminalFontSizeField"));
+        app.SetValue("TerminalFontSizeField", "99");
+        app.Invoke("SaveSettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "font size must be 6–36", Short, "a refused size");
+        Assert.IsFalse(File.Exists(app.SettingsPath), "nothing saved");
+        app.SetValue("TerminalFontSizeField", "14");
+        app.SelectCombo("InterfaceFontCombo", "Consolas");
+        app.Invoke("SaveSettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "saved");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
+        {
+            Assert.AreEqual(14, document.RootElement.GetProperty("terminalFontSize").GetInt32());
+            Assert.AreEqual("Consolas", document.RootElement.GetProperty("interfaceFont").GetString());
+        }
+
+        // The interface font is applied in place (the Mono resource is dynamic).
+        var text = (TextPattern)app.Get("TerminalFontSizeField").GetCurrentPattern(TextPattern.Pattern);
+        // UIA reports the family with Theme.xaml's fallbacks: "Consolas, Consolas, Courier New".
+        StringAssert.StartsWith((string)text.DocumentRange.GetAttributeValue(TextPattern.FontNameAttribute), "Consolas,");
+
+        app.Invoke("SettingsButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("TerminalFontSizeField"), Short, "back to the tab");
+        int atFourteen = await ColumnsAsync("second");
+        Assert.IsTrue(atFourteen < atDefault, $"14 pt has fewer columns than 10 pt: {atFourteen} vs {atDefault}");
+
+        // A session's own size wins over the default, and is saved with it.
+        app.Invoke("DisconnectButton");
+        await AppDriver.WaitAsync(() => app.IsShown("FontSizeField"), Short, "the connect screen");
+        app.SetValue("FontSizeField", "8");
+        StringAssert.StartsWith(await app.ConnectAsync(Modern, Password), "connected");
+        int atEight = await ColumnsAsync("third");
+        Assert.IsTrue(atEight > atDefault, $"8 pt has more columns than 10 pt: {atEight} vs {atDefault}");
     }
 
     [TestMethod]

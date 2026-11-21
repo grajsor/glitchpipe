@@ -1,0 +1,64 @@
+using System.Diagnostics;
+using Renci.SshNet;
+using Ssh.App;
+
+namespace Ssh.Tests;
+
+/// <summary>
+/// A Kerberos context from the WSL fixture's realm (tests/sshd/gss_client.sh):
+/// MIT GSS-API makes the tokens and the MIC, as Windows SSPI would for a
+/// domain. Windows cannot reach the fixture KDC without changing system
+/// settings, so this is how LiveTests prove the protocol end to end.
+/// </summary>
+internal sealed class WslKerberosContext : IGssapiContext, IDisposable
+{
+    private readonly Process _process;
+
+    public WslKerberosContext(string repoRoot, string service)
+    {
+        var info = new ProcessStartInfo("wsl.exe")
+        {
+            WorkingDirectory = repoRoot,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (string argument in new[] { "-e", "bash", "tests/sshd/gss_client.sh", service })
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        _process = Process.Start(info) ?? throw new InvalidOperationException("wsl.exe did not start");
+    }
+
+    public byte[] Step(byte[]? inputToken, out bool isComplete)
+    {
+        string[] answer = Ask($"step {(inputToken is null ? "-" : Convert.ToBase64String(inputToken))}").Split(' ');
+        isComplete = answer[1] == "1";
+        return answer[0] == "-" ? [] : Convert.FromBase64String(answer[0]);
+    }
+
+    public byte[] GetMic(byte[] message) => Convert.FromBase64String(Ask($"mic {Convert.ToBase64String(message)}"));
+
+    public void Dispose()
+    {
+        _process.StandardInput.Close();
+        if (!_process.WaitForExit(5000))
+        {
+            _process.Kill();
+        }
+
+        _process.Dispose();
+    }
+
+    private string Ask(string request)
+    {
+        _process.StandardInput.Write(request + "\n");
+        _process.StandardInput.Flush();
+        string answer = _process.StandardOutput.ReadLine() ?? "error gss_client.sh ended";
+        return answer.StartsWith("error ", StringComparison.Ordinal)
+            ? throw new SshConnectException($"kerberos: {answer[6..]}")
+            : answer;
+    }
+}

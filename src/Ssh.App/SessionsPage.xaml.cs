@@ -37,6 +37,7 @@ public partial class SessionsPage : UserControl
     public SessionsPage()
     {
         InitializeComponent();
+        EditorWindowsUserItem.Content = $"Windows user ({Environment.UserName})";
         _view = (ListCollectionView)CollectionViewSource.GetDefaultView(_sessions);
         _view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SavedSession.Folder)));
         HostTable.ItemsSource = _view;
@@ -391,7 +392,8 @@ public partial class SessionsPage : UserControl
         EditorHostField.Text = session.Host;
         EditorPortField.Text = session.Port.ToString(CultureInfo.InvariantCulture);
         EditorUserField.Text = session.User;
-        EditorAuthCombo.SelectedIndex = session.Auth == SavedSessionAuth.Key ? 0 : 1;
+        EditorUserModeCombo.SelectedIndex = session.AskUser ? 1 : 0;
+        EditorAuthCombo.SelectedIndex = (int)session.Auth;
         SessionView.ChooseKey(EditorKeyField, _keyOptions, session.KeyPath);
         EditorTerminalCombo.SelectedIndex = Array.IndexOf(TerminalTypes.All, session.Terminal);
         if (EditorTerminalCombo.SelectedIndex < 0)
@@ -421,6 +423,7 @@ public partial class SessionsPage : UserControl
         EditorHostField.Text = string.Empty;
         EditorPortField.Text = "22";
         EditorUserField.Text = string.Empty;
+        EditorUserModeCombo.SelectedIndex = 0;
         EditorAuthCombo.SelectedIndex = 0;
         SessionView.ChooseKey(EditorKeyField, _keyOptions, string.Empty);
         EditorTerminalCombo.SelectedIndex = 0;
@@ -453,12 +456,11 @@ public partial class SessionsPage : UserControl
             return;
         }
 
-        EditorKeyBox.Visibility = EditorAuthCombo.SelectedIndex == 1
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-        EditorKeyLabel.Visibility = EditorAuthCombo.SelectedIndex == 1
-            ? Visibility.Collapsed
-            : Visibility.Visible;
+        Visibility key = EditorAuthCombo.SelectedIndex == (int)SavedSessionAuth.Key
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        EditorKeyBox.Visibility = key;
+        EditorKeyLabel.Visibility = key;
         if (EditorKeyField.SelectedItem is null)
         {
             SessionView.ChooseKey(EditorKeyField, _keyOptions, string.Empty);
@@ -1117,16 +1119,19 @@ public partial class SessionsPage : UserControl
             return false;
         }
 
-        SavedSessionAuth auth = EditorAuthCombo.SelectedIndex == 1 ? SavedSessionAuth.Password : SavedSessionAuth.Key;
+        var auth = (SavedSessionAuth)EditorAuthCombo.SelectedIndex;
         string terminal = (EditorTerminalCombo.SelectedItem as ComboBoxItem)?.Content as string
             ?? TerminalTypes.Default;
-        session = new SavedSession
+        // Starts from the saved session: fields the page has no control for
+        // (fonts, advanced options) are kept, not reset.
+        session = (_saved ?? new SavedSession()) with
         {
             Name = EditorNameField.Text.Trim(),
             Folder = EditorFolderField.Text.Trim(),
             Host = EditorHostField.Text.Trim(),
             Port = port,
             User = EditorUserField.Text.Trim(),
+            AskUser = EditorUserModeCombo.SelectedIndex == 1,
             Auth = auth,
             KeyPath = auth == SavedSessionAuth.Key ? KeyFieldValue() : string.Empty,
             Terminal = terminal,
@@ -1149,7 +1154,7 @@ public partial class SessionsPage : UserControl
         error.StartsWith("port ", StringComparison.Ordinal) ? "port" :
         error.StartsWith("user ", StringComparison.Ordinal) ? "user" :
         error.StartsWith("key path ", StringComparison.Ordinal) ? "key" :
-        error.StartsWith("password auth ", StringComparison.Ordinal) ? "auth" :
+        error.EndsWith(" auth cannot store a key path", StringComparison.Ordinal) ? "auth" :
         error.StartsWith("terminal type ", StringComparison.Ordinal) ? "terminal" : string.Empty;
 
     private void ShowEditorError(string error, string field)
@@ -1188,7 +1193,7 @@ public partial class SessionsPage : UserControl
 
     private string DraftSignature()
     {
-        SavedSessionAuth auth = EditorAuthCombo.SelectedIndex == 1 ? SavedSessionAuth.Password : SavedSessionAuth.Key;
+        var auth = (SavedSessionAuth)EditorAuthCombo.SelectedIndex;
         string terminal = (EditorTerminalCombo.SelectedItem as ComboBoxItem)?.Content as string
             ?? TerminalTypes.Default;
         return string.Join('\u001f',
@@ -1197,8 +1202,9 @@ public partial class SessionsPage : UserControl
             EditorHostField.Text.Trim(),
             EditorPortField.Text.Trim(),
             EditorUserField.Text.Trim(),
+            EditorUserModeCombo.SelectedIndex == 1,
             auth,
-            auth == SavedSessionAuth.Password ? string.Empty : KeyFieldValue(),
+            auth == SavedSessionAuth.Key ? KeyFieldValue() : string.Empty,
             terminal);
     }
 
@@ -1208,8 +1214,9 @@ public partial class SessionsPage : UserControl
         session.Host,
         session.Port.ToString(CultureInfo.InvariantCulture),
         session.User,
+        session.AskUser,
         session.Auth,
-        session.Auth == SavedSessionAuth.Password ? string.Empty : session.KeyPath,
+        session.Auth == SavedSessionAuth.Key ? session.KeyPath : string.Empty,
         session.Terminal);
     private string CurrentName()
     {

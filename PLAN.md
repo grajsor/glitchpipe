@@ -12,7 +12,8 @@ Their full specification is in git history (`git show d5b2ce4:PLAN.md`).
 Section 1 keeps what still binds every change. Sections 2–8 are
 **revision 3: the host editor**; section 10 is **revision 4: the console
 list** (saved connections in the console, their menu and Properties, and
-saved passwords).
+saved passwords); section 11 is **revision 5: the connect screen**; section
+12 is **revision 6: Kerberos and the empty user**.
 
 ## 1. Standing decisions
 
@@ -24,13 +25,15 @@ saved passwords).
   - unknown keys ask with **No** as the default;
   - a changed key is a hard failure with no override.
 - **Authentication:** OpenSSH private keys (ed25519, ecdsa, rsa with
-  `rsa-sha2-*`), or a password sent as `password` or `keyboard-interactive`.
+  `rsa-sha2-*`), a password sent as `password` or `keyboard-interactive`, or
+  Kerberos as `gssapi-with-mic` (section 12).
 - **Secrets:**
   - passphrases and key material are never stored;
   - a saved session's password may be saved, only in Windows Credential
     Manager (section 10.3): never in a file, log or message.
-- **Not in the app:** agent / Pageant, port forwarding, SFTP, jump hosts,
-  certificates, a light theme. Adding one is a plan change first.
+- **Not in the app:** agent / Pageant, SFTP, jump hosts, certificates, a
+  light theme. Adding one is a plan change first. (Port forwarding came in
+  with section 13.)
 
 ### 1.2 “Modern only”: the allow-list
 
@@ -43,7 +46,7 @@ a change to this table first.
 | Host key | `ssh-ed25519`, `ecdsa-sha2-nistp256/384/521`, `rsa-sha2-512`, `rsa-sha2-256` |
 | Cipher | `aes256-gcm@openssh.com`, `aes128-gcm@openssh.com`, `chacha20-poly1305@openssh.com` on CPUs with AES instructions; ChaCha20 first otherwise |
 | MAC | `hmac-sha2-512-etm@openssh.com`, `hmac-sha2-256-etm@openssh.com` (only for a non-AEAD cipher; none is allowed) |
-| Compression | `none` |
+| Compression | `none`; a session that asks for compression (section 13.2): `zlib@openssh.com`, then `none` |
 | User key | ed25519, ecdsa, rsa (signed with `rsa-sha2-*`) |
 
 ### 1.3 Terminal colours
@@ -1042,3 +1045,186 @@ terminal (the connect row, the message line and the console list of revision
 |---|---|
 | The form fills from a session, New empties it, `user@host:port` splits; Save, Save & Connect with a saved password | `Connect_screen_saves_and_connects` |
 | Startup sessions open in their own tabs; a password session without a saved password waits in its tab | `Startup_sessions_connect_in_their_own_tabs` |
+
+## 12. Revision 6: Kerberos and the empty user
+
+Asked for: Kerberos as in PuTTY, and the user name as PuTTY handles it.
+
+### 12.1 Kerberos
+
+- **What:** `gssapi-with-mic` (RFC 4462 section 3) with the Kerberos V5
+  mechanism only, through Windows SSPI (`SspiKerberosContext`): the
+  logged-on user's ticket for `host/<host as typed>`, no password typed.
+- **Not:** `gssapi-keyex` (it would replace the host-key check, which must
+  come before any authentication), credential delegation (ticket
+  forwarding), other GSS mechanisms, SPNEGO.
+- **SSH.NET** has no GSS-API support and cannot be extended from outside
+  (`Session.SendMessage` and message registration are internal). It is
+  built from upstream's 2026.0.1 tag with `external/sshnet/gssapi.patch`
+  (`IGssapiContext`, `GssapiWithMicAuthenticationMethod`, messages 60–66) by
+  `external/sshnet/build.ps1`, as package `SSH.NET 2026.0.1-gssapi.1`, the
+  only source for SSH.NET (`nuget.config`). The patch is written to be
+  offered upstream; when upstream has it, the patch goes.
+- **Messages:** an SSPI failure says what to fix
+  (`kerberos: the domain does not know host/x · use the host's full name`,
+  `kerberos: this Windows logon has no Kerberos ticket · …`); a server that
+  refuses says `authentication failed: the server refused kerberos`; one
+  without it says `the server does not offer kerberos (gssapi-with-mic)`.
+  No automatic fallback to a password.
+- **Data:** `auth` `kerberos` in `sessions.json` version 2; no key path.
+
+### 12.2 The empty user
+
+PuTTY's "when username is not specified", per session:
+
+| `if empty` | Connect with an empty user |
+|---|---|
+| `Windows user (name)` (default, as ssh) | logs in as the Windows user name |
+| `ask (login as)` | the message line says `login as: enter the user name` and the user field takes focus; Enter connects |
+
+- `askUser` in `sessions.json` (false when missing); the user is saved as
+  typed, so an empty one stays empty. The Sessions page shows it as
+  `name (windows)` or `ask`.
+- A saved password needs a user: saving one for an asking session with an
+  empty user says `a saved password needs a user`.
+- A startup session that asks waits in its tab (section 11.2).
+
+### 12.3 Tests
+
+- **Fixture:** a private MIT realm `SSHTEST.TEST` (KDC on 127.0.0.1:8888,
+  everything in `tests/sshd/out/krb5`, the distro's `/etc/krb5.conf`
+  untouched) and sshd `kerberos` on 2225 (gssapi-with-mic or password, no
+  keys). Windows cannot reach that KDC without changing system settings, so
+  LiveTests make the tokens with MIT GSS-API in WSL
+  (`tests/sshd/gss_client.sh`, `WslKerberosContext`), through
+  `AuthRequest.KerberosContext`.
+- **Manual:** a domain-joined Windows logon against a domain host (SSPI).
+
+| Item | Test |
+|---|---|
+| Kerberos logs in; sshd checks the MIC | `LiveTests.Kerberos_logs_in_with_gssapi_with_mic` |
+| A principal not allowed for the user is refused by name | `Kerberos_for_another_user_is_refused` |
+| A context error reaches the message line | `Kerberos_context_errors_reach_the_message` |
+| A server without Kerberos says so | `Kerberos_against_a_server_without_it_says_so` |
+| `kerberos` and `askUser` round-trip; the empty user resolves like PuTTY | `Kerberos_and_an_empty_user_round_trip_and_resolve_like_putty` |
+| `login as` in the form; Kerberos hides key and password; saved as typed | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
+| Kerberos against a domain host with the Windows logon's ticket | manual |
+
+## 13. Revision 7: settings, fonts and connection features (planned)
+
+Asked for after revision 6: the features SSH clients such as PuTTY have and
+fkshh lacks, set app-wide in a settings page and toggled per connection, plus
+fonts. This section changes section 1.1's "Not in the app" list (port
+forwarding, jump hosts, agent and certificates move in) and section 1.2
+(compression and certificate algorithms, opt-in). Every risky option is off
+by default and shows in the status line while on.
+
+### 13.1 Where settings live
+
+- **`Settings`** in the header opens an in-app page (like `Sessions`, no
+  system dialog), written to `%APPDATA%\ssh\settings.json`:
+  - **app font:** a monospace family and size for the interface (DESIGNGUIDE
+    4.1: monospace only; the `Mono` resource becomes dynamic);
+  - **session defaults:** every per-connection option below, used by every
+    session that says `default`.
+- **Per connection:** the connect form gains an `advanced` section (folded by
+  default). Each option is `default` (the settings page's value), or set
+  here; lists (forwards, environment) are per session. Saved in
+  `sessions.json` version 2 as optional fields; missing means `default`.
+
+### 13.2 Options
+
+| Option | Values | SSH.NET |
+|---|---|---|
+| terminal font | family (monospace) and size; default Cascadia Mono 10 pt | `TerminalControl.SetTheme` |
+| keepalive | seconds, 0 off; default 30 | `KeepAliveInterval` |
+| compression | off / `zlib@openssh.com`; default off | has it; allow-list gains it as opt-in |
+| environment | `NAME=value` list; the server must `AcceptEnv` | generalises `OpenShellWithEnvironment` |
+| port forwards | local, remote, dynamic (SOCKS); bind `127.0.0.1` unless `0.0.0.0` is typed | `ForwardedPortLocal/Remote/Dynamic` |
+| proxy | none / HTTP / SOCKS4 / SOCKS5, host, port, user; password in Credential Manager (`ssh-proxy:`) | `ConnectionInfo` proxy arguments |
+| jump host | none / a saved session; one hop | jump session + local forward; the target's host key is checked against the target's name |
+| certificate | none / `<key>-cert.pub` next to the key / a file | `PrivateKeyFile(key, passphrase, certificate)`; allow-list gains the `*-cert-v01@openssh.com` user-key types |
+| agent | off / Windows OpenSSH agent / Pageant | new: an agent-backed `IPrivateKeySource` (public `Key`/`DigitalSignature`) |
+| agent forwarding | off / on | patch: `auth-agent@openssh.com` channels |
+| X11 forwarding | off / on, display (default `localhost:0`) | patch: `x11` channels to the local X server |
+| Kerberos delegation | off / on | `NegotiateAuthentication` delegation flag |
+
+### 13.3 Steps (each step's tests pass before the next)
+
+1. **Done.** Settings store and page; app font; terminal font per session and
+   default. The interface font is one monospace family (Theme.xaml's
+   fallbacks stay behind it); the terminal font is a family and a size
+   (6–36 pt). A new default reaches every connected tab whose session has no
+   font of its own, at once. `font` / `fontSize` in `sessions.json` (empty /
+   0 = default). Unsaved changes on the page are dropped when it is left.
+   Acceptance: `Fonts_follow_the_settings_and_the_session`; unit:
+   `AppSettingsTests`.
+2. **Done.** Keepalive, compression, environment, under `Show Advanced` in
+   the connect form; keepalive and compression defaults on the settings page
+   (30 s, off). `keepAlive` (null = default, 0 = off, up to 3600),
+   `compression` (null = default) and `environment` (`NAME=value` lines; at
+   most 32; names `[A-Za-z_][A-Za-z0-9_]*`, values without control
+   characters) in `sessions.json`. Variables the server refuses are named
+   in the status line (`env not accepted: …`); `zlib` shows there when
+   negotiated. The Sessions page editor keeps fields it has no control for.
+   Live: `Compression_negotiates_zlib_and_output_survives`,
+   `Environment_is_sent_and_refusals_are_named`; acceptance:
+   `Advanced_options_reach_the_server_and_are_kept`.
+3. **Done.** Port forwarding: a `forwards` box under `Show Advanced`, one
+   per line, `L [bind:]port:host:hostport`, `R [bind:]port:host:hostport`,
+   `D [bind:]port` (SOCKS4/5); IPv6 in brackets; at most 32. Every forward
+   binds 127.0.0.1 (this machine's for L and D, the server's for R) unless
+   a bind address is typed. They start after login, off the UI thread; one
+   that cannot listen (port taken, server refuses) is named in the status
+   line (`fwd failed: L 8080 (…)`) and the session stays. A connection
+   through a forward that fails (target down) only closes that connection.
+   `forwards` in `sessions.json`. Unit: `PortForwardTests`; live:
+   `Local_and_dynamic_forwards_reach_the_server_side`,
+   `A_remote_forward_brings_a_server_connection_back_here`,
+   `A_forward_that_cannot_listen_is_named_and_the_session_stays`;
+   acceptance: `Advanced_options_reach_the_server_and_are_kept`.
+4. Proxy (live: a SOCKS5 proxy in the test process).
+5. Jump host (live: 2222 as the jump to 2225; known_hosts gets the target's name).
+6. Certificates (fixture: a user CA and `TrustedUserCAKeys` on a new instance).
+7. Agent (tests: an in-process agent on a test pipe, `SSH_AGENT_PIPE`; never
+   the user's agent).
+8. Agent forwarding (patch; live: `ssh-add -l` on the server lists the test agent's key).
+9. X11 forwarding (patch; live: `xauth` in WSL, a fake X server in the test).
+10. Kerberos delegation (manual against a domain host).
+11. Docs, benchmarks (compression off must not move the numbers), full run.
+
+## 14. Revision 8: reconnect
+
+Asked for: when a connection drops, say so and retry; every 15 s, and after
+5 minutes of failures wait for the user to press `r`.
+
+- **A loss, not an ending:** the connection broke (killed, network gone,
+  server gone) without the server closing the shell. `exit`, logout and
+  `Disconnect` are endings: the connect screen, as before. SSH.NET raises
+  `ShellStream.Closed` only for the server's channel close, so
+  `Session.ConnectionLost` is "no channel close within 500 ms of the end".
+- **The tab keeps its terminal and scrollback** and writes
+  `[connection lost: reason · reconnecting every 15 s · r retries now]`.
+  Every 15 s it connects again with the tab's settings; success writes
+  `[reconnected after N attempts]` below the old output.
+- **After 5 minutes** of failures:
+  `[could not reconnect for 5 minutes: reason · press r to retry]`, and the
+  tab waits. `r` tries at once and starts another 5 minutes; Escape gives up
+  and shows the connect screen.
+- **Only what can be retried is retried:** an unreachable server, a timeout
+  or a cut connection (`SshConnectException.Retryable`). A refusal (auth,
+  host key, algorithms) stops at once and shows the connect screen with the
+  reason; a changed host key is never retried into.
+- **Secrets stay unkept:** a session that needed a typed password or
+  passphrase does not retry on its own; it says `press r to reconnect`, and
+  `r` opens the connect screen with the password box (`enter the password
+  to reconnect`). Key, Kerberos and saved-password sessions retry alone.
+- **Tests:** `SSH_RECONNECT_INTERVAL` and `SSH_RECONNECT_GIVEUP` (seconds)
+  shorten the times.
+
+| Item | Test |
+|---|---|
+| A cut connection is a loss; `exit` is not | `LiveTests.Closed_says_whether_the_connection_was_lost` |
+| An unreachable server is retryable; a refused password is not | `A_refused_port_is_retryable_and_a_wrong_password_is_not` |
+| Lost → message, scrollback kept → reconnected; server gone → gives up → `r` reconnects; `exit` → connect screen | `A_lost_connection_retries_then_waits_for_r` |
+| A password session waits for `r`, which asks for the password | `Five_tabs_and_a_server_going_away` |

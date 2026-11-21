@@ -50,14 +50,20 @@ public static class AllowList
 
     public static readonly string[] Compression = ["none"];
 
-    public static void Apply(ConnectionInfo info)
+    /// <summary>
+    /// Only for a session that asks for compression (PLAN.md 13.2), as
+    /// <c>ssh -C</c>: zlib after authentication, none if the server has no zlib.
+    /// </summary>
+    public static readonly string[] CompressionOptIn = ["zlib@openssh.com", "none"];
+
+    public static void Apply(ConnectionInfo info, bool compression = false)
     {
         ArgumentNullException.ThrowIfNull(info);
         Restrict(info.KeyExchangeAlgorithms, KeyExchange);
         Restrict(info.HostKeyAlgorithms, HostKey);
         Restrict(info.Encryptions, Cipher);
         Restrict(info.HmacAlgorithms, Mac);
-        Restrict(info.CompressionAlgorithms, Compression);
+        Restrict(info.CompressionAlgorithms, compression ? CompressionOptIn : Compression);
     }
 
     private static void Restrict<T>(IOrderedDictionary<string, T> algorithms, string[] allowed)

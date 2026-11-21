@@ -52,21 +52,21 @@
     <FontFamily x:Key="Mono">Cascadia Mono, Consolas, Courier New</FontFamily>
 
     <Style x:Key="Status" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
     <Style x:Key="Message" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
     <Style x:Key="FieldLabel" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
         <Setter Property="VerticalAlignment" Value="Center" />
@@ -78,7 +78,7 @@
         <Setter Property="BorderBrush" Value="{StaticResource Line}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
-        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Padding" Value="12,5" />
         <Setter Property="Margin" Value="0,0,4,0" />
@@ -164,7 +164,7 @@
         <Setter Property="BorderBrush" Value="{StaticResource BtnLine}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{StaticResource Bright}" />
-        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Padding" Value="12,5" />
         <Setter Property="Cursor" Value="Hand" />
@@ -272,7 +272,7 @@
         <Setter Property="CaretBrush" Value="{StaticResource Fg}" />
         <Setter Property="SelectionBrush" Value="{StaticResource Acc}" />
         <Setter Property="SelectionOpacity" Value="0.35" />
-        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Padding" Value="7,5" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -313,7 +313,7 @@
         <Setter Property="CaretBrush" Value="{StaticResource Fg}" />
         <Setter Property="SelectionBrush" Value="{StaticResource Acc}" />
         <Setter Property="SelectionOpacity" Value="0.35" />
-        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Padding" Value="7,5" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -372,7 +372,7 @@
     </Style>
 
     <Style TargetType="ComboBoxItem">
-        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{StaticResource Fg}" />
         <Setter Property="Padding" Value="8,4" />
@@ -404,7 +404,7 @@
         <Setter Property="BorderBrush" Value="{StaticResource Line}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{StaticResource Fg}" />
-        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Padding" Value="7,5" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -442,7 +442,7 @@
                                          Padding="0"
                                          Foreground="{TemplateBinding Foreground}"
                                          CaretBrush="{StaticResource Fg}"
-                                         FontFamily="{StaticResource Mono}"
+                                         FontFamily="{DynamicResource Mono}"
                                          FontSize="{TemplateBinding FontSize}"
                                          FocusVisualStyle="{x:Null}"
                                          Visibility="Collapsed"
@@ -499,7 +499,7 @@
     <!-- ===================== 7.4 checkbox ===================== -->
     <Style TargetType="CheckBox">
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
-        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -556,7 +556,7 @@
 
     <!-- One quiet Dim sentence inside the terminal well, before a connect. -->
     <Style x:Key="EmptyState" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
         <Setter Property="HorizontalAlignment" Value="Left" />
@@ -576,7 +576,7 @@
     </Style>
 
     <Style x:Key="BadgeText" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
     </Style>
@@ -665,7 +665,7 @@
         <Setter Property="BorderBrush" Value="{StaticResource BtnLine}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{StaticResource Fg}" />
-        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Padding" Value="8,4" />
         <Setter Property="Template">
@@ -686,7 +686,7 @@
 
     <!-- ===================== 6.2 tab item (control mapping) ===================== -->
     <Style TargetType="TabItem">
-        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
         <Setter Property="Padding" Value="12,5" />
@@ -745,7 +745,7 @@
     <Style x:Key="SessionsHeader" TargetType="DataGridColumnHeader">
         <Setter Property="Background" Value="{StaticResource Panel}" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
-        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Padding" Value="8,0" />
         <Setter Property="BorderBrush" Value="{StaticResource Line}" />
@@ -837,7 +837,7 @@
     <Style x:Key="SessionsGridViewHeader" TargetType="GridViewColumnHeader">
         <Setter Property="Background" Value="{StaticResource Panel}" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
-        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Padding" Value="8,0" />
         <Setter Property="Height" Value="26" />

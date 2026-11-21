@@ -17,6 +17,7 @@ public partial class MainWindow : Window
     private Action? _onConfirm;
     private bool _closeConfirmed;
     private bool _sessionsOpen;
+    private bool _settingsOpen;
 
     public MainWindow()
     {
@@ -24,6 +25,14 @@ public partial class MainWindow : Window
         DataContext = this;
         SessionsPage.CloseRequested += () => CloseSessionsPage();
         SessionsPage.OpenRequested += OpenSavedSession;
+        SettingsPage.CloseRequested += () => SelectTab(_active is not null && Tabs.Contains(_active) ? _active : Tabs[^1]);
+        SettingsPage.Saved += () =>
+        {
+            foreach (SessionView tab in Tabs)
+            {
+                tab.SettingsChanged();
+            }
+        };
         Loaded += async (_, _) => await OpenStartupTabsAsync();
     }
 
@@ -91,6 +100,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        HideSettingsPage();
         foreach (SessionView tab in Tabs)
         {
             tab.IsActive = ReferenceEquals(tab, view);
@@ -269,8 +279,59 @@ public partial class MainWindow : Window
         SessionsPage.SelectSession(session.Name);
     }
 
+    // ------------------------------------------------------------- settings page
+
+    private void SettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_settingsOpen)
+        {
+            SelectTab(_active is not null && Tabs.Contains(_active) ? _active : Tabs[^1]);
+        }
+        else
+        {
+            OpenSettingsPage();
+        }
+    }
+
+    private void OpenSettingsPage()
+    {
+        if (_sessionsOpen && !CloseSessionsPage(OpenSettingsPage))
+        {
+            return;
+        }
+
+        _settingsOpen = true;
+        SettingsPage.Visibility = Visibility.Visible;
+        TabHostsGrid.Visibility = Visibility.Collapsed;
+        foreach (SessionView tab in Tabs)
+        {
+            tab.IsActive = false;
+            tab.Visibility = Visibility.Collapsed;
+        }
+
+        SettingsButton.Tag = "on";
+        AutomationProperties.SetItemStatus(SettingsButton, "on");
+        SettingsPage.Open();
+    }
+
+    /// <summary>Unsaved changes on the page are dropped; Save is the only way in.</summary>
+    private void HideSettingsPage()
+    {
+        if (!_settingsOpen)
+        {
+            return;
+        }
+
+        _settingsOpen = false;
+        SettingsPage.Visibility = Visibility.Collapsed;
+        TabHostsGrid.Visibility = Visibility.Visible;
+        SettingsButton.Tag = "off";
+        AutomationProperties.SetItemStatus(SettingsButton, "off");
+    }
+
     private void OpenSessionsPage()
     {
+        HideSettingsPage();
         _sessionsOpen = true;
         SessionsPage.Visibility = Visibility.Visible;
         TabHostsGrid.Visibility = Visibility.Collapsed;

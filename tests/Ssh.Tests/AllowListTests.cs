@@ -62,6 +62,17 @@ public sealed class AllowListTests
     }
 
     [TestMethod]
+    public void Compression_when_asked_is_openssh_zlib_then_none()
+    {
+        ConnectionInfo info = NewConnectionInfo();
+
+        AllowList.Apply(info, compression: true);
+
+        CollectionAssert.AreEqual(AllowList.CompressionOptIn, info.CompressionAlgorithms.Keys.ToArray());
+        Assert.IsFalse(info.CompressionAlgorithms.ContainsKey("zlib"), "only the delayed (after auth) form");
+    }
+
+    [TestMethod]
     public void Legacy_algorithms_are_gone()
     {
         ConnectionInfo info = NewConnectionInfo();

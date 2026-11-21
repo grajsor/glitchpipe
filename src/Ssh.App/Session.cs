@@ -13,6 +13,7 @@ public enum AuthKind
 {
     Key,
     Password,
+    Kerberos,
 }
 
 /// <summary>What the user typed into the connect row.</summary>
@@ -29,6 +30,28 @@ public sealed class AuthRequest
 
     /// <summary>Display names of the keys offered, for refusal messages.</summary>
     public IReadOnlyList<string> KeyPaths { get; set; } = [];
+
+    /// <summary>
+    /// Makes the Kerberos context for a host; null means Windows SSPI
+    /// (<see cref="SspiKerberosContext"/>). LiveTests put the fixture's realm here.
+    /// </summary>
+    public Func<string, IGssapiContext>? KerberosContext { get; init; }
+}
+
+/// <summary>Per-connection options (PLAN.md 13.2), already resolved against the settings page.</summary>
+public sealed record ConnectOptions
+{
+    /// <summary>Zero turns keepalives off.</summary>
+    public TimeSpan KeepAlive { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Offer <c>zlib@openssh.com</c> before <c>none</c>.</summary>
+    public bool Compression { get; init; }
+
+    /// <summary>Sent as <c>env</c> requests after <c>COLORTERM</c>; the server decides (AcceptEnv).</summary>
+    public IReadOnlyList<KeyValuePair<string, string>> Environment { get; init; } = [];
+
+    /// <summary>Started after login; one that fails is named and the session stays.</summary>
+    public IReadOnlyList<PortForward> Forwards { get; init; } = [];
 }
 
 /// <summary>An unknown host key: the UI decides whether to trust it.</summary>
@@ -77,6 +100,12 @@ public sealed class SshConnectException : Exception
     /// may still work, so the UI can ask for one, as ssh(1) does.
     /// </summary>
     public bool PasswordAllowed { get; init; }
+
+    /// <summary>
+    /// The server could not be reached or the connection broke: trying again
+    /// later may work. False for refusals (auth, host key, algorithms).
+    /// </summary>
+    public bool Retryable { get; init; }
 }
 
 /// <summary>
@@ -113,6 +142,7 @@ public sealed partial class Session : IAsyncDisposable
     private string? _lastError;
     private CancellationTokenSource? _monitor;
     private int _closedRaised;
+    private readonly ManualResetEventSlim _shellExited = new();
     private readonly System.Threading.Channels.Channel<byte[]> _outgoing =
         System.Threading.Channels.Channel.CreateUnbounded<byte[]>(new() { SingleReader = true });
 
@@ -123,6 +153,12 @@ public sealed partial class Session : IAsyncDisposable
     public event Action<byte[]>? DataReceived;
 
     public event Action<string>? Closed;
+
+    /// <summary>
+    /// Set before <see cref="Closed"/>: true when the connection broke, false
+    /// when the server closed the shell (exit, logout).
+    /// </summary>
+    public bool ConnectionLost { get; private set; }
 
     public string Host { get; private set; } = string.Empty;
 
@@ -161,6 +197,20 @@ public sealed partial class Session : IAsyncDisposable
 
     /// <summary>True when the server accepted <c>COLORTERM=truecolor</c>.</summary>
     public bool ColorTermAdvertised { get; private set; }
+
+    /// <summary>The session's environment variables the server did not accept.</summary>
+    public IReadOnlyList<string> RefusedEnvironment { get; private set; } = [];
+
+    /// <summary>The forwards that are listening, short form (<c>L 8080</c>).</summary>
+    public IReadOnlyList<string> ActiveForwards { get; private set; } = [];
+
+    /// <summary>The forwards that could not start, with the reason.</summary>
+    public IReadOnlyList<string> FailedForwards { get; private set; } = [];
+
+    /// <summary><c>zlib@openssh.com</c> or <c>none</c>, as negotiated.</summary>
+    public string CompressionAlgorithm { get; private set; } = string.Empty;
+
+    private ConnectOptions _options = new();
 
     /// <summary>Display form used in messages: <c>host:22</c> or <c>[host]:2222</c>.</summary>
     public static string DisplayHost(string host, int port) => port == 22 ? $"{host}:{port}" : $"[{host}]:{port}";
@@ -444,6 +494,7 @@ public sealed partial class Session : IAsyncDisposable
         string knownHostsPath,
         Func<HostKeyQuestion, bool> askHostKey,
         string terminal = TerminalTypes.Default,
+        ConnectOptions? options = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(auth);
@@ -455,6 +506,7 @@ public sealed partial class Session : IAsyncDisposable
         }
 
         TerminalType = terminal;
+        _options = options ?? new ConnectOptions();
         (string user, string host, int port) = ParseTarget(target);
         Columns = Math.Max(columns, 1);
         Rows = Math.Max(rows, 1);
@@ -464,6 +516,7 @@ public sealed partial class Session : IAsyncDisposable
 
         var keyFiles = new List<PrivateKeyFile>();
         var methods = new List<AuthenticationMethod>();
+        IGssapiContext? kerberos = null;
         if (auth.Kind == AuthKind.Key)
         {
             List<PrivateKeyFile> loaded;
@@ -478,6 +531,11 @@ public sealed partial class Session : IAsyncDisposable
 
             keyFiles.AddRange(loaded);
             methods.Add(new PrivateKeyAuthenticationMethod(user, keyFiles.Cast<IPrivateKeySource>().ToArray()));
+        }
+        else if (auth.Kind == AuthKind.Kerberos)
+        {
+            kerberos = auth.KerberosContext?.Invoke(host) ?? new SspiKerberosContext(host);
+            methods.Add(new GssapiWithMicAuthenticationMethod(user, kerberos));
         }
         else
         {
@@ -510,12 +568,12 @@ public sealed partial class Session : IAsyncDisposable
             Timeout = TimeSpan.FromSeconds(10),
             ChannelCloseTimeout = TimeSpan.FromSeconds(5),
         };
-        AllowList.Apply(connectionInfo);
+        AllowList.Apply(connectionInfo, _options.Compression);
         PreferKnownHostKeyTypes(connectionInfo, host, port, knownHosts);
 
         var client = new SshClient(connectionInfo)
         {
-            KeepAliveInterval = TimeSpan.FromSeconds(30),
+            KeepAliveInterval = _options.KeepAlive > TimeSpan.Zero ? _options.KeepAlive : Timeout.InfiniteTimeSpan,
         };
         client.HostKeyReceived += (_, e) => VerifyHostKey(e, host, port, knownHosts, askHostKey);
         client.ErrorOccurred += (_, e) => _lastError = OneLine(e.Exception.Message);
@@ -526,6 +584,7 @@ public sealed partial class Session : IAsyncDisposable
         }
         catch (Exception ex)
         {
+            (kerberos as IDisposable)?.Dispose();
             string message = DescribeConnectError(ex, auth, host, port);
             // After a refused key the server lists the methods that can still
             // succeed; ssh(1) goes on to ask for a password when one is there.
@@ -534,8 +593,14 @@ public sealed partial class Session : IAsyncDisposable
                 allowed.Any(method => method is "password" or "keyboard-interactive");
             DisposeKeys(keyFiles);
             client.Dispose();
-            throw new SshConnectException(message, ex) { PasswordAllowed = passwordAllowed };
+            throw new SshConnectException(message, ex) { PasswordAllowed = passwordAllowed, Retryable = IsRetryable(ex) };
         }
+
+        // The context's only use was authentication.
+        (kerberos as IDisposable)?.Dispose();
+
+        // Off the UI thread: a remote forward waits for the server's answer.
+        await Task.Run(() => StartForwards(client), CancellationToken.None).ConfigureAwait(false);
 
         ShellStream shell;
         try
@@ -561,6 +626,7 @@ public sealed partial class Session : IAsyncDisposable
         MacAlgorithm = connectionInfo.CurrentClientHmacAlgorithm ?? string.Empty;
         HostKeyAlgorithm = connectionInfo.CurrentHostKeyAlgorithm ?? string.Empty;
         ServerVersion = connectionInfo.ServerVersion ?? string.Empty;
+        CompressionAlgorithm = connectionInfo.CurrentClientCompressionAlgorithm ?? string.Empty;
 
         // Runs on SSH.NET's receive thread after the bytes were buffered: while
         // the reader is behind, hold that thread so TCP pushes back on the server.
@@ -572,6 +638,9 @@ public sealed partial class Session : IAsyncDisposable
             }
         };
         shell.ErrorOccurred += (_, e) => _lastError = OneLine(e.Exception.Message);
+        // SSH.NET raises this only for the server's channel close, never for a
+        // broken connection: it is what tells an exit from a loss.
+        shell.Closed += (_, _) => _shellExited.Set();
 
         _ = Task.Factory.StartNew(() => ReadLoop(shell), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         _ = Task.Run(() => WriteLoopAsync(shell), CancellationToken.None);
@@ -829,6 +898,10 @@ public sealed partial class Session : IAsyncDisposable
             return;
         }
 
+        // Called on the reader, writer or monitor thread, never the UI's. After
+        // an exit the server drops TCP at once, and SSH.NET raises the channel's
+        // Closed on yet another thread: give it a moment before calling it a loss.
+        ConnectionLost = !_shellExited.Wait(TimeSpan.FromMilliseconds(500));
         Closed?.Invoke(reason);
     }
 
@@ -837,6 +910,61 @@ public sealed partial class Session : IAsyncDisposable
     /// ask for those types first, so a server that still has them presents one
     /// we can verify instead of a new type that could only be trusted blindly.
     /// </summary>
+    private void StartForwards(SshClient client)
+    {
+        var active = new List<string>();
+        var failed = new List<string>();
+        foreach (PortForward forward in _options.Forwards)
+        {
+            ForwardedPort? port = null;
+            try
+            {
+                port = forward.Kind switch
+                {
+                    ForwardKind.Local => new ForwardedPortLocal(forward.BindHost, (uint)forward.BindPort, forward.Host, (uint)forward.HostPort),
+                    ForwardKind.Remote => new ForwardedPortRemote(forward.BindHost, (uint)forward.BindPort, forward.Host, (uint)forward.HostPort),
+                    _ => new ForwardedPortDynamic(forward.BindHost, (uint)forward.BindPort),
+                };
+
+                // One connection through a forward failing (target down) is not
+                // the forward failing; ssh(1) prints it, here it is dropped.
+                port.Exception += (_, _) => { };
+                client.AddForwardedPort(port);
+                port.Start();
+                active.Add(forward.Display);
+            }
+            catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException or ArgumentException)
+            {
+                failed.Add($"{forward.Display} ({OneLine(ex.Message)})");
+                if (port is not null)
+                {
+                    try
+                    {
+                        client.RemoveForwardedPort(port);
+                    }
+                    catch (Exception remove) when (remove is SshException or InvalidOperationException or ObjectDisposedException)
+                    {
+                        // It never started; nothing to undo.
+                    }
+
+                    port.Dispose();
+                }
+            }
+        }
+
+        ActiveForwards = active;
+        FailedForwards = failed;
+    }
+
+    /// <summary>Unreachable, timed out or cut off: worth another try. Never a host-key or auth refusal.</summary>
+    private bool IsRetryable(Exception ex) => _hostKeyReject is null && ex switch
+    {
+        SocketException or SshOperationTimeoutException => true,
+        SshConnectionException connection => connection.InnerException is SocketException or IOException ||
+            connection.DisconnectReason == Renci.SshNet.Messages.Transport.DisconnectReason.ConnectionLost,
+        _ => false,
+    };
+
     private static void PreferKnownHostKeyTypes(ConnectionInfo info, string host, int port, string knownHostsPath)
     {
         IReadOnlySet<string> known = KnownTypesOrEmpty(new KnownHosts(knownHostsPath), host, port);
@@ -889,6 +1017,11 @@ public sealed partial class Session : IAsyncDisposable
 
             case SshPassPhraseNullOrEmptyException:
                 return "key is encrypted — enter passphrase";
+
+            case SshAuthenticationException authentication when auth.Kind == AuthKind.Kerberos:
+                return authentication.Message.StartsWith("No suitable authentication method", StringComparison.Ordinal)
+                    ? "the server does not offer kerberos (gssapi-with-mic)"
+                    : "authentication failed: the server refused kerberos";
 
             case SshAuthenticationException:
                 if (auth.Kind == AuthKind.Password)
@@ -971,9 +1104,12 @@ public sealed partial class Session : IAsyncDisposable
 
         if (message.Contains("No suitable authentication method", StringComparison.OrdinalIgnoreCase))
         {
-            return auth.Kind == AuthKind.Password
-                ? "the server does not offer password authentication"
-                : "the server does not offer key authentication";
+            return auth.Kind switch
+            {
+                AuthKind.Password => "the server does not offer password authentication",
+                AuthKind.Kerberos => "the server does not offer kerberos (gssapi-with-mic)",
+                _ => "the server does not offer key authentication",
+            };
         }
 
         if (message.Contains("Host key validation failed", StringComparison.OrdinalIgnoreCase) ||
@@ -1027,8 +1163,9 @@ public sealed partial class Session : IAsyncDisposable
         {
             // SSH.NET 2026.0.1 has no public way to send an `env` channel
             // request. If the pinned internals ever move, fall back to the
-            // public path: the shell still opens, only COLORTERM is missing.
+            // public path: the shell still opens, only the environment is missing.
             ColorTermAdvertised = false;
+            RefusedEnvironment = [.. _options.Environment.Select(pair => pair.Key)];
             return client.CreateShellStream(
                 TerminalType,
                 Columns,
@@ -1110,6 +1247,16 @@ public sealed partial class Session : IAsyncDisposable
                 "COLORTERM",
                 "truecolor");
             ColorTermAdvertised = environment is true;
+            var refused = new List<string>();
+            foreach ((string name, string value) in _options.Environment)
+            {
+                if (InvokeChannel(channelType, channel, "SendEnvironmentVariableRequest", name, value) is not true)
+                {
+                    refused.Add(name);
+                }
+            }
+
+            RefusedEnvironment = refused;
 
             bool started = (bool)InvokeChannel(channelType, channel, "SendShellRequest")!;
             if (!started)

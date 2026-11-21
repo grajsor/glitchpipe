@@ -43,6 +43,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool _passphraseMode;
     private bool _disposed;
     private string _keyPath = string.Empty;
+    private const string DefaultFontItem = "default";
+
+    // PLAN.md 14: a lost connection is retried every 15 s for 5 minutes, then
+    // waits for r. SSH_RECONNECT_INTERVAL / SSH_RECONNECT_GIVEUP (seconds) are for tests.
+    private static readonly TimeSpan RetryInterval = SecondsFromEnvironment("SSH_RECONNECT_INTERVAL", 15);
+    private static readonly TimeSpan RetryGiveUp = SecondsFromEnvironment("SSH_RECONNECT_GIVEUP", 300);
+    private DispatcherTimer? _retryTimer;
+    private DateTime _lostAt;
+    private int _retryAttempt;
+    private bool _awaitingReconnect;
+    private bool _typedSecret;
+    private SshConnectException? _retryFailure;
+    private string _font = string.Empty;
+    private int _fontSize;
+    private (string Family, int Size) _appliedFont;
     private uint _columns = 120;
     private uint _rows = 40;
     private SavedSession? _linkedSession;
@@ -73,8 +88,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public SessionView()
     {
         InitializeComponent();
+        WindowsUserItem.Content = $"Windows user ({Environment.UserName})";
+        ShowDefaults();
+        FontCombo.Items.Add(DefaultFontItem);
+        foreach (string family in MonospaceFonts.All)
+        {
+            FontCombo.Items.Add(family);
+        }
 
         _bridge.Resized += OnTerminalResized;
+        _bridge.InputWithoutSession += OnInputWithoutSession;
 
         LoadRecent();
         LoadKeys();
@@ -194,7 +217,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        await ConnectAsync();
+        _ = await ConnectAsync();
     }
 
     public void RefreshFocus()
@@ -306,11 +329,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         TargetField.Text = session.Host;
         PortField.Text = session.Port.ToString(CultureInfo.InvariantCulture);
         UserField.Text = session.User;
-        AuthCombo.SelectedIndex = session.Auth == SavedSessionAuth.Key ? 0 : 1;
+        UserModeCombo.SelectedIndex = session.AskUser ? 1 : 0;
+        AuthCombo.SelectedIndex = (int)session.Auth;
         ChooseKey(KeyPathField, _keys, session.KeyPath);
         _keyPath = session.KeyPath;
         TerminalCombo.SelectedIndex = Math.Max(0, Array.IndexOf(TerminalTypes.All, session.Terminal));
         _terminalType = session.Terminal;
+        if (session.Font.Length > 0 && !FontCombo.Items.Contains(session.Font))
+        {
+            FontCombo.Items.Add(session.Font); // not installed here: kept, the terminal falls back
+        }
+
+        FontCombo.SelectedItem = session.Font.Length > 0 ? session.Font : DefaultFontItem;
+        FontSizeField.Text = session.FontSize > 0 ? session.FontSize.ToString(CultureInfo.InvariantCulture) : string.Empty;
+        KeepAliveField.Text = session.KeepAlive?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+        CompressionCombo.SelectedIndex = session.Compression switch { null => 0, true => 1, false => 2 };
+        EnvironmentField.Text = session.Environment;
+        ForwardsField.Text = session.Forwards;
+        ShowAdvanced(session.KeepAlive is not null || session.Compression is not null || session.Environment.Length > 0 ||
+            session.Forwards.Length > 0);
         StartupCheck.IsChecked = session.Startup;
         bool saved = session.Auth == SavedSessionAuth.Password && session.Name.Length > 0 &&
             SavedPasswords.Exists(session.Target);
@@ -388,7 +425,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
     }
 
-    /// <summary>The form's <c>user@host[:port]</c>; an empty user is the Windows user, as in ssh.</summary>
+    /// <summary>
+    /// The form's <c>user@host[:port]</c>. An empty user is the Windows user,
+    /// as in ssh, or (asking) stays empty: <c>@host[:port]</c>.
+    /// </summary>
     private bool TryFormTarget(out string target, out string error, bool split = true)
     {
         target = string.Empty;
@@ -411,16 +451,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        string user = UserField.Text.Trim();
-        if (user.Length == 0)
-        {
-            user = Environment.UserName;
-            if (split)
-            {
-                UserField.Text = user;
-            }
-        }
-
+        string user = SavedSession.EffectiveUserOf(UserField.Text, UserModeCombo.SelectedIndex == 1);
         target = SavedSession.TargetOf(user, host, port);
         error = string.Empty;
         return true;
@@ -435,21 +466,88 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        (string user, string host, int port) = Session.ParseTarget(target);
-        SavedSessionAuth auth = AuthCombo.SelectedIndex == 1 ? SavedSessionAuth.Password : SavedSessionAuth.Key;
+        // The user as typed: an empty one is saved empty (PLAN.md 12.2).
+        (_, string host, int port) = Session.ParseTarget("user" + target[target.LastIndexOf('@')..]);
+        var auth = (SavedSessionAuth)AuthCombo.SelectedIndex;
         session = new SavedSession
         {
             Name = name,
             Folder = FormFolder.Text,
             Host = host,
             Port = port,
-            User = user,
+            User = UserField.Text,
+            AskUser = UserModeCombo.SelectedIndex == 1,
             Auth = auth,
             KeyPath = auth == SavedSessionAuth.Key ? ChosenKey(KeyPathField) : string.Empty,
             Terminal = _terminalType,
             Startup = StartupCheck.IsChecked == true,
+            Font = FormFont(),
+            FontSize = FormFontSize(),
+            KeepAlive = FormKeepAlive(),
+            Compression = FormCompression(),
+            Environment = EnvironmentField.Text,
+            Forwards = ForwardsField.Text,
         }.Normalized();
         return SavedSession.TryValidate(session, out error);
+    }
+
+    /// <summary>Empty is null (the default); anything not a number is -1, which validation refuses.</summary>
+    private int? FormKeepAlive() =>
+        KeepAliveField.Text.Trim() is not { Length: > 0 } text ? null :
+        int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) ? seconds : -1;
+
+    private bool? FormCompression() => CompressionCombo.SelectedIndex switch { 1 => true, 2 => false, _ => null };
+
+    private void AdvancedButton_Click(object sender, RoutedEventArgs e) => ShowAdvanced(AdvancedPanel.Visibility != Visibility.Visible);
+
+    private void ShowAdvanced(bool show)
+    {
+        AdvancedPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        AdvancedButton.Content = show ? "Hide Advanced" : "Show Advanced";
+    }
+
+    /// <summary>What "default" means here, from the settings page.</summary>
+    private void ShowDefaults()
+    {
+        CompressionDefaultItem.Content = $"default ({(AppSettings.Current.Compression ? "zlib" : "off")})";
+        KeepAliveHint.Text = AppSettings.Current.KeepAliveSeconds > 0
+            ? $"empty: {AppSettings.Current.KeepAliveSeconds} s"
+            : "empty: off";
+    }
+
+    /// <summary>The settings page saved: new defaults for the form and the terminal font.</summary>
+    public void SettingsChanged()
+    {
+        ShowDefaults();
+        ApplyTerminalFont();
+    }
+
+    private string FormFont() => FontCombo.SelectedItem is string family && family != DefaultFontItem ? family : string.Empty;
+
+    /// <summary>Empty is 0 (the default size); anything not a number is -1, which validation refuses.</summary>
+    private int FormFontSize() =>
+        FontSizeField.Text.Trim() is not { Length: > 0 } text ? 0 :
+        int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int size) ? size : -1;
+
+    /// <summary>
+    /// The tab's terminal font: its session's, else the settings page's
+    /// default. Called on connect and when the default changes.
+    /// </summary>
+    public void ApplyTerminalFont()
+    {
+        if (_terminal is null)
+        {
+            return;
+        }
+
+        (string, int) font = (
+            _font.Length > 0 ? _font : AppSettings.Current.TerminalFont,
+            _fontSize > 0 ? _fontSize : AppSettings.Current.TerminalFontSize);
+        if (font != _appliedFont)
+        {
+            _terminal.SetTheme(MakeTheme(), font.Item1, (short)font.Item2, Colors.Black);
+            _appliedFont = font;
+        }
     }
 
     private void FormSave_Click(object sender, RoutedEventArgs e) => _ = SaveForm(keepPassword: false);
@@ -458,7 +556,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         if (SaveForm(keepPassword: true))
         {
-            await ConnectAsync();
+            _ = await ConnectAsync();
         }
     }
 
@@ -492,6 +590,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (!TryReadForm(name, out SavedSession session, out string error))
         {
             ShowMessage(error, "Bad");
+            return false;
+        }
+
+        if (session.Auth == SavedSessionAuth.Password && session.EffectiveUser.Length == 0 &&
+            SavePasswordCheck.IsChecked == true && PasswordField.Password.Length > 0)
+        {
+            // Saved passwords are kept per user@host; asking leaves no user.
+            ShowMessage("a saved password needs a user", "Bad");
+            UserField.Focus();
             return false;
         }
 
@@ -963,7 +1070,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
         catch (Exception ex) when (ex is ArgumentException or SshConnectException)
         {
-            name = target.Trim();
+            name = target.Trim().TrimStart('@');
         }
 
         name = name.Length == 0 ? "session" : name;
@@ -1012,7 +1119,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     public void DisposeSession()
-    {        _disposed = true;
+    {
+        _disposed = true;
+        StopReconnect();
         _connected = false;
         _bridge.Session = null;
         if (_mouseFilter is not null)
@@ -1061,21 +1170,78 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        await ConnectAsync();
+        _ = await ConnectAsync();
     }
 
-    private async Task ConnectAsync()
+    private async Task<bool> ConnectAsync(bool retrying = false)
     {
         if (_connecting)
         {
-            return;
+            return false;
+        }
+
+        if (!retrying)
+        {
+            StopReconnect();
         }
 
         if (!TryFormTarget(out string target, out string targetError))
         {
             ShowMessage(targetError, "Bad");
             TargetField.Focus();
-            return;
+            return false;
+        }
+
+        int fontSize = FormFontSize();
+        if (fontSize != 0 && fontSize is < AppSettings.MinFontSize or > AppSettings.MaxFontSize)
+        {
+            ShowMessage($"font size must be {AppSettings.MinFontSize}–{AppSettings.MaxFontSize}", "Bad");
+            FontSizeField.Focus();
+            return false;
+        }
+
+        _font = FormFont();
+        _fontSize = fontSize;
+
+        var advanced = new SavedSession
+        {
+            KeepAlive = FormKeepAlive(),
+            Compression = FormCompression(),
+            Environment = EnvironmentField.Text,
+            Forwards = ForwardsField.Text,
+        };
+        if (advanced.KeepAlive is < 0 or > AppSettings.MaxKeepAlive)
+        {
+            ShowAdvanced(true);
+            ShowMessage($"keepalive must be 0–{AppSettings.MaxKeepAlive} seconds", "Bad");
+            KeepAliveField.Focus();
+            return false;
+        }
+
+        if (!SavedSession.TryParseEnvironment(advanced.Environment, out _, out string environmentError))
+        {
+            ShowAdvanced(true);
+            ShowMessage(environmentError, "Bad");
+            EnvironmentField.Focus();
+            return false;
+        }
+
+        if (!PortForward.TryParseAll(advanced.Forwards, out _, out string forwardError))
+        {
+            ShowAdvanced(true);
+            ShowMessage(forwardError, "Bad");
+            ForwardsField.Focus();
+            return false;
+        }
+
+        ConnectOptions options = advanced.OptionsWith(AppSettings.Current);
+
+        if (target.StartsWith('@'))
+        {
+            // PuTTY's "login as:", in the form: Enter connects with the name.
+            ShowMessage("login as: enter the user name", "Warn");
+            UserField.Focus();
+            return false;
         }
 
         AuthRequest auth;
@@ -1085,7 +1251,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 ShowMessage("key is encrypted — enter passphrase", "Warn");
                 PasswordField.Focus();
-                return;
+                return false;
             }
 
             auth = new AuthRequest
@@ -1094,6 +1260,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 KeyPath = _keyPath,
                 Passphrase = PasswordField.Password,
             };
+        }
+        else if (AuthCombo.SelectedIndex == (int)SavedSessionAuth.Kerberos)
+        {
+            auth = new AuthRequest { Kind = AuthKind.Kerberos };
         }
         else if (AuthCombo.SelectedIndex == 1)
         {
@@ -1112,7 +1282,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 ShowMessage("password is empty", "Warn");
                 PasswordField.Focus();
-                return;
+                return false;
             }
 
             auth = new AuthRequest
@@ -1144,6 +1314,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         try
         {
             await EnsureTerminalAsync();
+            ApplyTerminalFont();
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or COMException or TimeoutException)
         {
@@ -1153,7 +1324,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             SetBadge("failed", BadBrush);
             ShowMessage($"terminal could not start: {ex.Message}", "Bad");
             ShowSavedSessions();
-            return;
+            return false;
         }
 
         var session = new Session();
@@ -1169,12 +1340,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 _rows,
                 KnownHostsPath,
                 AskHostKey,
-                terminal: _terminalType);
+                terminal: _terminalType,
+                options: options);
 
             if (_disposed)
             {
                 await session.DisposeAsync();
-                return;
+                return false;
             }
         }
         catch (SshConnectException ex)
@@ -1183,6 +1355,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _connecting = false;
             StopBusy();
             ConnectButton.IsEnabled = true;
+            if (retrying)
+            {
+                _retryFailure = ex;
+                return false;
+            }
 
             if (auth.Kind == AuthKind.Key && ex.PasswordAllowed)
             {
@@ -1219,7 +1396,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
 
             ShowSavedSessions();
-            return;
+            return false;
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException or OperationCanceledException)
         {
@@ -1227,10 +1404,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _connecting = false;
             StopBusy();
             ConnectButton.IsEnabled = true;
+            if (retrying)
+            {
+                _retryFailure = new SshConnectException(ex.Message, ex) { Retryable = true };
+                return false;
+            }
             SetBadge("failed", BadBrush);
             ShowMessage(ex.Message, "Bad");
             ShowSavedSessions();
-            return;
+            return false;
         }
 
         _session = session;
@@ -1249,6 +1431,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         AddRecent(target);
         UpdateConnectedStatus();
         FocusTerminal();
+        // Whether a lost connection can be retried without asking (PLAN.md 14).
+        _typedSecret = auth.Passphrase is not null || (auth.Kind == AuthKind.Password && !_usedSavedPassword);
+        return true;
     }
 
     private async Task DisconnectAsync(string reason)
@@ -1326,7 +1511,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        bool password = AuthCombo.SelectedIndex == 1;
+        bool password = AuthCombo.SelectedIndex == (int)SavedSessionAuth.Password;
+        bool key = AuthCombo.SelectedIndex == (int)SavedSessionAuth.Key;
         Visibility passwordRow = password || _passphraseMode ? Visibility.Visible : Visibility.Collapsed;
         PasswordLabel.Text = _passphraseMode ? "passphrase" : "password";
         PasswordLabel.Visibility = passwordRow;
@@ -1334,8 +1520,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         Visibility saveBox = password && !_passphraseMode ? Visibility.Visible : Visibility.Collapsed;
         SavePasswordCheck.Visibility = saveBox;
         PasswordState.Visibility = saveBox;
-        KeyLabel.Visibility = password ? Visibility.Collapsed : Visibility.Visible;
-        KeyRow.Visibility = password ? Visibility.Collapsed : Visibility.Visible;
+        KeyLabel.Visibility = key ? Visibility.Visible : Visibility.Collapsed;
+        KeyRow.Visibility = key ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async Task EnsureTerminalAsync()
@@ -1364,8 +1550,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
         }
 
-        // DESIGNGUIDE: Cascadia Mono at 13 px (10 pt); colours are real ANSI.
-        terminal.SetTheme(MakeTheme(), "Cascadia Mono", 10, Colors.Black);
+        // DESIGNGUIDE: Cascadia Mono at 13 px (10 pt) unless the session or
+        // the settings page say otherwise; colours are real ANSI.
+        _appliedFont = (_font.Length > 0 ? _font : AppSettings.Current.TerminalFont,
+            _fontSize > 0 ? _fontSize : AppSettings.Current.TerminalFontSize);
+        terminal.SetTheme(MakeTheme(), _appliedFont.Family, (short)_appliedFont.Size, Colors.Black);
         terminal.Connection = _bridge;
         _bridge.Show(CursorStyleSequence);
         await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
@@ -1953,11 +2142,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         // Alternate screens (1049/1047/47), mouse reporting and encodings
         // (1000/1002/1003/1005/1006/1015/1016), focus reporting (1004),
         // bracketed paste (2004), application cursor keys (1), cursor shown
-        // (25), full scroll region, ASCII charset, default colours.
+        // (25), full scroll region, ASCII charset, default colours. Resetting
+        // the scroll region homes the cursor, so it is saved and restored
+        // around it: a reconnect's output then goes below the old.
+        // Leaving the alternate screen restores the cursor saved on entering
+        // it; on the normal screen that would home the cursor, so only then.
         _bridge.Show(
-            "\u001b[?1049l\u001b[?1047l\u001b[?47l" +
+            (_bridge.Modes.AlternateScreen ? "\u001b[?1049l\u001b[?1047l\u001b[?47l" : string.Empty) +
             "\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?1016l" +
-            "\u001b[?1004l\u001b[?2004l\u001b[?1l\u001b[?25h\u001b[r\u001b(B\u001b[0m" + CursorStyleSequence);
+            "\u001b[?1004l\u001b[?2004l\u001b[?1l\u001b[?25h\u001b7\u001b[r\u001b8\u001b(B\u001b[0m" + CursorStyleSequence);
     }
 
     // ------------------------------------------------------------------- state
@@ -1987,6 +2180,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
 
             ResetTerminalModes();
+            if (session is { ConnectionLost: true })
+            {
+                StartReconnect(reason);
+                return;
+            }
+
             SetBadge("closed", DimBrush);
             StatusText.Text = $"disconnected · {reason}";
             StatusText.Foreground = reason.Contains("closed", StringComparison.OrdinalIgnoreCase)
@@ -1994,6 +2193,136 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 : BadBrush;
             ShowSavedSessions();
             TargetField.Focus();
+        });
+    }
+
+    // ---------------------------------------------------------------- reconnect
+
+    private static TimeSpan SecondsFromEnvironment(string name, int fallback) =>
+        TimeSpan.FromSeconds(int.TryParse(Environment.GetEnvironmentVariable(name), NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) && seconds > 0
+            ? seconds
+            : fallback);
+
+    private static string Describe(TimeSpan span) =>
+        span.TotalMinutes >= 1 && span.Seconds == 0 ? $"{span.TotalMinutes:0} minutes" : $"{span.TotalSeconds:0} s";
+
+    /// <summary>
+    /// The connection broke (not exit, not Disconnect): the terminal stays with
+    /// its scrollback and says so. Without a typed secret it retries on its own.
+    /// </summary>
+    private void StartReconnect(string reason)
+    {
+        _awaitingReconnect = true;
+        _lostAt = DateTime.UtcNow;
+        _retryAttempt = 0;
+        SetBadge("closed", BadBrush);
+        if (_typedSecret)
+        {
+            _bridge.Show($"\r\n[connection lost: {reason} · press r to reconnect]\r\n");
+            StatusText.Text = $"disconnected · {reason} · press r to reconnect";
+            StatusText.Foreground = BadBrush;
+            return;
+        }
+
+        _bridge.Show($"\r\n[connection lost: {reason} · reconnecting every {Describe(RetryInterval)} · r retries now]\r\n");
+        StatusText.Text = $"disconnected · {reason} · reconnecting in {Describe(RetryInterval)}";
+        StatusText.Foreground = BadBrush;
+        ScheduleRetry();
+    }
+
+    private void ScheduleRetry()
+    {
+        _retryTimer?.Stop();
+        _retryTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = RetryInterval };
+        _retryTimer.Tick += async (_, _) =>
+        {
+            _retryTimer?.Stop();
+            await RetryAsync();
+        };
+        _retryTimer.Start();
+    }
+
+    private async Task RetryAsync()
+    {
+        if (!_awaitingReconnect || _disposed || _connecting || IsConnected)
+        {
+            return;
+        }
+
+        _retryAttempt++;
+        _retryFailure = null;
+        StatusText.Text = $"reconnecting · attempt {_retryAttempt}";
+        if (await ConnectAsync(retrying: true))
+        {
+            _bridge.Show($"[reconnected after {_retryAttempt} {(_retryAttempt == 1 ? "attempt" : "attempts")}]\r\n");
+            StopReconnect();
+            return;
+        }
+
+        string why = _retryFailure?.Message ?? StatusText.Text;
+        if (_retryFailure is { Retryable: false })
+        {
+            // Refused (auth, host key): another try would only fail again.
+            StopReconnect();
+            _bridge.Show($"[reconnect refused: {why}]\r\n");
+            SetBadge("failed", BadBrush);
+            ShowSavedSessions();
+            ShowMessage(why, "Bad");
+            return;
+        }
+
+        if (DateTime.UtcNow - _lostAt >= RetryGiveUp)
+        {
+            _bridge.Show($"[could not reconnect for {Describe(RetryGiveUp)}: {why} · press r to retry]\r\n");
+            StatusText.Text = $"disconnected · {why} · press r to reconnect";
+            StatusText.Foreground = BadBrush;
+            return; // waits for r
+        }
+
+        StatusText.Text = $"disconnected · {why} · attempt {_retryAttempt} · next in {Describe(RetryInterval)}";
+        StatusText.Foreground = BadBrush;
+        ScheduleRetry();
+    }
+
+    private void StopReconnect()
+    {
+        _retryTimer?.Stop();
+        _retryTimer = null;
+        _awaitingReconnect = false;
+    }
+
+    /// <summary><c>r</c> reconnects now (and starts another five minutes); Escape gives up.</summary>
+    private void OnInputWithoutSession(string text)
+    {
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, async () =>
+        {
+            if (!_awaitingReconnect || _connecting || IsConnected)
+            {
+                return;
+            }
+
+            if (text == "\u001b")
+            {
+                StopReconnect();
+                SetBadge("closed", DimBrush);
+                ShowSavedSessions();
+                TargetField.Focus();
+            }
+            else if (text is "r" or "R" && _typedSecret)
+            {
+                // The password was never kept: ask for it in the form.
+                StopReconnect();
+                ShowSavedSessions();
+                ShowMessage("enter the password to reconnect", "Warn");
+                PasswordField.Focus();
+            }
+            else if (text is "r" or "R")
+            {
+                _retryTimer?.Stop();
+                _lostAt = DateTime.UtcNow;
+                _bridge.Show("[reconnecting]\r\n");
+                await RetryAsync();
+            }
         });
     }
 
@@ -2007,8 +2336,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         string hostKey = string.IsNullOrEmpty(session.HostKeyAlgorithm) ? "host key" : session.HostKeyAlgorithm;
         StatusText.Text =
             $"connected · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
-            $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}";
-        StatusText.Foreground = DimBrush;
+            $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}" +
+            (session.CompressionAlgorithm == "zlib@openssh.com" ? " · zlib" : string.Empty) +
+            (session.ActiveForwards.Count > 0 ? $" · fwd {string.Join(", ", session.ActiveForwards)}" : string.Empty) +
+            (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +
+            (session.RefusedEnvironment.Count > 0 ? $" · env not accepted: {string.Join(", ", session.RefusedEnvironment)}" : string.Empty);
+        StatusText.Foreground = session.RefusedEnvironment.Count > 0 || session.FailedForwards.Count > 0 ? WarnBrush : DimBrush;
     }
 
     private void ShowMessage(string text, string color)
@@ -2219,20 +2552,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         // Enter connects from the form, like PuTTY's Open; the list and the
         // status-line name field have their own Enter.
-        if (e.Key != Key.Enter || IsConnected || _connecting || Keyboard.FocusedElement is Button or CheckBox ||
+        if (e.Key != Key.Enter || IsConnected || _connecting || Keyboard.FocusedElement is Button or CheckBox or TextBox { AcceptsReturn: true } ||
             !FormPanel.IsKeyboardFocusWithin)
         {
             return;
         }
 
         if (AuthCombo.IsDropDownOpen || TargetField.IsDropDownOpen || KeyPathField.IsDropDownOpen ||
-            TerminalCombo.IsDropDownOpen || FormFolder.IsDropDownOpen)
+            TerminalCombo.IsDropDownOpen || FormFolder.IsDropDownOpen || FontCombo.IsDropDownOpen || CompressionCombo.IsDropDownOpen)
         {
             return;
         }
 
         e.Handled = true;
-        await ConnectAsync();
+        _ = await ConnectAsync();
     }
 
     private void AuthCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)

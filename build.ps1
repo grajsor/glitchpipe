@@ -18,6 +18,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
+# SSH.NET with the Kerberos patch, built once into external/sshnet/packages.
+& (Join-Path $PSScriptRoot 'external\sshnet\build.ps1')
+
 if (-not $NoTest) {
     # Acceptance tests run after publishing, against the exe that ships.
     Remove-Item Env:SSH_ACCEPTANCE -ErrorAction SilentlyContinue

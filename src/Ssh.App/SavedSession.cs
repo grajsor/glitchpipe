@@ -9,6 +9,7 @@ public enum SavedSessionAuth
 {
     Key,
     Password,
+    Kerberos,
 }
 
 public static class TerminalTypes
@@ -37,7 +38,14 @@ public sealed record SavedSession
 
     public int Port { get; init; } = 22;
 
+    /// <summary>Empty means <see cref="AskUser"/> decides, as PuTTY's "when username is not specified".</summary>
     public string User { get; init; } = string.Empty;
+
+    /// <summary>
+    /// With an empty <see cref="User"/>: true asks for it when connecting
+    /// (PuTTY's <c>login as:</c>), false uses the Windows user name.
+    /// </summary>
+    public bool AskUser { get; init; }
 
     public SavedSessionAuth Auth { get; init; } = SavedSessionAuth.Key;
 
@@ -49,11 +57,111 @@ public sealed record SavedSession
     /// <summary>Opened in its own tab and connected when the app starts (PLAN.md 11.2).</summary>
     public bool Startup { get; init; }
 
+    /// <summary>Terminal font family; empty means the settings page's default.</summary>
+    public string Font { get; init; } = string.Empty;
+
+    /// <summary>Terminal font size in points; 0 means the settings page's default.</summary>
+    public int FontSize { get; init; }
+
+    /// <summary>Seconds between keepalives, 0 off; null means the settings page's.</summary>
+    public int? KeepAlive { get; init; }
+
+    /// <summary>zlib on or off; null means the settings page's.</summary>
+    public bool? Compression { get; init; }
+
+    /// <summary><c>NAME=value</c> lines, sent as <c>env</c> requests (PLAN.md 13.2).</summary>
+    public string Environment { get; init; } = string.Empty;
+
+    /// <summary><see cref="PortForward"/> lines: <c>L 8080:host:80</c>, <c>R …</c>, <c>D 1080</c>.</summary>
+    public string Forwards { get; init; } = string.Empty;
+
+    /// <summary>The options this session connects with, defaults filled in from <paramref name="settings"/>.</summary>
+    public ConnectOptions OptionsWith(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return new ConnectOptions
+        {
+            KeepAlive = TimeSpan.FromSeconds(KeepAlive ?? settings.KeepAliveSeconds),
+            Compression = Compression ?? settings.Compression,
+            Environment = TryParseEnvironment(Environment, out IReadOnlyList<KeyValuePair<string, string>> pairs, out _) ? pairs : [],
+            Forwards = PortForward.TryParseAll(Forwards, out IReadOnlyList<PortForward> forwards, out _) ? forwards : [],
+        };
+    }
+
+    public const int MaxEnvironment = 32;
+
+    /// <summary>
+    /// <c>NAME=value</c> per line, blank lines ignored. Names as POSIX shells take
+    /// them; values without control characters, so nothing can smuggle a line.
+    /// </summary>
+    public static bool TryParseEnvironment(string text, out IReadOnlyList<KeyValuePair<string, string>> pairs, out string error)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var parsed = new List<KeyValuePair<string, string>>();
+        pairs = parsed;
+        foreach (string raw in text.Split('\n'))
+        {
+            string line = raw.TrimEnd('\r');
+            if (line.Trim().Length == 0)
+            {
+                continue;
+            }
+
+            int equals = line.IndexOf('=', StringComparison.Ordinal);
+            string name = equals > 0 ? line[..equals].Trim() : string.Empty;
+            string value = equals > 0 ? line[(equals + 1)..] : string.Empty;
+            if (name.Length is 0 or > 64 || !(char.IsAsciiLetter(name[0]) || name[0] == '_') ||
+                !name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
+            {
+                error = $"environment: {OneLine(line)} is not NAME=value";
+                return false;
+            }
+
+            if (value.Length > 1024 || value.Any(char.IsControl))
+            {
+                error = $"environment: the value of {name} must be 0–1024 characters without control characters";
+                return false;
+            }
+
+            parsed.Add(new(name, value));
+        }
+
+        if (parsed.Count > MaxEnvironment)
+        {
+            error = $"environment: at most {MaxEnvironment} variables";
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
+    private static string OneLine(string text) => text.Length > 40 ? text[..40] + "…" : text;
+
+    /// <summary>The user to log in as; empty when it must be asked for.</summary>
     [JsonIgnore]
-    public string Target => TargetOf(User, Host, Port);
+    public string EffectiveUser => EffectiveUserOf(User, AskUser);
 
     [JsonIgnore]
-    public string AuthDisplay => Auth == SavedSessionAuth.Key ? "key" : "password";
+    public string Target => TargetOf(EffectiveUser, Host, Port);
+
+    [JsonIgnore]
+    public string AuthDisplay => AuthName(Auth);
+
+    /// <summary>The table's user column: an empty user shows what it means.</summary>
+    [JsonIgnore]
+    public string UserDisplay => User.Length > 0 ? User : AskUser ? "ask" : $"{System.Environment.UserName} (windows)";
+
+    public static string AuthName(SavedSessionAuth auth) => auth switch
+    {
+        SavedSessionAuth.Password => "password",
+        SavedSessionAuth.Kerberos => "kerberos",
+        _ => "key",
+    };
+
+    /// <summary>A typed user, else the Windows user name, else (asking) empty.</summary>
+    public static string EffectiveUserOf(string user, bool askUser) =>
+        user.Trim() is { Length: > 0 } typed ? typed : askUser ? string.Empty : System.Environment.UserName;
 
     [JsonIgnore]
     public string KeyDisplay => KeyPath.Length == 0 ? "default" : KeyPath;
@@ -132,10 +240,10 @@ public sealed record SavedSession
         }
 
         string user = session.User.Trim();
-        if (user.Length is 0 or > 64 || user.Any(char.IsWhiteSpace) ||
+        if (user.Length > 64 || user.Any(char.IsWhiteSpace) ||
             user.IndexOfAny(['@', ':']) >= 0 || user.Any(char.IsControl))
         {
-            error = "user must be 1–64 characters without whitespace, @ or :";
+            error = "user must be 0–64 characters without whitespace, @ or :";
             return false;
         }
 
@@ -149,13 +257,37 @@ public sealed record SavedSession
         }
         else if (session.KeyPath.Length != 0)
         {
-            error = "password auth cannot store a key path";
+            error = $"{AuthName(session.Auth)} auth cannot store a key path";
             return false;
         }
 
         if (!TerminalTypes.IsValid(session.Terminal))
         {
             error = "terminal type must be xterm-256color, xterm-direct or xterm";
+            return false;
+        }
+
+        if (session.KeepAlive is < 0 or > AppSettings.MaxKeepAlive)
+        {
+            error = $"keepalive must be 0–{AppSettings.MaxKeepAlive} seconds";
+            return false;
+        }
+
+        if (!TryParseEnvironment(session.Environment, out _, out error) ||
+            !PortForward.TryParseAll(session.Forwards, out _, out error))
+        {
+            return false;
+        }
+
+        if (session.Font.Length > 0 && !AppSettings.IsFontName(session.Font))
+        {
+            error = "font must be a font family name";
+            return false;
+        }
+
+        if (session.FontSize != 0 && session.FontSize is < AppSettings.MinFontSize or > AppSettings.MaxFontSize)
+        {
+            error = $"font size must be {AppSettings.MinFontSize}–{AppSettings.MaxFontSize}";
             return false;
         }
 
@@ -171,6 +303,9 @@ public sealed record SavedSession
         User = User.Trim(),
         KeyPath = Auth == SavedSessionAuth.Key ? KeyPath.Trim() : string.Empty,
         Terminal = string.IsNullOrWhiteSpace(Terminal) ? TerminalTypes.Default : Terminal.Trim(),
+        Font = Font.Trim(),
+        Environment = Environment.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
+        Forwards = Forwards.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
     };
 }
 
@@ -442,6 +577,13 @@ public sealed class SavedSessionStore
             KeyPath = keyPath,
             Terminal = terminal,
             Startup = json.Startup ?? false,
+            AskUser = json.AskUser ?? false,
+            Font = json.Font ?? string.Empty,
+            FontSize = json.FontSize ?? 0,
+            KeepAlive = json.KeepAlive,
+            Compression = json.Compression,
+            Environment = json.Environment ?? string.Empty,
+            Forwards = json.Forwards ?? string.Empty,
         };
         return true;
     }
@@ -524,6 +666,13 @@ public sealed class SavedSessionStore
         KeyPath = session.KeyPath,
         Terminal = session.Terminal,
         Startup = session.Startup,
+        AskUser = session.AskUser,
+        Font = session.Font,
+        FontSize = session.FontSize,
+        KeepAlive = session.KeepAlive,
+        Compression = session.Compression,
+        Environment = session.Environment,
+        Forwards = session.Forwards,
     };
 
     private string FileName => Path.GetFileName(FilePath);
@@ -554,6 +703,20 @@ public sealed class SavedSessionStore
         public string? KeyPath { get; init; }
 
         public string? Terminal { get; init; }
+
+        public bool? AskUser { get; init; }
+
+        public string? Font { get; init; }
+
+        public int? FontSize { get; init; }
+
+        public int? KeepAlive { get; init; }
+
+        public bool? Compression { get; init; }
+
+        public string? Environment { get; init; }
+
+        public string? Forwards { get; init; }
 
         public bool? Startup { get; init; }
 

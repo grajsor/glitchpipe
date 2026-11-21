@@ -9,7 +9,7 @@ namespace Ssh.Tests;
 public sealed class SavedSessionStoreTests
 {
     private static readonly string[] SessionProperties =
-        ["name", "folder", "host", "port", "user", "auth", "keyPath", "terminal", "startup"];
+        ["name", "folder", "host", "port", "user", "auth", "keyPath", "terminal", "startup", "askUser", "font", "fontSize", "keepAlive", "compression", "environment", "forwards"];
 
     [TestMethod]
     public void Startup_is_saved_and_missing_means_false()
@@ -101,6 +101,68 @@ public sealed class SavedSessionStoreTests
         Assert.IsNull(result.Error);
         Assert.AreEqual(0, result.Sessions.Count);
         Assert.IsFalse(result.FileExists);
+    }
+
+    [TestMethod]
+    public void Kerberos_and_an_empty_user_round_trip_and_resolve_like_putty()
+    {
+        var store = Store;
+        SavedSession windows = Session(name: "windows", user: "", auth: SavedSessionAuth.Kerberos, keyPath: "") with { Font = "Consolas", FontSize = 12 };
+        SavedSession ask = windows with { Name = "ask", AskUser = true };
+        store.Save([windows, ask]);
+
+        SavedSession[] loaded = store.Load().Sessions.ToArray();
+        CollectionAssert.AreEqual(new[] { windows, ask }, loaded);
+        StringAssert.Contains(File.ReadAllText(_path), "\"auth\": \"kerberos\"");
+        Assert.AreEqual(Environment.UserName, loaded[0].EffectiveUser, "empty: the Windows user name");
+        Assert.AreEqual($"{Environment.UserName}@nas.lan", loaded[0].Target);
+        Assert.AreEqual(string.Empty, loaded[1].EffectiveUser, "empty and asking: no user until login as");
+        Assert.AreEqual("bmr", (ask with { User = "bmr" }).EffectiveUser, "a typed user always wins");
+        Assert.AreEqual("kerberos", loaded[0].AuthDisplay);
+        Assert.AreEqual("ask", loaded[1].UserDisplay);
+    }
+
+    [TestMethod]
+    public void Environment_lines_parse_and_unsafe_ones_are_refused()
+    {
+        Assert.IsTrue(SavedSession.TryParseEnvironment("LANG=C.UTF-8\r\n\n  \nLC_ALL=en_US.UTF-8\nEMPTY=\nA=b=c", out var pairs, out _));
+        CollectionAssert.AreEqual(
+            new KeyValuePair<string, string>[] { new("LANG", "C.UTF-8"), new("LC_ALL", "en_US.UTF-8"), new("EMPTY", ""), new("A", "b=c") },
+            pairs.ToArray());
+
+        foreach (string bad in new[] { "=x", "1X=y", "A-B=c", "A B=c", "NOVALUE", "A=\u001b[31m", "A=b\tc" })
+        {
+            Assert.IsFalse(SavedSession.TryParseEnvironment(bad, out _, out string error), bad);
+            StringAssert.StartsWith(error, "environment: ");
+        }
+
+        string many = string.Join('\n', Enumerable.Range(0, 33).Select(i => $"V{i}=x"));
+        Assert.IsFalse(SavedSession.TryParseEnvironment(many, out _, out _), "at most 32");
+    }
+
+    [TestMethod]
+    public void Advanced_options_round_trip_and_default_to_the_settings()
+    {
+        var store = Store;
+        SavedSession set = Session() with { KeepAlive = 0, Compression = true, Environment = "LANG=C.UTF-8\nTZ=UTC", Forwards = "L 8080:db:5432\nD 1080" };
+        SavedSession unset = Session(name: "plain");
+        store.Save([set, unset]);
+        SavedSession[] loaded = store.Load().Sessions.ToArray();
+        CollectionAssert.AreEqual(new[] { set, unset }, loaded);
+
+        var settings = new AppSettings { KeepAliveSeconds = 45, Compression = false };
+        ConnectOptions own = loaded[0].OptionsWith(settings);
+        Assert.AreEqual(TimeSpan.Zero, own.KeepAlive, "the session's 0: off");
+        Assert.IsTrue(own.Compression);
+        Assert.AreEqual("LANG=C.UTF-8,TZ=UTC", string.Join(",", own.Environment.Select(pair => $"{pair.Key}={pair.Value}")));
+        Assert.AreEqual("L 8080,D 1080", string.Join(",", own.Forwards.Select(forward => forward.Display)));
+        Assert.IsFalse(SavedSession.TryValidate(Session() with { Forwards = "L 8080" }, out string error));
+        StringAssert.StartsWith(error, "forward: ");
+
+        ConnectOptions defaults = loaded[1].OptionsWith(settings with { Compression = true });
+        Assert.AreEqual(TimeSpan.FromSeconds(45), defaults.KeepAlive, "the settings page's keepalive");
+        Assert.IsTrue(defaults.Compression, "the settings page's compression");
+        Assert.AreEqual(0, defaults.Environment.Count);
     }
 
     [TestMethod]
@@ -197,7 +259,7 @@ public sealed class SavedSessionStoreTests
         Assert.IsTrue(SavedSession.TryValidate(Session(port: 1), out _));
         Assert.IsTrue(SavedSession.TryValidate(Session(port: 65535), out _));
 
-        Assert.IsFalse(SavedSession.TryValidate(Session(user: ""), out _));
+        Assert.IsTrue(SavedSession.TryValidate(Session(user: ""), out _), "an empty user is the Windows user or asked for");
         Assert.IsFalse(SavedSession.TryValidate(Session(user: new string('u', 65)), out _));
         Assert.IsTrue(SavedSession.TryValidate(Session(user: new string('u', 64)), out _));
         Assert.IsFalse(SavedSession.TryValidate(Session(user: "a b"), out _));
@@ -210,8 +272,23 @@ public sealed class SavedSessionStoreTests
         Assert.IsFalse(SavedSession.TryValidate(Session(keyPath: "bad\nkey"), out _));
         Assert.IsFalse(SavedSession.TryValidate(
             Session(auth: SavedSessionAuth.Password, keyPath: "~/.ssh/id_ed25519"), out _));
+        Assert.IsFalse(SavedSession.TryValidate(
+            Session(auth: SavedSessionAuth.Kerberos, keyPath: "~/.ssh/id_ed25519"), out _));
 
         Assert.IsFalse(SavedSession.TryValidate(Session(terminal: "vt100"), out _));
+
+        Assert.IsTrue(SavedSession.TryValidate(Session() with { Font = "Consolas", FontSize = 12 }, out _));
+        Assert.IsTrue(SavedSession.TryValidate(Session() with { Font = "", FontSize = 0 }, out _), "both default");
+        Assert.IsFalse(SavedSession.TryValidate(Session() with { FontSize = 5 }, out _));
+        Assert.IsFalse(SavedSession.TryValidate(Session() with { FontSize = -1 }, out _), "a size that is not a number");
+        Assert.IsFalse(SavedSession.TryValidate(Session() with { Font = "A, B" }, out _));
+
+        Assert.IsTrue(SavedSession.TryValidate(Session() with { KeepAlive = 0 }, out _), "0 is off");
+        Assert.IsTrue(SavedSession.TryValidate(Session() with { KeepAlive = 3600 }, out _));
+        Assert.IsFalse(SavedSession.TryValidate(Session() with { KeepAlive = 3601 }, out _));
+        Assert.IsFalse(SavedSession.TryValidate(Session() with { KeepAlive = -1 }, out _), "a keepalive that is not a number");
+        Assert.IsTrue(SavedSession.TryValidate(Session() with { Environment = "LANG=C.UTF-8\nLC_X=" }, out _));
+        Assert.IsFalse(SavedSession.TryValidate(Session() with { Environment = "no equals" }, out _));
         Assert.IsFalse(SavedSession.TryValidate(Session(terminal: ""), out _));
         Assert.IsTrue(SavedSession.TryValidate(Session(terminal: TerminalTypes.Xterm), out _));
     }

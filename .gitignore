@@ -4,3 +4,4 @@ artifacts/
 tests/sshd/out/
 *.user
 /Ssh.App.exe
+external/sshnet/packages/

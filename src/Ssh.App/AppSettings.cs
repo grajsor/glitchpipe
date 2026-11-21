@@ -1,0 +1,161 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Media;
+
+namespace Ssh.App;
+
+/// <summary>
+/// App-wide settings (PLAN.md 13.1) in <c>%APPDATA%\ssh\settings.json</c>;
+/// <c>SSH_SETTINGS</c> replaces the path for tests. Fonts only, for now.
+/// </summary>
+public sealed record AppSettings
+{
+    public const string DefaultFont = "Cascadia Mono";
+    public const int DefaultFontSize = 10;
+    public const int MinFontSize = 6;
+    public const int MaxFontSize = 36;
+    public const int DefaultKeepAlive = 30;
+    public const int MaxKeepAlive = 3600;
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true,
+    };
+
+    /// <summary>The interface's monospace family (DESIGNGUIDE 4.1).</summary>
+    public string InterfaceFont { get; init; } = DefaultFont;
+
+    /// <summary>The terminal font of every session that has none of its own.</summary>
+    public string TerminalFont { get; init; } = DefaultFont;
+
+    /// <summary>Points, as the terminal control takes them.</summary>
+    public int TerminalFontSize { get; init; } = DefaultFontSize;
+
+    /// <summary>Seconds between keepalives for sessions that say default; 0 is off.</summary>
+    public int KeepAliveSeconds { get; init; } = DefaultKeepAlive;
+
+    /// <summary>Compression for sessions that say default (PLAN.md 13.2: off).</summary>
+    public bool Compression { get; init; }
+
+    public static AppSettings Current { get; private set; } = new();
+
+    public static string FilePath =>
+        Environment.GetEnvironmentVariable("SSH_SETTINGS") is { Length: > 0 } path
+            ? path
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ssh", "settings.json");
+
+    /// <summary>Reads the file into <see cref="Current"/>; a missing or bad file means the defaults.</summary>
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath) &&
+                JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), JsonOptions) is { } read &&
+                TryValidate(read, out _))
+            {
+                Current = read;
+                return read;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // The defaults are the answer to an unreadable file.
+        }
+
+        Current = new AppSettings();
+        return Current;
+    }
+
+    public static void Save(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        string path = FilePath;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string temporary = path + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(settings, JsonOptions));
+        File.Move(temporary, path, overwrite: true);
+        Current = settings;
+    }
+
+    public static bool TryValidate(AppSettings settings, out string error)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (!IsFontName(settings.InterfaceFont) || !IsFontName(settings.TerminalFont))
+        {
+            error = "font must be a font family name";
+            return false;
+        }
+
+        if (settings.TerminalFontSize is < MinFontSize or > MaxFontSize)
+        {
+            error = $"font size must be {MinFontSize}–{MaxFontSize}";
+            return false;
+        }
+
+        if (settings.KeepAliveSeconds is < 0 or > MaxKeepAlive)
+        {
+            error = $"keepalive must be 0–{MaxKeepAlive} seconds";
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
+    public static bool IsFontName(string name) =>
+        name.Trim().Length is > 0 and <= 100 && !name.Any(char.IsControl) && !name.Contains(',', StringComparison.Ordinal);
+
+    /// <summary>Puts <see cref="InterfaceFont"/> into the app's <c>Mono</c> resource, with Theme.xaml's fallbacks.</summary>
+    public void ApplyInterfaceFont()
+    {
+        if (Application.Current is { } app)
+        {
+            app.Resources["Mono"] = new FontFamily($"{InterfaceFont}, Consolas, Courier New");
+        }
+    }
+}
+
+/// <summary>The installed font families whose glyphs all have one width.</summary>
+public static class MonospaceFonts
+{
+    private static readonly Lazy<IReadOnlyList<string>> Installed = new(() => Fonts.SystemFontFamilies
+        .Where(IsMonospace)
+        .Select(family => family.Source)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .Order(StringComparer.OrdinalIgnoreCase)
+        .ToArray());
+
+    public static IReadOnlyList<string> All => Installed.Value;
+
+    public static bool IsMonospace(FontFamily family)
+    {
+        ArgumentNullException.ThrowIfNull(family);
+        var typeface = new Typeface(family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        if (!typeface.TryGetGlyphTypeface(out GlyphTypeface glyphs) || glyphs.Symbol)
+        {
+            return false;
+        }
+
+        double? width = null;
+        foreach (char c in "iWm.0_")
+        {
+            if (!glyphs.CharacterToGlyphMap.TryGetValue(c, out ushort index))
+            {
+                return false;
+            }
+
+            double advance = glyphs.AdvanceWidths[index];
+            if (width is { } first && Math.Abs(first - advance) > 0.001)
+            {
+                return false;
+            }
+
+            width = advance;
+        }
+
+        return true;
+    }
+}

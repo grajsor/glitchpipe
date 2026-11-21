@@ -355,6 +355,10 @@ Bundle Cascadia Mono if the platform does not ship it. `Consolas` is the
 Windows fallback; `Courier New` is the last resort. Do not mix in a sans-serif
 for “modern” labels.
 
+The settings page may put another installed **monospace** family first
+(`Mono` is a dynamic resource; the two fallbacks stay behind it). Sizes, the
+scale below and every other rule are unchanged.
+
 ### 4.2 Scale
 
 | Role | Size | Weight | Colour |
