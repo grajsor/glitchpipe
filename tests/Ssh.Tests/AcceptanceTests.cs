@@ -1295,6 +1295,45 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_proxy_with_a_password_connects_and_keeps_it_in_credential_manager()
+    {
+        using var proxy = new HttpConnectProxy("px", "proxy-pw");
+        await using AppDriver app = await StartAsync();
+        app.SetValue("TargetField", Modern);
+        app.SelectAuth("key");
+        await app.PickKeyAsync(Out("client_ed25519"));
+        app.SetValue("FormName", "via-proxy");
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ProxyField"), Short, "the advanced options");
+
+        // A proxy with a user needs its password before anything is sent.
+        app.SetValue("ProxyField", $"http://px@127.0.0.1:{proxy.Port}");
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine") == $"enter the password for proxy http 127.0.0.1:{proxy.Port}", Short, "the proxy password asked for");
+        Assert.IsTrue(app.Get("ProxyPasswordField").Current.HasKeyboardFocus);
+
+        app.SetValue("ProxyPasswordField", "proxy-pw");
+        app.Invoke("SaveConnectButton");
+        await AcceptHostKeyAsync(app);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected through the proxy");
+        StringAssert.Contains(app.Text("StatusLine"), $" · via http 127.0.0.1:{proxy.Port}");
+        Assert.AreEqual("127.0.0.1:2222", proxy.LastTarget);
+
+        // Saved: the proxy in sessions.json, its password only in Credential Manager.
+        Assert.AreEqual("proxy-pw", app.SavedPassword($"proxy:px@127.0.0.1:{proxy.Port}"));
+        string json = File.ReadAllText(app.SessionsPath);
+        StringAssert.Contains(json, $"\"proxy\": \"http://px@127.0.0.1:{proxy.Port}\"");
+        Assert.IsFalse(json.Contains("proxy-pw", StringComparison.Ordinal), "no proxy password in the file");
+
+        // Again, with the box empty: the saved password.
+        app.Invoke("DisconnectButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the connect screen");
+        Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("ProxyPasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value, "the box was cleared");
+        StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+        app.Invoke("DisconnectButton");
+    }
+
+    [TestMethod]
     public async Task Fonts_follow_the_settings_and_the_session()
     {
         await using AppDriver app = await StartAsync();

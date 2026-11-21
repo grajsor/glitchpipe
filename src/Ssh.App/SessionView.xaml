@@ -384,6 +384,7 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
                                 <TextBlock Text="keepalive" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,12,0" />
@@ -434,6 +435,21 @@
                                          ToolTip="one per line: L 8080:host:80 (local), R 9000:localhost:22 (remote), D 1080 (SOCKS); [bind:] first to listen elsewhere than 127.0.0.1"
                                          automation:AutomationProperties.Name="Port forwards"
                                          automation:AutomationProperties.AutomationId="ForwardsField" />
+
+                                <TextBlock Grid.Row="4" Text="proxy" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,3">
+                                    <TextBox x:Name="ProxyField"
+                                             Width="300"
+                                             ToolTip="socks5://host:1080, socks4://host:1080 or http://[user@]host:3128; empty connects directly"
+                                             automation:AutomationProperties.Name="Proxy"
+                                             automation:AutomationProperties.AutomationId="ProxyField" />
+                                    <TextBlock Text="password" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="12,0,8,0" />
+                                    <PasswordBox x:Name="ProxyPasswordField"
+                                                 Width="160"
+                                                 ToolTip="only for a proxy with a user; Save keeps it in Windows Credential Manager"
+                                                 automation:AutomationProperties.Name="Proxy password"
+                                                 automation:AutomationProperties.AutomationId="ProxyPasswordField" />
+                                </StackPanel>
                             </Grid>
                         </StackPanel>
 

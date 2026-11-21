@@ -36,6 +36,34 @@ public sealed class SavedPasswordsTests
     }
 
     [TestMethod]
+    public void A_proxy_password_stays_while_a_session_uses_that_proxy()
+    {
+        string? previous = Environment.GetEnvironmentVariable("SSH_CREDENTIAL_PREFIX");
+        Environment.SetEnvironmentVariable("SSH_CREDENTIAL_PREFIX", $"ssh-test-{Guid.NewGuid():N}:");
+        var one = new SavedSession { Name = "one", Host = "a.lan", User = "bmr", Proxy = "http://px@proxy.lan:3128" };
+        SavedSession two = one with { Name = "two", Host = "b.lan" };
+        const string target = "proxy:px@proxy.lan:3128";
+        try
+        {
+            Assert.AreEqual(target, one.ParsedProxy!.CredentialTarget);
+            SavedPasswords.Write(target, "proxy secret");
+
+            SavedPasswords.ForgetUnusedProxy(one, [two]);
+            Assert.AreEqual("proxy secret", SavedPasswords.Read(target), "two still goes through that proxy");
+
+            SavedPasswords.Follow(two, two with { Proxy = "" }, [two with { Proxy = "" }]);
+            Assert.IsNull(SavedPasswords.Read(target), "no session uses the proxy: forgotten");
+
+            SavedPasswords.ForgetUnusedProxy(one with { Proxy = "socks5://proxy.lan:1080" }, []); // no user: nothing to forget
+        }
+        finally
+        {
+            SavedPasswords.Delete(target);
+            Environment.SetEnvironmentVariable("SSH_CREDENTIAL_PREFIX", previous);
+        }
+    }
+
+    [TestMethod]
     public void A_saved_password_follows_a_changed_target_and_goes_with_key_auth()
     {
         string? previous = Environment.GetEnvironmentVariable("SSH_CREDENTIAL_PREFIX");

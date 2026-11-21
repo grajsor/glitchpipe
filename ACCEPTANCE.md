@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # tests, publish, then 27 acceptance tests (~2 min)
-.\build.ps1 -Acceptance -Full         # all 39, with the 12 long-running core tests (~4 min)
+.\build.ps1 -Acceptance               # tests, publish, then 28 acceptance tests (~2 min)
+.\build.ps1 -Acceptance -Full         # all 40, with the 12 long-running core tests (~4 min)
 ```
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -73,6 +73,10 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | Environment variables are sent after `COLORTERM`; refused names are reported | `LiveTests.Environment_is_sent_and_refusals_are_named` |
 | Local and SOCKS5 forwards reach the server side; a remote forward brings a connection back; a taken port is named and the session stays | `LiveTests` (`Local_and_dynamic_…`, `A_remote_forward_…`, `A_forward_that_cannot_listen_…`) |
 | Forward lines parse as OpenSSH writes them; bad ones are refused | `PortForwardTests` |
+| SOCKS5 and SOCKS4 proxies carry the connection, and known_hosts gets the target's name; an HTTP proxy with Basic auth carries it and a wrong password is named and not retried; an unreachable proxy is named and retryable | `LiveTests` (`A_socks_proxy_carries_the_connection`, `An_http_proxy_with_a_password_…`, `An_unreachable_proxy_is_named_and_retryable`) |
+| Proxy lines parse; a password is never accepted in the URL | `ProxySettingTests` |
+| A proxy with a user asks for its password; Save & Connect goes through it, keeps the password only in Credential Manager, and the next connect uses it | `A_proxy_with_a_password_connects_and_keeps_it_in_credential_manager` |
+| A proxy password stays while a session uses that proxy and is forgotten after | `SavedPasswordsTests.A_proxy_password_stays_while_a_session_uses_that_proxy` |
 | A cut connection keeps the scrollback, says so and reconnects; with the server gone it gives up after the limit and `r` reconnects; `exit` shows the connect screen | `A_lost_connection_retries_then_waits_for_r` |
 | A cut connection is a loss and `exit` is not; an unreachable server is retryable and a refused password is not | `LiveTests` (`Closed_says_whether_…`, `A_refused_port_is_retryable_…`) |
 | A password session waits for `r`, which asks for the password; the others stay closed | **R** `Five_tabs_and_a_server_going_away` |

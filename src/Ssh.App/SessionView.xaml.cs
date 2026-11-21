@@ -346,8 +346,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         CompressionCombo.SelectedIndex = session.Compression switch { null => 0, true => 1, false => 2 };
         EnvironmentField.Text = session.Environment;
         ForwardsField.Text = session.Forwards;
+        ProxyField.Text = session.Proxy;
+        ProxyPasswordField.Clear();
         ShowAdvanced(session.KeepAlive is not null || session.Compression is not null || session.Environment.Length > 0 ||
-            session.Forwards.Length > 0);
+            session.Forwards.Length > 0 || session.Proxy.Length > 0);
         StartupCheck.IsChecked = session.Startup;
         bool saved = session.Auth == SavedSessionAuth.Password && session.Name.Length > 0 &&
             SavedPasswords.Exists(session.Target);
@@ -487,6 +489,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             Compression = FormCompression(),
             Environment = EnvironmentField.Text,
             Forwards = ForwardsField.Text,
+            Proxy = ProxyField.Text,
         }.Normalized();
         return SavedSession.TryValidate(session, out error);
     }
@@ -668,6 +671,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// </summary>
     private void SaveFormPassword(SavedSession? original, SavedSession session, List<SavedSession> sessions)
     {
+        // A typed proxy password is kept with the session's proxy; one no
+        // saved session uses any more is forgotten.
+        if (session.ParsedProxy is { User.Length: > 0 } proxy && ProxyPasswordField.Password.Length > 0)
+        {
+            SavedPasswords.Write(proxy.CredentialTarget, ProxyPasswordField.Password);
+        }
+
+        if (original is not null)
+        {
+            SavedPasswords.ForgetUnusedProxy(original, sessions);
+        }
+
         string typed = PasswordField.Password;
         bool save = SavePasswordCheck.IsChecked == true;
         bool moved = original is not null &&
@@ -974,6 +989,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 SavedPasswords.ForgetUnused(session.Target, remaining);
             }
+
+            SavedPasswords.ForgetUnusedProxy(session, remaining);
         }
         catch (Win32Exception ex)
         {
@@ -1209,6 +1226,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             Compression = FormCompression(),
             Environment = EnvironmentField.Text,
             Forwards = ForwardsField.Text,
+            Proxy = ProxyField.Text,
         };
         if (advanced.KeepAlive is < 0 or > AppSettings.MaxKeepAlive)
         {
@@ -1232,6 +1250,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ShowMessage(forwardError, "Bad");
             ForwardsField.Focus();
             return false;
+        }
+
+        if (!ProxySetting.TryParse(advanced.Proxy, out ProxySetting? proxy, out string proxyError))
+        {
+            ShowAdvanced(true);
+            ShowMessage(proxyError, "Bad");
+            ProxyField.Focus();
+            return false;
+        }
+
+        // A proxy with a user needs its password: typed, else the saved one.
+        string? proxyPassword = null;
+        bool typedProxyPassword = false;
+        if (proxy is { User.Length: > 0 })
+        {
+            typedProxyPassword = ProxyPasswordField.Password.Length > 0;
+            proxyPassword = typedProxyPassword ? ProxyPasswordField.Password : SavedPasswords.Read(proxy.CredentialTarget);
+            if (string.IsNullOrEmpty(proxyPassword))
+            {
+                ShowAdvanced(true);
+                ShowMessage($"enter the password for proxy {proxy.Display}", "Warn");
+                ProxyPasswordField.Focus();
+                return false;
+            }
         }
 
         ConnectOptions options = advanced.OptionsWith(AppSettings.Current);
@@ -1327,6 +1369,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
+        auth.ProxyPassword = proxyPassword;
         var session = new Session();
         session.DataReceived += _bridge.Output;
         session.Closed += OnSessionClosed;
@@ -1432,7 +1475,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         UpdateConnectedStatus();
         FocusTerminal();
         // Whether a lost connection can be retried without asking (PLAN.md 3.7).
-        _typedSecret = auth.Passphrase is not null || (auth.Kind == AuthKind.Password && !_usedSavedPassword);
+        _typedSecret = auth.Passphrase is not null || (auth.Kind == AuthKind.Password && !_usedSavedPassword) || typedProxyPassword;
+        ProxyPasswordField.Clear();
         return true;
     }
 
@@ -2337,6 +2381,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         StatusText.Text =
             $"connected · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
             $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}" +
+            (session.ProxyDisplay.Length > 0 ? $" · via {session.ProxyDisplay}" : string.Empty) +
             (session.CompressionAlgorithm == "zlib@openssh.com" ? " · zlib" : string.Empty) +
             (session.ActiveForwards.Count > 0 ? $" · fwd {string.Join(", ", session.ActiveForwards)}" : string.Empty) +
             (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +

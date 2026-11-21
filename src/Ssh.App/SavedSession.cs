@@ -75,6 +75,13 @@ public sealed record SavedSession
     /// <summary><see cref="PortForward"/> lines: <c>L 8080:host:80</c>, <c>R …</c>, <c>D 1080</c>.</summary>
     public string Forwards { get; init; } = string.Empty;
 
+    /// <summary>A <see cref="ProxySetting"/> as typed (<c>socks5://host:1080</c>); empty connects directly.</summary>
+    public string Proxy { get; init; } = string.Empty;
+
+    /// <summary>The parsed <see cref="Proxy"/>; null when there is none (or it is invalid).</summary>
+    [JsonIgnore]
+    public ProxySetting? ParsedProxy => ProxySetting.TryParse(Proxy, out ProxySetting? proxy, out _) ? proxy : null;
+
     /// <summary>The options this session connects with, defaults filled in from <paramref name="settings"/>.</summary>
     public ConnectOptions OptionsWith(AppSettings settings)
     {
@@ -85,6 +92,7 @@ public sealed record SavedSession
             Compression = Compression ?? settings.Compression,
             Environment = TryParseEnvironment(Environment, out IReadOnlyList<KeyValuePair<string, string>> pairs, out _) ? pairs : [],
             Forwards = PortForward.TryParseAll(Forwards, out IReadOnlyList<PortForward> forwards, out _) ? forwards : [],
+            Proxy = ParsedProxy,
         };
     }
 
@@ -274,7 +282,8 @@ public sealed record SavedSession
         }
 
         if (!TryParseEnvironment(session.Environment, out _, out error) ||
-            !PortForward.TryParseAll(session.Forwards, out _, out error))
+            !PortForward.TryParseAll(session.Forwards, out _, out error) ||
+            !ProxySetting.TryParse(session.Proxy, out _, out error))
         {
             return false;
         }
@@ -306,6 +315,7 @@ public sealed record SavedSession
         Font = Font.Trim(),
         Environment = Environment.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         Forwards = Forwards.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
+        Proxy = Proxy.Trim(),
     };
 }
 
@@ -584,6 +594,7 @@ public sealed class SavedSessionStore
             Compression = json.Compression,
             Environment = json.Environment ?? string.Empty,
             Forwards = json.Forwards ?? string.Empty,
+            Proxy = json.Proxy ?? string.Empty,
         };
         return true;
     }
@@ -673,6 +684,7 @@ public sealed class SavedSessionStore
         Compression = session.Compression,
         Environment = session.Environment,
         Forwards = session.Forwards,
+        Proxy = session.Proxy,
     };
 
     private string FileName => Path.GetFileName(FilePath);
@@ -717,6 +729,8 @@ public sealed class SavedSessionStore
         public string? Environment { get; init; }
 
         public string? Forwards { get; init; }
+
+        public string? Proxy { get; init; }
 
         public bool? Startup { get; init; }
 

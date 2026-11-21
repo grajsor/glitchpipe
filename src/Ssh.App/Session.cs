@@ -31,6 +31,9 @@ public sealed class AuthRequest
     /// <summary>Display names of the keys offered, for refusal messages.</summary>
     public IReadOnlyList<string> KeyPaths { get; set; } = [];
 
+    /// <summary>For a proxy with a user (<see cref="ConnectOptions.Proxy"/>); never stored here.</summary>
+    public string? ProxyPassword { get; set; }
+
     /// <summary>
     /// Makes the Kerberos context for a host; null means Windows SSPI
     /// (<see cref="SspiKerberosContext"/>). LiveTests put the fixture's realm here.
@@ -52,6 +55,9 @@ public sealed record ConnectOptions
 
     /// <summary>Started after login; one that fails is named and the session stays.</summary>
     public IReadOnlyList<PortForward> Forwards { get; init; } = [];
+
+    /// <summary>Null connects directly. Its password travels in <see cref="AuthRequest.ProxyPassword"/>.</summary>
+    public ProxySetting? Proxy { get; init; }
 }
 
 /// <summary>An unknown host key: the UI decides whether to trust it.</summary>
@@ -206,6 +212,9 @@ public sealed partial class Session : IAsyncDisposable
 
     /// <summary>The forwards that could not start, with the reason.</summary>
     public IReadOnlyList<string> FailedForwards { get; private set; } = [];
+
+    /// <summary>The proxy the connection went through (<c>socks5 host:1080</c>), or empty.</summary>
+    public string ProxyDisplay => _options.Proxy?.Display ?? string.Empty;
 
     /// <summary><c>zlib@openssh.com</c> or <c>none</c>, as negotiated.</summary>
     public string CompressionAlgorithm { get; private set; } = string.Empty;
@@ -563,7 +572,17 @@ public sealed partial class Session : IAsyncDisposable
             knownHosts = DefaultKnownHostsPath;
         }
 
-        var connectionInfo = new ConnectionInfo(host, port, user, [.. methods])
+        ProxySetting? proxy = _options.Proxy;
+        var connectionInfo = new ConnectionInfo(
+            host,
+            port,
+            user,
+            proxy?.Kind ?? ProxyTypes.None,
+            proxy?.Host,
+            proxy?.Port ?? 0,
+            proxy is { User.Length: > 0 } ? proxy.User : null,
+            proxy is { User.Length: > 0 } ? auth.ProxyPassword : null,
+            [.. methods])
         {
             Timeout = TimeSpan.FromSeconds(10),
             ChannelCloseTimeout = TimeSpan.FromSeconds(5),
@@ -1008,6 +1027,21 @@ public sealed partial class Session : IAsyncDisposable
         if (_hostKeyReject is { Length: > 0 } hostKeyReject)
         {
             return hostKeyReject;
+        }
+
+        // Through a proxy, a socket error is about the proxy, and the proxy
+        // reports its own refusals (unreachable target, authentication).
+        if (_options.Proxy is { } proxy)
+        {
+            switch (ex)
+            {
+                case ProxyException refused:
+                    return $"proxy {proxy.Display}: {OneLine(refused.Message)}";
+                case SocketException socket:
+                    return $"proxy: {DescribeSocket(socket, proxy.Host, proxy.Port)}";
+                case SshConnectionException { InnerException: SocketException socket }:
+                    return $"proxy: {DescribeSocket(socket, proxy.Host, proxy.Port)}";
+            }
         }
 
         switch (ex)

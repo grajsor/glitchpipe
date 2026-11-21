@@ -16,10 +16,10 @@ algorithm allow-list and nothing to install.
 authentication; saved sessions in folders, with passwords in Windows
 Credential Manager; import from `~/.ssh/config`; sessions that connect at
 startup; reconnect after a lost connection; per-connection keepalive,
-compression, environment variables, port forwarding and terminal font; a
-settings page for the defaults and the interface font.
+compression, environment variables, port forwarding, a proxy and terminal
+font; a settings page for the defaults and the interface font.
 
-**Not in the app:** proxies, jump hosts, an SSH agent or Pageant, agent
+**Not in the app:** jump hosts, an SSH agent or Pageant, agent
 forwarding, X11 forwarding, certificates, Kerberos delegation (all planned,
 section 11), SFTP, `Match` blocks, a light theme. Adding anything is a change
 to this file first.
@@ -99,7 +99,8 @@ The patch is written to be offered upstream; when upstream has it, it goes.
 - Passphrases and key material are never stored.
 - A saved session's password may be saved: only in Windows Credential
   Manager, one generic credential per target named `ssh:user@host[:port]`,
-  for this Windows user (DPAPI). Never in `sessions.json`, `recent.json`, a
+  for this Windows user (DPAPI). A proxy's password likewise, as
+  `ssh:proxy:user@host:port`. Never in `sessions.json`, `recent.json`, a
   log, a message, an accessible name or the clipboard.
 - Password boxes are cleared after use. A typed password is not kept for a
   reconnect (3.7).
@@ -190,6 +191,7 @@ them shown. Empty or `default` means the settings page's value.
 | compression | `default`, `zlib` (`zlib@openssh.com` after login, as `ssh -C`), `off`; default off |
 | environment | `NAME=value` per line, at most 32; names `[A-Za-z_][A-Za-z0-9_]*`, values without control characters. Sent as `env` requests after `COLORTERM`; the server's `AcceptEnv` decides |
 | forwards | section 3.5 |
+| proxy | section 3.8 |
 
 The status line shows `zlib` when it was negotiated and names refused
 variables (`env not accepted: …`, in `Warn`).
@@ -245,6 +247,27 @@ new tab opens.
   with `enter the password to reconnect`. Key, Kerberos and saved-password
   sessions retry on their own.
 
+### 3.8 Proxy
+
+`proxy` under `Show Advanced`, one value: `socks5://[user@]host:port`,
+`socks4://[user@]host:port` or `http://[user@]host:port` (HTTP `CONNECT`,
+Basic authentication); empty connects directly. The SSH connection, its host
+key and its login are the target's, whatever carries them: the proxy only
+moves bytes, and `known_hosts` gets the target's name.
+
+- **A password never goes in the URL.** A proxy with a user needs one: typed
+  in the `password` box beside it, else the saved one. Neither:
+  `enter the password for proxy http host:3128`, and the box takes focus.
+- **Saved** with the session (`Save`, `Save & Connect`) when typed, in
+  Credential Manager as `ssh:proxy:user@host:port`, shared by every session
+  through that proxy as that user; forgotten when no saved session uses it.
+  The box is cleared after use; a session that needed a typed proxy password
+  does not reconnect on its own (3.7).
+- **Messages name the proxy:** `proxy: connection refused by [host]:1080`
+  (retried, like an unreachable server), `proxy http host:3128: HTTP: Status
+  code 407, …` (a refusal: not retried).
+- The status line shows `via socks5 host:1080`.
+
 ## 4. Saved sessions
 
 ### 4.1 `sessions.json`
@@ -282,6 +305,7 @@ secret.
 | `startup` | connect at startup (3.6); false when missing |
 | `keepAlive`, `compression` | null is the settings page's; else 0–3600 / true or false |
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
+| `proxy` | as in 3.8; empty is none |
 
 **Loading and saving:**
 
@@ -465,26 +489,24 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 | The patched SSH.NET drifts from upstream | built from a fixed commit; an upgrade rebases the patch and reruns the Kerberos tests |
 | A reconnect loop retries into a changed host key or a wrong password | refusals are never retried |
 | A forward opens a port to the network by accident | 127.0.0.1 unless an address is typed |
+| A proxy password leaks through the URL or the file | the URL takes no password; it is typed or in Credential Manager |
 | Kerberos through SSPI cannot be automated here | MIT GSS-API in WSL proves the protocol; SSPI against a domain host is on the manual list |
 
 ## 11. Next
 
 In order, each with its tests before the next:
 
-1. **Proxy:** none, HTTP, SOCKS4, SOCKS5 per connection (host, port, user;
-   the password in Credential Manager as `ssh-proxy:`), through SSH.NET's
-   connection proxy.
-2. **Jump host:** one hop through another saved session, its own host-key
+1. **Jump host:** one hop through another saved session, its own host-key
    check and auth; the target's host key checked against the target's name.
    The config import then carries `ProxyJump`.
-3. **Certificates:** `<key>-cert.pub` next to the key or a chosen file; the
+2. **Certificates:** `<key>-cert.pub` next to the key or a chosen file; the
    allow-list gains the `*-cert-v01@openssh.com` user-key types.
-4. **Agent:** keys from the Windows OpenSSH agent or Pageant (tests use an
+3. **Agent:** keys from the Windows OpenSSH agent or Pageant (tests use an
    in-process agent on their own pipe, never the user's).
-5. **Agent forwarding,** off by default and shown in the status line while
+4. **Agent forwarding,** off by default and shown in the status line while
    on (needs SSH.NET patch work).
-6. **X11 forwarding,** the same.
-7. **Kerberos delegation,** off by default, per connection.
-8. **Benchmarks** for the options above against the current numbers.
+5. **X11 forwarding,** the same.
+6. **Kerberos delegation,** off by default, per connection.
+7. **Benchmarks** for the options above against the current numbers.
 
 Later, if asked: nested folders, SFTP as a second view.

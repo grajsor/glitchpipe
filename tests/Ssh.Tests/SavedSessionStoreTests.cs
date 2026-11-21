@@ -9,7 +9,7 @@ namespace Ssh.Tests;
 public sealed class SavedSessionStoreTests
 {
     private static readonly string[] SessionProperties =
-        ["name", "folder", "host", "port", "user", "auth", "keyPath", "terminal", "startup", "askUser", "font", "fontSize", "keepAlive", "compression", "environment", "forwards"];
+        ["name", "folder", "host", "port", "user", "auth", "keyPath", "terminal", "startup", "askUser", "font", "fontSize", "keepAlive", "compression", "environment", "forwards", "proxy"];
 
     [TestMethod]
     public void Startup_is_saved_and_missing_means_false()
@@ -144,7 +144,7 @@ public sealed class SavedSessionStoreTests
     public void Advanced_options_round_trip_and_default_to_the_settings()
     {
         var store = Store;
-        SavedSession set = Session() with { KeepAlive = 0, Compression = true, Environment = "LANG=C.UTF-8\nTZ=UTC", Forwards = "L 8080:db:5432\nD 1080" };
+        SavedSession set = Session() with { KeepAlive = 0, Compression = true, Environment = "LANG=C.UTF-8\nTZ=UTC", Forwards = "L 8080:db:5432\nD 1080", Proxy = "socks5://proxy.lan:1080" };
         SavedSession unset = Session(name: "plain");
         store.Save([set, unset]);
         SavedSession[] loaded = store.Load().Sessions.ToArray();

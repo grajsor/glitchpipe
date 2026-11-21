@@ -3,9 +3,9 @@
 **fkshh** is a fast, modern SSH client for Windows. One host per tab in a real
 xterm-compatible terminal (the Windows Terminal control); saved sessions in
 folders, with passwords kept in Windows Credential Manager; Kerberos single
-sign-on; port forwarding; automatic reconnect; your choice of fonts; and a
-deliberately modern algorithm allow-list. One self-contained `.exe`, nothing
-to install.
+sign-on; port forwarding and proxies; automatic reconnect; your choice of
+fonts; and a deliberately modern algorithm allow-list. One self-contained
+`.exe`, nothing to install.
 
 ## Get it
 
@@ -150,6 +150,7 @@ them shown. Empty (or `default`) uses the [Settings](#settings) page's value.
 | compression | `zlib` compresses after login (`zlib@openssh.com`, like `ssh -C`), worth it on slow links only; `off`; `default` (off). The status line shows `zlib` when it is on |
 | environment | `NAME=value` per line, sent to the server as `env` requests. The server's `AcceptEnv` decides; names it refuses show in the status line (`env not accepted: …`) |
 | forwards | port forwards, one per line, as OpenSSH writes them (below) |
+| proxy | `socks5://host:1080`, `socks4://host:1080` or `http://[user@]host:3128` to reach the server through a proxy (below) |
 
 ```
 L 8080:intranet:80        local: 127.0.0.1:8080 here → intranet:80, reached from the server
@@ -165,6 +166,13 @@ status line (`fwd L 8080, D 1080`). One that can't listen (the port is taken,
 or the server refuses) is named there (`fwd failed: L 8080 (…)`) and the
 session carries on; if the target behind a forward is down, only that one
 connection closes. Forwards come back by themselves after a reconnect.
+
+**A proxy** carries the connection to the server and nothing more: the host
+key and the login are still the server's. A proxy with a user needs a
+password: type it in the **password** box next to the proxy. It never goes in
+the URL; **Save** keeps it in Windows Credential Manager
+(`ssh:proxy:user@host:port`), and it is forgotten when no saved session uses
+that proxy any more. The status line shows `via http proxy.corp:3128`.
 
 ### Settings
 
@@ -276,7 +284,7 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 | saved sessions | `%APPDATA%\ssh\sessions.json` (no secrets; a version 1 file is upgraded on the first save, keeping `sessions.v1.json`) |
 | settings | `%APPDATA%\ssh\settings.json` |
 | recent targets | `%APPDATA%\ssh\recent.json` |
-| saved passwords | Windows Credential Manager, `ssh:user@host[:port]` |
+| saved passwords | Windows Credential Manager, `ssh:user@host[:port]`; proxy passwords `ssh:proxy:user@host:port` |
 | host keys | `%USERPROFILE%\.ssh\known_hosts` |
 | keys and the config import | `%USERPROFILE%\.ssh` |
 
@@ -296,8 +304,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # dotnet test, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then 27 UI acceptance tests (~2 min, opens windows)
-.\build.ps1 -Acceptance -Full  # all 39, with the 12 long-running core tests (~4 min)
+.\build.ps1 -Acceptance        # then 28 UI acceptance tests (~2 min, opens windows)
+.\build.ps1 -Acceptance -Full  # all 40, with the 12 long-running core tests (~4 min)
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet
@@ -338,16 +346,17 @@ field at the **absolute path** of `tests\sshd\out\client_ed25519` (or
 `client_ecdsa384`, `client_rsa3072`, `client_ed25519_enc`); those keys are
 not in the `~/.ssh/id_*` list.
 
-The 162 unit and live tests cover `known_hosts`, the allow-list as applied,
+The 183 unit and live tests cover `known_hosts`, the allow-list as applied,
 the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the `~/.ssh/config`
 reader (cross-checked with `ssh -G`), the environment and forward parsers, and
 against the fixture: every key type and auth path including Kerberos, the
 default-key lookup, every host-key state, ML-KEM, `TERM`/`COLORTERM`,
-compression, environment variables, local, remote and SOCKS forwards, telling
+compression, environment variables, local, remote and SOCKS forwards,
+SOCKS4, SOCKS5 and HTTP proxies (with a password, a wrong one, none there), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 39 acceptance tests (`TestCategory=Acceptance`, only with
+The 40 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The
@@ -392,7 +401,7 @@ warns about this mode (`NETSDK1244`); that is expected, not an error.
 The published folder then contains exactly one file:
 
 ```
-Ssh.App.exe   152,831,636 bytes (145.8 MiB)
+Ssh.App.exe   152,839,828 bytes (145.8 MiB)
 ```
 
 The exe is unsigned, so SmartScreen may show "Windows protected your PC" for a

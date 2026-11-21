@@ -643,6 +643,83 @@ public sealed class LiveTests
         }
     }
 
+    // Proxies (PLAN.md 3.8). SOCKS goes through this app's own dynamic forward
+    // from a first session; HTTP through HttpConnectProxy. Both end at the
+    // fixture's sshd, whose host key is still checked under the target's name.
+
+    private async Task<(Session Session, ShellCapture Output)> OpenThroughProxyAsync(string proxy, string? proxyPassword = null, string? knownHosts = null)
+    {
+        Assert.IsTrue(ProxySetting.TryParse(proxy, out ProxySetting? setting, out string error), error);
+        var session = new Session();
+        var output = new ShellCapture();
+        session.DataReceived += output.Append;
+        AuthRequest auth = KeyAuth("client_ed25519");
+        auth.ProxyPassword = proxyPassword;
+        try
+        {
+            await session.ConnectAsync(
+                $"{PasswordUser}@{TestHost}:{ModernPort}", auth, 120, 40, knownHosts ?? NewKnownHostsPath(), _ => true,
+                options: new ConnectOptions { Proxy = setting });
+            return (session, output);
+        }
+        catch
+        {
+            await session.DisposeAsync();
+            throw;
+        }
+    }
+
+    [TestMethod]
+    [DataRow("socks5")]
+    [DataRow("socks4")]
+    public async Task A_socks_proxy_carries_the_connection(string scheme)
+    {
+        int socks = FreePort();
+        Assert.IsTrue(PortForward.TryParseAll($"D {socks}", out IReadOnlyList<PortForward> forwards, out _));
+        (Session first, _) = await OpenWithOptionsAsync(new ConnectOptions { Forwards = forwards });
+        await using (first)
+        {
+            string knownHosts = NewKnownHostsPath();
+            (Session session, ShellCapture output) = await OpenThroughProxyAsync($"{scheme}://127.0.0.1:{socks}", knownHosts: knownHosts);
+            await using (session)
+            {
+                await WriteAsync(session, "echo via-$((3*3))\r");
+                Assert.IsTrue(await output.WaitForAsync("via-9", TimeSpan.FromSeconds(10)), output.Text);
+            }
+
+            StringAssert.StartsWith(File.ReadAllText(knownHosts), $"[{TestHost}]:{ModernPort} ", "the target's name, not the proxy's");
+        }
+    }
+
+    [TestMethod]
+    public async Task An_http_proxy_with_a_password_carries_the_connection_and_a_wrong_one_is_named()
+    {
+        using var proxy = new HttpConnectProxy("proxyuser", "proxy-secret");
+        (Session session, ShellCapture output) = await OpenThroughProxyAsync($"http://proxyuser@127.0.0.1:{proxy.Port}", "proxy-secret");
+        await using (session)
+        {
+            Assert.AreEqual($"{TestHost}:{ModernPort}", proxy.LastTarget);
+            await WriteAsync(session, "echo http-$((4*4))\r");
+            Assert.IsTrue(await output.WaitForAsync("http-16", TimeSpan.FromSeconds(10)), output.Text);
+        }
+
+        SshConnectException? refused = await Assert.ThrowsExactlyAsync<SshConnectException>(
+            () => OpenThroughProxyAsync($"http://proxyuser@127.0.0.1:{proxy.Port}", "wrong"));
+        StringAssert.StartsWith(refused.Message, $"proxy http 127.0.0.1:{proxy.Port}: ");
+        StringAssert.Contains(refused.Message, "407");
+        Assert.IsFalse(refused.Retryable, "a refused proxy password is not retried");
+    }
+
+    [TestMethod]
+    public async Task An_unreachable_proxy_is_named_and_retryable()
+    {
+        int nobody = FreePort();
+        SshConnectException? down = await Assert.ThrowsExactlyAsync<SshConnectException>(
+            () => OpenThroughProxyAsync($"socks5://127.0.0.1:{nobody}"));
+        Assert.AreEqual($"proxy: connection refused by [127.0.0.1]:{nobody}", down.Message);
+        Assert.IsTrue(down.Retryable);
+    }
+
     // A lost connection (PLAN.md 3.7) is told apart from the shell ending.
 
     [TestMethod]

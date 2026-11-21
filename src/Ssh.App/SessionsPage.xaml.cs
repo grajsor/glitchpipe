@@ -628,6 +628,8 @@ public partial class SessionsPage : UserControl
             {
                 SavedPasswords.ForgetUnused(deleted.Target, sessions);
             }
+
+            SavedPasswords.ForgetUnusedProxy(deleted, sessions);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {

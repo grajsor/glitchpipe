@@ -87,6 +87,7 @@ public static class SavedPasswords
     {
         ArgumentNullException.ThrowIfNull(original);
         ArgumentNullException.ThrowIfNull(updated);
+        ForgetUnusedProxy(original, sessions);
         if (original.Auth != SavedSessionAuth.Password)
         {
             return;
@@ -111,6 +112,26 @@ public static class SavedPasswords
                                       string.Equals(session.Target, target, StringComparison.OrdinalIgnoreCase)))
         {
             Delete(target);
+        }
+    }
+
+    /// <summary>
+    /// Removes the saved password of <paramref name="session"/>'s proxy
+    /// (<c>ssh:proxy:user@host:port</c>) unless a session in
+    /// <paramref name="remaining"/> still uses that proxy and user.
+    /// </summary>
+    public static void ForgetUnusedProxy(SavedSession session, IEnumerable<SavedSession> remaining)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (session.ParsedProxy is not { User.Length: > 0 } proxy)
+        {
+            return;
+        }
+
+        if (!remaining.Any(other => other.ParsedProxy is { } used &&
+                                    string.Equals(used.CredentialTarget, proxy.CredentialTarget, StringComparison.OrdinalIgnoreCase)))
+        {
+            Delete(proxy.CredentialTarget);
         }
     }
 
