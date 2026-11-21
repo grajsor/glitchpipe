@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Automation;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -692,6 +693,140 @@ public sealed class Benchmarks
 
         File.Delete(script);
     }
+
+    /// <summary>
+    /// MobaXterm's own SSH session type (its built-in SSH engine). Needs a saved
+    /// session named <c>bench</c> (127.0.0.1:2222, sshtest, the test key, X11
+    /// off), made by the user: MobaXterm's config is theirs. The test only
+    /// starts it (-bookmark), types the command with posted messages, and ends
+    /// the process, which never rewrites the config.
+    /// </summary>
+    [TestMethod]
+    public async Task Terminal_mobaxterm_session()
+    {
+        string moba = @"C:\Program Files (x86)\Mobatek\MobaXterm\MobaXterm.exe";
+        if (!File.Exists(moba))
+        {
+            Assert.Inconclusive("MobaXterm is not installed");
+        }
+
+        if (Process.GetProcessesByName("MobaXterm").Length > 0)
+        {
+            Assert.Inconclusive("close MobaXterm first: the test starts its own and ends it");
+        }
+
+        string[] files = Environment.GetEnvironmentVariable("SSH_BENCH_MOBA_FILES") is { Length: > 0 } chosen
+            ? chosen.Split(',')
+            : Files;
+        string[] kinds = ["MobaXterm", "XWin_MobaX"];
+        // The newest login shell of the test user: a new one means the session is in
+        // (a count is not enough: shells of earlier, killed sessions are still closing).
+        static string NewestShell() => Wsl("pgrep -n -u sshtest -x bash || true");
+        foreach (string file in files)
+        {
+            var runs = new List<Run>();
+            for (int i = 0; i < Runs; i++)
+            {
+                string label = $"mobassh-{file}-{i}";
+                DateTime launched = DateTime.Now.AddSeconds(-1);
+                string shellBefore = NewestShell();
+                var info = new ProcessStartInfo(moba) { UseShellExecute = false, ArgumentList = { "-bookmark", "bench" } };
+                using Process launcher = Process.Start(info)!;
+                IReadOnlyList<Process> Clients() => [.. kinds.SelectMany(kind => StartedSince(kind, launched)())];
+                try
+                {
+                    // 2050×900 px is 169×33 cells in a MobaXterm SSH tab at 125 %
+                    // (checked with stty size); it refuses a resize while starting.
+                    AutomationElement? form = null;
+                    var waiting = Stopwatch.StartNew();
+                    while (form is null)
+                    {
+                        Assert.IsTrue(waiting.Elapsed < TimeSpan.FromSeconds(20), "MobaXterm's window could not be sized");
+                        try
+                        {
+                            if (StartedSince("MobaXterm", launched)() is [var mobaProcess, ..] &&
+                                AutomationElement.RootElement.FindFirst(TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, mobaProcess.Id)) is { } found)
+                            {
+                                ((TransformPattern)found.GetCurrentPattern(TransformPattern.Pattern)).Resize(2050, 900);
+                                form = found;
+                            }
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            // not ready yet
+                        }
+
+                        await Task.Delay(200);
+                    }
+
+                    while (NewestShell() is var newest && (newest.Length == 0 || newest == shellBefore))
+                    {
+                        Assert.IsTrue(waiting.Elapsed < TimeSpan.FromSeconds(30), "the bench session did not log in");
+                        await Task.Delay(200);
+                    }
+
+                    await Task.Delay(1000);
+                    IntPtr terminal = FocusedWindow(new IntPtr(form.Current.NativeWindowHandle));
+                    foreach (char c in Remote(label, file))
+                    {
+                        _ = PostMessage(terminal, 0x102, c, 1); // WM_CHAR
+                    }
+
+                    _ = PostMessage(terminal, 0x100, 0x0D, 0x001C0001);
+                    _ = PostMessage(terminal, 0x102, '\r', 0x001C0001);
+                    _ = PostMessage(terminal, 0x101, 0x0D, unchecked((nint)0xC01C0001));
+                    runs.Add(await MeasureAsync(label, Clients, p => p.ProcessName == "MobaXterm" ? "MobaXterm (SSH + terminal)" : "XWin_MobaX (its X server)"));
+                    await Task.Delay(2500);
+                }
+                finally
+                {
+                    foreach (Process left in Clients())
+                    {
+                        left.Kill();
+                        left.WaitForExit(5000);
+                    }
+                }
+            }
+
+            Report("MobaXterm 26.6 SSH session", file, runs);
+        }
+    }
+
+    /// <summary>The window with keyboard focus on <paramref name="hwnd"/>'s UI thread.</summary>
+    private static IntPtr FocusedWindow(IntPtr hwnd)
+    {
+        uint thread = GetWindowThreadProcessId(hwnd, out _);
+        var gui = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        return GetGUIThreadInfo(thread, ref gui) && gui.Focus != IntPtr.Zero ? gui.Focus : hwnd;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public int Size;
+        public int Flags;
+        public IntPtr Active;
+        public IntPtr Focus;
+        public IntPtr Capture;
+        public IntPtr MenuOwner;
+        public IntPtr MoveSize;
+        public IntPtr Caret;
+        public int CaretLeft;
+        public int CaretTop;
+        public int CaretRight;
+        public int CaretBottom;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
 
     private static string AppExe => Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_EXE") is { Length: > 0 } published
         ? published

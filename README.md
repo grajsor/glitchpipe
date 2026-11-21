@@ -20,7 +20,7 @@ server (`time cat`), so a client that can't keep up slows the transfer down.
 | Windows Terminal 1.25 + ssh.exe | 1.83 s · 52.5 MB/s | 0.28 s · 76.1 MB/s | 2.27 s | 327 MB ¹ |
 | SecureCRT 9.7 | 19.5 s · 4.9 MB/s | 2.38 s · 8.8 MB/s | 19.3 s | 115 MB |
 | PuTTY 0.85 | 46.6 s · 2.1 MB/s | 3.33 s · 6.3 MB/s | 41.7 s | **28 MB** |
-| MobaXterm 26.6 ² | about 18 min · 0.09 MB/s | not measured | — | 138 MB |
+| MobaXterm 26.6 ² | 49.3 s · 1.9 MB/s | 3.71 s · 5.7 MB/s | 0.88 s | 115 MB |
 | Mac OS 9 + NiftyTelnet SSH (1999) | 99 s behind everyone else 🐢 | still dithering | yes | 8 MB, if you're lucky |
 
 The Mac OS 9 row is a joke, not a measurement. Every other number is the
@@ -29,8 +29,8 @@ sitting on 2026-11-20, MobaXterm on 2026-11-21 (²).
 
 - **26× faster than PuTTY and 11× faster than SecureCRT** on plain text, with 24×
   and 11× less CPU. On colour output: 14× and 10×.
-- **About 600× faster than MobaXterm** in its local terminal: 5 MB took it 55.7 s
-  (three runs within a second of each other).
+- **29× faster than MobaXterm** on plain text and 16× on colour, in its own SSH
+  session (it is close to PuTTY, whose SSH engine it builds on).
 - **Level with Windows Terminal + ssh.exe on plain text** (54.4 vs 52.5 MB/s:
   both are held back by the server's pseudo-terminal), and **19 % faster on
   colour**, on both days.
@@ -39,17 +39,17 @@ sitting on 2026-11-20, MobaXterm on 2026-11-21 (²).
   with the new connect screen, it used 1.56–2.69 s of CPU against Windows
   Terminal's 1.94–2.19 s, and about 290 MB against 216 MB: the connect screen
   added about 44 MB (measured against the previous build). Being looked into.
-- **Where it loses:** memory against PuTTY (28 MB) and SecureCRT (115 MB).
-  fkshh carries .NET, WPF and the Windows Terminal renderer in one process.
+- **Where it loses:** memory against PuTTY (28 MB), SecureCRT and MobaXterm
+  (115 MB each): fkshh carries .NET, WPF and the Windows Terminal renderer in
+  one process. And CPU against MobaXterm (0.88 s against 1.72 s): MobaXterm is
+  not working flat out, it takes 49 s to show what fkshh shows in 1.8 s.
 - **Typing:** 0.50 ms from a keystroke to its echo parsed by the terminal.
 
 ¹ Windows Terminal's memory includes its other open windows.
-² Measured on 2026-11-21 (PuTTY and SecureCRT re-measured within 5 % that day)
-on a 5 MB slice of the same file, because 96 MB takes it about 18 minutes a
-run; the 96 MB time is extrapolated. It ran in MobaXterm's local terminal
-(`MobaXterm.exe -newtab`) with its bundled OpenSSH, at the same 169×33 grid; its
-own "SSH session" type uses a different SSH engine and wasn't measured. Its CPU
-time isn't comparable: the harness didn't see its `ssh` process.
+² Measured on 2026-11-21 (PuTTY and SecureCRT re-measured within 5 % that day),
+in a saved MobaXterm SSH session at the same 169×33 grid. Its local terminal
+(`MobaXterm.exe -newtab` running its bundled OpenSSH) is far slower: 5 MB took
+55.7 s there, 0.09 MB/s.
 Settings: the other clients ran at 169×33 cells with ChaCha20; fkshh ran at
 154×48 cells (more to draw) with AES-256-GCM. Same `IUTF8` terminal mode for
 every client. Method, every per-process number and how to rerun it:

@@ -56,24 +56,28 @@ How each was driven (`Benchmarks.cs`, `Terminal_*`):
 
 ### MobaXterm (2026-11-21)
 
-| Client | Plain, 5 MB slice | Throughput | Peak memory |
-|---|---:|---:|---:|
-| MobaXterm 26.6 | 55.72 s (runs 55.72 / 56.29 / 54.42) | 0.09 MB/s | 138 MB |
+Two ways to run it, very different:
 
-- **How:** `MobaXterm.exe -newtab "bash moba-run.sh '<run.sh command>'"`: its
-  local terminal runs its bundled OpenSSH (`-c chacha20-poly1305`, X11
-  forwarding off) with a private copy of the test key, removed afterwards.
-  The window is sized through UI Automation to 2050×860 px, which is 169×33
-  cells with its default font at 125 % (checked with `stty size`).
-- **Why 5 MB:** the full 96 MB takes it about 18 minutes a run; an earlier
-  run at its default 80×25 had not finished after 9½ minutes. The harness
-  takes `SSH_BENCH_MOBA_FILES` (`plain5`, `plain`, `color`).
-- **CPU:** its own processes used almost no CPU (MobaXterm 0.11 s, its X
-  server 0.14 s over 56 s): it waits between screen updates rather than
-  working hard. Its `ssh` process wasn't captured by the harness, so no CPU
-  total is given.
-- **Not measured:** its "SSH session" type, which uses MobaXterm's own SSH
-  engine instead of the bundled OpenSSH, and colour output.
+| MobaXterm 26.6 | Plain | Colour, 21 MB | CPU (plain) | Peak memory |
+|---|---:|---:|---:|---:|
+| **SSH session** (its own SSH engine) | 96 MB in 49.28 s · 1.9 MB/s (runs 49.28 / 48.87 / 49.54) | 3.71 s · 5.7 MB/s | 0.88 s | 115 MB |
+| Local terminal + bundled OpenSSH | 5 MB in 55.72 s · 0.09 MB/s (runs 55.72 / 56.29 / 54.42) | not measured | — | 138 MB |
+
+- **SSH session** (`Terminal_mobaxterm_session`): a saved session named
+  `bench` (127.0.0.1:2222, sshtest, the test key, X11 off) that the user
+  created; MobaXterm's config is theirs, so the test never edits it. It starts
+  `MobaXterm.exe -bookmark bench`, sizes the window through UI Automation to
+  2050×900 px (169×33 cells at 125 %, checked with `stty size`), waits for the
+  login shell on the server, types the `run.sh` command with posted
+  `WM_CHAR` messages, and ends the process afterwards, which never rewrites
+  the config (its hash is checked before and after).
+- **Local terminal** (`Terminal_mobaxterm`): `MobaXterm.exe -newtab` running a
+  script with its bundled OpenSSH (`-c chacha20-poly1305`, X11 off, a private
+  key copy removed afterwards), 2050×860 px. 96 MB would take about 18
+  minutes a run, so a 5 MB slice (`SSH_BENCH_MOBA_FILES=plain5`).
+- **CPU:** MobaXterm does everything in one process and uses little CPU: it
+  hands output to the screen slowly rather than working flat out (0.83 s over
+  49 s). That is less CPU than fkshh's 1.72 s, for 29× less throughput.
 - PuTTY (2.1 MB/s) and SecureCRT (4.8 MB/s) re-measured the same day within
   5 % of the table above.
 
