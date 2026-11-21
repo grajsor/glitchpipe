@@ -1,0 +1,147 @@
+using System.Buffers.Binary;
+using System.IO;
+using System.IO.Pipes;
+using Renci.SshNet;
+using Renci.SshNet.Security;
+
+namespace Ssh.Tests;
+
+/// <summary>
+/// An SSH agent for tests on its own pipe (<see cref="PipePath"/>), holding
+/// fixture keys and signing with them through SSH.NET. It records the flags
+/// of every sign request. Never the user's agent.
+/// </summary>
+internal sealed class TestAgent : IDisposable
+{
+    private readonly List<PrivateKeyFile> _keys;
+    private readonly string _name = $"fkshh-test-agent-{Guid.NewGuid():N}";
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Task _serving;
+
+    public TestAgent(params PrivateKeyFile[] keys)
+    {
+        _keys = [.. keys];
+        _serving = Task.Run(ServeAsync);
+    }
+
+    public string PipePath => $@"\\.\pipe\{_name}";
+
+    /// <summary>The algorithm each signature was made with, in order.</summary>
+    public List<string> Signed { get; } = [];
+
+    public void Dispose()
+    {
+        _stop.Cancel();
+        try
+        {
+            _serving.Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (AggregateException)
+        {
+            // Stopping.
+        }
+
+        _stop.Dispose();
+        foreach (PrivateKeyFile key in _keys)
+        {
+            key.Dispose();
+        }
+    }
+
+    private static byte[] Blob(PrivateKeyFile key) => key.HostKeyAlgorithms.First().Data;
+
+    private async Task ServeAsync()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            using var pipe = new NamedPipeServerStream(_name, PipeDirection.InOut, 4, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            try
+            {
+                await pipe.WaitForConnectionAsync(_stop.Token);
+                byte[] length = new byte[4];
+                await pipe.ReadExactlyAsync(length, _stop.Token);
+                byte[] request = new byte[BinaryPrimitives.ReadUInt32BigEndian(length)];
+                await pipe.ReadExactlyAsync(request, _stop.Token);
+                byte[] answer = Answer(request);
+                BinaryPrimitives.WriteUInt32BigEndian(length, (uint)answer.Length);
+                await pipe.WriteAsync(length, _stop.Token);
+                await pipe.WriteAsync(answer, _stop.Token);
+                await pipe.FlushAsync(_stop.Token);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException)
+            {
+                // Stopping, or the client went away.
+            }
+        }
+    }
+
+    private byte[] Answer(byte[] request)
+    {
+        var answer = new MemoryStream();
+        if (request[0] == 11)
+        {
+            answer.WriteByte(12);
+            WriteUInt32(answer, (uint)_keys.Count);
+            foreach (PrivateKeyFile key in _keys)
+            {
+                WriteBytes(answer, Blob(key));
+                WriteBytes(answer, "fixture"u8.ToArray());
+            }
+
+            return answer.ToArray();
+        }
+
+        if (request[0] == 13)
+        {
+            int position = 1;
+            byte[] blob = ReadBytes(request, ref position);
+            byte[] data = ReadBytes(request, ref position);
+            uint flags = BinaryPrimitives.ReadUInt32BigEndian(request.AsSpan(position, 4));
+            PrivateKeyFile? key = _keys.FirstOrDefault(item => Blob(item).AsSpan().SequenceEqual(blob));
+            HostAlgorithm? algorithm = key?.HostKeyAlgorithms.FirstOrDefault(item =>
+                item.Data.AsSpan().SequenceEqual(blob) && Matches(item.Name, flags));
+            if (algorithm is not null)
+            {
+                lock (Signed)
+                {
+                    Signed.Add(algorithm.Name);
+                }
+
+                answer.WriteByte(14);
+                WriteBytes(answer, algorithm.Sign(data));
+                return answer.ToArray();
+            }
+        }
+
+        answer.WriteByte(5); // SSH_AGENT_FAILURE
+        return answer.ToArray();
+    }
+
+    /// <summary>SSH_AGENT_RSA_SHA2_512 (4) and _256 (2) choose the RSA hash; anything else is the key's own type.</summary>
+    private static bool Matches(string name, uint flags) => (flags & 4) != 0
+        ? name.StartsWith("rsa-sha2-512", StringComparison.Ordinal)
+        : (flags & 2) != 0
+            ? name.StartsWith("rsa-sha2-256", StringComparison.Ordinal)
+            : !name.Contains("rsa", StringComparison.Ordinal);
+
+    private static byte[] ReadBytes(byte[] data, ref int position)
+    {
+        int length = (int)BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(position, 4));
+        byte[] value = data.AsSpan(position + 4, length).ToArray();
+        position += 4 + length;
+        return value;
+    }
+
+    private static void WriteBytes(Stream stream, byte[] value)
+    {
+        WriteUInt32(stream, (uint)value.Length);
+        stream.Write(value);
+    }
+
+    private static void WriteUInt32(Stream stream, uint value)
+    {
+        Span<byte> bytes = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(bytes, value);
+        stream.Write(bytes);
+    }
+}

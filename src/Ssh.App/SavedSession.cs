@@ -10,6 +10,7 @@ public enum SavedSessionAuth
     Key,
     Password,
     Kerberos,
+    Agent,
 }
 
 public static class TerminalTypes
@@ -118,7 +119,7 @@ public sealed record SavedSession
         {
             if (SavedPasswords.Read(Target) is not { } password)
             {
-                error = $"jump host {Name} needs a saved password (or key or kerberos auth)";
+                error = $"jump host {Name} needs a saved password (or key, agent or kerberos auth)";
                 return false;
             }
 
@@ -126,7 +127,16 @@ public sealed record SavedSession
         }
         else
         {
-            auth = new AuthRequest { Kind = Auth == SavedSessionAuth.Kerberos ? AuthKind.Kerberos : AuthKind.Key, KeyPath = KeyPath };
+            auth = new AuthRequest
+            {
+                Kind = Auth switch
+                {
+                    SavedSessionAuth.Kerberos => AuthKind.Kerberos,
+                    SavedSessionAuth.Agent => AuthKind.Agent,
+                    _ => AuthKind.Key,
+                },
+                KeyPath = KeyPath,
+            };
         }
 
         jump = new JumpHost(Name, Target, auth);
@@ -202,6 +212,7 @@ public sealed record SavedSession
     {
         SavedSessionAuth.Password => "password",
         SavedSessionAuth.Kerberos => "kerberos",
+        SavedSessionAuth.Agent => "agent",
         _ => "key",
     };
 

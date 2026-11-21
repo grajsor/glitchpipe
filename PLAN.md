@@ -12,15 +12,15 @@ fkshh is a Windows SSH client: one session per tab, in a native terminal (the
 Windows Terminal control), with saved sessions, a deliberately modern
 algorithm allow-list and nothing to install.
 
-**In the app:** key (with or without an OpenSSH certificate), password,
-keyboard-interactive and Kerberos authentication; saved sessions in folders, with passwords in Windows
+**In the app:** key (with or without an OpenSSH certificate), SSH agent,
+password, keyboard-interactive and Kerberos authentication; saved sessions in folders, with passwords in Windows
 Credential Manager; import from `~/.ssh/config`; sessions that connect at
 startup; reconnect after a lost connection; per-connection keepalive,
 compression, environment variables, port forwarding, a proxy, a jump host
 and terminal font; a settings page for the defaults and the interface font.
 
-**Not in the app:** an SSH agent or Pageant, agent forwarding, X11
-forwarding, Kerberos delegation (all planned, section 11), host certificates
+**Not in the app:** agent forwarding, X11 forwarding, Kerberos delegation
+(all planned, section 11), host certificates
 (`@cert-authority`), SFTP, `Match` blocks, a light theme. Adding anything is a change
 to this file first.
 
@@ -62,6 +62,16 @@ The form's `auth` is one of:
   its passphrase in place, naming the file. A certificate is found as OpenSSH
   finds it, `<key>-cert.pub` beside the key, and offered before the plain
   key; one that certifies another key says `… -cert.pub does not certify …`.
+- **agent:** the keys an SSH agent holds; the agent signs and no key leaves
+  it. The Windows OpenSSH agent's pipe `\\.\pipe\openssh-ssh-agent`, or the
+  pipe `SSH_AUTH_SOCK` names (Pageant's, from `pageant --openssh-config`).
+  RSA keys sign with `rsa-sha2-512/256` (the agent's SHA-2 flags), never
+  `ssh-rsa`; certificates the agent holds go first. Messages: `no SSH agent
+  at \\.\pipe\… · start the OpenSSH Authentication Agent, or set
+  SSH_AUTH_SOCK`, `the SSH agent has no keys · add one with ssh-add`,
+  `authentication failed: the server refused every key in the agent`, `the
+  SSH agent did not sign · …`. The agent's pipe is only ever read off the UI
+  thread.
 - **password:** sent as `password`, and as the answer to
   `keyboard-interactive` prompts.
 - **kerberos:** `gssapi-with-mic` (RFC 4462 section 3) with the Kerberos V5
@@ -282,7 +292,7 @@ target, never the tunnel's `127.0.0.1` port.
 - **One hop.** The jump session's own jump host, proxy and advanced options
   are not used; its target, user and auth are.
 - **It must connect without asking,** because nothing can ask on the way: a
-  key without a passphrase, Kerberos, or a saved password. Otherwise the
+  key without a passphrase, the agent, Kerberos, or a saved password. Otherwise the
   message says which (`jump host hop needs a saved password (or key or
   kerberos auth)`, `jump host hop: its key … is encrypted, and a jump host
   cannot ask for the passphrase`). Unknown host keys still ask, one question
@@ -325,7 +335,7 @@ secret.
 | `port` | 1–65535, default 22 |
 | `user` | 0–64 characters; no whitespace, `@`, `:` or control characters. Empty: `askUser` decides (3.2) |
 | `askUser` | false: the Windows user name; true: ask. False when missing |
-| `auth` | `key`, `password` or `kerberos` |
+| `auth` | `key`, `password`, `kerberos` or `agent` |
 | `keyPath` | for `key`: empty is `default`, else a path of at most 1024 characters as typed (`~` expanded at connect time). Empty for the others |
 | `terminal` | a value of 3.3; missing is `xterm-256color` |
 | `font`, `fontSize` | empty / 0 is the settings page's; else a family name and 6–36 |
@@ -502,7 +512,8 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
   messages, never OS input, never a changed system setting.
 - **Isolation:** tests point `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`,
   `SSH_SETTINGS`, `SSH_CONFIG`, `SSH_KEY_DIR` and `SSH_CREDENTIAL_PREFIX` at
-  their own folder, restore `recent.json`, and never touch the user's
+  their own folder and `SSH_AUTH_SOCK` at their own agent (`TestAgent`) or at
+  none, restore `recent.json`, and never touch the user's
   `~/.ssh`. `SSH_RECONNECT_INTERVAL` and `SSH_RECONNECT_GIVEUP` (seconds)
   shorten reconnect.
 - **Performance** changes are measured against Windows Terminal + `ssh.exe`
@@ -528,12 +539,10 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 
 In order, each with its tests before the next:
 
-1. **Agent:** keys from the Windows OpenSSH agent or Pageant (tests use an
-   in-process agent on their own pipe, never the user's).
-2. **Agent forwarding,** off by default and shown in the status line while
+1. **Agent forwarding,** off by default and shown in the status line while
    on (needs SSH.NET patch work).
-3. **X11 forwarding,** the same.
-4. **Kerberos delegation,** off by default, per connection.
-5. **Benchmarks** for the options above against the current numbers.
+2. **X11 forwarding,** the same.
+3. **Kerberos delegation,** off by default, per connection.
+4. **Benchmarks** for the options above against the current numbers.
 
 Later, if asked: nested folders, SFTP as a second view.

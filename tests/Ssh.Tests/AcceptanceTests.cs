@@ -1374,6 +1374,23 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task The_agent_logs_in_without_a_key_file_or_password()
+    {
+        using var agent = new TestAgent(new Renci.SshNet.PrivateKeyFile(Out("client_ed25519")));
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_AUTH_SOCK"] = agent.PipePath });
+        app.SetValue("TargetField", Modern);
+        app.SelectAuth("agent");
+        Assert.IsFalse(app.IsShown("KeyPathField"), "the agent has the keys");
+        Assert.IsFalse(app.IsShown("PasswordField"));
+        app.SetValue("FormName", "via-agent");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.FindListItem("via-agent") is not null, Short, "saved");
+        StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+        Assert.AreEqual("ssh-ed25519", agent.Signed.Single(), "the agent signed, once");
+        StringAssert.Contains(File.ReadAllText(app.SessionsPath), "\"auth\": \"agent\"");
+    }
+
+    [TestMethod]
     public async Task Fonts_follow_the_settings_and_the_session()
     {
         await using AppDriver app = await StartAsync();

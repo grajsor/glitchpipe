@@ -231,6 +231,7 @@
                     <ComboBoxItem Content="key" />
                     <ComboBoxItem Content="password" />
                     <ComboBoxItem Content="kerberos" />
+                    <ComboBoxItem Content="agent" />
                 </ComboBox>
 
                 <TextBlock x:Name="EditorKeyLabel" Grid.Row="5" Grid.Column="0" Text="key" Margin="0,4,8,4" Foreground="{StaticResource Dim}" />

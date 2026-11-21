@@ -274,6 +274,7 @@
                             <ComboBoxItem Content="key" />
                             <ComboBoxItem Content="password" />
                             <ComboBoxItem Content="kerberos" />
+                            <ComboBoxItem Content="agent" />
                         </ComboBox>
 
                         <TextBlock x:Name="PasswordLabel" Grid.Row="4" Text="password" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />

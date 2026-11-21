@@ -1355,6 +1355,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             auth = new AuthRequest { Kind = AuthKind.Kerberos };
         }
+        else if (AuthCombo.SelectedIndex == (int)SavedSessionAuth.Agent)
+        {
+            auth = new AuthRequest { Kind = AuthKind.Agent };
+        }
         else if (AuthCombo.SelectedIndex == 1)
         {
             // A typed password wins; otherwise a linked password session uses

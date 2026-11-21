@@ -15,13 +15,14 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # tests, publish, then 29 acceptance tests (~2½ min)
-.\build.ps1 -Acceptance -Full         # all 41, with the 12 long-running core tests (~4 min)
+.\build.ps1 -Acceptance               # tests, publish, then 30 acceptance tests (~2½ min)
+.\build.ps1 -Acceptance -Full         # all 42, with the 12 long-running core tests (~4½ min)
 ```
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
-`settings.json`, `~/.ssh/config`, key folder and Credential Manager prefix;
+`settings.json`, `~/.ssh/config`, key folder, Credential Manager prefix and
+SSH agent pipe (none, or a `TestAgent`), never yours;
 `%APPDATA%\ssh\recent.json` is restored, and the clipboard is snapshotted and
 put back in full around the copy and paste tests. Two tests stop and restart
 the fixture (`down.sh` / `up.sh`). Tests marked **R** are the long-running
@@ -49,6 +50,8 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | Password on 2222 and keyboard-interactive on 2223; a wrong one → `authentication failed: the server refused the password`, pill `failed` | **R** `Password_keyboard_interactive_and_wrong_passwords` |
 | `default` offers the unencrypted `id_*` keys together, asks for the first encrypted one, names every refused key, and says when there are none | `LiveTests` (`Default_key_…`, `Refused_default_keys_are_all_named`) |
 | A certificate beside the key logs in a key that is not in authorized_keys (ed25519, and RSA with `rsa-sha2-512-cert-v01`); one for another principal is refused; one for another key is named | `LiveTests` (`A_certificate_next_to_the_key_logs_in`, `A_certificate_for_another_principal_is_refused`, `A_certificate_for_another_key_is_named`) |
+| Agent keys log in: ed25519, RSA signing with `rsa-sha2-512`, and a certificate the agent holds; no agent, an empty agent and refused keys each say so | `LiveTests` (`Agent_keys_log_in_and_sign_with_sha2`, `No_agent_an_empty_one_and_refused_keys_say_so`), with `TestAgent` |
+| `agent` in the form needs neither key nor password, connects with the agent's key and is saved | `The_agent_logs_in_without_a_key_file_or_password` |
 | A refused key switches to password and asks, like ssh(1) | `A_refused_key_asks_for_the_password_like_ssh` |
 | A saved password connects without asking; a refused one says `the server refused the saved password` and waits | `Saved_password_connects_and_a_refused_one_asks` |
 | The Sessions page editor moves a saved password with the target and forgets it for key auth | `Page_editor_moves_and_forgets_a_saved_password` |

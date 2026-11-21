@@ -858,6 +858,69 @@ public sealed class LiveTests
             string.Join(",", AllowList.OnlyAllowed(certified).HostKeyAlgorithms.Select(algorithm => algorithm.Name)));
     }
 
+    // The agent (PLAN.md 2.3): TestAgent on its own pipe, named in SSH_AUTH_SOCK
+    // for the test's duration; never the user's agent.
+
+    private static async Task<T> WithAgentPipeAsync<T>(string pipe, Func<Task<T>> body)
+    {
+        string? before = Environment.GetEnvironmentVariable("SSH_AUTH_SOCK");
+        Environment.SetEnvironmentVariable("SSH_AUTH_SOCK", pipe);
+        try
+        {
+            return await body();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_AUTH_SOCK", before);
+        }
+    }
+
+    private static AuthRequest AgentAuth() => new() { Kind = AuthKind.Agent };
+
+    [TestMethod]
+    [DataRow("client_ed25519", null, "ssh-ed25519")]
+    [DataRow("client_rsa3072", null, "rsa-sha2-512")]
+    [DataRow("client_cert_ed25519", "client_cert_ed25519-cert.pub", "ssh-ed25519-cert-v01@openssh.com")]
+    public async Task Agent_keys_log_in_and_sign_with_sha2(string keyName, string? certificate, string signedWith)
+    {
+        using var agent = new TestAgent(certificate is null
+            ? new Renci.SshNet.PrivateKeyFile(KeyPath(keyName))
+            : new Renci.SshNet.PrivateKeyFile(KeyPath(keyName), null, KeyPath(certificate)));
+        bool echoed = await WithAgentPipeAsync(agent.PipePath, async () =>
+        {
+            (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, AgentAuth());
+            await using (session)
+            {
+                await WriteAsync(session, "echo agent-$((2+5))\r");
+                return await output.WaitForAsync("agent-7", TimeSpan.FromSeconds(10));
+            }
+        });
+
+        Assert.IsTrue(echoed);
+        Assert.AreEqual(signedWith, agent.Signed.Last(), "modern accepts only SHA-2 RSA signatures");
+    }
+
+    [TestMethod]
+    public async Task No_agent_an_empty_one_and_refused_keys_say_so()
+    {
+        SshConnectException? none = await WithAgentPipeAsync($@"\\.\pipe\fkshh-no-agent-{Guid.NewGuid():N}",
+            () => ConnectFailureAsync(ModernPort, AgentAuth()));
+        StringAssert.StartsWith(none!.Message, @"no SSH agent at \\.\pipe\fkshh-no-agent-");
+
+        using (var empty = new TestAgent())
+        {
+            SshConnectException? error = await WithAgentPipeAsync(empty.PipePath, () => ConnectFailureAsync(ModernPort, AgentAuth()));
+            Assert.AreEqual("the SSH agent has no keys · add one with ssh-add", error!.Message);
+        }
+
+        // client_cert_other's plain key is in no authorized_keys.
+        using (var stranger = new TestAgent(new Renci.SshNet.PrivateKeyFile(KeyPath("client_cert_other"))))
+        {
+            SshConnectException? error = await WithAgentPipeAsync(stranger.PipePath, () => ConnectFailureAsync(ModernPort, AgentAuth()));
+            Assert.AreEqual("authentication failed: the server refused every key in the agent", error!.Message);
+        }
+    }
+
     // A lost connection (PLAN.md 3.7) is told apart from the shell ending.
 
     [TestMethod]

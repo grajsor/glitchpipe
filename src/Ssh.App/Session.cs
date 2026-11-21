@@ -14,9 +14,10 @@ public enum AuthKind
     Key,
     Password,
     Kerberos,
+    Agent,
 }
 
-/// <summary>What the user typed into the connect row.</summary>
+/// <summary>What the user chose in the connect form.</summary>
 public sealed class AuthRequest
 {
     public AuthKind Kind { get; init; }
@@ -972,6 +973,12 @@ public sealed partial class Session : IAsyncDisposable
             keyFiles.AddRange(loaded);
             methods.Add(new PrivateKeyAuthenticationMethod(user, keyFiles.Select(AllowList.OnlyAllowed).ToArray()));
         }
+        else if (auth.Kind == AuthKind.Agent)
+        {
+            // The agent's pipe is I/O: off the caller's (UI) thread.
+            IPrivateKeySource agent = await Task.Run(SshAgent.Keys, cancellationToken).ConfigureAwait(false);
+            methods.Add(new PrivateKeyAuthenticationMethod(user, agent));
+        }
         else if (auth.Kind == AuthKind.Kerberos)
         {
             kerberos = auth.KerberosContext?.Invoke(host) ?? new SspiKerberosContext(host);
@@ -1183,6 +1190,9 @@ public sealed partial class Session : IAsyncDisposable
 
             case SshPassPhraseNullOrEmptyException:
                 return "key is encrypted — enter passphrase";
+
+            case SshAuthenticationException when auth.Kind == AuthKind.Agent:
+                return "authentication failed: the server refused every key in the agent";
 
             case SshAuthenticationException authentication when auth.Kind == AuthKind.Kerberos:
                 return authentication.Message.StartsWith("No suitable authentication method", StringComparison.Ordinal)

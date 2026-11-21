@@ -94,6 +94,10 @@ the right.
      passphrase in place; passphrases are never saved. An OpenSSH
      certificate beside the key (`id_ed25519-cert.pub`) is used
      automatically, as `ssh` does.
+   - **agent:** the keys in your SSH agent: the Windows OpenSSH agent
+     (`ssh-add` to load a key), or Pageant through the pipe `SSH_AUTH_SOCK`
+     names (start Pageant with `--openssh-config` to see it). The agent
+     signs; the key never leaves it.
    - **password:** type it. Tick **save password** to keep it for next time.
    - **kerberos:** nothing to type: your Windows logon's ticket
      ([Kerberos](#kerberos)).
@@ -317,8 +321,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # dotnet test, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then 29 UI acceptance tests (~2½ min, opens windows)
-.\build.ps1 -Acceptance -Full  # all 41, with the 12 long-running core tests (~4 min)
+.\build.ps1 -Acceptance        # then 30 UI acceptance tests (~2½ min, opens windows)
+.\build.ps1 -Acceptance -Full  # all 42, with the 12 long-running core tests (~4½ min)
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet
@@ -359,7 +363,7 @@ field at the **absolute path** of `tests\sshd\out\client_ed25519` (or
 `client_ecdsa384`, `client_rsa3072`, `client_ed25519_enc`); those keys are
 not in the `~/.ssh/id_*` list.
 
-The 195 unit and live tests cover `known_hosts`, the allow-list as applied,
+The 199 unit and live tests cover `known_hosts`, the allow-list as applied,
 the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the `~/.ssh/config`
 reader (cross-checked with `ssh -G`), the environment and forward parsers, and
@@ -369,10 +373,11 @@ compression, environment variables, local, remote and SOCKS forwards,
 SOCKS4, SOCKS5 and HTTP proxies (with a password, a wrong one, none there),
 jump hosts (both host keys, an unreachable target, a refused or encrypted jump
 login), certificates (ed25519 and RSA, another principal, another key, no
-SHA-1), telling
+SHA-1), the agent (a test agent on its own pipe: ed25519, RSA with SHA-512, a
+certificate, none, empty, refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 41 acceptance tests (`TestCategory=Acceptance`, only with
+The 42 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The
@@ -384,7 +389,7 @@ lists what needs a person.
 The app reads these variables so tests never touch your own files or wait for
 minutes: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`, `SSH_CONFIG`,
 `SSH_KEY_DIR`, `SSH_CREDENTIAL_PREFIX` (paths and the Credential Manager
-prefix), and `SSH_RECONNECT_INTERVAL` / `SSH_RECONNECT_GIVEUP` (seconds;
+prefix), `SSH_AUTH_SOCK` (the agent's pipe; tests use their own), and `SSH_RECONNECT_INTERVAL` / `SSH_RECONNECT_GIVEUP` (seconds;
 15 and 300 otherwise).
 
 ### Smoke test
@@ -417,7 +422,7 @@ warns about this mode (`NETSDK1244`); that is expected, not an error.
 The published folder then contains exactly one file:
 
 ```
-Ssh.App.exe   152,848,020 bytes (145.8 MiB)
+Ssh.App.exe   152,852,116 bytes (145.8 MiB)
 ```
 
 The exe is unsigned, so SmartScreen may show "Windows protected your PC" for a

@@ -51,6 +51,9 @@ internal sealed class AppDriver : IAsyncDisposable
         info.Environment["SSH_KNOWN_HOSTS"] = Path.Combine(directory, "known_hosts");
         info.Environment["SSH_SESSIONS"] = Path.Combine(directory, "sessions.json");
         info.Environment["SSH_SETTINGS"] = Path.Combine(directory, "settings.json");
+        // No app under test ever reaches the user's own SSH agent; a test that
+        // wants one passes a TestAgent's pipe.
+        info.Environment["SSH_AUTH_SOCK"] = $@"\\.\pipe\fkshh-no-agent-{Guid.NewGuid():N}";
         info.Environment["SSH_CONFIG"] = Path.Combine(directory, "config");
         info.Environment["SSH_KEY_DIR"] = Path.Combine(directory, "keys");
         info.Environment["SSH_CREDENTIAL_PREFIX"] = PrefixFor(directory);

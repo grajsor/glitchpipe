@@ -49,7 +49,7 @@ public sealed class SavedPasswordsTests
             Assert.AreEqual("~/.ssh/id_ed25519", jump.Auth.KeyPath);
 
             Assert.IsFalse(password.TryAsJump(out _, out string error));
-            Assert.AreEqual("jump host hop needs a saved password (or key or kerberos auth)", error);
+            Assert.AreEqual("jump host hop needs a saved password (or key, agent or kerberos auth)", error);
             SavedPasswords.Write(password.Target, "hop secret");
             Assert.IsTrue(password.TryAsJump(out jump, out _));
             Assert.AreEqual("hop secret", jump!.Auth.Password);
