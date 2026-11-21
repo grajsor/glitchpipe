@@ -7,7 +7,7 @@
              Background="Transparent"
              PreviewKeyDown="SessionView_PreviewKeyDown">
     <UserControl.Resources>
-        <!-- The saved-session row menu (PLAN.md sections 10.2 and 11.1). -->
+        <!-- The saved-session row menu (PLAN.md 3.1). -->
         <ContextMenu x:Key="SavedRowMenu" x:Shared="False">
             <MenuItem Header="Connect" Click="RowConnect_Click" />
             <MenuItem Header="Connect in New Tab" Click="RowConnectNewTab_Click" />
@@ -24,7 +24,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- ================= connect screen: every option, before connecting (PLAN.md 11.1) ================= -->
+        <!-- ================= connect screen: every option, before connecting (PLAN.md 3.1) ================= -->
         <Grid x:Name="ConnectScreen" Grid.Row="0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="290" />
@@ -248,7 +248,7 @@
                                      automation:AutomationProperties.Name="User"
                                      automation:AutomationProperties.AutomationId="UserField" />
                             <TextBlock Grid.Column="1" Text="if empty" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="12,0,8,0" />
-                            <!-- PuTTY's "when username is not specified" (PLAN.md 12.2). -->
+                            <!-- PuTTY's "when username is not specified" (PLAN.md 3.2). -->
                             <ComboBox x:Name="UserModeCombo"
                                       Grid.Column="2"
                                       MinWidth="160"
@@ -326,7 +326,7 @@
                                 <ComboBoxItem Content="xterm" />
                             </ComboBox>
                             <TextBlock Text="font" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="12,0,8,0" />
-                            <!-- default (the settings page's), or a monospace family (PLAN.md 13.2). -->
+                            <!-- default (the settings page's), or a monospace family (PLAN.md 3.3). -->
                             <ComboBox x:Name="FontCombo"
                                       Width="200"
                                       SelectedIndex="0"
@@ -367,7 +367,7 @@
                                   ToolTip="opens in its own tab and connects when fkshh starts"
                                   automation:AutomationProperties.AutomationId="StartupCheck" />
 
-                        <!-- PLAN.md 13.1: per-connection options; empty or "default" uses the settings page. -->
+                        <!-- PLAN.md 3.4: per-connection options; empty or "default" uses the settings page. -->
                         <StackPanel Grid.Row="10" Grid.Column="1" Margin="0,8,0,0">
                             <Button x:Name="AdvancedButton"
                                     Content="Show Advanced"

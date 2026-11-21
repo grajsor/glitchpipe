@@ -477,7 +477,7 @@ public sealed class LiveTests
         }
     }
 
-    // Per-connection options (PLAN.md 13.2).
+    // Per-connection options (PLAN.md 3.4).
 
     private async Task<(Session Session, ShellCapture Output)> OpenWithOptionsAsync(ConnectOptions options)
     {
@@ -536,7 +536,7 @@ public sealed class LiveTests
         }
     }
 
-    // Port forwards (PLAN.md 13.2). The server end of a local or dynamic
+    // Port forwards (PLAN.md 3.5). The server end of a local or dynamic
     // forward is the fixture's own sshd: its banner proves the bytes went
     // through the tunnel.
 
@@ -643,7 +643,7 @@ public sealed class LiveTests
         }
     }
 
-    // A lost connection (PLAN.md 14) is told apart from the shell ending.
+    // A lost connection (PLAN.md 3.7) is told apart from the shell ending.
 
     [TestMethod]
     [DataRow("exit", false, DisplayName = "exit is not a loss")]

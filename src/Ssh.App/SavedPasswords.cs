@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace Ssh.App;
 
 /// <summary>
-/// Saved-session passwords in Windows Credential Manager (PLAN.md section 10.3):
+/// Saved-session passwords in Windows Credential Manager (PLAN.md 2.4):
 /// one generic credential per <c>user@host[:port]</c>, persisted on this
 /// machine for this Windows user and encrypted by Windows (DPAPI). Never in a
 /// file. <c>SSH_CREDENTIAL_PREFIX</c> replaces the <c>ssh:</c> prefix for tests.

@@ -13,7 +13,7 @@ using System.Windows.Threading;
 
 namespace Ssh.App;
 
-/// <summary>The revision-3 host editor page. It replaces the tab content area
+/// <summary>The Sessions page (PLAN.md 4.2). It replaces the tab content area
 /// while it is open; terminals stay alive behind it.</summary>
 public partial class SessionsPage : UserControl
 {
@@ -550,7 +550,7 @@ public partial class SessionsPage : UserControl
 
         try
         {
-            // A saved password follows a changed target or auth (PLAN.md section 10.3).
+            // A saved password follows a changed target or auth (PLAN.md 2.4).
             if (_saved is { } original)
             {
                 SavedPasswords.Follow(original, session, sessions);

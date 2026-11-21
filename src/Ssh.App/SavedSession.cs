@@ -54,7 +54,7 @@ public sealed record SavedSession
 
     public string Terminal { get; init; } = TerminalTypes.Default;
 
-    /// <summary>Opened in its own tab and connected when the app starts (PLAN.md 11.2).</summary>
+    /// <summary>Opened in its own tab and connected when the app starts (PLAN.md 3.6).</summary>
     public bool Startup { get; init; }
 
     /// <summary>Terminal font family; empty means the settings page's default.</summary>
@@ -69,7 +69,7 @@ public sealed record SavedSession
     /// <summary>zlib on or off; null means the settings page's.</summary>
     public bool? Compression { get; init; }
 
-    /// <summary><c>NAME=value</c> lines, sent as <c>env</c> requests (PLAN.md 13.2).</summary>
+    /// <summary><c>NAME=value</c> lines, sent as <c>env</c> requests (PLAN.md 3.4).</summary>
     public string Environment { get; init; } = string.Empty;
 
     /// <summary><see cref="PortForward"/> lines: <c>L 8080:host:80</c>, <c>R …</c>, <c>D 1080</c>.</summary>

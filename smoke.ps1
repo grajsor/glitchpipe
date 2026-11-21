@@ -4,8 +4,9 @@
 #   pwsh -File smoke.ps1
 #   pwsh -File smoke.ps1 -Exe src/Ssh.App/bin/Release/net11.0-windows/Ssh.App.exe
 #
-# Exit code = number of failed checks. No key presses or clicks: the connect
-# row's automation names and the empty-state sentence are what phase 3 adds.
+# Exit code = number of failed checks. No key presses or clicks: the window,
+# the connect screen's controls and their accessible names, the new tab pill
+# and the status line.
 param(
     [string]$Exe = (Join-Path $PSScriptRoot 'artifacts\publish\Ssh.App.exe')
 )
@@ -90,8 +91,8 @@ try {
     Assert-Check ($root.Current.Name -eq 'ssh') "window name is 'ssh' (was '$($root.Current.Name)')"
 
     $target = Find-ById $root 'TargetField'
-    Assert-Check ($null -ne $target) 'target field exists'
-    Assert-Check ((Get-Name $target) -eq 'Target') "target field name is 'Target' (was '$(Get-Name $target)')"
+    Assert-Check ($null -ne $target) 'host field exists'
+    Assert-Check ((Get-Name $target) -eq 'Host') "host field name is 'Host' (was '$(Get-Name $target)')"
 
     $auth = Find-ById $root 'AuthCombo'
     Assert-Check ($null -ne $auth) 'auth combo exists'
@@ -126,8 +127,9 @@ try {
         Assert-Check ((Get-Name $pills[0]) -eq 'new tab') "tab pill is 'new tab' (was '$(Get-Name $pills[0])')"
     }
 
-    $empty = Get-Text $root 'EmptyStateText'
-    Assert-Check ($empty -eq 'not connected') "terminal empty state is 'not connected' (was '$empty')"
+    # A tab that is not connected shows the connect screen, not the terminal.
+    $title = Get-Text $root 'FormTitle'
+    Assert-Check ($title -eq 'new connection') "connect screen title is 'new connection' (was '$title')"
 
     $status = Get-Text $root 'StatusLine'
     Assert-Check ($status -eq 'not connected') "status line is 'not connected' (was '$status')"

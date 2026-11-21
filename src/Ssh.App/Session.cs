@@ -38,7 +38,7 @@ public sealed class AuthRequest
     public Func<string, IGssapiContext>? KerberosContext { get; init; }
 }
 
-/// <summary>Per-connection options (PLAN.md 13.2), already resolved against the settings page.</summary>
+/// <summary>Per-connection options (PLAN.md 3.4, 3.5), already resolved against the settings page.</summary>
 public sealed record ConnectOptions
 {
     /// <summary>Zero turns keepalives off.</summary>

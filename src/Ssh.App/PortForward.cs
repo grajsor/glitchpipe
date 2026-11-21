@@ -10,7 +10,7 @@ public enum ForwardKind
 }
 
 /// <summary>
-/// One port forward (PLAN.md 13.2), written as OpenSSH's options are:
+/// One port forward (PLAN.md 3.5), written as OpenSSH's options are:
 /// <c>L [bind:]port:host:hostport</c>, <c>R [bind:]port:host:hostport</c>,
 /// <c>D [bind:]port</c>. Every forward listens on 127.0.0.1 (this machine's
 /// for L and D, the server's for R) unless a bind address is typed.

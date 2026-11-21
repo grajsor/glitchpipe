@@ -6,7 +6,7 @@ using System.Windows.Input;
 
 namespace Ssh.App;
 
-/// <summary>The settings page (PLAN.md 13.1): fonts, and the defaults sessions use.</summary>
+/// <summary>The settings page (PLAN.md 5): fonts, and the defaults sessions use.</summary>
 public partial class SettingsPage : UserControl
 {
     public SettingsPage()

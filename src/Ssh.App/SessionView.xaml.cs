@@ -45,7 +45,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private string _keyPath = string.Empty;
     private const string DefaultFontItem = "default";
 
-    // PLAN.md 14: a lost connection is retried every 15 s for 5 minutes, then
+    // PLAN.md 3.7: a lost connection is retried every 15 s for 5 minutes, then
     // waits for r. SSH_RECONNECT_INTERVAL / SSH_RECONNECT_GIVEUP (seconds) are for tests.
     private static readonly TimeSpan RetryInterval = SecondsFromEnvironment("SSH_RECONNECT_INTERVAL", 15);
     private static readonly TimeSpan RetryGiveUp = SecondsFromEnvironment("SSH_RECONNECT_GIVEUP", 300);
@@ -241,7 +241,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         TargetField.Focus();
     }
 
-    // ------------------------------------------------ connect screen (PLAN.md 11.1)
+    // ------------------------------------------------ connect screen (PLAN.md 3.1)
 
     /// <summary>The connect screen, whenever the tab is not connected.</summary>
     private void ShowSavedSessions()
@@ -466,7 +466,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        // The user as typed: an empty one is saved empty (PLAN.md 12.2).
+        // The user as typed: an empty one is saved empty (PLAN.md 3.2).
         (_, string host, int port) = Session.ParseTarget("user" + target[target.LastIndexOf('@')..]);
         var auth = (SavedSessionAuth)AuthCombo.SelectedIndex;
         session = new SavedSession
@@ -562,7 +562,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     /// <summary>
     /// Writes the form as the tab's session (renamed if the name changed) or,
-    /// after New, as a new one, then the password (PLAN.md 11.1). With
+    /// after New, as a new one, then the password (PLAN.md 3.1). With
     /// <paramref name="keepPassword"/> the typed password stays for a connect.
     /// </summary>
     private bool SaveForm(bool keepPassword)
@@ -699,7 +699,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     /// <summary>
     /// Keys are picked, never typed: <c>default</c>, the <c>~/.ssh/id_*</c>
-    /// files, or a file chosen with Browse… (PLAN.md 11.1). A saved path not
+    /// files, or a file chosen with Browse… (PLAN.md 3.1). A saved path not
     /// in the list yet is added so it shows.
     /// </summary>
     public static void ChooseKey(ComboBox combo, ObservableCollection<string> choices, string path)
@@ -867,7 +867,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ShowMessage($"saved session {session.Name}", "Dim");
     }
 
-    // ------------------------------------------- row menu (PLAN.md 10.2, 11.1)
+    // ------------------------------------------- row menu (PLAN.md 3.1)
 
     private static SavedSession? RowSession(object sender) => (sender as FrameworkElement)?.DataContext as SavedSession;
 
@@ -1268,7 +1268,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         else if (AuthCombo.SelectedIndex == 1)
         {
             // A typed password wins; otherwise a linked password session uses
-            // its saved one (PLAN.md section 10.3).
+            // its saved one (PLAN.md 2.4).
             string password = PasswordField.Password;
             _usedSavedPassword = false;
             if (password.Length == 0 && SavedPasswordTarget() is { } saved &&
@@ -1431,7 +1431,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         AddRecent(target);
         UpdateConnectedStatus();
         FocusTerminal();
-        // Whether a lost connection can be retried without asking (PLAN.md 14).
+        // Whether a lost connection can be retried without asking (PLAN.md 3.7).
         _typedSecret = auth.Passphrase is not null || (auth.Kind == AuthKind.Password && !_usedSavedPassword);
         return true;
     }
@@ -1571,7 +1571,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
     }
 
-    /// <summary>The standard xterm ANSI palette (PLAN.md section 1.3), not design tokens.</summary>
+    /// <summary>The standard xterm ANSI palette (PLAN.md 6), not design tokens.</summary>
     private static TerminalTheme MakeTheme() => new()
     {
         DefaultBackground = Rgb(0x000000),

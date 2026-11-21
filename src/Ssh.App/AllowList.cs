@@ -3,7 +3,7 @@ using Renci.SshNet;
 namespace Ssh.App;
 
 /// <summary>
-/// The modern-only allow-list from PLAN.md section 1.2. Everything else SSH.NET
+/// The modern-only allow-list from PLAN.md section 2.2. Everything else SSH.NET
 /// ships is removed from <see cref="ConnectionInfo"/> before connecting, so it
 /// is never offered.
 /// </summary>
@@ -51,7 +51,7 @@ public static class AllowList
     public static readonly string[] Compression = ["none"];
 
     /// <summary>
-    /// Only for a session that asks for compression (PLAN.md 13.2), as
+    /// Only for a session that asks for compression (PLAN.md 3.4), as
     /// <c>ssh -C</c>: zlib after authentication, none if the server has no zlib.
     /// </summary>
     public static readonly string[] CompressionOptIn = ["zlib@openssh.com", "none"];

@@ -355,10 +355,6 @@ Bundle Cascadia Mono if the platform does not ship it. `Consolas` is the
 Windows fallback; `Courier New` is the last resort. Do not mix in a sans-serif
 for “modern” labels.
 
-The settings page may put another installed **monospace** family first
-(`Mono` is a dynamic resource; the two fallbacks stay behind it). Sizes, the
-scale below and every other rule are unchanged.
-
 ### 4.2 Scale
 
 | Role | Size | Weight | Colour |
@@ -1333,115 +1329,143 @@ follows sections 1–13.
 
 | # | Area | Decision |
 |---|---|---|
-| 1 | Terminal keys | Inside the terminal every key goes to the remote, including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`. Copy is `Ctrl+Shift+C`, a double-click or `Shift`+double-click on a word, or a `Shift`+drag selection, which always starts fresh at the pointer (there is no general copy-on-select); paste is `Ctrl+Shift+V` or right-click. When the remote enabled bracketed paste, the app wraps pasted text in it. |
+| 1 | Terminal keys | Inside the terminal every key goes to the remote, including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`. Copy is `Ctrl+Shift+C` or a double-click on a word; the `Shift` gestures open the copy box (16.6); paste is `Ctrl+Shift+V`, `Shift+Insert` or right-click, bracketed when the remote asked for it. |
 | 2 | Terminal colours | The ANSI palette from section 3.8, not design tokens; 256-colour and 24-bit escapes pass through unchanged. |
 | 3 | Tab pills | Header pills per 6.2 with a state word (`connecting`, `closed`, `failed`); names shrink with `…`; the trailing `+` is an action, not a view. Colour reinforces the word, never replaces it. |
-| 4 | Confirmation dialogs | Native `MessageBox`, Yes/No, **No** default: unknown host key, close a connected tab, close the window with connected tabs, delete a saved session. Changed host keys never prompt. |
-| 5 | Status line | 11 px `Dim`; a disconnected reason is `Bad` when it is a failure and stays `Dim` for a normal close. |
+| 4 | Questions | Asked in the header bar over the tab pills (16.5), never in a system dialog, with **Cancel** as the default. The one native dialog is the unknown host-key prompt, Yes/No with **No** as the default. Changed host keys never prompt. |
+| 5 | Status line | 11 px `Dim`; a disconnected reason is `Bad` when it is a failure and `Dim` for a normal close; `Warn` while a forward failed or a variable was refused. |
 | 6 | Busy line | The 2 px `Acc` sweep sits in the terminal card above the native terminal window (WPF cannot draw over the HWND) and is disabled when `SystemParameters.ClientAreaAnimation` is false; the terminal cursor is made steady with it. |
-| 7 | Terminal content | The terminal (the Windows Terminal control) is its own surface, painted `#000000`, and is never given a design token or a light theme. |
+| 7 | Terminal content | The terminal (the Windows Terminal control) is its own surface, painted `#000000`, and is never given a design token or a light theme. Messages fkshh writes into it (`[connection lost: …]`) are plain text in brackets. |
+| 8 | Font | The interface font may be another installed monospace family from the Settings page (4.1); the terminal font is chosen separately, per connection or by default. |
 
 ---
 
-## 16. Saved sessions (ssh revision 2)
+## 16. The screens of this application
 
-Named, local connection profiles. This is interface, not terminal content, and
-follows sections 1–13; the terminal black never leaks into it.
-
-### 16.1 Placement
-
-When a tab has no active session, the terminal card becomes an ordinary
-interface card (`Panel`, 1 px `Line`, 6 px radius) and holds the saved-session
-guide and list. When connecting or connected, the card returns to the terminal
-surface from 15.7. The connect row above it does not change shape.
+### 16.1 Header
 
 ```
-[ bmr@nas:22                ▾] [ key ▾ ][ ~/.ssh/id_ed25519        ] [Connect]
-message line
-┌ card ─────────────────────────────────────────────────────────────────────┐
-│ saved sessions                                                             │
-│ ┌────────────────────────────────────────────────────────────────────────┐ │
-│ │ nas        bmr@nas:22                    key       Connect Edit Delete │ │
-│ │ pi         root@pi                       password  Connect Edit Delete │ │
-│ └────────────────────────────────────────────────────────────────────────┘ │
-│ Save current connection                                                    │
-└───────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ [▣] ssh  [bmr@nas] [pi · closed] [new] [+]         [Settings] [Sessions]  – □ × │
+└──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-The list is the **connection guide**: it explains the next action in place.
-There is no wizard, no second window and no modal except the native delete
-confirmation from 15.4.
+`Settings` and `Sessions` are header pills (6.2) in the fixed right cluster,
+before the caption buttons; the one whose page is shown is the active pill,
+and then no tab pill is. Tab pills clip first when the window is narrow. At
+900 × 520 everything fits.
 
-### 16.2 Saved-session list
+### 16.2 The connect screen
 
-- Section label `saved sessions`, 12 px `Dim`, 8 px above and below; no badge,
-  no count unless it helps (`3 sessions` is not needed).
-- Hand-made table per 7.7: 26 px header (`name`, `target`, `auth`, empty
-  actions), 28 px rows, 8 px cell padding. Widths: name 1.2*, target 2*,
-  auth 92, actions 156. The table scrolls; the save row below it does not.
-- `name` 13 px `Fg`; `target` 12 px `Dim`; `auth` an 11 px neutral badge
-  (`key`, `password`), never a colour that implies success.
-- Row hover `RowHover`, selected `RowSel` with `Fg` text (see the contrast
-  note in section 14); keyboard focus is a 1 px `Acc` inset on the row.
-- Actions are small buttons, at least 24 px high: `Connect`, `Edit`, `Delete`.
-  They are visible on every row; do not hide them behind hover. `Delete` is
-  `Bad` text only on hover, not filled red.
-- Selecting a row fills the connect row: target, auth and key path. It does
-  not connect. Double-click and Enter on the focused row connect.
-- The empty state is one `Dim` sentence, not a decorative panel:
-  `no saved sessions yet · enter a target above, then Save current connection`.
-- No password, passphrase, key contents or fingerprint column.
+A tab that is not connected shows the connect screen in place of the terminal:
+a 290 px list column, 8 px gap, and the form.
 
-### 16.3 Save and edit
+```
+┌ saved sessions ───────────┐  new connection
+│ [ filter               ]  │  host      [ nas.lan                    ▾]  port [ 22 ]
+│ scratch                   │  user      [ bmr          ]  if empty [ Windows user (bmr) ▾]
+│ ▾ home                    │  auth      [ key ▾ ]
+│   nas                  ⚡  │  key       [ default                    ▾] [Browse…]
+│   pi                      │  terminal  [ xterm-256color ▾]  font [ default ▾]  size [   ]
+│ ▸ work                    │
+│                           │  name      [ nas                        ]
+│ [New] [Duplicate] [Delete]│  folder    [ home                       ▾]
+└───────────────────────────┘            [x] connect at startup
+                                         [Show Advanced]
+                                         [Connect] [Save] [Save & Connect]
+                                         message line
+```
 
-- `Save current connection` is a small neutral button under the list, visible
-  only while disconnected. It is disabled until the connect row holds a
-  complete, valid target and key path when auth is `key`.
-- Clicking it reveals one inline row, not a dialog:
-  `name [ nas                         ] [Save] [Cancel]`
-  The name input is 240 px wide, 27 px high, and gets focus. The default is
-  `user@host`; a duplicate auto-name gets ` (2)`, ` (3)`. Escape cancels.
-- With a saved row selected, the button reads `Update <name>`; a quiet
-  `Save as new` action beside it starts the same name row. Saving validates
-  with the Connect rules and reports one inline error in `Bad` above the list.
-- `Edit` on a row selects it, fills the connect row and puts the cursor in the
-  name field; target/auth/key edits use the normal connect controls. Renaming
-  is done in that field, not in a second dialog.
-- `Delete` opens the native Yes/No confirmation:
-  `delete saved session nas?` — **No** default, Yes deletes, No keeps the row
-  and the selection. Never delete on a single click.
+- **The list** is a card: section label `saved sessions`, the filter (7.3),
+  folder headers with a chevron, rows of 28 px (`RowHover`, `RowSel`), `⚡`
+  for a startup session. Empty: `no saved sessions yet · fill in the form and
+  press Save`. The row menu is 7.12.
+- **The form** is the settings table of 7.14: a 104 px label column, values
+  flexible up to 720 px. Labels lowercase (`host`, `if empty`), actions Title
+  Case (`Show Advanced`, `Save & Connect`). Fields that do not apply are
+  hidden, not disabled: the password row for key auth, the key row for
+  password and Kerberos.
+- **Show Advanced** reveals the same table's further rows: `keepalive` (60 px
+  field and a `Dim` hint of the default, `empty: 30 s`), `compression` (a combo
+  whose first item names the default, `default (off)`), `environment` and
+  `forwards` (multi-line fields of at least three lines). The button reads
+  `Hide Advanced` while they show.
+- **The message line** under the buttons is 7.9: one sentence, `Bad` for an
+  error, `Warn` for a question (`login as: enter the user name`).
 
-### 16.4 Loading, errors, limits
+### 16.3 The Sessions page
 
-- A read error replaces the table with one `Bad` sentence:
-  `saved sessions could not be read · the file was not changed`.
-  The save controls stay disabled until the file is fixed; do not overwrite a
-  file that failed to parse.
-- A write error is inline above the list, in `Bad`; the row stays in the list
-  so the user can retry.
-- The list is capped at 100 rows and the card uses the normal scrollbar
-  (7.11); no paging.
-- At the 900 × 520 minimum, the connect row, message line, list header, two
-  rows, save action and status line fit; the table scrolls, the save row stays
-  visible.
+```
+│ [ filter            ] [New Session] [Import from ~/.ssh/config]              │ action row
+│ ┌ card ───────────────────────────────────────────────────────────────────┐  │
+│ │ name       host            port  user   auth   key             terminal │  │ 26 px header strip
+│ │ scratch    10.0.0.9          22  root   pass…  —               xterm    │  │ no folder: first, no header
+│ │ ▾ home  2                                                               │  │ folder header row
+│ │   nas      nas.lan           22  bmr    key    default         xterm-256color │
+│ │ ▸ work  5                                                               │  │ collapsed
+│ └─────────────────────────────────────────────────────────────────────────┘  │
+│ 8 sessions                                                                   │ count line, Dim
+│ SESSION                                                                      │ H2 eyebrow
+│ ┌ card ───────────────────────────────────────────────────────────────────┐  │
+│ │ name       [ nas                         ]                               │  │
+│ │ folder     [ home                      ▾ ]                               │  │
+│ │ host       [ nas.lan                     ]   port [ 22    ]              │  │
+│ │ user       [ bmr          ]   if empty [ Windows user ▾ ]                │  │
+│ │ auth       [ key ▾ ]                                                     │  │
+│ │ key        [ default                   ▾ ] [Browse…]                     │  │
+│ │            tries ~/.ssh/id_ed25519                                       │  │ Dim note
+│ │ terminal   [ xterm-256color ▾ ]                                          │  │
+│ └─────────────────────────────────────────────────────────────────────────┘  │
+│ message line                      [Delete] [Duplicate] [Revert] [Save] [Open] │
+```
 
-### 16.5 Keyboard and accessibility
+- **Table:** 7.7 with 28 px rows. Widths: name 1.2*, host 2*, port 60
+  (right-aligned), user 120, auth 92 (a neutral badge), key 160, terminal
+  130. Below 1100 px the key and terminal columns hide. An empty user shows
+  as `name (windows)` or `ask`.
+- **Folder header rows:** 28 px, `Bg`, name in `Fg`, count in 11 px `Dim`, an
+  8 × 4 chevron in `Dim` (`Fg` on hover); sessions in a folder indent 16 px.
+- **Buttons:** `Delete` is neutral with `Bad` text only on hover, never filled
+  red; `Save` is the default button.
+- **Unsaved changes** ask in a bar over the button row: `unsaved changes to
+  nas` with `Save`, `Discard Changes` and `Keep Editing` (the default).
+- **Import** replaces the table and editor with a card of the same table
+  rules, a 32 px checkbox column and a flexible notes column (`Warn` for what
+  is left behind, `Bad` for refusals), then a folder field, `Cancel` and
+  `Import N sessions`.
+- **Empty states:** `no saved sessions yet · New Session or Import from
+  ~/.ssh/config`; `no session matches “xyz”`.
 
-- Tab reaches the target, auth, key path and Connect controls; the list is one
-  tab stop. Up/Down moves rows, Enter connects, `E` edits and `Delete` asks to
-  delete; those single-letter shortcuts work only when the list has focus.
-- Every row action has an accessible name including the session:
-  `Connect nas`, `Edit nas`, `Delete nas`; the table exposes its header and
-  rows, not a flat stack of text.
-- The inline name field has a visible 1 px `Acc` focus border and the label
-  `name`; `Save` and `Cancel` are ordinary buttons with focus rings.
-- The status line keeps the revision-1 rules: `Dim` for a normal state, `Bad`
-  for a failure, one sentence, no toast.
+### 16.4 The Settings page
 
-### 16.6 Do not
+A single card on the left, the settings table of 7.14: `interface font`,
+`terminal font` with `size`, `keepalive` with a `Dim` `seconds, 0 off`, and
+`compression`; then `Save` and `Revert`, and the message line (`saved` in
+`Ok`, an error in `Bad`). The font lists offer only installed monospace
+families.
 
-- Do not show a password or passphrase field in a saved row, and do not store
-  a secret when saving.
-- Do not auto-connect on startup or when a row is selected.
-- Do not replace the connect row with a separate wizard.
-- Do not use terminal black, ANSI colours or a second accent for this card.
+### 16.5 The header bar's questions
+
+Deleting a session, closing a connected tab and closing the window with
+connected tabs replace the tab pills with one line: the question in `Warn`
+(`delete saved session nas?`, `close this session?`, `2 sessions open · close
+all?`), the action (`Delete`, `Close`, `Close All`) and `Cancel`, the default
+(Escape too). Never over the terminal: WPF cannot draw on the native window,
+and the terminal never resizes for a question.
+
+### 16.6 The copy box
+
+`Shift`+click, `Shift`+double-click and `Shift`+drag open a popup at the
+pointer: the picked text in an editable field, `Copy` (the default, Enter
+too) and `Cancel`. It is its own window, so it can sit over the native
+terminal; Escape, a click in the terminal, another tab or the window losing
+focus close it.
+
+### 16.7 Do not
+
+- Do not show a password or passphrase in a list, a table or a message, and do
+  not offer to store a passphrase.
+- Do not connect when a row is only selected.
+- Do not open a system dialog for anything but an unknown host key.
+- Do not use terminal black, ANSI colours or a second accent outside the
+  terminal surface.

@@ -588,7 +588,7 @@ public sealed partial class AcceptanceTests
 
         // Reconnecting one tab leaves the others closed. The password is asked
         // again: it is never kept, so the tab waits for r, which opens the form
-        // with the password box (PLAN.md 14).
+        // with the password box (PLAN.md 3.7).
         StringAssert.Contains(app.Text("StatusLine"), "press r to reconnect");
         await pages[0].TypeAsync("r");
         await AppDriver.WaitAsync(() => app.Text("MessageLine") == "enter the password to reconnect", Short, "r asks for the password");

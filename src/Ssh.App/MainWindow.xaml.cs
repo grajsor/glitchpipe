@@ -39,7 +39,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// Sessions marked "connect at startup" open in their own tabs, in folder
     /// and name order, and connect; a tab that needs the user asks in place
-    /// and the next one carries on (PLAN.md 11.2). Without any, one new tab.
+    /// and the next one carries on (PLAN.md 3.6). Without any, one new tab.
     /// </summary>
     private async Task OpenStartupTabsAsync()
     {

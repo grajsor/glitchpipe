@@ -7,7 +7,7 @@ namespace Ssh.App;
 /// <summary>
 /// Kerberos for <c>gssapi-with-mic</c> through Windows SSPI: the logged-on
 /// user's ticket for <c>host/&lt;host&gt;</c>, as PuTTY does it. Credentials are
-/// never delegated (PLAN.md 12).
+/// never delegated (PLAN.md 2.3).
 /// </summary>
 public sealed class SspiKerberosContext : IGssapiContext, IDisposable
 {

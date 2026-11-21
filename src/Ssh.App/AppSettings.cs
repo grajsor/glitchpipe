@@ -6,7 +6,7 @@ using System.Windows.Media;
 namespace Ssh.App;
 
 /// <summary>
-/// App-wide settings (PLAN.md 13.1) in <c>%APPDATA%\ssh\settings.json</c>;
+/// App-wide settings (PLAN.md 5) in <c>%APPDATA%\ssh\settings.json</c>;
 /// <c>SSH_SETTINGS</c> replaces the path for tests. Fonts only, for now.
 /// </summary>
 public sealed record AppSettings
@@ -37,7 +37,7 @@ public sealed record AppSettings
     /// <summary>Seconds between keepalives for sessions that say default; 0 is off.</summary>
     public int KeepAliveSeconds { get; init; } = DefaultKeepAlive;
 
-    /// <summary>Compression for sessions that say default (PLAN.md 13.2: off).</summary>
+    /// <summary>Compression for sessions that say default (PLAN.md 5: off).</summary>
     public bool Compression { get; init; }
 
     public static AppSettings Current { get; private set; } = new();

@@ -1,0 +1,166 @@
+# ACCEPTANCE.md
+
+Every behaviour in [PLAN.md](PLAN.md), and the test that proves it. Almost all
+of it is automated; the short list at the end needs a person.
+
+The acceptance tests start the real `Ssh.App.exe` against the WSL sshd
+fixture and work through UI Automation (the WPF controls, the native dialogs,
+the terminal's text), window messages posted to the app's own terminal window
+(typing and clicks) and captures of that window (exact colours). They send no
+OS keystrokes or mouse input and never change a system setting, so they don't
+fight whoever is at the keyboard; but every test window takes focus, so don't
+type while they run.
+
+## Run
+
+```powershell
+wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
+.\build.ps1 -Acceptance               # tests, publish, then the 27 acceptance tests of the newer functions (~2 min)
+.\build.ps1 -Acceptance -Full         # all 39, the basic app's Regression set too (~4 min)
+```
+
+Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
+opens a window. Each test gets its own `known_hosts`, `sessions.json`,
+`settings.json`, `~/.ssh/config`, key folder and Credential Manager prefix;
+`%APPDATA%\ssh\recent.json` is restored, and the clipboard is snapshotted and
+put back in full around the copy and paste tests. Two tests stop and restart
+the fixture (`down.sh` / `up.sh`). Tests marked **R** are the basic app's
+`Regression` set and run only with `-Full`.
+
+## Security
+
+| Item | Test |
+|---|---|
+| ed25519, ecdsa and rsa keys reach a shell; the status line shows `mlkem768x25519-sha256 · <cipher> · ssh-ed25519 SHA256:… · cols×rows` | **R** `Host_key_prompt_and_every_key_type` |
+| The first connection asks with **No** as the default; No → `host key for [127.0.0.1]:2222 was not trusted`, nothing appended; later connections and new tabs don't ask; one `[127.0.0.1]:2222` line | **R** same |
+| A changed key fails with both fingerprints and no prompt | **R** `Changed_key_and_legacy_server_fail_inline_without_a_prompt` |
+| A legacy-only server fails before auth: `no common key exchange: server offers only …` | **R** same |
+| A new key type for a known host is announced as such, **No** default, nothing appended | **R** `A_new_key_type_for_a_known_host_is_announced_with_no_as_default` |
+| Key types known_hosts holds are negotiated first; `@revoked` wins; hashed and wildcard lines match | `LiveTests`, `KnownHostsTests` |
+| Only allow-listed algorithms are offered; compression only when asked | `AllowListTests` |
+| The terminal binaries are signed by Microsoft | `TerminalBridgeTests.Terminal_binaries_are_signed_by_microsoft` |
+| No password, passphrase or key material in `sessions.json` | `SavedSessionStoreTests.Serialized_file_has_no_secret_fields`, `Opening_a_session_connects_with_its_settings` |
+
+## Authentication
+
+| Item | Test |
+|---|---|
+| An encrypted key asks for its passphrase in place; wrong → `wrong passphrase for the key`; right → connected | **R** `Encrypted_key_asks_for_its_passphrase_in_place` |
+| Password on 2222 and keyboard-interactive on 2223; a wrong one → `authentication failed: the server refused the password`, pill `failed` | **R** `Password_keyboard_interactive_and_wrong_passwords` |
+| `default` offers the unencrypted `id_*` keys together, asks for the first encrypted one, names every refused key, and says when there are none | `LiveTests` (`Default_key_…`, `Refused_default_keys_are_all_named`) |
+| A refused key switches to password and asks, like ssh(1) | `A_refused_key_asks_for_the_password_like_ssh` |
+| A saved password connects without asking; a refused one says `the server refused the saved password` and waits | `Saved_password_connects_and_a_refused_one_asks` |
+| The Sessions page editor moves a saved password with the target and forgets it for key auth | `Page_editor_moves_and_forgets_a_saved_password` |
+| Kerberos logs in with `gssapi-with-mic` and sshd checks the MIC; a principal not allowed for the user is refused; a context error reaches the message; a server without Kerberos says so | `LiveTests.Kerberos_…` (MIT GSS-API in WSL) |
+| The form offers `kerberos`, with neither key nor password; against the fixture SSPI's own failure reaches the message line | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
+
+## Connecting
+
+| Item | Test |
+|---|---|
+| The form fills from a session, New empties it, `user@host:port` splits; Save and Save & Connect with a saved password; rename, key and startup in one Save | `Connect_screen_saves_and_connects` |
+| The list groups by folder and connects with the session's terminal type | `Connect_screen_lists_folders_and_connects_with_terminal` |
+| The row menu: Connect, Connect in New Tab, Duplicate, Delete (Cancel default), Show in Sessions | `Console_list_menu_acts` |
+| Save before and after connecting, by typing a name | `Save_by_typing_a_name_works_before_and_after_connecting` |
+| A connected tab is all terminal, and `Save` in the status line saves the running connection | `Connected_tab_gives_the_console_the_room_and_still_saves` |
+| An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
+| `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
+| Startup sessions open in their own tabs; one without a saved password waits in its tab | `Startup_sessions_connect_in_their_own_tabs` |
+| Every terminal type reaches `$TERM`; `COLORTERM=truecolor` is advertised | `LiveTests` |
+| A new default terminal size reaches a connected tab at once; a session's own size wins; the interface font is applied in place; a size of 99 is refused | `Fonts_follow_the_settings_and_the_session` |
+| `Show Advanced`: a bad environment line is refused; zlib, keepalive and a local forward reach the server; the status line shows `zlib`, the forward and the refused variable; the Sessions page editor keeps all of it | `Advanced_options_reach_the_server_and_are_kept` |
+| Compression negotiates `zlib@openssh.com` and 200 000 lines arrive intact; off unless asked | `LiveTests.Compression_negotiates_zlib_and_output_survives` |
+| Environment variables are sent after `COLORTERM`; refused names are reported | `LiveTests.Environment_is_sent_and_refusals_are_named` |
+| Local and SOCKS5 forwards reach the server side; a remote forward brings a connection back; a taken port is named and the session stays | `LiveTests` (`Local_and_dynamic_…`, `A_remote_forward_…`, `A_forward_that_cannot_listen_…`) |
+| Forward lines parse as OpenSSH writes them; bad ones are refused | `PortForwardTests` |
+| A cut connection keeps the scrollback, says so and reconnects; with the server gone it gives up after the limit and `r` reconnects; `exit` shows the connect screen | `A_lost_connection_retries_then_waits_for_r` |
+| A cut connection is a loss and `exit` is not; an unreachable server is retryable and a refused password is not | `LiveTests` (`Closed_says_whether_…`, `A_refused_port_is_retryable_…`) |
+| A password session waits for `r`, which asks for the password; the others stay closed | **R** `Five_tabs_and_a_server_going_away` |
+
+## Saved sessions and the Sessions page
+
+| Item | Test |
+|---|---|
+| Version 2 store: every field rule, folders, v1 migration with one backup, rename in one write, outside-change refusal, the 100 limit | `SavedSessionStoreTests` |
+| Save a password and a key session, restart, edit one, delete the other (Cancel, then Delete) | **R** `Saved_sessions_round_trip_edit_and_delete` |
+| `Sessions` opens and leaves the page; terminals keep running behind it | `Sessions_button_opens_the_page_and_tabs_keep_running` |
+| The table lists version 1 and 2 files; errors; the empty state; narrow columns | `Host_table_lists_version_1_and_2_files` |
+| Create, edit, revert, validate; the unsaved-changes bar | `Host_editor_creates_edits_and_validates` |
+| The key field lists `default` and the `id_*` files with the resolved note | `Host_editor_key_field_lists_default_and_keys` |
+| Delete asks (Cancel default); Duplicate; the 100 limit | `Delete_and_duplicate_ask_and_act` |
+| Open uses the session's key, terminal and tab rules; a password is still asked; reconnect keeps the terminal type | `Opening_a_session_connects_with_its_settings` |
+| Folders group, collapse, move, rename and merge | `Folders_group_collapse_and_rename` |
+| The filter matches words over name, folder, host and user; folders open; the selection is kept | `Filter_narrows_the_table` |
+| Names, groups, table structure; it fits at 900 × 520 | `Host_editor_keyboard_and_names` |
+| `~/.ssh/config` is parsed like OpenSSH (agrees with `ssh -G`); `Match exec` never runs | `SshConfigTests` |
+| The import preview: notes, refusals, duplicates, one write, the config untouched | `Import_from_ssh_config` |
+| The import's 100 limit; an imported session connects | `Import_limit_refuses_over_100`, `Import_limit_and_connect` |
+| `settings.json` round-trips; a bad file means the defaults; font, size and keepalive limits; only monospace families | `AppSettingsTests` |
+
+## Terminal
+
+| Item | Test |
+|---|---|
+| The 16 ANSI colours are exact; the 256 cube and grey ramp; a 24-bit gradient without banding | **R** `Ansi_256_and_truecolor_render_exactly` (every cell compared from a window capture) |
+| vim gets `Esc`; less on 200 000 lines; htop and tmux; `Ctrl+C` interrupts; a multi-line paste is bracketed; emoji and CJK take two cells; resize reaches `stty size`; `exit` leaves the scrollback readable | **R** `Programs_keys_paste_and_wide_characters` |
+| 50 MB stays responsive; nothing is dropped; endless output does not grow memory and `Ctrl+C` lands at once | **R** `A_flood_stays_bounded_and_ctrl_c_is_prompt` |
+| Five tabs with `top`; a hidden tab keeps receiving output; vim survives switching; the server going away closes every tab readably; closing the window asks once with the count | **R** `Five_tabs_and_a_server_going_away` |
+| Double-click copies the word; a program that takes the mouse gets SGR reports | **R** `Double_click_and_shift_gestures_copy_the_selection` |
+| `Shift` gestures open an editable copy box; Copy, Cancel and Escape | `Shift_gestures_open_an_editable_copy_box` |
+| The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | **R** `Cursor_blink_follows_the_windows_animation_setting` |
+| The window's minimum is 900 × 520 and the form and status line fit | `Minimum_window_fits_the_connect_row_and_status_line` |
+| Mode tracking (mouse, SGR, bracketed paste, alternate screen), mouse encodings, UTF-8 split across reads, the paste filter | `TerminalBridgeTests` |
+| Delivered output is not retained | `LiveTests.Delivered_output_is_not_retained_by_the_session` |
+
+`smoke.ps1` checks the published exe's window, accessible names and empty
+state.
+
+## By hand
+
+These need real OS input (modifier keys, a physical Shift, the file dialog),
+a different display or network setup, or your own servers. With the fixture
+up, its password is in `tests/sshd/out/password` and its keys are absolute
+paths under `tests\sshd\out\` (they are not in the `~/.ssh/id_*` list). To
+keep your own `known_hosts` untouched, start the exe with
+`$env:SSH_KNOWN_HOSTS = "$env:TEMP\ssh-manual-known_hosts"`.
+
+- [ ] **A real host of yours,** key or password: the first connection asks
+      with its fingerprint and appends one line; a host known under another
+      key type is announced as such.
+- [ ] **Kerberos through Windows** on a domain-joined logon against a domain
+      host: `kerberos` connects without typing; a short name the domain does
+      not know says to use the full name; `klist` on Windows shows a
+      `host/<host>` ticket afterwards, and none was forwarded (`klist` on the
+      server is empty).
+- [ ] **Reconnect for real:** pull the network (or sleep the laptop) on a
+      connected key session; the tab says `connection lost`, retries every
+      15 s, and reconnects when the network is back.
+- [ ] **A forward to the outside:** `L 0.0.0.0:8080:…` listens on the LAN
+      (Windows Firewall asks), `L 8080:…` does not.
+- [ ] **Browse…** opens the native file dialog in the key folder and the file
+      chosen lands in the key list.
+- [ ] **Tab keys while the terminal has focus:** `Ctrl+Tab` /
+      `Ctrl+Shift+Tab` cycle tabs (vim must not see them), `Ctrl+Shift+T`
+      opens one, `Ctrl+Shift+W` on a connected tab asks in the header bar,
+      `Ctrl+Shift+C` / `Ctrl+Shift+V` copy and paste.
+- [ ] **The mouse on tabs:** middle-click a pill, its menu (`Close tab`,
+      `Duplicate tab`); a connected tab asks first.
+- [ ] **Shift inside a program that takes the mouse:** in
+      `tmux -f /dev/null new \; set -g mouse on`, `Shift`+drag and
+      `Shift`+double-click open the copy box instead of going to tmux.
+- [ ] **Keyboard only:** Tab order through the form and the Sessions page
+      (filter, actions, table, editor, buttons), Enter connects, focus goes
+      into the terminal and back to the host field on disconnect; `Ctrl+F` on
+      the Sessions page.
+- [ ] **150 % DPI** and moving between monitors with different scaling: text
+      and 1 px borders stay crisp, fonts from the settings page included.
+- [ ] **A screen reader** reads the folder, row and field names.
+- [ ] **Window chrome:** snap (`Win+Left/Right`), the system menu
+      (`Alt+Space`), `Alt+F4` with connected tabs asks.
+- [ ] **Reduced motion, the other state:** flip Windows' animation effects and
+      reconnect: the cursor blinks or stays steady, the busy line sweeps or
+      not.
+- [ ] **A real `~/.ssh/config`:** copy yours, point `SSH_CONFIG` at the copy
+      and import; the preview matches `ssh -G`.
+- [ ] **The look** against DESIGNGUIDE.md: header, pills and badges, the
+      connect screen, the Sessions and Settings pages, the busy line.
