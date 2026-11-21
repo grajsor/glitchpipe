@@ -1,11 +1,12 @@
 # fkshh
 
 **fkshh** is a fast, modern SSH client for Windows. One host per tab, a real
-xterm-compatible terminal (the Windows Terminal control), saved sessions with
-folders, and a deliberately modern algorithm allow-list. One self-contained
-`.exe`, nothing to install.
+xterm-compatible terminal (the Windows Terminal control), a session manager
+with folders, saved passwords and sessions that connect at startup, and a
+deliberately modern algorithm allow-list. One self-contained `.exe`, nothing to
+install.
 
-![A connected tab running htop](documentation/images/connected.png)
+![The connect screen: saved sessions on the left, every option of the connection on the right](documentation/images/connect-screen.png)
 
 ## How fast
 
@@ -19,42 +20,119 @@ server (`time cat`), so a client that can't keep up slows the transfer down.
 | Windows Terminal 1.25 + ssh.exe | 1.83 s · 52.5 MB/s | 0.28 s · 76.1 MB/s | 2.27 s | 327 MB ¹ |
 | SecureCRT 9.7 | 19.5 s · 4.9 MB/s | 2.38 s · 8.8 MB/s | 19.3 s | 115 MB |
 | PuTTY 0.85 | 46.6 s · 2.1 MB/s | 3.33 s · 6.3 MB/s | 41.7 s | **28 MB** |
+| MobaXterm 26.6 ² | about 18 min · 0.09 MB/s | not measured | — | 138 MB |
 | Mac OS 9 + NiftyTelnet SSH (1999) | 99 s behind everyone else 🐢 | still dithering | yes | 8 MB, if you're lucky |
 
-The Mac OS 9 row is a joke, not a measurement. Every other number was measured
-on 2026-11-20: median of three runs, one machine, all four clients in one sitting.
+The Mac OS 9 row is a joke, not a measurement. Every other number is the
+median of three runs on one machine; the first four rows were measured in one
+sitting on 2026-11-20, MobaXterm on 2026-11-21 (²).
 
 - **26× faster than PuTTY and 11× faster than SecureCRT** on plain text, with 24×
   and 11× less CPU. On colour output: 14× and 10×.
+- **About 600× faster than MobaXterm** in its local terminal: 5 MB took it 55.7 s
+  (three runs within a second of each other).
 - **Level with Windows Terminal + ssh.exe on plain text** (54.4 vs 52.5 MB/s:
-  both are held back by the server's pseudo-terminal). **19 % faster on colour,
-  24 % less CPU, and less memory.**
+  both are held back by the server's pseudo-terminal), and **19 % faster on
+  colour**, on both days.
+- **CPU and memory against Windows Terminal vary between sittings.** On
+  2026-11-20 fkshh used 24 % less CPU and less memory (table). On 2026-11-21,
+  with the new connect screen, it used 1.56–2.69 s of CPU against Windows
+  Terminal's 1.94–2.19 s, and about 290 MB against 216 MB: the connect screen
+  added about 44 MB (measured against the previous build). Being looked into.
 - **Where it loses:** memory against PuTTY (28 MB) and SecureCRT (115 MB).
   fkshh carries .NET, WPF and the Windows Terminal renderer in one process.
 - **Typing:** 0.50 ms from a keystroke to its echo parsed by the terminal.
 
 ¹ Windows Terminal's memory includes its other open windows.
+² Measured on 2026-11-21 (PuTTY and SecureCRT re-measured within 5 % that day)
+on a 5 MB slice of the same file, because 96 MB takes it about 18 minutes a
+run; the 96 MB time is extrapolated. It ran in MobaXterm's local terminal
+(`MobaXterm.exe -newtab`) with its bundled OpenSSH, at the same 169×33 grid; its
+own "SSH session" type uses a different SSH engine and wasn't measured. Its CPU
+time isn't comparable: the harness didn't see its `ssh` process.
 Settings: the other clients ran at 169×33 cells with ChaCha20; fkshh ran at
 154×48 cells (more to draw) with AES-256-GCM. Same `IUTF8` terminal mode for
 every client. Method, every per-process number and how to rerun it:
 [documentation/BENCHMARKS.md](documentation/BENCHMARKS.md).
 
-## What it looks like
+## Using it
 
-A new tab lists your saved sessions in the console. Right-click one for
-**Connect**, **Connect in New Tab**, **Properties**, **Duplicate**, **Delete**
-and **Show in Sessions**.
+### Connect
 
-![Saved sessions in a new tab](documentation/images/saved-sessions.png)
+Start `Ssh.App.exe`. Every tab that isn't connected shows the **connect
+screen**: your saved sessions on the left, every option of the connection on
+the right.
 
-**Properties** edits a session in place: user, host, port, auth, key, terminal
-type, and a password that's kept in Windows Credential Manager, never in a file.
+1. **Host** and **port**. You can also type `user@host:port` in the host field
+   (or pick a recent target from its list); fkshh splits it into host, user
+   and port.
+2. **User.** Left empty, it's your Windows user name, as with `ssh`.
+3. **Auth:**
+   - **key:** pick `default` (the keys OpenSSH tries: `~/.ssh/id_rsa`,
+     `id_ecdsa`, `id_ed25519`), one of your `~/.ssh/id_*` keys, or
+     **Browse…** for any other key file. An encrypted key asks for its
+     passphrase in place; passphrases are never saved.
+   - **password:** type it. Tick **save password** to keep it for next time.
+4. **Terminal:** `xterm-256color` suits every modern server; `xterm-direct`
+   for 24-bit colour in programs that support it; `xterm` for old servers.
+5. **Connect**, or press Enter. The first connection to a host shows its key's
+   fingerprint and asks, with **No** as the default.
 
-![Properties of a saved session](documentation/images/properties.png)
+If the server refuses your key but still accepts a password, fkshh switches to
+password and asks for it, the way `ssh` does.
 
-**Sessions** manages them all: folders, filter, and import from `~/.ssh/config`.
+![A connected tab running htop](documentation/images/connected.png)
+
+### Save it
+
+Give it a **name** (and a **folder** if you like) and press **Save**, or
+**Save & Connect**. It appears on the left, under its folder.
+
+- **Click a saved session** to fill the form; change anything and **Save**
+  again to update it (a new name renames it). **New** empties the form.
+- **Double-click** or Enter connects. **Right-click** (or the Menu key) for
+  **Connect**, **Connect in New Tab**, **Duplicate**, **Delete** and
+  **Show in Sessions**.
+- **Already connected?** **Save** sits at the right of the status line; it
+  saves the running connection.
+
+### Passwords
+
+Tick **save password** and the password goes to **Windows Credential Manager**
+(`ssh:user@host[:port]`, encrypted for your Windows user), never to a file.
+Next time the session connects without asking. If the server refuses it, fkshh
+says so and asks; type the new one, tick **save password** and **Save**.
+Untick it and **Save** to forget it.
+
+### Connect at startup
+
+Tick **connect at startup** on the sessions you always want: a ⚡ marks them.
+When fkshh starts, each opens in its own tab and connects. A session that
+needs you (no saved password, an encrypted key, a new host key) waits in its
+tab with the question, and the others carry on. With none ticked, fkshh opens
+one empty tab.
+
+### The Sessions page
+
+**Sessions** (top right) manages everything at once: folders you can collapse
+and rename, a filter, the editor, and **Import from ~/.ssh/config**. The import
+shows a preview of every host first; `Match` blocks are skipped, never run,
+and your config is never changed. Terminals keep running behind the page.
 
 ![The Sessions page](documentation/images/sessions-page.png)
+
+### In the terminal
+
+| | |
+|---|---|
+| Copy | `Ctrl+Shift+C`; double-click copies a word |
+| Copy with a check | `Shift`+click, `Shift`+double-click or `Shift`+drag opens a box with the text to edit, then **Copy** |
+| Paste | right-click, `Ctrl+Shift+V` or `Shift+Insert`; multi-line text is bracketed when the program asks for it |
+| Tabs | `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch; × on a tab closes it; right-click a tab to duplicate it |
+| Disconnect | **Disconnect** in the status line, or `exit` |
+
+Deleting a session, closing a connected tab and closing the window ask in the
+header bar, with **Cancel** as the default.
 
 The plan and its standing decisions are in [PLAN.md](PLAN.md); the look is
 [DESIGNGUIDE.md](DESIGNGUIDE.md). Built with .NET 11 / WPF.
@@ -112,7 +190,7 @@ When trying the fixture by hand, point the key field at the **absolute path** of
 only `~/.ssh/id_*`. With your own key the fixture refuses it, and the message
 names the key: `authentication failed: the server refused the key ~/.ssh/id_ed25519`.
 
-The 121 unit and live tests cover:
+The 122 unit and live tests cover:
 - **known_hosts:** parsing, matching and appending, with hashed, wildcard and
   negated patterns, `@revoked` including `@revoked *`, and host names
   lowercased and IP literals canonical, as ssh(1) does. Host names that would
@@ -140,11 +218,11 @@ The 121 unit and live tests cover:
     known_hosts already holds;
   - 32 MB of output not kept in memory after delivery.
 
-The 33 acceptance tests (`TestCategory=Acceptance`, only with
+The 35 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through `AcceptanceTests`. The 12 for
 the basic app (host keys, key types, colours, programs, flood, five tabs, copy
 gestures, cursor blink) are also `TestCategory=Regression` and run only with
-`-Full`; the default run is the new functions (21 tests, about a minute).
+`-Full`; the default run is the new functions (23 tests, about a minute and a half).
 
 ## Smoke test
 
@@ -207,49 +285,46 @@ revision 3.
 - **Authentication:** private keys (OpenSSH ed25519/ecdsa/rsa with
   `rsa-sha2-*`) or a password sent as `password` or `keyboard-interactive`.
   Encrypted keys prompt in place for the passphrase; nothing is persisted.
-- **Saved sessions (revision 3):** named local profiles remember the target,
-  folder, `key`/`password` choice, key path and terminal type. Profiles are in
-  `%APPDATA%\ssh\sessions.json` (`SSH_SESSIONS` overrides it for tests).
-  - **Saved passwords** (revision 4): set in Properties, kept only in Windows
-    Credential Manager as `ssh:user@host[:port]` (encrypted for your Windows
-    user), never in a file. A password session with one connects without
-    asking; a refused one says `the server refused the saved password` and
-    asks. Editing the host, port or user (in Properties or on the Sessions
-    page) moves it; switching to key auth or deleting the session forgets it.
-    Passphrases and key material are never saved.
-  - **The console list** (revision 4): a tab that is not connected lists the
-    saved sessions. Right-click (or the Menu key) for `Connect`,
-    `Connect in New Tab`, `Properties`, `Duplicate`, `Delete` and
-    `Show in Sessions`; `F2` opens Properties and `Delete` deletes.
-    Properties edits name, folder, host, port, user, auth, password, key and
-    terminal type in place.
+- **Saved sessions:** named local profiles remember the target, folder,
+  `key`/`password` choice, key path, terminal type and whether to connect at
+  startup. Profiles are in `%APPDATA%\ssh\sessions.json` (`SSH_SESSIONS`
+  overrides it for tests).
+  - **The connect screen** (revision 5): every tab that is not connected shows
+    the saved sessions by folder and a form with every option; Connect, Save,
+    Save & Connect (see [Using it](#using-it)).
+  - **Connect at startup** (revision 5): each ticked session opens in its own
+    tab when the app starts; one that needs the user waits in its tab.
+  - **Saved passwords** (revision 4): kept only in Windows Credential Manager
+    as `ssh:user@host[:port]` (encrypted for your Windows user), never in a
+    file. A password session with one connects without asking; a refused one
+    says `the server refused the saved password` and asks. Editing the host,
+    port or user moves it; switching to key auth or deleting the session
+    forgets it. Passphrases and key material are never saved.
+  - **Keys are picked, not typed:** `default`, the `~/.ssh/id_*` files, or a
+    file chosen with Browse…, in the connect screen and on the Sessions page.
   - `Sessions` opens a page over the tabs; terminals keep running underneath.
   - The table groups by folder (folderless first), with a count and a chevron;
     `Filter` matches words in name, folder, host and user.
   - `New Session` edits in place; `Delete` asks and `Duplicate` acts there; the
     editor holds folder, host/port, user, auth, key and terminal type.
-  - The key field offers the default lookup and the `id_*` files under
+  - The key list offers the default lookup and the `id_*` files under
     `~/.ssh` (or `SSH_KEY_DIR`); `default` tries unencrypted keys together.
   - Terminal types are `xterm-256color` (default), `xterm-direct` and `xterm`.
   - `Import from ~/.ssh/config` previews concrete aliases with resolved
     values, notes and refusals; selected rows are written to one folder in one
     write. `Match` blocks are reported, never executed. The config is only
     read, never changed.
-  - While a tab is disconnected, its card lists the profiles as
-    `folder / name`, sorted by folder then name. `Connect` uses the saved
-    terminal type, `Edit` opens the page with that row selected and its folder
-    expanded, and `+` opens another tab. The card has no Delete.
-  - `Save` is next to `Connect`, and in the status line while connected. Its
-    name starts as the tab's saved session (keep it to update that session,
-    folder and terminal type included) or a suggestion (a new session).
+  - While connected, `Save` in the status line saves the running
+    connection; its name starts as the tab's saved session (keep it to update
+    that session) or a suggestion (a new session).
 - **Terminal:** one shell per tab over `xterm-256color` (or the saved
   session's terminal type) with `IUTF8`,
   `ERASE=0x7F` and `COLORTERM=truecolor`. ANSI 16, the 256-colour cube and
   24-bit TrueColor are rendered by the Windows Terminal control
   (Microsoft.Terminal.Wpf 1.25).
-- **Console first:** a connected tab has no connect row or message line; the
-  terminal starts under the header, and `Save`/`Disconnect` sit at the right
-  of the status line. The connect row returns when the tab disconnects.
+- **Console first:** a connected tab is all terminal: it starts under the
+  header, and `Save`/`Disconnect` sit at the right of the status line. The
+  connect screen returns when the tab disconnects.
 - **Questions:** deleting, closing a connected tab and closing the window ask
   in the header bar (Cancel is the default); unsaved edits on the Sessions
   page ask in the page. Only the unknown host-key prompt is a Windows dialog.

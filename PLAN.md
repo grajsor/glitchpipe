@@ -993,3 +993,52 @@ or the window losing focus close it without copying. It is a popup (its own
 window), so it can sit over the native terminal. Plain double-click still
 copies the word at once; right-click still pastes. Acceptance:
 `Shift_gestures_open_an_editable_copy_box`.
+
+## 11. Revision 5: the connect screen and startup sessions
+
+Asked for after using it: connecting should be as easy as in SecureCRT or PuTTY,
+with every connection option on the first screen, and chosen sessions should
+connect when the app starts.
+
+### 11.1 The connect screen
+
+A tab that is not connected shows the **connect screen** in place of the
+terminal (the connect row, the message line and the console list of revision
+4 are gone):
+
+- **Left:** a filter box, the saved sessions grouped under folder headers
+  (sessions without a folder first), `New`, `Duplicate`, `Delete`. A session
+  marked to connect at startup shows `⚡`. The row menu (right-click, Menu
+  key) keeps `Connect`, `Connect in New Tab`, `Duplicate`, `Delete`,
+  `Show in Sessions`; double-click or Enter connects.
+- **Right:** every option of the connection, always visible: name, folder,
+  host and port, user, auth, password (with `save password`), key (picked, never
+  typed: `default`, the `~/.ssh/id_*` files or `Browse…`), terminal type, `connect at startup`; then `Connect`, `Save`,
+  `Save & Connect`, and the message line.
+- Selecting a session fills the form; `New` empties it. The host field also
+  takes `user@host[:port]` (and the recent targets): leaving it, or
+  connecting, splits that into host, user and port.
+- **Connect** uses the form as it stands; unsaved edits are a one-off. A
+  saved password is used when the form still has the session's target.
+- **Save** writes the form as that session (renaming it if the name changed)
+  or, after `New`, as a new one. `save password` ticked with a typed password
+  saves it in Credential Manager; unticked forgets it; ticked and empty keeps
+  it. **Save & Connect** saves, then connects with what was typed.
+- While connected, the status line keeps `Save` and `Disconnect` (revision 4).
+  Properties (10.4) is replaced by the form.
+
+### 11.2 Connect at startup
+
+- `connect at startup` is a session field (`startup` in `sessions.json`
+  version 2, false when missing; the Sessions page and import keep it).
+- When the app starts, each such session opens in its own tab, in folder and
+  name order, and connects. A tab that needs the user (no saved password, an
+  encrypted key's passphrase, an unknown host key) asks in that tab and waits;
+  the others carry on. With none ticked, one new tab opens as before.
+
+### 11.3 Acceptance
+
+| Item | Test |
+|---|---|
+| The form fills from a session, New empties it, `user@host:port` splits; Save, Save & Connect with a saved password | `Connect_screen_saves_and_connects` |
+| Startup sessions open in their own tabs; a password session without a saved password waits in its tab | `Startup_sessions_connect_in_their_own_tabs` |

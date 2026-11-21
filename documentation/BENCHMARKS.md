@@ -54,6 +54,29 @@ How each was driven (`Benchmarks.cs`, `Terminal_*`):
   gave it 154×48 cells (more to draw than 169×33) and it negotiated
   AES-256-GCM.
 
+### MobaXterm (2026-11-21)
+
+| Client | Plain, 5 MB slice | Throughput | Peak memory |
+|---|---:|---:|---:|
+| MobaXterm 26.6 | 55.72 s (runs 55.72 / 56.29 / 54.42) | 0.09 MB/s | 138 MB |
+
+- **How:** `MobaXterm.exe -newtab "bash moba-run.sh '<run.sh command>'"`: its
+  local terminal runs its bundled OpenSSH (`-c chacha20-poly1305`, X11
+  forwarding off) with a private copy of the test key, removed afterwards.
+  The window is sized through UI Automation to 2050×860 px, which is 169×33
+  cells with its default font at 125 % (checked with `stty size`).
+- **Why 5 MB:** the full 96 MB takes it about 18 minutes a run; an earlier
+  run at its default 80×25 had not finished after 9½ minutes. The harness
+  takes `SSH_BENCH_MOBA_FILES` (`plain5`, `plain`, `color`).
+- **CPU:** its own processes used almost no CPU (MobaXterm 0.11 s, its X
+  server 0.14 s over 56 s): it waits between screen updates rather than
+  working hard. Its `ssh` process wasn't captured by the harness, so no CPU
+  total is given.
+- **Not measured:** its "SSH session" type, which uses MobaXterm's own SSH
+  engine instead of the bundled OpenSSH, and colour output.
+- PuTTY (2.1 MB/s) and SecureCRT (4.8 MB/s) re-measured the same day within
+  5 % of the table above.
+
 PuTTY and SecureCRT draw every update of a fast stream; Windows Terminal and
 fkshh use the same renderer, which coalesces frames. That is the 10–26×.
 PuTTY's 28 MB is the smallest footprint by far.

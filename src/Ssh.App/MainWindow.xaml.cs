@@ -24,7 +24,36 @@ public partial class MainWindow : Window
         DataContext = this;
         SessionsPage.CloseRequested += () => CloseSessionsPage();
         SessionsPage.OpenRequested += OpenSavedSession;
-        AddTab(focusTarget: true);
+        Loaded += async (_, _) => await OpenStartupTabsAsync();
+    }
+
+    /// <summary>
+    /// Sessions marked "connect at startup" open in their own tabs, in folder
+    /// and name order, and connect; a tab that needs the user asks in place
+    /// and the next one carries on (PLAN.md 11.2). Without any, one new tab.
+    /// </summary>
+    private async Task OpenStartupTabsAsync()
+    {
+        List<SavedSession> startup = [.. new SavedSessionStore().Load().Sessions
+            .Where(session => session.Startup)
+            .OrderBy(session => session.Folder.Length == 0 ? 0 : 1)
+            .ThenBy(session => session.Folder, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(session => session.Name, StringComparer.OrdinalIgnoreCase)];
+        if (startup.Count == 0)
+        {
+            AddTab(focusTarget: true);
+            return;
+        }
+
+        foreach (SavedSession session in startup)
+        {
+            if (AddTab() is { } view)
+            {
+                await view.OpenSavedSessionAsync(session);
+            }
+        }
+
+        SelectTab(Tabs[0]);
     }
 
     public ObservableCollection<SessionView> Tabs { get; } = [];

@@ -230,10 +230,8 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <ComboBox x:Name="EditorKeyField"
-                              IsEditable="True"
-                              IsTextSearchEnabled="False"
-                              StaysOpenOnEdit="True"
                               PreviewKeyDown="EditorField_PreviewKeyDown"
+                              ToolTip="default: the keys OpenSSH tries in ~/.ssh; Browse… picks any other key file"
                               automation:AutomationProperties.Name="Key"
                               automation:AutomationProperties.AutomationId="EditorKeyField" />
                     <Button x:Name="EditorKeyBrowse"

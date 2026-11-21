@@ -46,6 +46,9 @@ public sealed record SavedSession
 
     public string Terminal { get; init; } = TerminalTypes.Default;
 
+    /// <summary>Opened in its own tab and connected when the app starts (PLAN.md 11.2).</summary>
+    public bool Startup { get; init; }
+
     [JsonIgnore]
     public string Target => TargetOf(User, Host, Port);
 
@@ -57,6 +60,9 @@ public sealed record SavedSession
 
     [JsonIgnore]
     public string CardName => Folder.Length == 0 ? Name : $"{Folder} / {Name}";
+
+    [JsonIgnore]
+    public string StartupMark => Startup ? "⚡" : string.Empty;
 
     public static string TargetOf(string user, string host, int port)
     {
@@ -435,6 +441,7 @@ public sealed class SavedSessionStore
             Auth = auth,
             KeyPath = keyPath,
             Terminal = terminal,
+            Startup = json.Startup ?? false,
         };
         return true;
     }
@@ -516,6 +523,7 @@ public sealed class SavedSessionStore
         Auth = session.Auth,
         KeyPath = session.KeyPath,
         Terminal = session.Terminal,
+        Startup = session.Startup,
     };
 
     private string FileName => Path.GetFileName(FilePath);
@@ -546,6 +554,8 @@ public sealed class SavedSessionStore
         public string? KeyPath { get; init; }
 
         public string? Terminal { get; init; }
+
+        public bool? Startup { get; init; }
 
         // Version 1 only.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -185,7 +185,7 @@ public sealed partial class AcceptanceTests
         // First connection asks, No is the default, No leaves nothing behind.
         app.SetValue("TargetField", Modern);
         app.SelectAuth("key");
-        app.SetValue("KeyPathField", Out("client_ed25519"));
+        await app.PickKeyAsync(Out("client_ed25519"));
         app.Invoke("ConnectButton");
         AutomationElement dialog = await app.WaitDialogAsync(Short);
         string question = AppDriver.DialogText(dialog);
@@ -231,8 +231,9 @@ public sealed partial class AcceptanceTests
         string encrypted = app.Text("MessageLine");
         StringAssert.StartsWith(encrypted, "key is encrypted — enter passphrase for ");
         StringAssert.Contains(encrypted, "client_ed25519_enc");
-        Assert.IsTrue(app.IsShown("PasswordField"), "the passphrase field replaces the key path");
-        Assert.IsFalse(app.IsShown("KeyPathField"));
+        Assert.IsTrue(app.IsShown("PasswordField"), "a passphrase field appears under the key");
+        Assert.IsTrue(app.IsShown("KeyPathField"), "the key stays visible");
+        Assert.IsFalse(app.IsShown("SavePasswordCheck"), "a passphrase is never saved");
 
         app.SetValue("PasswordField", "not-the-passphrase");
         _ = await app.PressConnectAsync(expectConnected: false);
@@ -841,16 +842,15 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         app.SetValue("TargetField", Modern);
         app.SelectAuth("password");
-        app.Invoke("SaveSessionButton");
-        await AppDriver.WaitAsync(() => app.IsShown("SavedSessionNameField"), Short, "the name field");
+        app.Get("FormName").SetFocus();
         await Task.Delay(200);
-        app.SetValue("SavedSessionNameField", string.Empty);
-        await app.TypeIntoFocusAsync("before", enter: true);
+        await app.TypeIntoFocusAsync("before", enter: false);
+        app.Invoke("SaveSessionButton");
         await AppDriver.WaitAsync(
             () => File.Exists(app.SessionsPath) && File.ReadAllText(app.SessionsPath).Contains("\"before\"", StringComparison.Ordinal),
             Short,
-            "Enter in the name field saves (it must not connect)");
-        Assert.IsFalse(app.Text("StatusLine").StartsWith("connect", StringComparison.Ordinal), "Enter saved instead of connecting");
+            "the name typed into the form is saved");
+        Assert.IsFalse(app.Text("StatusLine").StartsWith("connect", StringComparison.Ordinal), "Save does not connect");
 
         app.SetValue("TargetField", Keyboard);
         app.SetValue("PasswordField", Password);
@@ -959,35 +959,34 @@ public sealed partial class AcceptanceTests
     {
         await using AppDriver app = await StartAsync();
         File.WriteAllText(app.SessionsPath, OneSession("pw", "sshtest", "password"));
-        app.Invoke("NewTabButton"); // a fresh card reads the file
-        await AppDriver.WaitAsync(() => app.FindListItem("pw") is not null, Short, "the saved session in the console");
+        app.Invoke("NewTabButton"); // a fresh tab reads the file
+        await AppDriver.WaitAsync(() => app.FindListItem("pw") is not null, Short, "the saved session");
 
-        // Properties saves the password in Credential Manager, never in the file.
-        await app.RowMenuAsync("pw", "Properties");
-        await AppDriver.WaitAsync(() => app.IsShown("PropPassword"), Short, "the properties form");
-        Assert.AreEqual("not saved", app.Text("PropPasswordState"));
-        app.SetValue("PropPassword", Password);
-        app.Invoke("PropSave");
-        await AppDriver.WaitAsync(() => !app.IsShown("PropertiesPanel"), Short, "back to the list");
-        Assert.AreEqual(Password, app.SavedPassword("sshtest@127.0.0.1:2222"));
-        string json = File.ReadAllText(app.SessionsPath);
-        Assert.IsFalse(json.Contains(Password, StringComparison.Ordinal), "the password never reaches sessions.json");
+        // The form saves the password in Credential Manager, never in the file.
+        Select(app.FindListItem("pw")!);
+        await AppDriver.WaitAsync(() => app.Value("UserField") == "sshtest", Short, "the form filled from pw");
+        Assert.AreEqual(ToggleState.Off, ToggleOf(app, "SavePasswordCheck"));
+        app.SetValue("PasswordField", Password);
+        Toggle(app, "SavePasswordCheck");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.SavedPassword("sshtest@127.0.0.1:2222") == Password, Short, "the saved password");
+        Assert.IsFalse(File.ReadAllText(app.SessionsPath).Contains(Password, StringComparison.Ordinal), "the password never reaches sessions.json");
+        StringAssert.StartsWith(app.Text("PasswordState"), "saved");
 
         // Connect uses it without asking.
-        app.InvokeButton("Connect pw");
+        app.Invoke("ConnectButton");
         await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected with the saved password");
         app.Invoke("DisconnectButton");
-        await AppDriver.WaitAsync(() => app.FindListItem("pw") is not null, Short, "the list again");
+        await AppDriver.WaitAsync(() => app.FindListItem("pw") is not null, Short, "the connect screen again");
 
         // A wrong saved password is refused by name and the box waits.
-        app.InvokeButton("Properties pw");
-        await AppDriver.WaitAsync(() => app.IsShown("PropPassword"), Short, "properties again");
-        StringAssert.StartsWith(app.Text("PropPasswordState"), "saved");
-        app.SetValue("PropPassword", "definitely-wrong");
-        app.Invoke("PropSave");
-        await AppDriver.WaitAsync(() => !app.IsShown("PropertiesPanel"), Short, "saved the wrong password");
-        app.InvokeButton("Connect pw");
+        Select(app.FindListItem("pw")!);
+        await AppDriver.WaitAsync(() => app.Text("PasswordState").StartsWith("saved", StringComparison.Ordinal), Short, "the saved state");
+        app.SetValue("PasswordField", "definitely-wrong");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.SavedPassword("sshtest@127.0.0.1:2222") == "definitely-wrong", Short, "the wrong password saved");
+        app.Invoke("ConnectButton");
         await AppDriver.WaitAsync(
             () => app.Text("MessageLine") == "authentication failed: the server refused the saved password",
             Short,
@@ -995,6 +994,15 @@ public sealed partial class AcceptanceTests
         app.SetValue("PasswordField", Password);
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
     }
+
+    private static void Select(AutomationElement item) =>
+        ((SelectionItemPattern)item.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+
+    private static ToggleState ToggleOf(AppDriver app, string automationId) =>
+        ((TogglePattern)app.Get(automationId).GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState;
+
+    private static void Toggle(AppDriver app, string automationId) =>
+        ((TogglePattern)app.Get(automationId).GetCurrentPattern(TogglePattern.Pattern)).Toggle();
 
     [TestMethod]
     public async Task Page_editor_moves_and_forgets_a_saved_password()
@@ -1062,72 +1070,122 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Properties_edit_a_saved_connection_in_place()
+    public async Task Connect_screen_saves_and_connects()
     {
         await using AppDriver app = await StartAsync();
-        string seeded = OneSession("k", "nobody", "key");
-        File.WriteAllText(app.SessionsPath, seeded);
-        app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.FindListItem("k") is not null, Short, "the saved session");
 
-        // Cancel changes nothing.
-        app.InvokeButton("Properties k");
-        await AppDriver.WaitAsync(() => app.IsShown("PropUser"), Short, "the properties form");
-        Assert.AreEqual("nobody", app.Value("PropUser"));
-        Assert.AreEqual("default", app.Value("PropKey"));
-        Assert.IsFalse(app.IsShown("PropPassword"), "key auth has no password field");
-        app.SetValue("PropUser", "changed");
-        app.Invoke("PropCancel");
-        await AppDriver.WaitAsync(() => !app.IsShown("PropertiesPanel"), Short, "cancelled");
-        Assert.AreEqual(seeded, File.ReadAllText(app.SessionsPath));
-
-        // Name, folder, user, key and terminal.
-        app.InvokeButton("Properties k");
-        await AppDriver.WaitAsync(() => app.IsShown("PropUser"), Short, "the form again");
-        app.SetValue("PropName", "k2");
-        app.SetValue("PropFolder", "lab");
-        app.SetValue("PropUser", "sshtest");
-        app.SetValue("PropKey", Out("client_ed25519"));
-        app.SelectCombo("PropTerminal", "xterm");
-        app.Invoke("PropSave");
-        await AppDriver.WaitAsync(() => app.FindListItem("k2") is not null, Short, "the renamed row");
-        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
-        {
-            JsonElement row = document.RootElement.GetProperty("sessions")[0];
-            Assert.AreEqual("k2", row.GetProperty("name").GetString());
-            Assert.AreEqual("lab", row.GetProperty("folder").GetString());
-            Assert.AreEqual("sshtest", row.GetProperty("user").GetString());
-            Assert.AreEqual(Out("client_ed25519"), row.GetProperty("keyPath").GetString());
-            Assert.AreEqual("xterm", row.GetProperty("terminal").GetString());
-        }
-
-        app.InvokeButton("Connect k2");
+        // Every option is on the first screen; user@host:port splits into its fields.
+        app.SetValue("TargetField", Modern);
+        app.SetValue("FormName", "lab");
+        app.SetValue("FormFolder", "home");
+        app.SelectAuth("password");
+        Assert.IsFalse(app.IsShown("KeyPathField"), "password auth has no key field");
+        app.SetValue("PasswordField", Password);
+        Toggle(app, "SavePasswordCheck");
+        app.SelectCombo("TerminalCombo", "xterm");
+        app.Invoke("SaveConnectButton");
         await AcceptHostKeyAsync(app);
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "k2 connects");
-        Term page = await app.ActiveTerminalAsync();
-        await page.RunAsync("echo props-$TERM");
-        await page.WaitForAsync("props-xterm");
-        app.Invoke("DisconnectButton");
-        await AppDriver.WaitAsync(() => app.FindListItem("k2") is not null, Short, "the list");
-
-        // Switching to password auth: the key goes, the password is saved.
-        app.InvokeButton("Properties k2");
-        await AppDriver.WaitAsync(() => app.IsShown("PropUser"), Short, "the form a third time");
-        app.SelectCombo("PropAuth", "password");
-        await AppDriver.WaitAsync(() => app.IsShown("PropPassword") && !app.IsShown("PropKey"), Short, "the password field");
-        app.SetValue("PropPassword", Password);
-        app.Invoke("PropSave");
-        await AppDriver.WaitAsync(() => !app.IsShown("PropertiesPanel"), Short, "saved");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Save & Connect");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
             JsonElement row = document.RootElement.GetProperty("sessions")[0];
+            Assert.AreEqual("lab", row.GetProperty("name").GetString());
+            Assert.AreEqual("home", row.GetProperty("folder").GetString());
+            Assert.AreEqual("127.0.0.1", row.GetProperty("host").GetString());
+            Assert.AreEqual(2222, row.GetProperty("port").GetInt32());
+            Assert.AreEqual("sshtest", row.GetProperty("user").GetString());
             Assert.AreEqual("password", row.GetProperty("auth").GetString());
-            Assert.AreEqual("", row.GetProperty("keyPath").GetString());
+            Assert.AreEqual("xterm", row.GetProperty("terminal").GetString());
+            Assert.IsFalse(row.GetProperty("startup").GetBoolean());
         }
 
         Assert.AreEqual(Password, app.SavedPassword("sshtest@127.0.0.1:2222"));
-        app.InvokeButton("Connect k2");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "k2 with its saved password");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("echo form-$TERM");
+        await page.WaitForAsync("form-xterm");
+        app.Invoke("DisconnectButton");
+
+        // Back on the connect screen: the row fills the form; Connect uses the saved password.
+        await AppDriver.WaitAsync(() => app.FindListItem("lab") is not null, Short, "the saved row");
+        Assert.IsNotNull(app.FindGroup("home"), "the folder header");
+        app.Invoke("FormNewButton");
+        Assert.AreEqual(string.Empty, app.Value("TargetField"));
+        Assert.AreEqual("22", app.Value("PortField"));
+        Select(app.FindListItem("lab")!);
+        await AppDriver.WaitAsync(() => app.Value("TargetField") == "127.0.0.1", Short, "the form from lab");
+        Assert.AreEqual("2222", app.Value("PortField"));
+        Assert.AreEqual("sshtest", app.Value("UserField"));
+        Assert.AreEqual("password", app.ComboSelection("AuthCombo"));
+        Assert.AreEqual("xterm", app.ComboSelection("TerminalCombo"));
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected without typing the password");
+        app.Invoke("DisconnectButton");
+
+        // Rename, key auth, connect at startup: one Save.
+        await AppDriver.WaitAsync(() => app.FindListItem("lab") is not null, Short, "the row again");
+        Select(app.FindListItem("lab")!);
+        app.SetValue("FormName", "lab2");
+        app.SelectAuth("key");
+        await app.PickKeyAsync(Out("client_ed25519"));
+        Toggle(app, "StartupCheck");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.FindListItem("lab2") is not null && app.FindListItem("lab") is null, Short, "the renamed row");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
+        {
+            JsonElement row = document.RootElement.GetProperty("sessions").EnumerateArray().Single();
+            Assert.AreEqual("lab2", row.GetProperty("name").GetString());
+            Assert.AreEqual("key", row.GetProperty("auth").GetString());
+            Assert.AreEqual(Out("client_ed25519"), row.GetProperty("keyPath").GetString());
+            Assert.IsTrue(row.GetProperty("startup").GetBoolean());
+        }
+
+        Assert.IsNull(app.SavedPassword("sshtest@127.0.0.1:2222"), "key auth forgets the saved password");
+    }
+
+    [TestMethod]
+    public async Task Startup_sessions_connect_in_their_own_tabs()
+    {
+        // Known host key, so no prompt; one key session, one password session
+        // with a saved password, one without (it must wait in its tab).
+        string hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ')[..2] is [string type, string blob] ? $"[127.0.0.1]:2222 {type} {blob}\n" : throw new InvalidOperationException();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), hostKey);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "a-key", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm", startup = true },
+                new { name = "b-saved", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = true },
+                new { name = "c-ask", folder = "", host = "127.0.0.1", port = 2223, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = true },
+                new { name = "d-not", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = false },
+            },
+        }));
+
+        // The saved password exists before the app starts.
+        AppDriver.SavePasswordFor(_directory, "sshtest@127.0.0.1:2222", Password);
+        AppDriver? app = null;
+        try
+        {
+            app = await StartAsync();
+            await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "three startup tabs");
+            await AppDriver.WaitAsync(
+                () => app.Pills().Count(pill => pill.Current.Name.StartsWith("sshtest@127.0.0.1", StringComparison.Ordinal)) == 2,
+                TimeSpan.FromSeconds(20),
+                "two tabs connected");
+            Assert.AreEqual("new tab", app.Pills()[2].Current.Name, "the one without a saved password waits");
+            ((InvokePattern)app.Pills()[2].GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            await AppDriver.WaitAsync(() => app.Text("MessageLine") == "enter password", Short, "c-ask asks for its password");
+            Assert.AreEqual("2223", app.Value("PortField"));
+            app.SetValue("PasswordField", Password);
+            StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+        }
+        finally
+        {
+            if (app is not null)
+            {
+                await app.DisposeAsync();
+            }
+        }
     }
 
     [TestMethod]
@@ -1166,7 +1224,9 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
             // The copy has the same target and auth; a password is never kept,
             // so it asks for it in place.
-            Assert.AreEqual(Modern, app.Value("TargetField"));
+            Assert.AreEqual("127.0.0.1", app.Value("TargetField"));
+            Assert.AreEqual("2222", app.Value("PortField"));
+            Assert.AreEqual("sshtest", app.Value("UserField"));
             Assert.AreEqual("enter password", app.Text("MessageLine"));
             app.SetValue("PasswordField", Password);
             StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
@@ -1447,7 +1507,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Card_lists_folders_edits_in_page_and_connects_with_terminal()
+    public async Task Connect_screen_lists_folders_and_connects_with_terminal()
     {
         string keys = Path.Combine(_directory, "keys");
         Directory.CreateDirectory(keys);
@@ -1462,36 +1522,34 @@ public sealed partial class AcceptanceTests
             """;
 
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), sessions);
-        await using AppDriver card = await StartAsync(env);
+        await using AppDriver app = await StartAsync(env);
         await AppDriver.WaitAsync(
-            () => card.FindListItem("a") is not null && card.FindListItem("b") is not null,
+            () => app.FindListItem("a") is not null && app.FindListItem("b") is not null,
             Short,
-            "the card rows");
-        StringAssert.Contains(card.AllText(), "work / b");
-        Assert.IsNull(card.FindButton("Delete b"), "the card has no Delete");
+            "the saved sessions");
+        Assert.IsNotNull(app.FindGroup("work"), "the folder header");
 
-        await card.RowMenuAsync("b", "Show in Sessions");
-        await AppDriver.WaitAsync(() => card.IsShown("EditorNameField"), Short, "the page from Edit");
-        Assert.AreEqual("b", card.Value("EditorNameField"));
-        AutomationElement group = card.FindGroup("work")!;
+        await app.RowMenuAsync("b", "Show in Sessions");
+        await AppDriver.WaitAsync(() => app.IsShown("EditorNameField"), Short, "the page");
+        Assert.AreEqual("b", app.Value("EditorNameField"));
+        AutomationElement group = app.FindGroup("work")!;
         var expand = (ExpandCollapsePattern)group.GetCurrentPattern(ExpandCollapsePattern.Pattern);
         Assert.AreEqual(ExpandCollapseState.Expanded, expand.Current.ExpandCollapseState);
-        Assert.AreEqual(string.Empty, card.Value("FilterField"));
-        card.InvokeButton("Sessions");
+        app.InvokeButton("Sessions");
 
-        // Update from the card has no folder or terminal field: it keeps both.
-        await AppDriver.WaitAsync(() => card.FindListItem("b") is not null, Short, "the card again");
-        ((SelectionItemPattern)card.FindListItem("b")!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
-        card.SetValue("TargetField", "sshtest@127.0.0.1:2223");
-        card.Invoke("SaveSessionButton");
-        await AppDriver.WaitAsync(() => card.IsShown("SavedSessionConfirmButton"), Short, "the update name field");
-        Assert.AreEqual("b", card.Value("SavedSessionNameField"), "Save starts from the selected session's name");
-        card.Invoke("SavedSessionConfirmButton");
+        // An edit in the form keeps the session's folder and terminal type.
+        await AppDriver.WaitAsync(() => app.FindListItem("b") is not null, Short, "the connect screen again");
+        Select(app.FindListItem("b")!);
+        await AppDriver.WaitAsync(() => app.Value("FormName") == "b", Short, "the form from b");
+        Assert.AreEqual("work", app.Value("FormFolder"));
+        Assert.AreEqual("xterm-direct", app.ComboSelection("TerminalCombo"));
+        app.SetValue("PortField", "2223");
+        app.Invoke("SaveSessionButton");
         await AppDriver.WaitAsync(
-            () => File.ReadAllText(card.SessionsPath).Contains("\"port\": 2223", StringComparison.Ordinal),
+            () => File.ReadAllText(app.SessionsPath).Contains("\"port\": 2223", StringComparison.Ordinal),
             Short,
             "the updated port");
-        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(card.SessionsPath)))
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
             JsonElement b = document.RootElement.GetProperty("sessions").EnumerateArray()
                 .Single(row => row.GetProperty("name").GetString() == "b");
@@ -1499,19 +1557,15 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("xterm-direct", b.GetProperty("terminal").GetString());
         }
 
-        card.InvokeButton("Connect a");
-        if (await card.WaitDialogAsync(Short) is { } dialog)
-        {
-            AppDriver.Click(AppDriver.DialogButton(dialog, "Yes"));
-        }
-
+        await app.RowMenuAsync("a", "Connect");
+        await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(
-            () => card.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
             Short,
-            "the card connect");
-        Term page = await card.ActiveTerminalAsync();
-        await page.RunAsync("echo card-$TERM");
-        await page.WaitForAsync("card-xterm");
+            "the row connect");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("echo row-$TERM");
+        await page.WaitForAsync("row-xterm");
     }
 
     [TestMethod]
@@ -1914,12 +1968,14 @@ public sealed partial class AcceptanceTests
         app.SetValue("EditorNameField", "typed");
         app.SetValue("EditorHostField", "typed.lan");
         app.SetValue("EditorUserField", "bmr");
-        app.SetValue("EditorKeyField", @"C:\temp\typed-key");
+        string picked = Path.Combine(_directory, "picked-key");
+        File.Copy(Out("client_ed25519"), picked);
+        await app.PickKeyAsync(picked, "EditorKeyBrowse");
         app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(() => app.FindDataItem("typed") is not null, Short, "the typed row");
+        await AppDriver.WaitAsync(() => app.FindDataItem("typed") is not null, Short, "the picked row");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
-            Assert.AreEqual(@"C:\temp\typed-key", document.RootElement.GetProperty("sessions")[0]
+            Assert.AreEqual(picked, document.RootElement.GetProperty("sessions")[0]
                 .GetProperty("keyPath").GetString());
         }
 
@@ -1948,7 +2004,8 @@ public sealed partial class AcceptanceTests
         app.SetValue("EditorPortField", "2222");
         app.SetValue("EditorUserField", "bmr");
         app.SelectCombo("EditorAuthCombo", "key");
-        app.SetValue("EditorKeyField", "~/.ssh/id_ed25519");
+        File.Copy(Out("client_ed25519"), Path.Combine(app.KeyDirectory, "id_ed25519"), overwrite: true);
+        await app.PickKeyAsync(Path.Combine(app.KeyDirectory, "id_ed25519"), "EditorKeyBrowse");
         app.SelectCombo("EditorTerminalCombo", "xterm");
         CollectionAssert.AreEquivalent(TerminalTypes.All, app.ComboItems("EditorTerminalCombo"));
         app.Invoke("SaveButton");
@@ -2174,20 +2231,16 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(app.IsShown("SavedSessionsEmpty"), "the empty guide is shown");
             app.SetValue("TargetField", Modern);
             app.SelectAuth("password");
+            app.SetValue("FormName", "nas");
             app.Invoke("SaveSessionButton");
-            await AppDriver.WaitAsync(() => app.IsShown("SavedSessionConfirmButton"), Short, "the session name field");
-            app.SetValue("SavedSessionNameField", "nas");
-            app.Invoke("SavedSessionConfirmButton");
             await AppDriver.WaitAsync(() => app.FindListItem("nas") is not null, Short, "saved session nas");
 
+            app.Invoke("FormNewButton");
             app.SetValue("TargetField", Keyboard);
             app.SelectAuth("key");
-            app.SetValue("KeyPathField", Out("client_ed25519"));
+            await app.PickKeyAsync(Out("client_ed25519"));
+            app.SetValue("FormName", "kbd");
             app.Invoke("SaveSessionButton");
-            await AppDriver.WaitAsync(() => app.IsShown("SavedSessionConfirmButton"), Short, "the second session name field");
-            Assert.AreEqual("nas", app.Value("SavedSessionNameField"), "Save starts from the selected session");
-            app.SetValue("SavedSessionNameField", "kbd");
-            app.Invoke("SavedSessionConfirmButton");
             await AppDriver.WaitAsync(
                 () => app.FindListItem("nas") is not null && app.FindListItem("kbd") is not null,
                 Short,

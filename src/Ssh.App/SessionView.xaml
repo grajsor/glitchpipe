@@ -7,12 +7,11 @@
              Background="Transparent"
              PreviewKeyDown="SessionView_PreviewKeyDown">
     <UserControl.Resources>
-        <!-- The saved-connection row menu (PLAN.md section 10.2). -->
+        <!-- The saved-session row menu (PLAN.md sections 10.2 and 11.1). -->
         <ContextMenu x:Key="SavedRowMenu" x:Shared="False">
             <MenuItem Header="Connect" Click="RowConnect_Click" />
             <MenuItem Header="Connect in New Tab" Click="RowConnectNewTab_Click" />
             <Separator />
-            <MenuItem Header="Properties" InputGestureText="F2" Click="RowProperties_Click" />
             <MenuItem Header="Duplicate" Click="RowDuplicate_Click" />
             <MenuItem Header="Delete" InputGestureText="Del" Click="RowDelete_Click" />
             <Separator />
@@ -21,101 +20,360 @@
     </UserControl.Resources>
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- ============ connect row: only while not connected (console first) ============ -->
-        <Grid x:Name="ConnectRow" Grid.Row="0" Margin="0,0,0,6">
+        <!-- ================= connect screen: every option, before connecting (PLAN.md 11.1) ================= -->
+        <Grid x:Name="ConnectScreen" Grid.Row="0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" MinWidth="180" />
+                <ColumnDefinition Width="290" />
                 <ColumnDefinition Width="8" />
-                <ColumnDefinition Width="112" />
-                <ColumnDefinition Width="8" />
-                <ColumnDefinition Width="260" />
-                <ColumnDefinition Width="8" />
-                <ColumnDefinition Width="112" />
-                <ColumnDefinition Width="8" />
-                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <Grid Grid.Column="0">
-                <ComboBox x:Name="TargetField"
-                          IsEditable="True"
-                          IsTextSearchEnabled="False"
-                          StaysOpenOnEdit="True"
-                          automation:AutomationProperties.Name="Target"
-                          automation:AutomationProperties.AutomationId="TargetField"
-                          ToolTip="user@host[:port]" />
-                <TextBlock x:Name="TargetPlaceholder"
-                           Text="user@host[:port]"
-                           Foreground="{StaticResource Dim}"
-                           Margin="9,0,30,0"
-                           VerticalAlignment="Center"
-                           IsHitTestVisible="False"
-                           Visibility="Visible" />
-            </Grid>
+            <!-- Saved sessions, grouped by folder. -->
+            <Border Grid.Column="0" Style="{StaticResource Card}" Padding="8">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-            <ComboBox x:Name="AuthCombo"
-                      Grid.Column="2"
-                      IsEditable="False"
-                      SelectedIndex="0"
-                      automation:AutomationProperties.Name="Authentication"
-                      automation:AutomationProperties.AutomationId="AuthCombo"
-                      SelectionChanged="AuthCombo_SelectionChanged">
-                <ComboBoxItem Content="key" />
-                <ComboBoxItem Content="password" />
-            </ComboBox>
+                    <TextBlock Text="saved sessions"
+                               FontSize="12"
+                               Foreground="{StaticResource Dim}"
+                               Margin="2,0,0,6" />
+                    <TextBox x:Name="SessionFilter"
+                             Grid.Row="1"
+                             TextChanged="SessionFilter_TextChanged"
+                             ToolTip="filter by name, folder, host or user"
+                             automation:AutomationProperties.Name="Filter sessions"
+                             automation:AutomationProperties.AutomationId="SessionFilter" />
 
-            <Grid Grid.Column="4">
-                <ComboBox x:Name="KeyPathField"
-                          IsEditable="True"
-                          IsTextSearchEnabled="False"
-                          StaysOpenOnEdit="True"
-                          ToolTip="key file path — ~/.ssh/id_* are listed; type any other path"
-                          automation:AutomationProperties.Name="Key path"
-                          automation:AutomationProperties.AutomationId="KeyPathField" />
-                <TextBlock x:Name="KeyPlaceholder"
-                           Text="~/.ssh/id_ed25519"
-                           Foreground="{StaticResource Dim}"
-                           Margin="9,0,30,0"
-                           VerticalAlignment="Center"
-                           IsHitTestVisible="False"
-                           Visibility="Visible" />
+                    <Grid Grid.Row="2" Margin="0,6,0,6">
+                        <ListBox x:Name="SavedSessionsList"
+                                 BorderThickness="0"
+                                 Background="Transparent"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 SelectionChanged="SavedSessionsList_SelectionChanged"
+                                 PreviewKeyDown="SavedSessionsList_PreviewKeyDown"
+                                 MouseDoubleClick="SavedSessionsList_MouseDoubleClick"
+                                 automation:AutomationProperties.Name="Saved sessions"
+                                 automation:AutomationProperties.AutomationId="SavedSessionsList">
+                            <ListBox.GroupStyle>
+                                <GroupStyle>
+                                    <GroupStyle.HeaderTemplate>
+                                        <DataTemplate>
+                                            <TextBlock x:Name="Folder"
+                                                       Text="{Binding Name, StringFormat=▾ {0}}"
+                                                       FontSize="12"
+                                                       Foreground="{StaticResource Dim}"
+                                                       Margin="4,8,0,2" />
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Name}" Value="">
+                                                    <Setter TargetName="Folder" Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </GroupStyle.HeaderTemplate>
+                                </GroupStyle>
+                            </ListBox.GroupStyle>
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="0" />
+                                    <Setter Property="Background" Value="Transparent" />
+                                    <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                                    <Setter Property="ContextMenu" Value="{StaticResource SavedRowMenu}" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="Row"
+                                                        Background="{TemplateBinding Background}"
+                                                        BorderBrush="Transparent"
+                                                        BorderThickness="1"
+                                                        CornerRadius="4">
+                                                    <ContentPresenter />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Row" Property="Background" Value="{StaticResource RowHover}" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="Row" Property="Background" Value="{StaticResource RowSel}" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                        <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Acc}" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="14,4,6,4">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Name}"
+                                                   Foreground="{StaticResource Fg}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding StartupMark}"
+                                                   Foreground="{StaticResource Warn}"
+                                                   ToolTip="connects at startup" />
+                                        <TextBlock Grid.Row="1"
+                                                   Grid.ColumnSpan="2"
+                                                   Text="{Binding Target}"
+                                                   Foreground="{StaticResource Dim}"
+                                                   FontSize="11"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
 
-                <PasswordBox x:Name="PasswordField"
-                             Visibility="Collapsed"
-                             automation:AutomationProperties.Name="Password"
-                             automation:AutomationProperties.AutomationId="PasswordField" />
-            </Grid>
+                        <TextBlock x:Name="SavedSessionsEmpty"
+                                   Style="{StaticResource EmptyState}"
+                                   Text="no saved sessions yet · fill in the form and press Save"
+                                   Margin="4,4,0,0"
+                                   TextWrapping="Wrap"
+                                   automation:AutomationProperties.AutomationId="SavedSessionsEmpty" />
+                        <TextBlock x:Name="SavedSessionsError"
+                                   Style="{StaticResource Message}"
+                                   Foreground="{StaticResource Bad}"
+                                   VerticalAlignment="Bottom"
+                                   TextWrapping="Wrap"
+                                   Visibility="Collapsed"
+                                   automation:AutomationProperties.AutomationId="SavedSessionsError" />
+                    </Grid>
 
-            <Button x:Name="ConnectButton"
-                    Grid.Column="6"
-                    Content="Connect"
-                    automation:AutomationProperties.AutomationId="ConnectButton"
-                    Click="ConnectButton_Click" />
+                    <StackPanel Grid.Row="3" Orientation="Horizontal">
+                        <Button x:Name="FormNewButton"
+                                Content="New"
+                                Style="{StaticResource Button.Small}"
+                                Click="FormNew_Click"
+                                automation:AutomationProperties.Name="New connection"
+                                automation:AutomationProperties.AutomationId="FormNewButton" />
+                        <Button x:Name="FormDuplicateButton"
+                                Content="Duplicate"
+                                Style="{StaticResource Button.Small}"
+                                Margin="6,0,0,0"
+                                Click="FormDuplicate_Click"
+                                automation:AutomationProperties.AutomationId="FormDuplicateButton" />
+                        <Button x:Name="FormDeleteButton"
+                                Content="Delete"
+                                Style="{StaticResource Button.Small}"
+                                Margin="6,0,0,0"
+                                Click="FormDelete_Click"
+                                automation:AutomationProperties.AutomationId="FormDeleteButton" />
+                    </StackPanel>
+                </Grid>
+            </Border>
 
-            <Button x:Name="SaveSessionButton"
-                    Grid.Column="8"
-                    Content="Save"
-                    ToolTip="save this connection as a session"
-                    automation:AutomationProperties.Name="Save session"
-                    automation:AutomationProperties.AutomationId="SaveSessionButton"
-                    Click="SaveSessionButton_Click" />
-        </Grid>
+            <!-- The connection, every option visible. -->
+            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="16,12,16,12">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Grid x:Name="FormPanel" MaxWidth="720" HorizontalAlignment="Left">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="104" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
 
-        <!-- ============ message line (18 px min): only while not connected ============ -->
-        <Grid x:Name="MessageRow" Grid.Row="1" MinHeight="18" Margin="0,0,0,4">
-            <TextBlock x:Name="MessageText"
-                       Style="{StaticResource Message}"
-                       automation:AutomationProperties.AutomationId="MessageLine"
-                       Text="" />
+                        <TextBlock x:Name="FormTitle"
+                                   Grid.ColumnSpan="2"
+                                   Text="new connection"
+                                   Foreground="{StaticResource Bright}"
+                                   FontWeight="Bold"
+                                   Margin="0,0,0,10"
+                                   automation:AutomationProperties.AutomationId="FormTitle" />
+
+                        <TextBlock Grid.Row="1" Text="host" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
+                        <Grid Grid.Row="1" Grid.Column="1" Margin="0,3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="80" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="TargetField"
+                                      IsEditable="True"
+                                      IsTextSearchEnabled="False"
+                                      StaysOpenOnEdit="True"
+                                      LostKeyboardFocus="TargetField_LostKeyboardFocus"
+                                      ToolTip="host name or address; user@host[:port] also works"
+                                      automation:AutomationProperties.Name="Host"
+                                      automation:AutomationProperties.AutomationId="TargetField" />
+                            <TextBlock Grid.Column="1" Text="port" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="12,0,8,0" />
+                            <TextBox x:Name="PortField"
+                                     Grid.Column="2"
+                                     Text="22"
+                                     automation:AutomationProperties.Name="Port"
+                                     automation:AutomationProperties.AutomationId="PortField" />
+                        </Grid>
+
+                        <TextBlock Grid.Row="2" Text="user" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
+                        <TextBox x:Name="UserField"
+                                 Grid.Row="2"
+                                 Grid.Column="1"
+                                 Margin="0,3"
+                                 automation:AutomationProperties.Name="User"
+                                 automation:AutomationProperties.AutomationId="UserField" />
+
+                        <TextBlock Grid.Row="3" Text="auth" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
+                        <ComboBox x:Name="AuthCombo"
+                                  Grid.Row="3"
+                                  Grid.Column="1"
+                                  Width="160"
+                                  Margin="0,3"
+                                  HorizontalAlignment="Left"
+                                  SelectedIndex="0"
+                                  automation:AutomationProperties.Name="Authentication"
+                                  automation:AutomationProperties.AutomationId="AuthCombo"
+                                  SelectionChanged="AuthCombo_SelectionChanged">
+                            <ComboBoxItem Content="key" />
+                            <ComboBoxItem Content="password" />
+                        </ComboBox>
+
+                        <TextBlock x:Name="PasswordLabel" Grid.Row="4" Text="password" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
+                        <StackPanel x:Name="PasswordRow" Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,3">
+                            <PasswordBox x:Name="PasswordField"
+                                         Width="260"
+                                         automation:AutomationProperties.Name="Password"
+                                         automation:AutomationProperties.AutomationId="PasswordField" />
+                            <CheckBox x:Name="SavePasswordCheck"
+                                      Content="save password"
+                                      Margin="12,0,0,0"
+                                      VerticalAlignment="Center"
+                                      ToolTip="kept in Windows Credential Manager, never in a file"
+                                      automation:AutomationProperties.AutomationId="SavePasswordCheck" />
+                            <TextBlock x:Name="PasswordState"
+                                       Style="{StaticResource Status}"
+                                       Margin="10,0,0,0"
+                                       VerticalAlignment="Center"
+                                       automation:AutomationProperties.AutomationId="PasswordState" />
+                        </StackPanel>
+
+                        <TextBlock x:Name="KeyLabel" Grid.Row="5" Text="key" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
+                        <Grid x:Name="KeyRow" Grid.Row="5" Grid.Column="1" Margin="0,3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="KeyPathField"
+                                      ToolTip="default: the keys OpenSSH tries in ~/.ssh; Browse… picks any other key file"
+                                      automation:AutomationProperties.Name="Key path"
+                                      automation:AutomationProperties.AutomationId="KeyPathField" />
+                            <Button Grid.Column="1"
+                                    Content="Browse…"
+                                    Style="{StaticResource Button.Small}"
+                                    Margin="8,0,0,0"
+                                    Click="BrowseKey_Click"
+                                    automation:AutomationProperties.AutomationId="BrowseKeyButton" />
+                        </Grid>
+
+                        <TextBlock Grid.Row="6" Text="terminal" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
+                        <ComboBox x:Name="TerminalCombo"
+                                  Grid.Row="6"
+                                  Grid.Column="1"
+                                  Width="200"
+                                  Margin="0,3"
+                                  HorizontalAlignment="Left"
+                                  SelectedIndex="0"
+                                  SelectionChanged="TerminalCombo_SelectionChanged"
+                                  automation:AutomationProperties.Name="Terminal type"
+                                  automation:AutomationProperties.AutomationId="TerminalCombo">
+                            <ComboBoxItem Content="xterm-256color" />
+                            <ComboBoxItem Content="xterm-direct" />
+                            <ComboBoxItem Content="xterm" />
+                        </ComboBox>
+
+                        <TextBlock Grid.Row="7" Text="name" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,10,0,0" />
+                        <TextBox x:Name="FormName"
+                                 Grid.Row="7"
+                                 Grid.Column="1"
+                                 Margin="0,13,0,3"
+                                 ToolTip="the saved session's name"
+                                 automation:AutomationProperties.Name="Session name"
+                                 automation:AutomationProperties.AutomationId="FormName" />
+
+                        <TextBlock Grid.Row="8" Text="folder" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
+                        <ComboBox x:Name="FormFolder"
+                                  Grid.Row="8"
+                                  Grid.Column="1"
+                                  Margin="0,3"
+                                  IsEditable="True"
+                                  IsTextSearchEnabled="False"
+                                  automation:AutomationProperties.Name="Folder"
+                                  automation:AutomationProperties.AutomationId="FormFolder" />
+
+                        <CheckBox x:Name="StartupCheck"
+                                  Grid.Row="9"
+                                  Grid.Column="1"
+                                  Margin="0,8,0,0"
+                                  Content="connect at startup"
+                                  ToolTip="opens in its own tab and connects when fkshh starts"
+                                  automation:AutomationProperties.AutomationId="StartupCheck" />
+
+                        <StackPanel Grid.Row="10" Grid.Column="1" Orientation="Horizontal" Margin="0,14,0,0">
+                            <Button x:Name="ConnectButton"
+                                    Content="Connect"
+                                    MinWidth="96"
+                                    automation:AutomationProperties.AutomationId="ConnectButton"
+                                    Click="ConnectButton_Click" />
+                            <Button x:Name="SaveSessionButton"
+                                    Content="Save"
+                                    Margin="8,0,0,0"
+                                    automation:AutomationProperties.Name="Save session"
+                                    automation:AutomationProperties.AutomationId="SaveSessionButton"
+                                    Click="FormSave_Click" />
+                            <Button x:Name="SaveConnectButton"
+                                    Content="Save &amp; Connect"
+                                    Margin="8,0,0,0"
+                                    automation:AutomationProperties.AutomationId="SaveConnectButton"
+                                    Click="FormSaveConnect_Click" />
+                        </StackPanel>
+
+                        <TextBlock x:Name="MessageText"
+                                   Grid.Row="11"
+                                   Grid.Column="1"
+                                   Margin="0,10,0,0"
+                                   MinHeight="18"
+                                   TextWrapping="Wrap"
+                                   Style="{StaticResource Message}"
+                                   automation:AutomationProperties.AutomationId="MessageLine"
+                                   Text="" />
+                    </Grid>
+                </ScrollViewer>
+            </Border>
         </Grid>
 
         <!-- ============================ terminal card ============================ -->
-        <Border Grid.Row="2" Style="{StaticResource Card}">
+        <Border x:Name="TerminalCard" Grid.Row="0" Style="{StaticResource Card}" Visibility="Collapsed">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="2" />
@@ -147,19 +405,7 @@
                         automation:AutomationProperties.Name="Terminal"
                         automation:AutomationProperties.AutomationId="TerminalCard">
                     <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-
-                        <TextBlock x:Name="EmptyText"
-                                   Grid.Row="0"
-                                   Style="{StaticResource EmptyState}"
-                                   Text="not connected"
-                                   automation:AutomationProperties.AutomationId="EmptyStateText" />
-                        <ContentPresenter x:Name="TerminalHost"
-                                          Grid.RowSpan="2"
-                                          Visibility="Collapsed" />
+                        <ContentPresenter x:Name="TerminalHost" />
 
                         <!-- Shift+click/drag/double-click: what was picked, editable,
                              then Copy. A popup is its own window, so it can sit over
@@ -197,282 +443,13 @@
                                 </StackPanel>
                             </Border>
                         </Popup>
-
-                        <Grid x:Name="SavedSessionsPanel"
-                              Grid.Row="1"
-                              Visibility="Collapsed"
-                              automation:AutomationProperties.AutomationId="SavedSessionsPanel">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="*" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-
-                            <TextBlock Grid.Row="0"
-                                       Text="saved sessions · right-click one for Connect, Properties and more"
-                                       FontSize="12"
-                                       Foreground="{StaticResource Dim}"
-                                       Margin="0,10,0,6" />
-
-                            <Grid Grid.Row="1" Margin="8,0,8,0" Height="24">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="1.2*" />
-                                    <ColumnDefinition Width="2*" />
-                                    <ColumnDefinition Width="92" />
-                                    <ColumnDefinition Width="156" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="name" Style="{StaticResource Status}" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="1" Text="target" Style="{StaticResource Status}" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="2" Text="auth" Style="{StaticResource Status}" VerticalAlignment="Center" />
-                            </Grid>
-
-                            <Grid Grid.Row="2">
-                                <ListBox x:Name="SavedSessionsList"
-                                         BorderThickness="0"
-                                         Background="Transparent"
-                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                         ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                         SelectionChanged="SavedSessionsList_SelectionChanged"
-                                         PreviewKeyDown="SavedSessionsList_PreviewKeyDown"
-                                         MouseDoubleClick="SavedSessionsList_MouseDoubleClick"
-                                         automation:AutomationProperties.Name="Saved sessions"
-                                         automation:AutomationProperties.AutomationId="SavedSessionsList">
-                                    <ListBox.ItemContainerStyle>
-                                        <Style TargetType="ListBoxItem">
-                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                            <Setter Property="Padding" Value="0" />
-                                            <Setter Property="Background" Value="Transparent" />
-                                            <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
-                                            <Setter Property="ContextMenu" Value="{StaticResource SavedRowMenu}" />
-                                            <Setter Property="Template">
-                                                <Setter.Value>
-                                                    <ControlTemplate TargetType="ListBoxItem">
-                                                        <Border x:Name="Row"
-                                                                Background="{TemplateBinding Background}"
-                                                                BorderBrush="{StaticResource Line}"
-                                                                BorderThickness="0,0,0,1">
-                                                            <ContentPresenter />
-                                                        </Border>
-                                                        <ControlTemplate.Triggers>
-                                                            <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter TargetName="Row" Property="Background" Value="{StaticResource RowHover}" />
-                                                            </Trigger>
-                                                            <Trigger Property="IsSelected" Value="True">
-                                                                <Setter TargetName="Row" Property="Background" Value="{StaticResource RowSel}" />
-                                                            </Trigger>
-                                                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                                                <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Acc}" />
-                                                                <Setter TargetName="Row" Property="BorderThickness" Value="1" />
-                                                            </Trigger>
-                                                        </ControlTemplate.Triggers>
-                                                    </ControlTemplate>
-                                                </Setter.Value>
-                                            </Setter>
-                                        </Style>
-                                    </ListBox.ItemContainerStyle>
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <Grid Height="28" Margin="8,0">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="1.2*" />
-                                                    <ColumnDefinition Width="2*" />
-                                                    <ColumnDefinition Width="92" />
-                                                    <ColumnDefinition Width="156" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{Binding CardName}"
-                                                           Foreground="{StaticResource Fg}"
-                                                           FontSize="13"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="1"
-                                                           Text="{Binding Target}"
-                                                           Foreground="{StaticResource Dim}"
-                                                           FontSize="12"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           VerticalAlignment="Center" />
-                                                <Border Grid.Column="2"
-                                                        Style="{StaticResource Badge}"
-                                                        HorizontalAlignment="Left">
-                                                    <TextBlock Text="{Binding AuthDisplay}" Style="{StaticResource BadgeText}" />
-                                                </Border>
-                                                <StackPanel Grid.Column="3"
-                                                            Orientation="Horizontal"
-                                                            HorizontalAlignment="Right"
-                                                            VerticalAlignment="Center">
-                                                    <Button Content="Connect"
-                                                            Style="{StaticResource Button.Small}"
-                                                            Margin="0,0,4,0"
-                                                            automation:AutomationProperties.Name="{Binding Name, StringFormat=Connect {0}}"
-                                                            Click="SavedSessionConnect_Click" />
-                                                    <Button Content="Properties"
-                                                            Style="{StaticResource Button.Small}"
-                                                            automation:AutomationProperties.Name="{Binding Name, StringFormat=Properties {0}}"
-                                                            Click="RowProperties_Click" />
-                                                </StackPanel>
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
-
-                                <TextBlock x:Name="SavedSessionsEmpty"
-                                           Style="{StaticResource EmptyState}"
-                                           Text="no saved sessions yet · fill in the row above and press Save, before or after connecting"
-                                           Margin="8,4,0,0"
-                                           TextWrapping="Wrap"
-                                           automation:AutomationProperties.AutomationId="SavedSessionsEmpty" />
-                            </Grid>
-
-                            <!-- ============ Properties (PLAN.md section 10.4) ============ -->
-                            <ScrollViewer x:Name="PropertiesPanel"
-                                          Grid.Row="0"
-                                          Grid.RowSpan="3"
-                                          Background="{StaticResource Panel}"
-                                          VerticalScrollBarVisibility="Auto"
-                                          Visibility="Collapsed"
-                                          PreviewKeyDown="PropertiesPanel_PreviewKeyDown"
-                                          automation:AutomationProperties.Name="Properties"
-                                          automation:AutomationProperties.AutomationId="PropertiesPanel">
-                                <Grid Margin="8,10,8,8" MaxWidth="640" HorizontalAlignment="Left">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="96" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-
-                                    <TextBlock x:Name="PropertiesTitle"
-                                               Grid.ColumnSpan="2"
-                                               Text="properties"
-                                               FontSize="12"
-                                               Foreground="{StaticResource Dim}"
-                                               Margin="0,0,0,8"
-                                               automation:AutomationProperties.AutomationId="PropertiesTitle" />
-
-                                    <TextBlock Grid.Row="1" Text="name" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
-                                    <TextBox x:Name="PropName" Grid.Row="1" Grid.Column="1" Margin="0,3"
-                                             automation:AutomationProperties.Name="Name"
-                                             automation:AutomationProperties.AutomationId="PropName" />
-
-                                    <TextBlock Grid.Row="2" Text="folder" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
-                                    <ComboBox x:Name="PropFolder" Grid.Row="2" Grid.Column="1" Margin="0,3"
-                                              IsEditable="True" IsTextSearchEnabled="False"
-                                              automation:AutomationProperties.Name="Folder"
-                                              automation:AutomationProperties.AutomationId="PropFolder" />
-
-                                    <TextBlock Grid.Row="3" Text="host" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
-                                    <TextBox x:Name="PropHost" Grid.Row="3" Grid.Column="1" Margin="0,3"
-                                             automation:AutomationProperties.Name="Host"
-                                             automation:AutomationProperties.AutomationId="PropHost" />
-
-                                    <TextBlock Grid.Row="4" Text="port" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
-                                    <TextBox x:Name="PropPort" Grid.Row="4" Grid.Column="1" Margin="0,3" Width="96" HorizontalAlignment="Left"
-                                             automation:AutomationProperties.Name="Port"
-                                             automation:AutomationProperties.AutomationId="PropPort" />
-
-                                    <TextBlock Grid.Row="5" Text="user" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
-                                    <TextBox x:Name="PropUser" Grid.Row="5" Grid.Column="1" Margin="0,3"
-                                             automation:AutomationProperties.Name="User"
-                                             automation:AutomationProperties.AutomationId="PropUser" />
-
-                                    <TextBlock Grid.Row="6" Text="auth" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
-                                    <ComboBox x:Name="PropAuth" Grid.Row="6" Grid.Column="1" Margin="0,3" Width="160" HorizontalAlignment="Left"
-                                              SelectionChanged="PropAuth_SelectionChanged"
-                                              automation:AutomationProperties.Name="Authentication"
-                                              automation:AutomationProperties.AutomationId="PropAuth">
-                                        <ComboBoxItem Content="key" />
-                                        <ComboBoxItem Content="password" />
-                                    </ComboBox>
-
-                                    <TextBlock x:Name="PropPasswordLabel" Grid.Row="7" Text="password" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
-                                    <StackPanel x:Name="PropPasswordRow" Grid.Row="7" Grid.Column="1" Orientation="Horizontal" Margin="0,3">
-                                        <PasswordBox x:Name="PropPassword" Width="240"
-                                                     automation:AutomationProperties.Name="Password"
-                                                     automation:AutomationProperties.AutomationId="PropPassword" />
-                                        <TextBlock x:Name="PropPasswordState"
-                                                   Style="{StaticResource Status}"
-                                                   VerticalAlignment="Center"
-                                                   Margin="10,0,10,0"
-                                                   automation:AutomationProperties.AutomationId="PropPasswordState" />
-                                        <Button x:Name="PropForgetPassword"
-                                                Content="Forget Saved Password"
-                                                Style="{StaticResource Button.Small}"
-                                                Click="PropForgetPassword_Click"
-                                                automation:AutomationProperties.AutomationId="PropForgetPassword" />
-                                    </StackPanel>
-
-                                    <TextBlock x:Name="PropKeyLabel" Grid.Row="8" Text="key" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
-                                    <Grid x:Name="PropKeyRow" Grid.Row="8" Grid.Column="1" Margin="0,3">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <ComboBox x:Name="PropKey" IsEditable="True" IsTextSearchEnabled="False"
-                                                  automation:AutomationProperties.Name="Key"
-                                                  automation:AutomationProperties.AutomationId="PropKey" />
-                                        <Button Grid.Column="1" Content="Browse…" Style="{StaticResource Button.Small}" Margin="8,0,0,0"
-                                                Click="PropBrowseKey_Click"
-                                                automation:AutomationProperties.AutomationId="PropBrowseKey" />
-                                    </Grid>
-
-                                    <TextBlock Grid.Row="9" Text="terminal" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
-                                    <ComboBox x:Name="PropTerminal" Grid.Row="9" Grid.Column="1" Margin="0,3" Width="160" HorizontalAlignment="Left"
-                                              automation:AutomationProperties.Name="Terminal type"
-                                              automation:AutomationProperties.AutomationId="PropTerminal">
-                                        <ComboBoxItem Content="xterm-256color" />
-                                        <ComboBoxItem Content="xterm-direct" />
-                                        <ComboBoxItem Content="xterm" />
-                                    </ComboBox>
-
-                                    <TextBlock x:Name="PropError"
-                                               Grid.Row="10" Grid.ColumnSpan="2"
-                                               Style="{StaticResource Message}"
-                                               Foreground="{StaticResource Bad}"
-                                               TextWrapping="Wrap"
-                                               Margin="0,6,0,0"
-                                               Visibility="Collapsed"
-                                               automation:AutomationProperties.AutomationId="PropError" />
-
-                                    <StackPanel Grid.Row="11" Grid.Column="1" Orientation="Horizontal" Margin="0,10,0,0">
-                                        <Button x:Name="PropSave" Content="Save" Click="PropSave_Click"
-                                                automation:AutomationProperties.AutomationId="PropSave" />
-                                        <Button x:Name="PropCancel" Content="Cancel" Margin="8,0,0,0" Click="PropCancel_Click"
-                                                automation:AutomationProperties.AutomationId="PropCancel" />
-                                    </StackPanel>
-                                </Grid>
-                            </ScrollViewer>
-
-                            <TextBlock x:Name="SavedSessionsError"
-                                       Grid.Row="4"
-                                       Style="{StaticResource Message}"
-                                       Foreground="{StaticResource Bad}"
-                                       Margin="8,6,0,0"
-                                       TextWrapping="Wrap"
-                                       Visibility="Collapsed"
-                                       automation:AutomationProperties.AutomationId="SavedSessionsError" />
-
-                        </Grid>
                     </Grid>
                 </Border>
             </Grid>
         </Border>
 
         <!-- ======= status line; while connected it also holds Save and Disconnect ======= -->
-        <Grid Grid.Row="3" Margin="0,4,0,0" MinHeight="24">
+        <Grid Grid.Row="1" Margin="0,4,0,0" MinHeight="24">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -523,7 +500,7 @@
                         ToolTip="save this connection as a session"
                         automation:AutomationProperties.Name="Save session"
                         automation:AutomationProperties.AutomationId="SaveConnectedButton"
-                        Click="SaveSessionButton_Click" />
+                        Click="SaveConnected_Click" />
                 <Button x:Name="DisconnectButton"
                         Content="Disconnect"
                         Style="{StaticResource Button.Small}"

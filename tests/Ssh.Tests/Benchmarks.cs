@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Windows.Automation;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Renci.SshNet;
@@ -90,6 +91,7 @@ public sealed class Benchmarks
             mkdir -p /tmp/bench && chmod 1777 /tmp/bench
             sudo rm -f /tmp/bench/*.start /tmp/bench/*.time /tmp/bench/*.tmp
             [ -s /tmp/bench/plain.txt ] || head -c 75000000 /dev/urandom | base64 -w 100 > /tmp/bench/plain.txt
+            [ -s /tmp/bench/plain5.txt ] || head -c 5000000 /tmp/bench/plain.txt > /tmp/bench/plain5.txt
             [ -s /tmp/bench/color.txt ] || awk 'BEGIN{srand(1); for(i=0;i<60000;i++){l=""; for(j=0;j<10;j++) l=l sprintf("\033[38;5;%dmx\033[48;2;%d;%d;%dm word%02d", int(rand()*256), int(rand()*256), int(rand()*256), int(rand()*256), j); print l "\033[0m"}}' > /tmp/bench/color.txt
             cat > /tmp/bench/run.sh <<'EOF'
             #!/bin/bash
@@ -592,6 +594,103 @@ public sealed class Benchmarks
 
             Report("SecureCRT 9.7", file, runs);
         }
+    }
+
+    [TestMethod]
+    public async Task Terminal_mobaxterm()
+    {
+        string moba = @"C:\Program Files (x86)\Mobatek\MobaXterm\MobaXterm.exe";
+        if (!File.Exists(moba))
+        {
+            Assert.Inconclusive("MobaXterm is not installed");
+        }
+
+        // MobaXterm runs the command in its own terminal (-newtab) with its
+        // bundled OpenSSH. The script waits while the window is sized to the
+        // grid the other clients use, then connects with a private copy of the
+        // test key (removed again) and no X11 forwarding.
+        static string Cygwin(string path) => "/drives/" + char.ToLowerInvariant(path[0]) + path[2..].Replace('\\', '/');
+        string script = Path.Combine(work, "moba-run.sh");
+        File.WriteAllText(script, $"""
+            #!/bin/bash
+            sleep 4
+            cp {Cygwin(key)} ~/.bench_key
+            chmod 600 ~/.bench_key
+            ssh -tt -p 2222 -i ~/.bench_key -c {Cipher} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ForwardX11=no sshtest@127.0.0.1 "$1"
+            rm -f ~/.bench_key
+
+            """.Replace("\r\n", "\n", StringComparison.Ordinal));
+        string[] kinds = ["MobaXterm", "XWin_MobaX", "ssh", "bash"];
+        // MobaXterm is slow enough that 96 MB takes many minutes a run:
+        // SSH_BENCH_MOBA_FILES picks the files (e.g. "plain5,color").
+        string[] files = Environment.GetEnvironmentVariable("SSH_BENCH_MOBA_FILES") is { Length: > 0 } chosen
+            ? chosen.Split(',')
+            : Files;
+        foreach (string file in files)
+        {
+            var runs = new List<Run>();
+            for (int i = 0; i < Runs; i++)
+            {
+                string label = $"moba-{file}-{i}";
+                DateTime launched = DateTime.Now.AddSeconds(-1);
+                var info = new ProcessStartInfo(moba) { UseShellExecute = false };
+                info.ArgumentList.Add("-newtab");
+                info.ArgumentList.Add($"bash {Cygwin(script)} '{Remote(label, file)}'");
+                using Process launcher = Process.Start(info)!;
+                IReadOnlyList<Process> Clients() => [.. kinds.SelectMany(kind => StartedSince(kind, launched)())];
+                try
+                {
+                    // 2050×860 px is 169×33 cells with MobaXterm's default font at
+                    // 125 % (calibrated with stty size on this machine). The window
+                    // refuses a resize until it has finished starting: retry.
+                    var waiting = Stopwatch.StartNew();
+                    while (true)
+                    {
+                        Assert.IsTrue(waiting.Elapsed < TimeSpan.FromSeconds(20), "MobaXterm's window could not be sized");
+                        try
+                        {
+                            // Its visible form, not MainWindowHandle (a hidden Delphi owner window).
+                            if (StartedSince("MobaXterm", launched)() is [var mobaProcess, ..] &&
+                                AutomationElement.RootElement.FindFirst(TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, mobaProcess.Id)) is { } form)
+                            {
+                                ((TransformPattern)form.GetCurrentPattern(TransformPattern.Pattern)).Resize(2050, 860);
+                                break;
+                            }
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            // not ready yet
+                        }
+
+                        await Task.Delay(200);
+                    }
+
+                    runs.Add(await MeasureAsync(label, Clients, p => p.ProcessName switch
+                    {
+                        "MobaXterm" => "MobaXterm (terminal)",
+                        "XWin_MobaX" => "XWin_MobaX (its X server)",
+                        "ssh" => "ssh (its OpenSSH)",
+                        _ => "bash (its shell)",
+                    }));
+                    await Task.Delay(2500);
+                }
+                finally
+                {
+                    // Only what this run started; a killed session can't remove its key copy.
+                    foreach (Process left in Clients())
+                    {
+                        left.Kill();
+                        left.WaitForExit(5000);
+                    }
+
+                    File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MobaXterm", "home", ".bench_key"));
+                }
+            }
+
+            Report("MobaXterm 26.6", file, runs);
+        }
+
+        File.Delete(script);
     }
 
     private static string AppExe => Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_EXE") is { Length: > 0 } published

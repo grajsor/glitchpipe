@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -48,8 +49,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private string _terminalType = TerminalTypes.Default;
     private bool _openingSaved;
     private bool _usedSavedPassword;
-    private SavedSession? _propertiesOriginal;
-    private bool _forgetPassword;
+    private bool _loadingList;
+    private readonly ListCollectionView _savedView;
 
     private Session? _session;
     private TerminalControl? _terminal;
@@ -75,14 +76,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         _bridge.Resized += OnTerminalResized;
 
-        TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler(TargetField_TextChanged));
-        KeyPathField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler(KeyPathField_TextChanged));
-
         LoadRecent();
         LoadKeys();
+        _keys.Insert(0, DefaultKey);
+        KeyPathField.SelectedIndex = 0;
         TargetField.ItemsSource = _recent;
+        TargetField.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, SplitTargetField);
         KeyPathField.ItemsSource = _keys;
-        SavedSessionsList.ItemsSource = _savedSessions;
+        _savedView = (ListCollectionView)CollectionViewSource.GetDefaultView(_savedSessions);
+        _savedView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SavedSession.Folder)));
+        SavedSessionsList.ItemsSource = _savedView;
         ShowSavedSessions();
     }
 
@@ -141,10 +144,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     public string TabAutomationName => $"{TabTitle} tab";
 
-    /// <summary>The target whose saved password this tab may use: only a linked password session's.</summary>
+    /// <summary>
+    /// The target whose saved password this tab may use: only a linked
+    /// password session's, while the form still has that session's target.
+    /// </summary>
     private string? SavedPasswordTarget() =>
         _linkedSession is { Auth: SavedSessionAuth.Password, Name.Length: > 0 } linked &&
-        string.Equals(TargetField.Text.Trim(), linked.Target, StringComparison.OrdinalIgnoreCase)
+        TryFormTarget(out string target, out _, split: false) &&
+        string.Equals(target, linked.Target, StringComparison.OrdinalIgnoreCase)
             ? linked.Target
             : null;
 
@@ -154,36 +161,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     /// <summary>
-    /// What Duplicate tab copies: the saved session this tab came from, else
-    /// its connect row as an unnamed session. Null when the row has no valid target.
+    /// What Duplicate tab copies: the form, keeping the saved session's name
+    /// (so its saved password applies) while the target is unchanged. Null
+    /// when the form has no valid connection.
     /// </summary>
     public SavedSession? DuplicateSettings()
     {
-        if (_linkedSession is not null)
+        if (!TryReadForm("tab", out SavedSession session, out _))
         {
-            return _linkedSession;
+            return null;
         }
 
-        // Any valid name: only the connection fields are used.
-        return TryReadCurrentSession("tab", out SavedSession session, out _)
-            ? session with { Name = string.Empty }
-            : null;
+        bool same = _linkedSession is { } linked &&
+            string.Equals(linked.Target, session.Target, StringComparison.OrdinalIgnoreCase);
+        return session with { Name = same ? _linkedSession!.Name : string.Empty };
     }
 
-    /// <summary>Fills the connect row from a session and connects; a named one links the tab to it.</summary>
+    /// <summary>Fills the form from a session and connects; a named one links the tab to it.</summary>
     public async Task OpenSavedSessionAsync(SavedSession session)
     {
-        _openingSaved = true;
-        _linkedSession = session.Name.Length > 0 ? session : null;
-        _terminalType = session.Terminal;
-        TargetField.Text = session.Target;
-        AuthCombo.SelectedIndex = session.Auth == SavedSessionAuth.Key ? 0 : 1;
-        _keyPath = session.KeyPath;
-        KeyPathField.Text = session.KeyPath;
-        PasswordField.Clear();
-        _passphraseMode = false;
-        ApplyAuthVisibility();
-        _openingSaved = false;
+        ApplySavedSession(session);
+        if (session.Name.Length == 0)
+        {
+            _linkedSession = null;
+        }
 
         if (session.Auth == SavedSessionAuth.Password &&
             (SavedPasswordTarget() is not { } saved || !SavedPasswords.Exists(saved)))
@@ -206,20 +207,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (IsConnected && _terminal is not null)
         {
             FocusTerminal();
+            return;
         }
-        else
-        {
-            if (!_connecting && SavedSessionEditor.Visibility != Visibility.Visible)
-            {
-                LoadSavedSessions();
-            }
 
-            TargetField.Focus();
+        if (!_connecting && SavedSessionEditor.Visibility != Visibility.Visible)
+        {
+            LoadSavedSessions();
         }
+
+        TargetField.Focus();
     }
 
-    // ------------------------------------------------------------- saved sessions
+    // ------------------------------------------------ connect screen (PLAN.md 11.1)
 
+    /// <summary>The connect screen, whenever the tab is not connected.</summary>
     private void ShowSavedSessions()
     {
         if (IsConnected || _connecting)
@@ -227,24 +228,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        TerminalSurface.Background = (Brush)FindResource("Panel");
-        SavedSessionsPanel.Visibility = Visibility.Visible;
-        EmptyText.Visibility = Visibility.Visible;
-        TerminalHost.Visibility = Visibility.Collapsed;
+        TerminalCard.Visibility = Visibility.Collapsed;
+        ConnectScreen.Visibility = Visibility.Visible;
         LoadSavedSessions();
     }
 
     private void ShowTerminalSurface()
     {
-        SavedSessionsPanel.Visibility = Visibility.Collapsed;
-        EmptyText.Visibility = Visibility.Collapsed;
-        TerminalHost.Visibility = Visibility.Visible;
-        TerminalSurface.Background = Brushes.Black;
+        ConnectScreen.Visibility = Visibility.Collapsed;
+        TerminalCard.Visibility = Visibility.Visible;
     }
 
     private void LoadSavedSessions()
     {
         SavedSessionLoadResult result = _savedStore.Load();
+        _loadingList = true;
         _savedSessions.Clear();
         foreach (SavedSession session in result.Sessions
                      .OrderBy(session => session.Folder.Length == 0 ? 0 : 1)
@@ -255,45 +253,390 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         _savedReadOnly = result.Error is not null;
-        bool error = _savedReadOnly;
-        SavedSessionsList.Visibility = !error && _savedSessions.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        SavedSessionsEmpty.Visibility = !error && _savedSessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SavedSessionsEmpty.Visibility = !_savedReadOnly && _savedSessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         SavedSessionsError.Text = result.Error is null ? string.Empty : $"saved sessions could not be read · {result.Error}";
-        SavedSessionsError.Visibility = error ? Visibility.Visible : Visibility.Collapsed;
+        SavedSessionsError.Visibility = _savedReadOnly ? Visibility.Visible : Visibility.Collapsed;
+
+        string folder = FormFolder.Text;
+        FormFolder.ItemsSource = _savedSessions.Select(session => session.Folder)
+            .Where(name => name.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        FormFolder.Text = folder;
+
+        // The form's session stays selected (without refilling the form).
+        SavedSessionsList.SelectedItem = _linkedSession is { } linked
+            ? _savedSessions.FirstOrDefault(item => string.Equals(item.Name, linked.Name, StringComparison.OrdinalIgnoreCase))
+            : null;
+        _loadingList = false;
+
+        SaveSessionButton.IsEnabled = !_savedReadOnly;
+        SaveConnectButton.IsEnabled = !_savedReadOnly;
+        FormDuplicateButton.IsEnabled = !_savedReadOnly;
+        FormDeleteButton.IsEnabled = !_savedReadOnly;
         HideSavedEditor();
+    }
+
+    private void SessionFilter_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        string filter = SessionFilter.Text.Trim();
+        _savedView.Filter = filter.Length == 0
+            ? null
+            : item => item is SavedSession session && SavedSession.MatchesFilter(session, filter);
     }
 
     private void SavedSessionsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (SavedSessionsList.SelectedItem is SavedSession session)
+        if (!_loadingList && SavedSessionsList.SelectedItem is SavedSession session)
         {
             ApplySavedSession(session);
         }
     }
 
+    /// <summary>Fills the form from a saved session and links the tab to it.</summary>
     private void ApplySavedSession(SavedSession session)
     {
         _openingSaved = true;
         _passphraseMode = false;
         PasswordField.Clear();
         _linkedSession = session;
-        _terminalType = session.Terminal;
-        TargetField.Text = session.Target;
+        FormTitle.Text = session.Name.Length > 0 ? session.CardName : "new connection";
+        FormName.Text = session.Name;
+        FormFolder.Text = session.Folder;
+        TargetField.Text = session.Host;
+        PortField.Text = session.Port.ToString(CultureInfo.InvariantCulture);
+        UserField.Text = session.User;
         AuthCombo.SelectedIndex = session.Auth == SavedSessionAuth.Key ? 0 : 1;
-        KeyPathField.Text = session.KeyPath;
+        ChooseKey(KeyPathField, _keys, session.KeyPath);
         _keyPath = session.KeyPath;
+        TerminalCombo.SelectedIndex = Math.Max(0, Array.IndexOf(TerminalTypes.All, session.Terminal));
+        _terminalType = session.Terminal;
+        StartupCheck.IsChecked = session.Startup;
+        bool saved = session.Auth == SavedSessionAuth.Password && session.Name.Length > 0 &&
+            SavedPasswords.Exists(session.Target);
+        SavePasswordCheck.IsChecked = saved;
+        PasswordState.Text = saved ? "saved · leave empty to use it" : string.Empty;
         ApplyAuthVisibility();
         _openingSaved = false;
     }
 
-    /// <summary>
-    /// Save, from the connect row or, while connected, the status line. The
-    /// name starts as the session this tab came from (keeping it updates that
-    /// session) or a new suggestion (a new session).
-    /// </summary>
-    private void SaveSessionButton_Click(object sender, RoutedEventArgs e)
+    private void ClearForm()
     {
-        string? originalName = (SavedSessionsList.SelectedItem as SavedSession)?.Name ?? _linkedSession?.Name;
+        _loadingList = true;
+        SavedSessionsList.SelectedItem = null;
+        _loadingList = false;
+        ApplySavedSession(new SavedSession());
+        _linkedSession = null;
+        ShowMessage(string.Empty, "Dim");
+    }
+
+    private void FormNew_Click(object sender, RoutedEventArgs e)
+    {
+        ClearForm();
+        TargetField.Focus();
+    }
+
+    private void FormDuplicate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_linkedSession is { Name.Length: > 0 } session)
+        {
+            DuplicateSaved(session);
+        }
+    }
+
+    private void FormDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (_linkedSession is { Name.Length: > 0 } session)
+        {
+            DeleteSaved(session);
+        }
+    }
+
+    private void TargetField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => SplitTargetField();
+
+    private void TerminalCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        _terminalType = (TerminalCombo.SelectedItem as ComboBoxItem)?.Content as string ?? TerminalTypes.Default;
+
+    /// <summary>
+    /// <c>user@host[:port]</c> (or <c>host:port</c>), typed or picked from the
+    /// recent targets in the host field, goes into host, user and port.
+    /// </summary>
+    private void SplitTargetField()
+    {
+        string text = TargetField.Text.Trim();
+        bool hasUser = text.Contains('@', StringComparison.Ordinal);
+        bool hasPort = text.Count(c => c == ':') == 1 || text.Contains("]:", StringComparison.Ordinal);
+        if (!hasUser && !hasPort)
+        {
+            return;
+        }
+
+        try
+        {
+            (string user, string host, int port) = Session.ParseTarget(hasUser ? text : "user@" + text);
+            if (hasUser)
+            {
+                UserField.Text = user;
+            }
+
+            TargetField.Text = host;
+            PortField.Text = port.ToString(CultureInfo.InvariantCulture);
+        }
+        catch (Exception ex) when (ex is ArgumentException or SshConnectException)
+        {
+            // Left as typed; connecting says what is wrong.
+        }
+    }
+
+    /// <summary>The form's <c>user@host[:port]</c>; an empty user is the Windows user, as in ssh.</summary>
+    private bool TryFormTarget(out string target, out string error, bool split = true)
+    {
+        target = string.Empty;
+        if (split)
+        {
+            SplitTargetField();
+        }
+
+        string host = TargetField.Text.Trim();
+        if (host.Length == 0)
+        {
+            error = "host is empty";
+            return false;
+        }
+
+        if (!int.TryParse(PortField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int port) ||
+            port is < 1 or > 65535)
+        {
+            error = "port must be 1–65535";
+            return false;
+        }
+
+        string user = UserField.Text.Trim();
+        if (user.Length == 0)
+        {
+            user = Environment.UserName;
+            if (split)
+            {
+                UserField.Text = user;
+            }
+        }
+
+        target = SavedSession.TargetOf(user, host, port);
+        error = string.Empty;
+        return true;
+    }
+
+    /// <summary>The form as a saved session named <paramref name="name"/>.</summary>
+    private bool TryReadForm(string name, out SavedSession session, out string error)
+    {
+        session = new SavedSession();
+        if (!TryFormTarget(out string target, out error))
+        {
+            return false;
+        }
+
+        (string user, string host, int port) = Session.ParseTarget(target);
+        SavedSessionAuth auth = AuthCombo.SelectedIndex == 1 ? SavedSessionAuth.Password : SavedSessionAuth.Key;
+        session = new SavedSession
+        {
+            Name = name,
+            Folder = FormFolder.Text,
+            Host = host,
+            Port = port,
+            User = user,
+            Auth = auth,
+            KeyPath = auth == SavedSessionAuth.Key ? ChosenKey(KeyPathField) : string.Empty,
+            Terminal = _terminalType,
+            Startup = StartupCheck.IsChecked == true,
+        }.Normalized();
+        return SavedSession.TryValidate(session, out error);
+    }
+
+    private void FormSave_Click(object sender, RoutedEventArgs e) => _ = SaveForm(keepPassword: false);
+
+    private async void FormSaveConnect_Click(object sender, RoutedEventArgs e)
+    {
+        if (SaveForm(keepPassword: true))
+        {
+            await ConnectAsync();
+        }
+    }
+
+    /// <summary>
+    /// Writes the form as the tab's session (renamed if the name changed) or,
+    /// after New, as a new one, then the password (PLAN.md 11.1). With
+    /// <paramref name="keepPassword"/> the typed password stays for a connect.
+    /// </summary>
+    private bool SaveForm(bool keepPassword)
+    {
+        if (_savedReadOnly)
+        {
+            ShowMessage(SavedSessionsError.Text, "Bad");
+            return false;
+        }
+
+        string? originalName = _linkedSession is { Name.Length: > 0 } linked ? linked.Name : null;
+        string name = FormName.Text.Trim();
+        if (name.Length == 0)
+        {
+            if (!TryFormTarget(out string target, out string targetError))
+            {
+                ShowMessage(targetError, "Bad");
+                return false;
+            }
+
+            name = UniqueName(SuggestedName(target));
+            FormName.Text = name;
+        }
+
+        if (!TryReadForm(name, out SavedSession session, out string error))
+        {
+            ShowMessage(error, "Bad");
+            return false;
+        }
+
+        LoadSavedSessions(); // the page or another tab may have changed the file
+        var sessions = _savedSessions.ToList();
+        int index = originalName is null
+            ? -1
+            : sessions.FindIndex(item => string.Equals(item.Name, originalName, StringComparison.OrdinalIgnoreCase));
+        if (sessions.Where((_, i) => i != index).Any(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)))
+        {
+            ShowMessage($"a saved session named '{session.Name}' already exists", "Bad");
+            return false;
+        }
+
+        if (index < 0 && sessions.Count >= SavedSessionStore.MaxSessions)
+        {
+            ShowMessage("100 saved sessions is the limit", "Bad");
+            return false;
+        }
+
+        SavedSession? original = index >= 0 ? sessions[index] : null;
+        if (index >= 0)
+        {
+            sessions[index] = session;
+        }
+        else
+        {
+            sessions.Add(session);
+        }
+
+        try
+        {
+            _savedStore.Save(sessions);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            ShowMessage($"saved sessions could not be written · {ex.Message}", "Bad");
+            return false;
+        }
+
+        string message = $"saved {session.Name}";
+        try
+        {
+            SaveFormPassword(original, session, sessions);
+        }
+        catch (Win32Exception ex)
+        {
+            message = $"saved {session.Name}, but {ex.Message}";
+        }
+
+        _linkedSession = session;
+        LoadSavedSessions();
+        if (!keepPassword && _savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)) is { } fresh)
+        {
+            ApplySavedSession(fresh);
+        }
+
+        FormTitle.Text = session.CardName;
+        ShowMessage(message, message.Contains(", but ", StringComparison.Ordinal) ? "Bad" : "Dim");
+        return true;
+    }
+
+    /// <summary>
+    /// The password half of Save: ticked with a typed password saves it,
+    /// unticked forgets it, ticked and empty keeps it (and a changed target
+    /// takes it along, as on the Sessions page).
+    /// </summary>
+    private void SaveFormPassword(SavedSession? original, SavedSession session, List<SavedSession> sessions)
+    {
+        string typed = PasswordField.Password;
+        bool save = SavePasswordCheck.IsChecked == true;
+        bool moved = original is not null &&
+            !string.Equals(original.Target, session.Target, StringComparison.OrdinalIgnoreCase);
+        if (session.Auth == SavedSessionAuth.Password && save && typed.Length > 0)
+        {
+            SavedPasswords.Write(session.Target, typed);
+            if (moved)
+            {
+                SavedPasswords.ForgetUnused(original!.Target, sessions);
+            }
+        }
+        else if (session.Auth == SavedSessionAuth.Password && !save)
+        {
+            SavedPasswords.Delete(session.Target);
+            if (moved)
+            {
+                SavedPasswords.ForgetUnused(original!.Target, sessions);
+            }
+        }
+        else if (original is not null)
+        {
+            SavedPasswords.Follow(original, session, sessions);
+        }
+    }
+
+    /// <summary>The key list's first entry: the keys OpenSSH tries without -i.</summary>
+    public const string DefaultKey = "default";
+
+    /// <summary>
+    /// Keys are picked, never typed: <c>default</c>, the <c>~/.ssh/id_*</c>
+    /// files, or a file chosen with Browse… (PLAN.md 11.1). A saved path not
+    /// in the list yet is added so it shows.
+    /// </summary>
+    public static void ChooseKey(ComboBox combo, ObservableCollection<string> choices, string path)
+    {
+        ArgumentNullException.ThrowIfNull(combo);
+        ArgumentNullException.ThrowIfNull(choices);
+        string value = string.IsNullOrWhiteSpace(path) ? DefaultKey : path.Trim();
+        if (!choices.Contains(value))
+        {
+            choices.Add(value);
+        }
+
+        combo.SelectedItem = value;
+    }
+
+    /// <summary>The picked key path; empty for <c>default</c>.</summary>
+    public static string ChosenKey(ComboBox combo) =>
+        combo?.SelectedItem is string value && value != DefaultKey ? value : string.Empty;
+
+    private void BrowseKey_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            InitialDirectory = Session.KeyDirectory,
+            CheckFileExists = true,
+            Filter = "All files|*.*",
+        };
+        Window? owner = Window.GetWindow(this);
+        if ((owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner)) == true)
+        {
+            ChooseKey(KeyPathField, _keys, Session.DisplayKey(dialog.FileName));
+        }
+    }
+
+    // ------------------------------------------- status-line Save (while connected)
+
+    /// <summary>
+    /// Save while connected, from the status line. The name starts as the
+    /// session this tab came from (keeping it updates that session) or a new
+    /// suggestion (a new session).
+    /// </summary>
+    private void SaveConnected_Click(object sender, RoutedEventArgs e)
+    {
+        string? originalName = _linkedSession?.Name;
         LoadSavedSessions(); // the page or another tab may have changed the file
         if (_savedReadOnly)
         {
@@ -303,8 +646,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         SavedSession? original = _savedSessions.FirstOrDefault(
             item => string.Equals(item.Name, originalName, StringComparison.OrdinalIgnoreCase));
-        string name = original?.Name ?? UniqueName(SuggestedName(TargetField.Text));
-        if (!TryReadCurrentSession(name, out _, out string error))
+        if (!TryFormTarget(out string target, out string targetError))
+        {
+            ShowSavedSessionsError(targetError);
+            return;
+        }
+
+        string name = original?.Name ?? UniqueName(SuggestedName(target));
+        if (!TryReadForm(name, out _, out string error))
         {
             ShowSavedSessionsError(error);
             return;
@@ -316,11 +665,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void ShowSavedEditor(string name, SavedSession? original)
     {
         _saveOriginal = original;
-        SavedSessionsError.Visibility = Visibility.Collapsed;
         SavedSessionNameField.Text = name;
         StatusText.Visibility = Visibility.Collapsed;
         SavedSessionEditor.Visibility = Visibility.Visible;
-        SaveSessionButton.IsEnabled = false;
         SaveConnectedButton.IsEnabled = false;
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
@@ -335,7 +682,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         SavedSessionEditor.Visibility = Visibility.Collapsed;
         StatusText.Visibility = Visibility.Visible;
         _saveOriginal = null;
-        SaveSessionButton.IsEnabled = !_savedReadOnly;
         SaveConnectedButton.IsEnabled = !_savedReadOnly;
         if (wasOpen && IsConnected)
         {
@@ -357,11 +703,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
     }
 
-    private void SavedSessionCancel_Click(object sender, RoutedEventArgs e)
-    {
-        HideSavedEditor();
-        SavedSessionsError.Visibility = Visibility.Collapsed;
-    }
+    private void SavedSessionCancel_Click(object sender, RoutedEventArgs e) => HideSavedEditor();
 
     private void SavedSessionConfirm_Click(object sender, RoutedEventArgs e)
     {
@@ -371,7 +713,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         string name = SavedSessionNameField.Text.Trim();
-        if (!TryReadCurrentSession(name, out SavedSession session, out string error))
+        if (!TryReadForm(name, out SavedSession session, out string error))
         {
             ShowSavedSessionsError(error);
             return;
@@ -385,8 +727,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 : -1;
         if (index >= 0)
         {
-            // The card has no folder or terminal field: an update keeps them.
-            session = session with { Folder = _saveOriginal!.Folder, Terminal = _saveOriginal.Terminal };
+            // Saving a running connection keeps where it is filed and whether it starts with the app.
+            session = session with { Folder = _saveOriginal!.Folder, Startup = _saveOriginal.Startup };
             sessions[index] = session;
         }
         else
@@ -411,35 +753,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        _savedSessions.Clear();
-        foreach (SavedSession saved in sessions)
-        {
-            _savedSessions.Add(saved);
-        }
-
         HideSavedEditor();
         _linkedSession = session;
-        SavedSessionsList.SelectedItem = _savedSessions.FirstOrDefault(
-            item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase));
-        SavedSessionsList.Visibility = _savedSessions.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        SavedSessionsEmpty.Visibility = _savedSessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        SavedSessionsError.Visibility = Visibility.Collapsed;
+        FormName.Text = session.Name;
+        LoadSavedSessions();
         ShowMessage($"saved session {session.Name}", "Dim");
     }
 
-    private void SavedSessionConnect_Click(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.DataContext is not SavedSession session)
-        {
-            return;
-        }
-
-        ApplySavedSession(session);
-        SavedSessionsList.SelectedItem = session;
-        _ = ConnectAsync();
-    }
-
-    // ------------------------------------------- row menu (PLAN.md section 10.2)
+    // ------------------------------------------- row menu (PLAN.md 10.2, 11.1)
 
     private static SavedSession? RowSession(object sender) => (sender as FrameworkElement)?.DataContext as SavedSession;
 
@@ -450,7 +771,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         return _savedSessions.FirstOrDefault(item => string.Equals(item.Name, row.Name, StringComparison.OrdinalIgnoreCase));
     }
 
-    private void RowConnect_Click(object sender, RoutedEventArgs e) => SavedSessionConnect_Click(sender, e);
+    private void RowConnect_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowSession(sender) is { } session)
+        {
+            ConnectSaved(session);
+        }
+    }
+
+    private void ConnectSaved(SavedSession session)
+    {
+        _loadingList = true;
+        SavedSessionsList.SelectedItem = session;
+        _loadingList = false;
+        _ = OpenSavedSessionAsync(session);
+    }
 
     private void RowConnectNewTab_Click(object sender, RoutedEventArgs e)
     {
@@ -468,28 +803,28 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
     }
 
-    private void RowProperties_Click(object sender, RoutedEventArgs e)
+    private void RowDuplicate_Click(object sender, RoutedEventArgs e)
     {
         if (RowSession(sender) is { } session)
         {
-            ShowProperties(session);
+            DuplicateSaved(session);
         }
     }
 
-    private void RowDuplicate_Click(object sender, RoutedEventArgs e)
+    private void DuplicateSaved(SavedSession row)
     {
-        if (RowSession(sender) is not { } row || Fresh(row) is not { } session || _savedReadOnly)
+        if (_savedReadOnly || Fresh(row) is not { } session)
         {
             return;
         }
 
         if (_savedSessions.Count >= SavedSessionStore.MaxSessions)
         {
-            ShowSavedSessionsError("100 saved sessions is the limit");
+            ShowMessage("100 saved sessions is the limit", "Bad");
             return;
         }
 
-        SavedSession copy = session with { Name = UniqueName(session.Name) };
+        SavedSession copy = session with { Name = UniqueName(session.Name), Startup = false };
         if (WriteSaved([.. _savedSessions, copy]))
         {
             SelectSaved(copy.Name);
@@ -538,6 +873,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ShowSavedSessionsError(ex.Message);
         }
 
+        if (_linkedSession is { } linked && string.Equals(linked.Name, session.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            ClearForm();
+        }
+
         ShowMessage($"deleted saved session {session.Name}", "Dim");
     }
 
@@ -558,6 +898,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         return true;
     }
 
+    /// <summary>Selects a row and fills the form from it.</summary>
     private void SelectSaved(string name)
     {
         SavedSession? row = _savedSessions.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -565,6 +906,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             SavedSessionsList.SelectedItem = row;
             SavedSessionsList.ScrollIntoView(row);
+            ApplySavedSession(row);
         }
     }
 
@@ -572,224 +914,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void Ask(string question, string yes, Action onYes) =>
         (Window.GetWindow(this) as MainWindow)?.Ask(question, yes, onYes);
 
-    // --------------------------------------------- Properties (PLAN.md section 10.4)
-
-    private void ShowProperties(SavedSession row)
-    {
-        if (_savedReadOnly || Fresh(row) is not { } session)
-        {
-            return;
-        }
-
-        _propertiesOriginal = session;
-        _forgetPassword = false;
-        PropertiesTitle.Text = $"properties · {session.Name}";
-        PropName.Text = session.Name;
-        PropFolder.ItemsSource = _savedSessions.Select(item => item.Folder).Where(folder => folder.Length > 0)
-            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
-        PropFolder.Text = session.Folder;
-        PropHost.Text = session.Host;
-        PropPort.Text = session.Port.ToString(CultureInfo.InvariantCulture);
-        PropUser.Text = session.User;
-        PropKey.ItemsSource = _keys.Prepend("default").ToList();
-        PropKey.Text = session.KeyPath.Length == 0 ? "default" : session.KeyPath;
-        PropTerminal.SelectedIndex = Math.Max(0, Array.IndexOf(TerminalTypes.All, session.Terminal));
-        PropPassword.Clear();
-        PropAuth.SelectedIndex = session.Auth == SavedSessionAuth.Password ? 1 : 0;
-        UpdatePasswordState();
-        PropError.Visibility = Visibility.Collapsed;
-        PropertiesPanel.Visibility = Visibility.Visible;
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => PropName.Focus());
-    }
-
-    private void HideProperties()
-    {
-        PropPassword.Clear();
-        PropertiesPanel.Visibility = Visibility.Collapsed;
-        _propertiesOriginal = null;
-        _forgetPassword = false;
-        SavedSessionsList.Focus();
-    }
-
-    private void PropAuth_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (PropPasswordRow is not null)
-        {
-            UpdatePasswordState();
-        }
-    }
-
-    private void UpdatePasswordState()
-    {
-        bool password = PropAuth.SelectedIndex == 1;
-        Visibility passwordRow = password ? Visibility.Visible : Visibility.Collapsed;
-        Visibility keyRow = password ? Visibility.Collapsed : Visibility.Visible;
-        PropPasswordLabel.Visibility = passwordRow;
-        PropPasswordRow.Visibility = passwordRow;
-        PropKeyLabel.Visibility = keyRow;
-        PropKeyRow.Visibility = keyRow;
-
-        bool saved = !_forgetPassword && _propertiesOriginal is { } original && SavedPasswords.Exists(original.Target);
-        PropPasswordState.Text = _forgetPassword
-            ? "forgotten on Save"
-            : saved ? "saved · leave empty to keep it" : "not saved";
-        PropForgetPassword.IsEnabled = saved;
-    }
-
-    private void PropForgetPassword_Click(object sender, RoutedEventArgs e)
-    {
-        _forgetPassword = true;
-        PropPassword.Clear();
-        UpdatePasswordState();
-    }
-
-    private void PropBrowseKey_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new Microsoft.Win32.OpenFileDialog
-        {
-            InitialDirectory = Session.KeyDirectory,
-            CheckFileExists = true,
-            Filter = "All files|*.*",
-        };
-        Window? owner = Window.GetWindow(this);
-        if ((owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner)) == true)
-        {
-            PropKey.Text = Session.DisplayKey(dialog.FileName);
-        }
-    }
-
-    private void PropCancel_Click(object sender, RoutedEventArgs e) => HideProperties();
-
-    private void PropertiesPanel_PreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Escape)
-        {
-            e.Handled = true;
-            HideProperties();
-        }
-        else if (e.Key == Key.Enter && Keyboard.FocusedElement is not Button && Keyboard.FocusedElement is not ComboBoxItem)
-        {
-            e.Handled = true;
-            PropSave_Click(sender, e);
-        }
-    }
-
-    private void PropError_Show(string error)
-    {
-        PropError.Text = error;
-        PropError.Visibility = Visibility.Visible;
-    }
-
-    private void PropSave_Click(object sender, RoutedEventArgs e)
-    {
-        if (_propertiesOriginal is not { } original)
-        {
-            return;
-        }
-
-        if (!int.TryParse(PropPort.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int port))
-        {
-            PropError_Show("port must be 1–65535");
-            PropPort.Focus();
-            return;
-        }
-
-        SavedSessionAuth auth = PropAuth.SelectedIndex == 1 ? SavedSessionAuth.Password : SavedSessionAuth.Key;
-        string key = PropKey.Text.Trim();
-        SavedSession updated = new SavedSession
-        {
-            Name = PropName.Text,
-            Folder = PropFolder.Text,
-            Host = PropHost.Text,
-            Port = port,
-            User = PropUser.Text,
-            Auth = auth,
-            KeyPath = auth == SavedSessionAuth.Key && !string.Equals(key, "default", StringComparison.OrdinalIgnoreCase) ? key : string.Empty,
-            Terminal = (PropTerminal.SelectedItem as ComboBoxItem)?.Content as string ?? TerminalTypes.Default,
-        }.Normalized();
-        if (!SavedSession.TryValidate(updated, out string error))
-        {
-            PropError_Show(error);
-            return;
-        }
-
-        var sessions = _savedSessions.ToList();
-        int index = sessions.FindIndex(item => string.Equals(item.Name, original.Name, StringComparison.OrdinalIgnoreCase));
-        if (index < 0)
-        {
-            PropError_Show($"{original.Name} is no longer saved · Cancel and look again");
-            return;
-        }
-
-        if (sessions.Where((_, i) => i != index).Any(item => string.Equals(item.Name, updated.Name, StringComparison.OrdinalIgnoreCase)))
-        {
-            PropError_Show($"a saved session named '{updated.Name}' already exists");
-            return;
-        }
-
-        sessions[index] = updated;
-        try
-        {
-            _savedStore.Save(sessions);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            PropError_Show($"saved sessions could not be written · {ex.Message}");
-            return;
-        }
-
-        try
-        {
-            SavePropertiesPassword(original, updated, sessions);
-        }
-        catch (Win32Exception ex)
-        {
-            LoadSavedSessions();
-            PropError_Show($"saved {updated.Name}, but {ex.Message}");
-            return;
-        }
-
-        if (_linkedSession is { } linked && string.Equals(linked.Name, original.Name, StringComparison.OrdinalIgnoreCase) && !IsConnected)
-        {
-            ApplySavedSession(updated); // this tab's next connect uses the new settings
-        }
-
-        HideProperties();
-        LoadSavedSessions();
-        SelectSaved(updated.Name);
-        ShowMessage($"saved {updated.Name}", "Dim");
-    }
-
-    /// <summary>
-    /// The password half of Properties Save (PLAN.md section 10.3): a typed
-    /// password is saved, Forget removes it, and otherwise the saved one
-    /// follows the edit like on the Sessions page.
-    /// </summary>
-    private void SavePropertiesPassword(SavedSession original, SavedSession updated, List<SavedSession> sessions)
-    {
-        string typed = PropPassword.Password;
-        PropPassword.Clear();
-        if (updated.Auth == SavedSessionAuth.Password && typed.Length > 0)
-        {
-            SavedPasswords.Write(updated.Target, typed);
-            if (!string.Equals(original.Target, updated.Target, StringComparison.OrdinalIgnoreCase))
-            {
-                SavedPasswords.ForgetUnused(original.Target, sessions);
-            }
-        }
-        else if (updated.Auth == SavedSessionAuth.Password && _forgetPassword)
-        {
-            SavedPasswords.Delete(original.Target);
-        }
-        else
-        {
-            SavedPasswords.Follow(original, updated, sessions);
-        }
-    }
-
     private void SavedSessionsList_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (Keyboard.FocusedElement is Button)
+        if (Keyboard.FocusedElement is Button || SavedSessionsList.SelectedItem is not SavedSession session)
         {
             return;
         }
@@ -797,78 +924,33 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (e.Key == Key.Enter)
         {
             e.Handled = true;
-            ConnectSelectedSaved();
+            ConnectSaved(session);
         }
-        else if (e.Key == Key.E && SavedSessionsList.SelectedItem is SavedSession session)
+        else if (e.Key == Key.E)
         {
             e.Handled = true;
             EditSessionRequested?.Invoke(session);
         }
-        else if ((e.Key == Key.F2 || (e.Key == Key.System && e.SystemKey == Key.Enter)) &&
-                 SavedSessionsList.SelectedItem is SavedSession properties)
+        else if (e.Key == Key.F2)
         {
             e.Handled = true;
-            ShowProperties(properties);
+            FormName.Focus();
+            FormName.SelectAll();
         }
-        else if (e.Key == Key.Delete && SavedSessionsList.SelectedItem is SavedSession doomed)
+        else if (e.Key == Key.Delete)
         {
             e.Handled = true;
-            DeleteSaved(doomed);
+            DeleteSaved(session);
         }
     }
 
     private void SavedSessionsList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (FindAncestor<Button>(e.OriginalSource as DependencyObject) is not null)
+        if (FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject) is not null &&
+            SavedSessionsList.SelectedItem is SavedSession session)
         {
-            return;
+            ConnectSaved(session);
         }
-
-        ConnectSelectedSaved();
-    }
-
-    private void ConnectSelectedSaved()
-    {
-        if (SavedSessionsList.SelectedItem is not SavedSession session)
-        {
-            return;
-        }
-
-        ApplySavedSession(session);
-        _ = ConnectAsync();
-    }
-
-    private bool TryReadCurrentSession(string name, out SavedSession session, out string error)
-    {
-        string user;
-        string host;
-        int port;
-        try
-        {
-            (user, host, port) = Session.ParseTarget(TargetField.Text);
-        }
-        catch (Exception ex) when (ex is ArgumentException or SshConnectException)
-        {
-            session = new SavedSession();
-            error = "target must be user@host[:port]";
-            return false;
-        }
-
-        SavedSessionAuth auth = AuthCombo.SelectedIndex == 1 ? SavedSessionAuth.Password : SavedSessionAuth.Key;
-        string keyPath = auth == SavedSessionAuth.Key
-            ? (KeyPathField.Text.Trim() is { Length: > 0 } typed ? typed : _keyPath)
-            : string.Empty;
-        session = new SavedSession
-        {
-            Name = name,
-            Host = host,
-            Port = port,
-            User = user,
-            Auth = auth,
-            KeyPath = keyPath,
-            Terminal = _terminalType,
-        };
-        return SavedSession.TryValidate(session, out error);
     }
 
     private static string SuggestedName(string target)
@@ -906,12 +988,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         if (IsConnected)
         {
-            ShowMessage(error, "Bad"); // the card is behind the terminal
+            ShowMessage(error, "Bad"); // the connect screen is hidden behind the terminal
             return;
         }
 
-        SavedSessionsError.Text = error;
-        SavedSessionsError.Visibility = Visibility.Visible;
+        ShowMessage(error, "Bad");
     }
 
     private static T? FindAncestor<T>(DependencyObject? current)
@@ -990,10 +1071,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        string target = TargetField.Text.Trim();
-        if (target.Length == 0)
+        if (!TryFormTarget(out string target, out string targetError))
         {
-            ShowMessage("target is empty", "Bad");
+            ShowMessage(targetError, "Bad");
             TargetField.Focus();
             return;
         }
@@ -1043,7 +1123,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
         else
         {
-            string keyPath = KeyPathField.Text.Trim();
+            string keyPath = ChosenKey(KeyPathField);
             _keyPath = keyPath;
             auth = new AuthRequest
             {
@@ -1241,32 +1321,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// </summary>
     private void ApplyAuthVisibility()
     {
-        if (KeyPathField is null || PasswordField is null || AuthCombo is null)
+        if (PasswordRow is null || KeyRow is null || AuthCombo is null)
         {
-            return;
-        }
-
-        if (_passphraseMode)
-        {
-            KeyPathField.Visibility = Visibility.Collapsed;
-            KeyPlaceholder.Visibility = Visibility.Collapsed;
-            PasswordField.Visibility = Visibility.Visible;
             return;
         }
 
         bool password = AuthCombo.SelectedIndex == 1;
-        KeyPathField.Visibility = password ? Visibility.Collapsed : Visibility.Visible;
-        PasswordField.Visibility = password ? Visibility.Visible : Visibility.Collapsed;
-        KeyPlaceholder.Visibility =
-            !password && string.IsNullOrEmpty(KeyPathField.Text) ? Visibility.Visible : Visibility.Collapsed;
+        Visibility passwordRow = password || _passphraseMode ? Visibility.Visible : Visibility.Collapsed;
+        PasswordLabel.Text = _passphraseMode ? "passphrase" : "password";
+        PasswordLabel.Visibility = passwordRow;
+        PasswordRow.Visibility = passwordRow;
+        Visibility saveBox = password && !_passphraseMode ? Visibility.Visible : Visibility.Collapsed;
+        SavePasswordCheck.Visibility = saveBox;
+        PasswordState.Visibility = saveBox;
+        KeyLabel.Visibility = password ? Visibility.Collapsed : Visibility.Visible;
+        KeyRow.Visibility = password ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    // --------------------------------------------------------------- terminal
-
-    /// <summary>
-    /// Creates the native terminal (the Windows Terminal control) for this tab
-    /// and waits for its first layout, so the shell opens at the real grid size.
-    /// </summary>
     private async Task EnsureTerminalAsync()
     {
         if (_terminal is not null)
@@ -1277,7 +1348,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         var terminal = new TerminalControl();
         TerminalHost.Content = terminal;
         TerminalHost.Visibility = Visibility.Visible;
-        EmptyText.Visibility = Visibility.Collapsed;
 
         if (!terminal.IsLoaded)
         {
@@ -1969,9 +2039,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// </summary>
     private void ApplyConnectedLayout()
     {
-        Visibility row = IsConnected ? Visibility.Collapsed : Visibility.Visible;
-        ConnectRow.Visibility = row;
-        MessageRow.Visibility = row;
         ConnectedActions.Visibility = IsConnected ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -2150,15 +2217,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        // Enter connects only from the connect row: the save-name field, the
-        // list and Properties have their own Enter.
-        if (e.Key != Key.Enter || IsConnected || _connecting || Keyboard.FocusedElement is Button ||
-            !ConnectRow.IsKeyboardFocusWithin)
+        // Enter connects from the form, like PuTTY's Open; the list and the
+        // status-line name field have their own Enter.
+        if (e.Key != Key.Enter || IsConnected || _connecting || Keyboard.FocusedElement is Button or CheckBox ||
+            !FormPanel.IsKeyboardFocusWithin)
         {
             return;
         }
 
-        if (AuthCombo.IsDropDownOpen || TargetField.IsDropDownOpen || KeyPathField.IsDropDownOpen)
+        if (AuthCombo.IsDropDownOpen || TargetField.IsDropDownOpen || KeyPathField.IsDropDownOpen ||
+            TerminalCombo.IsDropDownOpen || FormFolder.IsDropDownOpen)
         {
             return;
         }
@@ -2167,27 +2235,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         await ConnectAsync();
     }
 
-    private void TargetField_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        TargetPlaceholder.Visibility = string.IsNullOrEmpty(TargetField.Text) ? Visibility.Visible : Visibility.Collapsed;
-        if (!_openingSaved && _linkedSession is not null &&
-            !string.Equals(TargetField.Text, _linkedSession.Target, StringComparison.Ordinal))
-        {
-            _linkedSession = null;
-            _terminalType = TerminalTypes.Default;
-        }
-    }
-
-    private void KeyPathField_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        KeyPlaceholder.Visibility =
-            !_passphraseMode && string.IsNullOrEmpty(KeyPathField.Text) ? Visibility.Visible : Visibility.Collapsed;
-    }
-
     private void AuthCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (KeyPathField is null || PasswordField is null || MessageText is null)
+        if (KeyPathField is null || PasswordField is null || MessageText is null || _openingSaved)
         {
+            ApplyAuthVisibility();
             return;
         }
 

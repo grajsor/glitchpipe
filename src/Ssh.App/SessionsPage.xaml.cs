@@ -225,7 +225,7 @@ public partial class SessionsPage : UserControl
         }
         else if (ReferenceEquals(sender, EditorKeyField))
         {
-            EditorKeyField.Text = _snapshot.KeyPath.Length == 0 ? "default" : _snapshot.KeyPath;
+            SessionView.ChooseKey(EditorKeyField, _keyOptions, _snapshot.KeyPath);
         }
     }
 
@@ -392,7 +392,7 @@ public partial class SessionsPage : UserControl
         EditorPortField.Text = session.Port.ToString(CultureInfo.InvariantCulture);
         EditorUserField.Text = session.User;
         EditorAuthCombo.SelectedIndex = session.Auth == SavedSessionAuth.Key ? 0 : 1;
-        EditorKeyField.Text = session.KeyPath.Length == 0 ? "default" : session.KeyPath;
+        SessionView.ChooseKey(EditorKeyField, _keyOptions, session.KeyPath);
         EditorTerminalCombo.SelectedIndex = Array.IndexOf(TerminalTypes.All, session.Terminal);
         if (EditorTerminalCombo.SelectedIndex < 0)
         {
@@ -422,7 +422,7 @@ public partial class SessionsPage : UserControl
         EditorPortField.Text = "22";
         EditorUserField.Text = string.Empty;
         EditorAuthCombo.SelectedIndex = 0;
-        EditorKeyField.Text = "default";
+        SessionView.ChooseKey(EditorKeyField, _keyOptions, string.Empty);
         EditorTerminalCombo.SelectedIndex = 0;
         EditorKeyBox.Visibility = Visibility.Visible;
         EditorKeyLabel.Visibility = Visibility.Visible;
@@ -459,13 +459,9 @@ public partial class SessionsPage : UserControl
         EditorKeyLabel.Visibility = EditorAuthCombo.SelectedIndex == 1
             ? Visibility.Collapsed
             : Visibility.Visible;
-        if (EditorAuthCombo.SelectedIndex == 1)
+        if (EditorKeyField.SelectedItem is null)
         {
-            EditorKeyField.Text = string.Empty;
-        }
-        else if (EditorKeyField.Text.Trim().Length == 0)
-        {
-            EditorKeyField.Text = "default";
+            SessionView.ChooseKey(EditorKeyField, _keyOptions, string.Empty);
         }
 
         UpdateKeyNote();
@@ -1051,7 +1047,7 @@ public partial class SessionsPage : UserControl
         bool? chosen = owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
         if (chosen == true)
         {
-            EditorKeyField.Text = Session.DisplayKey(dialog.FileName);
+            SessionView.ChooseKey(EditorKeyField, _keyOptions, Session.DisplayKey(dialog.FileName));
         }
     }
 
@@ -1107,8 +1103,7 @@ public partial class SessionsPage : UserControl
 
     private string KeyFieldValue()
     {
-        string value = EditorKeyField.Text.Trim();
-        return string.Equals(value, "default", StringComparison.OrdinalIgnoreCase) ? string.Empty : value;
+        return SessionView.ChosenKey(EditorKeyField);
     }
 
     private bool TryBuild(out SavedSession session, out string error, out string field)
@@ -1135,6 +1130,7 @@ public partial class SessionsPage : UserControl
             Auth = auth,
             KeyPath = auth == SavedSessionAuth.Key ? KeyFieldValue() : string.Empty,
             Terminal = terminal,
+            Startup = _saved?.Startup ?? false,
         };
 
         if (!SavedSession.TryValidate(session, out error))

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Windows.Automation;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Ssh.Tests;
@@ -56,14 +57,15 @@ public sealed class Screenshots
         {
             app.Resize(1440, 860);
             await AppDriver.WaitAsync(() => app.FindListItem("pi5") is not null, TimeSpan.FromSeconds(10), "the saved sessions");
-            await Task.Delay(500);
-            Shot(app, Path.Combine(images, "saved-sessions.png"));
 
-            app.InvokeButton("Properties nas");
-            await AppDriver.WaitAsync(() => app.IsShown("PropUser"), TimeSpan.FromSeconds(10), "Properties");
-            await Task.Delay(300);
-            Shot(app, Path.Combine(images, "properties.png"));
-            app.Invoke("PropCancel");
+            // The connect screen with a session picked and marked to connect at startup.
+            ((SelectionItemPattern)app.FindListItem("nas")!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            await AppDriver.WaitAsync(() => app.Value("UserField") == "admin", TimeSpan.FromSeconds(10), "the form");
+            ((TogglePattern)app.Get("StartupCheck").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+            app.Invoke("SaveSessionButton");
+            await AppDriver.WaitAsync(() => app.Text("MessageLine").StartsWith("saved", StringComparison.Ordinal), TimeSpan.FromSeconds(10), "saved");
+            await Task.Delay(500);
+            Shot(app, Path.Combine(images, "connect-screen.png"));
 
             app.InvokeButton("Sessions");
             await AppDriver.WaitAsync(() => app.IsShown("FilterField"), TimeSpan.FromSeconds(10), "the Sessions page");
@@ -72,8 +74,9 @@ public sealed class Screenshots
             Shot(app, Path.Combine(images, "sessions-page.png"));
             app.InvokeButton("Sessions");
 
-            app.InvokeButton("Connect test server");
-            await AppDriver.WaitAsync(() => app.IsShown("PasswordField"), TimeSpan.FromSeconds(10), "the password box");
+            await AppDriver.WaitAsync(() => app.FindListItem("test server") is not null, TimeSpan.FromSeconds(10), "the list");
+            ((SelectionItemPattern)app.FindListItem("test server")!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            await AppDriver.WaitAsync(() => app.Value("PortField") == "2222", TimeSpan.FromSeconds(10), "the test server in the form");
             app.SetValue("PasswordField", password);
             StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
             Term page = await app.ActiveTerminalAsync();

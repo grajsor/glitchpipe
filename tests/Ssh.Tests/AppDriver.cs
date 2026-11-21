@@ -71,8 +71,9 @@ internal sealed class AppDriver : IAsyncDisposable
         }
 
         var driver = new AppDriver(process, directory, AutomationElement.FromHandle(process.MainWindowHandle));
-        // The handle exists before the first layout; wait for the connect row.
-        await WaitAsync(() => driver.Find("TargetField") is { Current.IsEnabled: true }, TimeSpan.FromSeconds(15), "the connect row");
+        // The handle exists before the first layout; wait for a tab (startup
+        // sessions may already be connected, without a connect screen).
+        await WaitAsync(() => driver.Find("StatusLine") is not null, TimeSpan.FromSeconds(15), "the first tab");
         return driver;
     }
 
@@ -346,10 +347,27 @@ internal sealed class AppDriver : IAsyncDisposable
         else
         {
             SelectAuth("key");
-            SetValue("KeyPathField", keyPath!);
+            await PickKeyAsync(keyPath!);
         }
 
         return await PressConnectAsync(expectConnected, target);
+    }
+
+    /// <summary>
+    /// Picks a key file the way a user does: Browse… opens the Windows file
+    /// dialog, the path goes into its file name box, Open.
+    /// </summary>
+    public async Task PickKeyAsync(string path, string browseButton = "BrowseKeyButton")
+    {
+        Invoke(browseButton);
+        AutomationElement dialog = await WaitDialogAsync(TimeSpan.FromSeconds(10));
+        AutomationElement name = dialog.FindFirst(TreeScope.Descendants, new AndCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "1148")))
+            ?? throw new InvalidOperationException("the file dialog has no file name box");
+        ((ValuePattern)name.GetCurrentPattern(ValuePattern.Pattern)).SetValue(path);
+        Click(DialogButton(dialog, "Open"));
+        await WaitAsync(() => Dialog() is null, TimeSpan.FromSeconds(10), "the file dialog to close");
     }
 
     /// <summary>
@@ -554,16 +572,19 @@ internal sealed class AppDriver : IAsyncDisposable
     private static string PrefixFor(string directory) => $"ssh-test-{Path.GetFileName(directory)}:";
 
     /// <summary>The app's saved password for a target, read under this instance's prefix.</summary>
-    public string? SavedPassword(string target) => WithPrefix(() => Ssh.App.SavedPasswords.Read(target));
+    public string? SavedPassword(string target) => WithPrefix(CredentialPrefix, () => Ssh.App.SavedPasswords.Read(target));
 
     /// <summary>Saves a password as the app would, under this instance's prefix.</summary>
-    public void SavePassword(string target, string password) =>
-        WithPrefix(() => { Ssh.App.SavedPasswords.Write(target, password); return (string?)null; });
+    public void SavePassword(string target, string password) => SavePasswordFor(Directory_, target, password);
 
-    private T WithPrefix<T>(Func<T> action)
+    /// <summary>Saves a password for an app not started yet in <paramref name="directory"/> (deleted on its dispose).</summary>
+    public static void SavePasswordFor(string directory, string target, string password) =>
+        WithPrefix(PrefixFor(directory), () => { Ssh.App.SavedPasswords.Write(target, password); return (string?)null; });
+
+    private static T WithPrefix<T>(string prefix, Func<T> action)
     {
         string? previous = Environment.GetEnvironmentVariable("SSH_CREDENTIAL_PREFIX");
-        Environment.SetEnvironmentVariable("SSH_CREDENTIAL_PREFIX", CredentialPrefix);
+        Environment.SetEnvironmentVariable("SSH_CREDENTIAL_PREFIX", prefix);
         try
         {
             return action();

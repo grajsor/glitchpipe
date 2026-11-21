@@ -9,7 +9,31 @@ namespace Ssh.Tests;
 public sealed class SavedSessionStoreTests
 {
     private static readonly string[] SessionProperties =
-        ["name", "folder", "host", "port", "user", "auth", "keyPath", "terminal"];
+        ["name", "folder", "host", "port", "user", "auth", "keyPath", "terminal", "startup"];
+
+    [TestMethod]
+    public void Startup_is_saved_and_missing_means_false()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "ssh-startup-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, """
+                { "version": 2, "sessions": [
+                  { "name": "old", "folder": "", "host": "old.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" } ] }
+                """);
+            var store = new SavedSessionStore(path);
+            SavedSession old = store.Load().Sessions.Single();
+            Assert.IsFalse(old.Startup, "a file without the field");
+
+            store.Save([old with { Startup = true }]);
+            StringAssert.Contains(File.ReadAllText(path), "\"startup\": true");
+            Assert.IsTrue(new SavedSessionStore(path).Load().Sessions.Single().Startup);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 
     private string _directory = string.Empty;
     private string _path = string.Empty;
