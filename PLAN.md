@@ -71,7 +71,10 @@ The form's `auth` is one of:
   SSH_AUTH_SOCK`, `the SSH agent has no keys · add one with ssh-add`,
   `authentication failed: the server refused every key in the agent`, `the
   SSH agent did not sign · …`. The agent's pipe is only ever read off the UI
-  thread.
+  thread. The agent is not trusted further than that: a signature of another
+  kind than asked (`ssh-rsa` for `rsa-sha2-512`) is refused, a malformed
+  answer is a message, and `SSH_AUTH_SOCK` must be `\\.\pipe\` and a plain
+  name.
 - **password:** sent as `password`, and as the answer to
   `keyboard-interactive` prompts.
 - **kerberos:** `gssapi-with-mic` (RFC 4462 section 3) with the Kerberos V5

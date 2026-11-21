@@ -921,6 +921,28 @@ public sealed class LiveTests
         }
     }
 
+    [TestMethod]
+    public async Task An_agent_is_held_to_what_was_asked()
+    {
+        // A SHA-1 signature for an rsa-sha2-512 request is never passed on.
+        using (var downgrading = new TestAgent(new Renci.SshNet.PrivateKeyFile(KeyPath("client_rsa3072"))) { SignWithSha1 = true })
+        {
+            SshConnectException? error = await WithAgentPipeAsync(downgrading.PipePath, () => ConnectFailureAsync(ModernPort, AgentAuth()));
+            Assert.AreEqual("the SSH agent signed with ssh-rsa, not rsa-sha2-512", error!.Message);
+        }
+
+        // An impossible length is a message, not a crash.
+        using (var broken = new TestAgent { Malformed = true })
+        {
+            SshConnectException? error = await WithAgentPipeAsync(broken.PipePath, () => ConnectFailureAsync(ModernPort, AgentAuth()));
+            Assert.AreEqual("the SSH agent's answer is malformed", error!.Message);
+        }
+
+        // SSH_AUTH_SOCK is a pipe name, nothing more.
+        SshConnectException? path = await WithAgentPipeAsync(@"\\.\pipe\agent\..\other", () => ConnectFailureAsync(ModernPort, AgentAuth()));
+        StringAssert.Contains(path!.Message, "is not a pipe name");
+    }
+
     // A lost connection (PLAN.md 3.7) is told apart from the shell ending.
 
     [TestMethod]

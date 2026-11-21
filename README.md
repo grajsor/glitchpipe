@@ -363,7 +363,7 @@ field at the **absolute path** of `tests\sshd\out\client_ed25519` (or
 `client_ecdsa384`, `client_rsa3072`, `client_ed25519_enc`); those keys are
 not in the `~/.ssh/id_*` list.
 
-The 199 unit and live tests cover `known_hosts`, the allow-list as applied,
+The 200 unit and live tests cover `known_hosts`, the allow-list as applied,
 the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the `~/.ssh/config`
 reader (cross-checked with `ssh -G`), the environment and forward parsers, and
@@ -422,7 +422,7 @@ warns about this mode (`NETSDK1244`); that is expected, not an error.
 The published folder then contains exactly one file:
 
 ```
-Ssh.App.exe   152,852,116 bytes (145.8 MiB)
+Ssh.App.exe   152,856,212 bytes (145.8 MiB)
 ```
 
 The exe is unsigned, so SmartScreen may show "Windows protected your PC" for a

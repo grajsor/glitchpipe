@@ -23,10 +23,28 @@ public static class SshAgent
     private const uint RsaSha2_512 = 4;
     private const int TimeoutMilliseconds = 3000;
 
+    private const string PipePrefix = @"\\.\pipe\";
+
+    /// <summary>
+    /// <c>SSH_AUTH_SOCK</c> when it is a local pipe, else the Windows OpenSSH agent's.
+    /// Anything after <c>\\.\pipe\</c> must be a plain pipe name: no further path.
+    /// </summary>
     public static string PipePath =>
-        Environment.GetEnvironmentVariable("SSH_AUTH_SOCK") is { } path && path.StartsWith(@"\\.\pipe\", StringComparison.OrdinalIgnoreCase)
+        Environment.GetEnvironmentVariable("SSH_AUTH_SOCK") is { } path && path.StartsWith(PipePrefix, StringComparison.OrdinalIgnoreCase)
             ? path
-            : @"\\.\pipe\openssh-ssh-agent";
+            : PipePrefix + "openssh-ssh-agent";
+
+    private static string PipeName()
+    {
+        string name = PipePath[PipePrefix.Length..];
+        if (name.Length is 0 or > 256 || name.IndexOfAny(['\\', '/']) >= 0 || name.Contains("..", StringComparison.Ordinal) ||
+            name.Any(char.IsControl))
+        {
+            throw new SshConnectException($"SSH_AUTH_SOCK {PipePath} is not a pipe name (\\\\.\\pipe\\name)");
+        }
+
+        return name;
+    }
 
     /// <summary>The agent's keys as SSH.NET signs with them, allow-listed. Blocks on the pipe: not on the UI thread.</summary>
     public static IPrivateKeySource Keys()
@@ -40,6 +58,19 @@ public static class SshAgent
         {
             throw new SshConnectException($"no SSH agent at {PipePath} · start the OpenSSH Authentication Agent, or set SSH_AUTH_SOCK", ex);
         }
+
+        try
+        {
+            return ParseIdentities(answer);
+        }
+        catch (Exception ex) when (ex is ArgumentException or OverflowException or DecoderFallbackException)
+        {
+            throw new SshConnectException($"the SSH agent at {PipePath} sent a malformed answer", ex);
+        }
+    }
+
+    private static AgentKeys ParseIdentities(byte[] answer)
+    {
 
         if (answer.Length < 5 || answer[0] != IdentitiesAnswer)
         {
@@ -77,7 +108,8 @@ public static class SshAgent
         return new AgentKeys(allowed);
     }
 
-    private static byte[] Sign(byte[] blob, byte[] data, uint flags)
+    /// <summary>Asks the agent to sign; <paramref name="expected"/> is the signature format name it must use.</summary>
+    private static byte[] Sign(byte[] blob, byte[] data, uint flags, string expected)
     {
         var request = new MemoryStream();
         request.WriteByte(SignRequest);
@@ -91,14 +123,23 @@ public static class SshAgent
             throw new SshConnectException("the SSH agent did not sign · is it locked, or was the key removed?");
         }
 
-        return new Reader(answer, 1).Bytes();
+        byte[] signature = new Reader(answer, 1).Bytes();
+
+        // An agent answers for itself: never pass on a signature of another
+        // kind than asked (an ssh-rsa SHA-1 one for an rsa-sha2-512 request).
+        string kind = Encoding.ASCII.GetString(new Reader(signature, 0).Bytes());
+        if (kind != expected || !AllowList.UserKey.Contains(kind, StringComparer.Ordinal))
+        {
+            throw new SshConnectException($"the SSH agent signed with {kind}, not {expected}");
+        }
+
+        return signature;
     }
 
     /// <summary>One request, one answer, on a fresh connection.</summary>
     private static byte[] Exchange(byte[] message)
     {
-        string name = PipePath[@"\\.\pipe\".Length..];
-        using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut);
+        using var pipe = new NamedPipeClientStream(".", PipeName(), PipeDirection.InOut);
         pipe.Connect(TimeoutMilliseconds);
         byte[] length = new byte[4];
         BinaryPrimitives.WriteUInt32BigEndian(length, (uint)message.Length);
@@ -148,14 +189,14 @@ public static class SshAgent
 
         public byte[] Bytes()
         {
-            int length = checked((int)UInt32());
-            if (length < 0 || _position + length > data.Length)
+            uint length = UInt32();
+            if (length > (uint)(data.Length - _position))
             {
                 throw new SshConnectException("the SSH agent's answer is malformed");
             }
 
-            byte[] value = data.AsSpan(_position, length).ToArray();
-            _position += length;
+            byte[] value = data.AsSpan(_position, (int)length).ToArray();
+            _position += (int)length;
             return value;
         }
     }
@@ -170,7 +211,8 @@ public static class SshAgent
     {
         public override byte[] Data => blob;
 
-        public override byte[] Sign(byte[] data) => SshAgent.Sign(blob, data, flags);
+        // A certificate's signature is the plain key's format: rsa-sha2-512-cert-v01 signs as rsa-sha2-512.
+        public override byte[] Sign(byte[] data) => SshAgent.Sign(blob, data, flags, Name.Replace("-cert-v01@openssh.com", string.Empty, StringComparison.Ordinal));
 
         public override bool VerifySignature(byte[] data, byte[] signature) => false; // never asked of a user key
     }

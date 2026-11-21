@@ -29,6 +29,12 @@ internal sealed class TestAgent : IDisposable
     /// <summary>The algorithm each signature was made with, in order.</summary>
     public List<string> Signed { get; } = [];
 
+    /// <summary>Misbehave: sign RSA requests with ssh-rsa (SHA-1) whatever was asked.</summary>
+    public bool SignWithSha1 { get; init; }
+
+    /// <summary>Misbehave: list one key whose length field is impossibly large.</summary>
+    public bool Malformed { get; init; }
+
     public void Dispose()
     {
         _stop.Cancel();
@@ -78,6 +84,14 @@ internal sealed class TestAgent : IDisposable
     private byte[] Answer(byte[] request)
     {
         var answer = new MemoryStream();
+        if (request[0] == 11 && Malformed)
+        {
+            answer.WriteByte(12);
+            WriteUInt32(answer, 1);
+            WriteUInt32(answer, uint.MaxValue);
+            return answer.ToArray();
+        }
+
         if (request[0] == 11)
         {
             answer.WriteByte(12);
@@ -99,7 +113,7 @@ internal sealed class TestAgent : IDisposable
             uint flags = BinaryPrimitives.ReadUInt32BigEndian(request.AsSpan(position, 4));
             PrivateKeyFile? key = _keys.FirstOrDefault(item => Blob(item).AsSpan().SequenceEqual(blob));
             HostAlgorithm? algorithm = key?.HostKeyAlgorithms.FirstOrDefault(item =>
-                item.Data.AsSpan().SequenceEqual(blob) && Matches(item.Name, flags));
+                item.Data.AsSpan().SequenceEqual(blob) && (SignWithSha1 ? item.Name == "ssh-rsa" : Matches(item.Name, flags)));
             if (algorithm is not null)
             {
                 lock (Signed)
