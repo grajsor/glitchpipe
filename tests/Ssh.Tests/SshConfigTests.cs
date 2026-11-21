@@ -179,6 +179,30 @@ public sealed class SshConfigTests
     }
 
     [TestMethod]
+    public void Only_a_single_alias_proxy_jump_is_imported()
+    {
+        string path = WriteConfig("""
+            Host plain
+                ProxyJump bastion
+            Host chain
+                ProxyJump a,b
+            Host user
+                ProxyJump bmr@bastion.lan:2200
+            Host off
+                ProxyJump none
+            """);
+
+        Dictionary<string, SshConfigHost> hosts = SshConfig.Load(path).Hosts.ToDictionary(host => host.Name);
+        Assert.AreEqual("bastion", hosts["plain"].Jump);
+        Assert.AreEqual(string.Empty, hosts["chain"].Jump);
+        Assert.IsTrue(hosts["chain"].Notes.Contains("ProxyJump a,b is not imported (one saved session only)"));
+        Assert.AreEqual(string.Empty, hosts["user"].Jump);
+        Assert.IsTrue(hosts["user"].Notes.Any(note => note.StartsWith("ProxyJump bmr@bastion.lan:2200 is not imported", StringComparison.Ordinal)));
+        Assert.AreEqual(string.Empty, hosts["off"].Jump);
+        Assert.AreEqual(0, hosts["off"].Notes.Count, "none is no jump and nothing to note");
+    }
+
+    [TestMethod]
     public void Unsupported_options_refusals_and_defaults_are_reported()
     {
         string path = WriteConfig("""
@@ -197,7 +221,8 @@ public sealed class SshConfigTests
 
         SshConfigResult result = SshConfig.Load(path);
         SshConfigHost jump = result.Hosts.Single(host => host.Name == "jump");
-        Assert.IsTrue(jump.Notes.Any(note => note.Contains("jump host", StringComparison.Ordinal)));
+        Assert.AreEqual("bastion", jump.Jump, "a plain alias becomes the jump host");
+        Assert.IsTrue(jump.Notes.Contains("goes through jump host bastion"), string.Join(" | ", jump.Notes));
         Assert.IsTrue(jump.Notes.Any(note => note.Contains("forwarding", StringComparison.Ordinal)));
 
         Assert.IsFalse(result.Hosts.Single(host => host.Name == "badport").IsValid);

@@ -3,9 +3,9 @@
 **fkshh** is a fast, modern SSH client for Windows. One host per tab in a real
 xterm-compatible terminal (the Windows Terminal control); saved sessions in
 folders, with passwords kept in Windows Credential Manager; Kerberos single
-sign-on; port forwarding and proxies; automatic reconnect; your choice of
-fonts; and a deliberately modern algorithm allow-list. One self-contained
-`.exe`, nothing to install.
+sign-on; port forwarding, proxies and jump hosts; automatic reconnect; your
+choice of fonts; and a deliberately modern algorithm allow-list. One
+self-contained `.exe`, nothing to install.
 
 ## Get it
 
@@ -151,6 +151,7 @@ them shown. Empty (or `default`) uses the [Settings](#settings) page's value.
 | environment | `NAME=value` per line, sent to the server as `env` requests. The server's `AcceptEnv` decides; names it refuses show in the status line (`env not accepted: …`) |
 | forwards | port forwards, one per line, as OpenSSH writes them (below) |
 | proxy | `socks5://host:1080`, `socks4://host:1080` or `http://[user@]host:3128` to reach the server through a proxy (below) |
+| jump host | another saved session to go through first, like `ssh -J` (below) |
 
 ```
 L 8080:intranet:80        local: 127.0.0.1:8080 here → intranet:80, reached from the server
@@ -173,6 +174,15 @@ password: type it in the **password** box next to the proxy. It never goes in
 the URL; **Save** keeps it in Windows Credential Manager
 (`ssh:proxy:user@host:port`), and it is forgotten when no saved session uses
 that proxy any more. The status line shows `via http proxy.corp:3128`.
+
+**A jump host** is another saved session: fkshh connects to it first, then to
+the server through it. Each host's key is checked under its own name, so a
+first connection asks twice, once per host. The jump session has to connect
+without asking (a key without a passphrase, Kerberos, or a saved password),
+because nothing can ask on the way; fkshh says so if it can't. One hop: the
+jump session's own jump host and proxy are not used. The status line shows
+`via jump bastion`. Importing a `~/.ssh/config` brings a `ProxyJump bastion`
+along as the jump host.
 
 ### Settings
 
@@ -228,8 +238,9 @@ every word must match the name, folder, host or user), an editor with
 them. Terminals keep running behind the page.
 
 The import shows every host of your config first, resolved the way `ssh -G`
-resolves it (`HostName`, `User`, `Port`, the first `IdentityFile`), with a
-note for what it leaves behind (`ProxyJump`, `LocalForward`, …). `Match`
+resolves it (`HostName`, `User`, `Port`, the first `IdentityFile`, a
+single-alias `ProxyJump`), with a note for what it leaves behind
+(`LocalForward`, `ProxyCommand`, …). `Match`
 blocks are skipped, never run, and your config is only read. Pick the hosts
 and a folder, and they are imported in one go.
 
@@ -304,8 +315,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # dotnet test, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then 28 UI acceptance tests (~2 min, opens windows)
-.\build.ps1 -Acceptance -Full  # all 40, with the 12 long-running core tests (~4 min)
+.\build.ps1 -Acceptance        # then 29 UI acceptance tests (~2½ min, opens windows)
+.\build.ps1 -Acceptance -Full  # all 41, with the 12 long-running core tests (~4 min)
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet
@@ -346,17 +357,19 @@ field at the **absolute path** of `tests\sshd\out\client_ed25519` (or
 `client_ecdsa384`, `client_rsa3072`, `client_ed25519_enc`); those keys are
 not in the `~/.ssh/id_*` list.
 
-The 183 unit and live tests cover `known_hosts`, the allow-list as applied,
+The 189 unit and live tests cover `known_hosts`, the allow-list as applied,
 the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the `~/.ssh/config`
 reader (cross-checked with `ssh -G`), the environment and forward parsers, and
 against the fixture: every key type and auth path including Kerberos, the
 default-key lookup, every host-key state, ML-KEM, `TERM`/`COLORTERM`,
 compression, environment variables, local, remote and SOCKS forwards,
-SOCKS4, SOCKS5 and HTTP proxies (with a password, a wrong one, none there), telling
+SOCKS4, SOCKS5 and HTTP proxies (with a password, a wrong one, none there),
+jump hosts (both host keys, an unreachable target, a refused or encrypted jump
+login), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 40 acceptance tests (`TestCategory=Acceptance`, only with
+The 41 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The
@@ -401,7 +414,7 @@ warns about this mode (`NETSDK1244`); that is expected, not an error.
 The published folder then contains exactly one file:
 
 ```
-Ssh.App.exe   152,839,828 bytes (145.8 MiB)
+Ssh.App.exe   152,848,020 bytes (145.8 MiB)
 ```
 
 The exe is unsigned, so SmartScreen may show "Windows protected your PC" for a

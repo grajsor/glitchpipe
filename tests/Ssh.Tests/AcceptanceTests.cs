@@ -1334,6 +1334,46 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_jump_host_is_another_saved_session()
+    {
+        await using AppDriver app = await StartAsync();
+        app.SetValue("TargetField", Modern);
+        app.SelectAuth("key");
+        await app.PickKeyAsync(Out("client_ed25519"));
+        app.SetValue("FormName", "hop");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.FindListItem("hop") is not null, Short, "the jump session saved");
+
+        // A new session through hop: the list offers every other saved session.
+        app.Invoke("FormNewButton");
+        app.SetValue("TargetField", "sshtest@127.0.0.1:2223");
+        app.SelectAuth("password");
+        app.SetValue("PasswordField", Password);
+        app.SetValue("FormName", "inner");
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("JumpCombo"), Short, "the advanced options");
+        Assert.AreEqual("none,hop", string.Join(",", app.ComboItems("JumpCombo")));
+        app.SelectCombo("JumpCombo", "hop");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.FindListItem("inner") is not null, Short, "the session saved");
+
+        // Both first connections ask (hop's key, then inner's); then it is through.
+        // (Save cleared the password box: it is typed again, as a user would.)
+        app.SetValue("PasswordField", Password);
+        StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+        Assert.AreEqual(2, app.HostKeyPrompts, "one question per host");
+        StringAssert.Contains(app.Text("StatusLine"), " · via jump hop");
+        Term term = await app.ActiveTerminalAsync();
+        await term.RunAsync("echo inner-$((7*6))");
+        await term.WaitForAsync("inner-42");
+
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
+        JsonElement inner = document.RootElement.GetProperty("sessions").EnumerateArray()
+            .Single(row => row.GetProperty("name").GetString() == "inner");
+        Assert.AreEqual("hop", inner.GetProperty("jump").GetString());
+    }
+
+    [TestMethod]
     public async Task Fonts_follow_the_settings_and_the_session()
     {
         await using AppDriver app = await StartAsync();

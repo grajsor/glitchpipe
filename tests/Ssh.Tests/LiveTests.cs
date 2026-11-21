@@ -720,6 +720,88 @@ public sealed class LiveTests
         Assert.IsTrue(down.Retryable);
     }
 
+    // Jump hosts (PLAN.md 3.9): 2222 (key) carries the way to 2223
+    // (keyboard-interactive password), each with its own host-key check.
+
+    private async Task<SshConnectException?> JumpFailureAsync(int targetPort, AuthRequest jumpAuth)
+    {
+        Session? session = null;
+        try
+        {
+            session = new Session();
+            await session.ConnectAsync(
+                $"{PasswordUser}@{TestHost}:{targetPort}", PasswordAuth(), 120, 40, NewKnownHostsPath(), _ => true,
+                options: new ConnectOptions { Jump = new JumpHost("jump", $"{PasswordUser}@{TestHost}:{ModernPort}", jumpAuth) });
+            return null;
+        }
+        catch (SshConnectException ex)
+        {
+            return ex;
+        }
+        finally
+        {
+            if (session is not null)
+            {
+                await session.DisposeAsync();
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task A_jump_host_carries_the_connection_and_both_host_keys_are_checked()
+    {
+        string knownHosts = NewKnownHostsPath();
+        var asked = new List<string>();
+        var session = new Session();
+        var output = new ShellCapture();
+        session.DataReceived += output.Append;
+        await using (session)
+        {
+            await session.ConnectAsync(
+                $"{PasswordUser}@{TestHost}:{KeyboardPort}", PasswordAuth(), 120, 40, knownHosts,
+                question => { asked.Add(Session.DisplayHost(question.Host, question.Port)); return true; },
+                options: new ConnectOptions { Jump = new JumpHost("jump", $"{PasswordUser}@{TestHost}:{ModernPort}", KeyAuth("client_ed25519")) });
+
+            Assert.AreEqual("jump", session.JumpDisplay);
+            CollectionAssert.AreEqual(
+                new[] { $"[{TestHost}]:{ModernPort}", $"[{TestHost}]:{KeyboardPort}" }, asked,
+                "the jump host's key first, then the target's under its own name");
+            await WriteAsync(session, "echo jumped-$((5+5))\r");
+            Assert.IsTrue(await output.WaitForAsync("jumped-10", TimeSpan.FromSeconds(10)), output.Text);
+        }
+
+        string[] lines = File.ReadAllLines(knownHosts);
+        Assert.AreEqual(2, lines.Length, string.Join("\n", lines));
+        StringAssert.StartsWith(lines[1], $"[{TestHost}]:{KeyboardPort} ", "not the tunnel's 127.0.0.1 port");
+    }
+
+    [TestMethod]
+    public async Task A_target_the_jump_host_cannot_reach_is_named_and_retryable()
+    {
+        SshConnectException? error = await JumpFailureAsync(2299, KeyAuth("client_ed25519"));
+        Assert.IsNotNull(error);
+        StringAssert.StartsWith(error.Message, $"jump host jump could not reach [{TestHost}]:2299: ");
+        Assert.IsTrue(error.Retryable);
+    }
+
+    [TestMethod]
+    public async Task An_encrypted_jump_key_says_a_jump_host_cannot_ask()
+    {
+        SshConnectException? error = await JumpFailureAsync(KeyboardPort, KeyAuth("client_ed25519_enc"));
+        Assert.IsNotNull(error);
+        StringAssert.StartsWith(error.Message, "jump host jump: its key ");
+        StringAssert.EndsWith(error.Message, " is encrypted, and a jump host cannot ask for the passphrase");
+    }
+
+    [TestMethod]
+    public async Task A_refused_jump_host_login_is_named_and_not_retried()
+    {
+        SshConnectException? error = await JumpFailureAsync(KeyboardPort, PasswordAuth("definitely-wrong"));
+        Assert.IsNotNull(error);
+        Assert.AreEqual("jump host jump: authentication failed: the server refused the password", error.Message);
+        Assert.IsFalse(error.Retryable);
+    }
+
     // A lost connection (PLAN.md 3.7) is told apart from the shell ending.
 
     [TestMethod]

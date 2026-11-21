@@ -982,6 +982,7 @@ public partial class SessionsPage : UserControl
                 Auth = SavedSessionAuth.Key,
                 KeyPath = row.Host.IdentityFile,
                 Terminal = TerminalTypes.Default,
+                Jump = row.Host.Jump,
             };
             if (!SavedSession.TryValidate(session, out string error))
             {

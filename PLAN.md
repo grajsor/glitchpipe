@@ -16,10 +16,10 @@ algorithm allow-list and nothing to install.
 authentication; saved sessions in folders, with passwords in Windows
 Credential Manager; import from `~/.ssh/config`; sessions that connect at
 startup; reconnect after a lost connection; per-connection keepalive,
-compression, environment variables, port forwarding, a proxy and terminal
-font; a settings page for the defaults and the interface font.
+compression, environment variables, port forwarding, a proxy, a jump host
+and terminal font; a settings page for the defaults and the interface font.
 
-**Not in the app:** jump hosts, an SSH agent or Pageant, agent
+**Not in the app:** an SSH agent or Pageant, agent
 forwarding, X11 forwarding, certificates, Kerberos delegation (all planned,
 section 11), SFTP, `Match` blocks, a light theme. Adding anything is a change
 to this file first.
@@ -192,6 +192,7 @@ them shown. Empty or `default` means the settings page's value.
 | environment | `NAME=value` per line, at most 32; names `[A-Za-z_][A-Za-z0-9_]*`, values without control characters. Sent as `env` requests after `COLORTERM`; the server's `AcceptEnv` decides |
 | forwards | section 3.5 |
 | proxy | section 3.8 |
+| jump host | section 3.9 |
 
 The status line shows `zlib` when it was negotiated and names refused
 variables (`env not accepted: …`, in `Warn`).
@@ -268,6 +269,30 @@ moves bytes, and `known_hosts` gets the target's name.
   code 407, …` (a refusal: not retried).
 - The status line shows `via socks5 host:1080`.
 
+### 3.9 Jump host
+
+`jump host` under `Show Advanced`: `none` or another saved session. The jump
+session is connected first, with its own host-key check and login (through
+the proxy, if there is one); the target is then dialled through a local
+forward on it and checked under its **own** name, so `known_hosts` gets the
+target, never the tunnel's `127.0.0.1` port.
+
+- **One hop.** The jump session's own jump host, proxy and advanced options
+  are not used; its target, user and auth are.
+- **It must connect without asking,** because nothing can ask on the way: a
+  key without a passphrase, Kerberos, or a saved password. Otherwise the
+  message says which (`jump host hop needs a saved password (or key or
+  kerberos auth)`, `jump host hop: its key … is encrypted, and a jump host
+  cannot ask for the passphrase`). Unknown host keys still ask, one question
+  per host.
+- **Messages name the hop:** `jump host hop: authentication failed: …` (not
+  retried), `jump host hop could not reach [db]:22: …` (retried, like an
+  unreachable server).
+- A session cannot be its own jump host; a jump host that is no longer saved
+  says `jump host hop is not a saved session`.
+- The status line shows `via jump hop`. A lost jump connection loses the
+  target too, and reconnect dials both again.
+
 ## 4. Saved sessions
 
 ### 4.1 `sessions.json`
@@ -306,6 +331,7 @@ secret.
 | `keepAlive`, `compression` | null is the settings page's; else 0–3600 / true or false |
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
 | `proxy` | as in 3.8; empty is none |
+| `jump` | another saved session's name, as in 3.9; empty is none |
 
 **Loading and saving:**
 
@@ -363,8 +389,10 @@ executed.
   `%%` (and `~`, `%d`, `%u`, `%r` in `IdentityFile`); `Include` with globs,
   relative to `~/.ssh`, 16 levels deep, missing files ignored.
 - **Not read:** `Match` blocks are skipped and reported once, so `Match exec`
-  never runs. Other keywords become notes per host (`ProxyJump` → `needs a
-  jump host (not supported)`, `LocalForward` → `forwarding not imported`).
+  never runs. `ProxyJump` with one plain alias becomes the session's jump
+  host (`goes through jump host bastion`); chains and `user@host:port` forms
+  stay a note. Other keywords become notes per host (`LocalForward` →
+  `forwarding not imported`).
   Values the app would refuse make a row unselectable with the reason.
 - **Defaults:** no `User` is the Windows user name, no `Port` 22, no
   `IdentityFile` `default`.
@@ -490,23 +518,21 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 | A reconnect loop retries into a changed host key or a wrong password | refusals are never retried |
 | A forward opens a port to the network by accident | 127.0.0.1 unless an address is typed |
 | A proxy password leaks through the URL or the file | the URL takes no password; it is typed or in Credential Manager |
+| A jump host's tunnel gets trusted in place of the target | the target's host key is checked under the target's own name |
 | Kerberos through SSPI cannot be automated here | MIT GSS-API in WSL proves the protocol; SSPI against a domain host is on the manual list |
 
 ## 11. Next
 
 In order, each with its tests before the next:
 
-1. **Jump host:** one hop through another saved session, its own host-key
-   check and auth; the target's host key checked against the target's name.
-   The config import then carries `ProxyJump`.
-2. **Certificates:** `<key>-cert.pub` next to the key or a chosen file; the
+1. **Certificates:** `<key>-cert.pub` next to the key or a chosen file; the
    allow-list gains the `*-cert-v01@openssh.com` user-key types.
-3. **Agent:** keys from the Windows OpenSSH agent or Pageant (tests use an
+2. **Agent:** keys from the Windows OpenSSH agent or Pageant (tests use an
    in-process agent on their own pipe, never the user's).
-4. **Agent forwarding,** off by default and shown in the status line while
+3. **Agent forwarding,** off by default and shown in the status line while
    on (needs SSH.NET patch work).
-5. **X11 forwarding,** the same.
-6. **Kerberos delegation,** off by default, per connection.
-7. **Benchmarks** for the options above against the current numbers.
+4. **X11 forwarding,** the same.
+5. **Kerberos delegation,** off by default, per connection.
+6. **Benchmarks** for the options above against the current numbers.
 
 Later, if asked: nested folders, SFTP as a second view.

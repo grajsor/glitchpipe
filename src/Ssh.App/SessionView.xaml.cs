@@ -297,6 +297,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         SaveConnectButton.IsEnabled = !_savedReadOnly;
         FormDuplicateButton.IsEnabled = !_savedReadOnly;
         FormDeleteButton.IsEnabled = !_savedReadOnly;
+        ShowJumpChoices(FormName.Text.Trim(), FormJump());
         HideSavedEditor();
     }
 
@@ -348,8 +349,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ForwardsField.Text = session.Forwards;
         ProxyField.Text = session.Proxy;
         ProxyPasswordField.Clear();
+        ShowJumpChoices(session.Name, session.Jump);
         ShowAdvanced(session.KeepAlive is not null || session.Compression is not null || session.Environment.Length > 0 ||
-            session.Forwards.Length > 0 || session.Proxy.Length > 0);
+            session.Forwards.Length > 0 || session.Proxy.Length > 0 || session.Jump.Length > 0);
         StartupCheck.IsChecked = session.Startup;
         bool saved = session.Auth == SavedSessionAuth.Password && session.Name.Length > 0 &&
             SavedPasswords.Exists(session.Target);
@@ -490,6 +492,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             Environment = EnvironmentField.Text,
             Forwards = ForwardsField.Text,
             Proxy = ProxyField.Text,
+            Jump = FormJump(),
         }.Normalized();
         return SavedSession.TryValidate(session, out error);
     }
@@ -500,6 +503,28 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) ? seconds : -1;
 
     private bool? FormCompression() => CompressionCombo.SelectedIndex switch { 1 => true, 2 => false, _ => null };
+
+    private const string NoJump = "none";
+
+    /// <summary>The jump list: none, then every other saved session; a name no longer saved stays, so it can be seen.</summary>
+    private void ShowJumpChoices(string own, string selected)
+    {
+        JumpCombo.Items.Clear();
+        _ = JumpCombo.Items.Add(NoJump);
+        foreach (SavedSession session in _savedSessions.Where(item => !string.Equals(item.Name, own, StringComparison.OrdinalIgnoreCase)))
+        {
+            _ = JumpCombo.Items.Add(session.Name);
+        }
+
+        if (selected.Length > 0 && !JumpCombo.Items.Contains(selected))
+        {
+            _ = JumpCombo.Items.Add(selected);
+        }
+
+        JumpCombo.SelectedItem = selected.Length > 0 ? selected : NoJump;
+    }
+
+    private string FormJump() => JumpCombo.SelectedItem is string name && name != NoJump ? name : string.Empty;
 
     private void AdvancedButton_Click(object sender, RoutedEventArgs e) => ShowAdvanced(AdvancedPanel.Visibility != Visibility.Visible);
 
@@ -1276,7 +1301,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
         }
 
-        ConnectOptions options = advanced.OptionsWith(AppSettings.Current);
+        JumpHost? jump = null;
+        if (FormJump() is { Length: > 0 } jumpName)
+        {
+            LoadSavedSessions();
+            string jumpError;
+            if (_savedSessions.FirstOrDefault(item => string.Equals(item.Name, jumpName, StringComparison.OrdinalIgnoreCase)) is not { } jumpSession)
+            {
+                jumpError = $"jump host {jumpName} is not a saved session";
+            }
+            else if (!jumpSession.TryAsJump(out jump, out jumpError))
+            {
+                jump = null;
+            }
+
+            if (jump is null)
+            {
+                ShowAdvanced(true);
+                ShowMessage(jumpError, "Bad");
+                JumpCombo.Focus();
+                return false;
+            }
+        }
+
+        ConnectOptions options = advanced.OptionsWith(AppSettings.Current) with { Jump = jump };
 
         if (target.StartsWith('@'))
         {
@@ -2381,6 +2429,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         StatusText.Text =
             $"connected · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
             $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}" +
+            (session.JumpDisplay.Length > 0 ? $" · via jump {session.JumpDisplay}" : string.Empty) +
             (session.ProxyDisplay.Length > 0 ? $" · via {session.ProxyDisplay}" : string.Empty) +
             (session.CompressionAlgorithm == "zlib@openssh.com" ? " · zlib" : string.Empty) +
             (session.ActiveForwards.Count > 0 ? $" · fwd {string.Join(", ", session.ActiveForwards)}" : string.Empty) +

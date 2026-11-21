@@ -13,7 +13,8 @@ public sealed record SshConfigHost(
     string User,
     string IdentityFile,
     IReadOnlyList<string> Notes,
-    string? Refusal)
+    string? Refusal,
+    string Jump = "")
 {
     public bool IsValid => Refusal is null;
 }
@@ -173,7 +174,13 @@ public static class SshConfig
                 switch (key)
                 {
                     case "proxyjump":
-                        AddNote(notes, "needs a jump host (not supported)");
+                        // Only what one saved session can be: a plain alias.
+                        // user@host:port forms and chains stay a note.
+                        if (!IsPlainAlias(values["proxyjump"]) && !values["proxyjump"].Equals("none", StringComparison.OrdinalIgnoreCase))
+                        {
+                            AddNote(notes, $"ProxyJump {values["proxyjump"]} is not imported (one saved session only)");
+                        }
+
                         break;
                     case "proxycommand":
                         AddNote(notes, "ProxyCommand is not supported");
@@ -229,8 +236,18 @@ public static class SshConfig
             }
         }
 
-        return new SshConfigHost(alias, hostName, port, user, identity, notes, refusal);
+        string jump = values.TryGetValue("proxyjump", out string? jumpText) && IsPlainAlias(jumpText) &&
+            !jumpText.Equals("none", StringComparison.OrdinalIgnoreCase) ? jumpText : string.Empty;
+        if (jump.Length > 0)
+        {
+            notes.Add($"goes through jump host {jump}");
+        }
+
+        return new SshConfigHost(alias, hostName, port, user, identity, notes, refusal, jump);
     }
+
+    private static bool IsPlainAlias(string value) =>
+        value.Length is > 0 and <= 60 && value.IndexOfAny(['@', ':', ',', ' ', '*', '?', '!', '%']) < 0;
 
     private static string ExpandHostName(string value, string alias, List<string> notes)
     {

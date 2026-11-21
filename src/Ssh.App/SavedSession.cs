@@ -78,6 +78,9 @@ public sealed record SavedSession
     /// <summary>A <see cref="ProxySetting"/> as typed (<c>socks5://host:1080</c>); empty connects directly.</summary>
     public string Proxy { get; init; } = string.Empty;
 
+    /// <summary>The name of the saved session to go through (PLAN.md 3.9); empty connects directly.</summary>
+    public string Jump { get; init; } = string.Empty;
+
     /// <summary>The parsed <see cref="Proxy"/>; null when there is none (or it is invalid).</summary>
     [JsonIgnore]
     public ProxySetting? ParsedProxy => ProxySetting.TryParse(Proxy, out ProxySetting? proxy, out _) ? proxy : null;
@@ -94,6 +97,41 @@ public sealed record SavedSession
             Forwards = PortForward.TryParseAll(Forwards, out IReadOnlyList<PortForward> forwards, out _) ? forwards : [],
             Proxy = ParsedProxy,
         };
+    }
+
+    /// <summary>
+    /// This session as a jump host: its target and the auth it uses without
+    /// asking. A password session needs its saved password; a user to ask for
+    /// cannot be asked on the way.
+    /// </summary>
+    public bool TryAsJump(out JumpHost? jump, out string error)
+    {
+        jump = null;
+        if (EffectiveUser.Length == 0)
+        {
+            error = $"jump host {Name} has no user: set one, or Windows user";
+            return false;
+        }
+
+        AuthRequest auth;
+        if (Auth == SavedSessionAuth.Password)
+        {
+            if (SavedPasswords.Read(Target) is not { } password)
+            {
+                error = $"jump host {Name} needs a saved password (or key or kerberos auth)";
+                return false;
+            }
+
+            auth = new AuthRequest { Kind = AuthKind.Password, Password = password };
+        }
+        else
+        {
+            auth = new AuthRequest { Kind = Auth == SavedSessionAuth.Kerberos ? AuthKind.Kerberos : AuthKind.Key, KeyPath = KeyPath };
+        }
+
+        jump = new JumpHost(Name, Target, auth);
+        error = string.Empty;
+        return true;
     }
 
     public const int MaxEnvironment = 32;
@@ -288,6 +326,13 @@ public sealed record SavedSession
             return false;
         }
 
+        if (session.Jump.Length > 60 || session.Jump.Any(char.IsControl) ||
+            (session.Jump.Length > 0 && string.Equals(session.Jump.Trim(), session.Name.Trim(), StringComparison.OrdinalIgnoreCase)))
+        {
+            error = "jump host must be another saved session";
+            return false;
+        }
+
         if (session.Font.Length > 0 && !AppSettings.IsFontName(session.Font))
         {
             error = "font must be a font family name";
@@ -316,6 +361,7 @@ public sealed record SavedSession
         Environment = Environment.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         Forwards = Forwards.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         Proxy = Proxy.Trim(),
+        Jump = Jump.Trim(),
     };
 }
 
@@ -595,6 +641,7 @@ public sealed class SavedSessionStore
             Environment = json.Environment ?? string.Empty,
             Forwards = json.Forwards ?? string.Empty,
             Proxy = json.Proxy ?? string.Empty,
+            Jump = json.Jump ?? string.Empty,
         };
         return true;
     }
@@ -685,6 +732,7 @@ public sealed class SavedSessionStore
         Environment = session.Environment,
         Forwards = session.Forwards,
         Proxy = session.Proxy,
+        Jump = session.Jump,
     };
 
     private string FileName => Path.GetFileName(FilePath);
@@ -731,6 +779,8 @@ public sealed class SavedSessionStore
         public string? Forwards { get; init; }
 
         public string? Proxy { get; init; }
+
+        public string? Jump { get; init; }
 
         public bool? Startup { get; init; }
 

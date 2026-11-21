@@ -36,6 +36,40 @@ public sealed class SavedPasswordsTests
     }
 
     [TestMethod]
+    public void A_jump_host_is_a_session_that_connects_without_asking()
+    {
+        string? previous = Environment.GetEnvironmentVariable("SSH_CREDENTIAL_PREFIX");
+        Environment.SetEnvironmentVariable("SSH_CREDENTIAL_PREFIX", $"ssh-test-{Guid.NewGuid():N}:");
+        var key = new SavedSession { Name = "hop", Host = "hop.lan", User = "bmr", Auth = SavedSessionAuth.Key, KeyPath = "~/.ssh/id_ed25519" };
+        SavedSession password = key with { Auth = SavedSessionAuth.Password, KeyPath = "" };
+        try
+        {
+            Assert.IsTrue(key.TryAsJump(out JumpHost? jump, out _));
+            Assert.AreEqual(new JumpHost("hop", "bmr@hop.lan", jump!.Auth), jump);
+            Assert.AreEqual("~/.ssh/id_ed25519", jump.Auth.KeyPath);
+
+            Assert.IsFalse(password.TryAsJump(out _, out string error));
+            Assert.AreEqual("jump host hop needs a saved password (or key or kerberos auth)", error);
+            SavedPasswords.Write(password.Target, "hop secret");
+            Assert.IsTrue(password.TryAsJump(out jump, out _));
+            Assert.AreEqual("hop secret", jump!.Auth.Password);
+
+            Assert.IsFalse((key with { User = "", AskUser = true }).TryAsJump(out _, out error));
+            StringAssert.StartsWith(error, "jump host hop has no user");
+            Assert.IsTrue((key with { User = "" }).TryAsJump(out jump, out _), "the Windows user name");
+            Assert.AreEqual($"{Environment.UserName}@hop.lan", jump!.Target);
+
+            Assert.IsFalse(SavedSession.TryValidate(key with { Jump = "HOP" }, out error), "not itself");
+            Assert.AreEqual("jump host must be another saved session", error);
+        }
+        finally
+        {
+            SavedPasswords.Delete(password.Target);
+            Environment.SetEnvironmentVariable("SSH_CREDENTIAL_PREFIX", previous);
+        }
+    }
+
+    [TestMethod]
     public void A_proxy_password_stays_while_a_session_uses_that_proxy()
     {
         string? previous = Environment.GetEnvironmentVariable("SSH_CREDENTIAL_PREFIX");

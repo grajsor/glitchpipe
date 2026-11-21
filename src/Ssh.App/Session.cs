@@ -58,7 +58,16 @@ public sealed record ConnectOptions
 
     /// <summary>Null connects directly. Its password travels in <see cref="AuthRequest.ProxyPassword"/>.</summary>
     public ProxySetting? Proxy { get; init; }
+
+    /// <summary>Null connects directly; else the target is reached through this host (PLAN.md 3.9).</summary>
+    public JumpHost? Jump { get; init; }
 }
+
+/// <summary>
+/// The first hop of a connection: a saved session's target and the auth it
+/// connects with without asking (a key, Kerberos or a saved password).
+/// </summary>
+public sealed record JumpHost(string Name, string Target, AuthRequest Auth);
 
 /// <summary>An unknown host key: the UI decides whether to trust it.</summary>
 public sealed class HostKeyQuestion
@@ -142,6 +151,8 @@ public sealed partial class Session : IAsyncDisposable
     private SshClient? _client;
     private ShellStream? _shell;
     private List<PrivateKeyFile>? _keyFiles;
+    private SshClient? _jumpClient;
+    private List<PrivateKeyFile>? _jumpKeys;
     private bool _disposing;
     private bool _disposed;
     private string? _hostKeyReject;
@@ -212,6 +223,9 @@ public sealed partial class Session : IAsyncDisposable
 
     /// <summary>The forwards that could not start, with the reason.</summary>
     public IReadOnlyList<string> FailedForwards { get; private set; } = [];
+
+    /// <summary>The jump host's saved-session name, or empty.</summary>
+    public string JumpDisplay { get; private set; } = string.Empty;
 
     /// <summary>The proxy the connection went through (<c>socks5 host:1080</c>), or empty.</summary>
     public string ProxyDisplay => _options.Proxy?.Display ?? string.Empty;
@@ -523,100 +537,69 @@ public sealed partial class Session : IAsyncDisposable
         _lastError = null;
         ColorTermAdvertised = false;
 
-        var keyFiles = new List<PrivateKeyFile>();
-        var methods = new List<AuthenticationMethod>();
-        IGssapiContext? kerberos = null;
-        if (auth.Kind == AuthKind.Key)
-        {
-            List<PrivateKeyFile> loaded;
-            if (string.IsNullOrWhiteSpace(auth.KeyPath))
-            {
-                loaded = LoadDefaultKeys(auth);
-            }
-            else
-            {
-                loaded = LoadExplicitKey(auth);
-            }
-
-            keyFiles.AddRange(loaded);
-            methods.Add(new PrivateKeyAuthenticationMethod(user, keyFiles.Cast<IPrivateKeySource>().ToArray()));
-        }
-        else if (auth.Kind == AuthKind.Kerberos)
-        {
-            kerberos = auth.KerberosContext?.Invoke(host) ?? new SspiKerberosContext(host);
-            methods.Add(new GssapiWithMicAuthenticationMethod(user, kerberos));
-        }
-        else
-        {
-            if (string.IsNullOrEmpty(auth.Password))
-            {
-                throw new SshConnectException("no password entered");
-            }
-
-            var password = new PasswordAuthenticationMethod(user, auth.Password);
-            var keyboard = new KeyboardInteractiveAuthenticationMethod(user);
-            keyboard.AuthenticationPrompt += (_, e) =>
-            {
-                foreach (AuthenticationPrompt prompt in e.Prompts)
-                {
-                    prompt.Response = prompt.IsEchoed ? string.Empty : auth.Password;
-                }
-            };
-            methods.Add(password);
-            methods.Add(keyboard);
-        }
-
         string knownHosts = ExpandPath(knownHostsPath);
         if (knownHosts.Length == 0)
         {
             knownHosts = DefaultKnownHostsPath;
         }
 
+        // A jump host (PLAN.md 3.9): its own connection, host-key check and
+        // login first, through the proxy if there is one; the target is then
+        // dialled through a local forward on it and checked under its own name.
+        string connectHost = host;
+        int connectPort = port;
         ProxySetting? proxy = _options.Proxy;
-        var connectionInfo = new ConnectionInfo(
-            host,
-            port,
-            user,
-            proxy?.Kind ?? ProxyTypes.None,
-            proxy?.Host,
-            proxy?.Port ?? 0,
-            proxy is { User.Length: > 0 } ? proxy.User : null,
-            proxy is { User.Length: > 0 } ? auth.ProxyPassword : null,
-            [.. methods])
+        JumpDisplay = string.Empty;
+        if (_options.Jump is { } jump)
         {
-            Timeout = TimeSpan.FromSeconds(10),
-            ChannelCloseTimeout = TimeSpan.FromSeconds(5),
-        };
-        AllowList.Apply(connectionInfo, _options.Compression);
-        PreferKnownHostKeyTypes(connectionInfo, host, port, knownHosts);
+            (string jumpUser, string jumpHost, int jumpPort) = ParseTarget(jump.Target);
+            try
+            {
+                (_jumpClient, _, _jumpKeys) = await ConnectClientAsync(
+                    jumpUser, jumpHost, jumpPort, jumpHost, jumpPort, jump.Auth, knownHosts, askHostKey, proxy, cancellationToken)
+                    .ConfigureAwait(false);
+                var tunnel = new ForwardedPortLocal("127.0.0.1", 0, host, (uint)port);
+                _jumpClient.AddForwardedPort(tunnel);
+                await Task.Run(tunnel.Start, CancellationToken.None).ConfigureAwait(false);
+                connectPort = (int)tunnel.BoundPort;
+            }
+            catch (SshConnectException ex)
+            {
+                DisposeJump();
+                // Nothing can ask for a jump key's passphrase on the way.
+                string message = ex.KeyPath is { Length: > 0 } encrypted
+                    ? $"its key {DisplayKey(encrypted)} is encrypted, and a jump host cannot ask for the passphrase"
+                    : ex.Message;
+                throw new SshConnectException($"jump host {jump.Name}: {message}", ex) { Retryable = ex.Retryable };
+            }
+            catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException)
+            {
+                DisposeJump();
+                throw new SshConnectException($"jump host {jump.Name}: {OneLine(ex.Message)}", ex) { Retryable = true };
+            }
 
-        var client = new SshClient(connectionInfo)
-        {
-            KeepAliveInterval = _options.KeepAlive > TimeSpan.Zero ? _options.KeepAlive : Timeout.InfiniteTimeSpan,
-        };
-        client.HostKeyReceived += (_, e) => VerifyHostKey(e, host, port, knownHosts, askHostKey);
-        client.ErrorOccurred += (_, e) => _lastError = OneLine(e.Exception.Message);
+            connectHost = "127.0.0.1";
+            proxy = null;
+            JumpDisplay = jump.Name;
+        }
 
+        SshClient client;
+        ConnectionInfo connectionInfo;
+        List<PrivateKeyFile> keyFiles;
         try
         {
-            await Task.Run(client.Connect, cancellationToken).ConfigureAwait(false);
+            (client, connectionInfo, keyFiles) = await ConnectClientAsync(
+                user, host, port, connectHost, connectPort, auth, knownHosts, askHostKey, proxy, cancellationToken)
+                .ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (SshConnectException ex) when (_jumpClient is not null)
         {
-            (kerberos as IDisposable)?.Dispose();
-            string message = DescribeConnectError(ex, auth, host, port);
-            // After a refused key the server lists the methods that can still
-            // succeed; ssh(1) goes on to ask for a password when one is there.
-            bool passwordAllowed = auth.Kind == AuthKind.Key && ex is SshAuthenticationException &&
-                methods[0].AllowedAuthentications is { } allowed &&
-                allowed.Any(method => method is "password" or "keyboard-interactive");
-            DisposeKeys(keyFiles);
-            client.Dispose();
-            throw new SshConnectException(message, ex) { PasswordAllowed = passwordAllowed, Retryable = IsRetryable(ex) };
+            DisposeJump();
+            // The jump host could not open the way on (target down, refused).
+            throw ex.Retryable
+                ? new SshConnectException($"jump host {JumpDisplay} could not reach {DisplayHost(host, port)}: {ex.Message}", ex) { Retryable = true }
+                : ex;
         }
-
-        // The context's only use was authentication.
-        (kerberos as IDisposable)?.Dispose();
 
         // Off the UI thread: a remote forward waits for the server's answer.
         await Task.Run(() => StartForwards(client), CancellationToken.None).ConfigureAwait(false);
@@ -631,6 +614,7 @@ public sealed partial class Session : IAsyncDisposable
             string message = DescribeConnectError(ex, auth, host, port);
             DisposeKeys(keyFiles);
             client.Dispose();
+            DisposeJump();
             throw new SshConnectException(message, ex);
         }
 
@@ -782,6 +766,7 @@ public sealed partial class Session : IAsyncDisposable
             // Shutdown best effort.
         }
 
+        DisposeJump();
         _monitor?.Dispose();
         _monitor = null;
         DisposeKeys(keyFiles);
@@ -929,6 +914,131 @@ public sealed partial class Session : IAsyncDisposable
     /// ask for those types first, so a server that still has them presents one
     /// we can verify instead of a new type that could only be trusted blindly.
     /// </summary>
+    /// <summary>
+    /// One SSH connection with its auth, host-key check and allow-list:
+    /// <paramref name="host"/> and <paramref name="port"/> are who it is (for
+    /// known_hosts, Kerberos and messages), <paramref name="connectHost"/> and
+    /// <paramref name="connectPort"/> where to dial (a jump host's tunnel).
+    /// </summary>
+    private async Task<(SshClient Client, ConnectionInfo Info, List<PrivateKeyFile> Keys)> ConnectClientAsync(
+        string user,
+        string host,
+        int port,
+        string connectHost,
+        int connectPort,
+        AuthRequest auth,
+        string knownHosts,
+        Func<HostKeyQuestion, bool> askHostKey,
+        ProxySetting? proxy,
+        CancellationToken cancellationToken)
+    {
+        var keyFiles = new List<PrivateKeyFile>();
+        var methods = new List<AuthenticationMethod>();
+        IGssapiContext? kerberos = null;
+        if (auth.Kind == AuthKind.Key)
+        {
+            List<PrivateKeyFile> loaded;
+            if (string.IsNullOrWhiteSpace(auth.KeyPath))
+            {
+                loaded = LoadDefaultKeys(auth);
+            }
+            else
+            {
+                loaded = LoadExplicitKey(auth);
+            }
+
+            keyFiles.AddRange(loaded);
+            methods.Add(new PrivateKeyAuthenticationMethod(user, keyFiles.Cast<IPrivateKeySource>().ToArray()));
+        }
+        else if (auth.Kind == AuthKind.Kerberos)
+        {
+            kerberos = auth.KerberosContext?.Invoke(host) ?? new SspiKerberosContext(host);
+            methods.Add(new GssapiWithMicAuthenticationMethod(user, kerberos));
+        }
+        else
+        {
+            if (string.IsNullOrEmpty(auth.Password))
+            {
+                throw new SshConnectException("no password entered");
+            }
+
+            var password = new PasswordAuthenticationMethod(user, auth.Password);
+            var keyboard = new KeyboardInteractiveAuthenticationMethod(user);
+            keyboard.AuthenticationPrompt += (_, e) =>
+            {
+                foreach (AuthenticationPrompt prompt in e.Prompts)
+                {
+                    prompt.Response = prompt.IsEchoed ? string.Empty : auth.Password;
+                }
+            };
+            methods.Add(password);
+            methods.Add(keyboard);
+        }
+
+        var connectionInfo = new ConnectionInfo(
+            connectHost,
+            connectPort,
+            user,
+            proxy?.Kind ?? ProxyTypes.None,
+            proxy?.Host,
+            proxy?.Port ?? 0,
+            proxy is { User.Length: > 0 } ? proxy.User : null,
+            proxy is { User.Length: > 0 } ? auth.ProxyPassword : null,
+            [.. methods])
+        {
+            Timeout = TimeSpan.FromSeconds(10),
+            ChannelCloseTimeout = TimeSpan.FromSeconds(5),
+        };
+        AllowList.Apply(connectionInfo, _options.Compression);
+        PreferKnownHostKeyTypes(connectionInfo, host, port, knownHosts);
+
+        var client = new SshClient(connectionInfo)
+        {
+            KeepAliveInterval = _options.KeepAlive > TimeSpan.Zero ? _options.KeepAlive : Timeout.InfiniteTimeSpan,
+        };
+        client.HostKeyReceived += (_, e) => VerifyHostKey(e, host, port, knownHosts, askHostKey);
+        client.ErrorOccurred += (_, e) => _lastError = OneLine(e.Exception.Message);
+
+        try
+        {
+            await Task.Run(client.Connect, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            (kerberos as IDisposable)?.Dispose();
+            string message = DescribeConnectError(ex, auth, host, port);
+            // After a refused key the server lists the methods that can still
+            // succeed; ssh(1) goes on to ask for a password when one is there.
+            bool passwordAllowed = auth.Kind == AuthKind.Key && ex is SshAuthenticationException &&
+                methods[0].AllowedAuthentications is { } allowed &&
+                allowed.Any(method => method is "password" or "keyboard-interactive");
+            DisposeKeys(keyFiles);
+            client.Dispose();
+            throw new SshConnectException(message, ex) { PasswordAllowed = passwordAllowed, Retryable = IsRetryable(ex) };
+        }
+
+        // The context's only use was authentication.
+        (kerberos as IDisposable)?.Dispose();
+
+        return (client, connectionInfo, keyFiles);
+    }
+
+    private void DisposeJump()
+    {
+        try
+        {
+            _jumpClient?.Dispose();
+        }
+        catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
+        {
+            // Shutdown best effort.
+        }
+
+        _jumpClient = null;
+        DisposeKeys(_jumpKeys);
+        _jumpKeys = null;
+    }
+
     private void StartForwards(SshClient client)
     {
         var active = new List<string>();
