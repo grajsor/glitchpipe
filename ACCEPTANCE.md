@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # tests, publish, then the 27 acceptance tests of the newer functions (~2 min)
-.\build.ps1 -Acceptance -Full         # all 39, the basic app's Regression set too (~4 min)
+.\build.ps1 -Acceptance               # tests, publish, then 27 acceptance tests (~2 min)
+.\build.ps1 -Acceptance -Full         # all 39, with the 12 long-running core tests (~4 min)
 ```
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -24,8 +24,8 @@ opens a window. Each test gets its own `known_hosts`, `sessions.json`,
 `settings.json`, `~/.ssh/config`, key folder and Credential Manager prefix;
 `%APPDATA%\ssh\recent.json` is restored, and the clipboard is snapshotted and
 put back in full around the copy and paste tests. Two tests stop and restart
-the fixture (`down.sh` / `up.sh`). Tests marked **R** are the basic app's
-`Regression` set and run only with `-Full`.
+the fixture (`down.sh` / `up.sh`). Tests marked **R** are the long-running
+core tests (`TestCategory=Regression`) and run only with `-Full`.
 
 ## Security
 

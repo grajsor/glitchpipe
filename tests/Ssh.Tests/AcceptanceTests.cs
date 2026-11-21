@@ -178,7 +178,7 @@ public sealed partial class AcceptanceTests
     // ================================================== connect and auth
 
     [TestMethod]
-    [TestCategory("Regression")] // the basic app: only with build.ps1 -Full
+    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Host_key_prompt_and_every_key_type()
     {
         await using AppDriver app = await StartAsync();
@@ -223,7 +223,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    [TestCategory("Regression")] // the basic app: only with build.ps1 -Full
+    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Encrypted_key_asks_for_its_passphrase_in_place()
     {
         await using AppDriver app = await StartAsync();
@@ -246,7 +246,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    [TestCategory("Regression")] // the basic app: only with build.ps1 -Full
+    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Password_keyboard_interactive_and_wrong_passwords()
     {
         await using AppDriver app = await StartAsync();
@@ -266,7 +266,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    [TestCategory("Regression")] // the basic app: only with build.ps1 -Full
+    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Changed_key_and_legacy_server_fail_inline_without_a_prompt()
     {
         await using AppDriver app = await StartAsync();
@@ -287,7 +287,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    [TestCategory("Regression")] // the basic app: only with build.ps1 -Full
+    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task A_new_key_type_for_a_known_host_is_announced_with_no_as_default()
     {
         await using AppDriver app = await StartAsync();
@@ -350,7 +350,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    [TestCategory("Regression")] // the basic app: only with build.ps1 -Full
+    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Ansi_256_and_truecolor_render_exactly()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
@@ -396,7 +396,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    [TestCategory("Regression")] // the basic app: only with build.ps1 -Full
+    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Programs_keys_paste_and_wide_characters()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
@@ -501,7 +501,7 @@ public sealed partial class AcceptanceTests
     // ========================================================= tabs, window
 
     [TestMethod]
-    [TestCategory("Regression")] // the basic app: only with build.ps1 -Full
+    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Five_tabs_and_a_server_going_away()
     {
         await using AppDriver app = await StartAsync();
@@ -724,7 +724,7 @@ public sealed partial class AcceptanceTests
         });
 
     [TestMethod]
-    [TestCategory("Regression")] // the basic app: only with build.ps1 -Full
+    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Double_click_and_shift_gestures_copy_the_selection()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
@@ -1470,7 +1470,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    [TestCategory("Regression")] // the basic app: only with build.ps1 -Full
+    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Cursor_blink_follows_the_windows_animation_setting()
     {
         // Reads the user's setting and never changes it: it is global desktop
@@ -2367,7 +2367,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    [TestCategory("Regression")] // the basic app: only with build.ps1 -Full
+    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task A_flood_stays_bounded_and_ctrl_c_is_prompt()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
@@ -2429,7 +2429,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    [TestCategory("Regression")] // the basic app: only with build.ps1 -Full
+    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Saved_sessions_round_trip_edit_and_delete()
     {
         await using (AppDriver app = await StartAsync())

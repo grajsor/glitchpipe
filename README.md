@@ -53,10 +53,9 @@ sitting on 2026-11-20, MobaXterm on 2026-11-21 (²).
   both are held back by the server's pseudo-terminal), and **19 % faster on
   colour**, on both days.
 - **CPU and memory against Windows Terminal vary between sittings.** On
-  2026-11-20 fkshh used 24 % less CPU and less memory (table). On 2026-11-21,
-  with the connect screen, it used 1.56–2.69 s of CPU against Windows
-  Terminal's 1.94–2.19 s, and about 290 MB against 216 MB: the connect screen
-  added about 44 MB (measured against the build before it). Being looked into.
+  2026-11-20 fkshh used 24 % less CPU and less memory (table). On 2026-11-21
+  it used 1.56–2.69 s of CPU against Windows Terminal's 1.94–2.19 s, and about
+  290 MB against 216 MB; about 44 MB of that is the connect screen.
 - **Where it loses:** memory against PuTTY (28 MB), SecureCRT and MobaXterm
   (115 MB each): fkshh carries .NET, WPF and the Windows Terminal renderer in
   one process. And CPU against MobaXterm (0.88 s against 1.72 s): MobaXterm is
@@ -297,8 +296,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # dotnet test, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the UI acceptance tests of the newer functions (~2 min, opens windows)
-.\build.ps1 -Acceptance -Full  # every acceptance test, the basic app's Regression set too (~4 min)
+.\build.ps1 -Acceptance        # then 27 UI acceptance tests (~2 min, opens windows)
+.\build.ps1 -Acceptance -Full  # all 39, with the 12 long-running core tests (~4 min)
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet
@@ -352,8 +351,9 @@ The 39 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The
-12 for the basic app are also `TestCategory=Regression` and run only with
-`-Full`. [ACCEPTANCE.md](ACCEPTANCE.md) maps every behaviour to its test and
+12 long-running core tests (host keys, every key type, colours, programs, a
+flood of output, five tabs, copy gestures, cursor blink) are also
+`TestCategory=Regression` and run only with `-Full`. [ACCEPTANCE.md](ACCEPTANCE.md) maps every behaviour to its test and
 lists what needs a person.
 
 The app reads these variables so tests never touch your own files or wait for
