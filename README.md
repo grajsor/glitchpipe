@@ -6,6 +6,23 @@ with folders, saved passwords and sessions that connect at startup, and a
 deliberately modern algorithm allow-list. One self-contained `.exe`, nothing to
 install.
 
+## Get it
+
+You need Windows 10/11 (x64), git and the [.NET 11 SDK](https://dotnet.microsoft.com/download).
+In PowerShell:
+
+```powershell
+git clone https://scm.safehex.se/bmr/shh.git fkshh
+cd fkshh
+.\build.ps1          # runs the tests, then builds .\Ssh.App.exe
+.\Ssh.App.exe
+```
+
+`.\build.ps1 -NoTest` skips the tests. The result is a single `Ssh.App.exe` in
+the repository folder; copy it anywhere you like (it needs no installer and no
+.NET runtime on the machine that runs it). Without WSL, the tests that need
+the WSL test server are skipped, not failed.
+
 ![The connect screen: saved sessions on the left, every option of the connection on the right](documentation/images/connect-screen.png)
 
 ## How fast
