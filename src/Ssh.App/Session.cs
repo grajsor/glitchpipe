@@ -65,6 +65,9 @@ public sealed record ConnectOptions
 
     /// <summary>Lend the server the local SSH agent (PLAN.md 3.10); off unless asked for.</summary>
     public bool ForwardAgent { get; init; }
+
+    /// <summary>Forward the server's X11 programs to this X server (PLAN.md 3.11); null is off.</summary>
+    public X11Display? X11 { get; init; }
 }
 
 /// <summary>
@@ -230,6 +233,9 @@ public sealed partial class Session : IAsyncDisposable
 
     /// <summary>The server accepted agent forwarding (asked for with <see cref="ConnectOptions.ForwardAgent"/>).</summary>
     public bool AgentForwarded { get; private set; }
+
+    /// <summary>The server accepted X11 forwarding (asked for with <see cref="ConnectOptions.X11"/>).</summary>
+    public bool X11Forwarded { get; private set; }
 
     /// <summary>The jump host's saved-session name, or empty.</summary>
     public string JumpDisplay { get; private set; } = string.Empty;
@@ -1447,6 +1453,17 @@ public sealed partial class Session : IAsyncDisposable
             {
                 client.ForwardAgent(SshAgent.OpenPipe);
                 AgentForwarded = InvokeChannel(channelType, channel, "SendAgentForwardingRequest") is true;
+            }
+
+            // X11 forwarding (PLAN.md 3.11): a one-time cookie for this
+            // connection; each x11 channel must present it (X11GateStream).
+            X11Forwarded = false;
+            if (_options.X11 is { } display)
+            {
+                byte[] cookie = X11GateStream.NewCookie();
+                client.ForwardX11(() => new X11GateStream(display, cookie));
+                X11Forwarded = InvokeChannel(
+                    channelType, channel, "SendX11ForwardingRequest", false, "MIT-MAGIC-COOKIE-1", X11GateStream.Hex(cookie), (uint)display.Screen) is true;
             }
 
             bool started = (bool)InvokeChannel(channelType, channel, "SendShellRequest")!;

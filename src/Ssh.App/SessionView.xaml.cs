@@ -351,8 +351,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ProxyPasswordField.Clear();
         ShowJumpChoices(session.Name, session.Jump);
         ForwardAgentCheck.IsChecked = session.ForwardAgent;
+        X11Field.Text = session.X11;
         ShowAdvanced(session.KeepAlive is not null || session.Compression is not null || session.Environment.Length > 0 ||
-            session.Forwards.Length > 0 || session.Proxy.Length > 0 || session.Jump.Length > 0 || session.ForwardAgent);
+            session.Forwards.Length > 0 || session.Proxy.Length > 0 || session.Jump.Length > 0 || session.ForwardAgent ||
+            session.X11.Length > 0);
         StartupCheck.IsChecked = session.Startup;
         bool saved = session.Auth == SavedSessionAuth.Password && session.Name.Length > 0 &&
             SavedPasswords.Exists(session.Target);
@@ -495,6 +497,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             Proxy = ProxyField.Text,
             Jump = FormJump(),
             ForwardAgent = ForwardAgentCheck.IsChecked == true,
+            X11 = X11Field.Text,
         }.Normalized();
         return SavedSession.TryValidate(session, out error);
     }
@@ -510,6 +513,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     /// <summary>The tab's connection asked to forward the agent: the status line says how that went, in Warn.</summary>
     private bool _forwardAgentAsked;
+
+    /// <summary>The X server the tab's connection asked to forward X11 to, or null.</summary>
+    private X11Display? _x11Asked;
 
     /// <summary>The jump list: none, then every other saved session; a name no longer saved stays, so it can be seen.</summary>
     private void ShowJumpChoices(string own, string selected)
@@ -1258,6 +1264,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             Forwards = ForwardsField.Text,
             Proxy = ProxyField.Text,
             ForwardAgent = ForwardAgentCheck.IsChecked == true,
+            X11 = X11Field.Text,
         };
         if (advanced.KeepAlive is < 0 or > AppSettings.MaxKeepAlive)
         {
@@ -1280,6 +1287,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ShowAdvanced(true);
             ShowMessage(forwardError, "Bad");
             ForwardsField.Focus();
+            return false;
+        }
+
+        if (!X11Display.TryParse(advanced.X11, out _, out string x11Error))
+        {
+            ShowAdvanced(true);
+            ShowMessage(x11Error, "Bad");
+            X11Field.Focus();
             return false;
         }
 
@@ -1332,6 +1347,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         ConnectOptions options = advanced.OptionsWith(AppSettings.Current) with { Jump = jump };
         _forwardAgentAsked = options.ForwardAgent;
+        _x11Asked = options.X11;
 
         if (target.StartsWith('@'))
         {
@@ -2442,13 +2458,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}" +
             (session.AgentForwarded ? " · agent forwarded" : string.Empty) +
             (_forwardAgentAsked && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
+            (session.X11Forwarded ? $" · X11 to {_x11Asked}" : string.Empty) +
+            (_x11Asked is not null && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty) +
             (session.JumpDisplay.Length > 0 ? $" · via jump {session.JumpDisplay}" : string.Empty) +
             (session.ProxyDisplay.Length > 0 ? $" · via {session.ProxyDisplay}" : string.Empty) +
             (session.CompressionAlgorithm == "zlib@openssh.com" ? " · zlib" : string.Empty) +
             (session.ActiveForwards.Count > 0 ? $" · fwd {string.Join(", ", session.ActiveForwards)}" : string.Empty) +
             (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +
             (session.RefusedEnvironment.Count > 0 ? $" · env not accepted: {string.Join(", ", session.RefusedEnvironment)}" : string.Empty);
-        StatusText.Foreground = session.RefusedEnvironment.Count > 0 || session.FailedForwards.Count > 0 || _forwardAgentAsked
+        StatusText.Foreground = session.RefusedEnvironment.Count > 0 || session.FailedForwards.Count > 0 || _forwardAgentAsked || _x11Asked is not null
             ? WarnBrush
             : DimBrush;
     }

@@ -388,6 +388,7 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
                                 <TextBlock Text="keepalive" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,12,0" />
@@ -464,6 +465,17 @@
                                           ToolTip="a saved session to go through; it must connect without asking (key, kerberos or a saved password)"
                                           automation:AutomationProperties.Name="Jump host"
                                           automation:AutomationProperties.AutomationId="JumpCombo" />
+
+                                <TextBlock Grid.Row="7" Text="X11 display" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <TextBox x:Name="X11Field"
+                                         Grid.Row="7"
+                                         Grid.Column="1"
+                                         Width="160"
+                                         Margin="0,3"
+                                         HorizontalAlignment="Left"
+                                         ToolTip="the X server on this PC to show the server's X11 programs on (localhost:0 for VcXsrv or X410); empty is off"
+                                         automation:AutomationProperties.Name="X11 display"
+                                         automation:AutomationProperties.AutomationId="X11Field" />
 
                                 <CheckBox x:Name="ForwardAgentCheck"
                                           Grid.Row="6"

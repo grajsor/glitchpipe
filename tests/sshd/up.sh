@@ -22,7 +22,7 @@ die() { printf 'up.sh: error: %s\n' "$*" >&2; exit 1; }
 
 # --- 1. packages -----------------------------------------------------------
 missing=()
-for p in openssh-server vim htop tmux python3 krb5-kdc krb5-admin-server krb5-user python3-gssapi; do
+for p in openssh-server vim htop tmux python3 krb5-kdc krb5-admin-server krb5-user python3-gssapi xauth x11-utils; do
   dpkg -s "$p" >/dev/null 2>&1 || missing+=("$p")
 done
 if ((${#missing[@]})); then

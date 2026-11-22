@@ -977,6 +977,51 @@ public sealed class LiveTests
         });
     }
 
+    // X11 forwarding (PLAN.md 3.11): a fake X server here records each setup
+    // packet it gets and refuses the client (byte 0, "Failed").
+
+    [TestMethod]
+    public async Task X11_reaches_the_local_x_server_only_with_the_sessions_cookie()
+    {
+        using var x = new FakeXServer();
+        Assert.IsTrue(X11Display.TryParse($"127.0.0.1:{x.Number}", out X11Display? display, out _));
+        (Session session, ShellCapture output) = await OpenWithOptionsAsync(new ConnectOptions { X11 = display });
+        await using (session)
+        {
+            Assert.IsTrue(session.X11Forwarded);
+
+            // A real X client with the cookie sshd gave it (xauth): through, cookie stripped.
+            await WriteAsync(session, "xdpyinfo >/dev/null 2>&1; echo xdone-$((3+4))\r");
+            Assert.IsTrue(await output.WaitForAsync("xdone-7", TimeSpan.FromSeconds(20)), output.Text);
+            lock (x.Setups)
+            {
+                CollectionAssert.AreEqual(new[] { (0, 0) }, x.Setups.ToArray(), "one setup, with no auth name or data");
+            }
+
+            // Another X11 client on the server with a wrong cookie never reaches the X server.
+            await WriteAsync(session,
+                "d=${DISPLAY#*:}; d=${d%.*}; exec 3<>/dev/tcp/127.0.0.1/$((6000+d)); " +
+                "printf 'l\\0\\13\\0\\0\\0\\22\\0\\20\\0\\0\\0MIT-MAGIC-COOKIE-1\\0\\0AAAAAAAAAAAAAAAA' >&3; " +
+                "timeout 3 cat <&3 | wc -c | sed 's/^/xbad-/'; exec 3>&-\r");
+            Assert.IsTrue(await output.WaitForAsync("xbad-0", TimeSpan.FromSeconds(20)), output.Text);
+            await Task.Delay(500);
+            lock (x.Setups)
+            {
+                Assert.AreEqual(1, x.Setups.Count, "the wrong cookie was not passed on");
+            }
+        }
+
+        // kbd.conf keeps X11Forwarding at its default, no.
+        var refused = new Session();
+        await using (refused)
+        {
+            await refused.ConnectAsync(
+                $"{PasswordUser}@{TestHost}:{KeyboardPort}", PasswordAuth(), 120, 40, NewKnownHostsPath(), _ => true,
+                options: new ConnectOptions { X11 = display });
+            Assert.IsFalse(refused.X11Forwarded);
+        }
+    }
+
     [TestMethod]
     public async Task An_agent_is_held_to_what_was_asked()
     {

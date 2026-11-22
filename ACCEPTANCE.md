@@ -54,7 +54,9 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | An agent is held to what was asked: a SHA-1 signature for a SHA-2 request is refused, a malformed answer is a message (never a crash), and `SSH_AUTH_SOCK` must be a plain pipe name | `LiveTests.An_agent_is_held_to_what_was_asked` |
 | A forwarded agent signs for the server: `ssh-add -l` there lists the agent's key, and an `ssh` there logs in with it (`rsa-sha2-512`) | `LiveTests.A_forwarded_agent_signs_for_the_server` |
 | Without forwarding the server has no agent; a server that refuses it is reported; nothing reaches the agent | `LiveTests.Without_forwarding_the_server_has_no_agent_and_a_refusal_is_reported` |
-| `agent` in the form needs neither key nor password, connects with the agent's key and is saved; `forward agent` shows `agent forwarded` and the server sees the key | `The_agent_logs_in_without_a_key_file_or_password` |
+| `agent` in the form needs neither key nor password, connects with the agent's key and is saved; `forward agent` shows `agent forwarded` and the server sees the key |
+| X11: `xdpyinfo` on the server reaches the local X server with its cookie stripped; a wrong cookie never reaches it; a server with `X11Forwarding no` is reported | `LiveTests.X11_reaches_the_local_x_server_only_with_the_sessions_cookie`, with `FakeXServer` |
+| X11 displays parse; the gate passes only the session's cookie, in either byte order, and strips it | `X11Tests` | `The_agent_logs_in_without_a_key_file_or_password` |
 | A refused key switches to password and asks, like ssh(1) | `A_refused_key_asks_for_the_password_like_ssh` |
 | A saved password connects without asking; a refused one says `the server refused the saved password` and waits | `Saved_password_connects_and_a_refused_one_asks` |
 | The Sessions page editor moves a saved password with the target and forgets it for key auth | `Page_editor_moves_and_forgets_a_saved_password` |
@@ -75,7 +77,7 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | Startup sessions open in their own tabs; one without a saved password waits in its tab | `Startup_sessions_connect_in_their_own_tabs` |
 | Every terminal type reaches `$TERM`; `COLORTERM=truecolor` is advertised | `LiveTests` |
 | A new default terminal size reaches a connected tab at once; a session's own size wins; the interface font is applied in place; a size of 99 is refused | `Fonts_follow_the_settings_and_the_session` |
-| `Show Advanced`: a bad environment line is refused; zlib, keepalive and a local forward reach the server; the status line shows `zlib`, the forward and the refused variable; the Sessions page editor keeps all of it | `Advanced_options_reach_the_server_and_are_kept` |
+| `Show Advanced`: a bad environment line is refused; zlib, keepalive, a local forward and X11 reach the server; the status line shows `zlib`, the forward, X11 and the refused variable; the Sessions page editor keeps all of it | `Advanced_options_reach_the_server_and_are_kept` |
 | Compression negotiates `zlib@openssh.com` and 200 000 lines arrive intact; off unless asked | `LiveTests.Compression_negotiates_zlib_and_output_survives` |
 | Environment variables are sent after `COLORTERM`; refused names are reported | `LiveTests.Environment_is_sent_and_refusals_are_named` |
 | Local and SOCKS5 forwards reach the server side; a remote forward brings a connection back; a taken port is named and the session stays | `LiveTests` (`Local_and_dynamic_…`, `A_remote_forward_…`, `A_forward_that_cannot_listen_…`) |
@@ -151,6 +153,8 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **Reconnect for real:** pull the network (or sleep the laptop) on a
       connected key session; the tab says `connection lost`, retries every
       15 s, and reconnects when the network is back.
+- [ ] **X11 for real:** with VcXsrv (access control off) or X410 running,
+      `X11 display` `localhost:0` and `xeyes` on the server opens a window here.
 - [ ] **A forward to the outside:** `L 0.0.0.0:8080:…` listens on the LAN
       (Windows Firewall asks), `L 8080:…` does not.
 - [ ] **Browse…** opens the native file dialog in the key folder and the file

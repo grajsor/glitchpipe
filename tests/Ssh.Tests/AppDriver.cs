@@ -313,7 +313,11 @@ internal sealed class AppDriver : IAsyncDisposable
         dialog.FindFirst(TreeScope.Descendants, new AndCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
             new PropertyCondition(AutomationElement.NameProperty, name)))
-        ?? throw new InvalidOperationException($"dialog button {name} not found");
+        ?? throw new InvalidOperationException(
+            $"dialog button {name} not found in '{dialog.Current.Name}'; it has: " +
+            string.Join(", ", dialog.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button))
+                .Cast<AutomationElement>().Select(button => $"'{button.Current.Name}'")) +
+            $"; text: {DialogText(dialog)}");
 
     public static async Task WaitAsync(Func<bool> condition, TimeSpan timeout, string what)
     {
@@ -372,7 +376,10 @@ internal sealed class AppDriver : IAsyncDisposable
             new PropertyCondition(AutomationElement.AutomationIdProperty, "1148")))
             ?? throw new InvalidOperationException("the file dialog has no file name box");
         ((ValuePattern)name.GetCurrentPattern(ValuePattern.Pattern)).SetValue(path);
-        Click(DialogButton(dialog, "Open"));
+        // Open is a button, a split button or (while the folder loads) a pane,
+        // depending on the moment: press the dialog's own OK (WM_COMMAND IDOK)
+        // instead, a message to the app's own window.
+        _ = PostMessage(new IntPtr(dialog.Current.NativeWindowHandle), 0x0111, 1, 0);
         await WaitAsync(() => Dialog() is null, TimeSpan.FromSeconds(10), "the file dialog to close");
     }
 

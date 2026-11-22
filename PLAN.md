@@ -17,10 +17,10 @@ password, keyboard-interactive and Kerberos authentication; saved sessions in fo
 Credential Manager; import from `~/.ssh/config`; sessions that connect at
 startup; reconnect after a lost connection; per-connection keepalive,
 compression, environment variables, port forwarding, a proxy, a jump host,
-agent forwarding and terminal font; a settings page for the defaults and the interface font.
+agent and X11 forwarding and terminal font; a settings page for the defaults and the interface font.
 
-**Not in the app:** X11 forwarding, Kerberos delegation (both planned,
-section 11), host certificates
+**Not in the app:** Kerberos delegation (planned, section 11), host
+certificates
 (`@cert-authority`), SFTP, `Match` blocks, a light theme. Adding anything is a change
 to this file first.
 
@@ -105,9 +105,10 @@ fallback to a password.
 **SSH.NET has neither GSS-API nor agent forwarding** and keeps what they
 would need internal. It is built from upstream's 2026.0.1 tag, fetched by
 commit, with `external/sshnet/fkshh.patch` (Kerberos: `IGssapiContext`,
-`GssapiWithMicAuthenticationMethod`, messages 60–66; agent forwarding:
-`SshClient.ForwardAgent`, the `auth-agent-req@openssh.com` request and
-`auth-agent@openssh.com` channels), as package `SSH.NET 2026.0.1-fkshh.1`,
+`GssapiWithMicAuthenticationMethod`, messages 60–66; agent and X11
+forwarding: `SshClient.ForwardAgent` and `ForwardX11`, the
+`auth-agent-req@openssh.com` request, and server-opened
+`auth-agent@openssh.com` and `x11` channels bound to a stream), as package `SSH.NET 2026.0.1-fkshh.1`,
 the only source for SSH.NET (`nuget.config`). The patch is written to be
 offered upstream; what upstream takes leaves it.
 
@@ -211,6 +212,7 @@ them shown. Empty or `default` means the settings page's value.
 | proxy | section 3.8 |
 | jump host | section 3.9 |
 | forward agent | section 3.10 |
+| X11 display | section 3.11 |
 
 The status line shows `zlib` when it was negotiated and names refused
 variables (`env not accepted: …`, in `Warn`).
@@ -328,6 +330,24 @@ that server can too while the session lasts. Keys never leave the agent.
 - `forwardAgent` in `sessions.json`; per session, with no settings-page
   default, so it is always a choice for that server.
 
+### 3.11 X11 forwarding
+
+`X11 display` under `Show Advanced`: empty is off; `localhost:0` is the X
+server on this PC (VcXsrv, X410), reached at TCP port 6000 + the number, as
+`ssh -X`.
+
+- **A one-time cookie.** The `x11-req` request (before the shell) carries a
+  fresh random `MIT-MAGIC-COOKIE-1`; sshd hands it to the server's programs
+  through `xauth`. Each `x11` channel the server then opens must start with
+  that cookie: only then is the local X server dialled, with the cookie
+  stripped, so it sees an ordinary local client. Anything else closes the
+  channel without reaching the X server.
+- The local X server must accept local clients without its own cookie
+  (VcXsrv with access control off, X410 as installed).
+- The status line says `X11 to localhost:0`, in `Warn`, or `X11 forwarding
+  refused` (`X11Forwarding no`).
+- `x11` in `sessions.json`; per session.
+
 ## 4. Saved sessions
 
 ### 4.1 `sessions.json`
@@ -368,6 +388,7 @@ secret.
 | `proxy` | as in 3.8; empty is none |
 | `jump` | another saved session's name, as in 3.9; empty is none |
 | `forwardAgent` | as in 3.10; false when missing |
+| `x11` | an X11 display as in 3.11; empty is off |
 
 **Loading and saving:**
 
@@ -526,7 +547,7 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 - **Unit** for pure logic: `known_hosts`, the allow-list, parsers (config,
   environment, forwards), the stores.
 - **Live,** against the WSL sshd fixture (`tests/sshd/up.sh`): instances on
-  2222 (modern; it also trusts the fixture's user CA), 2223
+  2222 (modern; it also trusts the fixture's user CA and forwards X11), 2223
   (keyboard-interactive), 2224 (legacy only) and 2225 (Kerberos), and a
   private MIT realm `SSHTEST.TEST` (KDC on 127.0.0.1:8888,
   everything in `tests/sshd/out/krb5`). Windows cannot reach that KDC without
@@ -558,15 +579,14 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 | A proxy password leaks through the URL or the file | the URL takes no password; it is typed or in Credential Manager |
 | A jump host's tunnel gets trusted in place of the target | the target's host key is checked under the target's own name |
 | A forwarded agent signs for whoever is root on the server | off by default, per session only, and shown in `Warn` in the status line while on |
+| Anyone on the server reaches the local X server through the forwarding | only connections with the session's one-time cookie get through; off by default and shown in `Warn` |
 | Kerberos through SSPI cannot be automated here | MIT GSS-API in WSL proves the protocol; SSPI against a domain host is on the manual list |
 
 ## 11. Next
 
 In order, each with its tests before the next:
 
-1. **X11 forwarding,** off by default and shown in the status line while on
-   (SSH.NET patch work, like agent forwarding).
-2. **Kerberos delegation,** off by default, per connection.
-3. **Benchmarks** for the options above against the current numbers.
+1. **Kerberos delegation,** off by default, per connection.
+2. **Benchmarks** for the options above against the current numbers.
 
 Later, if asked: nested folders, SFTP as a second view.

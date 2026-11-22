@@ -14,7 +14,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Upstream 2026.0.1 + external/sshnet/fkshh.patch (Kerberos, agent forwarding); nuget.config. -->
+    <!-- Upstream 2026.0.1 + external/sshnet/fkshh.patch (Kerberos, agent and X11 forwarding); nuget.config. -->
     <PackageReference Include="SSH.NET" Version="2026.0.1-fkshh.1" />
     <!--
       The Windows Terminal control (native VT parser and renderer). The NuGet

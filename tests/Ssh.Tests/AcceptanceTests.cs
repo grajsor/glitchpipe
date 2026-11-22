@@ -1259,9 +1259,11 @@ public sealed partial class AcceptanceTests
         }
 
         app.SetValue("ForwardsField", $"L {forward}:127.0.0.1:2222");
-        StringAssert.EndsWith(
-            await app.ConnectAsync(Modern, keyPath: Out("client_ed25519")),
-            $" · zlib · fwd L {forward} · env not accepted: FKSHH_NOT_ACCEPTED");
+        using var x = new FakeXServer();
+        app.SetValue("X11Field", $"127.0.0.1:{x.Number}");
+        string status = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+        StringAssert.EndsWith(status, $" · zlib · fwd L {forward} · env not accepted: FKSHH_NOT_ACCEPTED");
+        StringAssert.Contains(status, $" · X11 to 127.0.0.1:{x.Number}");
         using (var client = new System.Net.Sockets.TcpClient())
         {
             await client.ConnectAsync(System.Net.IPAddress.Loopback, forward);
@@ -1292,6 +1294,7 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(row.GetProperty("compression").GetBoolean());
         Assert.AreEqual("LC_FKSHH_UI=from the form\nFKSHH_NOT_ACCEPTED=1", row.GetProperty("environment").GetString());
         Assert.AreEqual($"L {forward}:127.0.0.1:2222", row.GetProperty("forwards").GetString());
+        Assert.AreEqual($"127.0.0.1:{x.Number}", row.GetProperty("x11").GetString());
     }
 
     [TestMethod]

@@ -82,6 +82,9 @@ public sealed record SavedSession
     /// <summary>Lend the server the local SSH agent (PLAN.md 3.10).</summary>
     public bool ForwardAgent { get; init; }
 
+    /// <summary>The X server to forward X11 to (<c>localhost:0</c>); empty is off (PLAN.md 3.11).</summary>
+    public string X11 { get; init; } = string.Empty;
+
     /// <summary>The name of the saved session to go through (PLAN.md 3.9); empty connects directly.</summary>
     public string Jump { get; init; } = string.Empty;
 
@@ -101,6 +104,7 @@ public sealed record SavedSession
             Forwards = PortForward.TryParseAll(Forwards, out IReadOnlyList<PortForward> forwards, out _) ? forwards : [],
             Proxy = ParsedProxy,
             ForwardAgent = ForwardAgent,
+            X11 = X11Display.TryParse(X11, out X11Display? display, out _) ? display : null,
         };
     }
 
@@ -336,7 +340,8 @@ public sealed record SavedSession
 
         if (!TryParseEnvironment(session.Environment, out _, out error) ||
             !PortForward.TryParseAll(session.Forwards, out _, out error) ||
-            !ProxySetting.TryParse(session.Proxy, out _, out error))
+            !ProxySetting.TryParse(session.Proxy, out _, out error) ||
+            !X11Display.TryParse(session.X11, out _, out error))
         {
             return false;
         }
@@ -377,6 +382,7 @@ public sealed record SavedSession
         Forwards = Forwards.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         Proxy = Proxy.Trim(),
         Jump = Jump.Trim(),
+        X11 = X11.Trim(),
     };
 }
 
@@ -658,6 +664,7 @@ public sealed class SavedSessionStore
             Proxy = json.Proxy ?? string.Empty,
             Jump = json.Jump ?? string.Empty,
             ForwardAgent = json.ForwardAgent ?? false,
+            X11 = json.X11 ?? string.Empty,
         };
         return true;
     }
@@ -750,6 +757,7 @@ public sealed class SavedSessionStore
         Proxy = session.Proxy,
         Jump = session.Jump,
         ForwardAgent = session.ForwardAgent,
+        X11 = session.X11,
     };
 
     private string FileName => Path.GetFileName(FilePath);
@@ -800,6 +808,8 @@ public sealed class SavedSessionStore
         public string? Jump { get; init; }
 
         public bool? ForwardAgent { get; init; }
+
+        public string? X11 { get; init; }
 
         public bool? Startup { get; init; }
 

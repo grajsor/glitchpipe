@@ -1,0 +1,111 @@
+using System.Buffers.Binary;
+using System.Text;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Ssh.App;
+
+namespace Ssh.Tests;
+
+[TestClass]
+public sealed class X11Tests
+{
+    /// <summary>An X11 connection setup as a client writes it (X Window System protocol, section 8).</summary>
+    public static byte[] Setup(bool little, string name, byte[] data)
+    {
+        var packet = new List<byte> { (byte)(little ? 'l' : 'B'), 0 };
+        void Add16(int value)
+        {
+            byte[] two = new byte[2];
+            if (little)
+            {
+                BinaryPrimitives.WriteUInt16LittleEndian(two, (ushort)value);
+            }
+            else
+            {
+                BinaryPrimitives.WriteUInt16BigEndian(two, (ushort)value);
+            }
+
+            packet.AddRange(two);
+        }
+
+        Add16(11);
+        Add16(0);
+        Add16(name.Length);
+        Add16(data.Length);
+        Add16(0);
+        packet.AddRange(Encoding.ASCII.GetBytes(name));
+        packet.AddRange(new byte[((name.Length + 3) & ~3) - name.Length]);
+        packet.AddRange(data);
+        packet.AddRange(new byte[((data.Length + 3) & ~3) - data.Length]);
+        return [.. packet];
+    }
+
+    [TestMethod]
+    [DataRow("localhost:0", "localhost", 0, 0, 6000)]
+    [DataRow("127.0.0.1:10.1", "127.0.0.1", 10, 1, 6010)]
+    [DataRow("  localhost:42 ", "localhost", 42, 0, 6042)]
+    public void Displays_parse(string text, string host, int number, int screen, int port)
+    {
+        Assert.IsTrue(X11Display.TryParse(text, out X11Display? display, out string error), error);
+        Assert.AreEqual(new X11Display(host, number, screen), display);
+        Assert.AreEqual(port, display!.Port);
+    }
+
+    [TestMethod]
+    [DataRow(":0")]
+    [DataRow("localhost")]
+    [DataRow("localhost:x")]
+    [DataRow("localhost:0.1.2")]
+    [DataRow("::1:0")]
+    [DataRow("local host:0")]
+    [DataRow("localhost:70000")]
+    public void Bad_displays_are_refused(string text)
+    {
+        Assert.IsFalse(X11Display.TryParse(text, out _, out string error), text);
+        StringAssert.StartsWith(error, "X11 display: ");
+    }
+
+    [TestMethod]
+    public void Empty_is_no_forwarding()
+    {
+        Assert.IsTrue(X11Display.TryParse(" ", out X11Display? display, out _));
+        Assert.IsNull(display);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void Only_the_sessions_cookie_passes_and_it_is_stripped(bool little)
+    {
+        byte[] cookie = X11GateStream.NewCookie();
+        using var gate = new X11GateStream(new X11Display("localhost", 0, 0), cookie);
+        byte[] good = [.. Setup(little, "MIT-MAGIC-COOKIE-1", cookie), 1, 2, 3];
+
+        Assert.IsTrue(gate.TryCheck(good, out byte[]? setup, out byte[]? rest));
+        Assert.AreEqual(12, setup!.Length, "the header alone");
+        Assert.AreEqual(0, setup[6] | setup[7] | setup[8] | setup[9], "no auth name or data for the X server");
+        Assert.AreEqual(good[0], setup[0], "byte order kept");
+        CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, rest, "what followed the setup goes on");
+
+        byte[] wrong = (byte[])cookie.Clone();
+        wrong[0] ^= 1;
+        Assert.IsTrue(gate.TryCheck(Setup(little, "MIT-MAGIC-COOKIE-1", wrong), out setup, out _));
+        Assert.IsNull(setup, "another cookie");
+        Assert.IsTrue(gate.TryCheck(Setup(little, "XDM-AUTHORIZATION-1", cookie), out setup, out _));
+        Assert.IsNull(setup, "another scheme");
+        Assert.IsTrue(gate.TryCheck(Setup(little, "", []), out setup, out _));
+        Assert.IsNull(setup, "no cookie at all");
+
+        Assert.IsFalse(gate.TryCheck(good[..20], out _, out _), "half a packet waits for the rest");
+        Assert.IsTrue(gate.TryCheck("GET / HTTP/1.1\r\n"u8.ToArray(), out setup, out _));
+        Assert.IsNull(setup, "not X11");
+    }
+
+    [TestMethod]
+    public void The_request_carries_the_cookie_as_hex()
+    {
+        byte[] cookie = [0x00, 0xAB, 0x10, 0xFF];
+        Assert.AreEqual("00ab10ff", Encoding.ASCII.GetString(X11GateStream.Hex(cookie)));
+        Assert.AreEqual(16, X11GateStream.NewCookie().Length);
+        Assert.AreNotEqual(Convert.ToHexString(X11GateStream.NewCookie()), Convert.ToHexString(X11GateStream.NewCookie()), "fresh each time");
+    }
+}

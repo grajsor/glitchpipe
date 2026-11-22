@@ -158,6 +158,7 @@ them shown. Empty (or `default`) uses the [Settings](#settings) page's value.
 | forwards | port forwards, one per line, as OpenSSH writes them (below) |
 | proxy | `socks5://host:1080`, `socks4://host:1080` or `http://[user@]host:3128` to reach the server through a proxy (below) |
 | jump host | another saved session to go through first, like `ssh -J` (below) |
+| X11 display | `localhost:0` shows the server's X11 programs on the X server on this PC (VcXsrv, X410), like `ssh -X`; empty is off (below) |
 | forward agent | lends the server your SSH agent, like `ssh -A`: an `ssh` or `git` there can use your keys. Anyone with root on that server can too while you are connected, so it is off unless you tick it, and the status line says `agent forwarded` |
 
 ```
@@ -181,6 +182,12 @@ password: type it in the **password** box next to the proxy. It never goes in
 the URL; **Save** keeps it in Windows Credential Manager
 (`ssh:proxy:user@host:port`), and it is forgotten when no saved session uses
 that proxy any more. The status line shows `via http proxy.corp:3128`.
+
+**X11** goes to the X server on this PC: start VcXsrv (with "Disable access
+control") or X410, set `X11 display` to `localhost:0`, and `xeyes` on the
+server opens here. fkshh gives the server a one-time cookie and lets through
+only X11 connections that carry it, so other users on the server can't reach
+your X server; the status line says `X11 to localhost:0`.
 
 **A jump host** is another saved session: fkshh connects to it first, then to
 the server through it. Each host's key is checked under its own name, so a
@@ -344,7 +351,7 @@ The fixture runs in WSL:
 
 | Instance | Port | Auth |
 |---|---|---|
-| modern | 2222 | key, certificate (it trusts the fixture's user CA) or password, allow-list algorithms only |
+| modern | 2222 | key, certificate (it trusts the fixture's user CA) or password, allow-list algorithms only; X11 forwarding on |
 | kbd | 2223 | key or keyboard-interactive password |
 | legacy | 2224 | legacy algorithms only, so the client must refuse at key exchange |
 | kerberos | 2225 | Kerberos (`gssapi-with-mic`) or password; no keys |
@@ -364,7 +371,7 @@ field at the **absolute path** of `tests\sshd\out\client_ed25519` (or
 `client_ecdsa384`, `client_rsa3072`, `client_ed25519_enc`); those keys are
 not in the `~/.ssh/id_*` list.
 
-The 202 unit and live tests cover `known_hosts`, the allow-list as applied,
+The 217 unit and live tests cover `known_hosts`, the allow-list as applied,
 the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the `~/.ssh/config`
 reader (cross-checked with `ssh -G`), the environment and forward parsers, and
@@ -376,7 +383,8 @@ jump hosts (both host keys, an unreachable target, a refused or encrypted jump
 login), certificates (ed25519 and RSA, another principal, another key, no
 SHA-1), the agent (a test agent on its own pipe: ed25519, RSA with SHA-512, a
 certificate, none, empty, refused, a downgraded signature, a malformed answer;
-and forwarded to the server), telling
+and forwarded to the server), X11 forwarding (through with the cookie, which
+the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
 The 42 acceptance tests (`TestCategory=Acceptance`, only with
@@ -424,7 +432,7 @@ warns about this mode (`NETSDK1244`); that is expected, not an error.
 The published folder then contains exactly one file:
 
 ```
-Ssh.App.exe   152,858,767 bytes (145.8 MiB)
+Ssh.App.exe   152,867,471 bytes (145.8 MiB)
 ```
 
 The exe is unsigned, so SmartScreen may show "Windows protected your PC" for a
@@ -489,8 +497,8 @@ connected tabs running `top` use about 264 MB, all in one process.
 and keeps what they would need internal. `external/sshnet/build.ps1` fetches
 upstream's 2026.0.1 tag by commit, applies `external/sshnet/fkshh.patch`
 (Kerberos: `IGssapiContext`, `GssapiWithMicAuthenticationMethod`, the RFC
-4462 messages; agent forwarding: `SshClient.ForwardAgent` and the
-`auth-agent@openssh.com` channels) and packs `SSH.NET 2026.0.1-fkshh.1` into `external/sshnet/packages`
+4462 messages; agent and X11 forwarding: `SshClient.ForwardAgent` and
+`ForwardX11`, and server-opened channels bound to a stream) and packs `SSH.NET 2026.0.1-fkshh.1` into `external/sshnet/packages`
 (gitignored), which `nuget.config` makes the only source for SSH.NET. A change
 to the patch needs a new version there and in `Ssh.App.csproj`, because NuGet
 caches packages by version. On Windows the tokens come from SSPI through
@@ -554,12 +562,12 @@ PLAN.md             what the app is and how it behaves
 ACCEPTANCE.md       every behaviour and its test; the manual list
 DESIGNGUIDE.md      the look
 src/Ssh.App/        the app: Session.cs (connection, auth, forwards, reconnect signal),
-                    KnownHosts.cs, AllowList.cs, Kerberos.cs, PortForward.cs,
+                    KnownHosts.cs, AllowList.cs, Kerberos.cs, Agent.cs, X11.cs, PortForward.cs,
                     TerminalBridge.cs, PasteFilter.cs, SavedSession.cs, SavedPasswords.cs,
                     SshConfig.cs, AppSettings.cs, SessionView (a tab), SessionsPage,
                     SettingsPage, MainWindow, Theme.xaml
 tests/Ssh.Tests/    unit, live (WSL fixture) and acceptance (real exe) tests, Benchmarks
 tests/sshd/         the WSL fixture: up.sh, down.sh, four sshd configs, gss_client.sh/.py
-external/sshnet/    fkshh.patch, build.ps1: SSH.NET with Kerberos and agent forwarding
+external/sshnet/    fkshh.patch, build.ps1: SSH.NET with Kerberos, agent and X11 forwarding
 documentation/      BENCHMARKS.md, images
 ```

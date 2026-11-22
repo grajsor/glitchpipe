@@ -1,6 +1,6 @@
 #!/usr/bin/env pwsh
 # external/sshnet/build.ps1 - build SSH.NET with fkshh.patch (Kerberos through
-# gssapi-with-mic, agent forwarding) into external/sshnet/packages, which nuget.config uses as
+# gssapi-with-mic, agent and X11 forwarding) into external/sshnet/packages, which nuget.config uses as
 # the only source for SSH.NET. Idempotent: does nothing when the package is there.
 #
 # The source is upstream's 2026.0.1 tag, fetched by commit so it cannot move.

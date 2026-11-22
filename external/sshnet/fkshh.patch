@@ -1,111 +1,3 @@
-diff --git a/src/Renci.SshNet/Channels/ChannelAgentForwarding.cs b/src/Renci.SshNet/Channels/ChannelAgentForwarding.cs
-new file mode 100644
-index 0000000..8c26749
---- /dev/null
-+++ b/src/Renci.SshNet/Channels/ChannelAgentForwarding.cs
-@@ -0,0 +1,102 @@
-+using System;
-+using System.IO;
-+
-+using Renci.SshNet.Messages.Connection;
-+
-+namespace Renci.SshNet.Channels
-+{
-+    /// <summary>
-+    /// An "auth-agent@openssh.com" channel: bytes from the server go to the
-+    /// client's agent stream and the agent's answers go back.
-+    /// </summary>
-+    internal sealed class ChannelAgentForwarding : ServerChannel
-+    {
-+        private Stream _agent;
-+
-+        internal ChannelAgentForwarding(ISession session,
-+                                        uint localChannelNumber,
-+                                        uint localWindowSize,
-+                                        uint localPacketSize,
-+                                        uint remoteChannelNumber,
-+                                        uint remoteWindowSize,
-+                                        uint remotePacketSize)
-+            : base(session,
-+                   localChannelNumber,
-+                   localWindowSize,
-+                   localPacketSize,
-+                   remoteChannelNumber,
-+                   remoteWindowSize,
-+                   remotePacketSize)
-+        {
-+        }
-+
-+        /// <summary>
-+        /// Gets the type of the channel.
-+        /// </summary>
-+        public override ChannelTypes ChannelType
-+        {
-+            get { return ChannelTypes.AuthAgent; }
-+        }
-+
-+        /// <summary>
-+        /// Opens the agent, confirms the channel, and copies the agent's answers
-+        /// to the server until either side closes. Refuses the channel when the
-+        /// agent cannot be opened.
-+        /// </summary>
-+        /// <param name="openAgent">Opens a connection to the client's SSH agent.</param>
-+        public void Bind(Func<Stream> openAgent)
-+        {
-+            try
-+            {
-+                _agent = openAgent();
-+            }
-+            catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException or InvalidOperationException)
-+            {
-+                SendMessage(new ChannelOpenFailureMessage(RemoteChannelNumber, "no SSH agent", ChannelOpenFailureMessage.ConnectFailed, "en"));
-+                return;
-+            }
-+
-+            SendMessage(new ChannelOpenConfirmationMessage(RemoteChannelNumber, LocalWindowSize, LocalPacketSize, LocalChannelNumber));
-+
-+            var buffer = new byte[RemotePacketSize];
-+            try
-+            {
-+                int read;
-+                while ((read = _agent.Read(buffer, 0, buffer.Length)) > 0)
-+                {
-+                    SendData(buffer, 0, read);
-+                }
-+            }
-+            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
-+            {
-+                // The channel or the agent closed.
-+            }
-+        }
-+
-+        /// <inheritdoc/>
-+        protected override void OnData(ArraySegment<byte> data)
-+        {
-+            base.OnData(data);
-+
-+            try
-+            {
-+                _agent?.Write(data.Array, data.Offset, data.Count);
-+                _agent?.Flush();
-+            }
-+            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
-+            {
-+                // The agent went away; closing the channel follows.
-+            }
-+        }
-+
-+        /// <inheritdoc/>
-+        protected override void Close()
-+        {
-+            base.Close();
-+
-+            var agent = _agent;
-+            _agent = null;
-+            agent?.Dispose();
-+        }
-+    }
-+}
 diff --git a/src/Renci.SshNet/Channels/ChannelSession.cs b/src/Renci.SshNet/Channels/ChannelSession.cs
 index 47442d7..176a165 100644
 --- a/src/Renci.SshNet/Channels/ChannelSession.cs
@@ -131,6 +23,118 @@ index 47442d7..176a165 100644
          /// <summary>
          /// Sends the X11 forwarding request.
          /// </summary>
+diff --git a/src/Renci.SshNet/Channels/ChannelStreamForwarding.cs b/src/Renci.SshNet/Channels/ChannelStreamForwarding.cs
+new file mode 100644
+index 0000000..38a10a9
+--- /dev/null
++++ b/src/Renci.SshNet/Channels/ChannelStreamForwarding.cs
+@@ -0,0 +1,106 @@
++﻿using System;
++using System.IO;
++using System.Net.Sockets;
++
++using Renci.SshNet.Messages.Connection;
++
++namespace Renci.SshNet.Channels
++{
++    /// <summary>
++    /// A channel the server opened ("auth-agent@openssh.com", "x11") bound to a
++    /// local stream: bytes from the server go to the stream and its answers go back.
++    /// </summary>
++    internal sealed class ChannelStreamForwarding : ServerChannel
++    {
++        private readonly ChannelTypes _channelType;
++        private Stream _agent;
++
++        internal ChannelStreamForwarding(ISession session,
++                                         ChannelTypes channelType,
++                                        uint localChannelNumber,
++                                        uint localWindowSize,
++                                        uint localPacketSize,
++                                        uint remoteChannelNumber,
++                                        uint remoteWindowSize,
++                                        uint remotePacketSize)
++            : base(session,
++                   localChannelNumber,
++                   localWindowSize,
++                   localPacketSize,
++                   remoteChannelNumber,
++                   remoteWindowSize,
++                   remotePacketSize)
++        {
++            _channelType = channelType;
++        }
++
++        /// <summary>
++        /// Gets the type of the channel.
++        /// </summary>
++        public override ChannelTypes ChannelType
++        {
++            get { return _channelType; }
++        }
++
++        /// <summary>
++        /// Opens the local end, confirms the channel, and copies the local end's
++        /// answers to the server until either side closes. Refuses the channel
++        /// when the local end cannot be opened.
++        /// </summary>
++        /// <param name="openAgent">Opens the local end (the SSH agent, the X server).</param>
++        public void Bind(Func<Stream> openAgent)
++        {
++            try
++            {
++                _agent = openAgent();
++            }
++            catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException or InvalidOperationException or SocketException)
++            {
++                SendMessage(new ChannelOpenFailureMessage(RemoteChannelNumber, "the client could not connect", ChannelOpenFailureMessage.ConnectFailed, "en"));
++                return;
++            }
++
++            SendMessage(new ChannelOpenConfirmationMessage(RemoteChannelNumber, LocalWindowSize, LocalPacketSize, LocalChannelNumber));
++
++            var buffer = new byte[RemotePacketSize];
++            try
++            {
++                int read;
++                while ((read = _agent.Read(buffer, 0, buffer.Length)) > 0)
++                {
++                    SendData(buffer, 0, read);
++                }
++            }
++            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
++            {
++                // The channel or the local end closed.
++            }
++        }
++
++        /// <inheritdoc/>
++        protected override void OnData(ArraySegment<byte> data)
++        {
++            base.OnData(data);
++
++            try
++            {
++                _agent?.Write(data.Array, data.Offset, data.Count);
++                _agent?.Flush();
++            }
++            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
++            {
++                // The local end went away; closing the channel follows.
++            }
++        }
++
++        /// <inheritdoc/>
++        protected override void Close()
++        {
++            base.Close();
++
++            var agent = _agent;
++            _agent = null;
++            agent?.Dispose();
++        }
++    }
++}
 diff --git a/src/Renci.SshNet/Channels/ChannelTypes.cs b/src/Renci.SshNet/Channels/ChannelTypes.cs
 index cd5e0ed..0d4abf8 100644
 --- a/src/Renci.SshNet/Channels/ChannelTypes.cs
@@ -391,21 +395,22 @@ index 0000000..89d9572
 +    }
 +}
 diff --git a/src/Renci.SshNet/ISession.cs b/src/Renci.SshNet/ISession.cs
-index 7c40ba9..76c775d 100644
+index 7c40ba9..2d403b7 100644
 --- a/src/Renci.SshNet/ISession.cs
 +++ b/src/Renci.SshNet/ISession.cs
-@@ -104,6 +104,15 @@ internal interface ISession : IDisposable
+@@ -104,6 +104,16 @@ internal interface ISession : IDisposable
          /// </returns>
          IChannelForwardedTcpip CreateChannelForwardedTcpip(uint remoteChannelNumber, uint remoteWindowSize, uint remoteChannelDataPacketSize);
  
 +        /// <summary>
-+        /// Creates an "auth-agent@openssh.com" channel for a channel the server opened.
++        /// Creates a channel bound to a local stream for a channel the server opened.
 +        /// </summary>
++        /// <param name="channelType">The channel's type: <see cref="ChannelTypes.AuthAgent"/> or <see cref="ChannelTypes.X11"/>.</param>
 +        /// <param name="remoteChannelNumber">The server's channel number.</param>
 +        /// <param name="remoteWindowSize">The server's window size.</param>
 +        /// <param name="remoteChannelDataPacketSize">The server's maximum packet size.</param>
 +        /// <returns>The channel, not yet confirmed.</returns>
-+        ChannelAgentForwarding CreateChannelAgentForwarding(uint remoteChannelNumber, uint remoteWindowSize, uint remoteChannelDataPacketSize);
++        ChannelStreamForwarding CreateChannelStreamForwarding(ChannelTypes channelType, uint remoteChannelNumber, uint remoteWindowSize, uint remoteChannelDataPacketSize);
 +
          /// <summary>
          /// Disconnects from the server.
@@ -857,7 +862,7 @@ index 0000000..79568ba
 +    }
 +}
 diff --git a/src/Renci.SshNet/Session.cs b/src/Renci.SshNet/Session.cs
-index ac548b2..0b801cc 100644
+index ac548b2..458715b 100644
 --- a/src/Renci.SshNet/Session.cs
 +++ b/src/Renci.SshNet/Session.cs
 @@ -402,6 +402,11 @@ public string ClientVersion
@@ -884,22 +889,25 @@ index ac548b2..0b801cc 100644
          /// <summary>
          /// Called when <see cref="GlobalRequestMessage"/> message received.
          /// </summary>
-@@ -2184,6 +2194,26 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
+@@ -2184,6 +2194,29 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
              return new ChannelDirectTcpip(this, NextChannelNumber, InitialLocalWindowSize, LocalChannelDataPacketSize);
          }
  
 +        /// <summary>
-+        /// Creates an "auth-agent@openssh.com" channel for a channel the server opened.
++        /// Creates a channel bound to a local stream for a channel the server opened.
 +        /// </summary>
++        /// <param name="channelType">The channel's type: <see cref="ChannelTypes.AuthAgent"/> or <see cref="ChannelTypes.X11"/>.</param>
 +        /// <param name="remoteChannelNumber">The server's channel number.</param>
 +        /// <param name="remoteWindowSize">The server's window size.</param>
 +        /// <param name="remoteChannelDataPacketSize">The server's maximum packet size.</param>
 +        /// <returns>The channel, not yet confirmed.</returns>
-+        ChannelAgentForwarding ISession.CreateChannelAgentForwarding(uint remoteChannelNumber,
-+                                                                     uint remoteWindowSize,
-+                                                                     uint remoteChannelDataPacketSize)
++        ChannelStreamForwarding ISession.CreateChannelStreamForwarding(ChannelTypes channelType,
++                                                                       uint remoteChannelNumber,
++                                                                       uint remoteWindowSize,
++                                                                       uint remoteChannelDataPacketSize)
 +        {
-+            return new ChannelAgentForwarding(this,
++            return new ChannelStreamForwarding(this,
++                                              channelType,
 +                                              NextChannelNumber,
 +                                              InitialLocalWindowSize,
 +                                              LocalChannelDataPacketSize,
@@ -912,10 +920,10 @@ index ac548b2..0b801cc 100644
          /// Creates a "forwarded-tcpip" SSH channel.
          /// </summary>
 diff --git a/src/Renci.SshNet/SshClient.cs b/src/Renci.SshNet/SshClient.cs
-index 331ccaf..eccbd04 100644
+index 331ccaf..d3633e1 100644
 --- a/src/Renci.SshNet/SshClient.cs
 +++ b/src/Renci.SshNet/SshClient.cs
-@@ -148,6 +148,41 @@ protected override void OnDisconnecting()
+@@ -148,6 +148,61 @@ protected override void OnDisconnecting()
              }
          }
  
@@ -930,6 +938,26 @@ index 331ccaf..eccbd04 100644
 +        {
 +            ArgumentNullException.ThrowIfNull(openAgent);
 +
++            AnswerChannels(Messages.Connection.AgentChannelOpenInfo.Name, Channels.ChannelTypes.AuthAgent, openAgent);
++        }
++
++        /// <summary>
++        /// Answers the server's "x11" channels with connections to the local X server.
++        /// The server opens them only for a session channel that asked for X11
++        /// forwarding ("x11-req"). <paramref name="openDisplay"/> decides what to let
++        /// through, for example only connections that present the forwarding's cookie.
++        /// </summary>
++        /// <param name="openDisplay">Opens a connection to the X server; it is called once per channel.</param>
++        /// <exception cref="ArgumentNullException"><paramref name="openDisplay"/> is <see langword="null"/>.</exception>
++        public void ForwardX11(Func<System.IO.Stream> openDisplay)
++        {
++            ArgumentNullException.ThrowIfNull(openDisplay);
++
++            AnswerChannels(Messages.Connection.X11ChannelOpenInfo.Name, Channels.ChannelTypes.X11, openDisplay);
++        }
++
++        private void AnswerChannels(string channelName, Channels.ChannelTypes channelType, Func<System.IO.Stream> open)
++        {
 +            EnsureSessionIsOpen();
 +
 +            var session = Session ?? throw new SshConnectionException("Client not connected.");
@@ -938,7 +966,7 @@ index 331ccaf..eccbd04 100644
 +            session.RegisterMessage("SSH_MSG_CHANNEL_OPEN");
 +            session.ChannelOpenReceived += (sender, e) =>
 +            {
-+                if (e.Message.Info is not Messages.Connection.AgentChannelOpenInfo)
++                if (e.Message.Info?.ChannelType != channelName)
 +                {
 +                    return;
 +                }
@@ -946,9 +974,9 @@ index 331ccaf..eccbd04 100644
 +                var message = e.Message;
 +                Abstractions.ThreadAbstraction.ExecuteThread(() =>
 +                {
-+                    using (var channel = session.CreateChannelAgentForwarding(message.LocalChannelNumber, message.InitialWindowSize, message.MaximumPacketSize))
++                    using (var channel = session.CreateChannelStreamForwarding(channelType, message.LocalChannelNumber, message.InitialWindowSize, message.MaximumPacketSize))
 +                    {
-+                        channel.Bind(openAgent);
++                        channel.Bind(open);
 +                    }
 +                });
 +            };
