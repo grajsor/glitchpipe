@@ -61,7 +61,8 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | A saved password connects without asking; a refused one says `the server refused the saved password` and waits | `Saved_password_connects_and_a_refused_one_asks` |
 | The Sessions page editor moves a saved password with the target and forgets it for key auth | `Page_editor_moves_and_forgets_a_saved_password` |
 | Kerberos logs in with `gssapi-with-mic` and sshd checks the MIC; a principal not allowed for the user is refused; a context error reaches the message; a server without Kerberos says so | `LiveTests.Kerberos_…` (MIT GSS-API in WSL) |
-| The form offers `kerberos`, with neither key nor password; against the fixture SSPI's own failure reaches the message line | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
+| The form offers `kerberos`, with neither key nor password; against the fixture SSPI's own failure reaches the message line; `delegate kerberos ticket` is saved | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
+| A delegated ticket reaches the server (`klist` there shows sshtest's `krbtgt`); without delegation the server has none | `LiveTests.Kerberos_delegation_gives_the_server_a_ticket_only_when_asked` (MIT GSS-API in WSL) |
 
 ## Connecting
 
@@ -149,7 +150,8 @@ keep your own `known_hosts` untouched, start the exe with
       host: `kerberos` connects without typing; a short name the domain does
       not know says to use the full name; `klist` on Windows shows a
       `host/<host>` ticket afterwards, and none was forwarded (`klist` on the
-      server is empty).
+      server is empty). With `delegate kerberos ticket`, `klist` on the
+      server shows your `krbtgt`.
 - [ ] **Reconnect for real:** pull the network (or sleep the laptop) on a
       connected key session; the tab says `connection lost`, retries every
       15 s, and reconnects when the network is back.

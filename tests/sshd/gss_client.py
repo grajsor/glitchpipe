@@ -15,6 +15,8 @@ import gssapi
 
 target = gssapi.Name(sys.argv[1], gssapi.NameType.hostbased_service)
 flags = gssapi.RequirementFlag.mutual_authentication | gssapi.RequirementFlag.integrity
+if sys.argv[2:] == ["delegate"]:
+    flags |= gssapi.RequirementFlag.delegate_to_peer
 context = gssapi.SecurityContext(name=target, mech=gssapi.MechType.kerberos, flags=flags, usage="initiate")
 
 for line in sys.stdin:

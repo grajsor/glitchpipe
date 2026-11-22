@@ -14,7 +14,7 @@ internal sealed class WslKerberosContext : IGssapiContext, IDisposable
 {
     private readonly Process _process;
 
-    public WslKerberosContext(string repoRoot, string service)
+    public WslKerberosContext(string repoRoot, string service, bool delegation = false)
     {
         var info = new ProcessStartInfo("wsl.exe")
         {
@@ -27,6 +27,11 @@ internal sealed class WslKerberosContext : IGssapiContext, IDisposable
         foreach (string argument in new[] { "-e", "bash", "tests/sshd/gss_client.sh", service })
         {
             info.ArgumentList.Add(argument);
+        }
+
+        if (delegation)
+        {
+            info.ArgumentList.Add("delegate");
         }
 
         _process = Process.Start(info) ?? throw new InvalidOperationException("wsl.exe did not start");

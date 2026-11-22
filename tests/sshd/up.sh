@@ -113,6 +113,7 @@ mkdir -p "$KRB"
 cat >"$KRB/krb5.conf" <<EOF
 [libdefaults]
   default_realm = $REALM
+  forwardable = true
   dns_lookup_kdc = false
   dns_lookup_realm = false
   dns_canonicalize_hostname = false

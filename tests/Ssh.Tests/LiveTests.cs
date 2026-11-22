@@ -1107,6 +1107,25 @@ public sealed class LiveTests
     }
 
     [TestMethod]
+    [DataRow(true, DisplayName = "delegated: the server holds the ticket")]
+    [DataRow(false, DisplayName = "not delegated: the server has none")]
+    public async Task Kerberos_delegation_gives_the_server_a_ticket_only_when_asked(bool delegation)
+    {
+        RequireKerberosFixture();
+        var auth = new AuthRequest
+        {
+            Kind = AuthKind.Kerberos,
+            KerberosContext = _ => new WslKerberosContext(RepoRoot, "host@127.0.0.1", delegation),
+        };
+        (Session session, ShellCapture output) = await OpenShellAsync(KerberosPort, auth);
+        await using (session)
+        {
+            await WriteAsync(session, "klist 2>&1 | grep -c 'krbtgt/SSHTEST.TEST@SSHTEST.TEST' | sed 's/^/tickets-/'\r");
+            Assert.IsTrue(await output.WaitForAsync(delegation ? "tickets-1" : "tickets-0", TimeSpan.FromSeconds(10)), output.Text);
+        }
+    }
+
+    [TestMethod]
     public async Task Kerberos_for_another_user_is_refused()
     {
         RequireKerberosFixture();

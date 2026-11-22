@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/sshd/gss_client.sh <service@host> - get sshtest's ticket from the
+# tests/sshd/gss_client.sh <service@host> [delegate] - get sshtest's ticket from the
 # fixture KDC into a private cache, then run gss_client.py on stdin/stdout.
 # Run from Windows with:  wsl.exe -e bash tests/sshd/gss_client.sh host@127.0.0.1
 set -euo pipefail
@@ -9,4 +9,4 @@ export KRB5_CONFIG="$KRB/krb5.conf"
 export KRB5CCNAME="FILE:$KRB/ccache.$$"
 trap 'rm -f "$KRB/ccache.$$"' EXIT
 kinit sshtest <"$PWD/out/password" >/dev/null
-python3 gss_client.py "$1"
+python3 gss_client.py "$@"

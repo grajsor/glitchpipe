@@ -82,6 +82,9 @@ public sealed record SavedSession
     /// <summary>Lend the server the local SSH agent (PLAN.md 3.10).</summary>
     public bool ForwardAgent { get; init; }
 
+    /// <summary>Delegate the Kerberos ticket to the server, for kerberos auth (PLAN.md 3.12).</summary>
+    public bool DelegateKerberos { get; init; }
+
     /// <summary>The X server to forward X11 to (<c>localhost:0</c>); empty is off (PLAN.md 3.11).</summary>
     public string X11 { get; init; } = string.Empty;
 
@@ -665,6 +668,7 @@ public sealed class SavedSessionStore
             Jump = json.Jump ?? string.Empty,
             ForwardAgent = json.ForwardAgent ?? false,
             X11 = json.X11 ?? string.Empty,
+            DelegateKerberos = json.DelegateKerberos ?? false,
         };
         return true;
     }
@@ -758,6 +762,7 @@ public sealed class SavedSessionStore
         Jump = session.Jump,
         ForwardAgent = session.ForwardAgent,
         X11 = session.X11,
+        DelegateKerberos = session.DelegateKerberos,
     };
 
     private string FileName => Path.GetFileName(FilePath);
@@ -810,6 +815,8 @@ public sealed class SavedSessionStore
         public bool? ForwardAgent { get; init; }
 
         public string? X11 { get; init; }
+
+        public bool? DelegateKerberos { get; init; }
 
         public bool? Startup { get; init; }
 

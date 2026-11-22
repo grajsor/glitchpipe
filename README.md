@@ -158,6 +158,7 @@ them shown. Empty (or `default`) uses the [Settings](#settings) page's value.
 | forwards | port forwards, one per line, as OpenSSH writes them (below) |
 | proxy | `socks5://host:1080`, `socks4://host:1080` or `http://[user@]host:3128` to reach the server through a proxy (below) |
 | jump host | another saved session to go through first, like `ssh -J` (below) |
+| delegate kerberos ticket | for kerberos auth: gives the server a copy of your ticket, like `ssh -K`, so it can reach other Kerberos services as you; anyone with root there can too, so it is off unless you tick it |
 | X11 display | `localhost:0` shows the server's X11 programs on the X server on this PC (VcXsrv, X410), like `ssh -X`; empty is off (below) |
 | forward agent | lends the server your SSH agent, like `ssh -A`: an `ssh` or `git` there can use your keys. Anyone with root on that server can too while you are connected, so it is off unless you tick it, and the status line says `agent forwarded` |
 
@@ -239,8 +240,8 @@ Pick **kerberos** as auth on a domain-joined Windows logon. fkshh asks Windows
 `gssapi-with-mic`, as PuTTY does. The server's principal must be known to the
 domain under that name: if a short name fails with
 `kerberos: the domain does not know host/x`, type the host's full name. Your
-ticket is never forwarded to the server, and GSSAPI key exchange is not used,
-so the host key is still checked first.
+ticket goes to the server only if you tick **delegate kerberos ticket**, and
+GSSAPI key exchange is not used, so the host key is still checked first.
 
 ### The Sessions page
 
@@ -371,11 +372,11 @@ field at the **absolute path** of `tests\sshd\out\client_ed25519` (or
 `client_ecdsa384`, `client_rsa3072`, `client_ed25519_enc`); those keys are
 not in the `~/.ssh/id_*` list.
 
-The 217 unit and live tests cover `known_hosts`, the allow-list as applied,
+The 219 unit and live tests cover `known_hosts`, the allow-list as applied,
 the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the `~/.ssh/config`
 reader (cross-checked with `ssh -G`), the environment and forward parsers, and
-against the fixture: every key type and auth path including Kerberos, the
+against the fixture: every key type and auth path including Kerberos (and its delegation), the
 default-key lookup, every host-key state, ML-KEM, `TERM`/`COLORTERM`,
 compression, environment variables, local, remote and SOCKS forwards,
 SOCKS4, SOCKS5 and HTTP proxies (with a password, a wrong one, none there),

@@ -17,10 +17,9 @@ password, keyboard-interactive and Kerberos authentication; saved sessions in fo
 Credential Manager; import from `~/.ssh/config`; sessions that connect at
 startup; reconnect after a lost connection; per-connection keepalive,
 compression, environment variables, port forwarding, a proxy, a jump host,
-agent and X11 forwarding and terminal font; a settings page for the defaults and the interface font.
+agent and X11 forwarding, Kerberos delegation and terminal font; a settings page for the defaults and the interface font.
 
-**Not in the app:** Kerberos delegation (planned, section 11), host
-certificates
+**Not in the app:** host certificates
 (`@cert-authority`), SFTP, `Match` blocks, a light theme. Adding anything is a change
 to this file first.
 
@@ -80,7 +79,8 @@ The form's `auth` is one of:
 - **kerberos:** `gssapi-with-mic` (RFC 4462 section 3) with the Kerberos V5
   mechanism, through Windows SSPI: the logged-on user's ticket for
   `host/<host as typed>`. No GSSAPI key exchange (it would replace the
-  host-key check), no credential delegation, no other mechanism.
+  host-key check), no other mechanism; the ticket is delegated only when the
+  session asks (3.12).
 
 **`default` follows OpenSSH without `-i`.** Of `id_rsa`, `id_ecdsa` and
 `id_ed25519` in the key folder (`%USERPROFILE%\.ssh`):
@@ -213,6 +213,7 @@ them shown. Empty or `default` means the settings page's value.
 | jump host | section 3.9 |
 | forward agent | section 3.10 |
 | X11 display | section 3.11 |
+| delegate kerberos ticket | section 3.12 |
 
 The status line shows `zlib` when it was negotiated and names refused
 variables (`env not accepted: …`, in `Warn`).
@@ -348,6 +349,19 @@ server on this PC (VcXsrv, X410), reached at TCP port 6000 + the number, as
   refused` (`X11Forwarding no`).
 - `x11` in `sessions.json`; per session.
 
+### 3.12 Kerberos delegation
+
+`delegate kerberos ticket` under `Show Advanced`, off by default, for
+`kerberos` auth: SSPI is asked to delegate (`ISC_REQ_DELEGATE`), so a
+forwardable copy of the ticket goes to the server with the login, as `ssh -K`
+(`GSSAPIDelegateCredentials`). The server can then reach other Kerberos
+services as the user while the ticket lasts (`klist` there shows it); so can
+anyone with root on it.
+
+- The status line says `kerberos ticket delegated`, in `Warn`, while it is
+  asked for.
+- `delegateKerberos` in `sessions.json`; per session.
+
 ## 4. Saved sessions
 
 ### 4.1 `sessions.json`
@@ -389,6 +403,7 @@ secret.
 | `jump` | another saved session's name, as in 3.9; empty is none |
 | `forwardAgent` | as in 3.10; false when missing |
 | `x11` | an X11 display as in 3.11; empty is off |
+| `delegateKerberos` | as in 3.12; false when missing |
 
 **Loading and saving:**
 
@@ -580,13 +595,13 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 | A jump host's tunnel gets trusted in place of the target | the target's host key is checked under the target's own name |
 | A forwarded agent signs for whoever is root on the server | off by default, per session only, and shown in `Warn` in the status line while on |
 | Anyone on the server reaches the local X server through the forwarding | only connections with the session's one-time cookie get through; off by default and shown in `Warn` |
+| A delegated Kerberos ticket is used by whoever is root on the server | off by default, per session, and shown in `Warn` |
 | Kerberos through SSPI cannot be automated here | MIT GSS-API in WSL proves the protocol; SSPI against a domain host is on the manual list |
 
 ## 11. Next
 
 In order, each with its tests before the next:
 
-1. **Kerberos delegation,** off by default, per connection.
-2. **Benchmarks** for the options above against the current numbers.
+1. **Benchmarks** for the options above against the current numbers.
 
 Later, if asked: nested folders, SFTP as a second view.

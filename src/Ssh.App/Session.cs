@@ -40,6 +40,9 @@ public sealed class AuthRequest
     /// (<see cref="SspiKerberosContext"/>). LiveTests put the fixture's realm here.
     /// </summary>
     public Func<string, IGssapiContext>? KerberosContext { get; init; }
+
+    /// <summary>Delegate the Kerberos ticket to the server (PLAN.md 3.12); off unless asked for.</summary>
+    public bool DelegateKerberos { get; init; }
 }
 
 /// <summary>Per-connection options (PLAN.md 3.4, 3.5), already resolved against the settings page.</summary>
@@ -993,7 +996,7 @@ public sealed partial class Session : IAsyncDisposable
         }
         else if (auth.Kind == AuthKind.Kerberos)
         {
-            kerberos = auth.KerberosContext?.Invoke(host) ?? new SspiKerberosContext(host);
+            kerberos = auth.KerberosContext?.Invoke(host) ?? new SspiKerberosContext(host, auth.DelegateKerberos);
             methods.Add(new GssapiWithMicAuthenticationMethod(user, kerberos));
         }
         else

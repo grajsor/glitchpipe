@@ -1180,6 +1180,9 @@ public sealed partial class AcceptanceTests
         app.SetValue("UserField", string.Empty);
         app.SelectCombo("UserModeCombo", $"Windows user ({Environment.UserName})");
         app.SetValue("FormName", "krb");
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("DelegateKerberosCheck"), Short, "the advanced options");
+        Toggle(app, "DelegateKerberosCheck");
         app.Invoke("SaveSessionButton");
         await AppDriver.WaitAsync(() => app.FindListItem("krb") is not null, Short, "the saved row");
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
@@ -1187,6 +1190,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("kerberos", row.GetProperty("auth").GetString());
         Assert.AreEqual(string.Empty, row.GetProperty("user").GetString());
         Assert.IsFalse(row.GetProperty("askUser").GetBoolean());
+        Assert.IsTrue(row.GetProperty("delegateKerberos").GetBoolean(), "delegation is saved with the session");
         Assert.AreEqual(string.Empty, row.GetProperty("keyPath").GetString());
     }
 

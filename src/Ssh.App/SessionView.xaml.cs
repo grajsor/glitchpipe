@@ -352,7 +352,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ShowJumpChoices(session.Name, session.Jump);
         ForwardAgentCheck.IsChecked = session.ForwardAgent;
         X11Field.Text = session.X11;
-        ShowAdvanced(session.KeepAlive is not null || session.Compression is not null || session.Environment.Length > 0 ||
+        DelegateKerberosCheck.IsChecked = session.DelegateKerberos;
+        ShowAdvanced(session.DelegateKerberos || session.KeepAlive is not null || session.Compression is not null || session.Environment.Length > 0 ||
             session.Forwards.Length > 0 || session.Proxy.Length > 0 || session.Jump.Length > 0 || session.ForwardAgent ||
             session.X11.Length > 0);
         StartupCheck.IsChecked = session.Startup;
@@ -498,6 +499,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             Jump = FormJump(),
             ForwardAgent = ForwardAgentCheck.IsChecked == true,
             X11 = X11Field.Text,
+            DelegateKerberos = DelegateKerberosCheck.IsChecked == true,
         }.Normalized();
         return SavedSession.TryValidate(session, out error);
     }
@@ -516,6 +518,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     /// <summary>The X server the tab's connection asked to forward X11 to, or null.</summary>
     private X11Display? _x11Asked;
+
+    /// <summary>The tab's connection asked SSPI to delegate the Kerberos ticket.</summary>
+    private bool _delegationAsked;
 
     /// <summary>The jump list: none, then every other saved session; a name no longer saved stays, so it can be seen.</summary>
     private void ShowJumpChoices(string own, string selected)
@@ -1376,7 +1381,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
         else if (AuthCombo.SelectedIndex == (int)SavedSessionAuth.Kerberos)
         {
-            auth = new AuthRequest { Kind = AuthKind.Kerberos };
+            auth = new AuthRequest { Kind = AuthKind.Kerberos, DelegateKerberos = DelegateKerberosCheck.IsChecked == true };
         }
         else if (AuthCombo.SelectedIndex == (int)SavedSessionAuth.Agent)
         {
@@ -1445,6 +1450,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         auth.ProxyPassword = proxyPassword;
+        _delegationAsked = auth is { Kind: AuthKind.Kerberos, DelegateKerberos: true };
         var session = new Session();
         session.DataReceived += _bridge.Output;
         session.Closed += OnSessionClosed;
@@ -2459,6 +2465,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             (session.AgentForwarded ? " · agent forwarded" : string.Empty) +
             (_forwardAgentAsked && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
             (session.X11Forwarded ? $" · X11 to {_x11Asked}" : string.Empty) +
+            (_delegationAsked ? " · kerberos ticket delegated" : string.Empty) +
             (_x11Asked is not null && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty) +
             (session.JumpDisplay.Length > 0 ? $" · via jump {session.JumpDisplay}" : string.Empty) +
             (session.ProxyDisplay.Length > 0 ? $" · via {session.ProxyDisplay}" : string.Empty) +
@@ -2466,7 +2473,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             (session.ActiveForwards.Count > 0 ? $" · fwd {string.Join(", ", session.ActiveForwards)}" : string.Empty) +
             (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +
             (session.RefusedEnvironment.Count > 0 ? $" · env not accepted: {string.Join(", ", session.RefusedEnvironment)}" : string.Empty);
-        StatusText.Foreground = session.RefusedEnvironment.Count > 0 || session.FailedForwards.Count > 0 || _forwardAgentAsked || _x11Asked is not null
+        StatusText.Foreground = session.RefusedEnvironment.Count > 0 || session.FailedForwards.Count > 0 || _forwardAgentAsked || _x11Asked is not null || _delegationAsked
             ? WarnBrush
             : DimBrush;
     }

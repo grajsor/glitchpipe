@@ -389,6 +389,7 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
                                 <TextBlock Text="keepalive" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,12,0" />
@@ -484,6 +485,14 @@
                                           Content="forward agent"
                                           ToolTip="lends this server your SSH agent: anyone with root there can sign with your keys while you are connected"
                                           automation:AutomationProperties.AutomationId="ForwardAgentCheck" />
+
+                                <CheckBox x:Name="DelegateKerberosCheck"
+                                          Grid.Row="8"
+                                          Grid.Column="1"
+                                          Margin="0,6,0,0"
+                                          Content="delegate kerberos ticket"
+                                          ToolTip="for kerberos auth: gives the server a copy of your Kerberos ticket, so it can reach other Kerberos services as you while the ticket lasts"
+                                          automation:AutomationProperties.AutomationId="DelegateKerberosCheck" />
                             </Grid>
                         </StackPanel>
 
