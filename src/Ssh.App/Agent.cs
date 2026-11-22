@@ -136,6 +136,28 @@ public static class SshAgent
         return signature;
     }
 
+    /// <summary>
+    /// A connection to the agent for a forwarded agent channel: the server talks
+    /// to the agent itself through it.
+    /// </summary>
+    public static Stream OpenPipe()
+    {
+        // Overlapped: one thread reads the agent's answers while another writes
+        // the server's requests. On a synchronous handle Windows serialises the
+        // two, and the write waits behind the read forever.
+        var pipe = new NamedPipeClientStream(".", PipeName(), PipeDirection.InOut, PipeOptions.Asynchronous);
+        try
+        {
+            pipe.Connect(TimeoutMilliseconds);
+            return pipe;
+        }
+        catch
+        {
+            pipe.Dispose();
+            throw;
+        }
+    }
+
     /// <summary>One request, one answer, on a fresh connection.</summary>
     private static byte[] Exchange(byte[] message)
     {

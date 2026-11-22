@@ -1,3 +1,153 @@
+diff --git a/src/Renci.SshNet/Channels/ChannelAgentForwarding.cs b/src/Renci.SshNet/Channels/ChannelAgentForwarding.cs
+new file mode 100644
+index 0000000..8c26749
+--- /dev/null
++++ b/src/Renci.SshNet/Channels/ChannelAgentForwarding.cs
+@@ -0,0 +1,102 @@
++using System;
++using System.IO;
++
++using Renci.SshNet.Messages.Connection;
++
++namespace Renci.SshNet.Channels
++{
++    /// <summary>
++    /// An "auth-agent@openssh.com" channel: bytes from the server go to the
++    /// client's agent stream and the agent's answers go back.
++    /// </summary>
++    internal sealed class ChannelAgentForwarding : ServerChannel
++    {
++        private Stream _agent;
++
++        internal ChannelAgentForwarding(ISession session,
++                                        uint localChannelNumber,
++                                        uint localWindowSize,
++                                        uint localPacketSize,
++                                        uint remoteChannelNumber,
++                                        uint remoteWindowSize,
++                                        uint remotePacketSize)
++            : base(session,
++                   localChannelNumber,
++                   localWindowSize,
++                   localPacketSize,
++                   remoteChannelNumber,
++                   remoteWindowSize,
++                   remotePacketSize)
++        {
++        }
++
++        /// <summary>
++        /// Gets the type of the channel.
++        /// </summary>
++        public override ChannelTypes ChannelType
++        {
++            get { return ChannelTypes.AuthAgent; }
++        }
++
++        /// <summary>
++        /// Opens the agent, confirms the channel, and copies the agent's answers
++        /// to the server until either side closes. Refuses the channel when the
++        /// agent cannot be opened.
++        /// </summary>
++        /// <param name="openAgent">Opens a connection to the client's SSH agent.</param>
++        public void Bind(Func<Stream> openAgent)
++        {
++            try
++            {
++                _agent = openAgent();
++            }
++            catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException or InvalidOperationException)
++            {
++                SendMessage(new ChannelOpenFailureMessage(RemoteChannelNumber, "no SSH agent", ChannelOpenFailureMessage.ConnectFailed, "en"));
++                return;
++            }
++
++            SendMessage(new ChannelOpenConfirmationMessage(RemoteChannelNumber, LocalWindowSize, LocalPacketSize, LocalChannelNumber));
++
++            var buffer = new byte[RemotePacketSize];
++            try
++            {
++                int read;
++                while ((read = _agent.Read(buffer, 0, buffer.Length)) > 0)
++                {
++                    SendData(buffer, 0, read);
++                }
++            }
++            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
++            {
++                // The channel or the agent closed.
++            }
++        }
++
++        /// <inheritdoc/>
++        protected override void OnData(ArraySegment<byte> data)
++        {
++            base.OnData(data);
++
++            try
++            {
++                _agent?.Write(data.Array, data.Offset, data.Count);
++                _agent?.Flush();
++            }
++            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
++            {
++                // The agent went away; closing the channel follows.
++            }
++        }
++
++        /// <inheritdoc/>
++        protected override void Close()
++        {
++            base.Close();
++
++            var agent = _agent;
++            _agent = null;
++            agent?.Dispose();
++        }
++    }
++}
+diff --git a/src/Renci.SshNet/Channels/ChannelSession.cs b/src/Renci.SshNet/Channels/ChannelSession.cs
+index 47442d7..176a165 100644
+--- a/src/Renci.SshNet/Channels/ChannelSession.cs
++++ b/src/Renci.SshNet/Channels/ChannelSession.cs
+@@ -139,6 +139,20 @@ public bool SendPseudoTerminalRequest(string environmentVariable, uint columns,
+             return _channelRequestSuccess;
+         }
+ 
++        /// <summary>
++        /// Sends the "auth-agent-req@openssh.com" request: forward the client's SSH agent to this session.
++        /// </summary>
++        /// <returns>
++        /// <see langword="true"/> if the server accepted it; otherwise <see langword="false"/>.
++        /// </returns>
++        public bool SendAgentForwardingRequest()
++        {
++            _ = _channelRequestResponse.Reset();
++            SendMessage(new ChannelRequestMessage(RemoteChannelNumber, new AgentForwardingRequestInfo()));
++            WaitOnHandle(_channelRequestResponse);
++            return _channelRequestSuccess;
++        }
++
+         /// <summary>
+         /// Sends the X11 forwarding request.
+         /// </summary>
+diff --git a/src/Renci.SshNet/Channels/ChannelTypes.cs b/src/Renci.SshNet/Channels/ChannelTypes.cs
+index cd5e0ed..0d4abf8 100644
+--- a/src/Renci.SshNet/Channels/ChannelTypes.cs
++++ b/src/Renci.SshNet/Channels/ChannelTypes.cs
+@@ -23,6 +23,11 @@ internal enum ChannelTypes
+         /// <summary>
+         /// Direct-tcpip.
+         /// </summary>
+-        DirectTcpip
++        DirectTcpip,
++
++        /// <summary>
++        /// auth-agent@openssh.com: a forwarded SSH agent connection.
++        /// </summary>
++        AuthAgent
+     }
+ }
 diff --git a/src/Renci.SshNet/GssapiWithMicAuthenticationMethod.cs b/src/Renci.SshNet/GssapiWithMicAuthenticationMethod.cs
 new file mode 100644
 index 0000000..2a50427
@@ -240,6 +390,26 @@ index 0000000..89d9572
 +        byte[] GetMic(byte[] message);
 +    }
 +}
+diff --git a/src/Renci.SshNet/ISession.cs b/src/Renci.SshNet/ISession.cs
+index 7c40ba9..76c775d 100644
+--- a/src/Renci.SshNet/ISession.cs
++++ b/src/Renci.SshNet/ISession.cs
+@@ -104,6 +104,15 @@ internal interface ISession : IDisposable
+         /// </returns>
+         IChannelForwardedTcpip CreateChannelForwardedTcpip(uint remoteChannelNumber, uint remoteWindowSize, uint remoteChannelDataPacketSize);
+ 
++        /// <summary>
++        /// Creates an "auth-agent@openssh.com" channel for a channel the server opened.
++        /// </summary>
++        /// <param name="remoteChannelNumber">The server's channel number.</param>
++        /// <param name="remoteWindowSize">The server's window size.</param>
++        /// <param name="remoteChannelDataPacketSize">The server's maximum packet size.</param>
++        /// <returns>The channel, not yet confirmed.</returns>
++        ChannelAgentForwarding CreateChannelAgentForwarding(uint remoteChannelNumber, uint remoteWindowSize, uint remoteChannelDataPacketSize);
++
+         /// <summary>
+         /// Disconnects from the server.
+         /// </summary>
 diff --git a/src/Renci.SshNet/Messages/Authentication/GssapiErrorMessage.cs b/src/Renci.SshNet/Messages/Authentication/GssapiErrorMessage.cs
 new file mode 100644
 index 0000000..d5b1c37
@@ -599,8 +769,95 @@ index 0000000..74d561a
 +        }
 +    }
 +}
+diff --git a/src/Renci.SshNet/Messages/Connection/ChannelOpen/AgentChannelOpenInfo.cs b/src/Renci.SshNet/Messages/Connection/ChannelOpen/AgentChannelOpenInfo.cs
+new file mode 100644
+index 0000000..17de054
+--- /dev/null
++++ b/src/Renci.SshNet/Messages/Connection/ChannelOpen/AgentChannelOpenInfo.cs
+@@ -0,0 +1,31 @@
++namespace Renci.SshNet.Messages.Connection
++{
++    /// <summary>
++    /// Used to open an "auth-agent@openssh.com" channel: the server asks the client
++    /// for a connection to its SSH agent (OpenSSH PROTOCOL.agent).
++    /// </summary>
++    internal sealed class AgentChannelOpenInfo : ChannelOpenInfo
++    {
++        /// <summary>
++        /// Specifies the channel type name.
++        /// </summary>
++        public const string Name = "auth-agent@openssh.com";
++
++        /// <summary>
++        /// Initializes a new instance of the <see cref="AgentChannelOpenInfo"/> class.
++        /// </summary>
++        /// <param name="data">The channel-type-specific data; there is none.</param>
++        public AgentChannelOpenInfo(byte[] data)
++        {
++            Load(data);
++        }
++
++        /// <summary>
++        /// Gets the type of the channel to open.
++        /// </summary>
++        public override string ChannelType
++        {
++            get { return Name; }
++        }
++    }
++}
+diff --git a/src/Renci.SshNet/Messages/Connection/ChannelOpen/ChannelOpenMessage.cs b/src/Renci.SshNet/Messages/Connection/ChannelOpen/ChannelOpenMessage.cs
+index 502c433..263ded9 100644
+--- a/src/Renci.SshNet/Messages/Connection/ChannelOpen/ChannelOpenMessage.cs
++++ b/src/Renci.SshNet/Messages/Connection/ChannelOpen/ChannelOpenMessage.cs
+@@ -141,6 +141,9 @@ protected override void LoadData()
+                 case ForwardedTcpipChannelInfo.NAME:
+                     Info = new ForwardedTcpipChannelInfo(_infoBytes);
+                     break;
++                case AgentChannelOpenInfo.Name:
++                    Info = new AgentChannelOpenInfo(_infoBytes);
++                    break;
+                 default:
+                     throw new NotSupportedException(string.Format(CultureInfo.CurrentCulture, "Channel type '{0}' is not supported.", channelName));
+             }
+diff --git a/src/Renci.SshNet/Messages/Connection/ChannelRequest/AgentForwardingRequestInfo.cs b/src/Renci.SshNet/Messages/Connection/ChannelRequest/AgentForwardingRequestInfo.cs
+new file mode 100644
+index 0000000..79568ba
+--- /dev/null
++++ b/src/Renci.SshNet/Messages/Connection/ChannelRequest/AgentForwardingRequestInfo.cs
+@@ -0,0 +1,30 @@
++namespace Renci.SshNet.Messages.Connection
++{
++    /// <summary>
++    /// Represents the "auth-agent-req@openssh.com" channel request: forward the
++    /// client's SSH agent to this session (OpenSSH PROTOCOL.agent).
++    /// </summary>
++    internal sealed class AgentForwardingRequestInfo : RequestInfo
++    {
++        /// <summary>
++        /// The name of the request.
++        /// </summary>
++        public const string Name = "auth-agent-req@openssh.com";
++
++        /// <summary>
++        /// Initializes a new instance of the <see cref="AgentForwardingRequestInfo"/> class.
++        /// </summary>
++        public AgentForwardingRequestInfo()
++        {
++            WantReply = true;
++        }
++
++        /// <summary>
++        /// Gets the name of the request.
++        /// </summary>
++        public override string RequestName
++        {
++            get { return Name; }
++        }
++    }
++}
 diff --git a/src/Renci.SshNet/Session.cs b/src/Renci.SshNet/Session.cs
-index ac548b2..2c1f206 100644
+index ac548b2..0b801cc 100644
 --- a/src/Renci.SshNet/Session.cs
 +++ b/src/Renci.SshNet/Session.cs
 @@ -402,6 +402,11 @@ public string ClientVersion
@@ -627,6 +884,79 @@ index ac548b2..2c1f206 100644
          /// <summary>
          /// Called when <see cref="GlobalRequestMessage"/> message received.
          /// </summary>
+@@ -2184,6 +2194,26 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
+             return new ChannelDirectTcpip(this, NextChannelNumber, InitialLocalWindowSize, LocalChannelDataPacketSize);
+         }
+ 
++        /// <summary>
++        /// Creates an "auth-agent@openssh.com" channel for a channel the server opened.
++        /// </summary>
++        /// <param name="remoteChannelNumber">The server's channel number.</param>
++        /// <param name="remoteWindowSize">The server's window size.</param>
++        /// <param name="remoteChannelDataPacketSize">The server's maximum packet size.</param>
++        /// <returns>The channel, not yet confirmed.</returns>
++        ChannelAgentForwarding ISession.CreateChannelAgentForwarding(uint remoteChannelNumber,
++                                                                     uint remoteWindowSize,
++                                                                     uint remoteChannelDataPacketSize)
++        {
++            return new ChannelAgentForwarding(this,
++                                              NextChannelNumber,
++                                              InitialLocalWindowSize,
++                                              LocalChannelDataPacketSize,
++                                              remoteChannelNumber,
++                                              remoteWindowSize,
++                                              remoteChannelDataPacketSize);
++        }
++
+         /// <summary>
+         /// Creates a "forwarded-tcpip" SSH channel.
+         /// </summary>
+diff --git a/src/Renci.SshNet/SshClient.cs b/src/Renci.SshNet/SshClient.cs
+index 331ccaf..eccbd04 100644
+--- a/src/Renci.SshNet/SshClient.cs
++++ b/src/Renci.SshNet/SshClient.cs
+@@ -148,6 +148,41 @@ protected override void OnDisconnecting()
+             }
+         }
+ 
++        /// <summary>
++        /// Answers the server's "auth-agent@openssh.com" channels with connections to
++        /// the client's SSH agent. The server opens them only for a session channel
++        /// that asked for agent forwarding ("auth-agent-req@openssh.com").
++        /// </summary>
++        /// <param name="openAgent">Opens a connection to the client's SSH agent; it is called once per channel.</param>
++        /// <exception cref="ArgumentNullException"><paramref name="openAgent"/> is <see langword="null"/>.</exception>
++        public void ForwardAgent(Func<System.IO.Stream> openAgent)
++        {
++            ArgumentNullException.ThrowIfNull(openAgent);
++
++            EnsureSessionIsOpen();
++
++            var session = Session ?? throw new SshConnectionException("Client not connected.");
++
++            // Inbound channel opens are otherwise accepted only once a remote forward asked for them.
++            session.RegisterMessage("SSH_MSG_CHANNEL_OPEN");
++            session.ChannelOpenReceived += (sender, e) =>
++            {
++                if (e.Message.Info is not Messages.Connection.AgentChannelOpenInfo)
++                {
++                    return;
++                }
++
++                var message = e.Message;
++                Abstractions.ThreadAbstraction.ExecuteThread(() =>
++                {
++                    using (var channel = session.CreateChannelAgentForwarding(message.LocalChannelNumber, message.InitialWindowSize, message.MaximumPacketSize))
++                    {
++                        channel.Bind(openAgent);
++                    }
++                });
++            };
++        }
++
+         /// <inheritdoc />
+         public void AddForwardedPort(ForwardedPort port)
+         {
 diff --git a/src/Renci.SshNet/SshMessageFactory.cs b/src/Renci.SshNet/SshMessageFactory.cs
 index 9985e16..e411505 100644
 --- a/src/Renci.SshNet/SshMessageFactory.cs
@@ -645,14 +975,14 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/version.json b/version.json
-index 47fd8a1..0c7ecab 100644
+index 47fd8a1..1c56e32 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-gssapi.1",
++  "version": "2026.0.1-fkshh.1",
    "assemblyVersion": {
      "precision": "revision"
    },

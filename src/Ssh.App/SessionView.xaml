@@ -387,6 +387,7 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
                                 <TextBlock Text="keepalive" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,12,0" />
@@ -463,6 +464,14 @@
                                           ToolTip="a saved session to go through; it must connect without asking (key, kerberos or a saved password)"
                                           automation:AutomationProperties.Name="Jump host"
                                           automation:AutomationProperties.AutomationId="JumpCombo" />
+
+                                <CheckBox x:Name="ForwardAgentCheck"
+                                          Grid.Row="6"
+                                          Grid.Column="1"
+                                          Margin="0,6,0,0"
+                                          Content="forward agent"
+                                          ToolTip="lends this server your SSH agent: anyone with root there can sign with your keys while you are connected"
+                                          automation:AutomationProperties.AutomationId="ForwardAgentCheck" />
                             </Grid>
                         </StackPanel>
 

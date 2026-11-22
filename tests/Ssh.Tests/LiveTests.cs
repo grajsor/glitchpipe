@@ -921,6 +921,62 @@ public sealed class LiveTests
         }
     }
 
+    // Agent forwarding (PLAN.md 3.10): the server reaches TestAgent through the session.
+
+    [TestMethod]
+    public async Task A_forwarded_agent_signs_for_the_server()
+    {
+        using var agent = new TestAgent(new Renci.SshNet.PrivateKeyFile(KeyPath("client_rsa3072")));
+        string text = await WithAgentPipeAsync(agent.PipePath, async () =>
+        {
+            (Session session, ShellCapture output) = await OpenWithOptionsAsync(new ConnectOptions { ForwardAgent = true });
+            await using (session)
+            {
+                Assert.IsTrue(session.AgentForwarded);
+                // ssh on the server logs in to the server again with the forwarded key
+                // (client_rsa3072 is authorised; the session itself used client_ed25519).
+                await WriteAsync(session,
+                    "ssh-add -l; ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                    $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo hop-$((6*7))'\r");
+                Assert.IsTrue(await output.WaitForAsync("hop-42", TimeSpan.FromSeconds(20)), output.Text);
+                return output.Text;
+            }
+        });
+
+        StringAssert.Contains(text, "fixture (RSA)", "ssh-add -l lists the test agent's key");
+        Assert.AreEqual("rsa-sha2-512", agent.Signed.Last(), "the server's ssh signed through the forwarded agent");
+    }
+
+    [TestMethod]
+    public async Task Without_forwarding_the_server_has_no_agent_and_a_refusal_is_reported()
+    {
+        using var agent = new TestAgent(new Renci.SshNet.PrivateKeyFile(KeyPath("client_ed25519")));
+        await WithAgentPipeAsync(agent.PipePath, async () =>
+        {
+            (Session session, ShellCapture output) = await OpenWithOptionsAsync(new ConnectOptions());
+            await using (session)
+            {
+                Assert.IsFalse(session.AgentForwarded);
+                await WriteAsync(session, "ssh-add -l; echo done-$((1+1))\r");
+                Assert.IsTrue(await output.WaitForAsync("done-2", TimeSpan.FromSeconds(10)), output.Text);
+                StringAssert.Contains(output.Text, "Could not open a connection to your authentication agent");
+            }
+
+            // kbd.conf has AllowAgentForwarding no.
+            var refused = new Session();
+            await using (refused)
+            {
+                await refused.ConnectAsync(
+                    $"{PasswordUser}@{TestHost}:{KeyboardPort}", PasswordAuth(), 120, 40, NewKnownHostsPath(), _ => true,
+                    options: new ConnectOptions { ForwardAgent = true });
+                Assert.IsFalse(refused.AgentForwarded, "the server said no");
+            }
+
+            Assert.AreEqual(0, agent.Signed.Count, "nothing reached the agent");
+            return true;
+        });
+    }
+
     [TestMethod]
     public async Task An_agent_is_held_to_what_was_asked()
     {

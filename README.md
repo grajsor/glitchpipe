@@ -158,6 +158,7 @@ them shown. Empty (or `default`) uses the [Settings](#settings) page's value.
 | forwards | port forwards, one per line, as OpenSSH writes them (below) |
 | proxy | `socks5://host:1080`, `socks4://host:1080` or `http://[user@]host:3128` to reach the server through a proxy (below) |
 | jump host | another saved session to go through first, like `ssh -J` (below) |
+| forward agent | lends the server your SSH agent, like `ssh -A`: an `ssh` or `git` there can use your keys. Anyone with root on that server can too while you are connected, so it is off unless you tick it, and the status line says `agent forwarded` |
 
 ```
 L 8080:intranet:80        local: 127.0.0.1:8080 here → intranet:80, reached from the server
@@ -312,7 +313,7 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 - Windows 10/11 (x64). Nothing else to run the exe: the terminal is a native
   control inside it.
 - The .NET 11 SDK (`11.0.100` used here) to build, with git and network access
-  the first time (SSH.NET is fetched and built with the Kerberos patch).
+  the first time (SSH.NET is fetched and built with its patch).
 - WSL with an Ubuntu distribution for the live and acceptance tests; without
   it they are **Inconclusive** or skipped, so `dotnet test` stays green.
 
@@ -363,7 +364,7 @@ field at the **absolute path** of `tests\sshd\out\client_ed25519` (or
 `client_ecdsa384`, `client_rsa3072`, `client_ed25519_enc`); those keys are
 not in the `~/.ssh/id_*` list.
 
-The 200 unit and live tests cover `known_hosts`, the allow-list as applied,
+The 202 unit and live tests cover `known_hosts`, the allow-list as applied,
 the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the `~/.ssh/config`
 reader (cross-checked with `ssh -G`), the environment and forward parsers, and
@@ -374,7 +375,8 @@ SOCKS4, SOCKS5 and HTTP proxies (with a password, a wrong one, none there),
 jump hosts (both host keys, an unreachable target, a refused or encrypted jump
 login), certificates (ed25519 and RSA, another principal, another key, no
 SHA-1), the agent (a test agent on its own pipe: ed25519, RSA with SHA-512, a
-certificate, none, empty, refused), telling
+certificate, none, empty, refused, a downgraded signature, a malformed answer;
+and forwarded to the server), telling
 a lost connection from an `exit`, and output not kept in memory.
 
 The 42 acceptance tests (`TestCategory=Acceptance`, only with
@@ -422,7 +424,7 @@ warns about this mode (`NETSDK1244`); that is expected, not an error.
 The published folder then contains exactly one file:
 
 ```
-Ssh.App.exe   152,856,212 bytes (145.8 MiB)
+Ssh.App.exe   152,858,767 bytes (145.8 MiB)
 ```
 
 The exe is unsigned, so SmartScreen may show "Windows protected your PC" for a
@@ -483,11 +485,12 @@ grey ramp and 24-bit colours pixel by pixel.
 hidden, not destroyed, so their scrollback and programs survive. Five
 connected tabs running `top` use about 264 MB, all in one process.
 
-**SSH.NET with the Kerberos patch.** SSH.NET has no GSS-API support and keeps
-what it would need internal. `external/sshnet/build.ps1` fetches upstream's
-2026.0.1 tag by commit, applies `external/sshnet/gssapi.patch`
-(`IGssapiContext`, `GssapiWithMicAuthenticationMethod`, the RFC 4462
-messages) and packs `SSH.NET 2026.0.1-gssapi.1` into `external/sshnet/packages`
+**SSH.NET with a patch.** SSH.NET has neither GSS-API nor agent forwarding,
+and keeps what they would need internal. `external/sshnet/build.ps1` fetches
+upstream's 2026.0.1 tag by commit, applies `external/sshnet/fkshh.patch`
+(Kerberos: `IGssapiContext`, `GssapiWithMicAuthenticationMethod`, the RFC
+4462 messages; agent forwarding: `SshClient.ForwardAgent` and the
+`auth-agent@openssh.com` channels) and packs `SSH.NET 2026.0.1-fkshh.1` into `external/sshnet/packages`
 (gitignored), which `nuget.config` makes the only source for SSH.NET. A change
 to the patch needs a new version there and in `Ssh.App.csproj`, because NuGet
 caches packages by version. On Windows the tokens come from SSPI through
@@ -557,6 +560,6 @@ src/Ssh.App/        the app: Session.cs (connection, auth, forwards, reconnect s
                     SettingsPage, MainWindow, Theme.xaml
 tests/Ssh.Tests/    unit, live (WSL fixture) and acceptance (real exe) tests, Benchmarks
 tests/sshd/         the WSL fixture: up.sh, down.sh, four sshd configs, gss_client.sh/.py
-external/sshnet/    gssapi.patch, build.ps1: SSH.NET with Kerberos
+external/sshnet/    fkshh.patch, build.ps1: SSH.NET with Kerberos and agent forwarding
 documentation/      BENCHMARKS.md, images
 ```

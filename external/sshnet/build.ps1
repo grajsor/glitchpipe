@@ -1,15 +1,15 @@
 #!/usr/bin/env pwsh
-# external/sshnet/build.ps1 - build SSH.NET with gssapi.patch (Kerberos,
-# gssapi-with-mic) into external/sshnet/packages, which nuget.config uses as
+# external/sshnet/build.ps1 - build SSH.NET with fkshh.patch (Kerberos through
+# gssapi-with-mic, agent forwarding) into external/sshnet/packages, which nuget.config uses as
 # the only source for SSH.NET. Idempotent: does nothing when the package is there.
 #
 # The source is upstream's 2026.0.1 tag, fetched by commit so it cannot move.
-# Changing gssapi.patch means a new $Version (here, in version.json inside the
+# Changing fkshh.patch means a new $Version (here, in version.json inside the
 # patch and in Ssh.App.csproj): NuGet caches a package by id and version.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$Version = '2026.0.1-gssapi.1'
+$Version = '2026.0.1-fkshh.1'
 $Commit = 'eaa52dba9555ca1ce57972557277c46733987dc5'   # tag 2026.0.1
 $packages = Join-Path $PSScriptRoot 'packages'
 if (Test-Path (Join-Path $packages "SSH.NET.$Version.nupkg")) { return }
@@ -28,8 +28,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "git fetch of SSH.NET $Commit failed ($LASTEXITCODE)" }
     git checkout -q FETCH_HEAD
     if ($LASTEXITCODE -ne 0) { throw "git checkout failed ($LASTEXITCODE)" }
-    git apply --whitespace=nowarn (Join-Path $PSScriptRoot 'gssapi.patch')
-    if ($LASTEXITCODE -ne 0) { throw "gssapi.patch does not apply ($LASTEXITCODE)" }
+    git apply --whitespace=nowarn (Join-Path $PSScriptRoot 'fkshh.patch')
+    if ($LASTEXITCODE -ne 0) { throw "fkshh.patch does not apply ($LASTEXITCODE)" }
 
     # Upstream pins SDK 10.0.x; this repository builds with .NET 11.
     Remove-Item global.json
@@ -42,5 +42,5 @@ finally {
     Pop-Location
 }
 if (-not (Test-Path (Join-Path $packages "SSH.NET.$Version.nupkg"))) {
-    throw "SSH.NET.$Version.nupkg was not produced; check version.json in gssapi.patch"
+    throw "SSH.NET.$Version.nupkg was not produced; check version.json in fkshh.patch"
 }

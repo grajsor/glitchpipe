@@ -62,6 +62,9 @@ public sealed record ConnectOptions
 
     /// <summary>Null connects directly; else the target is reached through this host (PLAN.md 3.9).</summary>
     public JumpHost? Jump { get; init; }
+
+    /// <summary>Lend the server the local SSH agent (PLAN.md 3.10); off unless asked for.</summary>
+    public bool ForwardAgent { get; init; }
 }
 
 /// <summary>
@@ -224,6 +227,9 @@ public sealed partial class Session : IAsyncDisposable
 
     /// <summary>The forwards that could not start, with the reason.</summary>
     public IReadOnlyList<string> FailedForwards { get; private set; } = [];
+
+    /// <summary>The server accepted agent forwarding (asked for with <see cref="ConnectOptions.ForwardAgent"/>).</summary>
+    public bool AgentForwarded { get; private set; }
 
     /// <summary>The jump host's saved-session name, or empty.</summary>
     public string JumpDisplay { get; private set; } = string.Empty;
@@ -1433,6 +1439,15 @@ public sealed partial class Session : IAsyncDisposable
             }
 
             RefusedEnvironment = refused;
+
+            // Agent forwarding (PLAN.md 3.10): the server's agent channels get
+            // fresh connections to the local agent's pipe; asked before the shell.
+            AgentForwarded = false;
+            if (_options.ForwardAgent)
+            {
+                client.ForwardAgent(SshAgent.OpenPipe);
+                AgentForwarded = InvokeChannel(channelType, channel, "SendAgentForwardingRequest") is true;
+            }
 
             bool started = (bool)InvokeChannel(channelType, channel, "SendShellRequest")!;
             if (!started)

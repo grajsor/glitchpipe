@@ -56,25 +56,47 @@ internal sealed class TestAgent : IDisposable
 
     private static byte[] Blob(PrivateKeyFile key) => key.HostKeyAlgorithms.First().Data;
 
+    /// <summary>Accepts connections as real agents do: each served on its own, concurrently.</summary>
     private async Task ServeAsync()
     {
         while (!_stop.IsCancellationRequested)
         {
-            using var pipe = new NamedPipeServerStream(_name, PipeDirection.InOut, 4, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            var pipe = new NamedPipeServerStream(
+                _name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
             try
             {
                 await pipe.WaitForConnectionAsync(_stop.Token);
-                byte[] length = new byte[4];
-                await pipe.ReadExactlyAsync(length, _stop.Token);
-                byte[] request = new byte[BinaryPrimitives.ReadUInt32BigEndian(length)];
-                await pipe.ReadExactlyAsync(request, _stop.Token);
-                byte[] answer = Answer(request);
-                BinaryPrimitives.WriteUInt32BigEndian(length, (uint)answer.Length);
-                await pipe.WriteAsync(length, _stop.Token);
-                await pipe.WriteAsync(answer, _stop.Token);
-                await pipe.FlushAsync(_stop.Token);
             }
             catch (Exception ex) when (ex is OperationCanceledException or IOException)
+            {
+                await pipe.DisposeAsync();
+                return;
+            }
+
+            _ = Task.Run(() => ServeConnectionAsync(pipe));
+        }
+    }
+
+    /// <summary>Requests on one connection until the client closes it (OpenSSH lists, then signs, on one).</summary>
+    private async Task ServeConnectionAsync(NamedPipeServerStream pipe)
+    {
+        await using (pipe)
+        {
+            try
+            {
+                byte[] length = new byte[4];
+                while (await pipe.ReadAtLeastAsync(length, 4, throwOnEndOfStream: false, _stop.Token) == 4)
+                {
+                    byte[] request = new byte[BinaryPrimitives.ReadUInt32BigEndian(length)];
+                    await pipe.ReadExactlyAsync(request, _stop.Token);
+                    byte[] answer = Answer(request);
+                    BinaryPrimitives.WriteUInt32BigEndian(length, (uint)answer.Length);
+                    await pipe.WriteAsync(length, _stop.Token);
+                    await pipe.WriteAsync(answer, _stop.Token);
+                    await pipe.FlushAsync(_stop.Token);
+                }
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException)
             {
                 // Stopping, or the client went away.
             }

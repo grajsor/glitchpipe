@@ -79,6 +79,9 @@ public sealed record SavedSession
     /// <summary>A <see cref="ProxySetting"/> as typed (<c>socks5://host:1080</c>); empty connects directly.</summary>
     public string Proxy { get; init; } = string.Empty;
 
+    /// <summary>Lend the server the local SSH agent (PLAN.md 3.10).</summary>
+    public bool ForwardAgent { get; init; }
+
     /// <summary>The name of the saved session to go through (PLAN.md 3.9); empty connects directly.</summary>
     public string Jump { get; init; } = string.Empty;
 
@@ -97,6 +100,7 @@ public sealed record SavedSession
             Environment = TryParseEnvironment(Environment, out IReadOnlyList<KeyValuePair<string, string>> pairs, out _) ? pairs : [],
             Forwards = PortForward.TryParseAll(Forwards, out IReadOnlyList<PortForward> forwards, out _) ? forwards : [],
             Proxy = ParsedProxy,
+            ForwardAgent = ForwardAgent,
         };
     }
 
@@ -653,6 +657,7 @@ public sealed class SavedSessionStore
             Forwards = json.Forwards ?? string.Empty,
             Proxy = json.Proxy ?? string.Empty,
             Jump = json.Jump ?? string.Empty,
+            ForwardAgent = json.ForwardAgent ?? false,
         };
         return true;
     }
@@ -744,6 +749,7 @@ public sealed class SavedSessionStore
         Forwards = session.Forwards,
         Proxy = session.Proxy,
         Jump = session.Jump,
+        ForwardAgent = session.ForwardAgent,
     };
 
     private string FileName => Path.GetFileName(FilePath);
@@ -792,6 +798,8 @@ public sealed class SavedSessionStore
         public string? Proxy { get; init; }
 
         public string? Jump { get; init; }
+
+        public bool? ForwardAgent { get; init; }
 
         public bool? Startup { get; init; }
 

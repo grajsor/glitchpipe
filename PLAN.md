@@ -16,11 +16,11 @@ algorithm allow-list and nothing to install.
 password, keyboard-interactive and Kerberos authentication; saved sessions in folders, with passwords in Windows
 Credential Manager; import from `~/.ssh/config`; sessions that connect at
 startup; reconnect after a lost connection; per-connection keepalive,
-compression, environment variables, port forwarding, a proxy, a jump host
-and terminal font; a settings page for the defaults and the interface font.
+compression, environment variables, port forwarding, a proxy, a jump host,
+agent forwarding and terminal font; a settings page for the defaults and the interface font.
 
-**Not in the app:** agent forwarding, X11 forwarding, Kerberos delegation
-(all planned, section 11), host certificates
+**Not in the app:** X11 forwarding, Kerberos delegation (both planned,
+section 11), host certificates
 (`@cert-authority`), SFTP, `Match` blocks, a light theme. Adding anything is a change
 to this file first.
 
@@ -102,12 +102,14 @@ Kerberos ticket · …`, `authentication failed: the server refused kerberos`,
 `the server does not offer kerberos (gssapi-with-mic)`. There is no automatic
 fallback to a password.
 
-**SSH.NET has no GSS-API** and keeps what it would need internal. It is built
-from upstream's 2026.0.1 tag, fetched by commit, with
-`external/sshnet/gssapi.patch` (`IGssapiContext`,
-`GssapiWithMicAuthenticationMethod`, messages 60–66), as package
-`SSH.NET 2026.0.1-gssapi.1`, the only source for SSH.NET (`nuget.config`).
-The patch is written to be offered upstream; when upstream has it, it goes.
+**SSH.NET has neither GSS-API nor agent forwarding** and keeps what they
+would need internal. It is built from upstream's 2026.0.1 tag, fetched by
+commit, with `external/sshnet/fkshh.patch` (Kerberos: `IGssapiContext`,
+`GssapiWithMicAuthenticationMethod`, messages 60–66; agent forwarding:
+`SshClient.ForwardAgent`, the `auth-agent-req@openssh.com` request and
+`auth-agent@openssh.com` channels), as package `SSH.NET 2026.0.1-fkshh.1`,
+the only source for SSH.NET (`nuget.config`). The patch is written to be
+offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
 
@@ -208,6 +210,7 @@ them shown. Empty or `default` means the settings page's value.
 | forwards | section 3.5 |
 | proxy | section 3.8 |
 | jump host | section 3.9 |
+| forward agent | section 3.10 |
 
 The status line shows `zlib` when it was negotiated and names refused
 variables (`env not accepted: …`, in `Warn`).
@@ -308,6 +311,23 @@ target, never the tunnel's `127.0.0.1` port.
 - The status line shows `via jump hop`. A lost jump connection loses the
   target too, and reconnect dials both again.
 
+### 3.10 Agent forwarding
+
+`forward agent` under `Show Advanced`, off by default. It lends the server
+the local SSH agent (2.3) for the session, as `ssh -A`: programs there (an
+`ssh` to the next host, `git`) ask the agent to sign, and anyone with root on
+that server can too while the session lasts. Keys never leave the agent.
+
+- The `auth-agent-req@openssh.com` request goes before the shell; each
+  `auth-agent@openssh.com` channel the server then opens gets its own
+  connection to the agent's pipe. A pipe that cannot be opened refuses that
+  channel only.
+- The status line says `agent forwarded`, in `Warn`, while it is on, and
+  `agent forwarding refused` when the server said no (`AllowAgentForwarding
+  no`).
+- `forwardAgent` in `sessions.json`; per session, with no settings-page
+  default, so it is always a choice for that server.
+
 ## 4. Saved sessions
 
 ### 4.1 `sessions.json`
@@ -347,6 +367,7 @@ secret.
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
 | `proxy` | as in 3.8; empty is none |
 | `jump` | another saved session's name, as in 3.9; empty is none |
+| `forwardAgent` | as in 3.10; false when missing |
 
 **Loading and saving:**
 
@@ -536,16 +557,16 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 | A forward opens a port to the network by accident | 127.0.0.1 unless an address is typed |
 | A proxy password leaks through the URL or the file | the URL takes no password; it is typed or in Credential Manager |
 | A jump host's tunnel gets trusted in place of the target | the target's host key is checked under the target's own name |
+| A forwarded agent signs for whoever is root on the server | off by default, per session only, and shown in `Warn` in the status line while on |
 | Kerberos through SSPI cannot be automated here | MIT GSS-API in WSL proves the protocol; SSPI against a domain host is on the manual list |
 
 ## 11. Next
 
 In order, each with its tests before the next:
 
-1. **Agent forwarding,** off by default and shown in the status line while
-   on (needs SSH.NET patch work).
-2. **X11 forwarding,** the same.
-3. **Kerberos delegation,** off by default, per connection.
-4. **Benchmarks** for the options above against the current numbers.
+1. **X11 forwarding,** off by default and shown in the status line while on
+   (SSH.NET patch work, like agent forwarding).
+2. **Kerberos delegation,** off by default, per connection.
+3. **Benchmarks** for the options above against the current numbers.
 
 Later, if asked: nested folders, SFTP as a second view.

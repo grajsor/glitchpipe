@@ -1388,6 +1388,20 @@ public sealed partial class AcceptanceTests
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
         Assert.AreEqual("ssh-ed25519", agent.Signed.Single(), "the agent signed, once");
         StringAssert.Contains(File.ReadAllText(app.SessionsPath), "\"auth\": \"agent\"");
+        Assert.IsFalse(app.Text("StatusLine").Contains("agent forwarded", StringComparison.Ordinal), "off unless asked for");
+
+        // Forwarding it: the status line says so, and the server sees the agent's key.
+        app.Invoke("DisconnectButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the connect screen");
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardAgentCheck"), Short, "the advanced options");
+        Toggle(app, "ForwardAgentCheck");
+        app.Invoke("SaveSessionButton");
+        StringAssert.Contains(await app.PressConnectAsync(), " · agent forwarded");
+        Term term = await app.ActiveTerminalAsync();
+        await term.RunAsync("ssh-add -l | grep -c fixture | sed 's/^/keys-/'");
+        await term.WaitForAsync("keys-1");
+        StringAssert.Contains(File.ReadAllText(app.SessionsPath), "\"forwardAgent\": true");
     }
 
     [TestMethod]

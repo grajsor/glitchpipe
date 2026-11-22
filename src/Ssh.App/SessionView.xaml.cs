@@ -350,8 +350,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ProxyField.Text = session.Proxy;
         ProxyPasswordField.Clear();
         ShowJumpChoices(session.Name, session.Jump);
+        ForwardAgentCheck.IsChecked = session.ForwardAgent;
         ShowAdvanced(session.KeepAlive is not null || session.Compression is not null || session.Environment.Length > 0 ||
-            session.Forwards.Length > 0 || session.Proxy.Length > 0 || session.Jump.Length > 0);
+            session.Forwards.Length > 0 || session.Proxy.Length > 0 || session.Jump.Length > 0 || session.ForwardAgent);
         StartupCheck.IsChecked = session.Startup;
         bool saved = session.Auth == SavedSessionAuth.Password && session.Name.Length > 0 &&
             SavedPasswords.Exists(session.Target);
@@ -493,6 +494,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             Forwards = ForwardsField.Text,
             Proxy = ProxyField.Text,
             Jump = FormJump(),
+            ForwardAgent = ForwardAgentCheck.IsChecked == true,
         }.Normalized();
         return SavedSession.TryValidate(session, out error);
     }
@@ -505,6 +507,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool? FormCompression() => CompressionCombo.SelectedIndex switch { 1 => true, 2 => false, _ => null };
 
     private const string NoJump = "none";
+
+    /// <summary>The tab's connection asked to forward the agent: the status line says how that went, in Warn.</summary>
+    private bool _forwardAgentAsked;
 
     /// <summary>The jump list: none, then every other saved session; a name no longer saved stays, so it can be seen.</summary>
     private void ShowJumpChoices(string own, string selected)
@@ -1252,6 +1257,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             Environment = EnvironmentField.Text,
             Forwards = ForwardsField.Text,
             Proxy = ProxyField.Text,
+            ForwardAgent = ForwardAgentCheck.IsChecked == true,
         };
         if (advanced.KeepAlive is < 0 or > AppSettings.MaxKeepAlive)
         {
@@ -1325,6 +1331,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         ConnectOptions options = advanced.OptionsWith(AppSettings.Current) with { Jump = jump };
+        _forwardAgentAsked = options.ForwardAgent;
 
         if (target.StartsWith('@'))
         {
@@ -2433,13 +2440,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         StatusText.Text =
             $"connected · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
             $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}" +
+            (session.AgentForwarded ? " · agent forwarded" : string.Empty) +
+            (_forwardAgentAsked && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
             (session.JumpDisplay.Length > 0 ? $" · via jump {session.JumpDisplay}" : string.Empty) +
             (session.ProxyDisplay.Length > 0 ? $" · via {session.ProxyDisplay}" : string.Empty) +
             (session.CompressionAlgorithm == "zlib@openssh.com" ? " · zlib" : string.Empty) +
             (session.ActiveForwards.Count > 0 ? $" · fwd {string.Join(", ", session.ActiveForwards)}" : string.Empty) +
             (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +
             (session.RefusedEnvironment.Count > 0 ? $" · env not accepted: {string.Join(", ", session.RefusedEnvironment)}" : string.Empty);
-        StatusText.Foreground = session.RefusedEnvironment.Count > 0 || session.FailedForwards.Count > 0 ? WarnBrush : DimBrush;
+        StatusText.Foreground = session.RefusedEnvironment.Count > 0 || session.FailedForwards.Count > 0 || _forwardAgentAsked
+            ? WarnBrush
+            : DimBrush;
     }
 
     private void ShowMessage(string text, string color)
