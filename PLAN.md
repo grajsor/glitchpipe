@@ -600,8 +600,6 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 
 ## 11. Next
 
-In order, each with its tests before the next:
-
-1. **Benchmarks** for the options above against the current numbers.
-
-Later, if asked: nested folders, SFTP as a second view.
+Nothing planned. Later, if asked: nested folders, SFTP as a second view,
+host certificates. The benchmark check after the connection options is in
+`documentation/BENCHMARKS.md` (2026-11-22).

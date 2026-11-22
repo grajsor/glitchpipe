@@ -55,12 +55,16 @@ sitting on 2026-11-20, MobaXterm on 2026-11-21 (²).
 - **CPU and memory against Windows Terminal vary between sittings.** On
   2026-11-20 fkshh used 24 % less CPU and less memory (table). On 2026-11-21
   it used 1.56–2.69 s of CPU against Windows Terminal's 1.94–2.19 s, and about
-  290 MB against 216 MB; about 44 MB of that is the connect screen.
+  290 MB against 216 MB; about 44 MB of that is the connect screen. On
+  2026-11-22, with every connection option in: 1.81 s against 2.20 s on plain
+  text (18 % less), 0.63 s against 0.55 s on colour, 289 MB against 219 MB,
+  and the same throughput (49.2 against 48.4 MB/s, 92.1 against 73.7 MB/s).
 - **Where it loses:** memory against PuTTY (28 MB), SecureCRT and MobaXterm
   (115 MB each): fkshh carries .NET, WPF and the Windows Terminal renderer in
   one process. And CPU against MobaXterm (0.88 s against 1.72 s): MobaXterm is
   not working flat out, it takes 49 s to show what fkshh shows in 1.8 s.
-- **Typing:** 0.50 ms from a keystroke to its echo parsed by the terminal.
+- **Typing:** 0.50 ms from a keystroke to its echo parsed by the terminal
+  (0.52 ms on 2026-11-22).
 
 ¹ Windows Terminal's memory includes its other open windows.
 ² Measured on 2026-11-21 (PuTTY and SecureCRT re-measured within 5 % that day),

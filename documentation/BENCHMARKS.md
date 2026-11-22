@@ -109,6 +109,25 @@ and its memory grew from session to session (300 → 314 MB plain).
 - uses less CPU and less memory, in one process instead of three;
 - turns a keystroke into a parsed echo in half a millisecond on localhost.
 
+## Check after the connection options (2026-11-22)
+
+The same harness, one sitting, after Kerberos, the settings page, reconnect,
+the advanced options, forwarding, proxies, jump hosts, certificates and the
+agent were added (none of them is on in the benchmark's connection; the
+output path is unchanged). Medians of three runs:
+
+| | Windows Terminal + ssh.exe | **fkshh** |
+|---|---:|---:|
+| Plain, 96 MB | 48.4 MB/s, CPU 2.20 s, peak 219 MB | **49.2 MB/s**, CPU **1.81 s**, peak 289 MB |
+| Colour, 21 MB | 73.7 MB/s, CPU **0.55 s**, peak 235 MB | **92.1 MB/s**, CPU 0.63 s, peak 256 MB |
+| Keystroke echo, key → parsed by the terminal | not measurable | **0.52 ms** median, 0.68 ms p90 |
+| SSH.NET alone, plain (no terminal) | – | 49.5 MB/s, CPU 0.86 s |
+
+Windows Terminal's memory is its process, including its other open window.
+Throughput and the plain-text CPU lead hold; on colour fkshh used 0.08 s
+more CPU than Windows Terminal this time, where it was level before, and its
+memory is the 2026-11-21 figure (the connect screen).
+
 ## Throughput
 
 Rows marked *transport only* throw the output away instead of drawing it, so
