@@ -820,10 +820,11 @@ internal sealed class Term
         await MouseAsync(WmLButtonUp, toX, toY, MkShift);
     }
 
-    public async Task RightClickAsync(double x, double y)
+    public async Task RightClickAsync(double x, double y, bool shift = false)
     {
-        await MouseAsync(WmRButtonDown, x, y, 2);
-        await MouseAsync(WmRButtonUp, x, y, 0);
+        int keys = shift ? MkShift : 0;
+        await MouseAsync(WmRButtonDown, x, y, keys | 2);
+        await MouseAsync(WmRButtonUp, x, y, keys);
     }
 
     /// <summary>One wheel notch (up when <paramref name="up"/>) over the terminal's centre; the modifier is in the message.</summary>

@@ -7,7 +7,7 @@ namespace Ssh.App;
 
 /// <summary>
 /// App-wide settings (PLAN.md 5) in <c>%APPDATA%\ssh\settings.json</c>;
-/// <c>SSH_SETTINGS</c> replaces the path for tests. Fonts only, for now.
+/// <c>SSH_SETTINGS</c> replaces the path for tests.
 /// </summary>
 public sealed record AppSettings
 {
@@ -17,6 +17,10 @@ public sealed record AppSettings
     public const int MaxFontSize = 36;
     public const int DefaultKeepAlive = 30;
     public const int MaxKeepAlive = 3600;
+
+    /// <summary>SecureCRT's: every printable ASCII character but letters, digits and <c>_</c>.</summary>
+    public const string DefaultWordDelimiters = " !\"#$%&'()*+,-./:;<=>?@[\\]^`{|}~";
+    public const int MaxWordDelimiters = 100;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -39,6 +43,15 @@ public sealed record AppSettings
 
     /// <summary>Compression for sessions that say default (PLAN.md 5: off).</summary>
     public bool Compression { get; init; }
+
+    /// <summary>What ends a word for double-click and Shift+click (whitespace always does).</summary>
+    public string WordDelimiters { get; init; } = DefaultWordDelimiters;
+
+    /// <summary>A plain right-click pastes too; otherwise only Shift+right-click does.</summary>
+    public bool RightClickPastes { get; init; }
+
+    /// <summary>A paste with a line break opens the paste box to edit it first.</summary>
+    public bool EditMultiLinePaste { get; init; } = true;
 
     public static AppSettings Current { get; private set; } = new();
 
@@ -98,6 +111,12 @@ public sealed record AppSettings
         if (settings.KeepAliveSeconds is < 0 or > MaxKeepAlive)
         {
             error = $"keepalive must be 0–{MaxKeepAlive} seconds";
+            return false;
+        }
+
+        if (settings.WordDelimiters is null || settings.WordDelimiters.Length > MaxWordDelimiters || settings.WordDelimiters.Any(char.IsControl))
+        {
+            error = $"word delimiters must be at most {MaxWordDelimiters} printable characters";
             return false;
         }
 

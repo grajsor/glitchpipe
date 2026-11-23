@@ -526,38 +526,39 @@
                     <Grid>
                         <ContentPresenter x:Name="TerminalHost" />
 
-                        <!-- Shift+click/drag/double-click: what was picked, editable,
-                             then Copy. A popup is its own window, so it can sit over
-                             the native terminal (an in-window panel cannot). -->
-                        <Popup x:Name="CopyBox"
+                        <!-- A paste with a line break, to edit before it is sent (PLAN.md 6).
+                             A popup is its own window, so it can sit over the native
+                             terminal (an in-window panel cannot). -->
+                        <Popup x:Name="PasteBox"
                                PlacementTarget="{Binding ElementName=TerminalHost}"
                                Placement="Relative"
                                StaysOpen="True"
                                AllowsTransparency="True"
-                               Closed="CopyBox_Closed">
-                            <Border Style="{StaticResource Card}" Padding="10" Width="480">
+                               Closed="PasteBox_Closed">
+                            <Border Style="{StaticResource Card}" Padding="10" Width="560">
                                 <StackPanel>
-                                    <TextBlock Text="copy · edit if you like, then Copy (Enter)"
+                                    <TextBlock x:Name="PasteBoxTitle"
                                                FontSize="12"
                                                Foreground="{StaticResource Dim}"
-                                               Margin="0,0,0,6" />
-                                    <TextBox x:Name="CopyBoxText"
+                                               Margin="0,0,0,6"
+                                               automation:AutomationProperties.AutomationId="PasteBoxTitle" />
+                                    <TextBox x:Name="PasteBoxText"
+                                             AcceptsReturn="True"
+                                             AcceptsTab="True"
                                              TextWrapping="Wrap"
-                                             MaxHeight="180"
-                                             VerticalScrollBarVisibility="Auto"
-                                             PreviewKeyDown="CopyBoxText_PreviewKeyDown"
-                                             automation:AutomationProperties.Name="Text to copy"
-                                             automation:AutomationProperties.AutomationId="CopyBoxText" />
+                                             MinHeight="54"
+                                             MaxHeight="240"
+                                             PreviewKeyDown="PasteBoxText_PreviewKeyDown"
+                                             automation:AutomationProperties.Name="Text to paste"
+                                             automation:AutomationProperties.AutomationId="PasteBoxText" />
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
-                                        <Button Content="Copy"
-                                                Style="{StaticResource Button.Small}"
-                                                Click="CopyBoxCopy_Click"
-                                                automation:AutomationProperties.AutomationId="CopyBoxCopy" />
+                                        <Button Content="Paste"
+                                                Click="PasteBoxPaste_Click"
+                                                automation:AutomationProperties.AutomationId="PasteBoxPaste" />
                                         <Button Content="Cancel"
-                                                Style="{StaticResource Button.Small}"
-                                                Margin="6,0,0,0"
-                                                Click="CopyBoxCancel_Click"
-                                                automation:AutomationProperties.AutomationId="CopyBoxCancel" />
+                                                Margin="8,0,0,0"
+                                                Click="PasteBoxCancel_Click"
+                                                automation:AutomationProperties.AutomationId="PasteBoxCancel" />
                                     </StackPanel>
                                 </StackPanel>
                             </Border>

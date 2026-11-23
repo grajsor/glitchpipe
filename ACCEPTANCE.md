@@ -121,11 +121,12 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | Item | Test |
 |---|---|
 | The 16 ANSI colours are exact; the 256 cube and grey ramp; a 24-bit gradient without banding | **R** `Ansi_256_and_truecolor_render_exactly` (every cell compared from a window capture) |
-| vim gets `Esc`; less on 200 000 lines; htop and tmux; `Ctrl+C` interrupts; a multi-line paste is bracketed; emoji and CJK take two cells; resize reaches `stty size`; `exit` leaves the scrollback readable | **R** `Programs_keys_paste_and_wide_characters` |
+| vim gets `Esc`; less on 200 000 lines; htop and tmux; `Ctrl+C` interrupts; a multi-line paste (paste box) is bracketed; emoji and CJK take two cells; resize reaches `stty size`; `exit` leaves the scrollback readable | **R** `Programs_keys_paste_and_wide_characters` |
 | 50 MB stays responsive; nothing is dropped; endless output does not grow memory and `Ctrl+C` lands at once | **R** `A_flood_stays_bounded_and_ctrl_c_is_prompt` |
 | Five tabs with `top`; a hidden tab keeps receiving output; vim survives switching; the server going away closes every tab readably; closing the window asks once with the count | **R** `Five_tabs_and_a_server_going_away` |
 | Double-click copies the word; a program that takes the mouse gets SGR reports | **R** `Double_click_and_shift_gestures_copy_the_selection` |
-| `Shift` gestures open an editable copy box; Copy, Cancel and Escape | `Shift_gestures_open_an_editable_copy_box` |
+| Copy and paste as SecureCRT: `Shift`+click, `Shift`+double-click and `Shift`+drag copy at once, split at the default delimiters; a plain right-click does not paste, `Shift`+right-click does; a multi-line paste opens the paste box, edited text is sent bracketed, Cancel sends nothing; the three settings are saved and apply at once (a space-only delimiter, plain right-click paste, multi-line sent straight) | `Copy_and_paste_work_like_securecrt` |
+| Words end at the delimiters (whitespace always) | `TerminalBridgeTests.Words_split_at_the_delimiters` |
 | `Ctrl`+wheel zooms the font (a plain wheel does not) and the server gets the new grid | `Ctrl_wheel_zooms_the_terminal_font` |
 | The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | **R** `Cursor_blink_follows_the_windows_animation_setting` |
 | The window's minimum is 900 × 520 and the form and status line fit | `Minimum_window_fits_the_connect_row_and_status_line` |
@@ -174,8 +175,12 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **The mouse on tabs:** middle-click a pill, its menu (`Close tab`,
       `Duplicate tab`); a connected tab asks first.
 - [ ] **Shift inside a program that takes the mouse:** in
-      `tmux -f /dev/null new \; set -g mouse on`, `Shift`+drag and
-      `Shift`+double-click open the copy box instead of going to tmux.
+      `tmux -f /dev/null new \; set -g mouse on`, `Shift`+drag,
+      `Shift`+click and `Shift`+double-click copy instead of going to tmux,
+      and `Shift`+right-click pastes.
+- [ ] **The paste box by keyboard:** `Ctrl+Shift+V` with two lines on the
+      clipboard opens it at the top left; Enter adds a line, `Ctrl+Enter`
+      pastes, Escape cancels.
 - [ ] **Keyboard only:** Tab order through the form and the Sessions page
       (filter, actions, table, editor, buttons), Enter connects, focus goes
       into the terminal and back to the host field on disconnect; `Ctrl+F` on

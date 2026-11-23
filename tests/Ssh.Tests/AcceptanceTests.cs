@@ -455,13 +455,15 @@ public sealed partial class AcceptanceTests
             await page.WaitForAsync("intr-14", TimeSpan.FromSeconds(5));
             Note($"Ctrl+C on sleep → prompt: {watch.ElapsedMilliseconds} ms");
 
-            // Bracketed paste (right-click): nothing runs until Enter.
+            // Bracketed paste (Shift+right-click, through the paste box): nothing runs until Enter.
             DataObject? clipboard = SnapshotClipboard();
             try
             {
                 SetClipboardText("echo p-$((8+8))\necho q-$((9+9))");
                 (double px, double py) = page.CellCenter("intr-14", 0);
-                await page.RightClickAsync(px, py);
+                await page.RightClickAsync(px, py, shift: true);
+                await PasteBoxAsync(app);
+                AppDriver.Click(app.FindInApp("PasteBoxPaste")!);
                 await Task.Delay(700);
             }
             finally
@@ -741,8 +743,8 @@ public sealed partial class AcceptanceTests
                 (double x, double y) = await CellAsync(page, "CopyWord", 3);
                 Assert.AreEqual("CopyWord", await CopiedByAsync(() => page.DoubleClickAsync(x, y), "double-click"));
 
-                // (Shift gestures open the copy box:
-                // Shift_gestures_open_an_editable_copy_box.)
+                // (Shift gestures, delimiters and pasting:
+                // Copy_and_paste_work_like_securecrt.)
 
                 // A program that asked for the mouse (SGR, 1006) gets a plain
                 // click as a report: press and release on the cell clicked.
@@ -893,7 +895,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Shift_gestures_open_an_editable_copy_box()
+    public async Task Copy_and_paste_work_like_securecrt()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
         await using (app)
@@ -901,41 +903,93 @@ public sealed partial class AcceptanceTests
             DataObject? original = SnapshotClipboard();
             try
             {
-                await page.RunAsync("clear; printf 'alpha%s beta gamma delta\\n' ''");
-                await page.WaitForAsync("alpha beta gamma delta");
+                await page.RunAsync("clear; printf 'alpha%s beta-gamma pi5.lan delta\\n' ''");
+                await page.WaitForAsync("alpha beta-gamma pi5.lan delta");
 
-                // Shift+click on a word: the box shows the word; edit it, Copy.
-                SetClipboardText("ssh-copy-sentinel");
-                (double bx, double by) = page.CellCenter("beta", 1);
-                await page.MouseAsync(Term.WmLButtonDown, bx, by, 1 | 4);
-                await page.MouseAsync(Term.WmLButtonUp, bx, by, 4);
-                Assert.AreEqual("beta", await CopyBoxTextAsync(app));
-                Assert.AreEqual("ssh-copy-sentinel", ClipboardText(), "nothing is copied before Copy");
-                ((ValuePattern)app.FindInApp("CopyBoxText")!.GetCurrentPattern(ValuePattern.Pattern)).SetValue("beta-edited");
-                AppDriver.Click(app.FindInApp("CopyBoxCopy")!);
-                await AppDriver.WaitAsync(() => ClipboardText() == "beta-edited", Short, "the edited text on the clipboard");
-                await AppDriver.WaitAsync(() => app.FindInApp("CopyBoxText") is null, Short, "the box closes");
-
-                // Shift+drag: the dragged range; Cancel copies nothing.
-                SetClipboardText("ssh-copy-sentinel");
-                (double fromX, double fromY) = page.CellCenter("alpha", 0);
-                (double toX, double toY) = page.CellCenter("gamma", 5); // the space after gamma
-                await page.ShiftDragAsync(fromX, fromY, toX, toY);
-                Assert.AreEqual("alpha beta gamma", (await CopyBoxTextAsync(app)).Trim());
-                AppDriver.Click(app.FindInApp("CopyBoxCancel")!);
-                await AppDriver.WaitAsync(() => app.FindInApp("CopyBoxText") is null, Short, "Cancel closes the box");
-                Assert.AreEqual("ssh-copy-sentinel", ClipboardText(), "Cancel copies nothing");
-
-                // Shift+double-click: the word, copied as shown.
+                // Copy at once: Shift+click and Shift+double-click take the word,
+                // split at SecureCRT's delimiters; Shift+drag the range.
+                (double bx, double by) = page.CellCenter("beta-gamma", 1);
+                Assert.AreEqual("beta", await CopiedByAsync(
+                    async () =>
+                    {
+                        await page.MouseAsync(Term.WmLButtonDown, bx, by, 1 | 4);
+                        await page.MouseAsync(Term.WmLButtonUp, bx, by, 4);
+                    },
+                    "Shift+click"));
                 (double dx, double dy) = page.CellCenter("delta", 2);
-                await page.DoubleClickAsync(dx, dy, shift: true);
-                Assert.AreEqual("delta", await CopyBoxTextAsync(app));
-                AppDriver.Click(app.FindInApp("CopyBoxCopy")!);
-                await AppDriver.WaitAsync(() => ClipboardText() == "delta", Short, "delta on the clipboard");
+                Assert.AreEqual("delta", await CopiedByAsync(() => page.DoubleClickAsync(dx, dy, shift: true), "Shift+double-click"));
+                (double fromX, double fromY) = page.CellCenter("alpha", 0);
+                (double toX, double toY) = page.CellCenter("beta-gamma", 10); // the space after: the cell under the pointer is not selected
+                Assert.AreEqual("alpha beta-gamma", await CopiedByAsync(() => page.ShiftDragAsync(fromX, fromY, toX, toY), "Shift+drag"));
 
-                // The shell got none of it.
+                // A plain right-click does not paste; Shift+right-click does, one line at once.
+                (double rx, double ry) = page.CellCenter("delta", 0);
+                SetClipboardText("echo r-$((5+5))");
+                await page.RightClickAsync(rx, ry);
+                await Task.Delay(500);
+                await page.RightClickAsync(rx, ry, shift: true);
+                await page.EnterAsync();
+                await page.WaitForAsync("r-10");
+                CollectionAssert.Contains(page.Text().Split('\n'), "r-10", "pasted once, by the Shift+right-click");
+
+                // More than one line: the paste box, edited, then Paste. Bracketed,
+                // so nothing runs until Enter.
+                SetClipboardText("echo m-$((1+1))\necho n-$((2+2))");
+                await page.RightClickAsync(rx, ry, shift: true);
+                AutomationElement box = await PasteBoxAsync(app);
+                StringAssert.StartsWith(app.FindInApp("PasteBoxTitle")!.Current.Name, "paste 2 lines");
+                var value = (ValuePattern)box.GetCurrentPattern(ValuePattern.Pattern);
+                Assert.AreEqual("echo m-$((1+1))\necho n-$((2+2))", value.Current.Value.ReplaceLineEndings("\n"));
+                value.SetValue("echo m-$((1+1))\r\necho n-$((3+3))");
+                AppDriver.Click(app.FindInApp("PasteBoxPaste")!);
+                await AppDriver.WaitAsync(() => app.FindInApp("PasteBoxText") is null, Short, "the box closes");
+                await Task.Delay(500);
+                Assert.IsFalse(await page.ContainsAsync("n-6"), "a pasted line break must not execute");
+                await page.EnterAsync();
+                await page.WaitForAsync("n-6");
+                Assert.IsTrue(await page.ContainsAsync("m-2"));
+
+                // Cancel sends nothing.
+                SetClipboardText("echo c-$((4+4))\necho d-$((5+5))");
+                await page.RightClickAsync(rx, ry, shift: true);
+                _ = await PasteBoxAsync(app);
+                AppDriver.Click(app.FindInApp("PasteBoxCancel")!);
+                await AppDriver.WaitAsync(() => app.FindInApp("PasteBoxText") is null, Short, "Cancel closes the box");
                 await page.RunAsync("echo after-$((2*3))");
                 await page.WaitForAsync("after-6");
+                Assert.IsFalse(await page.ContainsAsync("c-8"), "Cancel pastes nothing");
+
+                // All three are settings: only a space as delimiter, a plain
+                // right-click that pastes, and multi-line pastes sent straight.
+                app.Invoke("SettingsButton");
+                await AppDriver.WaitAsync(() => app.IsShown("WordDelimitersField"), Short, "the settings page");
+                app.SetValue("WordDelimitersField", " ");
+                Toggle(app, "RightClickPastesCheck");
+                Toggle(app, "EditMultiLinePasteCheck");
+                app.Invoke("SaveSettingsButton");
+                await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "saved");
+                using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
+                {
+                    Assert.AreEqual(" ", document.RootElement.GetProperty("wordDelimiters").GetString());
+                    Assert.IsTrue(document.RootElement.GetProperty("rightClickPastes").GetBoolean());
+                    Assert.IsFalse(document.RootElement.GetProperty("editMultiLinePaste").GetBoolean());
+                }
+
+                app.Invoke("SettingsButton");
+                await AppDriver.WaitAsync(() => !app.IsShown("WordDelimitersField"), Short, "back to the tab");
+                await page.RunAsync("clear; printf 'host%s pi5.lan:22/x-y end\\n' ''");
+                await page.WaitForAsync("host pi5.lan:22/x-y end");
+                (double px, double py) = page.CellCenter("pi5.lan", 2);
+                Assert.AreEqual("pi5.lan:22/x-y", await CopiedByAsync(() => page.DoubleClickAsync(px, py), "double-click"));
+
+                SetClipboardText("echo s-$((6+6))\necho t-$((7+7))");
+                (double ex, double ey) = page.CellCenter("end", 0);
+                await page.RightClickAsync(ex, ey);
+                await Task.Delay(700);
+                Assert.IsNull(app.FindInApp("PasteBoxText"), "no box");
+                Assert.IsFalse(await page.ContainsAsync("t-14"), "still bracketed");
+                await page.EnterAsync();
+                await page.WaitForAsync("t-14");
             }
             finally
             {
@@ -944,19 +998,12 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    /// <summary>The copy box's text once it shows (empty if it opened empty).</summary>
-    private static async Task<string> CopyBoxTextAsync(AppDriver app)
+    /// <summary>The paste box's text field, once it shows.</summary>
+    private static async Task<AutomationElement> PasteBoxAsync(AppDriver app)
     {
         AutomationElement? box = null;
-        await AppDriver.WaitAsync(() => (box = app.FindInApp("CopyBoxText")) is not null, Short, "the copy box");
-        string text = string.Empty;
-        for (int i = 0; i < 20 && text.Length == 0; i++)
-        {
-            text = ((ValuePattern)box!.GetCurrentPattern(ValuePattern.Pattern)).Current.Value;
-            await Task.Delay(50);
-        }
-
-        return text;
+        await AppDriver.WaitAsync(() => (box = app.FindInApp("PasteBoxText")) is not null, Short, "the paste box");
+        return box!;
     }
 
     [TestMethod]

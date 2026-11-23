@@ -6,7 +6,7 @@ using System.Windows.Input;
 
 namespace Ssh.App;
 
-/// <summary>The settings page (PLAN.md 5): fonts, and the defaults sessions use.</summary>
+/// <summary>The settings page (PLAN.md 5): fonts, the defaults sessions use, copy and paste.</summary>
 public partial class SettingsPage : UserControl
 {
     public SettingsPage()
@@ -27,6 +27,9 @@ public partial class SettingsPage : UserControl
         TerminalFontSizeField.Text = AppSettings.Current.TerminalFontSize.ToString(CultureInfo.InvariantCulture);
         KeepAliveDefaultField.Text = AppSettings.Current.KeepAliveSeconds.ToString(CultureInfo.InvariantCulture);
         CompressionDefaultCombo.SelectedIndex = AppSettings.Current.Compression ? 1 : 0;
+        WordDelimitersField.Text = AppSettings.Current.WordDelimiters;
+        RightClickPastesCheck.IsChecked = AppSettings.Current.RightClickPastes;
+        EditMultiLinePasteCheck.IsChecked = AppSettings.Current.EditMultiLinePaste;
         ShowMessage(string.Empty, "Dim");
         InterfaceFontCombo.Focus();
     }
@@ -60,11 +63,16 @@ public partial class SettingsPage : UserControl
                 ? seconds
                 : -1,
             Compression = CompressionDefaultCombo.SelectedIndex == 1,
+            WordDelimiters = WordDelimitersField.Text,
+            RightClickPastes = RightClickPastesCheck.IsChecked == true,
+            EditMultiLinePaste = EditMultiLinePasteCheck.IsChecked == true,
         };
         if (!AppSettings.TryValidate(settings, out string error))
         {
             ShowMessage(error, "Bad");
-            (error.StartsWith("keepalive", StringComparison.Ordinal) ? KeepAliveDefaultField : TerminalFontSizeField).Focus();
+            (error.StartsWith("keepalive", StringComparison.Ordinal) ? KeepAliveDefaultField
+                : error.StartsWith("word", StringComparison.Ordinal) ? WordDelimitersField
+                : TerminalFontSizeField).Focus();
             return;
         }
 
@@ -84,6 +92,8 @@ public partial class SettingsPage : UserControl
     }
 
     private void Revert_Click(object sender, RoutedEventArgs e) => Open();
+
+    private void DefaultDelimiters_Click(object sender, RoutedEventArgs e) => WordDelimitersField.Text = AppSettings.DefaultWordDelimiters;
 
     private void Page_PreviewKeyDown(object sender, KeyEventArgs e)
     {

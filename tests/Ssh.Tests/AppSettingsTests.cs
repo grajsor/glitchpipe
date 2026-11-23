@@ -56,6 +56,19 @@ public sealed class AppSettingsTests
     }
 
     [TestMethod]
+    public void Copy_and_paste_defaults_are_securecrt_like_and_checked()
+    {
+        var defaults = new AppSettings();
+        Assert.IsFalse(defaults.RightClickPastes, "Shift+right-click pastes; a plain one does not");
+        Assert.IsTrue(defaults.EditMultiLinePaste, "a multi-line paste is shown first");
+        Assert.IsFalse(defaults.WordDelimiters.Any(char.IsLetterOrDigit), "letters and digits make words");
+        Assert.IsFalse(defaults.WordDelimiters.Contains('_', StringComparison.Ordinal), "so does _");
+        Assert.IsTrue(AppSettings.TryValidate(defaults with { WordDelimiters = "" }, out _), "none at all: words end at whitespace");
+        Assert.IsFalse(AppSettings.TryValidate(defaults with { WordDelimiters = "a\tb" }, out _), "no control characters");
+        Assert.IsFalse(AppSettings.TryValidate(defaults with { WordDelimiters = new string('.', 101) }, out _));
+    }
+
+    [TestMethod]
     public void Only_monospace_families_are_offered()
     {
         Assert.IsTrue(MonospaceFonts.IsMonospace(new FontFamily("Consolas")));

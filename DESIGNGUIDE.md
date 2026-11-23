@@ -1331,7 +1331,7 @@ follows sections 1–13.
 
 | # | Area | Decision |
 |---|---|---|
-| 1 | Terminal keys | Inside the terminal every key goes to the remote, including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`. Copy is `Ctrl+Shift+C` or a double-click on a word; the `Shift` gestures open the copy box (16.6); paste is `Ctrl+Shift+V`, `Shift+Insert` or right-click, bracketed when the remote asked for it. |
+| 1 | Terminal keys | Inside the terminal every key goes to the remote, including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`. Copy is at once, as SecureCRT: a double-click or `Shift`+click copies a word, a drag what it selected, `Ctrl+Shift+C` the selection; paste is `Shift`+right-click, `Ctrl+Shift+V` or `Shift+Insert`, bracketed when the remote asked for it, and a multi-line paste opens the paste box (16.6). |
 | 2 | Terminal colours | The ANSI palette from section 3.8, not design tokens; 256-colour and 24-bit escapes pass through unchanged. |
 | 3 | Tab pills | Header pills per 6.2 with a state word (`connecting`, `closed`, `failed`); names shrink with `…`; the trailing `+` is an action, not a view. Colour reinforces the word, never replaces it. |
 | 4 | Questions | Asked in the header bar over the tab pills (16.5), never in a system dialog, with **Cancel** as the default. The one native dialog is the unknown host-key prompt, Yes/No with **No** as the default. Changed host keys never prompt. |
@@ -1474,13 +1474,14 @@ all?`), the action (`Delete`, `Close`, `Close All`) and `Cancel`, the default
 (Escape too). Never over the terminal: WPF cannot draw on the native window,
 and the terminal never resizes for a question.
 
-### 16.6 The copy box
+### 16.6 The paste box
 
-`Shift`+click, `Shift`+double-click and `Shift`+drag open a popup at the
-pointer: the picked text in an editable field, `Copy` (the default, Enter
-too) and `Cancel`. It is its own window, so it can sit over the native
-terminal; Escape, a click in the terminal, another tab or the window losing
-focus close it.
+A paste with a line break opens a 560 px card at the pointer (top left for a
+keyboard paste): `paste 3 lines · edit if you like, then Paste (Ctrl+Enter)`
+in 12 px `Dim`, the text in a multi-line field (3 to about 12 lines), then
+`Paste` and `Cancel`. Enter adds a line; `Ctrl+Enter` pastes. It is its own
+window, so it can sit over the native terminal; Escape, a click in the
+terminal, another tab or the window losing focus cancel it.
 
 ### 16.7 Do not
 

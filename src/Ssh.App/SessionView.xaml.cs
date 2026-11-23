@@ -81,6 +81,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private (int Column, int Row) _lastMotionCell = (-1, -1);
     private bool _selectionGesture;
     private bool _pickingWord;
+    private bool _swallowUp;
     private DispatcherTimer? _singleShiftClick;
     private bool _stripShift;
     private int _gestureClicks;
@@ -159,7 +160,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             if (Set(ref _isActive, value) && !value)
             {
-                CopyBox.IsOpen = false;
+                PasteBox.IsOpen = false;
             }
         }
     }
@@ -1793,111 +1794,48 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
     }
 
-    // ------------------------------------------------------------- copy box
+    // ------------------------------------------------------- copy and paste
 
     /// <summary>
-    /// Opens the copy box at <paramref name="point"/> (terminal client pixels)
-    /// with the selection, or, for a plain Shift+click, the word under the
-    /// pointer, selected the way a double-click selects it.
+    /// Copies the word at <paramref name="point"/> (terminal client pixels),
+    /// split at the settings page's word delimiters. The control only hands out
+    /// its selection, so the row is selected with posted messages and read back
+    /// (reading clears the selection again).
     /// </summary>
-    private void OpenCopyBox(IntPtr point, bool selected)
+    private void PickWord(IntPtr point)
     {
-        if (selected || _terminalHwnd == IntPtr.Zero)
+        if (_terminalHwnd == IntPtr.Zero || _terminal is null)
         {
-            ShowCopyBox(_terminal?.GetSelectedText() ?? string.Empty, point);
             return;
         }
 
+        _ = GetClientRect(_terminalHwnd, out NativeRect client);
+        int width = Math.Max(client.Right - client.Left, 1);
+        int x = (short)((long)point & 0xFFFF);
+        int y = (short)(((long)point >> 16) & 0xFFFF);
+        int column = Math.Clamp(x * (int)Math.Max(_columns, 1) / width, 0, (int)Math.Max(_columns, 1) - 1);
+
         // With mouse reporting on, the control selects only with Shift.
-        IntPtr keys = (IntPtr)(MkLButton | (_bridge.Modes.Mouse != MouseTracking.None ? MkShift : 0));
+        int keys = MkLButton | (_bridge.Modes.Mouse != MouseTracking.None ? MkShift : 0);
+        IntPtr left = (IntPtr)((y << 16) | 1);
+        IntPtr right = (IntPtr)((y << 16) | (width - 2));
         _pickingWord = true;
-        _ = PostMessage(_terminalHwnd, WmLButtonDown, keys, point);
-        _ = PostMessage(_terminalHwnd, WmLButtonUp, IntPtr.Zero, point);
-        _ = PostMessage(_terminalHwnd, WmLButtonDown, keys, point); // the control counts two downs as a double-click
-        _ = PostMessage(_terminalHwnd, WmLButtonUp, IntPtr.Zero, point);
+        _ = PostMessage(_terminalHwnd, WmLButtonDown, (IntPtr)keys, left);
+        _ = PostMessage(_terminalHwnd, WmMouseMove, (IntPtr)keys, right);
+        _ = PostMessage(_terminalHwnd, WmLButtonUp, (IntPtr)(keys & ~MkLButton), right);
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
         {
             _pickingWord = false;
-            ShowCopyBox(_terminal?.GetSelectedText() ?? string.Empty, point);
+            string row = (_terminal?.GetSelectedText() ?? string.Empty).TrimEnd('\r', '\n');
+            CopyText(WordPicker.At(row, column, AppSettings.Current.WordDelimiters));
         });
     }
-
-    private void ShowCopyBox(string text, IntPtr point)
-    {
-        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        double x = (short)((long)point & 0xFFFF) / scale;
-        double y = (short)(((long)point >> 16) & 0xFFFF) / scale;
-        CopyBox.HorizontalOffset = Math.Max(0, Math.Min(x, TerminalHost.ActualWidth - 480));
-        CopyBox.VerticalOffset = y + 12;
-        CopyBoxText.Text = text.TrimEnd('\r', '\n');
-        if (Window.GetWindow(this) is { } window)
-        {
-            window.Deactivated -= CloseCopyBox;
-            window.Deactivated += CloseCopyBox;
-        }
-
-        CopyBox.IsOpen = true;
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-        {
-            CopyBoxText.Focus();
-            CopyBoxText.SelectAll();
-        });
-    }
-
-    private void CopyBoxCopy_Click(object sender, RoutedEventArgs e)
-    {
-        string text = CopyBoxText.Text;
-        CopyBox.IsOpen = false;
-        if (text.Length == 0)
-        {
-            return;
-        }
-
-        try
-        {
-            Clipboard.SetText(text);
-        }
-        catch (ExternalException)
-        {
-            ShowMessage("the clipboard is busy · nothing copied", "Warn");
-        }
-    }
-
-    private void CopyBoxCancel_Click(object sender, RoutedEventArgs e) => CopyBox.IsOpen = false;
-
-    private void CloseCopyBox(object? sender, EventArgs e) => CopyBox.IsOpen = false;
-
-    private void CopyBoxText_PreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
-        {
-            e.Handled = true;
-            CopyBoxCopy_Click(sender, e);
-        }
-        else if (e.Key == Key.Escape)
-        {
-            e.Handled = true;
-            CopyBox.IsOpen = false;
-        }
-    }
-
-    private void CopyBox_Closed(object? sender, EventArgs e)
-    {
-        CopyBoxText.Clear();
-        if (IsConnected && IsActive)
-        {
-            FocusTerminal();
-        }
-    }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool PostMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
 
     /// <summary>Copies the selection (the control clears it as it hands it over).</summary>
-    private void CopySelection()
+    private void CopySelection() => CopyText(_terminal?.GetSelectedText());
+
+    private static void CopyText(string? text)
     {
-        string? text = _terminal?.GetSelectedText();
         if (string.IsNullOrEmpty(text))
         {
             return;
@@ -1909,15 +1847,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
         catch (ExternalException)
         {
-            // Another process holds the clipboard; the selection is simply not copied.
+            // Another process holds the clipboard; the text is simply not copied.
         }
     }
 
     /// <summary>
     /// Pastes the clipboard as typed input, inside bracketed-paste markers when
     /// the program asked for them (the native control's own paste does not).
+    /// Text with a line break opens the paste box first, at
+    /// <paramref name="point"/> (terminal client pixels) or the top left.
     /// </summary>
-    private void Paste()
+    private void Paste(IntPtr point = default)
     {
         if (_session is null)
         {
@@ -1944,12 +1884,88 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        // Match Windows Terminal's paste filter: drop C0/C1 controls (which
-        // includes every escape character), fold LF to CR, then bracket the
-        // whole payload when the program asked for bracketed paste. With ESC
-        // gone, pasted text cannot forge an end-of-paste marker.
-        _bridge.Send(PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste));
+        if (AppSettings.Current.EditMultiLinePaste && text.AsSpan().IndexOfAny('\r', '\n') >= 0)
+        {
+            ShowPasteBox(text, point);
+            return;
+        }
+
+        SendPaste(text);
     }
+
+    /// <summary>
+    /// Match Windows Terminal's paste filter: drop C0/C1 controls (which
+    /// includes every escape character), fold LF to CR, then bracket the
+    /// whole payload when the program asked for bracketed paste. With ESC
+    /// gone, pasted text cannot forge an end-of-paste marker.
+    /// </summary>
+    private void SendPaste(string text) => _bridge.Send(PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste));
+
+    private void ShowPasteBox(string text, IntPtr point)
+    {
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double x = (short)((long)point & 0xFFFF) / scale;
+        double y = (short)(((long)point >> 16) & 0xFFFF) / scale;
+        PasteBox.HorizontalOffset = Math.Max(0, Math.Min(x, TerminalHost.ActualWidth - 560));
+        PasteBox.VerticalOffset = Math.Max(0, Math.Min(y + 12, TerminalHost.ActualHeight - 320));
+        string normalized = text.ReplaceLineEndings("\n");
+        int lines = normalized.TrimEnd('\n').Split('\n').Length;
+        PasteBoxTitle.Text = $"paste {lines} line{(lines == 1 ? string.Empty : "s")} · edit if you like, then Paste (Ctrl+Enter)";
+        PasteBoxText.Text = normalized.ReplaceLineEndings(Environment.NewLine);
+        if (Window.GetWindow(this) is { } window)
+        {
+            window.Deactivated -= ClosePasteBox;
+            window.Deactivated += ClosePasteBox;
+        }
+
+        PasteBox.IsOpen = true;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            PasteBoxText.Focus();
+            PasteBoxText.CaretIndex = PasteBoxText.Text.Length;
+        });
+    }
+
+    private void PasteBoxPaste_Click(object sender, RoutedEventArgs e)
+    {
+        string text = PasteBoxText.Text;
+        PasteBox.IsOpen = false;
+        if (text.Length > 0 && _session is not null)
+        {
+            SendPaste(text);
+        }
+    }
+
+    private void PasteBoxCancel_Click(object sender, RoutedEventArgs e) => PasteBox.IsOpen = false;
+
+    private void ClosePasteBox(object? sender, EventArgs e) => PasteBox.IsOpen = false;
+
+    private void PasteBoxText_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            PasteBoxPaste_Click(sender, e);
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            PasteBox.IsOpen = false;
+        }
+    }
+
+    private void PasteBox_Closed(object? sender, EventArgs e)
+    {
+        PasteBoxText.Clear(); // clipboard text does not linger in the box
+        if (IsConnected && IsActive)
+        {
+            FocusTerminal();
+        }
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
 
     /// <summary>
     /// Sees every input message for the terminal window before the native
@@ -1959,10 +1975,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// <list type="bullet">
     /// <item>a program that enabled mouse reporting gets the events (Shift
     /// bypasses it to select, as in xterm);</item>
-    /// <item>right-click and the native paste shortcuts paste through
-    /// <see cref="Paste"/> instead of the control's unfiltered paste;</item>
-    /// <item>double-click and Shift+double-click copy the word, Shift+drag
-    /// copies a fresh selection (never an extension of an earlier one).</item>
+    /// <item>Shift+right-click (or a plain one, by the settings) and the native
+    /// paste shortcuts paste through <see cref="Paste"/> instead of the
+    /// control's unfiltered paste;</item>
+    /// <item>double-click and Shift+click copy the word at the settings' word
+    /// delimiters; a drag (Shift+drag in a program that takes the mouse) copies
+    /// a fresh selection, never an extension of an earlier one.</item>
     /// </list>
     /// </summary>
     private void FilterTerminalMessage(ref MSG msg, ref bool handled)
@@ -1997,22 +2015,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        if (_pickingWord && msg.message is WmLButtonDown or WmLButtonUp or WmLButtonDblClk)
+        if (_pickingWord && msg.message is WmLButtonDown or WmLButtonUp or WmLButtonDblClk or WmMouseMove)
         {
-            return; // our own double-click that selects the word for the copy box
+            return; // PickWord's own drag across the row
         }
 
-        // The box stays open until Copy, Cancel, Escape, a click in the
+        // The paste box stays open until Paste, Cancel, Escape, a click in the
         // terminal, another tab, or the window losing focus.
-        if (CopyBox.IsOpen && msg.message is WmLButtonDown or WmRButtonDown or WmMButtonDown)
+        if (PasteBox.IsOpen && msg.message is WmLButtonDown or WmRButtonDown or WmMButtonDown)
         {
-            CopyBox.IsOpen = false;
+            PasteBox.IsOpen = false;
         }
 
         int keys = (int)((long)msg.wParam & 0xFFFF);
         bool shift = (keys & MkShift) != 0;
         MouseTracking tracking = _bridge.Modes.Mouse;
-        if (tracking != MouseTracking.None && _session is not null && !shift && !_selectionGesture)
+        if (tracking != MouseTracking.None && _session is not null && !shift && !_selectionGesture && !_swallowUp)
         {
             handled = true;
             ReportMouse(msg, keys, tracking);
@@ -2033,14 +2051,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return;
 
             case WmRButtonUp:
+                // Shift+right-click pastes; a plain one only if the settings say so (PLAN.md 6).
                 handled = true;
-                Paste();
+                if (shift || AppSettings.Current.RightClickPastes)
+                {
+                    Paste(msg.lParam);
+                }
+
                 return;
 
             case WmLButtonDown or WmLButtonDblClk:
                 _singleShiftClick?.Stop(); // a second click: not a single Shift+click after all
                 _gestureClicks = CountClicks(msg);
                 _gestureStart = msg.lParam;
+                if (_gestureClicks >= 2)
+                {
+                    // Double-click, with or without Shift: the word, split at the
+                    // settings' delimiters rather than the control's own.
+                    handled = true;
+                    _swallowUp = true;
+                    _selectionGesture = false;
+                    PickWord(msg.lParam);
+                    return;
+                }
+
                 if (shift)
                 {
                     _selectionGesture = true;
@@ -2064,7 +2098,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return;
 
             case WmLButtonUp:
-                bool selected = _gestureClicks >= 2 || (_selectionGesture && Distance(msg.lParam, _gestureStart) > 3);
+                if (_swallowUp)
+                {
+                    handled = true; // the double-click's release; the control never saw its press
+                    _swallowUp = false;
+                    return;
+                }
+
+                bool dragged = Distance(msg.lParam, _gestureStart) > 3;
                 bool shiftGesture = _selectionGesture;
                 if (_selectionGesture)
                 {
@@ -2073,11 +2114,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 }
 
                 IntPtr point = msg.lParam;
-                if (shiftGesture && selected)
+                if (dragged)
                 {
-                    // Shift+double-click, Shift+drag: show what was picked in the
-                    // copy box, after the control has finished the selection.
-                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => OpenCopyBox(point, selected: true));
+                    // Copy on select, once the control has finished the selection.
+                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, CopySelection);
                 }
                 else if (shiftGesture)
                 {
@@ -2091,13 +2131,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                         (timer, _) =>
                         {
                             ((DispatcherTimer)timer!).Stop();
-                            OpenCopyBox(point, selected: false);
+                            PickWord(point);
                         },
                         Dispatcher);
-                }
-                else if (selected)
-                {
-                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, CopySelection);
                 }
 
                 return;

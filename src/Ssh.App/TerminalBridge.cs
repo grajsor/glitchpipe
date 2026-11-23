@@ -382,6 +382,42 @@ public sealed class VtModes
     }
 }
 
+/// <summary>The word a double-click or Shift+click picks out of a terminal row.</summary>
+public static class WordPicker
+{
+    /// <summary>
+    /// The run of non-delimiters around <paramref name="column"/>; empty on a
+    /// delimiter or past the text. Whitespace always delimits.
+    /// </summary>
+    public static string At(string row, int column, string delimiters)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        ArgumentNullException.ThrowIfNull(delimiters);
+
+        // ponytail: the column is taken as the string index; a wide character
+        // (two cells) earlier on the row shifts the pick left by one per character.
+        bool Ends(char c) => char.IsWhiteSpace(c) || delimiters.Contains(c, StringComparison.Ordinal);
+        if (column < 0 || column >= row.Length || Ends(row[column]))
+        {
+            return string.Empty;
+        }
+
+        int start = column;
+        while (start > 0 && !Ends(row[start - 1]))
+        {
+            start--;
+        }
+
+        int end = column + 1;
+        while (end < row.Length && !Ends(row[end]))
+        {
+            end++;
+        }
+
+        return row[start..end];
+    }
+}
+
 /// <summary>The xterm mouse report for one event, in the encoding the program chose.</summary>
 public static class MouseReport
 {

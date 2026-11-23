@@ -488,10 +488,14 @@ executed.
 | `terminalFont`, `terminalFontSize` | Cascadia Mono, 10 | a monospace family; 6–36 pt |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
+| `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
+| `rightClickPastes` | false | a plain right-click pastes too (`Shift`+right-click always does) |
+| `editMultiLinePaste` | true | a paste with a line break opens the paste box first |
 
 `Save` validates, writes and applies at once: the interface font through the
 dynamic `Mono` resource, the terminal default to every tab without its own,
-the keepalive and compression defaults to the next connection. Leaving the
+copy and paste to every tab, the keepalive and compression defaults to the
+next connection. Leaving the
 page without saving drops the edits. A missing or invalid file means the
 defaults.
 
@@ -520,14 +524,19 @@ defaults.
   makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back
   to the tab's size. As in Windows Terminal: per tab, never saved, kept over
   a reconnect, and a program that takes the mouse gets `Ctrl`+wheel instead.
-- **Copy:** `Ctrl+Shift+C` copies the selection; a double-click copies the
-  word. `Shift`+click, `Shift`+double-click and `Shift`+drag open the **copy
-  box** at the pointer with what the gesture picked, editable; `Copy` or Enter
-  puts it on the clipboard; `Cancel`, Escape, a click in the terminal,
-  another tab or the window losing focus close it. It is a popup, so it can
-  sit over the native terminal.
-- **Paste:** right-click, `Ctrl+Shift+V` or `Shift+Insert`, filtered (2.4)
-  and bracketed when the program asked for it.
+- **Copy,** as SecureCRT with copy on select: a double-click, `Shift`+click
+  or `Shift`+double-click copies the word under the pointer, split at
+  `wordDelimiters` (5); a drag copies what it selected (`Shift`+drag when the
+  program takes the mouse); `Ctrl+Shift+C` copies the selection. The control
+  only hands out its selection, so a word is found by selecting the row with
+  posted messages and reading it back.
+- **Paste:** `Shift`+right-click (a plain right-click too with
+  `rightClickPastes`), `Ctrl+Shift+V` or `Shift+Insert`, filtered (2.4) and
+  bracketed when the program asked for it. Text with a line break first opens
+  the **paste box** (unless `editMultiLinePaste` is off): a popup with the
+  text to edit, `paste N lines`, `Paste` (`Ctrl+Enter`) and `Cancel`; Escape,
+  a click in the terminal, another tab or the window losing focus cancel it.
+  It is a popup, so it can sit over the native terminal.
 - **Mouse** is reported to programs that ask (tmux, vim, htop), SGR or
   legacy encoding.
 - **Status line:** the negotiated key exchange, cipher, host-key algorithm,

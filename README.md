@@ -215,6 +215,9 @@ also to connected tabs; leaving the page without saving drops the changes.
 | terminal font, size | Cascadia Mono, 10 pt (6–36) | font, size |
 | keepalive | 30 s (0 off, up to 3600) | keepalive |
 | compression | off | compression |
+| word delimiters | SecureCRT's: everything but letters, digits and `_` (**Default** puts them back); a space alone makes `pi5.lan:22/x-y` one word | – |
+| right-click pastes | off: `Shift`+right-click pastes | – |
+| edit a paste with line breaks | on: the paste box | – |
 
 ### When the connection drops
 
@@ -269,9 +272,8 @@ and a folder, and they are imported in one go.
 
 | | |
 |---|---|
-| Copy | `Ctrl+Shift+C`; double-click copies a word |
-| Copy with a check | `Shift`+click, `Shift`+double-click or `Shift`+drag opens a box with the text to edit, then **Copy** |
-| Paste | right-click, `Ctrl+Shift+V` or `Shift+Insert`; multi-line text is bracketed when the program asks for it |
+| Copy | at once, as in SecureCRT: double-click or `Shift`+click copies a word, a drag copies what it selects (`Shift`+drag in programs that use the mouse, like tmux); `Ctrl+Shift+C` copies the selection. What ends a word is a setting |
+| Paste | `Shift`+right-click, `Ctrl+Shift+V` or `Shift+Insert`. Text with more than one line opens the **paste box** first: change it, then **Paste** (`Ctrl+Enter`) or **Cancel** (`Esc`). It is bracketed when the program asks for it, so nothing runs before you press Enter |
 | Font size | `Ctrl` with plus/minus (numpad or main row) or `Ctrl`+wheel; `Ctrl+0` resets; per tab, not saved |
 | Tabs | `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch, `Alt+1` … `Alt+9` go to that tab; × on a tab closes it; right-click a tab to duplicate it |
 | Disconnect | **Disconnect** in the status line, or `exit` |
@@ -464,12 +466,14 @@ fresh local build.
   (mouse tracking and encoding, bracketed paste, the alternate screen) and
   sees every mouse message for the terminal window before the control does.
 - **Mouse reporting:** programs that enabled it get the events.
-- **Paste:** right-click and `Ctrl+Shift+V` paste through fkshh, with
+- **Paste:** Shift+right-click and `Ctrl+Shift+V` paste through fkshh, with
   bracketed-paste markers when the program asked for them. The clipboard is
   filtered like Windows Terminal (C0/C1 controls and DEL except tab/CR/LF,
   LF folded to CR), so pasted text cannot carry an escape or a marker.
-- **Copy gestures:** double-click copies; the Shift gestures open the copy
-  box. The control clears its selection as it hands the text over.
+- **Copy gestures:** the control has no word-delimiter setting and only hands
+  out its selection, so for a word fkshh selects the clicked row with posted
+  mouse messages, reads it back and splits it at your delimiters. The control
+  clears its selection as it hands the text over.
 - **Shift with mouse reporting on:** Shift bypasses reporting, so the control
   selects. It reads the physical Shift key for this, so the tests cannot
   check it.
