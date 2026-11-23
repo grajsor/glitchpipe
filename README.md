@@ -273,7 +273,7 @@ and a folder, and they are imported in one go.
 | Copy with a check | `Shift`+click, `Shift`+double-click or `Shift`+drag opens a box with the text to edit, then **Copy** |
 | Paste | right-click, `Ctrl+Shift+V` or `Shift+Insert`; multi-line text is bracketed when the program asks for it |
 | Font size | `Ctrl` with plus/minus (numpad or main row) or `Ctrl`+wheel; `Ctrl+0` resets; per tab, not saved |
-| Tabs | `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch; × on a tab closes it; right-click a tab to duplicate it |
+| Tabs | `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch, `Alt+1` … `Alt+9` go to that tab; × on a tab closes it; right-click a tab to duplicate it |
 | Disconnect | **Disconnect** in the status line, or `exit` |
 
 Every other key goes to the server, `Esc`, `Ctrl+C` and `Alt+…` included.

@@ -163,7 +163,9 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **Browse…** opens the native file dialog in the key folder and the file
       chosen lands in the key list.
 - [ ] **Tab keys while the terminal has focus:** `Ctrl+Tab` /
-      `Ctrl+Shift+Tab` cycle tabs (vim must not see them), `Ctrl+Shift+T`
+      `Ctrl+Shift+Tab` cycle tabs and `Alt+1` … `Alt+9` pick one (vim
+      must not see them; `Alt+` a number past the last tab does nothing),
+      `Ctrl+Shift+T`
       opens one, `Ctrl+Shift+W` on a connected tab asks in the header bar,
       `Ctrl+Shift+C` / `Ctrl+Shift+V` copy and paste.
 - [ ] **Zoom keys while the terminal has focus:** `Ctrl` with numpad `+`/`-`

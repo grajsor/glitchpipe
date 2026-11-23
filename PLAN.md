@@ -544,7 +544,9 @@ defaults.
   `failed`); `+` adds a tab; × or middle-click closes one; the pill menu has
   `Close tab` and `Duplicate tab` (the same target, auth, key and terminal,
   connecting at once or asking for the password). `Ctrl+Shift+T/W`,
-  `Ctrl+Tab`, `Ctrl+Shift+Tab`. Closing the last tab closes the window.
+  `Ctrl+Tab`, `Ctrl+Shift+Tab`, and `Alt+1` … `Alt+9` for the tab at that
+  place, as SecureCRT (always the app's, so the remote never sees Esc+digit
+  from them). Closing the last tab closes the window.
 - **Questions are asked in the app:** deleting a saved session, closing a
   connected tab and closing the window with connected tabs ask in the
   **header bar**, over the tab pills: the question in `Warn`, an action

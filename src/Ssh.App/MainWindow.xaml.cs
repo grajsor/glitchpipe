@@ -436,6 +436,20 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Alt+1…9 picks that tab, as SecureCRT; the keys are the app's even
+        // without such a tab, so they never reach the remote as Esc+digit.
+        if (Keyboard.Modifiers == ModifierKeys.Alt && e.Key == Key.System && e.SystemKey is >= Key.D1 and <= Key.D9)
+        {
+            int index = e.SystemKey - Key.D1;
+            if (index < Tabs.Count)
+            {
+                SelectTab(Tabs[index]);
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         if (!ctrl)
