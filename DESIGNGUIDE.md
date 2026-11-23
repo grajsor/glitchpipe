@@ -538,10 +538,12 @@ shadows to cards or buttons to “match”.
   drag region.
 - Left cluster: **20 × 20** app mark, **9 px** gap, bold lowercase brand,
   **8 px** gap, 11 px `Dim` version, **14 px** gap, then view tabs.
-- The app mark is a 20 px rounded-square glyph: `Bg` fill, `BtnLine` outline,
-  an `Acc` down-arrow, and under it a small progress bar (`BtnLine` track,
-  `Acc` fill to about 60%). It is an icon, not a hero logo:
+- The app mark is a 20 px rounded square: `Bg` fill, `BtnLine` outline, a
+  bold `>_` in `Acc`. It is an icon, not a hero logo:
   never enlarge it in the header or use it as a background watermark.
+- The exe's icon (`src/Ssh.App/app.ico`, so the taskbar and Alt+Tab too) is
+  the same mark, with `>_` drawn as strokes so it stays sharp at 16 px;
+  `pwsh -STA -File src\Ssh.App\app-icon.ps1` draws it again.
 - Right cluster: `Log`, `Settings`, identity text (`user@host:port`, `Dim`),
   then minimize / maximize / close.
 - Caption buttons: **46 px wide × 48 px high**, transparent, 10 × 10 glyph with
