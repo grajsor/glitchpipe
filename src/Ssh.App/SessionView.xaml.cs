@@ -57,6 +57,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private SshConnectException? _retryFailure;
     private string _font = string.Empty;
     private int _fontSize;
+
+    /// <summary>Ctrl+plus/minus and Ctrl+wheel, in points on top of the tab's size; per tab, never saved.</summary>
+    private int _zoom;
     private (string Family, int Size) _appliedFont;
     private uint _columns = 120;
     private uint _rows = 40;
@@ -584,14 +587,28 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        (string, int) font = (
-            _font.Length > 0 ? _font : AppSettings.Current.TerminalFont,
-            _fontSize > 0 ? _fontSize : AppSettings.Current.TerminalFontSize);
+        (string Family, int Size) font = TerminalFont();
         if (font != _appliedFont)
         {
-            _terminal.SetTheme(MakeTheme(), font.Item1, (short)font.Item2, Colors.Black);
+            _terminal.SetTheme(MakeTheme(), font.Family, (short)font.Size, Colors.Black);
             _appliedFont = font;
         }
+    }
+
+    /// <summary>The session's font, else the settings page's, with the tab's zoom.</summary>
+    private (string Family, int Size) TerminalFont()
+    {
+        int size = _fontSize > 0 ? _fontSize : AppSettings.Current.TerminalFontSize;
+        return (_font.Length > 0 ? _font : AppSettings.Current.TerminalFont,
+            Math.Clamp(size + _zoom, AppSettings.MinFontSize, AppSettings.MaxFontSize));
+    }
+
+    /// <summary>One point bigger (1), smaller (-1), or back to the tab's size (0).</summary>
+    private void Zoom(int step)
+    {
+        int size = _fontSize > 0 ? _fontSize : AppSettings.Current.TerminalFontSize;
+        _zoom = step == 0 ? 0 : Math.Clamp(_zoom + step, AppSettings.MinFontSize - size, AppSettings.MaxFontSize - size);
+        ApplyTerminalFont();
     }
 
     private void FormSave_Click(object sender, RoutedEventArgs e) => _ = SaveForm(keepPassword: false);
@@ -1677,8 +1694,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         // DESIGNGUIDE: Cascadia Mono at 13 px (10 pt) unless the session or
         // the settings page say otherwise; colours are real ANSI.
-        _appliedFont = (_font.Length > 0 ? _font : AppSettings.Current.TerminalFont,
-            _fontSize > 0 ? _fontSize : AppSettings.Current.TerminalFontSize);
+        _appliedFont = TerminalFont();
         terminal.SetTheme(MakeTheme(), _appliedFont.Family, (short)_appliedFont.Size, Colors.Black);
         terminal.Connection = _bridge;
         _bridge.Show(CursorStyleSequence);
@@ -2004,6 +2020,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         switch (msg.message)
         {
+            // After mouse reporting, as Windows Terminal: a program that asked gets Ctrl+wheel.
+            case WmMouseWheel when (keys & MkControl) != 0:
+                handled = true;
+                Zoom((short)(((long)msg.wParam >> 16) & 0xFFFF) > 0 ? 1 : -1);
+                return;
+
             case WmRButtonDown or WmRButtonDblClk:
                 handled = true;
                 FocusTerminal();
@@ -2681,6 +2703,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 Paste();
             }
 
+            return;
+        }
+
+        // Font zoom, as Windows Terminal: Ctrl with plus, minus (numpad or main
+        // row; Shift allowed for a US "+") or 0 to reset.
+        if (IsConnected && (Keyboard.Modifiers & ~ModifierKeys.Shift) == ModifierKeys.Control &&
+            e.Key switch { Key.Add or Key.OemPlus => 1, Key.Subtract or Key.OemMinus => -1, Key.D0 or Key.NumPad0 => 0, _ => (int?)null } is int step)
+        {
+            e.Handled = true;
+            Zoom(step);
             return;
         }
 

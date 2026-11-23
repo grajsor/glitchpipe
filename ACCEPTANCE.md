@@ -126,6 +126,7 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | Five tabs with `top`; a hidden tab keeps receiving output; vim survives switching; the server going away closes every tab readably; closing the window asks once with the count | **R** `Five_tabs_and_a_server_going_away` |
 | Double-click copies the word; a program that takes the mouse gets SGR reports | **R** `Double_click_and_shift_gestures_copy_the_selection` |
 | `Shift` gestures open an editable copy box; Copy, Cancel and Escape | `Shift_gestures_open_an_editable_copy_box` |
+| `Ctrl`+wheel zooms the font (a plain wheel does not) and the server gets the new grid | `Ctrl_wheel_zooms_the_terminal_font` |
 | The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | **R** `Cursor_blink_follows_the_windows_animation_setting` |
 | The window's minimum is 900 × 520 and the form and status line fit | `Minimum_window_fits_the_connect_row_and_status_line` |
 | Mode tracking (mouse, SGR, bracketed paste, alternate screen), mouse encodings, UTF-8 split across reads, the paste filter | `TerminalBridgeTests` |
@@ -165,6 +166,9 @@ keep your own `known_hosts` untouched, start the exe with
       `Ctrl+Shift+Tab` cycle tabs (vim must not see them), `Ctrl+Shift+T`
       opens one, `Ctrl+Shift+W` on a connected tab asks in the header bar,
       `Ctrl+Shift+C` / `Ctrl+Shift+V` copy and paste.
+- [ ] **Zoom keys while the terminal has focus:** `Ctrl` with numpad `+`/`-`
+      and with the main-row plus/minus grow and shrink the font a point at a
+      time (the shell sees nothing); `Ctrl+0` goes back to the tab's size.
 - [ ] **The mouse on tabs:** middle-click a pill, its menu (`Close tab`,
       `Duplicate tab`); a connected tab asks first.
 - [ ] **Shift inside a program that takes the mouse:** in

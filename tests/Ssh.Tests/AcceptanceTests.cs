@@ -1466,6 +1466,34 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Ctrl_wheel_zooms_the_terminal_font()
+    {
+        await using AppDriver app = await StartAsync();
+        StringAssert.StartsWith(await app.ConnectAsync(Modern, Password), "connected");
+        Term term = await app.ActiveTerminalAsync();
+        (int start, _) = Grid(app);
+
+        // A plain wheel scrolls; only Ctrl+wheel zooms.
+        await term.WheelAsync(up: true, ctrl: false);
+        await Task.Delay(300);
+        Assert.AreEqual(start, Grid(app).Columns, "a wheel without Ctrl leaves the font alone");
+
+        await term.WheelAsync(up: true, ctrl: true);
+        await AppDriver.WaitAsync(() => Grid(app).Columns < start, Short, "a bigger font");
+        int bigger = Grid(app).Columns;
+
+        await term.WheelAsync(up: false, ctrl: true);
+        await term.WheelAsync(up: false, ctrl: true);
+        await AppDriver.WaitAsync(() => Grid(app).Columns > start, Short, "a smaller font");
+
+        // The server is told the new grid.
+        (int cols, int rows) = Grid(app);
+        await term.RunAsync("echo zoom-$(stty size | tr ' ' x)");
+        await term.WaitForAsync($"zoom-{rows}x{cols}");
+        Assert.IsTrue(bigger < start && start < cols, $"columns {bigger} < {start} < {cols}");
+    }
+
+    [TestMethod]
     public async Task Startup_sessions_connect_in_their_own_tabs()
     {
         // Known host key, so no prompt; one key session, one password session

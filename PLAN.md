@@ -196,7 +196,8 @@ server is told (`TERM`):
 
 **Font:** `default` (the settings page's, 5) or an installed monospace family,
 and a size of 6–36 pt or empty (the default). A new default reaches every
-connected tab without a font of its own at once.
+connected tab without a font of its own at once. A connected tab can be
+zoomed on top of that (6).
 
 ### 3.4 Advanced options
 
@@ -511,7 +512,12 @@ defaults.
   Colours 16–255 are the xterm cube and grey ramp; 24-bit colour passes
   through exactly.
 - **Keys:** every key goes to the remote, `Esc`, `Ctrl+C` and `Alt+…`
-  included.
+  included, except the app's own: copy and paste below, the tab keys (7) and
+  zoom.
+- **Zoom:** `Ctrl` with plus or minus (numpad or main row) or `Ctrl`+wheel
+  makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back
+  to the tab's size. As in Windows Terminal: per tab, never saved, kept over
+  a reconnect, and a program that takes the mouse gets `Ctrl`+wheel instead.
 - **Copy:** `Ctrl+Shift+C` copies the selection; a double-click copies the
   word. `Shift`+click, `Shift`+double-click and `Shift`+drag open the **copy
   box** at the pointer with what the gesture picked, editable; `Copy` or Enter

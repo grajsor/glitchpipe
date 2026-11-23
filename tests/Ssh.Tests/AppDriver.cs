@@ -793,6 +793,7 @@ internal sealed class Term
 
     private const int MkLButton = 1;
     private const int MkShift = 4;
+    private const int MkControl = 8;
 
     public async Task MouseAsync(uint message, double x, double y, int keys)
     {
@@ -823,6 +824,14 @@ internal sealed class Term
     {
         await MouseAsync(WmRButtonDown, x, y, 2);
         await MouseAsync(WmRButtonUp, x, y, 0);
+    }
+
+    /// <summary>One wheel notch (up when <paramref name="up"/>) over the terminal's centre; the modifier is in the message.</summary>
+    public Task WheelAsync(bool up, bool ctrl)
+    {
+        Rect bounds = _element.Current.BoundingRectangle; // wheel messages carry screen coordinates
+        int keys = ((up ? 120 : -120) << 16) | (ctrl ? MkControl : 0);
+        return MouseAsync(WmMouseWheel, bounds.X + (bounds.Width / 2), bounds.Y + (bounds.Height / 2), keys);
     }
 
     // ------------------------------------------------------- geometry
@@ -896,6 +905,7 @@ internal sealed class Term
     public const uint WmLButtonUp = 0x202;
     public const uint WmRButtonDown = 0x204;
     public const uint WmRButtonUp = 0x205;
+    public const uint WmMouseWheel = 0x20A;
     private const uint WmKeyDown = 0x100;
     private const uint WmKeyUp = 0x101;
     private const uint WmChar = 0x102;
