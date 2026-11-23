@@ -93,6 +93,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         InitializeComponent();
         WindowsUserItem.Content = $"Windows user ({Environment.UserName})";
         ShowDefaults();
+        ApplyAuthVisibility(); // AuthCombo's first SelectionChanged runs before the rows below it exist
         FontCombo.Items.Add(DefaultFontItem);
         foreach (string family in MonospaceFonts.All)
         {
@@ -1661,7 +1662,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         PasswordRow.Visibility = passwordRow;
         Visibility saveBox = password && !_passphraseMode ? Visibility.Visible : Visibility.Collapsed;
         SavePasswordCheck.Visibility = saveBox;
-        PasswordState.Visibility = saveBox;
+        PasswordState.Visibility = PasswordState.Text.Length > 0 ? saveBox : Visibility.Collapsed;
         KeyLabel.Visibility = key ? Visibility.Visible : Visibility.Collapsed;
         KeyRow.Visibility = key ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -2725,7 +2726,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         if (AuthCombo.IsDropDownOpen || TargetField.IsDropDownOpen || KeyPathField.IsDropDownOpen ||
-            TerminalCombo.IsDropDownOpen || FormFolder.IsDropDownOpen || FontCombo.IsDropDownOpen || CompressionCombo.IsDropDownOpen)
+            TerminalCombo.IsDropDownOpen || FormFolder.IsDropDownOpen || FontCombo.IsDropDownOpen || CompressionCombo.IsDropDownOpen ||
+            UserModeCombo.IsDropDownOpen || JumpCombo.IsDropDownOpen)
         {
             return;
         }

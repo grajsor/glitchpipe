@@ -54,7 +54,7 @@ a change to this table first.
 
 ### 2.3 Authentication
 
-The form's `auth` is one of:
+The form's authentication `method` is one of:
 
 - **key:** a file picked from the list (never typed): `default`, the
   `~/.ssh/id_*` files, or one chosen with `Browse…`. An encrypted key asks for
@@ -142,11 +142,13 @@ terminal:
   `Duplicate` (`NAME (2)`, sharing the target's saved password), `Delete`
   (asks; forgets the saved password when no other session uses that target),
   `Show in Sessions`. `F2` focuses the name; `Delete` asks.
-- **Right:** every option of the connection, always visible: host and port,
-  user and `if empty`, auth, password with `save password`, key with
-  `Browse…`, terminal type with font and size, name, folder, `connect at
-  startup`, `Show Advanced` (3.4, 3.5); then `Connect`, `Save`,
-  `Save & Connect`, and the message line.
+- **Right:** every option of the connection, in sections, one label column:
+  `CONNECTION` (host and port, user, `if empty`), `AUTHENTICATION` (method,
+  password with `save password`, key with `Browse…`), `TERMINAL` (type, font
+  and size), `SAVED SESSION` (name, folder, `connect at startup`); then `Show
+  Advanced` (3.4, 3.5: `NETWORK`, `FORWARDING`, `ENVIRONMENT`), `Connect`,
+  `Save`, `Save & Connect`, and the message line. Rows that do not apply to
+  the method are hidden.
 
 Selecting a session fills the form; `New` empties it. The host field also
 takes `user@host[:port]` and the recent targets (`recent.json`); leaving it,

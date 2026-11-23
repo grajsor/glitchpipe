@@ -72,6 +72,19 @@
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
+    <!-- 16.2: the connect form's label column; every row lines up on it. -->
+    <Style x:Key="FormLabel" TargetType="TextBlock" BasedOn="{StaticResource FieldLabel}">
+        <Setter Property="Width" Value="128" />
+    </Style>
+
+    <!-- H2 eyebrow: write the text uppercase. -->
+    <Style x:Key="SectionHeading" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource Dim}" />
+        <Setter Property="Margin" Value="0,18,0,8" />
+    </Style>
+
     <!-- ===================== 6.2 tab pills ===================== -->
     <Style x:Key="TabPill" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
@@ -290,7 +303,14 @@
                                       VerticalAlignment="Center"
                                       Focusable="False"
                                       HorizontalScrollBarVisibility="Hidden"
-                                      VerticalScrollBarVisibility="Hidden" />
+                                      VerticalScrollBarVisibility="Hidden">
+                            <!-- Just the content: the stock template keeps a row for the (hidden) horizontal bar, which made fields ~8 px taller than combos and buttons. -->
+                            <ScrollViewer.Template>
+                                <ControlTemplate TargetType="ScrollViewer">
+                                    <ScrollContentPresenter />
+                                </ControlTemplate>
+                            </ScrollViewer.Template>
+                        </ScrollViewer>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsKeyboardFocused" Value="True">
@@ -331,7 +351,14 @@
                                       VerticalAlignment="Center"
                                       Focusable="False"
                                       HorizontalScrollBarVisibility="Hidden"
-                                      VerticalScrollBarVisibility="Hidden" />
+                                      VerticalScrollBarVisibility="Hidden">
+                            <!-- Just the content: the stock template keeps a row for the (hidden) horizontal bar, which made fields ~8 px taller than combos and buttons. -->
+                            <ScrollViewer.Template>
+                                <ControlTemplate TargetType="ScrollViewer">
+                                    <ScrollContentPresenter />
+                                </ControlTemplate>
+                            </ScrollViewer.Template>
+                        </ScrollViewer>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsKeyboardFocused" Value="True">

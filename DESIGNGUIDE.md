@@ -1362,34 +1362,53 @@ a 290 px list column, 8 px gap, and the form.
 
 ```
 ┌ saved sessions ───────────┐  new connection
-│ [ filter               ]  │  host      [ nas.lan                    ▾]  port [ 22 ]
-│ scratch                   │  user      [ bmr          ]  if empty [ Windows user (bmr) ▾]
-│ ▾ home                    │  auth      [ key ▾ ]
-│   nas                  ⚡  │  key       [ default                    ▾] [Browse…]
-│   pi                      │  terminal  [ xterm-256color ▾]  font [ default ▾]  size [   ]
-│ ▸ work                    │
-│                           │  name      [ nas                        ]
-│ [New] [Duplicate] [Delete]│  folder    [ home                       ▾]
-└───────────────────────────┘            [x] connect at startup
-                                         [Show Advanced]
-                                         [Connect] [Save] [Save & Connect]
-                                         message line
+│ [ filter               ]  │  CONNECTION
+│ scratch                   │  host        [ nas.lan                  ▾]  port [ 22 ]
+│ ▾ home                    │  user        [ bmr                         ]
+│   nas                  ⚡  │  if empty    [ Windows user (bmr) ▾]
+│   pi                      │  AUTHENTICATION
+│ ▸ work                    │  method      [ key ▾ ]
+│                           │  key         [ default                ▾] [Browse…]
+│                           │  TERMINAL
+│                           │  type        [ xterm-256color ▾]
+│                           │  font        [ default ▾      ]  size [   ]
+│                           │  SAVED SESSION
+│                           │  name        [ nas                         ]
+│                           │  folder      [ home                       ▾]
+│ [New] [Duplicate] [Delete]│              [x] connect at startup
+└───────────────────────────┘  [Show Advanced]
+                               [ Connect ] [Save] [Save & Connect]
+                               message line
 ```
 
 - **The list** is a card: section label `saved sessions`, the filter (7.3),
   folder headers with a chevron, rows of 28 px (`RowHover`, `RowSel`), `⚡`
   for a startup session. Empty: `no saved sessions yet · fill in the form and
   press Save`. The row menu is 7.12.
-- **The form** is the settings table of 7.14: a 104 px label column, values
-  flexible up to 720 px. Labels lowercase (`host`, `if empty`), actions Title
-  Case (`Show Advanced`, `Save & Connect`). Fields that do not apply are
-  hidden, not disabled: the password row for key auth, the key row for
-  password and Kerberos.
-- **Show Advanced** reveals the same table's further rows: `keepalive` (60 px
-  field and a `Dim` hint of the default, `empty: 30 s`), `compression` (a combo
-  whose first item names the default, `default (off)`), `environment` and
-  `forwards` (multi-line fields of at least three lines). The button reads
+- **The form** is sections under H2 eyebrows (`SectionHeading`: 12 px `Dim`,
+  uppercase, 18 px above / 8 px below), one row per field, every label in one
+  128 px column (`FormLabel`), values flexible up to 720 px. Only two rows
+  pair fields: host with port, font with size. Short choices (method, type,
+  compression) are 160 px; names, hosts, paths and multi-line fields take the
+  full width. Checkboxes sit in the value column. Labels lowercase (`host`,
+  `if empty`), actions Title Case (`Show Advanced`, `Save & Connect`). Fields
+  that do not apply are hidden, not disabled: the password row for key auth,
+  the key row for password and Kerberos; the `Dim` note under the password
+  only when a password is saved.
+- **Show Advanced** reveals three more sections: `NETWORK` (`keepalive`, a
+  64 px field and a `Dim` hint of the default, `empty: 30 s`; `compression`, a
+  combo whose first item names the default, `default (off)`; `proxy`, `proxy
+  password`, `jump host`), `FORWARDING` (`forwards`, a multi-line field of at
+  least three lines; `X11 display`; `forward agent`; `delegate kerberos
+  ticket`) and `ENVIRONMENT` (`variables`, multi-line). The button reads
   `Hide Advanced` while they show.
+- **The actions and the message line are pinned** under the fields, above a
+  1 px `Line` rule: the fields scroll, `Connect` is always in view, even at
+  900 × 520. `Connect` is the primary action: the neutral button, wider
+  (`18 × 5`, 7.1).
+- **Fields and buttons are one height** (about 27 px): the text box and
+  password box templates host just a `ScrollContentPresenter`, because the
+  stock `ScrollViewer` template reserves a row for its hidden scroll bar.
 - **The message line** under the buttons is 7.9: one sentence, `Bad` for an
   error, `Warn` for a question (`login as: enter the user name`).
 
