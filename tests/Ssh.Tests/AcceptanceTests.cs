@@ -2059,6 +2059,104 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Export_and_import_a_file_with_its_passwords()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "web", folder = "work", host = "web.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color" },
+                new { name = "nas", folder = "home", host = "nas.lan", port = 22, user = "bmr", auth = "password", keyPath = "", terminal = "xterm-256color" },
+                new { name = "inner", folder = "work", host = "inner.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color", jump = "web" },
+            },
+        }));
+        AppDriver.SavePasswordFor(_directory, "bmr@nas.lan", "nas-secret-1");
+        string file = Path.Combine(_directory, "shared.json");
+
+        await using (AppDriver app = await StartAsync())
+        {
+            app.InvokeButton("Sessions");
+            await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the sessions page");
+            app.InvokeButton("Export…");
+            await AppDriver.WaitAsync(() => app.IsShown("ExportList"), Short, "the export card");
+            Assert.IsNotNull(app.FindButton("Export 3 sessions…"), "every session starts ticked");
+            AssertAllControlsNamed(app.Window);
+
+            // Unticking a jump host says what the other session loses.
+            Toggle(app.FindCheckBox("Export web")!);
+            await AppDriver.WaitAsync(() => HasText(app.Get("ExportList"), "jump host web not exported"), Short, "the jump note");
+            Assert.IsNotNull(app.FindButton("Export 2 sessions…"));
+            Toggle(app.FindCheckBox("Export web")!);
+
+            // Passwords need a passphrase of 8 or more, typed twice.
+            Toggle(app.Get("ExportPasswordsCheck"));
+            await AppDriver.WaitAsync(() => app.IsShown("ExportPassphraseField"), Short, "the passphrase boxes");
+            await app.WaitFocusAsync("ExportPassphraseField", "the passphrase box takes the focus");
+            Assert.IsFalse(app.Get("ExportSessionsButton").Current.IsEnabled);
+            app.SetValue("ExportPassphraseField", "correct horse");
+            app.SetValue("ExportPassphraseAgainField", "correct hors");
+            Assert.AreEqual("the two passphrases differ", app.Text("ExportMessage"));
+            app.SetValue("ExportPassphraseAgainField", "correct horse");
+            Assert.IsTrue(app.Get("ExportSessionsButton").Current.IsEnabled);
+
+            await app.SaveAsAsync(file, "ExportSessionsButton");
+            await AppDriver.WaitAsync(() => app.Text("EditorMessage").StartsWith("exported", StringComparison.Ordinal), Short, "the export");
+            Assert.AreEqual("exported 3 session(s) with 1 saved password(s) to shared.json", app.Text("EditorMessage"));
+        }
+
+        string text = File.ReadAllText(file);
+        Assert.IsFalse(text.Contains("nas-secret-1", StringComparison.Ordinal), "the password is encrypted");
+
+        // Another machine: a fresh profile and Credential Manager prefix.
+        string other = Path.Combine(_directory, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(other);
+        await using (AppDriver app = await AppDriver.StartAsync(Exe, other))
+        {
+            app.InvokeButton("Sessions");
+            await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the sessions page");
+            app.InvokeButton("Import…");
+            await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import card");
+            app.SelectCombo("ImportSourceCombo", "shh export file");
+            await AppDriver.WaitAsync(() => app.IsShown("ImportBrowseButton"), Short, "Browse for the file");
+            await app.PickKeyAsync(file, "ImportBrowseButton");
+            await AppDriver.WaitAsync(() => app.FindButton("Import 3 sessions") is not null, Short, "three sessions");
+            Assert.IsTrue(app.IsShown("ImportPassphraseField"), "the file has passwords");
+            Assert.AreEqual(string.Empty, app.Value("ImportFolderField"), "the sessions bring their folders");
+
+            // A wrong passphrase writes nothing and asks again.
+            app.SetValue("ImportPassphraseField", "wrong horse");
+            app.Invoke("ImportSessionsButton");
+            await AppDriver.WaitAsync(() => app.Text("ImportMessage").StartsWith("wrong passphrase", StringComparison.Ordinal), Short, "the wrong passphrase");
+            await app.WaitFocusAsync("ImportPassphraseField", "the passphrase box asks again");
+            Assert.IsFalse(File.Exists(app.SessionsPath), "nothing was imported");
+
+            app.SetValue("ImportPassphraseField", "correct horse");
+            app.Invoke("ImportSessionsButton");
+            await AppDriver.WaitAsync(() => app.FindGroup("work") is not null && app.FindGroup("home") is not null, Short, "the folders");
+            StringAssert.Contains(app.Text("EditorMessage"), "imported 3 session(s) · 1 saved password(s)");
+            Assert.AreEqual("nas-secret-1", app.SavedPassword("bmr@nas.lan"));
+            using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
+            {
+                Assert.AreEqual("web", document.RootElement.GetProperty("sessions").EnumerateArray()
+                    .Single(row => row.GetProperty("name").GetString() == "inner").GetProperty("jump").GetString());
+            }
+
+            // The same file again: everything is already saved.
+            app.InvokeButton("Import…");
+            await AppDriver.WaitAsync(() => app.FindButton("Import 0 sessions") is not null, Short, "nothing new");
+            Assert.IsFalse(app.Get("ImportSessionsButton").Current.IsEnabled);
+            app.Invoke("ImportCancelButton");
+        }
+    }
+
+    private static void Toggle(AutomationElement element) =>
+        ((TogglePattern)element.GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+
+    private static bool HasText(AutomationElement root, string text) =>
+        root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, text)) is not null;
+
+    [TestMethod]
     public async Task Import_limit_and_connect()
     {
         string key = Out("client_ed25519");

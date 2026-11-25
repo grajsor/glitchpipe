@@ -491,6 +491,38 @@ Every source is only read, never written, and nothing in it is executed.
   `Import N sessions` (off at 0 or past 100) and `Cancel`. The import is one
   write.
 
+#### shh export file
+
+What `Export…` writes, picked with `Browse…`; sessions keep their folders
+(the folder field starts empty).
+
+- **Format:** `{"format":"shh-sessions","version":1,"exported":…,"sessions":[…],"secrets":{…}}`.
+  `sessions` are the objects of `sessions.json` version 2. Another format or
+  version, a file over 4 MB or over 100 sessions is refused whole; an invalid
+  session is a refused row.
+- **Passwords** leave Credential Manager only inside `secrets`, and only when
+  the user ticks `include saved passwords` and gives a passphrase (8 or more
+  characters, typed twice). `secrets` is AES-256-GCM over
+  `{"passwords":{"<credential target>":"…"}}` (session targets and
+  `proxy:…` targets), with the key from PBKDF2-SHA256 of the passphrase,
+  600,000 iterations and a 16-byte salt; a file's count must be
+  100,000–10,000,000. Nothing outside `secrets` says which sessions have one.
+- **Importing passwords:** a file with `secrets` shows `import saved
+  passwords` (ticked) and a passphrase box. The passphrase is checked before
+  anything is written: a wrong one (or a damaged file) imports nothing and
+  asks again. Passwords go to Credential Manager only for imported password
+  sessions and their proxies, and never replace one already saved here
+  (`kept your saved password for …`).
+
+### 4.4 Export
+
+`Export…` lists every saved session with a checkbox, all ticked; notes say
+`has saved password` and, when a ticked session's jump host is unticked,
+`jump host bastion not exported`. `include saved passwords` (off) shows the
+passphrase boxes. `Export N sessions…` opens a Save dialog
+(`shh-sessions-YYYY-MM-DD.json`); the file is written through a temporary
+file, and the passphrase boxes are cleared afterwards.
+
 ## 5. Settings
 
 `Settings` in the header opens a page over the tabs, written to

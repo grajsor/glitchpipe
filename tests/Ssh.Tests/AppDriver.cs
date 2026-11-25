@@ -388,6 +388,33 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     /// <summary>
+    /// Saves to a file the way a user does: <paramref name="button"/> opens the
+    /// Windows Save dialog, the path goes into its file name box, Save.
+    /// </summary>
+    public async Task SaveAsAsync(string path, string button)
+    {
+        Invoke(button);
+        AutomationElement dialog = await WaitDialogAsync(TimeSpan.FromSeconds(10));
+        AutomationElement name = await FileNameBoxAsync(dialog, "1001");
+        ((ValuePattern)name.GetCurrentPattern(ValuePattern.Pattern)).SetValue(path);
+        _ = PostMessage(new IntPtr(dialog.Current.NativeWindowHandle), 0x0111, 1, 0);
+        await WaitAsync(() => Dialog() is null, TimeSpan.FromSeconds(10), "the save dialog to close");
+    }
+
+    /// <summary>The file name box: id 1001 in a Save dialog, 1148 in an Open dialog.</summary>
+    private static async Task<AutomationElement> FileNameBoxAsync(AutomationElement dialog, string automationId)
+    {
+        AutomationElement? box = null;
+        await WaitAsync(
+            () => (box = dialog.FindFirst(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
+                new PropertyCondition(AutomationElement.AutomationIdProperty, automationId)))) is not null,
+            TimeSpan.FromSeconds(10),
+            "the file name box");
+        return box!;
+    }
+
+    /// <summary>
     /// Presses Connect, answers a host-key prompt with Yes, and waits until the
     /// tab is connected or shows a new message.
     /// </summary>

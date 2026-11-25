@@ -36,6 +36,8 @@ public partial class SessionsPage : UserControl
     private ImportSource _importSource = ImportSource.SshConfig;
     private string? _importPath;
     private bool _choosingSource;
+    private SessionSecrets? _importSecrets;
+    private readonly ObservableCollection<ExportRow> _exportRows = [];
 
     public SessionsPage()
     {
@@ -45,6 +47,7 @@ public partial class SessionsPage : UserControl
         _view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SavedSession.Folder)));
         HostTable.ItemsSource = _view;
         ImportList.ItemsSource = _importRows;
+        ExportList.ItemsSource = _exportRows;
         EditorKeyField.ItemsSource = _keyOptions;
         EditorFolderField.ItemsSource = _folderOptions;
         EditorFolderField.Loaded += (_, _) => NameEditablePart(EditorFolderField);
@@ -76,7 +79,8 @@ public partial class SessionsPage : UserControl
     public void Open()
     {
         FilterField.Text = string.Empty;
-        ImportPanel.Visibility = Visibility.Collapsed;
+        CloseImport();
+        CloseExport();
         Load();
         Focus();
     }
@@ -906,6 +910,7 @@ public partial class SessionsPage : UserControl
 
     private void ImportButton_Click(object sender, RoutedEventArgs e)
     {
+        CloseExport();
         ImportFolderField.Text = SessionImport.DefaultFolder(_importSource);
         ImportPanel.Visibility = Visibility.Visible;
         RefreshImport();
@@ -930,7 +935,7 @@ public partial class SessionsPage : UserControl
 
     private void ImportBrowse_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { CheckFileExists = true, Filter = "All files|*.*" };
+        var dialog = new OpenFileDialog { CheckFileExists = true, Filter = SessionImport.BrowseFilter(_importSource) };
         Window? owner = Window.GetWindow(this);
         bool? chosen = owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
         if (chosen == true)
@@ -944,6 +949,10 @@ public partial class SessionsPage : UserControl
     private void RefreshImport()
     {
         _importRows.Clear();
+        _importSecrets = null;
+        ImportPasswordsRow.Visibility = Visibility.Collapsed;
+        ImportPassphraseField.Clear();
+        ImportPasswordsCheck.IsChecked = true;
         bool needsPath = SessionImport.NeedsPath(_importSource);
         ImportBrowseButton.Visibility = needsPath ? Visibility.Visible : Visibility.Collapsed;
         ImportPathText.Text = needsPath ? _importPath ?? string.Empty : string.Empty;
@@ -972,7 +981,105 @@ public partial class SessionsPage : UserControl
         }
 
         ImportGlobalNotes.Text = string.Join(" · ", result.Notes);
+        _importSecrets = result.Secrets;
+        ImportPasswordsRow.Visibility = _importSecrets is null ? Visibility.Collapsed : Visibility.Visible;
         UpdateImportState();
+    }
+
+    private void ImportPasswordsCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (ImportPassphraseField is not null)
+        {
+            ImportPassphraseField.IsEnabled = ImportPasswordsCheck.IsChecked == true;
+        }
+    }
+
+    /// <summary>
+    /// The export file's passwords, when the user asked for them: null with
+    /// nothing to import, false (and a message) for a missing or wrong passphrase.
+    /// </summary>
+    private bool TryImportPasswords(out IReadOnlyDictionary<string, string>? passwords)
+    {
+        passwords = null;
+        if (_importSecrets is null || ImportPasswordsCheck.IsChecked != true)
+        {
+            return true;
+        }
+
+        if (ImportPassphraseField.Password.Length == 0)
+        {
+            ImportMessage.Text = "enter the passphrase the file was exported with, or untick the passwords";
+            AskForImportPassphrase();
+            return false;
+        }
+
+        try
+        {
+            passwords = _importSecrets.Decrypt(ImportPassphraseField.Password);
+            return true;
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            ImportMessage.Text = "wrong passphrase (or the file is damaged) · nothing was imported";
+            AskForImportPassphrase();
+            return false;
+        }
+    }
+
+    private void AskForImportPassphrase()
+    {
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            ImportPassphraseField.Focus();
+            _ = Keyboard.Focus(ImportPassphraseField);
+            ImportPassphraseField.SelectAll();
+        });
+    }
+
+    /// <summary>
+    /// Saves the passwords of the imported password sessions and proxies.
+    /// A password already saved here is kept, never overwritten.
+    /// </summary>
+    private static (int Written, List<string> Kept) WritePasswords(IEnumerable<SavedSession> imported, IReadOnlyDictionary<string, string> passwords)
+    {
+        int written = 0;
+        var kept = new List<string>();
+        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (SavedSession session in imported)
+        {
+            if (session.Auth == SavedSessionAuth.Password)
+            {
+                targets.Add(session.Target);
+            }
+
+            if (session.ParsedProxy is { User.Length: > 0 } proxy)
+            {
+                targets.Add(proxy.CredentialTarget);
+            }
+        }
+
+        foreach (string target in targets)
+        {
+            if (!passwords.TryGetValue(target, out string? password))
+            {
+                continue;
+            }
+
+            if (SavedPasswords.Read(target) is { } existing)
+            {
+                if (!string.Equals(existing, password, StringComparison.Ordinal))
+                {
+                    kept.Add(target);
+                }
+
+                continue;
+            }
+
+            SavedPasswords.Write(target, password);
+            written++;
+        }
+
+        return (written, kept);
     }
 
     private void ImportFolderField_TextChanged(object sender, TextChangedEventArgs e) => UpdateImportState();
@@ -1040,6 +1147,12 @@ public partial class SessionsPage : UserControl
             return;
         }
 
+        // The passphrase is checked first: a wrong one writes nothing.
+        if (!TryImportPasswords(out IReadOnlyDictionary<string, string>? passwords))
+        {
+            return;
+        }
+
         try
         {
             _store.Save(sessions);
@@ -1050,6 +1163,26 @@ public partial class SessionsPage : UserControl
             return;
         }
 
+        string passwordNote = string.Empty;
+        if (passwords is not null)
+        {
+            try
+            {
+                (int written, List<string> kept) = WritePasswords(additions, passwords);
+                passwordNote = $" · {written} saved password(s)";
+                if (kept.Count > 0)
+                {
+                    passwordNote += $" · kept your saved password for {string.Join(", ", kept)}";
+                }
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                passwordNote = $" · but {ex.Message}";
+            }
+        }
+
+        ImportPassphraseField.Clear();
+        _importSecrets = null;
         ReplaceSessions(sessions);
         ImportPanel.Visibility = Visibility.Collapsed;
         SavedSession? first = _sessions.FirstOrDefault(session =>
@@ -1062,12 +1195,197 @@ public partial class SessionsPage : UserControl
             LoadEditor(first);
         }
 
-        EditorMessage.Text = $"imported {additions.Count} session(s)";
+        EditorMessage.Text = $"imported {additions.Count} session(s){passwordNote}";
     }
 
-    private void ImportCancel_Click(object sender, RoutedEventArgs e)
+    private void ImportCancel_Click(object sender, RoutedEventArgs e) => CloseImport();
+
+    private void CloseImport()
     {
+        ImportPassphraseField.Clear();
+        _importSecrets = null;
         ImportPanel.Visibility = Visibility.Collapsed;
+    }
+
+    // ------------------------------------------------------------------ export
+
+    private void ExportButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sessions.Count == 0)
+        {
+            EditorMessage.Text = "no saved sessions to export";
+            return;
+        }
+
+        CloseImport();
+        _exportRows.Clear();
+        foreach (SavedSession session in Sorted(_sessions))
+        {
+            var row = new ExportRow(session);
+            row.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(ExportRow.Selected))
+                {
+                    UpdateExportState();
+                }
+            };
+            _exportRows.Add(row);
+        }
+
+        ExportPasswordsCheck.IsChecked = false;
+        ClearExportPassphrase();
+        ExportMessage.Text = string.Empty;
+        ExportPanel.Visibility = Visibility.Visible;
+        UpdateExportState();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => ExportSessionsButton.Focus());
+    }
+
+    private void ExportPasswordsCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (ExportPassphraseBox is null)
+        {
+            return;
+        }
+
+        bool include = ExportPasswordsCheck.IsChecked == true;
+        ExportPassphraseBox.Visibility = include ? Visibility.Visible : Visibility.Collapsed;
+        if (include)
+        {
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => ExportPassphraseField.Focus());
+        }
+
+        UpdateExportState();
+    }
+
+    private void ExportPassphrase_Changed(object sender, RoutedEventArgs e) => UpdateExportState();
+
+    private void ClearExportPassphrase()
+    {
+        ExportPassphraseField.Clear();
+        ExportPassphraseAgainField.Clear();
+    }
+
+    private void UpdateExportState()
+    {
+        if (ExportSessionsButton is null)
+        {
+            return;
+        }
+
+        var selectedNames = new HashSet<string>(
+            _exportRows.Where(row => row.Selected).Select(row => row.Name), StringComparer.OrdinalIgnoreCase);
+        foreach (ExportRow row in _exportRows)
+        {
+            var notes = new List<string>();
+            if (row.HasPassword)
+            {
+                notes.Add("has saved password");
+            }
+
+            if (row.Selected && row.Session.Jump.Length > 0 && !selectedNames.Contains(row.Session.Jump))
+            {
+                notes.Add($"jump host {row.Session.Jump} not exported");
+            }
+
+            row.Note = string.Join(" · ", notes);
+        }
+
+        int selected = selectedNames.Count;
+        string label = selected == 1 ? "Export 1 session…" : $"Export {selected} sessions…";
+        ExportSessionsButton.Content = label;
+        AutomationProperties.SetName(ExportSessionsButton, label);
+
+        bool include = ExportPasswordsCheck.IsChecked == true;
+        string problem = string.Empty;
+        if (include && ExportPassphraseField.Password.Length < SessionExchange.MinPassphrase)
+        {
+            problem = $"the passphrase must be at least {SessionExchange.MinPassphrase} characters";
+        }
+        else if (include && !string.Equals(ExportPassphraseField.Password, ExportPassphraseAgainField.Password, StringComparison.Ordinal))
+        {
+            problem = "the two passphrases differ";
+        }
+
+        ExportMessage.Text = problem;
+        ExportSessionsButton.IsEnabled = selected > 0 && problem.Length == 0;
+        ExportNote.Text = include
+            ? "the passwords are encrypted with the passphrase · tell it to whoever gets the file some other way than the file itself"
+            : "the file has no passwords: password sessions ask for theirs on the first connect";
+    }
+
+    private void ExportSessions_Click(object sender, RoutedEventArgs e)
+    {
+        List<SavedSession> sessions = _exportRows.Where(row => row.Selected).Select(row => row.Session).ToList();
+        if (sessions.Count == 0)
+        {
+            return;
+        }
+
+        bool include = ExportPasswordsCheck.IsChecked == true;
+        Dictionary<string, string>? passwords = null;
+        if (include)
+        {
+            passwords = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (SavedSession session in sessions)
+                {
+                    if (session.Auth == SavedSessionAuth.Password && SavedPasswords.Read(session.Target) is { } password)
+                    {
+                        passwords[session.Target] = password;
+                    }
+
+                    if (session.ParsedProxy is { User.Length: > 0 } proxy &&
+                        SavedPasswords.Read(proxy.CredentialTarget) is { } proxyPassword)
+                    {
+                        passwords[proxy.CredentialTarget] = proxyPassword;
+                    }
+                }
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                ExportMessage.Text = ex.Message;
+                return;
+            }
+        }
+
+        var dialog = new SaveFileDialog
+        {
+            FileName = $"shh-sessions-{DateTime.Now:yyyy-MM-dd}.json",
+            DefaultExt = ".json",
+            AddExtension = true,
+            Filter = SessionImport.BrowseFilter(ImportSource.ShhFile),
+        };
+        Window? owner = Window.GetWindow(this);
+        bool? chosen = owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
+        if (chosen != true)
+        {
+            return;
+        }
+
+        try
+        {
+            string text = SessionExchange.Write(sessions, passwords, include ? ExportPassphraseField.Password : null, DateTimeOffset.Now);
+            SessionExchange.WriteFile(dialog.FileName, text);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            ExportMessage.Text = ex.Message;
+            return;
+        }
+
+        ClearExportPassphrase();
+        ExportPanel.Visibility = Visibility.Collapsed;
+        string withPasswords = passwords is null ? string.Empty : $" with {passwords.Count} saved password(s)";
+        EditorMessage.Text = $"exported {sessions.Count} session(s){withPasswords} to {Path.GetFileName(dialog.FileName)}";
+    }
+
+    private void ExportCancel_Click(object sender, RoutedEventArgs e) => CloseExport();
+
+    private void CloseExport()
+    {
+        ClearExportPassphrase();
+        ExportPanel.Visibility = Visibility.Collapsed;
     }
 
     private void EditorKeyBrowse_Click(object sender, RoutedEventArgs e)
@@ -1272,10 +1590,21 @@ public partial class SessionsPage : UserControl
 
         if (ImportPanel.Visibility == Visibility.Visible)
         {
+            if (e.Key == Key.Escape && !ImportSourceCombo.IsDropDownOpen)
+            {
+                e.Handled = true;
+                CloseImport();
+            }
+
+            return;
+        }
+
+        if (ExportPanel.Visibility == Visibility.Visible)
+        {
             if (e.Key == Key.Escape)
             {
                 e.Handled = true;
-                ImportPanel.Visibility = Visibility.Collapsed;
+                CloseExport();
             }
 
             return;
@@ -1293,6 +1622,69 @@ public partial class SessionsPage : UserControl
         {
             e.Handled = true;
             CloseRequested?.Invoke();
+        }
+    }
+
+    private sealed class ExportRow : INotifyPropertyChanged
+    {
+        private bool _selected = true;
+        private string _note = string.Empty;
+
+        public ExportRow(SavedSession session)
+        {
+            Session = session;
+            try
+            {
+                HasPassword = session.Auth == SavedSessionAuth.Password && SavedPasswords.Exists(session.Target);
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                HasPassword = false;
+            }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public SavedSession Session { get; }
+
+        public bool HasPassword { get; }
+
+        public string Name => Session.Name;
+
+        public string Folder => Session.Folder;
+
+        public string HostName => Session.Host;
+
+        public int Port => Session.Port;
+
+        public string User => Session.UserDisplay;
+
+        public string Auth => Session.AuthDisplay;
+
+        public string Note
+        {
+            get => _note;
+            set
+            {
+                if (_note != value)
+                {
+                    _note = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Note)));
+                }
+            }
+        }
+
+        public bool Selected
+        {
+            get => _selected;
+            set
+            {
+                if (_selected != value)
+                {
+                    _selected = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Selected)));
+                }
+            }
         }
     }
 

@@ -28,6 +28,7 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <TextBox x:Name="FilterField"
@@ -47,9 +48,17 @@
                         Grid.Column="4"
                         Content="Import…"
                         Click="ImportButton_Click"
-                        ToolTip="import sessions from ~/.ssh/config"
+                        ToolTip="import sessions from ~/.ssh/config or an shh export file"
                         automation:AutomationProperties.Name="Import…"
                         automation:AutomationProperties.AutomationId="ImportButton" />
+                <Button x:Name="ExportButton"
+                        Grid.Column="5"
+                        Content="Export…"
+                        Margin="6,0,0,0"
+                        Click="ExportButton_Click"
+                        ToolTip="export sessions to a file, to share or move them"
+                        automation:AutomationProperties.Name="Export…"
+                        automation:AutomationProperties.AutomationId="ExportButton" />
             </Grid>
 
             <Grid x:Name="FolderRenamePanel" Margin="0,6,0,0" Visibility="Collapsed">
@@ -359,6 +368,7 @@
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <Grid Grid.Row="0" Margin="0,0,0,8">
@@ -418,7 +428,21 @@
                        Margin="0,6,0,0" TextWrapping="Wrap"
                        automation:AutomationProperties.AutomationId="ImportGlobalNotes" />
 
-            <Grid Grid.Row="3" Margin="0,8,0,0">
+            <!-- An export file with passwords: they come in only with its passphrase. -->
+            <StackPanel x:Name="ImportPasswordsRow" Grid.Row="3" Orientation="Horizontal" Margin="0,8,0,0"
+                        Visibility="Collapsed">
+                <CheckBox x:Name="ImportPasswordsCheck" Content="import saved passwords" IsChecked="True"
+                          VerticalAlignment="Center" Margin="0,0,12,0"
+                          Checked="ImportPasswordsCheck_Changed" Unchecked="ImportPasswordsCheck_Changed"
+                          automation:AutomationProperties.Name="Import saved passwords"
+                          automation:AutomationProperties.AutomationId="ImportPasswordsCheck" />
+                <TextBlock Text="passphrase" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <PasswordBox x:Name="ImportPassphraseField" Width="240"
+                             automation:AutomationProperties.Name="Passphrase of the export file"
+                             automation:AutomationProperties.AutomationId="ImportPassphraseField" />
+            </StackPanel>
+
+            <Grid Grid.Row="4" Margin="0,8,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="240" />
@@ -444,6 +468,90 @@
                         Click="ImportSessions_Click"
                         automation:AutomationProperties.Name="Import sessions"
                         automation:AutomationProperties.AutomationId="ImportSessionsButton" />
+            </Grid>
+        </Grid>
+
+        <Grid x:Name="ExportPanel" Grid.RowSpan="6" Background="{StaticResource Bg}" Visibility="Collapsed"
+              automation:AutomationProperties.AutomationId="ExportPanel">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Grid.Row="0" Text="EXPORT" FontSize="12" Foreground="{StaticResource Dim}" Margin="0,0,0,8" />
+
+            <Border Grid.Row="1" Style="{StaticResource Card}">
+                <ListView x:Name="ExportList"
+                          Style="{StaticResource SessionsList}"
+                          ItemContainerStyle="{StaticResource SessionsListItem}"
+                          automation:AutomationProperties.Name="Export sessions"
+                          automation:AutomationProperties.AutomationId="ExportList">
+                    <ListView.View>
+                        <GridView ColumnHeaderContainerStyle="{StaticResource SessionsGridViewHeader}">
+                            <GridViewColumn Header="" Width="32">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}"
+                                                  automation:AutomationProperties.Name="{Binding Name, StringFormat=Export {0}}" />
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                            <GridViewColumn Header="name" Width="150" DisplayMemberBinding="{Binding Name}" />
+                            <GridViewColumn Header="folder" Width="110" DisplayMemberBinding="{Binding Folder}" />
+                            <GridViewColumn Header="host" Width="200" DisplayMemberBinding="{Binding HostName}" />
+                            <GridViewColumn Header="port" Width="60" DisplayMemberBinding="{Binding Port}" />
+                            <GridViewColumn Header="user" Width="110" DisplayMemberBinding="{Binding User}" />
+                            <GridViewColumn Header="auth" Width="80" DisplayMemberBinding="{Binding Auth}" />
+                            <GridViewColumn Header="notes" Width="300" DisplayMemberBinding="{Binding Note}" />
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+            </Border>
+
+            <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
+                <CheckBox x:Name="ExportPasswordsCheck" Content="include saved passwords"
+                          VerticalAlignment="Center" Margin="0,0,12,0"
+                          Checked="ExportPasswordsCheck_Changed" Unchecked="ExportPasswordsCheck_Changed"
+                          automation:AutomationProperties.Name="Include saved passwords"
+                          automation:AutomationProperties.AutomationId="ExportPasswordsCheck" />
+                <StackPanel x:Name="ExportPassphraseBox" Orientation="Horizontal" Visibility="Collapsed">
+                    <TextBlock Text="passphrase" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <PasswordBox x:Name="ExportPassphraseField" Width="200"
+                                 PasswordChanged="ExportPassphrase_Changed"
+                                 automation:AutomationProperties.Name="Export passphrase"
+                                 automation:AutomationProperties.AutomationId="ExportPassphraseField" />
+                    <TextBlock Text="again" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="12,0,8,0" />
+                    <PasswordBox x:Name="ExportPassphraseAgainField" Width="200"
+                                 PasswordChanged="ExportPassphrase_Changed"
+                                 automation:AutomationProperties.Name="Export passphrase again"
+                                 automation:AutomationProperties.AutomationId="ExportPassphraseAgainField" />
+                </StackPanel>
+            </StackPanel>
+
+            <TextBlock x:Name="ExportNote" Grid.Row="3" Style="{StaticResource Status}" Margin="0,6,0,0" TextWrapping="Wrap"
+                       Text="the file has no passwords: password sessions ask for theirs on the first connect"
+                       automation:AutomationProperties.AutomationId="ExportNote" />
+
+            <Grid Grid.Row="4" Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="ExportMessage" Style="{StaticResource Message}"
+                           Foreground="{StaticResource Dim}" VerticalAlignment="Center"
+                           automation:AutomationProperties.AutomationId="ExportMessage" />
+                <Button x:Name="ExportCancelButton" Grid.Column="1" Content="Cancel" Margin="0,0,8,0"
+                        Click="ExportCancel_Click"
+                        automation:AutomationProperties.Name="Cancel export"
+                        automation:AutomationProperties.AutomationId="ExportCancelButton" />
+                <Button x:Name="ExportSessionsButton" Grid.Column="2" Content="Export 0 sessions…"
+                        Click="ExportSessions_Click"
+                        automation:AutomationProperties.Name="Export sessions"
+                        automation:AutomationProperties.AutomationId="ExportSessionsButton" />
             </Grid>
         </Grid>
     </Grid>

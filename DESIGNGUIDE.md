@@ -1417,7 +1417,7 @@ a 290 px list column, 8 px gap, and the form.
 ### 16.3 The Sessions page
 
 ```
-│ [ filter            ] [New Session]                              [Import…]  │ action row
+│ [ filter            ] [New Session]                   [Import…] [Export…]  │ action row
 │ ┌ card ───────────────────────────────────────────────────────────────────┐  │
 │ │ name       host            port  user   auth   key             terminal │  │ 26 px header strip
 │ │ scratch    10.0.0.9          22  root   pass…  —               xterm    │  │ no folder: first, no header
@@ -1454,7 +1454,12 @@ a 290 px list column, 8 px gap, and the form.
   (and `Browse…` for a file source), a card of the same table rules with a
   32 px checkbox column, folder and auth columns and a flexible notes column
   (`Warn` for what is left behind, `Bad` for refusals), then a folder field,
-  `Cancel` and `Import N sessions`.
+  `Cancel` and `Import N sessions`. A file with passwords adds a row:
+  `[x] import saved passwords  passphrase [••••]`.
+- **Export** replaces them the same way: `EXPORT`, a card with a checkbox per
+  session (all ticked) and a notes column, `[ ] include saved passwords` (which
+  shows `passphrase [••••]  again [••••]`), a `Dim` line saying what the file
+  holds, then the message, `Cancel` and `Export N sessions…`.
 - **Empty states:** `no saved sessions yet · New Session or Import…`;
   `no session matches “xyz”`.
 

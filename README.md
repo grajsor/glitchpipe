@@ -263,6 +263,12 @@ them. Terminals keep running behind the page.
 you already have is shown as `already saved`; one whose name is taken by a
 different session comes in as `name (2)`.
 
+**Export…** writes the sessions you tick to a `.json` file, to share with a
+colleague or move to another PC; they bring it in with **Import…** → `shh
+export file`. Saved passwords stay out of the file unless you tick `include
+saved passwords`; then they are encrypted (AES-256-GCM) with a passphrase you
+choose, which you give to the other person separately.
+
 From `~/.ssh/config`, the import shows every host first, resolved the way `ssh -G`
 resolves it (`HostName`, `User`, `Port`, the first `IdentityFile`, a
 single-alias `ProxyJump`), with a note for what it leaves behind

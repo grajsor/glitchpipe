@@ -5,6 +5,7 @@ namespace Ssh.App;
 /// <summary>Where the Import panel reads sessions from (PLAN.md 4.3).</summary>
 public enum ImportSource
 {
+    ShhFile,
     SshConfig,
 }
 
@@ -14,8 +15,8 @@ public enum ImportSource
 /// </summary>
 public sealed record ImportCandidate(SavedSession Session, IReadOnlyList<string> Notes, string? Refusal = null);
 
-/// <summary>What a source offers, and notes about the source as a whole.</summary>
-public sealed record ImportResult(IReadOnlyList<ImportCandidate> Candidates, IReadOnlyList<string> Notes);
+/// <summary>What a source offers, notes about the source as a whole, and (an export file only) its encrypted passwords.</summary>
+public sealed record ImportResult(IReadOnlyList<ImportCandidate> Candidates, IReadOnlyList<string> Notes, SessionSecrets? Secrets = null);
 
 /// <summary>
 /// A candidate as it would be imported next to the saved sessions: its final
@@ -26,27 +27,43 @@ public sealed record PlannedImport(SavedSession Session, IReadOnlyList<string> N
 
 public static class SessionImport
 {
-    public static IReadOnlyList<ImportSource> Sources { get; } = [ImportSource.SshConfig];
+    /// <summary>In the order the source picker lists them; <see cref="ImportSource.SshConfig"/> is the default.</summary>
+    public static IReadOnlyList<ImportSource> Sources { get; } = [ImportSource.SshConfig, ImportSource.ShhFile];
 
     public static string SourceName(ImportSource source) => source switch
     {
+        ImportSource.ShhFile => "shh export file",
         _ => "~/.ssh/config",
     };
 
     /// <summary>The folder field's default: the folder for sessions that come without one.</summary>
     public static string DefaultFolder(ImportSource source) => source switch
     {
+        ImportSource.ShhFile => string.Empty,
         _ => "ssh config",
     };
 
     /// <summary>Whether the source is a file or folder the user picks with Browse….</summary>
-    public static bool NeedsPath(ImportSource source) => false;
+    public static bool NeedsPath(ImportSource source) => source is ImportSource.ShhFile;
+
+    /// <summary>The Browse… dialog's filter for a file source.</summary>
+    public static string BrowseFilter(ImportSource source) => source switch
+    {
+        ImportSource.ShhFile => "shh export (*.json)|*.json|All files|*.*",
+        _ => "All files|*.*",
+    };
 
     /// <summary>Reads a source. It never writes to it, and nothing in it runs.</summary>
     public static ImportResult Load(ImportSource source, string? path = null)
     {
         switch (source)
         {
+            case ImportSource.ShhFile:
+                ArgumentNullException.ThrowIfNull(path);
+                SessionExchangeFile file = SessionExchange.ReadFile(path);
+                string exported = file.Exported is { } when ? $"exported {when.ToLocalTime():yyyy-MM-dd HH:mm}" : string.Empty;
+                string secrets = file.Secrets is null ? "no saved passwords in the file" : "the file has saved passwords, encrypted";
+                return new ImportResult(file.Candidates, [.. new[] { exported, secrets }.Where(note => note.Length > 0)], file.Secrets);
             default:
                 string configPath = path ?? SshConfig.ConfiguredPath;
                 return File.Exists(configPath)

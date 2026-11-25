@@ -434,7 +434,7 @@ public sealed class SavedSessionStore
     public const int CurrentVersion = 2;
     public const int MaxSessions = 100;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -635,7 +635,7 @@ public sealed class SavedSessionStore
         return new FileStamp(true, info.Length, info.LastWriteTimeUtc);
     }
 
-    private static bool TryFromJson(SessionJson json, int version, out SavedSession? session, out string? error)
+    internal static bool TryFromJson(SessionJson json, int version, out SavedSession? session, out string? error)
     {
         session = null;
         error = null;
@@ -768,7 +768,7 @@ public sealed class SavedSessionStore
         return true;
     }
 
-    private static SessionJson ToJson(SavedSession session) => new()
+    internal static SessionJson ToJson(SavedSession session) => new()
     {
         Name = session.Name,
         Folder = session.Folder,
@@ -804,7 +804,7 @@ public sealed class SavedSessionStore
         public List<SessionJson>? Sessions { get; init; }
     }
 
-    private sealed class SessionJson
+    internal sealed class SessionJson
     {
         public string? Name { get; init; }
 
