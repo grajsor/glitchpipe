@@ -82,7 +82,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private int _buttonsDown;
     private (int Column, int Row) _lastMotionCell = (-1, -1);
     private bool _selectionGesture;
-    private bool _pickingWord;
+    // PickWord's own posted messages, in order: only these are passed to the
+    // control untouched. A real click that arrives meanwhile (a quick
+    // double-click's release) is still handled as one.
+    private readonly Queue<(int Message, IntPtr WParam, IntPtr LParam)> _pickMessages = new();
     private bool _swallowUp;
     private DispatcherTimer? _singleShiftClick;
     private bool _stripShift;
@@ -1705,16 +1708,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         int keys = MkLButton | (_bridge.Modes.Mouse != MouseTracking.None ? MkShift : 0);
         IntPtr left = (IntPtr)((y << 16) | 1);
         IntPtr right = (IntPtr)((y << 16) | (width - 2));
-        _pickingWord = true;
-        _ = PostMessage(_terminalHwnd, WmLButtonDown, (IntPtr)keys, left);
-        _ = PostMessage(_terminalHwnd, WmMouseMove, (IntPtr)keys, right);
-        _ = PostMessage(_terminalHwnd, WmLButtonUp, (IntPtr)(keys & ~MkLButton), right);
+        _pickMessages.Clear();
+        PostPick(WmLButtonDown, (IntPtr)keys, left);
+        PostPick(WmMouseMove, (IntPtr)keys, right);
+        PostPick(WmLButtonUp, (IntPtr)(keys & ~MkLButton), right);
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
         {
-            _pickingWord = false;
+            _pickMessages.Clear();
             string row = (_terminal?.GetSelectedText() ?? string.Empty).TrimEnd('\r', '\n');
             CopyText(WordPicker.At(row, column, AppSettings.Current.WordDelimiters));
         });
+    }
+
+    private void PostPick(int message, IntPtr wParam, IntPtr lParam)
+    {
+        _pickMessages.Enqueue((message, wParam, lParam));
+        _ = PostMessage(_terminalHwnd, message, wParam, lParam);
     }
 
     /// <summary>Copies the selection (the control clears it as it hands it over).</summary>
@@ -1914,8 +1923,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        if (_pickingWord && msg.message is WmLButtonDown or WmLButtonUp or WmLButtonDblClk or WmMouseMove)
+        if (_pickMessages.TryPeek(out var pick) && msg.message == pick.Message && msg.wParam == pick.WParam && msg.lParam == pick.LParam)
         {
+            _ = _pickMessages.Dequeue();
             return; // PickWord's own drag across the row
         }
 

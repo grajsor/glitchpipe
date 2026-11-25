@@ -851,13 +851,23 @@ internal sealed class Term
         await Task.Delay(15);
     }
 
-    public async Task DoubleClickAsync(double x, double y, bool shift = false)
+    /// <param name="quick">The second press and release are posted together, as
+    /// a quick hand's are already queued when the app sees the press.</param>
+    public async Task DoubleClickAsync(double x, double y, bool shift = false, bool quick = false)
     {
         int keys = shift ? MkShift : 0;
         await MouseAsync(WmMouseMove, x, y, keys);
         await MouseAsync(WmLButtonDown, x, y, keys | MkLButton);
         await MouseAsync(WmLButtonUp, x, y, keys);
-        await MouseAsync(WmLButtonDown, x, y, keys | MkLButton);
+        if (quick)
+        {
+            _ = PostMessage(Hwnd, WmLButtonDown, keys | MkLButton, Point(x, y));
+        }
+        else
+        {
+            await MouseAsync(WmLButtonDown, x, y, keys | MkLButton);
+        }
+
         await MouseAsync(WmLButtonUp, x, y, keys);
     }
 

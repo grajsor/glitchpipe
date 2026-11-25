@@ -902,7 +902,9 @@ public sealed partial class AcceptanceTests
                     },
                     "Shift+click"));
                 (double dx, double dy) = page.CellCenter("delta", 2);
-                Assert.AreEqual("delta", await CopiedByAsync(() => page.DoubleClickAsync(dx, dy, shift: true), "Shift+double-click"));
+                // Quick: its release is in the queue while the word is being picked,
+                // and must still be the one swallowed, not the drag's below.
+                Assert.AreEqual("delta", await CopiedByAsync(() => page.DoubleClickAsync(dx, dy, shift: true, quick: true), "Shift+double-click"));
                 (double fromX, double fromY) = page.CellCenter("alpha", 0);
                 (double toX, double toY) = page.CellCenter("beta-gamma", 10); // the space after: the cell under the pointer is not selected
                 Assert.AreEqual("alpha beta-gamma", await CopiedByAsync(() => page.ShiftDragAsync(fromX, fromY, toX, toY), "Shift+drag"));
