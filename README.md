@@ -364,7 +364,7 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 
 | What | Where |
 |---|---|
-| saved sessions | `%APPDATA%\ssh\sessions.json` (no secrets; a version 1 file is upgraded on the first save, keeping `sessions.v1.json`) |
+| saved sessions | `%APPDATA%\ssh\sessions.json` (no secrets; versions 1 and 2 are upgraded on the first save, keeping `sessions.v1.json` / `sessions.v2.json`) |
 | settings | `%APPDATA%\ssh\settings.json` |
 | recent targets | `%APPDATA%\ssh\recent.json` |
 | saved passwords | Windows Credential Manager, `ssh:user@host[:port]`; proxy passwords `ssh:proxy:user@host:port` |

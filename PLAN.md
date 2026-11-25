@@ -769,7 +769,7 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 
 | Risk | Answer |
 |---|---|
-| A version 1 `sessions.json` is lost by the upgrade | nothing is written on load; the first save keeps `sessions.v1.json` |
+| A version 1 or 2 `sessions.json` is lost by the upgrade | nothing is written on load; the first save keeps `sessions.v1.json` / `sessions.v2.json` |
 | Two windows overwrite each other's edits | every write is refused if the file changed since it was loaded |
 | The native terminal draws over a page (airspace) | terminals are hidden while a page is shown |
 | Several default keys trip the server's `MaxAuthTries` | at most three; the message names them |
