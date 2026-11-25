@@ -514,6 +514,23 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   sessions and their proxies, and never replace one already saved here
   (`kept your saved password for …`).
 
+#### PuTTY
+
+`HKCU\Software\SimonTatham\PuTTY\Sessions` (`SSH_PUTTY_SESSIONS` replaces
+the key for tests); folder field `putty`. Names are `%XX`-decoded; `Default
+Settings` is skipped. PuTTY keeps no passwords there.
+
+- **Mapped:** `HostName` (a `user@` in it splits off), `PortNumber`,
+  `UserName` (empty: ask, as PuTTY's `login as:`), `PublicKeyFile` (key auth
+  with that file; none: password auth), `TerminalType`, `PingIntervalSecs`
+  (0 is the app's default), `Compression`, `AgentFwd`, `X11Forward` and
+  `X11Display`, `Environment`, `PortForwardings` (`L`/`R`/`D`, a `4`/`6`
+  prefix dropped), `ProxyMethod` 1–3 with `ProxyHost`, `ProxyPort`,
+  `ProxyUsername`.
+- **Refused:** another `Protocol` (`telnet session, not ssh`), no host.
+- **Noted:** a terminal type the app does not offer, a telnet, command or
+  ssh proxy, a forward or environment it cannot read.
+
 ### 4.4 Export
 
 `Export…` lists every saved session with a checkbox, all ticked; notes say

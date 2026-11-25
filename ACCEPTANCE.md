@@ -115,6 +115,7 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | The import preview: notes, refusals, duplicates, one write, the config untouched | `Import_from_ssh_config` |
 | An import clash: same connection is `already saved` (also as its `name (2)` copy), another is renamed `name (2)`, jump hosts follow | `SessionImportTests`, `Import_from_ssh_config` |
 | The export file: every field round-trips; passwords only encrypted, under a passphrase; a wrong passphrase, tampering or another format is refused | `SessionExchangeTests` |
+| PuTTY sessions: every setting mapped, defaults, `user@host`, other protocols refused, notes, escaped names and lists, the registry read | `PuttyImportTests`, `Import_from_putty` |
 | Export and import through the dialogs: jump note, passphrase rules, a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved` | `Export_and_import_a_file_with_its_passwords` |
 | The import's 100 limit; an imported session connects | `Import_limit_refuses_over_100`, `Import_limit_and_connect` |
 | `settings.json` round-trips; a bad file means the defaults; font, size and keepalive limits; only monospace families | `AppSettingsTests` |

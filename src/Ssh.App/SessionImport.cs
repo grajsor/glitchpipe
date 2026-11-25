@@ -7,6 +7,7 @@ public enum ImportSource
 {
     ShhFile,
     SshConfig,
+    PuTTY,
 }
 
 /// <summary>
@@ -28,11 +29,12 @@ public sealed record PlannedImport(SavedSession Session, IReadOnlyList<string> N
 public static class SessionImport
 {
     /// <summary>In the order the source picker lists them; <see cref="ImportSource.SshConfig"/> is the default.</summary>
-    public static IReadOnlyList<ImportSource> Sources { get; } = [ImportSource.SshConfig, ImportSource.ShhFile];
+    public static IReadOnlyList<ImportSource> Sources { get; } = [ImportSource.SshConfig, ImportSource.ShhFile, ImportSource.PuTTY];
 
     public static string SourceName(ImportSource source) => source switch
     {
         ImportSource.ShhFile => "shh export file",
+        ImportSource.PuTTY => "PuTTY",
         _ => "~/.ssh/config",
     };
 
@@ -40,6 +42,7 @@ public static class SessionImport
     public static string DefaultFolder(ImportSource source) => source switch
     {
         ImportSource.ShhFile => string.Empty,
+        ImportSource.PuTTY => "putty",
         _ => "ssh config",
     };
 
@@ -64,6 +67,8 @@ public static class SessionImport
                 string exported = file.Exported is { } when ? $"exported {when.ToLocalTime():yyyy-MM-dd HH:mm}" : string.Empty;
                 string secrets = file.Secrets is null ? "no saved passwords in the file" : "the file has saved passwords, encrypted";
                 return new ImportResult(file.Candidates, [.. new[] { exported, secrets }.Where(note => note.Length > 0)], file.Secrets);
+            case ImportSource.PuTTY:
+                return PuttyImport.Load();
             default:
                 string configPath = path ?? SshConfig.ConfiguredPath;
                 return File.Exists(configPath)

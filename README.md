@@ -259,7 +259,9 @@ every word must match the name, folder, host or user), an editor with
 **Import…**. Unsaved edits ask in the page before you leave
 them. Terminals keep running behind the page.
 
-**Import…** reads sessions from another source without changing it. A session
+**Import…** reads sessions from another source without changing it:
+`~/.ssh/config`, an shh export file, or PuTTY's saved sessions (settings
+only; PuTTY keeps no passwords). A session
 you already have is shown as `already saved`; one whose name is taken by a
 different session comes in as `name (2)`.
 

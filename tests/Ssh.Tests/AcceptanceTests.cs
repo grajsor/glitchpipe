@@ -2150,6 +2150,63 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestMethod]
+    public async Task Import_from_putty()
+    {
+        string key = $@"Software\fkshh-test\putty-{Guid.NewGuid():N}";
+        try
+        {
+            using (Microsoft.Win32.RegistryKey root = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(key))
+            {
+                using (Microsoft.Win32.RegistryKey web = root.CreateSubKey("my%20web"))
+                {
+                    web.SetValue("Protocol", "ssh");
+                    web.SetValue("HostName", "web.lan");
+                    web.SetValue("UserName", "deploy");
+                    web.SetValue("PortForwardings", "L8080=localhost:80");
+                }
+
+                using Microsoft.Win32.RegistryKey telnet = root.CreateSubKey("router");
+                telnet.SetValue("Protocol", "telnet");
+                telnet.SetValue("HostName", "192.168.0.1");
+            }
+
+            await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_PUTTY_SESSIONS"] = key });
+            app.InvokeButton("Sessions");
+            await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the sessions page");
+            app.InvokeButton("Import…");
+            await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import card");
+            app.SelectCombo("ImportSourceCombo", "PuTTY");
+            await AppDriver.WaitAsync(() => app.FindButton("Import 1 session") is not null, Short, "one ssh session");
+            Assert.AreEqual(ToggleState.On, app.CheckBoxState("Import my web"));
+            Assert.IsFalse(app.FindCheckBox("Import router")!.Current.IsEnabled, "telnet is refused");
+            Assert.IsTrue(HasText(app.Get("ImportList"), "telnet session, not ssh"));
+            Assert.AreEqual("putty", app.Value("ImportFolderField"));
+            Assert.IsFalse(app.IsShown("ImportBrowseButton"), "PuTTY needs no file");
+
+            app.Invoke("ImportSessionsButton");
+            await AppDriver.WaitAsync(() => app.FindGroup("putty") is not null, Short, "the putty folder");
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
+            JsonElement imported = document.RootElement.GetProperty("sessions").EnumerateArray().Single();
+            Assert.AreEqual("my web", imported.GetProperty("name").GetString());
+            Assert.AreEqual("deploy", imported.GetProperty("user").GetString());
+            Assert.AreEqual("password", imported.GetProperty("auth").GetString());
+            Assert.AreEqual("L 8080:localhost:80", imported.GetProperty("forwards").GetString());
+        }
+        finally
+        {
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(key, throwOnMissingSubKey: false);
+            using (Microsoft.Win32.RegistryKey? parent = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\fkshh-test"))
+            {
+                if (parent is { SubKeyCount: 0, ValueCount: 0 })
+                {
+                    parent.Dispose();
+                    Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(@"Software\fkshh-test", throwOnMissingSubKey: false);
+                }
+            }
+        }
+    }
+
     private static void Toggle(AutomationElement element) =>
         ((TogglePattern)element.GetCurrentPattern(TogglePattern.Pattern)).Toggle();
 
