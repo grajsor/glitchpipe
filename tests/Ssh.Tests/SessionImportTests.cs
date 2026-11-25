@@ -1,0 +1,124 @@
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Ssh.App;
+
+namespace Ssh.Tests;
+
+[TestClass]
+public sealed class SessionImportTests
+{
+    private static SavedSession S(string name, string host = "h.lan", string user = "bmr", int port = 22, string folder = "", string jump = "") =>
+        new() { Name = name, Host = host, User = user, Port = port, Folder = folder, Jump = jump, Auth = SavedSessionAuth.Password };
+
+    private static string Names(IEnumerable<PlannedImport> plan) => string.Join(" | ", plan.Select(row => row.Session.Name));
+
+    private static ImportCandidate C(SavedSession session, string? refusal = null) => new(session, [], refusal);
+
+    [TestMethod]
+    public void Same_name_and_connection_is_already_saved()
+    {
+        IReadOnlyList<PlannedImport> plan = SessionImport.Plan([S("web", folder: "mine")], [C(S("WEB", folder: "theirs"))]);
+        PlannedImport row = plan.Single();
+        Assert.IsTrue(row.AlreadySaved, "the folder is not compared, the name not by case");
+        Assert.IsFalse(row.CanSelect);
+        Assert.AreEqual("already saved", string.Join(" · ", row.Notes));
+    }
+
+    [TestMethod]
+    public void Same_name_other_connection_is_renamed()
+    {
+        PlannedImport row = SessionImport.Plan([S("db", host: "a.lan")], [C(S("db", host: "b.lan"))]).Single();
+        Assert.IsTrue(row.CanSelect);
+        Assert.AreEqual("db (2)", row.Session.Name);
+        Assert.AreEqual("imported as 'db (2)'", row.Notes[0]);
+    }
+
+    [TestMethod]
+    public void Importing_a_renamed_session_again_finds_its_copy()
+    {
+        PlannedImport row = SessionImport.Plan([S("db", host: "a.lan"), S("db (2)", host: "b.lan")], [C(S("db", host: "b.lan"))]).Single();
+        Assert.IsTrue(row.AlreadySaved);
+        Assert.AreEqual("already saved as 'db (2)'", row.Notes[0]);
+    }
+
+    [TestMethod]
+    public void A_rename_skips_names_taken_by_saved_sessions_and_the_batch()
+    {
+        IReadOnlyList<PlannedImport> plan = SessionImport.Plan(
+            [S("db", host: "a.lan"), S("db (2)", host: "x.lan")],
+            [C(S("db", host: "b.lan")), C(S("db", host: "c.lan"))]);
+        Assert.AreEqual("db (3) | db (4)", Names(plan));
+    }
+
+    [TestMethod]
+    public void A_clash_inside_the_batch_renames_the_second()
+    {
+        IReadOnlyList<PlannedImport> plan = SessionImport.Plan([], [C(S("a", host: "1.lan")), C(S("a", host: "2.lan")), C(S("j", jump: "a"))]);
+        Assert.AreEqual("a | a (2) | j", Names(plan));
+        Assert.AreEqual("a", plan[2].Session.Jump, "the first a keeps its name, so the jump host stays");
+    }
+
+    [TestMethod]
+    public void A_jump_host_follows_its_rename()
+    {
+        IReadOnlyList<PlannedImport> plan = SessionImport.Plan(
+            [S("bastion", host: "old.lan")],
+            [C(S("bastion", host: "new.lan")), C(S("inner", jump: "bastion"))]);
+        Assert.AreEqual("bastion (2)", plan[0].Session.Name);
+        Assert.AreEqual("bastion (2)", plan[1].Session.Jump);
+    }
+
+    [TestMethod]
+    public void A_jump_to_an_already_saved_host_keeps_its_name()
+    {
+        IReadOnlyList<PlannedImport> plan = SessionImport.Plan([S("bastion")], [C(S("bastion")), C(S("inner", jump: "bastion"))]);
+        Assert.IsTrue(plan[0].AlreadySaved);
+        Assert.AreEqual("bastion", plan[1].Session.Jump);
+    }
+
+    [TestMethod]
+    public void Refused_and_invalid_rows_cannot_be_ticked()
+    {
+        IReadOnlyList<PlannedImport> plan = SessionImport.Plan([], [C(S("r"), "not ssh"), C(S("bad", host: "a b"))]);
+        Assert.IsFalse(plan[0].CanSelect);
+        Assert.AreEqual("not ssh", plan[0].Notes[0]);
+        Assert.IsFalse(plan[1].CanSelect);
+        StringAssert.StartsWith(plan[1].Notes[0], "host must be");
+    }
+
+    [TestMethod]
+    public void A_missing_key_is_noted_but_importable()
+    {
+        var session = new SavedSession { Name = "k", Host = "h.lan", Auth = SavedSessionAuth.Key, KeyPath = @"C:\nowhere\" + Guid.NewGuid().ToString("N") };
+        PlannedImport row = SessionImport.Plan([], [C(session)]).Single();
+        Assert.IsTrue(row.CanSelect);
+        CollectionAssert.Contains(row.Notes.ToArray(), "key not found here");
+    }
+
+    [TestMethod]
+    public void Ssh_config_hosts_become_key_sessions()
+    {
+        var config = new SshConfigResult(
+            [new SshConfigHost("web", "web.lan", 2200, "root", "~/.ssh/id_web", ["forwarding not imported"], null, "bastion")],
+            ["Match blocks are not imported"]);
+        ImportResult result = SessionImport.FromSshConfig(config);
+        ImportCandidate candidate = result.Candidates.Single();
+        Assert.AreEqual(SavedSessionAuth.Key, candidate.Session.Auth);
+        Assert.AreEqual("web.lan", candidate.Session.Host);
+        Assert.AreEqual(2200, candidate.Session.Port);
+        Assert.AreEqual("~/.ssh/id_web", candidate.Session.KeyPath);
+        Assert.AreEqual("bastion", candidate.Session.Jump);
+        Assert.AreEqual("forwarding not imported", string.Join(" · ", candidate.Notes));
+        Assert.AreEqual("Match blocks are not imported", string.Join(" · ", result.Notes));
+    }
+
+    [TestMethod]
+    public void Unique_name_replaces_a_number_suffix_and_fits_60()
+    {
+        Assert.AreEqual("db (2)", SavedSession.UniqueName("db", _ => false));
+        Assert.AreEqual("db (3)", SavedSession.UniqueName("db (2)", name => name == "db (2)"));
+        Assert.AreEqual("x (2) (2)", SavedSession.UniqueName("x (2) (5)", _ => false), "only the last suffix is replaced");
+        string longName = new('n', 60);
+        string unique = SavedSession.UniqueName(longName, _ => false);
+        Assert.IsTrue(unique.Length <= 60, unique);
+    }
+}

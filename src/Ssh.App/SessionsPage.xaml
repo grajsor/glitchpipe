@@ -45,9 +45,10 @@
                         automation:AutomationProperties.AutomationId="NewSessionButton" />
                 <Button x:Name="ImportButton"
                         Grid.Column="4"
-                        Content="Import from ~/.ssh/config"
+                        Content="Import…"
                         Click="ImportButton_Click"
-                        automation:AutomationProperties.Name="Import from ~/.ssh/config"
+                        ToolTip="import sessions from ~/.ssh/config"
+                        automation:AutomationProperties.Name="Import…"
                         automation:AutomationProperties.AutomationId="ImportButton" />
             </Grid>
 
@@ -78,7 +79,7 @@
             <Grid>
                 <TextBlock x:Name="EmptyText"
                            Style="{StaticResource EmptyState}"
-                           Text="no saved sessions yet · New Session or Import from ~/.ssh/config"
+                           Text="no saved sessions yet · New Session or Import…"
                            Margin="16,12,16,12"
                            TextWrapping="Wrap"
                            automation:AutomationProperties.AutomationId="SessionsEmptyText" />
@@ -360,8 +361,28 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <TextBlock Grid.Row="0" Text="IMPORT FROM ~/.ssh/config" FontSize="12"
-                       Foreground="{StaticResource Dim}" Margin="0,0,0,8" />
+            <Grid Grid.Row="0" Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="IMPORT FROM" FontSize="12" Foreground="{StaticResource Dim}"
+                           VerticalAlignment="Center" Margin="0,0,8,0" />
+                <ComboBox x:Name="ImportSourceCombo" Grid.Column="1" MinWidth="200"
+                          SelectionChanged="ImportSourceCombo_SelectionChanged"
+                          automation:AutomationProperties.Name="Import from"
+                          automation:AutomationProperties.AutomationId="ImportSourceCombo" />
+                <Button x:Name="ImportBrowseButton" Grid.Column="2" Content="Browse…" Margin="8,0,0,0"
+                        Visibility="Collapsed"
+                        Click="ImportBrowse_Click"
+                        automation:AutomationProperties.Name="Browse import file"
+                        automation:AutomationProperties.AutomationId="ImportBrowseButton" />
+                <TextBlock x:Name="ImportPathText" Grid.Column="3" Style="{StaticResource Status}"
+                           VerticalAlignment="Center" Margin="8,0,0,0" TextTrimming="CharacterEllipsis"
+                           automation:AutomationProperties.AutomationId="ImportPathText" />
+            </Grid>
 
             <Border Grid.Row="1" Style="{StaticResource Card}">
                 <ListView x:Name="ImportList"
@@ -381,10 +402,12 @@
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
                             <GridViewColumn Header="name" Width="150" DisplayMemberBinding="{Binding Name}" />
-                            <GridViewColumn Header="host" Width="220" DisplayMemberBinding="{Binding HostName}" />
+                            <GridViewColumn Header="folder" Width="110" DisplayMemberBinding="{Binding Folder}" />
+                            <GridViewColumn Header="host" Width="200" DisplayMemberBinding="{Binding HostName}" />
                             <GridViewColumn Header="port" Width="60" DisplayMemberBinding="{Binding Port}" />
                             <GridViewColumn Header="user" Width="110" DisplayMemberBinding="{Binding User}" />
-                            <GridViewColumn Header="key" Width="170" DisplayMemberBinding="{Binding KeyDisplay}" />
+                            <GridViewColumn Header="auth" Width="80" DisplayMemberBinding="{Binding Auth}" />
+                            <GridViewColumn Header="key" Width="160" DisplayMemberBinding="{Binding KeyDisplay}" />
                             <GridViewColumn Header="notes" Width="300" DisplayMemberBinding="{Binding Note}" />
                         </GridView>
                     </ListView.View>
@@ -406,6 +429,7 @@
                 <TextBlock Text="folder" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <TextBox x:Name="ImportFolderField" Grid.Column="1"
                          Text="ssh config"
+                         ToolTip="the folder for imported sessions that come without one"
                          TextChanged="ImportFolderField_TextChanged"
                          automation:AutomationProperties.Name="Import folder"
                          automation:AutomationProperties.AutomationId="ImportFolderField" />

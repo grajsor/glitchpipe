@@ -1,0 +1,212 @@
+using System.IO;
+
+namespace Ssh.App;
+
+/// <summary>Where the Import panel reads sessions from (PLAN.md 4.3).</summary>
+public enum ImportSource
+{
+    SshConfig,
+}
+
+/// <summary>
+/// One session a source offers: what the app would save, the notes on what
+/// did not come across, and why it cannot be imported at all (null when it can).
+/// </summary>
+public sealed record ImportCandidate(SavedSession Session, IReadOnlyList<string> Notes, string? Refusal = null);
+
+/// <summary>What a source offers, and notes about the source as a whole.</summary>
+public sealed record ImportResult(IReadOnlyList<ImportCandidate> Candidates, IReadOnlyList<string> Notes);
+
+/// <summary>
+/// A candidate as it would be imported next to the saved sessions: its final
+/// name (renamed on a clash), its jump host (following a rename), and whether
+/// it can be ticked.
+/// </summary>
+public sealed record PlannedImport(SavedSession Session, IReadOnlyList<string> Notes, bool CanSelect, bool AlreadySaved);
+
+public static class SessionImport
+{
+    public static IReadOnlyList<ImportSource> Sources { get; } = [ImportSource.SshConfig];
+
+    public static string SourceName(ImportSource source) => source switch
+    {
+        _ => "~/.ssh/config",
+    };
+
+    /// <summary>The folder field's default: the folder for sessions that come without one.</summary>
+    public static string DefaultFolder(ImportSource source) => source switch
+    {
+        _ => "ssh config",
+    };
+
+    /// <summary>Whether the source is a file or folder the user picks with Browse….</summary>
+    public static bool NeedsPath(ImportSource source) => false;
+
+    /// <summary>Reads a source. It never writes to it, and nothing in it runs.</summary>
+    public static ImportResult Load(ImportSource source, string? path = null)
+    {
+        switch (source)
+        {
+            default:
+                string configPath = path ?? SshConfig.ConfiguredPath;
+                return File.Exists(configPath)
+                    ? FromSshConfig(SshConfig.Load(configPath))
+                    : new ImportResult([], ["no ~/.ssh/config found"]);
+        }
+    }
+
+    public static ImportResult FromSshConfig(SshConfigResult config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return new ImportResult(
+            config.Hosts.Select(host => new ImportCandidate(
+                new SavedSession
+                {
+                    Name = host.Name,
+                    Host = host.HostName,
+                    Port = host.Port,
+                    User = host.User,
+                    Auth = SavedSessionAuth.Key,
+                    KeyPath = host.IdentityFile,
+                    Terminal = TerminalTypes.Default,
+                    Jump = host.Jump,
+                },
+                host.Notes,
+                host.Refusal)).ToList(),
+            config.Notes);
+    }
+
+    /// <summary>
+    /// Places <paramref name="candidates"/> next to <paramref name="existing"/>:
+    /// a name already saved with the same connection is <c>already saved</c>
+    /// and cannot be ticked; any other clash (with a saved session or an
+    /// earlier candidate) is imported as <c>name (2)</c>, and jump hosts in the
+    /// batch follow the rename. The folder is not compared: the same host
+    /// imported into another folder is still the same session.
+    /// </summary>
+    public static IReadOnlyList<PlannedImport> Plan(IReadOnlyList<SavedSession> existing, IReadOnlyList<ImportCandidate> candidates)
+    {
+        ArgumentNullException.ThrowIfNull(existing);
+        ArgumentNullException.ThrowIfNull(candidates);
+        var saved = existing.ToDictionary(session => session.Name, StringComparer.OrdinalIgnoreCase);
+        var taken = new HashSet<string>(saved.Keys, StringComparer.OrdinalIgnoreCase);
+        var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var planned = new List<(SavedSession Session, List<string> Notes, string? Refusal, bool AlreadySaved)>();
+
+        foreach (ImportCandidate candidate in candidates)
+        {
+            SavedSession session = candidate.Session.Normalized();
+            var notes = new List<string>(candidate.Notes);
+            if (candidate.Refusal is not null)
+            {
+                planned.Add((session, notes, candidate.Refusal, false));
+                continue;
+            }
+
+            // Also a numbered copy from an earlier import: importing the same
+            // file twice must not add "db (3)" next to "db (2)".
+            if (existing.FirstOrDefault(other => IsNameOrNumbered(other.Name, session.Name) && SameConnection(other, session)) is { } same)
+            {
+                var savedNotes = new List<string> { "already saved" };
+                if (!string.Equals(same.Name, session.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    savedNotes[0] = $"already saved as '{same.Name}'";
+                }
+
+                planned.Add((session, savedNotes, null, true));
+                continue;
+            }
+
+            if (session.Name.Length > 0 && taken.Contains(session.Name))
+            {
+                string name = SavedSession.UniqueName(session.Name, taken.Contains);
+                // A jump host named like a saved session means the imported
+                // one; a second candidate of a name already in the batch does not.
+                if (saved.ContainsKey(session.Name))
+                {
+                    renamed.TryAdd(session.Name, name);
+                }
+
+                notes.Insert(0, $"imported as '{name}'");
+                session = session with { Name = name };
+            }
+
+            taken.Add(session.Name);
+            planned.Add((session, notes, null, false));
+        }
+
+        var result = new List<PlannedImport>(planned.Count);
+        foreach ((SavedSession plannedSession, List<string> notes, string? refusal, bool alreadySaved) in planned)
+        {
+            SavedSession session = plannedSession;
+            string? reason = refusal;
+            if (!alreadySaved && reason is null)
+            {
+                if (session.Jump.Length > 0 && renamed.TryGetValue(session.Jump, out string? jump))
+                {
+                    session = session with { Jump = jump };
+                }
+
+                if (!SavedSession.TryValidate(session, out string error))
+                {
+                    reason = error;
+                }
+                else if (session.Auth == SavedSessionAuth.Key && session.KeyPath.Length > 0 && !KeyExists(session.KeyPath))
+                {
+                    notes.Add("key not found here");
+                }
+            }
+
+            if (reason is not null)
+            {
+                notes.Insert(0, reason);
+            }
+
+            result.Add(new PlannedImport(session, notes, CanSelect: !alreadySaved && reason is null, alreadySaved));
+        }
+
+        return result;
+    }
+
+    /// <summary>Host, port, user, auth and key: what makes two sessions connect the same way.</summary>
+    public static bool SameConnection(SavedSession a, SavedSession b)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+        return string.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase) &&
+            a.Port == b.Port &&
+            string.Equals(a.User, b.User, StringComparison.Ordinal) &&
+            a.AskUser == b.AskUser &&
+            a.Auth == b.Auth &&
+            string.Equals(a.KeyPath, b.KeyPath, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary><paramref name="name"/> itself, or <c>name (n)</c> as <see cref="SavedSession.UniqueName"/> makes it.</summary>
+    private static bool IsNameOrNumbered(string candidate, string name)
+    {
+        if (string.Equals(candidate, name, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        string stem = name.Length > 55 ? name[..55] : name;
+        return candidate.Length > stem.Length + 3 &&
+            candidate.StartsWith(stem + " (", StringComparison.OrdinalIgnoreCase) &&
+            candidate.EndsWith(')') &&
+            int.TryParse(candidate.AsSpan(stem.Length + 2, candidate.Length - stem.Length - 3),
+                System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int number) &&
+            number >= 2;
+    }
+
+    private static bool KeyExists(string keyPath)
+    {
+        try
+        {
+            return File.Exists(Session.ResolveKeyPath(keyPath));
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+}

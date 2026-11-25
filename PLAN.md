@@ -451,10 +451,25 @@ behind it, hidden (the native window cannot draw over the page).
 - Leaving the page: `Sessions` again, a tab pill, `+`, or Escape outside a
   field.
 
-### 4.3 Import from `~/.ssh/config`
+### 4.3 Import
 
-`%USERPROFILE%\.ssh\config` is only read, never written, and nothing in it is
-executed.
+`Import…` opens one panel with a source picker (`IMPORT FROM [source ▾]`).
+Every source is only read, never written, and nothing in it is executed.
+
+- **Clashes:** a name already saved with the same host, port, user, auth and
+  key (the folder aside) is `already saved` and starts unchecked; so is a
+  numbered copy of it from an earlier import (`already saved as 'db (2)'`).
+  Any other clash, with a saved session or an earlier row, is imported as
+  `name (2)` (`imported as 'db (2)'`), and a jump host in the same import
+  follows the rename.
+- **Folder field:** the folder for sessions that come without one; a session
+  that brings its folder keeps it.
+- **Notes:** a key file that does not exist on this machine is noted (`key not
+  found here`) and can still be imported.
+
+#### `~/.ssh/config`
+
+`%USERPROFILE%\.ssh\config`:
 
 - **Parsing follows `ssh_config(5)`:** `keyword value` or `keyword=value`,
   any case, quotes, comments, CRLF, BOM; `Host` patterns with `*`, `?` and
@@ -472,8 +487,7 @@ executed.
 - **Defaults:** no `User` is the Windows user name, no `Port` 22, no
   `IdentityFile` `default`.
 - **Preview,** in place of the table and editor: one row per alias with a
-  checkbox, the resolved values and notes; names already saved start
-  unchecked (`already saved`). A folder field (default `ssh config`), then
+  checkbox, the resolved values and notes. A folder field (default `ssh config`), then
   `Import N sessions` (off at 0 or past 100) and `Cancel`. The import is one
   write.
 

@@ -113,6 +113,7 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | Names, groups, table structure; it fits at 900 × 520 | `Host_editor_keyboard_and_names` |
 | `~/.ssh/config` is parsed like OpenSSH (agrees with `ssh -G`); `Match exec` never runs | `SshConfigTests` |
 | The import preview: notes, refusals, duplicates, one write, the config untouched | `Import_from_ssh_config` |
+| An import clash: same connection is `already saved` (also as its `name (2)` copy), another is renamed `name (2)`, jump hosts follow | `SessionImportTests`, `Import_from_ssh_config` |
 | The import's 100 limit; an imported session connects | `Import_limit_refuses_over_100`, `Import_limit_and_connect` |
 | `settings.json` round-trips; a bad file means the defaults; font, size and keepalive limits; only monospace families | `AppSettingsTests` |
 

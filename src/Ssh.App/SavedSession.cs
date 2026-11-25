@@ -205,6 +205,34 @@ public sealed record SavedSession
 
     private static string OneLine(string text) => text.Length > 40 ? text[..40] + "…" : text;
 
+    /// <summary>
+    /// <c>name (2)</c>, <c>name (3)</c>…: the first that <paramref name="isTaken"/>
+    /// refuses. A <c> (n)</c> suffix already on the name is replaced, not
+    /// stacked, and the result fits the 60-character name limit.
+    /// </summary>
+    public static string UniqueName(string name, Func<string, bool> isTaken)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(isTaken);
+        string baseName = name.Trim();
+        int suffixStart = baseName.LastIndexOf(" (", StringComparison.Ordinal);
+        if (suffixStart > 0 && baseName.EndsWith(')') &&
+            int.TryParse(baseName[(suffixStart + 2)..^1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _))
+        {
+            baseName = baseName[..suffixStart];
+        }
+
+        baseName = baseName.Length > 55 ? baseName[..55] : baseName;
+        for (int suffix = 2; ; suffix++)
+        {
+            string candidate = $"{baseName} ({suffix})";
+            if (!isTaken(candidate))
+            {
+                return candidate;
+            }
+        }
+    }
+
     /// <summary>The user to log in as; empty when it must be asked for.</summary>
     [JsonIgnore]
     public string EffectiveUser => EffectiveUserOf(User, AskUser);

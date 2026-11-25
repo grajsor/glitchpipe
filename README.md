@@ -256,10 +256,14 @@ GSSAPI key exchange is not used, so the host key is still checked first.
 by folder, folders you can collapse and rename (`F2`), a filter (`Ctrl+F`;
 every word must match the name, folder, host or user), an editor with
 **Save**, **Revert**, **Duplicate**, **Delete** and **Open**, and
-**Import from ~/.ssh/config**. Unsaved edits ask in the page before you leave
+**Import…**. Unsaved edits ask in the page before you leave
 them. Terminals keep running behind the page.
 
-The import shows every host of your config first, resolved the way `ssh -G`
+**Import…** reads sessions from another source without changing it. A session
+you already have is shown as `already saved`; one whose name is taken by a
+different session comes in as `name (2)`.
+
+From `~/.ssh/config`, the import shows every host first, resolved the way `ssh -G`
 resolves it (`HostName`, `User`, `Port`, the first `IdentityFile`, a
 single-alias `ProxyJump`), with a note for what it leaves behind
 (`LocalForward`, `ProxyCommand`, …). `Match`

@@ -33,6 +33,9 @@ public partial class SessionsPage : UserControl
     private readonly HashSet<string> _collapsedFolders = new(StringComparer.OrdinalIgnoreCase);
     private string _renamingFolder = string.Empty;
     private Action? _afterLeave;
+    private ImportSource _importSource = ImportSource.SshConfig;
+    private string? _importPath;
+    private bool _choosingSource;
 
     public SessionsPage()
     {
@@ -44,7 +47,16 @@ public partial class SessionsPage : UserControl
         ImportList.ItemsSource = _importRows;
         EditorKeyField.ItemsSource = _keyOptions;
         EditorFolderField.ItemsSource = _folderOptions;
-        EditorFolderField.Loaded += (_, _) => NameEditablePart(EditorFolderField);        EditorKeyField.Loaded += (_, _) => NameEditablePart(EditorKeyField);
+        EditorFolderField.Loaded += (_, _) => NameEditablePart(EditorFolderField);
+        EditorKeyField.Loaded += (_, _) => NameEditablePart(EditorKeyField);
+        _choosingSource = true;
+        foreach (ImportSource source in SessionImport.Sources)
+        {
+            ImportSourceCombo.Items.Add(SessionImport.SourceName(source));
+        }
+
+        ImportSourceCombo.SelectedIndex = SessionImport.Sources.ToList().IndexOf(_importSource);
+        _choosingSource = false;
         LoadKeyOptions();
         UpdateKeyNote();
     }
@@ -191,9 +203,6 @@ public partial class SessionsPage : UserControl
     private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         UpdateColumns();
-        string label = ActualWidth < 1000 ? "Import…" : "Import from ~/.ssh/config";
-        ImportButton.Content = label;
-        AutomationProperties.SetName(ImportButton, label);
     }
 
     private void EditorField_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -270,7 +279,7 @@ public partial class SessionsPage : UserControl
         {
             EmptyText.Text = filter.Length > 0
                 ? $"no session matches “{filter}”"
-                : "no saved sessions yet · New Session or Import from ~/.ssh/config";
+                : "no saved sessions yet · New Session or Import…";
             EmptyText.Visibility = Visibility.Visible;
         }
         else
@@ -689,26 +698,8 @@ public partial class SessionsPage : UserControl
             return;
         }
 
-        string baseName = _saved.Name;
-        int suffixStart = baseName.LastIndexOf(" (", StringComparison.Ordinal);
-        if (suffixStart > 0 && baseName.EndsWith(')') &&
-            int.TryParse(baseName[(suffixStart + 2)..^1], NumberStyles.None, CultureInfo.InvariantCulture, out _))
-        {
-            baseName = baseName[..suffixStart];
-        }
-
-        baseName = baseName.Length > 55 ? baseName[..55] : baseName;
-        string name = string.Empty;
-        for (int suffix = 2; ; suffix++)
-        {
-            string candidate = $"{baseName} ({suffix})";
-            if (!_sessions.Any(session => string.Equals(session.Name, candidate, StringComparison.OrdinalIgnoreCase)))
-            {
-                name = candidate;
-                break;
-            }
-        }
-
+        string name = SavedSession.UniqueName(_saved.Name, candidate =>
+            _sessions.Any(session => string.Equals(session.Name, candidate, StringComparison.OrdinalIgnoreCase)));
         SavedSession copy = _saved with { Name = name };
         var sessions = _sessions.ToList();
         sessions.Add(copy);
@@ -915,24 +906,73 @@ public partial class SessionsPage : UserControl
 
     private void ImportButton_Click(object sender, RoutedEventArgs e)
     {
-        _importRows.Clear();
-        SshConfigResult result = SshConfig.Load();
-        var existing = new HashSet<string>(_sessions.Select(session => session.Name), StringComparer.OrdinalIgnoreCase);
-        foreach (SshConfigHost host in result.Hosts)
+        ImportFolderField.Text = SessionImport.DefaultFolder(_importSource);
+        ImportPanel.Visibility = Visibility.Visible;
+        RefreshImport();
+        ImportFolderField.Focus();
+    }
+
+    private void ImportSourceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_choosingSource || ImportSourceCombo.SelectedIndex < 0)
         {
-            var row = new ImportRow(host, existing.Contains(host.Name));
+            return;
+        }
+
+        _importSource = SessionImport.Sources[ImportSourceCombo.SelectedIndex];
+        _importPath = null;
+        ImportFolderField.Text = SessionImport.DefaultFolder(_importSource);
+        if (ImportPanel.Visibility == Visibility.Visible)
+        {
+            RefreshImport();
+        }
+    }
+
+    private void ImportBrowse_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { CheckFileExists = true, Filter = "All files|*.*" };
+        Window? owner = Window.GetWindow(this);
+        bool? chosen = owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
+        if (chosen == true)
+        {
+            _importPath = dialog.FileName;
+            RefreshImport();
+        }
+    }
+
+    /// <summary>Reads the chosen source again and plans its rows against the saved sessions.</summary>
+    private void RefreshImport()
+    {
+        _importRows.Clear();
+        bool needsPath = SessionImport.NeedsPath(_importSource);
+        ImportBrowseButton.Visibility = needsPath ? Visibility.Visible : Visibility.Collapsed;
+        ImportPathText.Text = needsPath ? _importPath ?? string.Empty : string.Empty;
+        if (needsPath && _importPath is null)
+        {
+            ImportGlobalNotes.Text = "choose a file with Browse…";
+            UpdateImportState();
+            return;
+        }
+
+        ImportResult result;
+        try
+        {
+            result = SessionImport.Load(_importSource, _importPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            result = new ImportResult([], [ex.Message]);
+        }
+
+        foreach (PlannedImport planned in SessionImport.Plan(_sessions.ToList(), result.Candidates))
+        {
+            var row = new ImportRow(planned);
             row.PropertyChanged += (_, _) => UpdateImportState();
             _importRows.Add(row);
         }
 
-        bool missing = !File.Exists(SshConfig.ConfiguredPath);
-        ImportGlobalNotes.Text = missing
-            ? "no ~/.ssh/config found"
-            : string.Join(" · ", result.Notes);
-        ImportFolderField.Text = "ssh config";
-        ImportPanel.Visibility = Visibility.Visible;
+        ImportGlobalNotes.Text = string.Join(" · ", result.Notes);
         UpdateImportState();
-        ImportFolderField.Focus();
     }
 
     private void ImportFolderField_TextChanged(object sender, TextChangedEventArgs e) => UpdateImportState();
@@ -972,18 +1012,8 @@ public partial class SessionsPage : UserControl
         var additions = new List<SavedSession>();
         foreach (ImportRow row in selected)
         {
-            var session = new SavedSession
-            {
-                Name = row.Name,
-                Folder = folder,
-                Host = row.HostName,
-                Port = row.Port,
-                User = row.User,
-                Auth = SavedSessionAuth.Key,
-                KeyPath = row.Host.IdentityFile,
-                Terminal = TerminalTypes.Default,
-                Jump = row.Host.Jump,
-            };
+            // Sessions that bring a folder keep it; the field is for the rest.
+            SavedSession session = row.Session.Folder.Length > 0 ? row.Session : row.Session with { Folder = folder };
             if (!SavedSession.TryValidate(session, out string error))
             {
                 ImportMessage.Text = $"{row.Name}: {error}";
@@ -1270,33 +1300,32 @@ public partial class SessionsPage : UserControl
     {
         private bool _selected;
 
-        public ImportRow(SshConfigHost host, bool alreadySaved)
+        public ImportRow(PlannedImport planned)
         {
-            Host = host;
-            Name = host.Name;
-            Port = host.Port;
-            User = host.User;
-            KeyDisplay = host.IdentityFile.Length == 0 ? "default" : host.IdentityFile;
-            CanSelect = host.IsValid && !alreadySaved;
+            Session = planned.Session;
+            CanSelect = planned.CanSelect;
             _selected = CanSelect;
-            Note = alreadySaved
-                ? "already saved"
-                : host.Refusal ?? string.Join(" · ", host.Notes);
+            Note = string.Join(" · ", planned.Notes);
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
-        public SshConfigHost Host { get; }
+        /// <summary>The session as it would be saved (its folder still empty when it came without one).</summary>
+        public SavedSession Session { get; }
 
-        public string Name { get; }
+        public string Name => Session.Name;
 
-        public string HostName => Host.HostName;
+        public string Folder => Session.Folder;
 
-        public int Port { get; }
+        public string HostName => Session.Host;
 
-        public string User { get; }
+        public int Port => Session.Port;
 
-        public string KeyDisplay { get; }
+        public string User => Session.UserDisplay;
+
+        public string Auth => Session.AuthDisplay;
+
+        public string KeyDisplay => Session.Auth == SavedSessionAuth.Key ? Session.KeyDisplay : string.Empty;
 
         public string Note { get; }
 

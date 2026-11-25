@@ -1981,6 +1981,7 @@ public sealed partial class AcceptanceTests
             sessions = new[]
             {
                 new { name = "saved", folder = "", host = "saved.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color" },
+                new { name = "two", folder = "", host = "other.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color" },
             },
         });
         const string config = """
@@ -2010,7 +2011,7 @@ public sealed partial class AcceptanceTests
         byte[] configBytes = File.ReadAllBytes(app.ConfigPath);
         app.InvokeButton("Sessions");
         await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the sessions page");
-        app.InvokeButton("Import from ~/.ssh/config");
+        app.InvokeButton("Import…");
         await AppDriver.WaitAsync(() => app.IsShown("ImportList"), Short, "the import preview");
         Assert.AreEqual(5, app.Get("ImportList").FindAll(
             TreeScope.Descendants,
@@ -2020,7 +2021,11 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(ToggleState.On, app.CheckBoxState("Import jump"));
         Assert.IsFalse(app.FindCheckBox("Import invalid")!.Current.IsEnabled);
         Assert.AreEqual(ToggleState.On, app.CheckBoxState("Import one"));
-        Assert.AreEqual(ToggleState.On, app.CheckBoxState("Import two"));
+        // A saved "two" on another host: the import is renamed, not dropped.
+        Assert.AreEqual(ToggleState.On, app.CheckBoxState("Import two (2)"));
+        Assert.IsNotNull(
+            app.Get("ImportList").FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "imported as 'two (2)'")),
+            "the rename is noted");
         StringAssert.Contains(app.Text("ImportGlobalNotes"), "Match blocks are not imported");
         Assert.AreEqual("ssh config", app.Value("ImportFolderField"));
         Assert.IsTrue(app.FindButton("Import 3 sessions") is not null);
@@ -2028,15 +2033,17 @@ public sealed partial class AcceptanceTests
 
         app.Invoke("ImportSessionsButton");
         await AppDriver.WaitAsync(() => app.FindGroup("ssh config") is not null, Short, "the imported folder");
-        Assert.AreEqual("4 sessions", app.Text("SessionsCount"));
+        Assert.AreEqual("5 sessions", app.Text("SessionsCount"));
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
             Assert.AreEqual(3, document.RootElement.GetProperty("sessions").EnumerateArray()
                 .Count(row => row.GetProperty("folder").GetString() == "ssh config"));
+            Assert.AreEqual("two.lan", document.RootElement.GetProperty("sessions").EnumerateArray()
+                .Single(row => row.GetProperty("name").GetString() == "two (2)").GetProperty("host").GetString());
         }
 
-        // Re-import sees every row already saved and cannot import.
-        app.InvokeButton("Import from ~/.ssh/config");
+        // Re-import sees every row already saved (two as its copy) and cannot import.
+        app.InvokeButton("Import…");
         await AppDriver.WaitAsync(() => app.IsShown("ImportList"), Short, "the second preview");
         Assert.AreEqual(ToggleState.Off, app.CheckBoxState("Import jump"));
         Assert.IsFalse(app.Get("ImportSessionsButton").Current.IsEnabled);
@@ -2046,7 +2053,7 @@ public sealed partial class AcceptanceTests
 
         // Missing config shows its sentence.
         File.Delete(app.ConfigPath);
-        app.InvokeButton("Import from ~/.ssh/config");
+        app.InvokeButton("Import…");
         await AppDriver.WaitAsync(() => app.Text("ImportGlobalNotes").Contains("no ~/.ssh/config found", StringComparison.Ordinal), Short, "no config");
         app.Invoke("ImportCancelButton");
     }
@@ -2065,7 +2072,7 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         File.WriteAllText(app.ConfigPath, config);
         app.InvokeButton("Sessions");
-        app.InvokeButton("Import from ~/.ssh/config");
+        app.InvokeButton("Import…");
         await AppDriver.WaitAsync(() => app.FindButton("Import 1 session") is not null, Short, "one importable row");
         app.Invoke("ImportSessionsButton");
         await AppDriver.WaitAsync(() => app.FindDataItem("imported") is not null, Short, "the imported row");
@@ -2111,7 +2118,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(app.SessionsPath, many);
         File.WriteAllText(app.ConfigPath, config);
         app.InvokeButton("Sessions");
-        app.InvokeButton("Import from ~/.ssh/config");
+        app.InvokeButton("Import…");
         await AppDriver.WaitAsync(() => app.FindButton("Import 3 sessions") is not null, Short, "three selected");
         Assert.IsFalse(app.Get("ImportSessionsButton").Current.IsEnabled);
         StringAssert.Contains(app.Text("ImportMessage"), "100 saved sessions is the limit");

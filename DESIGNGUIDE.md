@@ -1417,7 +1417,7 @@ a 290 px list column, 8 px gap, and the form.
 ### 16.3 The Sessions page
 
 ```
-│ [ filter            ] [New Session] [Import from ~/.ssh/config]              │ action row
+│ [ filter            ] [New Session]                              [Import…]  │ action row
 │ ┌ card ───────────────────────────────────────────────────────────────────┐  │
 │ │ name       host            port  user   auth   key             terminal │  │ 26 px header strip
 │ │ scratch    10.0.0.9          22  root   pass…  —               xterm    │  │ no folder: first, no header
@@ -1450,12 +1450,13 @@ a 290 px list column, 8 px gap, and the form.
   red; `Save` is the default button.
 - **Unsaved changes** ask in a bar over the button row: `unsaved changes to
   nas` with `Save`, `Discard Changes` and `Keep Editing` (the default).
-- **Import** replaces the table and editor with a card of the same table
-  rules, a 32 px checkbox column and a flexible notes column (`Warn` for what
-  is left behind, `Bad` for refusals), then a folder field, `Cancel` and
-  `Import N sessions`.
-- **Empty states:** `no saved sessions yet · New Session or Import from
-  ~/.ssh/config`; `no session matches “xyz”`.
+- **Import** replaces the table and editor with `IMPORT FROM [source ▾]`
+  (and `Browse…` for a file source), a card of the same table rules with a
+  32 px checkbox column, folder and auth columns and a flexible notes column
+  (`Warn` for what is left behind, `Bad` for refusals), then a folder field,
+  `Cancel` and `Import N sessions`.
+- **Empty states:** `no saved sessions yet · New Session or Import…`;
+  `no session matches “xyz”`.
 
 ### 16.4 The Settings page
 
