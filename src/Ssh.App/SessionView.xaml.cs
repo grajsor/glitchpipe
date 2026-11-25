@@ -74,6 +74,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private Session? _session;
     private RdpView? _rdpView;
+    private Session? _rdpTunnel;
+    private string _rdpVia = string.Empty;
     private TerminalControl? _terminal;
     private HwndHost? _terminalHost;
     private IntPtr _terminalHwnd;
@@ -608,7 +610,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             X11 = rdp ? string.Empty : X11Field.Text,
             DelegateKerberos = !rdp && DelegateKerberosCheck.IsChecked == true,
         }.Normalized();
-        return SavedSession.TryValidate(session, out error);
+        return SavedSession.TryValidate(session, _savedSessions.ToList(), out error);
     }
 
     private RdpSettings FormRdpSettings() => new()
@@ -1222,6 +1224,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             rdp.Dispose();
         }
 
+        DisposeRdpTunnel();
+
         if (_terminal is not null)
         {
             HwndHost? host = _terminalHost;
@@ -1639,7 +1643,48 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        var connection = new RdpConnection(session.Host, session.Port, user, domain, password, session.Rdp, default);
+        string connectHost = session.Host;
+        int connectPort = session.Port;
+        Session? tunnel = null;
+        string via = string.Empty;
+        if (session.Jump.Length > 0)
+        {
+            LoadSavedSessions();
+            if (_savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Jump, StringComparison.OrdinalIgnoreCase)) is not { } jumpSession)
+            {
+                ShowSavedSessions();
+                ShowMessage($"jump host {session.Jump} is not a saved session", "Bad");
+                return false;
+            }
+
+            if (!jumpSession.TryAsJump(out JumpHost? jump, out string jumpError) || jump is null)
+            {
+                ShowSavedSessions();
+                ShowMessage(jumpError, "Bad");
+                return false;
+            }
+
+            tunnel = new Session();
+            try
+            {
+                connectPort = await tunnel.OpenTunnelAsync(jump, session.Host, session.Port, KnownHostsPath, AskHostKey);
+                connectHost = "127.0.0.1";
+                via = $"{jump.Name} (:{connectPort})";
+            }
+            catch (SshConnectException ex)
+            {
+                await tunnel.DisposeAsync();
+                ShowSavedSessions();
+                ShowMessage(ex.Message, "Bad");
+                return false;
+            }
+        }
+
+        DisposeRdpTunnel();
+        _rdpTunnel = tunnel;
+        _rdpVia = via;
+
+        var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default);
         _connecting = true;
         _askedField = null;
         ConnectButton.IsEnabled = false;
@@ -1669,6 +1714,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             SetBadge("failed", BadBrush);
             ShowMessage($"rdp could not start: {ex.Message}", "Bad");
             ShowSavedSessions();
+            DisposeRdpTunnel();
             DisposeRdpView();
             return false;
         }
@@ -1690,7 +1736,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ConnectButton.IsEnabled = true;
             StopBusy();
             ClearBadge();
-            StatusText.Text = text;
+            StatusText.Text = _rdpVia.Length > 0 ? $"{text} · via {_rdpVia}" : text;
             StatusText.Foreground = DimBrush;
             return;
         }
@@ -1724,8 +1770,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ShowMessage(quiet ? string.Empty : message, quiet ? "Dim" : "Bad");
         StatusText.Text = quiet ? "not connected" : $"disconnected · {message}";
         StatusText.Foreground = quiet ? DimBrush : BadBrush;
+        DisposeRdpTunnel();
         DisposeRdpView();
         TargetField.Focus();
+    }
+
+    /// <summary>The tunnel lives exactly as long as the tab's rdp connection.</summary>
+    private void DisposeRdpTunnel()
+    {
+        Session? tunnel = _rdpTunnel;
+        _rdpTunnel = null;
+        _rdpVia = string.Empty;
+        if (tunnel is not null)
+        {
+            _ = DisposeSessionAsync(tunnel);
+        }
     }
 
     /// <summary>Detaches and disposes the tab's RDP surface; safe to call from its own event.</summary>

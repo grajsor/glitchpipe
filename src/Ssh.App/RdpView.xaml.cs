@@ -18,6 +18,7 @@ public sealed partial class RdpView : UserControl, IDisposable
     private DispatcherTimer? _resize;
     private RdpFit _currentFit;
     private bool _connected;
+    private bool _autoReconnecting;
     private bool _disposed;
     private bool _userClosing;
     private bool _resizedByReconnecting;
@@ -188,6 +189,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         }
 
         _connected = true;
+        _autoReconnecting = false;
         StatusChanged?.Invoke(ConnectedStatus());
     }
 
@@ -200,6 +202,13 @@ public sealed partial class RdpView : UserControl, IDisposable
 
         _connected = false;
         _resize?.Stop();
+        if (_autoReconnecting)
+        {
+            // The control is reconnecting by itself; the tab stays.
+            StatusChanged?.Invoke("reconnecting");
+            return;
+        }
+
         Ended?.Invoke(_userClosing ? string.Empty : _control.DescribeDisconnect(reason));
     }
 
@@ -207,6 +216,7 @@ public sealed partial class RdpView : UserControl, IDisposable
     {
         if (!_disposed)
         {
+            _autoReconnecting = true;
             StatusChanged?.Invoke("reconnecting");
         }
     }
@@ -223,6 +233,7 @@ public sealed partial class RdpView : UserControl, IDisposable
     {
         if (!_disposed)
         {
+            _autoReconnecting = false;
             Ended?.Invoke(_control.DescribeDisconnect(errorCode));
         }
     }

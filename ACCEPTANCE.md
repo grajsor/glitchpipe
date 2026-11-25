@@ -95,12 +95,23 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | A cut connection keeps the scrollback, says so and reconnects; with the server gone it gives up after the limit and `r` reconnects; `exit` shows the connect screen | `A_lost_connection_retries_then_waits_for_r` |
 | A cut connection is a loss and `exit` is not; an unreachable server is retryable and a refused password is not | `LiveTests` (`Closed_says_whether_…`, `A_refused_port_is_retryable_…`) |
 | A password session waits for `r`, which asks for the password; the others stay closed | **R** `Five_tabs_and_a_server_going_away` |
+| RDP from the form: the protocol shows the RDP settings and hides the SSH fields, port 22 becomes 3389 only while it is the default, an empty user asks `login as`, the password is asked and saved under `rdp:user@host:port`, never the SSH target | `Rdp_from_the_form_asks_for_user_and_password` |
+| An RDP connection to a closed port shows the control's description, returns to the connect screen and re-enables Connect | `Rdp_a_refused_connection_says_why` |
+| RDP clipboard/printers/audio/keys round-trip through the form | `Rdp_settings_are_saved_from_the_form` |
+| An RDP tab fits the tab: the status size is even, at least 200 and matches the remote display; a resize changes both; closing it with another tab open leaves the app up | `Rdp_opens_a_saved_session_and_fits_the_tab` |
+| An RDP tab through an SSH jump: the jump's host key is asked first, then the certificate; the status ends `via modern (:port)`; closing the tab closes the tunnel | `Rdp_through_an_ssh_session` |
+| An RDP jump that is not an SSH session is refused; a password jump with no saved password is named | `An_rdp_jump_must_be_an_ssh_session`, `An_rdp_jump_without_a_saved_password_says_so` |
+| A local forward through a jump host carries the target's banner and closes with the session | `LiveTests.A_tunnel_forwards_a_local_port_through_a_jump_host` |
 
 ## Saved sessions and the Sessions page
 
 | Item | Test |
 |---|---|
-| Version 2 store: every field rule, folders, v1 migration with one backup, rename in one write, outside-change refusal, the 100 limit | `SavedSessionStoreTests` |
+| Version 3 store: every field rule, folders, v1 and v2 migration with one backup each, an RDP round trip, SSH-only fields refused on RDP, rename in one write, outside-change refusal, the 100 limit | `SavedSessionStoreTests`, `SessionValidationTests` |
+| The Sessions page edits an RDP session (protocol hides the key and terminal rows, port default, the `rdp` block kept) | `Sessions_page_edits_an_rdp_session` |
+| An RDP startup session connects in its own tab | `An_rdp_startup_session_connects_in_its_own_tab` |
+| Duplicating an RDP tab fills the form and asks for the password | `Duplicate_tab_of_an_rdp_tab` |
+| The xrdp fixture listens on 3390 | `LiveTests.The_xrdp_fixture_listens` |
 | Save a password and a key session, restart, edit one, delete the other (Cancel, then Delete) | **R** `Saved_sessions_round_trip_edit_and_delete` |
 | `Sessions` opens and leaves the page; terminals keep running behind it | `Sessions_button_opens_the_page_and_tabs_keep_running` |
 | The table lists version 1 and 2 files; errors; the empty state; narrow columns | `Host_table_lists_version_1_and_2_files` |
@@ -114,7 +125,7 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | `~/.ssh/config` is parsed like OpenSSH (agrees with `ssh -G`); `Match exec` never runs | `SshConfigTests` |
 | The import preview: notes, refusals, duplicates, one write, the config untouched | `Import_from_ssh_config` |
 | An import clash: same connection is `already saved` (also as its `name (2)` copy), another is renamed `name (2)`, jump hosts follow | `SessionImportTests`, `Import_from_ssh_config` |
-| The export file: every field round-trips; passwords only encrypted, under a passphrase; a wrong passphrase, tampering or another format is refused | `SessionExchangeTests` |
+| The export file: every field round-trips (protocol and RDP settings too); version 1 files are read; passwords only encrypted, under a passphrase; an RDP password travels under its `rdp:` target; a wrong passphrase, tampering or another format is refused | `SessionExchangeTests`, `Export_and_import_a_file_with_its_passwords` |
 | An encrypted key the agent holds signs through the agent, without its passphrase, as ssh(1); only that key, and no agent costs no wait | `AgentKeyMatchTests`, `An_encrypted_key_in_the_agent_connects_without_its_passphrase` |
 | PuTTY sessions: every setting mapped, defaults, `user@host`, other protocols refused, notes, escaped names and lists, the registry read | `PuttyImportTests`, `Import_from_putty` |
 | SecureCRT sessions: every setting, folders, the global key, `.pub` and `${…}` paths, a missing key's fallback, auth order, session firewall as jump host, refusals and notes | `SecureCrtImportTests`, `Import_from_securecrt` |
@@ -203,5 +214,18 @@ keep your own `known_hosts` untouched, start the exe with
       not.
 - [ ] **A real `~/.ssh/config`:** copy yours, point `SSH_CONFIG` at the copy
       and import; the preview matches `ssh -G`.
+- [ ] **A real Windows host over RDP:** the certificate warning can be read and
+      answered; `keys` `here`, `on the remote` and `full screen only` behave as
+      named; a wrong password shows the control's message; log-off and a
+      network drop show the control's message and the auto-reconnect badge.
+- [ ] **RDP resize on a real host:** dragging the window edge resizes in
+      place (no `resized by reconnecting`); 125 % and 150 % monitors, including
+      moving the tab between them; an older server (no display-control
+      channel) reconnects at the new size instead of stretching.
+- [ ] **RDP keyboard focus:** after clicking into the remote desktop, a tab
+      pill and the app's shortcuts still work; `Ctrl+Alt+Home` releases the
+      keyboard and `Ctrl+Tab` cycles tabs.
+- [ ] **RDP through SSH against a real host:** the certificate warning names
+      the tunnel; the tunnel closes with the tab (`netstat -ano | findstr`).
 - [ ] **The look** against DESIGNGUIDE.md: header, pills and badges, the
       connect screen, the Sessions and Settings pages, the busy line.

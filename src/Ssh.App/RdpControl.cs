@@ -37,6 +37,11 @@ public sealed record RdpConnection(
  - DesktopScaleFactor/DeviceScaleFactor go through IMsRdpExtendedSettings, IID
    {302D8188-0052-4807-806A-362B628F9AC5}, whose Property put/get is memid 1;
    the property names are "DesktopScaleFactor" and "DeviceScaleFactor".
+ - Through a tunnel (Task 9): the type library has no separate certificate/NLA
+   target name. IMsRdpExtendedSettings exposes only its generic Property bag
+   (no documented server-name key), so the control dials and checks Server.
+   With 127.0.0.1 that is a name mismatch; AuthenticationLevel stays 2 and the
+   user answers the warning (PLAN.md 3.13).
 */
 
 /// <summary>

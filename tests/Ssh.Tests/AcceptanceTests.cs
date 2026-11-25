@@ -2727,6 +2727,114 @@ public sealed partial class AcceptanceTests
         await app.WaitFocusAsync("PasswordField", "the duplicated tab's password box");
     }
 
+    [TestMethod]
+    public async Task Rdp_through_an_ssh_session()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "keys"));
+        File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "modern", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
+              { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.FindListItem("xrdp-tunnel") is not null, Short, "the tunnel session");
+        AutomationElement row = app.FindListItem("xrdp-tunnel")!;
+        ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        await Task.Delay(250);
+        app.Invoke("ConnectButton");
+        await AcceptHostKeyAsync(app);
+        await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
+                  app.Text("StatusLine").Contains(" · via modern (:", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the rdp tunnel connection");
+
+        Match match = Regex.Match(app.Text("StatusLine"), @" · via modern \(:(\d+)\)");
+        Assert.IsTrue(match.Success, app.Text("StatusLine"));
+        int tunnelPort = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+        Assert.IsTrue(IsPortOpen(tunnelPort), "the tunnel is listening while the tab is open");
+
+        // A second tab keeps the app up; closing the rdp tab closes its tunnel.
+        app.Invoke("NewTabButton");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a second tab");
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the rdp tab closed");
+        for (int i = 0; i < 50 && IsPortOpen(tunnelPort); i++)
+        {
+            await Task.Delay(100);
+        }
+
+        Assert.IsFalse(IsPortOpen(tunnelPort), "closing the tab closes the tunnel");
+        Assert.IsFalse(app.HasExited);
+    }
+
+    [TestMethod]
+    public async Task An_rdp_jump_without_a_saved_password_says_so()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "modern", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+                "auth": "password", "terminal": "xterm-256color" },
+              { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.FindListItem("xrdp-tunnel") is not null, Short, "the tunnel session");
+        AutomationElement row = app.FindListItem("xrdp-tunnel")!;
+        ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        await Task.Delay(250);
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine") == "jump host modern needs a saved password (or key, agent or kerberos auth)",
+            Short,
+            "the jump password message");
+    }
+
+    [TestMethod]
+    public async Task An_rdp_jump_must_be_an_ssh_session()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "other", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        await using AppDriver app = await StartAsync();
+        app.SelectCombo("ProtocolCombo", "rdp");
+        app.SetValue("TargetField", "127.0.0.1");
+        app.SetValue("PortField", "3391");
+        app.SetValue("UserField", "sshtest");
+        app.SetValue("FormName", "bad");
+        app.SelectCombo("JumpCombo", "other");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine") == "jump host must be an ssh session",
+            Short,
+            "the jump protocol refusal");
+    }
+
+    private static bool IsPortOpen(int port)
+    {
+        try
+        {
+            using var client = new TcpClient();
+            return client.ConnectAsync("127.0.0.1", port).Wait(TimeSpan.FromSeconds(1)) && client.Connected;
+        }
+        catch (Exception ex) when (ex is SocketException or AggregateException)
+        {
+            return false;
+        }
+    }
+
     private static async Task<(int Width, int Height)> WaitForRdpSizeAsync(
         AppDriver app,
         (int Width, int Height)? differentFrom,

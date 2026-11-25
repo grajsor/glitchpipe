@@ -1,11 +1,12 @@
 # fkshh
 
-**fkshh** is a fast, modern SSH client for Windows. One host per tab in a real
-xterm-compatible terminal (the Windows Terminal control); saved sessions in
-folders, with passwords kept in Windows Credential Manager; Kerberos single
-sign-on; port forwarding, proxies and jump hosts; automatic reconnect; your
-choice of fonts; and a deliberately modern algorithm allow-list. One
-self-contained `.exe`, nothing to install.
+**fkshh** is a fast, modern SSH and RDP client for Windows. One host per tab in
+a real xterm-compatible terminal (the Windows Terminal control), or in Windows'
+own Remote Desktop control for `rdp` sessions; saved sessions in folders, with
+passwords kept in Windows Credential Manager; Kerberos single sign-on; port
+forwarding, proxies and jump hosts; RDP through an SSH session, fitted to the
+tab; automatic reconnect; your choice of fonts; and a deliberately modern
+algorithm allow-list. One self-contained `.exe`, nothing to install.
 
 ## Get it
 
@@ -203,6 +204,41 @@ jump session's own jump host and proxy are not used. The status line shows
 `via jump bastion`. Importing a `~/.ssh/config` brings a `ProxyJump bastion`
 along as the jump host.
 
+### RDP sessions
+
+Set **protocol** to `rdp` in the connect form or the Sessions page: the tab
+then opens Windows' own Remote Desktop control instead of the terminal. Host,
+port (3389 by default), user (`DOMAIN\user` and `user@domain` work as typed;
+an empty user asks) and password work as for SSH, and the password is kept in
+Credential Manager under `rdp:user@host:port`, never in a file.
+
+| Setting | Default | What it does |
+|---|---|---|
+| clipboard | on | share the clipboard with the remote desktop |
+| drives | off | show your drives there |
+| printers | on | use your printers there |
+| smart cards | off | pass smart cards through |
+| audio | play here | `play here`, `play on the remote` or `off` |
+| keys | on the remote | `here`, `on the remote` or `full screen only`; the remote side gets the Windows key |
+
+**The remote desktop fits the tab.** Dragging the window edge changes the
+remote resolution (debounced 300 ms), not the picture's scale; a server that
+cannot resize in place is reconnected at the new size, and the status line says
+`resized by reconnecting`. Moving to a monitor with another scale counts too.
+The status line shows `connected · rdp · 1920×1080 @125%`.
+
+**The certificate warning is yours.** fkshh never turns off the identity check
+and never answers the control's warning; `Yes` is only the control's default
+prompt, and the "don't ask me again" box is yours to tick or not. A tunnel
+makes the warning more likely, because the control dials `127.0.0.1`.
+
+**An RDP session can go through an SSH session.** Pick the SSH session in
+`jump host`: fkshh opens it with the same rules as above (its key is checked,
+it must not need to ask), forwards a local port to the RDP host, and the tab's
+remote desktop dials that port. A tunnel lives only while its tab does; the
+status line shows `via bastion (:50123)`. Only an `ssh` session can be the jump
+host for either protocol.
+
 ### Settings
 
 **Settings** (top right, next to Sessions) sets what every session uses when it
@@ -255,9 +291,10 @@ GSSAPI key exchange is not used, so the host key is still checked first.
 **Sessions** (top right) manages everything at once: the sessions in a table
 by folder, folders you can collapse and rename (`F2`), a filter (`Ctrl+F`;
 every word must match the name, folder, host or user), an editor with
-**Save**, **Revert**, **Duplicate**, **Delete** and **Open**, and
-**Import…**. Unsaved edits ask in the page before you leave
-them. Terminals keep running behind the page.
+**Save**, **Revert**, **Duplicate**, **Delete** and **Open**, a
+`protocol` choice (`ssh` or `rdp`), and **Import…**. Unsaved edits ask in the
+page before you leave
+them. Terminals and remote desktops keep running behind the page.
 
 **Import…** reads sessions from another source without changing it:
 `~/.ssh/config`, an shh export file, PuTTY's saved sessions or SecureCRT's
@@ -267,7 +304,8 @@ different session comes in as `name (2)`.
 
 **Export…** writes the sessions you tick to a `.json` file, to share with a
 colleague or move to another PC; they bring it in with **Import…** → `shh
-export file`. Saved passwords stay out of the file unless you tick `include
+export file`. The file carries the protocol and RDP settings too. Saved
+passwords stay out of the file unless you tick `include
 saved passwords`; then they are encrypted (AES-256-GCM) with a passphrase you
 choose, which you give to the other person separately.
 
