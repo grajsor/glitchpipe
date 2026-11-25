@@ -2704,6 +2704,116 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task An_rdp_domain_user_uses_its_saved_password()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "xrdp-domain", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "WORKGROUP\\sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, @"rdp:WORKGROUP\sshtest@127.0.0.1:3390", Password);
+
+        await using AppDriver app = await StartAsync();
+        await OpenSavedSessionAsync(app, "xrdp-domain");
+
+        // The control starts only after the app has a password, so its
+        // certificate dialog proves the domain user's saved password was found.
+        await AppDriver.WaitAsync(
+            () => app.Dialog() is not null || app.Text("MessageLine") == "enter password",
+            Short,
+            "the rdp certificate dialog without the password question");
+        Assert.AreNotEqual("enter password", app.Text("MessageLine"),
+            "a domain user's saved password is found");
+        await app.AnswerRdpCertificateAsync(Short);
+
+        var watch = Stopwatch.StartNew();
+        bool connected = false;
+        bool ended = false;
+        string status = string.Empty;
+        while (watch.Elapsed < TimeSpan.FromSeconds(30))
+        {
+            app.AnswerRdpCertificateIfShown();
+            status = app.Text("StatusLine");
+            string message = app.Text("MessageLine");
+            string pill = AppDriver.PillText(app.Pills()[0]);
+            if (status.StartsWith("connected · rdp · ", StringComparison.Ordinal))
+            {
+                connected = true;
+                break;
+            }
+
+            if (app.IsShown("ConnectButton") && message.Length > 0 &&
+                (pill.EndsWith("failed", StringComparison.Ordinal) || pill.EndsWith("closed", StringComparison.Ordinal)))
+            {
+                ended = true;
+                break;
+            }
+
+            await Task.Delay(200);
+        }
+
+        Note($"domain user: connected={connected} ended={ended} status='{status}' " +
+             $"message='{app.Text("MessageLine")}'");
+        Assert.IsTrue(connected || ended,
+            $"within 30 s the domain session neither connected nor ended; status '{status}', " +
+            $"message '{app.Text("MessageLine")}'");
+    }
+
+    [TestMethod]
+    public async Task An_rdp_domain_startup_session_connects_without_asking()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "xrdp-domain", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "WORKGROUP\\sshtest",
+                "auth": "password", "protocol": "rdp", "startup": true, "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, @"rdp:WORKGROUP\sshtest@127.0.0.1:3390", Password);
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(
+            () => app.Dialog() is not null || app.Text("MessageLine") == "enter password",
+            TimeSpan.FromSeconds(30),
+            "the startup session's certificate dialog");
+        Assert.AreNotEqual("enter password", app.Text("MessageLine"),
+            "the startup domain session found its saved password");
+        await app.AnswerRdpCertificateAsync(Short);
+
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) ||
+                  (app.IsShown("ConnectButton") && app.Text("MessageLine").Length > 0),
+            TimeSpan.FromSeconds(30),
+            "the startup session to connect or end");
+        Note($"domain startup: status='{app.Text("StatusLine")}' message='{app.Text("MessageLine")}'");
+    }
+
+    [TestMethod]
+    public async Task An_unsaved_rdp_form_does_not_use_a_saved_password()
+    {
+        // No saved session links this form; only a credential under the ssh
+        // style target exists, and it must not be read.
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+
+        await using AppDriver app = await StartAsync();
+        app.SelectCombo("ProtocolCombo", "rdp");
+        app.SetValue("TargetField", "127.0.0.1");
+        app.SetValue("PortField", "3390");
+        app.SetValue("UserField", "sshtest");
+        app.Invoke("ConnectButton");
+
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine") == "enter password" || app.Dialog() is not null,
+            Short,
+            "the password question");
+        Assert.AreEqual("enter password", app.Text("MessageLine"),
+            "an unsaved form asks for its password instead of using a saved credential");
+        await app.WaitFocusAsync("PasswordField", "the password box takes the focus");
+
+        // The stored credential must not reach the control: no certificate dialog.
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        Assert.IsNull(app.Dialog(), "no certificate dialog for an unsaved form");
+    }
+
+    [TestMethod]
     public async Task Duplicate_tab_of_an_rdp_tab()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), """

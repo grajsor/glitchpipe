@@ -195,12 +195,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         if (linked.Protocol == SessionProtocol.Rdp)
         {
-            (string user, _) = RdpDisplay.SplitUser(UserField.Text);
-            string expected = SavedSession.TargetOf(user.Length > 0 ? user : linked.User, linked.Host, linked.Port);
-            return string.Equals(target, expected, StringComparison.OrdinalIgnoreCase) ? linked.RdpCredentialTarget : null;
+            return int.TryParse(PortField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int port)
+                ? SavedRdpPasswordTarget(UserField.Text, TargetField.Text.Trim(), port)
+                : null;
         }
 
         return string.Equals(target, linked.Target, StringComparison.OrdinalIgnoreCase) ? linked.Target : null;
+    }
+
+    /// <summary>
+    /// The credential target whose saved password this tab may use for an RDP
+    /// connect: only the linked password session's, and only while the form
+    /// still has that session's user (domain included), host and port.
+    /// </summary>
+    private string? SavedRdpPasswordTarget(string typedUser, string host, int port)
+    {
+        if (_linkedSession is not { Protocol: SessionProtocol.Rdp, Auth: SavedSessionAuth.Password, Name.Length: > 0 } linked)
+        {
+            return null;
+        }
+
+        return string.Equals(
+            SavedSession.RdpCredentialTargetOf(typedUser, host, port),
+            linked.RdpCredentialTarget,
+            StringComparison.OrdinalIgnoreCase)
+            ? linked.RdpCredentialTarget
+            : null;
     }
 
     private static string CredentialTargetOf(SavedSession session) =>
@@ -1616,11 +1636,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        if (session.Name.Length > 0)
-        {
-            _linkedSession = session;
-        }
-
         (string user, string domain) = RdpDisplay.SplitUser(session.User);
         if (user.Length == 0)
         {
@@ -1631,10 +1646,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        string credentialTarget = "rdp:" + SavedSession.TargetOf(user, session.Host, session.Port);
+        // A typed password wins; otherwise only a linked saved session's
+        // password is used, and only while the form has its target.
         string password = PasswordField.Password.Length > 0
             ? PasswordField.Password
-            : session.Name.Length > 0 ? SavedPasswords.Read(credentialTarget) ?? string.Empty : string.Empty;
+            : SavedRdpPasswordTarget(session.User, session.Host, session.Port) is { } credentialTarget
+                ? SavedPasswords.Read(credentialTarget) ?? string.Empty
+                : string.Empty;
         if (password.Length == 0)
         {
             ShowSavedSessions();

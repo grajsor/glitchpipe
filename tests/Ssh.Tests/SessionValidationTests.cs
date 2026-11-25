@@ -87,6 +87,19 @@ public sealed class SessionValidationTests
     }
 
     [TestMethod]
+    public void Rdp_credential_target_keeps_the_domain()
+    {
+        Assert.AreEqual(@"rdp:CORP\bmr@dc.lan:3389",
+            SavedSession.RdpCredentialTargetOf(@"CORP\bmr", "dc.lan", 3389));
+        Assert.AreEqual("rdp:bmr@dc.lan:3389",
+            SavedSession.RdpCredentialTargetOf("  bmr ", "dc.lan", 3389));
+        Assert.AreEqual("rdp:bmr@corp.lan@dc.lan:3390",
+            SavedSession.RdpCredentialTargetOf("bmr@corp.lan", "dc.lan", 3390));
+        SavedSession session = Rdp() with { User = @"CORP\bmr" };
+        Assert.AreEqual(SavedSession.RdpCredentialTargetOf(@"CORP\bmr", "dc.lan", 3389), session.RdpCredentialTarget);
+    }
+
+    [TestMethod]
     public async Task Unknown_terminal_type_is_rejected_before_network()
     {
         string knownHosts = Path.Combine(Path.GetTempPath(), "ssh-validation-" + Guid.NewGuid().ToString("N"));
