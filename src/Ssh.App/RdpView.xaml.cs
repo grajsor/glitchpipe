@@ -8,19 +8,18 @@ namespace Ssh.App;
 
 /// <summary>
 /// One RDP tab's surface: the Remote Desktop control in a WindowsFormsHost,
-/// resized to fit the tab (PLAN.md 3.13). It owns no SSH or tab logic.
+/// resized to fit the tab (PLAN.md 3.13). It owns no SSH or tab logic; the
+/// connection's phases are <see cref="RdpLifecycle"/>'s.
 /// </summary>
 public sealed partial class RdpView : UserControl, IDisposable
 {
     private static readonly TimeSpan ResizeDebounce = TimeSpan.FromMilliseconds(300);
 
     private readonly RdpControl _control;
+    private readonly RdpLifecycle _life = new();
     private DispatcherTimer? _resize;
     private RdpFit _currentFit;
-    private bool _connected;
-    private bool _autoReconnecting;
     private bool _disposed;
-    private bool _userClosing;
     private bool _resizedByReconnecting;
 
     public RdpView()
@@ -28,11 +27,13 @@ public sealed partial class RdpView : UserControl, IDisposable
         InitializeComponent();
         _control = new RdpControl();
         _control.Events.Connected += OnConnected;
-        _control.Events.LoginComplete += OnConnected;
+        _control.Events.LoginComplete += OnLoginComplete;
         _control.Events.Disconnected += OnDisconnected;
         _control.Events.AutoReconnecting += OnAutoReconnecting;
-        _control.Events.AutoReconnected += OnConnected;
+        _control.Events.AutoReconnected += OnAutoReconnected;
         _control.Events.FatalError += OnFatalError;
+        _life.PhaseChanged += OnPhaseChanged;
+        _life.Ended += OnEnded;
         Host.Child = _control;
     }
 
@@ -42,8 +43,8 @@ public sealed partial class RdpView : UserControl, IDisposable
     /// <summary>Status-line text from the control.</summary>
     public event Action<string>? StatusChanged;
 
-    /// <summary>Message-line text when the connection ended; empty when the user closed it.</summary>
-    public event Action<string>? Ended;
+    /// <summary>How the connection ended; at most once per view.</summary>
+    public event Action<RdpEnd>? Ended;
 
     public Task ConnectAsync(RdpConnection connection)
     {
@@ -63,20 +64,6 @@ public sealed partial class RdpView : UserControl, IDisposable
         }
     }
 
-    public void Disconnect()
-    {
-        _userClosing = true;
-        _resize?.Stop();
-        try
-        {
-            _control.Disconnect();
-        }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException)
-        {
-            // The control was never connected: nothing to disconnect.
-        }
-    }
-
     public void Dispose()
     {
         if (_disposed)
@@ -85,14 +72,17 @@ public sealed partial class RdpView : UserControl, IDisposable
         }
 
         _disposed = true;
+        _life.Close();
         _resize?.Stop();
         _resize = null;
         _control.Events.Connected -= OnConnected;
-        _control.Events.LoginComplete -= OnConnected;
+        _control.Events.LoginComplete -= OnLoginComplete;
         _control.Events.Disconnected -= OnDisconnected;
         _control.Events.AutoReconnecting -= OnAutoReconnecting;
-        _control.Events.AutoReconnected -= OnConnected;
+        _control.Events.AutoReconnected -= OnAutoReconnected;
         _control.Events.FatalError -= OnFatalError;
+        _life.PhaseChanged -= OnPhaseChanged;
+        _life.Ended -= OnEnded;
         Host.Child = null;
         try
         {
@@ -116,7 +106,7 @@ public sealed partial class RdpView : UserControl, IDisposable
 
     private void ScheduleResize()
     {
-        if (_disposed || !_connected)
+        if (_disposed || !_life.CanResize)
         {
             return;
         }
@@ -131,7 +121,7 @@ public sealed partial class RdpView : UserControl, IDisposable
     private void OnResizeTick(object? sender, EventArgs e)
     {
         _resize?.Stop();
-        if (_disposed || !_connected)
+        if (_disposed || !_life.CanResize)
         {
             return;
         }
@@ -159,7 +149,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException)
         {
-            Ended?.Invoke($"could not reconnect at {fit.Width}×{fit.Height}");
+            _life.FatalError($"could not reconnect at {fit.Width}×{fit.Height}");
         }
     }
 
@@ -183,14 +173,37 @@ public sealed partial class RdpView : UserControl, IDisposable
 
     private void OnConnected()
     {
+        if (!_disposed)
+        {
+            _life.LoggedIn();
+        }
+    }
+
+    private void OnLoginComplete()
+    {
         if (_disposed)
         {
             return;
         }
 
-        _connected = true;
-        _autoReconnecting = false;
-        StatusChanged?.Invoke(ConnectedStatus());
+        RdpTrace.Write($"can-auto-reconnect {(_control.CanAutoReconnect ? "true" : "false")}");
+        _life.LoggedIn();
+    }
+
+    private void OnAutoReconnecting(int reason, int attempt)
+    {
+        if (!_disposed)
+        {
+            _life.AutoReconnecting(attempt);
+        }
+    }
+
+    private void OnAutoReconnected()
+    {
+        if (!_disposed)
+        {
+            _life.AutoReconnected();
+        }
     }
 
     private void OnDisconnected(int reason)
@@ -200,33 +213,50 @@ public sealed partial class RdpView : UserControl, IDisposable
             return;
         }
 
-        _connected = false;
-        _resize?.Stop();
-        if (_autoReconnecting)
-        {
-            // The control is reconnecting by itself; the tab stays.
-            StatusChanged?.Invoke("reconnecting");
-            return;
-        }
-
-        Ended?.Invoke(_userClosing ? string.Empty : _control.DescribeDisconnect(reason));
-    }
-
-    private void OnAutoReconnecting(int reason, int attempt)
-    {
-        if (!_disposed)
-        {
-            _autoReconnecting = true;
-            StatusChanged?.Invoke("reconnecting");
-        }
+        RdpTrace.Write($"extended-reason {_control.ExtendedDisconnectReason}");
+        _life.Disconnected(reason, _control.DescribeDisconnect(reason));
     }
 
     private void OnFatalError(int errorCode)
     {
         if (!_disposed)
         {
-            _autoReconnecting = false;
-            Ended?.Invoke(_control.DescribeDisconnect(errorCode));
+            _life.FatalError(_control.DescribeDisconnect(errorCode));
         }
+    }
+
+    private void OnPhaseChanged(RdpPhase phase)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        switch (phase)
+        {
+            case RdpPhase.Connected:
+                StatusChanged?.Invoke(ConnectedStatus());
+                break;
+            case RdpPhase.Reconnecting:
+                StatusChanged?.Invoke($"reconnecting · attempt {_life.ReconnectAttempt}");
+                break;
+            case RdpPhase.ResizeReconnecting:
+                // Task 6 replaces the fit with the pending one.
+                StatusChanged?.Invoke($"resizing to {_currentFit.Width}×{_currentFit.Height} by reconnecting");
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void OnEnded(RdpEnd end)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _resize?.Stop();
+        Ended?.Invoke(end);
     }
 }

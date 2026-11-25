@@ -450,6 +450,23 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     /// <summary>
+    /// Answers the RDP control's certificate warning with Yes if one is already
+    /// up, and returns true. Returns false at once when no such dialog is up,
+    /// so a wait loop can keep working.
+    /// </summary>
+    public bool AnswerRdpCertificateIfShown()
+    {
+        if (Dialog() is not { } dialog ||
+            !DialogText(dialog).Contains("certificate", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        Click(DialogButton(dialog, "Yes"));
+        return true;
+    }
+
+    /// <summary>
     /// Presses Connect, answers a host-key prompt with Yes, and waits until the
     /// tab is connected or shows a new message.
     /// </summary>

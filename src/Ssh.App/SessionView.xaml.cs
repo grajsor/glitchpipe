@@ -1741,10 +1741,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        if (text == "reconnecting")
+        if (text.StartsWith("reconnecting", StringComparison.Ordinal))
         {
             SetBadge("reconnecting", AccBrush);
-            StatusText.Text = "reconnecting";
+            StatusText.Text = text;
             StatusText.Foreground = WarnBrush;
             return;
         }
@@ -1753,23 +1753,31 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         StatusText.Foreground = WarnBrush;
     }
 
-    private void OnRdpEnded(string message)
+    private void OnRdpEnded(RdpEnd end)
     {
         if (_disposed)
         {
             return;
         }
 
-        bool quiet = message.Length == 0;
         _connected = false;
         _connecting = false;
         ConnectButton.IsEnabled = true;
         StopBusy();
-        SetBadge(quiet ? "closed" : "failed", quiet ? DimBrush : BadBrush);
+        if (end.Failed)
+        {
+            SetBadge("failed", BadBrush);
+            ShowMessage(end.Message, "Bad");
+        }
+        else
+        {
+            SetBadge("closed", DimBrush);
+            ShowMessage(end.Message, "Dim");
+        }
+
+        StatusText.Text = $"disconnected · {end.Message}";
+        StatusText.Foreground = end.Failed ? BadBrush : DimBrush;
         ShowSavedSessions();
-        ShowMessage(quiet ? string.Empty : message, quiet ? "Dim" : "Bad");
-        StatusText.Text = quiet ? "not connected" : $"disconnected · {message}";
-        StatusText.Foreground = quiet ? DimBrush : BadBrush;
         DisposeRdpTunnel();
         DisposeRdpView();
         TargetField.Focus();

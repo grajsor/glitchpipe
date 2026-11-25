@@ -252,6 +252,9 @@ public sealed partial class AcceptanceTests
 
     private static readonly TimeSpan Short = TimeSpan.FromSeconds(15);
 
+    /// <summary>The control's own reasons that mean the session ended normally.</summary>
+    private static readonly int[] NormalRdpEndReasons = [1, 2, 3];
+
     // ================================================== connect and auth
 
     [TestMethod]
@@ -2586,6 +2589,8 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(30), "the refused connection's message");
         Assert.IsTrue(app.IsShown("ConnectButton"), "the connect screen is back");
         Assert.IsTrue(app.Get("ConnectButton").Current.IsEnabled, "Connect is enabled again");
+        Assert.IsTrue(AppDriver.PillText(app.Pills()[0]).EndsWith("failed", StringComparison.Ordinal),
+            "a refused connection is a failure");
         Assert.AreNotEqual("connected", app.Text("StatusLine"));
     }
 
@@ -2781,6 +2786,266 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    [TestCategory("Regression")] // leg B can take minutes
+    public async Task Rdp_a_dropped_connection_never_hangs_on_reconnecting()
+    {
+        await using var relay = new TcpRelay(3390);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": {{relay.Port}}, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:{relay.Port}", Password);
+        string tracePath = Path.Combine(_directory, "rdp-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
+
+        await OpenSavedSessionAsync(app, "xrdp");
+        await app.AnswerRdpCertificateAsync(Short);
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the rdp connection");
+
+        // Leg A: the control either recovers or gives up; it must never sit on
+        // "reconnecting" with the tab still there.
+        relay.Drop();
+        var legA = Stopwatch.StartNew();
+        bool cameBack = false;
+        bool ended = false;
+        string status = string.Empty;
+        while (legA.Elapsed < TimeSpan.FromSeconds(90))
+        {
+            app.AnswerRdpCertificateIfShown();
+            status = app.Text("StatusLine");
+            string legATrace = TraceText(tracePath);
+            string message = app.Text("MessageLine");
+            string pill = AppDriver.PillText(app.Pills()[0]);
+            if (status.StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
+                (TraceLineCount(legATrace, "auto-reconnected") > 0 || TraceLineCount(legATrace, "login-complete") >= 2))
+            {
+                cameBack = true;
+                break;
+            }
+
+            if (app.IsShown("ConnectButton") && message.Length > 0 && pill.EndsWith("failed", StringComparison.Ordinal))
+            {
+                ended = true;
+                break;
+            }
+
+            await Task.Delay(250);
+        }
+
+        string trace = TraceText(tracePath);
+        Note($"leg A: cameBack={cameBack} ended={ended} status='{status}' trace:\n{trace}");
+        Assert.IsFalse(status.StartsWith("reconnecting", StringComparison.Ordinal),
+            $"the tab was still on 'reconnecting' after 90 s; status '{status}', trace:\n{trace}");
+        Assert.IsTrue(cameBack || ended,
+            $"within 90 s the tab neither came back nor ended; status '{status}', " +
+            $"message '{app.Text("MessageLine")}', trace:\n{trace}");
+
+        // Leg B only against a server that offers the control's auto-reconnect.
+        if (!cameBack || !trace.Contains("can-auto-reconnect true", StringComparison.Ordinal))
+        {
+            Note("xrdp did not auto-reconnect; the give-up path is covered by RdpLifecycleTests and the manual Windows check");
+            return;
+        }
+
+        relay.StopListening();
+        relay.Drop();
+        bool sawReconnecting = false;
+        bool endedFailed = false;
+        string legBStatus = string.Empty;
+        var legB = Stopwatch.StartNew();
+        while (legB.Elapsed < TimeSpan.FromMinutes(5))
+        {
+            app.AnswerRdpCertificateIfShown();
+            legBStatus = app.Text("StatusLine");
+            string message = app.Text("MessageLine");
+            string pill = AppDriver.PillText(app.Pills()[0]);
+            if (legBStatus.StartsWith("reconnecting · attempt ", StringComparison.Ordinal))
+            {
+                sawReconnecting = true;
+            }
+
+            if (app.IsShown("ConnectButton") && message.Length > 0 && pill.EndsWith("failed", StringComparison.Ordinal))
+            {
+                endedFailed = true;
+                break;
+            }
+
+            await Task.Delay(250);
+        }
+
+        string legBTrace = TraceText(tracePath);
+        Note($"leg B: sawReconnecting={sawReconnecting} endedFailed={endedFailed} status='{legBStatus}' trace:\n{legBTrace}");
+        Assert.IsTrue(sawReconnecting,
+            $"the status never passed through 'reconnecting · attempt '; trace:\n{legBTrace}");
+        Assert.IsTrue(endedFailed,
+            $"the tab did not end with a failed pill within 5 min; status '{legBStatus}', trace:\n{legBTrace}");
+        Assert.IsFalse(legBStatus.StartsWith("reconnecting", StringComparison.Ordinal),
+            $"the tab was still on 'reconnecting' at the deadline; trace:\n{legBTrace}");
+        int lastReconnecting = legBTrace.LastIndexOf("auto-reconnecting ", StringComparison.Ordinal);
+        int lastDisconnected = legBTrace.LastIndexOf("disconnected reason=", StringComparison.Ordinal);
+        Assert.IsTrue(lastReconnecting >= 0 && lastDisconnected > lastReconnecting,
+            $"the last auto-reconnecting line must come before the last disconnected one; trace:\n{legBTrace}");
+        Assert.IsFalse(app.HasExited, "the app is still up");
+    }
+
+    [TestMethod]
+    public async Task Rdp_a_remote_log_off_closes_the_tab_quietly()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        string tracePath = Path.Combine(_directory, "rdp-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
+
+        await OpenSavedSessionAsync(app, "xrdp");
+        await app.AnswerRdpCertificateAsync(Short);
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the rdp connection");
+
+        // rdp_size.sh proves xrdp's X display is up, not that the .xsession's
+        // xterm has launched: killing the xterm before it exists is a no-op and
+        // the tab would stay connected. Retry the log-off inside the wait loop,
+        // so an xterm that appears a moment later still ends the session.
+        _ = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
+        Note($"rdp_size.sh before the log-off: {Fixture("rdp_size.sh").Trim()}");
+        var watch = Stopwatch.StartNew();
+        string status = string.Empty;
+        string message = string.Empty;
+        string pill = string.Empty;
+        TimeSpan nextLogOff = TimeSpan.Zero;
+        while (watch.Elapsed < TimeSpan.FromSeconds(20))
+        {
+            app.AnswerRdpCertificateIfShown();
+            status = app.Text("StatusLine");
+            message = app.Text("MessageLine");
+            pill = AppDriver.PillText(app.Pills()[0]);
+            if (app.IsShown("ConnectButton") &&
+                status.StartsWith("disconnected · ", StringComparison.Ordinal) &&
+                message.Length > 0 &&
+                pill.EndsWith("closed", StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            if (watch.Elapsed >= nextLogOff)
+            {
+                Note($"rdp_end.sh at {watch.Elapsed.TotalSeconds:0.0}s: {Fixture("rdp_end.sh").Trim()}");
+                nextLogOff = watch.Elapsed + TimeSpan.FromSeconds(2);
+            }
+
+            await Task.Delay(200);
+        }
+
+        string trace = TraceText(tracePath);
+        Note($"log-off: status='{status}' message='{message}' pill='{pill}' trace:\n{trace}");
+        int reason = LastDisconnectReason(trace);
+        CollectionAssert.Contains(NormalRdpEndReasons, reason,
+            $"a log-off must end with reason 1, 2 or 3; trace:\n{trace}");
+        Assert.IsTrue(app.IsShown("ConnectButton"), $"the connect screen is back; trace:\n{trace}");
+        Assert.IsTrue(pill.EndsWith("closed", StringComparison.Ordinal),
+            $"a log-off is a quiet close, not a failure; pill '{pill}', trace:\n{trace}");
+        Assert.AreNotEqual(string.Empty, message, $"the message line is not empty; trace:\n{trace}");
+        Assert.IsTrue(status.StartsWith("disconnected · ", StringComparison.Ordinal),
+            $"the status says disconnected; status '{status}', trace:\n{trace}");
+    }
+
+    [TestMethod]
+    [TestCategory("Regression")]
+    public async Task Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "keys"));
+        File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "modern", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
+              { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        string tracePath = Path.Combine(_directory, "rdp-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
+
+        await OpenSavedSessionAsync(app, "xrdp-tunnel");
+        await AcceptHostKeyAsync(app);
+        await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
+                  app.Text("StatusLine").Contains(" · via modern (:", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the rdp tunnel connection");
+        Match match = Regex.Match(app.Text("StatusLine"), @" · via modern \(:(\d+)\)");
+        Assert.IsTrue(match.Success, app.Text("StatusLine"));
+        int tunnelPort = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+        Assert.IsTrue(IsPortOpen(tunnelPort), "the tunnel is listening while the tab is open");
+
+        Note($"ssh_kill.sh: {Fixture("ssh_kill.sh").Trim()}");
+        var watch = Stopwatch.StartNew();
+        string status = string.Empty;
+        string message = string.Empty;
+        string pill = string.Empty;
+        bool portClosed = false;
+        while (watch.Elapsed < TimeSpan.FromMinutes(5))
+        {
+            app.AnswerRdpCertificateIfShown();
+            status = app.Text("StatusLine");
+            message = app.Text("MessageLine");
+            pill = AppDriver.PillText(app.Pills()[0]);
+            portClosed = !IsPortOpen(tunnelPort);
+            if (portClosed && app.IsShown("ConnectButton") && message.Length > 0 &&
+                pill.EndsWith("failed", StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            await Task.Delay(250);
+        }
+
+        string trace = TraceText(tracePath);
+        Note($"tunnel drop: status='{status}' message='{message}' pill='{pill}' portOpen={!portClosed} trace:\n{trace}");
+        Assert.IsFalse(status.StartsWith("reconnecting", StringComparison.Ordinal),
+            $"the tab was still on 'reconnecting' at the deadline; trace:\n{trace}");
+        Assert.IsTrue(portClosed, $"the tunnel port {tunnelPort} is closed after the tab ended; trace:\n{trace}");
+        Assert.IsTrue(app.IsShown("ConnectButton"), $"the connect screen is back; trace:\n{trace}");
+        Assert.IsTrue(pill.EndsWith("failed", StringComparison.Ordinal),
+            $"the drop is a failure; pill '{pill}', trace:\n{trace}");
+        Assert.AreNotEqual(string.Empty, message, $"the message line is not empty; trace:\n{trace}");
+        Assert.IsFalse(app.HasExited, "the app is still up");
+    }
+
+    private static async Task OpenSavedSessionAsync(AppDriver app, string name)
+    {
+        await AppDriver.WaitAsync(() => app.FindListItem(name) is not null, Short, $"the saved {name} session");
+        AutomationElement row = app.FindListItem(name)!;
+        ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        await Task.Delay(250);
+        app.Invoke("ConnectButton");
+    }
+
+    private static string TraceText(string path) => File.Exists(path) ? File.ReadAllText(path) : "(no trace file)";
+
+    private static int TraceLineCount(string trace, string line) => trace
+        .Split('\n')
+        .Count(row => row.TrimEnd('\r').EndsWith(" " + line, StringComparison.Ordinal));
+
+    private static int LastDisconnectReason(string trace)
+    {
+        MatchCollection matches = Regex.Matches(trace, @"disconnected reason=(\d+)");
+        return matches.Count == 0
+            ? -1
+            : int.Parse(matches[matches.Count - 1].Groups[1].Value, CultureInfo.InvariantCulture);
+    }
+
+    [TestMethod]
     public async Task An_rdp_jump_without_a_saved_password_says_so()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
@@ -2848,6 +3113,7 @@ public sealed partial class AcceptanceTests
         string last = string.Empty;
         while (watch.Elapsed < timeout)
         {
+            app.AnswerRdpCertificateIfShown();
             last = app.Text("StatusLine");
             Match match = Regex.Match(last, @"connected · rdp · (\d+)×(\d+) @(\d+)%");
             if (match.Success &&
