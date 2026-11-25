@@ -93,23 +93,29 @@ public static class SavedPasswords
             return;
         }
 
-        bool moved = !string.Equals(original.Target, updated.Target, StringComparison.OrdinalIgnoreCase);
-        if (updated.Auth == SavedSessionAuth.Password && moved && Read(original.Target) is { } kept)
+        string originalTarget = CredentialTargetOf(original);
+        string updatedTarget = CredentialTargetOf(updated);
+        bool moved = !string.Equals(originalTarget, updatedTarget, StringComparison.OrdinalIgnoreCase);
+        if (updated.Auth == SavedSessionAuth.Password && moved && Read(originalTarget) is { } kept)
         {
-            Write(updated.Target, kept);
+            Write(updatedTarget, kept);
         }
 
         if (moved || updated.Auth != SavedSessionAuth.Password)
         {
-            ForgetUnused(original.Target, sessions);
+            ForgetUnused(originalTarget, sessions);
         }
     }
+
+    /// <summary>RDP passwords live under their own <c>rdp:</c> target.</summary>
+    private static string CredentialTargetOf(SavedSession session) =>
+        session.Protocol == SessionProtocol.Rdp ? session.RdpCredentialTarget : session.Target;
 
     /// <summary>Removes <paramref name="target"/>'s password unless a remaining password session still uses it.</summary>
     public static void ForgetUnused(string target, IEnumerable<SavedSession> remaining)
     {
         if (!remaining.Any(session => session.Auth == SavedSessionAuth.Password &&
-                                      string.Equals(session.Target, target, StringComparison.OrdinalIgnoreCase)))
+                                      string.Equals(CredentialTargetOf(session), target, StringComparison.OrdinalIgnoreCase)))
         {
             Delete(target);
         }

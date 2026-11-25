@@ -233,16 +233,29 @@
                     </ComboBox>
                 </Grid>
 
-                <TextBlock Grid.Row="4" Grid.Column="0" Text="auth" Margin="0,4,8,4" Foreground="{StaticResource Dim}" />
-                <ComboBox x:Name="EditorAuthCombo" Grid.Row="4" Grid.Column="1" Margin="0,2,0,2"
-                          SelectionChanged="EditorAuthCombo_SelectionChanged"
-                          automation:AutomationProperties.Name="Authentication"
-                          automation:AutomationProperties.AutomationId="EditorAuthCombo">
-                    <ComboBoxItem Content="key" />
-                    <ComboBoxItem Content="password" />
-                    <ComboBoxItem Content="kerberos" />
-                    <ComboBoxItem Content="agent" />
-                </ComboBox>
+                <TextBlock Grid.Row="4" Grid.Column="0" Text="protocol / auth" Margin="0,4,8,4" Foreground="{StaticResource Dim}" />
+                <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,2,0,2">
+                    <ComboBox x:Name="EditorProtocolCombo"
+                              Width="120"
+                              SelectedIndex="0"
+                              SelectionChanged="EditorProtocolCombo_SelectionChanged"
+                              automation:AutomationProperties.Name="Protocol"
+                              automation:AutomationProperties.AutomationId="EditorProtocolCombo">
+                        <ComboBoxItem Content="ssh" />
+                        <ComboBoxItem Content="rdp" />
+                    </ComboBox>
+                    <ComboBox x:Name="EditorAuthCombo"
+                              Width="140"
+                              Margin="8,0,0,0"
+                              SelectionChanged="EditorAuthCombo_SelectionChanged"
+                              automation:AutomationProperties.Name="Authentication"
+                              automation:AutomationProperties.AutomationId="EditorAuthCombo">
+                        <ComboBoxItem Content="key" />
+                        <ComboBoxItem Content="password" />
+                        <ComboBoxItem Content="kerberos" />
+                        <ComboBoxItem Content="agent" />
+                    </ComboBox>
+                </StackPanel>
 
                 <TextBlock x:Name="EditorKeyLabel" Grid.Row="5" Grid.Column="0" Text="key" Margin="0,4,8,4" Foreground="{StaticResource Dim}" />
                 <Grid x:Name="EditorKeyBox" Grid.Row="5" Grid.Column="1" Margin="0,2,0,2">
@@ -275,8 +288,8 @@
                                automation:AutomationProperties.AutomationId="EditorKeyNote" />
                 </Grid>
 
-                <TextBlock Grid.Row="6" Grid.Column="0" Text="terminal" Margin="0,4,8,4" Foreground="{StaticResource Dim}" />
-                <StackPanel Grid.Row="6" Grid.Column="1" Margin="0,2,0,2">
+                <TextBlock x:Name="EditorTerminalLabel" Grid.Row="6" Grid.Column="0" Text="terminal" Margin="0,4,8,4" Foreground="{StaticResource Dim}" />
+                <StackPanel x:Name="EditorTerminalBox" Grid.Row="6" Grid.Column="1" Margin="0,2,0,2">
                     <ComboBox x:Name="EditorTerminalCombo"
                               SelectionChanged="EditorTerminalCombo_SelectionChanged"
                               automation:AutomationProperties.Name="Terminal type"

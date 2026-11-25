@@ -22,7 +22,7 @@ die() { printf 'up.sh: error: %s\n' "$*" >&2; exit 1; }
 
 # --- 1. packages -----------------------------------------------------------
 missing=()
-for p in openssh-server vim htop tmux python3 krb5-kdc krb5-admin-server krb5-user python3-gssapi xauth x11-utils; do
+for p in openssh-server vim htop tmux python3 krb5-kdc krb5-admin-server krb5-user python3-gssapi xauth x11-utils xrdp xorgxrdp xterm; do
   dpkg -s "$p" >/dev/null 2>&1 || missing+=("$p")
 done
 if ((${#missing[@]})); then
@@ -37,6 +37,8 @@ sudo systemctl disable --now ssh.socket 2>/dev/null || true
 sudo systemctl disable --now ssh.service 2>/dev/null || true
 # Nor the packaged KDC: the fixture runs its own realm (section 4).
 sudo systemctl disable --now krb5-kdc.service krb5-admin-server.service 2>/dev/null || true
+# xrdp has its own packaged services; the fixture runs the daemons itself.
+sudo systemctl disable --now xrdp.service xrdp-sesman.service 2>/dev/null || true
 
 # --- 2. test user ----------------------------------------------------------
 if ! id sshtest >/dev/null 2>&1; then
@@ -210,8 +212,89 @@ start_instance legacy 2224 "$PWD/legacy.conf"
 start_instance kerberos 2225 "$PWD/kerberos.conf" \
   KRB5_CONFIG="$KRB/krb5.conf" KRB5_KTNAME="FILE:$KRB/sshd.keytab"
 
+# --- 6. xrdp (RDP) ---------------------------------------------------------
+# xrdp listens on 3390 with its own generated TLS certificate; xorgxrdp draws
+# the session and an xterm is sshtest's whole desktop, because the tests only
+# need a display whose size they can read back.
+XRDP_VERSION="$(xrdp --version 2>/dev/null | head -n 1 | awk '{print $2}')"
+printf '%s\n' "$XRDP_VERSION" >"$OUT/xrdp.version"
+if printf '0.10\n%s\n' "$XRDP_VERSION" | sort -V -C 2>/dev/null; then
+  say "xrdp $XRDP_VERSION (in-place resize)"
+else
+  say "xrdp ${XRDP_VERSION:-unknown} (< 0.10: resizes by reconnecting)"
+fi
+
+# The port is set once; a re-run leaves a changed xrdp.ini alone.
+if ! grep -qx 'port=3390' /etc/xrdp/xrdp.ini 2>/dev/null; then
+  sudo sed -i 's/^port=3389$/port=3390/' /etc/xrdp/xrdp.ini
+fi
+grep -qx 'port=3390' /etc/xrdp/xrdp.ini || die "could not set xrdp's port to 3390"
+
+# WSLg mounts /tmp/.X11-unix read-only, and xorgxrdp cannot create its sockets
+# there. Unmounting it means WSLg GUI apps need `wsl --shutdown` afterwards.
+# WSLg can put the mount back between runs, and an unmount can race that: what
+# matters is that the directory is writable.
+if mountpoint -q /tmp/.X11-unix; then
+  say "unmounting WSLg's read-only /tmp/.X11-unix (run 'wsl --shutdown' later for WSLg GUI apps)"
+  sudo umount /tmp/.X11-unix 2>/dev/null || true
+  if mountpoint -q /tmp/.X11-unix; then
+    sudo touch /tmp/.X11-unix/.fkshh-writable 2>/dev/null ||
+      die "/tmp/.X11-unix is still read-only; run 'wsl --shutdown' and up.sh again"
+    sudo rm -f /tmp/.X11-unix/.fkshh-writable
+  else
+    sudo install -d -m 1777 /tmp/.X11-unix
+  fi
+fi
+
+sudo install -o sshtest -g sshtest -m 755 "$PWD/xsession" /home/sshtest/.xsession
+
+start_xrdp_process() { # start_xrdp_process <name> <wait-port|""> <command...>
+  local name=$1 port=$2 pidfile="$OUT/$1.pid"
+  shift 2
+  if [[ -s $pidfile ]] && sudo kill -0 "$(cat "$pidfile")" 2>/dev/null; then
+    say "$name already running (pid $(cat "$pidfile"))"
+    return 0
+  fi
+  rm -f "$pidfile" "$OUT/$name.log"
+  sudo "$@" --nodaemon >"$OUT/$name.log" 2>&1 &
+  local wrapper=$!
+  local i pid
+  if [[ -z $port ]]; then
+    sleep 0.5
+    if ! sudo kill -0 "$wrapper" 2>/dev/null; then
+      cat "$OUT/$name.log" >&2 || true
+      die "$name died while starting; see out/$name.log"
+    fi
+    echo "$wrapper" >"$pidfile"
+    say "$name up (pid $wrapper)"
+    return 0
+  fi
+  for i in $(seq 1 100); do
+    if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+      exec 3>&- 2>/dev/null || true
+      exec 3<&- 2>/dev/null || true
+      pid="$(sudo ss -ltnpH "sport = :$port" 2>/dev/null |
+        sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+      [[ -n $pid ]] || pid=$wrapper
+      echo "$pid" >"$pidfile"
+      say "$name up on $port (pid $pid)"
+      return 0
+    fi
+    if ! sudo kill -0 "$wrapper" 2>/dev/null; then
+      cat "$OUT/$name.log" >&2 || true
+      die "$name died while starting; see out/$name.log"
+    fi
+    sleep 0.1
+  done
+  cat "$OUT/$name.log" >&2 || true
+  die "$name did not listen on $port"
+}
+
+start_xrdp_process xrdp-sesman "" xrdp-sesman
+start_xrdp_process xrdp 3390 xrdp
+
 # WSL's localhost forwarding is normally on.  If it is not, the tests can use
 # SSH_TEST_HOST: print the address to use.
 say "WSL address: $(hostname -I | awk '{print $1}')"
-say "fixture is up: localhost:2222 (modern), :2223 (kbd), :2224 (legacy), :2225 (kerberos)"
+say "fixture is up: localhost:2222 (modern), :2223 (kbd), :2224 (legacy), :2225 (kerberos), :3390 (xrdp)"
 say "password: $PASS_FILE   passphrase: $PASSPHRASE"

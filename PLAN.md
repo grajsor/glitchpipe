@@ -374,23 +374,73 @@ anyone with root on it.
   asked for.
 - `delegateKerberos` in `sessions.json`; per session.
 
+### 3.13 RDP sessions
+
+A saved session can be `protocol: rdp`: it opens in a tab like an SSH session,
+but in Windows' own Remote Desktop ActiveX control (`mstscax.dll`, the engine
+of `mstsc`) hosted inside the tab. The remote desktop is fitted to the tab
+instead of stretched: a resize sets the remote resolution.
+
+- **Saved fields:** name, folder, host, port (default 3389), user (`empty`
+  always asks; `DOMAIN\user` and `user@domain` are typed as is), startup,
+  `jump`, and `rdp`:
+  `{clipboard, drives, printers, smartCards, audio: here|remote|off, keys:
+  here|remote|fullScreen}`. The defaults follow `mstsc` (clipboard and
+  printers on, drives and smart cards off, audio here, keys **remote**).
+  Auth is a password only; key path, terminal, font and the SSH-only advanced
+  options are refused for an RDP session, not silently cleared.
+- **Password:** Windows Credential Manager, target `rdp:user@host:port`, so it
+  never collides with the SSH password of the same target; saved from the
+  form's `save password` and carried by the export file's `secrets`. It is
+  handed to the control in memory and cleared from the form after the connect.
+- **Fit to the tab:** on a size change, debounced 300 ms, the surface's device
+  pixels (rounded down to even, then to a multiple of 4 because xorgxrdp aligns
+  its framebuffer to 4; clamped 200–8192) are set with
+  `UpdateSessionDisplaySettings`, and the monitor's DPI in percent with the two
+  scale factors. A server that cannot resize in place is reconnected at the new
+  size (`Reconnect`), never stretched; the status line then says `resized by
+  reconnecting`. Moving to a monitor with another scale counts as a resize.
+- **Status and events:** `connected · rdp · 1920×1080 @125%` (and
+  ` · via bastion (:<port>)` through the tunnel); `reconnecting` while the
+  control retries; a disconnect puts its own description on the message line
+  and returns to the connect screen.
+- **Identity:** `AuthenticationLevel` is always 2. The control's certificate
+  warning is shown to the user and answered by the user; the app never lowers
+  the check and never ticks "don't ask again".
+- **Through an SSH session:** `jump` must name an `ssh` session (an SSH session
+  cannot jump through an RDP one, and an RDP session tunnels only through an
+  SSH one; validation says `jump host must be an ssh session`). The tab opens
+  the jump session with the same rules as 3.9, forwards a local port to the
+  RDP host, and the control dials `127.0.0.1:<port>`. The tunnel lives exactly
+  as long as the tab's RDP connection. The control has no separate
+  certificate/NLA target name — `IMsRdpExtendedSettings` is only a generic
+  property bag — so the certificate warning shows the tunnel's `127.0.0.1` and
+  the user decides.
+
 ## 4. Saved sessions
 
 ### 4.1 `sessions.json`
 
-`%APPDATA%\ssh\sessions.json`, version 2. It holds what was typed, never a
+`%APPDATA%\ssh\sessions.json`, version 3. It holds what was typed, never a
 secret.
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "sessions": [
     {
       "name": "nas", "folder": "home", "host": "nas.lan", "port": 22,
       "user": "bmr", "askUser": false, "auth": "key", "keyPath": "",
       "terminal": "xterm-256color", "font": "", "fontSize": 0,
       "startup": false, "keepAlive": null, "compression": null,
-      "environment": "", "forwards": "L 8080:intranet:80"
+      "environment": "", "forwards": "L 8080:intranet:80",
+      "protocol": "ssh"
+    },
+    {
+      "name": "dc", "folder": "work", "host": "dc.lan", "port": 3389,
+      "user": "CORP\\bmr", "auth": "password", "protocol": "rdp",
+      "rdp": { "clipboard": true, "drives": false, "printers": true,
+               "smartCards": false, "audio": "here", "keys": "remote" }
     }
   ]
 }
@@ -416,13 +466,19 @@ secret.
 | `forwardAgent` | as in 3.10; false when missing |
 | `x11` | an X11 display as in 3.11; empty is off |
 | `delegateKerberos` | as in 3.12; false when missing |
+| `protocol` | `ssh` (default when missing) or `rdp` (3.13) |
+| `rdp` | for `rdp` only: the six settings of 3.13; absent for `ssh` |
 
 **Loading and saving:**
 
 - Version 1 files (`target`, `auth`, `keyPath`) are read: the target is
-  split, folder empty, terminal `xterm-256color`. Nothing is written on load;
-  the first save copies the file to `sessions.v1.json`, once, then writes
-  version 2.
+  split, folder empty, terminal `xterm-256color`. Version 2 files are read as
+  before, all `ssh`. Nothing is written on load; the first save copies the file
+  to `sessions.v1.json` / `sessions.v2.json`, once, then writes version 3.
+- An RDP session's SSH-only fields (terminal, key path, fonts, keepalive,
+  compression, environment, forwards, proxy, X11, agent and Kerberos
+  delegation) must be empty or default; the file is refused, not silently
+  changed. A jump host must be an `ssh` session, for either protocol.
 - A malformed file or an unknown version shows one `Bad` sentence and saving
   stays off until it is fixed; the file is never overwritten.
 - Writes are atomic (temporary file, then replace), only on an explicit
@@ -446,9 +502,11 @@ behind it, hidden (the native window cannot draw over the page).
   collapsed ones with matches open while filtering; `3 of 12 sessions`. A
   filtered-out selection stays in the editor.
 - **Editor:** name, folder (an editable list of the folders), host, port,
-  user and `if empty`, auth, key, terminal. It keeps every field it has no
-  control for (fonts, advanced options, startup). `New Session` starts in the
-  selected folder. `Rename folder` (or `F2` on a header) renames in place.
+  user and `if empty`, protocol (`ssh`/`rdp`; `rdp` hides the key and terminal
+  rows and defaults the port to 3389), auth, key, terminal. It keeps every
+  field it has no control for (fonts, advanced options, startup, and an RDP
+  session's `rdp` block). `New Session` starts in the selected folder.
+  `Rename folder` (or `F2` on a header) renames in place.
 - **Actions:** `New Session`, `Duplicate`, `Delete` (asks), `Revert`, `Save`
   (the default button), `Open` (in the active new tab, else a new tab).
 - **Unsaved edits** ask in the page, not in a system dialog: `unsaved changes
@@ -505,10 +563,11 @@ Every source is only read, never written, and nothing in it is executed.
 What `Export…` writes, picked with `Browse…`; sessions keep their folders
 (the folder field starts empty).
 
-- **Format:** `{"format":"shh-sessions","version":1,"exported":…,"sessions":[…],"secrets":{…}}`.
-  `sessions` are the objects of `sessions.json` version 2. Another format or
-  version, a file over 4 MB or over 100 sessions is refused whole; an invalid
-  session is a refused row.
+- **Format:** `{"format":"shh-sessions","version":2,"exported":…,"sessions":[…],"secrets":{…}}`.
+  `sessions` are the objects of `sessions.json` version 3 (`protocol` and
+  `rdp` included). Version 1 files are still read; another format or version,
+  a file over 4 MB or over 100 sessions is refused whole; an invalid session
+  is a refused row.
 - **Passwords** leave Credential Manager only inside `secrets`, and only when
   the user ticks `include saved passwords` and gives a passphrase (8 or more
   characters, typed twice). `secrets` is AES-256-GCM over
@@ -550,11 +609,20 @@ else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
   `Default.ini` / `Default_*.ini`. The name is the file's, the folder its
   directory (`work/prod`; over 40 characters, the last part with a note).
   Stored passwords are not imported.
-- **Mapped:** `Hostname`, `[SSH2] Port` (hex), `Username` (empty: ask),
+- **Mapped (SSH2):** `Hostname`, `[SSH2] Port` (hex), `Username` (empty: ask),
   `Forward X11` (`localhost:0`), `Enable Agent Forwarding`, `Idle NO-OP Check`
   and `Timeout` (keepalive), and `Firewall Name` `Session:<path>`: that
   session is the jump host.
-- **Auth:** the first of `SSH2 Authentications V2` (publickey → key,
+- **Mapped (RDP):** `Protocol Name=RDP` becomes an `rdp` session with a
+  password (stored passwords are not imported). SecureCRT has no RDP port
+  setting: the port is the `:port` in `Hostname`, else 3389.
+  `RDP Redirect Clipboard/Drives/Printers`, `RDP Allow Smart Card
+  Authentication`, `RDP Redirect Audio` (0 here, 1 remote, 2 off) and
+  `RDP Redirect Keyboard Shortcuts` (0 here, 1 remote, 2 full screen) become
+  the `rdp` block; `Firewall Name` is still the jump host. A `Credential
+  Title` is a note (`uses SecureCRT credential X: enter user and password`),
+  and `RDP Connect To Administrative Console` is noted as not imported.
+- **Auth (SSH2):** the first of `SSH2 Authentications V2` (publickey → key,
   gssapi → kerberos, password or keyboard-interactive → password); without
   the list, key when the session has a key. The key is the session's
   `Identity Filename V2`, or `SSH2.ini`'s with `Use Global Public Key`;
@@ -563,8 +631,9 @@ else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
   key file missing on this machine falls back to the default keys if there
   are any, else password auth, with a note: a session that cannot find its
   key cannot connect.
-- **Refused:** a `Protocol Name` other than SSH2 (`RDP session, not ssh`), no
-  host. **Noted:** other firewalls, port forward tables, unknown variables.
+- **Refused:** a `Protocol Name` other than SSH2 or RDP (`SSH1 session, not
+  ssh`), no host. **Noted:** other firewalls, port forward tables, unknown
+  variables, and the RDP credential and admin-console settings above.
 
 ### 4.4 Export
 
@@ -700,7 +769,7 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 
 | Risk | Answer |
 |---|---|
-| A version 1 `sessions.json` is lost by the upgrade | nothing is written on load; the first save keeps `sessions.v1.json` |
+| A version 1 or 2 `sessions.json` is lost by the upgrade | nothing is written on load; the first save keeps `sessions.v1.json` / `sessions.v2.json` |
 | Two windows overwrite each other's edits | every write is refused if the file changed since it was loaded |
 | The native terminal draws over a page (airspace) | terminals are hidden while a page is shown |
 | Several default keys trip the server's `MaxAuthTries` | at most three; the message names them |

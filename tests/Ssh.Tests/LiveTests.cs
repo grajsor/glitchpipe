@@ -20,6 +20,7 @@ public sealed class LiveTests
     private const int KeyboardPort = 2223;
     private const int LegacyPort = 2224;
     private const int KerberosPort = 2225;
+    private const int RdpPort = 3390;
 
     private static readonly Lazy<bool> FixtureUp = new(() => PortIsOpen(TestHost, ModernPort));
 
@@ -43,6 +44,15 @@ public sealed class LiveTests
     }
 
     // ------------------------------------------------------------- fixture
+
+    [TestMethod]
+    public void The_xrdp_fixture_listens()
+    {
+        RequireFixture();
+        Assert.IsTrue(
+            PortIsOpen(TestHost, RdpPort),
+            $"xrdp is down at {TestHost}:{RdpPort}. Run: wsl.exe -e bash tests/sshd/up.sh");
+    }
 
     private static string RepoRoot
     {
@@ -773,6 +783,44 @@ public sealed class LiveTests
         string[] lines = File.ReadAllLines(knownHosts);
         Assert.AreEqual(2, lines.Length, string.Join("\n", lines));
         StringAssert.StartsWith(lines[1], $"[{TestHost}]:{KeyboardPort} ", "not the tunnel's 127.0.0.1 port");
+    }
+
+    [TestMethod]
+    public async Task A_tunnel_forwards_a_local_port_through_a_jump_host()
+    {
+        var jump = new JumpHost(
+            "modern",
+            $"{PasswordUser}@{TestHost}:{ModernPort}",
+            new AuthRequest { Kind = AuthKind.Key, KeyPath = KeyPath("client_ed25519") });
+        var tunnel = new Session();
+        int port;
+        try
+        {
+            port = await tunnel.OpenTunnelAsync(
+                jump,
+                "127.0.0.1",
+                KeyboardPort,
+                Path.Combine(_directory, "known_hosts"),
+                _ => true);
+
+            using var client = new TcpClient();
+            await client.ConnectAsync(TestHost, port);
+            using var reader = new StreamReader(client.GetStream(), new UTF8Encoding(false));
+            string? banner = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.IsNotNull(banner, "the tunnel forwarded the kbd sshd's banner");
+            StringAssert.StartsWith(banner, "SSH-2.0-");
+        }
+        finally
+        {
+            await tunnel.DisposeAsync();
+        }
+
+        for (int i = 0; i < 20 && PortIsOpen("127.0.0.1", port); i++)
+        {
+            await Task.Delay(100);
+        }
+
+        Assert.IsFalse(PortIsOpen("127.0.0.1", port), "disposing the session closes the tunnel");
     }
 
     [TestMethod]

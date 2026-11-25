@@ -39,15 +39,44 @@ public sealed class SessionExchangeTests
         DelegateKerberos = true,
     };
 
+    private static SavedSession Rdp() => new()
+    {
+        Name = "dc",
+        Folder = "work",
+        Host = "dc.lan",
+        Port = SavedSession.DefaultRdpPort,
+        User = @"CORP\bmr",
+        Auth = SavedSessionAuth.Password,
+        Protocol = SessionProtocol.Rdp,
+        Rdp = new RdpSettings { Clipboard = false, Drives = true, Audio = RdpAudio.Off, Keys = RdpKeys.FullScreen },
+    };
+
     [TestMethod]
     public void Every_field_round_trips()
     {
         SavedSession session = Full();
-        SessionExchangeFile file = SessionExchange.Read(SessionExchange.Write([session], null, null, When));
-        Assert.AreEqual(session, file.Candidates.Single().Session);
-        Assert.IsNull(file.Candidates.Single().Refusal);
+        SavedSession rdp = Rdp();
+        SessionExchangeFile file = SessionExchange.Read(SessionExchange.Write([session, rdp], null, null, When));
+        CollectionAssert.AreEqual(new[] { session, rdp }, file.Candidates.Select(candidate => candidate.Session).ToArray());
+        Assert.IsNull(file.Candidates[0].Refusal);
+        Assert.IsNull(file.Candidates[1].Refusal);
         Assert.IsNull(file.Secrets);
         Assert.AreEqual(When, file.Exported);
+    }
+
+    [TestMethod]
+    public void A_version_1_file_is_still_read()
+    {
+        const string version1 = """
+            {"format":"shh-sessions","version":1,"sessions":[
+              {"name":"web","folder":"work","host":"web.lan","port":22,"user":"deploy",
+               "auth":"key","keyPath":"","terminal":"xterm-256color"}]}
+            """;
+        SessionExchangeFile file = SessionExchange.Read(version1);
+        SavedSession session = file.Candidates.Single().Session!;
+        Assert.AreEqual("web", session.Name);
+        Assert.AreEqual(SessionProtocol.Ssh, session.Protocol);
+        Assert.IsNull(file.Candidates.Single().Refusal);
     }
 
     [TestMethod]
@@ -56,8 +85,18 @@ public sealed class SessionExchangeTests
         string text = SessionExchange.Write([Full()], null, null, When);
         JsonObject root = JsonNode.Parse(text)!.AsObject();
         Assert.AreEqual("shh-sessions", (string?)root["format"]);
-        Assert.AreEqual(1, (int?)root["version"]);
+        Assert.AreEqual(2, (int?)root["version"]);
         Assert.IsFalse(root.ContainsKey("secrets"));
+    }
+
+    [TestMethod]
+    public void Rdp_passwords_travel_under_their_target()
+    {
+        SavedSession rdp = Rdp() with { Port = 3390 };
+        string text = SessionExchange.Write(
+            [rdp], new Dictionary<string, string> { ["rdp:CORP\\bmr@dc.lan:3390"] = "pw" }, "correct horse", When, Fast);
+        IReadOnlyDictionary<string, string> back = SessionExchange.Read(text).Secrets!.Decrypt("correct horse");
+        Assert.AreEqual("pw", back["rdp:CORP\\bmr@dc.lan:3390"]);
     }
 
     [TestMethod]
@@ -129,7 +168,7 @@ public sealed class SessionExchangeTests
     [TestMethod]
     [DataRow("not json")]
     [DataRow("""{"format":"something-else","version":1,"sessions":[]}""")]
-    [DataRow("""{"format":"shh-sessions","version":2,"sessions":[]}""")]
+    [DataRow("""{"format":"shh-sessions","version":3,"sessions":[]}""")]
     [DataRow("""{"format":"shh-sessions","version":1}""")]
     [DataRow("""{"version":2,"sessions":[]}""")]
     public void Other_files_are_refused(string text)

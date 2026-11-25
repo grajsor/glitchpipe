@@ -18,7 +18,8 @@ public sealed record SecureCrtContext(
 /// <summary>
 /// SecureCRT's sessions (PLAN.md 4.3): <c>Config\Sessions\**\*.ini</c>, the
 /// folder the session's directory. Only read; its stored passwords are not
-/// imported. <see cref="Parse"/> maps one file and is all the logic.
+/// imported. <see cref="Parse"/> maps one file (SSH2 or RDP) and is all the
+/// logic.
 /// </summary>
 public static class SecureCrtImport
 {
@@ -102,6 +103,11 @@ public static class SecureCrtImport
         string folder = Folder(relativePath, notes);
         string user = values.GetValueOrDefault("Username", string.Empty).Trim();
         string host = values.GetValueOrDefault("Hostname", string.Empty).Trim();
+        string protocol = values.GetValueOrDefault("Protocol Name", "SSH2");
+        if (protocol.Equals("RDP", StringComparison.OrdinalIgnoreCase))
+        {
+            return ParseRdp(name, folder, user, host, values, notes);
+        }
 
         var session = new SavedSession
         {
@@ -126,7 +132,6 @@ public static class SecureCrtImport
             notes.Add("forwarding not imported");
         }
 
-        string protocol = values.GetValueOrDefault("Protocol Name", "SSH2");
         if (!protocol.Equals("SSH2", StringComparison.OrdinalIgnoreCase))
         {
             return new ImportCandidate(session, notes, $"{protocol} session, not ssh");
@@ -135,6 +140,83 @@ public static class SecureCrtImport
         return host.Length == 0
             ? new ImportCandidate(session, notes, "no host name")
             : new ImportCandidate(session, notes);
+    }
+
+    /// <summary>
+    /// SecureCRT's RDP sessions (PLAN.md 3.13): its RDP settings, no key or
+    /// terminal. It has no RDP port setting, so the port is the <c>:port</c> in
+    /// <c>Hostname</c> or mstsc's 3389.
+    /// </summary>
+    private static ImportCandidate ParseRdp(
+        string name,
+        string folder,
+        string user,
+        string rawHost,
+        Dictionary<string, string> values,
+        List<string> notes)
+    {
+        string host = rawHost;
+        int port = SavedSession.DefaultRdpPort;
+        int colon = host.LastIndexOf(':');
+        if (colon > 0 && !host.Contains('[', StringComparison.Ordinal) &&
+            int.TryParse(host[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int typedPort) &&
+            typedPort is >= 1 and <= 65535)
+        {
+            host = host[..colon];
+            port = typedPort;
+        }
+
+        if (host.Length == 0)
+        {
+            return new ImportCandidate(
+                new SavedSession { Name = name, Folder = folder },
+                notes,
+                "no host name");
+        }
+
+        var session = new SavedSession
+        {
+            Name = name,
+            Folder = folder,
+            Host = host,
+            Port = port,
+            User = user,
+            AskUser = user.Length == 0,
+            Auth = SavedSessionAuth.Password,
+            Protocol = SessionProtocol.Rdp,
+            Rdp = new RdpSettings
+            {
+                Clipboard = Hex(values, "RDP Redirect Clipboard", 1) == 1,
+                Drives = Hex(values, "RDP Redirect Drives", 0) == 1,
+                Printers = Hex(values, "RDP Redirect Printers", 1) == 1,
+                SmartCards = Hex(values, "RDP Allow Smart Card Authentication", 0) == 1,
+                Audio = Hex(values, "RDP Redirect Audio", 0) switch
+                {
+                    1 => RdpAudio.Remote,
+                    2 => RdpAudio.Off,
+                    _ => RdpAudio.Here,
+                },
+                Keys = Hex(values, "RDP Redirect Keyboard Shortcuts", 0) switch
+                {
+                    1 => RdpKeys.Remote,
+                    2 => RdpKeys.FullScreen,
+                    _ => RdpKeys.Here,
+                },
+            },
+            Jump = Jump(values.GetValueOrDefault("Firewall Name", "None"), notes),
+        };
+
+        if (values.GetValueOrDefault("Credential Title", string.Empty).Trim() is { Length: > 0 } credential)
+        {
+            notes.Add($"uses SecureCRT credential {credential}: enter user and password");
+        }
+
+        if (Hex(values, "RDP Connect To Administrative Console", 0) == 1)
+        {
+            notes.Add("administrative console not imported");
+        }
+
+        return new ImportCandidate(session, notes);
     }
 
     /// <summary>

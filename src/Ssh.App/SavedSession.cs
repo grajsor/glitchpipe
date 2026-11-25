@@ -13,6 +13,43 @@ public enum SavedSessionAuth
     Agent,
 }
 
+/// <summary>What a saved session connects with: SSH (the default) or RDP.</summary>
+public enum SessionProtocol
+{
+    Ssh,
+    Rdp,
+}
+
+public enum RdpAudio
+{
+    Here,
+    Remote,
+    Off,
+}
+
+public enum RdpKeys
+{
+    Here,
+    Remote,
+    FullScreen,
+}
+
+/// <summary>An RDP session's settings (PLAN.md 3.13); the defaults follow mstsc, except keys.</summary>
+public sealed record RdpSettings
+{
+    public bool Clipboard { get; init; } = true;
+
+    public bool Drives { get; init; }
+
+    public bool Printers { get; init; } = true;
+
+    public bool SmartCards { get; init; }
+
+    public RdpAudio Audio { get; init; } = RdpAudio.Here;
+
+    public RdpKeys Keys { get; init; } = RdpKeys.Remote;
+}
+
 public static class TerminalTypes
 {
     public const string Default = "xterm-256color";
@@ -57,6 +94,15 @@ public sealed record SavedSession
 
     /// <summary>Opened in its own tab and connected when the app starts (PLAN.md 3.6).</summary>
     public bool Startup { get; init; }
+
+    /// <summary>SSH or RDP (PLAN.md 3.13).</summary>
+    public SessionProtocol Protocol { get; init; } = SessionProtocol.Ssh;
+
+    /// <summary>The RDP settings; only used when <see cref="Protocol"/> is <see cref="SessionProtocol.Rdp"/>.</summary>
+    public RdpSettings Rdp { get; init; } = new();
+
+    /// <summary>mstsc's default port; the record's <see cref="Port"/> default stays SSH's 22.</summary>
+    public const int DefaultRdpPort = 3389;
 
     /// <summary>Terminal font family; empty means the settings page's default.</summary>
     public string Font { get; init; } = string.Empty;
@@ -240,6 +286,10 @@ public sealed record SavedSession
     [JsonIgnore]
     public string Target => TargetOf(EffectiveUser, Host, Port);
 
+    /// <summary>The Credential Manager target of an RDP password: <c>rdp:user@host[:port]</c>.</summary>
+    [JsonIgnore]
+    public string RdpCredentialTarget => "rdp:" + TargetOf(User, Host, Port);
+
     [JsonIgnore]
     public string AuthDisplay => AuthName(Auth);
 
@@ -293,9 +343,17 @@ public sealed record SavedSession
         return true;
     }
 
-    public static bool TryValidate(SavedSession session, out string error)
+    public static bool TryValidate(SavedSession session, out string error) =>
+        TryValidate(session, [], out error);
+
+    /// <summary>
+    /// The same checks, plus that a jump host names an <c>ssh</c> session (an
+    /// RDP session cannot be jumped through either way).
+    /// </summary>
+    public static bool TryValidate(SavedSession session, IReadOnlyList<SavedSession> all, out string error)
     {
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(all);
 
         string name = session.Name.Trim();
         if (name.Length is 0 or > 60 || name.Any(char.IsControl))
@@ -343,6 +401,87 @@ public sealed record SavedSession
             return false;
         }
 
+        if (session.Protocol == SessionProtocol.Rdp)
+        {
+            if (session.Auth != SavedSessionAuth.Password)
+            {
+                error = "rdp sessions log in with a password";
+                return false;
+            }
+
+            if (!string.Equals(session.Terminal, TerminalTypes.Default, StringComparison.Ordinal))
+            {
+                error = "terminal does not apply to an rdp session";
+                return false;
+            }
+
+            if (session.Forwards.Trim().Length > 0)
+            {
+                error = "forwards do not apply to an rdp session";
+                return false;
+            }
+
+            if (session.Proxy.Trim().Length > 0)
+            {
+                error = "proxy does not apply to an rdp session";
+                return false;
+            }
+
+            if (session.X11.Trim().Length > 0)
+            {
+                error = "x11 does not apply to an rdp session";
+                return false;
+            }
+
+            if (session.ForwardAgent)
+            {
+                error = "agent forwarding does not apply to an rdp session";
+                return false;
+            }
+
+            if (session.Environment.Trim().Length > 0)
+            {
+                error = "environment does not apply to an rdp session";
+                return false;
+            }
+
+            if (session.KeyPath.Length > 0)
+            {
+                error = "key path does not apply to an rdp session";
+                return false;
+            }
+
+            if (session.DelegateKerberos)
+            {
+                error = "kerberos delegation does not apply to an rdp session";
+                return false;
+            }
+
+            if (session.KeepAlive is not null)
+            {
+                error = "keepalive does not apply to an rdp session";
+                return false;
+            }
+
+            if (session.Compression is not null)
+            {
+                error = "compression does not apply to an rdp session";
+                return false;
+            }
+
+            if (session.Font.Trim().Length > 0)
+            {
+                error = "font does not apply to an rdp session";
+                return false;
+            }
+
+            if (session.FontSize != 0)
+            {
+                error = "font size does not apply to an rdp session";
+                return false;
+            }
+        }
+
         if (session.Auth == SavedSessionAuth.Key)
         {
             if (session.KeyPath.Length > 1024 || session.KeyPath.Any(char.IsControl))
@@ -384,6 +523,14 @@ public sealed record SavedSession
             return false;
         }
 
+        if (session.Jump.Length > 0 &&
+            all.FirstOrDefault(other => string.Equals(other.Name.Trim(), session.Jump.Trim(), StringComparison.OrdinalIgnoreCase)) is { } jumpTarget &&
+            jumpTarget.Protocol != SessionProtocol.Ssh)
+        {
+            error = "jump host must be an ssh session";
+            return false;
+        }
+
         if (session.Font.Length > 0 && !AppSettings.IsFontName(session.Font))
         {
             error = "font must be a font family name";
@@ -406,7 +553,7 @@ public sealed record SavedSession
         Folder = Folder.Trim(),
         Host = Host.Trim(),
         User = User.Trim(),
-        KeyPath = Auth == SavedSessionAuth.Key ? KeyPath.Trim() : string.Empty,
+        KeyPath = Auth == SavedSessionAuth.Key || Protocol == SessionProtocol.Rdp ? KeyPath.Trim() : string.Empty,
         Terminal = string.IsNullOrWhiteSpace(Terminal) ? TerminalTypes.Default : Terminal.Trim(),
         Font = Font.Trim(),
         Environment = Environment.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
@@ -425,13 +572,13 @@ public sealed record SavedSessionLoadResult(
 
 /// <summary>
 /// Reads and writes <c>%APPDATA%\ssh\sessions.json</c>. The file is metadata
-/// only; <see cref="Ssh.App.SavedSession"/> has no secret fields. Version 1
-/// files are read and upgraded on the first save, keeping one
-/// <c>sessions.v1.json</c> backup.
+/// only; <see cref="Ssh.App.SavedSession"/> has no secret fields. Version 1 and
+/// 2 files are read and upgraded on the first save, keeping one
+/// <c>sessions.v1.json</c> / <c>sessions.v2.json</c> backup.
 /// </summary>
 public sealed class SavedSessionStore
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
     public const int MaxSessions = 100;
 
     internal static readonly JsonSerializerOptions JsonOptions = new()
@@ -466,7 +613,10 @@ public sealed class SavedSessionStore
         }
     }
 
-    public string BackupPath => Path.Combine(Path.GetDirectoryName(FilePath)!, "sessions.v1.json");
+    public string BackupPath => BackupPathFor(1);
+
+    /// <summary>Where the one backup of a file loaded at <paramref name="version"/> goes.</summary>
+    public string BackupPathFor(int version) => Path.Combine(Path.GetDirectoryName(FilePath)!, $"sessions.v{version}.json");
 
     public SavedSessionLoadResult Load()
     {
@@ -500,7 +650,7 @@ public sealed class SavedSessionStore
             return new SavedSessionLoadResult([], $"{FileName} is not valid saved-session JSON", FileExists: true, _loadedVersion);
         }
 
-        if (file is null || file.Version is not (1 or 2) || file.Sessions is null)
+        if (file is null || file.Version is not (1 or 2 or 3) || file.Sessions is null)
         {
             _loadedVersion = 0;
             return new SavedSessionLoadResult([], $"{FileName} has an unsupported version", FileExists: true, _loadedVersion);
@@ -542,9 +692,9 @@ public sealed class SavedSessionStore
             throw new InvalidOperationException(error);
         }
 
-        if (_loadedVersion == 1 && File.Exists(FilePath) && !File.Exists(BackupPath))
+        if (_loadedVersion is 1 or 2 && File.Exists(FilePath) && !File.Exists(BackupPathFor(_loadedVersion)))
         {
-            File.Copy(FilePath, BackupPath);
+            File.Copy(FilePath, BackupPathFor(_loadedVersion));
         }
 
         Write(prepared);
@@ -643,6 +793,7 @@ public sealed class SavedSessionStore
         SavedSessionAuth auth = json.Auth ?? SavedSessionAuth.Key;
         string keyPath = json.KeyPath ?? string.Empty;
         string terminal = string.IsNullOrWhiteSpace(json.Terminal) ? TerminalTypes.Default : json.Terminal;
+        SessionProtocol protocol = version == 1 ? SessionProtocol.Ssh : json.Protocol ?? SessionProtocol.Ssh;
 
         if (version == 1)
         {
@@ -679,11 +830,23 @@ public sealed class SavedSessionStore
             Name = name,
             Folder = json.Folder ?? string.Empty,
             Host = json.Host ?? string.Empty,
-            Port = json.Port ?? 22,
+            Port = json.Port ?? (protocol == SessionProtocol.Rdp ? SavedSession.DefaultRdpPort : 22),
             User = json.User ?? string.Empty,
             Auth = auth,
             KeyPath = keyPath,
             Terminal = terminal,
+            Protocol = protocol,
+            Rdp = protocol == SessionProtocol.Rdp
+                ? new RdpSettings
+                {
+                    Clipboard = json.Rdp?.Clipboard ?? true,
+                    Drives = json.Rdp?.Drives ?? false,
+                    Printers = json.Rdp?.Printers ?? true,
+                    SmartCards = json.Rdp?.SmartCards ?? false,
+                    Audio = json.Rdp?.Audio ?? RdpAudio.Here,
+                    Keys = json.Rdp?.Keys ?? RdpKeys.Remote,
+                }
+                : new RdpSettings(),
             Startup = json.Startup ?? false,
             AskUser = json.AskUser ?? false,
             Font = json.Font ?? string.Empty,
@@ -712,7 +875,7 @@ public sealed class SavedSessionStore
         foreach (SavedSession session in sessions)
         {
             SavedSession normalized = session.Normalized();
-            if (!TryValidate(normalized, out string reason))
+            if (!TryValidate(normalized, sessions, out string reason))
             {
                 prepared = [];
                 error = reason;
@@ -752,8 +915,8 @@ public sealed class SavedSessionStore
         return true;
     }
 
-    private static bool TryValidate(SavedSession session, out string error) =>
-        SavedSession.TryValidate(session, out error);
+    private static bool TryValidate(SavedSession session, IReadOnlyList<SavedSession> all, out string error) =>
+        SavedSession.TryValidate(session, all, out error);
 
     private static bool TryValidateFolder(string folder, out string error)
     {
@@ -778,6 +941,18 @@ public sealed class SavedSessionStore
         Auth = session.Auth,
         KeyPath = session.KeyPath,
         Terminal = session.Terminal,
+        Protocol = session.Protocol,
+        Rdp = session.Protocol == SessionProtocol.Rdp
+            ? new RdpJson
+            {
+                Clipboard = session.Rdp.Clipboard,
+                Drives = session.Rdp.Drives,
+                Printers = session.Rdp.Printers,
+                SmartCards = session.Rdp.SmartCards,
+                Audio = session.Rdp.Audio,
+                Keys = session.Rdp.Keys,
+            }
+            : null,
         Startup = session.Startup,
         AskUser = session.AskUser,
         Font = session.Font,
@@ -822,6 +997,11 @@ public sealed class SavedSessionStore
 
         public string? Terminal { get; init; }
 
+        public SessionProtocol? Protocol { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public RdpJson? Rdp { get; init; }
+
         public bool? AskUser { get; init; }
 
         public string? Font { get; init; }
@@ -851,5 +1031,20 @@ public sealed class SavedSessionStore
         // Version 1 only.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Target { get; init; }
+    }
+
+    internal sealed class RdpJson
+    {
+        public bool? Clipboard { get; init; }
+
+        public bool? Drives { get; init; }
+
+        public bool? Printers { get; init; }
+
+        public bool? SmartCards { get; init; }
+
+        public RdpAudio? Audio { get; init; }
+
+        public RdpKeys? Keys { get; init; }
     }
 }

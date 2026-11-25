@@ -2,10 +2,10 @@
 # tests/sshd/down.sh - stop only the sshd instances up.sh started.
 # Never runs pkill sshd: the user's own daemons must survive (TOOLING.md).
 #
-# up.sh records the listening sshd pid. A listening sshd forks one session
-# process per connection, which in turn owns the user's shell: all of them are
-# descendants of that pid, so the tree is stopped deepest-first and no process
-# outside the fixture is touched.
+# up.sh records the listening sshd pid and the xrdp/xrdp-sesman pids. A
+# listening daemon forks one session process per connection, which in turn owns
+# the user's shell: all of them are descendants of that pid, so the tree is
+# stopped deepest-first and no process outside the fixture is touched.
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT="$PWD/out"
