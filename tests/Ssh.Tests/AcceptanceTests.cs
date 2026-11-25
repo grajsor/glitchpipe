@@ -2896,6 +2896,101 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Closing_an_rdp_tab_while_its_tunnel_opens_leaves_nothing_behind()
+    {
+        await using var relay = new TcpRelay(2222, holdUpstream: true);
+        SeedSlowTunnelSessions(relay);
+
+        await using AppDriver app = await StartAsync();
+        await OpenSlowTunnelAsync(app);
+
+        // The tab says what it is doing, and Connect is spent, before the jump
+        // host has finished connecting.
+        await AppDriver.WaitAsync(() => relay.Accepted == 1, TimeSpan.FromSeconds(5), "the jump host connection");
+        string status = app.Text("StatusLine");
+        bool enabled = app.Get("ConnectButton").Current.IsEnabled;
+        Note($"opening: accepted={relay.Accepted} status='{status}' connectEnabled={enabled}");
+        Assert.IsFalse(enabled, "Connect is disabled while the tunnel opens");
+        StringAssert.StartsWith(status, "connecting to 127.0.0.1 via slow");
+
+        // One Connect click opens one tunnel while it is still opening.
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        Assert.AreEqual(1, relay.Accepted, "the same click cannot start a second tunnel");
+
+        // The other tab keeps the app up. The connecting tab may not ask.
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        if (app.IsShown("ConfirmCancelButton"))
+        {
+            Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+            app.ConfirmYes();
+        }
+
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the rdp tab to close");
+        relay.Release();
+        await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(10), "the app to close its jump connection");
+        Assert.IsNull(app.Dialog(), "no dialog after the tab closed");
+        Assert.IsFalse(app.HasExited, "the app is still up");
+    }
+
+    [TestMethod]
+    public async Task Closing_the_app_while_an_rdp_tunnel_opens_exits_cleanly()
+    {
+        await using var relay = new TcpRelay(2222, holdUpstream: true);
+        SeedSlowTunnelSessions(relay);
+
+        await using AppDriver app = await StartAsync();
+        await OpenSlowTunnelAsync(app);
+        await AppDriver.WaitAsync(() => relay.Accepted == 1, TimeSpan.FromSeconds(5), "the jump host connection");
+
+        // Closing a window with no connected tab does not ask; confirm if it does.
+        app.Close();
+        await AppDriver.WaitAsync(
+            () => app.HasExited || app.IsShown("ConfirmCancelButton"),
+            Short,
+            "the window to close or ask");
+        if (!app.HasExited)
+        {
+            _ = await app.WaitConfirmAsync();
+            app.ConfirmYes();
+        }
+
+        relay.Release();
+        await AppDriver.WaitAsync(() => app.HasExited, TimeSpan.FromSeconds(10), "the app to exit");
+        await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(10), "the app to close its jump connection");
+    }
+
+    /// <summary>
+    /// Task 5's slow jump host: the relay holds sshd's banner, so the tunnel
+    /// cannot finish until <see cref="TcpRelay.Release"/>.
+    /// </summary>
+    private void SeedSlowTunnelSessions(TcpRelay relay)
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "keys"));
+        File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
+        string hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ')[..2] is [string type, string blob]
+            ? $"[127.0.0.1]:{relay.Port} {type} {blob}\n"
+            : throw new InvalidOperationException("the fixture host key is not a public key line");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), hostKey);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "slow", "folder": "", "host": "127.0.0.1", "port": {{relay.Port}}, "user": "sshtest",
+                "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
+              { "name": "xrdp-slow", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "jump": "slow", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+    }
+
+    /// <summary>A second tab keeps the app up; the first opens xrdp-slow through the held tunnel.</summary>
+    private static async Task OpenSlowTunnelAsync(AppDriver app)
+    {
+        app.Invoke("NewTabButton");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a second tab");
+        AppDriver.Click(app.Pills()[0]);
+        await OpenSavedSessionAsync(app, "xrdp-slow");
+    }
+
+    [TestMethod]
     [TestCategory("Regression")] // leg B can take minutes
     public async Task Rdp_a_dropped_connection_never_hangs_on_reconnecting()
     {
@@ -3177,6 +3272,7 @@ public sealed partial class AcceptanceTests
             () => app.Text("MessageLine") == "jump host modern needs a saved password (or key, agent or kerberos auth)",
             Short,
             "the jump password message");
+        Assert.IsTrue(app.Get("ConnectButton").Current.IsEnabled, "a failed jump leaves Connect usable");
     }
 
     [TestMethod]

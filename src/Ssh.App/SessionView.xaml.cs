@@ -1661,10 +1661,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        string connectHost = session.Host;
-        int connectPort = session.Port;
-        Session? tunnel = null;
-        string via = string.Empty;
+        // The jump host is looked up before the tab says it is connecting: a
+        // missing or non-ssh jump is an answer, not a connection attempt.
+        JumpHost? jump = null;
         if (session.Jump.Length > 0)
         {
             LoadSavedSessions();
@@ -1675,13 +1674,33 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return false;
             }
 
-            if (!jumpSession.TryAsJump(out JumpHost? jump, out string jumpError) || jump is null)
+            if (!jumpSession.TryAsJump(out jump, out string jumpError) || jump is null)
             {
                 ShowSavedSessions();
                 ShowMessage(jumpError, "Bad");
                 return false;
             }
+        }
 
+        // The user, password and jump checks passed. The tunnel can take
+        // seconds, so the tab shows the attempt now: a second click cannot
+        // start a second tunnel, and a closed tab is caught after the await.
+        _connecting = true;
+        _askedField = null;
+        ConnectButton.IsEnabled = false;
+        SetBadge("connecting", AccBrush);
+        ShowMessage(string.Empty, "Dim");
+        StatusText.Text = jump is null
+            ? $"connecting to {session.Host}"
+            : $"connecting to {session.Host} via {session.Jump}";
+        StatusText.Foreground = DimBrush;
+
+        string connectHost = session.Host;
+        int connectPort = session.Port;
+        Session? tunnel = null;
+        string via = string.Empty;
+        if (jump is not null)
+        {
             tunnel = new Session();
             try
             {
@@ -1692,10 +1711,28 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             catch (SshConnectException ex)
             {
                 await tunnel.DisposeAsync();
+                _connecting = false;
+                ConnectButton.IsEnabled = true;
+                ClearBadge();
+                StatusText.Text = "not connected";
+                StatusText.Foreground = DimBrush;
                 ShowSavedSessions();
                 ShowMessage(ex.Message, "Bad");
                 return false;
             }
+        }
+
+        if (_disposed)
+        {
+            // The tab closed while the jump host connected: the tunnel is
+            // stored nowhere, so it is disposed and the dead tab's UI is left alone.
+            _connecting = false;
+            if (tunnel is not null)
+            {
+                await tunnel.DisposeAsync();
+            }
+
+            return false;
         }
 
         DisposeRdpTunnel();
@@ -1703,14 +1740,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _rdpVia = via;
 
         var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default);
-        _connecting = true;
-        _askedField = null;
-        ConnectButton.IsEnabled = false;
-        SetBadge("connecting", AccBrush);
-        ShowMessage(string.Empty, "Dim");
-        StatusText.Text = $"connecting to {session.Host}";
-        StatusText.Foreground = DimBrush;
-
         var view = new RdpView();
         view.StatusChanged += OnRdpStatus;
         view.Ended += OnRdpEnded;
