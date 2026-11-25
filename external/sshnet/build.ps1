@@ -31,8 +31,10 @@ try {
     git apply --whitespace=nowarn (Join-Path $PSScriptRoot 'fkshh.patch')
     if ($LASTEXITCODE -ne 0) { throw "fkshh.patch does not apply ($LASTEXITCODE)" }
 
-    # Upstream pins SDK 10.0.x; this repository builds with .NET 11.
-    Remove-Item global.json
+    # Upstream pins SDK 10.0.x; this repository builds with .NET 11. Its nuget.config
+    # names the source "nuget", which the repository's packageSourceMapping does not
+    # map (only "nuget.org" and "sshnet-fkshh"), so restore would find no source.
+    Remove-Item global.json, nuget.config
     # Git versioning off: the version comes from the patched version.json.
     dotnet pack src\Renci.SshNet -c Release -p:TargetFrameworks=net10.0 `
         -p:NBGV_GitEngine=Disabled -p:PublicRelease=true -o $packages
