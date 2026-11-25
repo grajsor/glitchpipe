@@ -7,6 +7,85 @@ namespace Ssh.Tests;
 [TestClass]
 public sealed class SessionValidationTests
 {
+    private static SavedSession Rdp() => new()
+    {
+        Name = "dc",
+        Host = "dc.lan",
+        Port = SavedSession.DefaultRdpPort,
+        User = @"CORP\bmr",
+        Auth = SavedSessionAuth.Password,
+        Protocol = SessionProtocol.Rdp,
+    };
+
+    [TestMethod]
+    public void Rdp_sessions_log_in_with_a_password()
+    {
+        Assert.IsFalse(SavedSession.TryValidate(Rdp() with { Auth = SavedSessionAuth.Key }, out string error));
+        Assert.AreEqual("rdp sessions log in with a password", error);
+        Assert.IsTrue(SavedSession.TryValidate(Rdp(), out _));
+    }
+
+    [TestMethod]
+    [DataRow("terminal")]
+    [DataRow("forwards")]
+    [DataRow("proxy")]
+    [DataRow("x11")]
+    [DataRow("agent forwarding")]
+    [DataRow("environment")]
+    [DataRow("key path")]
+    [DataRow("kerberos delegation")]
+    [DataRow("keepalive")]
+    [DataRow("compression")]
+    [DataRow("font")]
+    [DataRow("font size")]
+    public void Ssh_only_fields_do_not_apply_to_rdp(string field)
+    {
+        SavedSession session = field switch
+        {
+            "terminal" => Rdp() with { Terminal = TerminalTypes.Xterm },
+            "forwards" => Rdp() with { Forwards = "D 1080" },
+            "proxy" => Rdp() with { Proxy = "socks5://p:1080" },
+            "x11" => Rdp() with { X11 = "localhost:0" },
+            "agent forwarding" => Rdp() with { ForwardAgent = true },
+            "environment" => Rdp() with { Environment = "A=b" },
+            "key path" => Rdp() with { KeyPath = "~/.ssh/id" },
+            "kerberos delegation" => Rdp() with { DelegateKerberos = true },
+            "keepalive" => Rdp() with { KeepAlive = 5 },
+            "compression" => Rdp() with { Compression = true },
+            "font" => Rdp() with { Font = "Consolas" },
+            _ => Rdp() with { FontSize = 12 },
+        };
+
+        Assert.IsFalse(SavedSession.TryValidate(session, out string error), field);
+        StringAssert.StartsWith(error, field);
+        StringAssert.Contains(error, "apply to an rdp session");
+    }
+
+    [TestMethod]
+    public void A_jump_host_must_be_an_ssh_session()
+    {
+        SavedSession rdpJump = Rdp() with { Name = "other" };
+        SavedSession sshJump = rdpJump with { Name = "bastion", Protocol = SessionProtocol.Ssh, Auth = SavedSessionAuth.Key };
+
+        Assert.IsFalse(SavedSession.TryValidate(Rdp() with { Jump = "other" }, [rdpJump], out string error));
+        Assert.AreEqual("jump host must be an ssh session", error);
+
+        SavedSession sshThroughRdp = sshJump with { Name = "web", Jump = "other" };
+        Assert.IsFalse(SavedSession.TryValidate(sshThroughRdp, [rdpJump, sshThroughRdp], out error));
+        Assert.AreEqual("jump host must be an ssh session", error);
+
+        SavedSession throughSsh = Rdp() with { Jump = "bastion" };
+        Assert.IsTrue(SavedSession.TryValidate(throughSsh, [sshJump, throughSsh], out _));
+        Assert.IsTrue(SavedSession.TryValidate(throughSsh with { Protocol = SessionProtocol.Ssh }, [sshJump, throughSsh], out _));
+    }
+
+    [TestMethod]
+    public void Rdp_credential_target()
+    {
+        SavedSession session = Rdp() with { User = "bmr", Host = "dc.lan", Port = 3389 };
+        Assert.AreEqual("rdp:bmr@dc.lan:3389", session.RdpCredentialTarget);
+    }
+
     [TestMethod]
     public async Task Unknown_terminal_type_is_rejected_before_network()
     {

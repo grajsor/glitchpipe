@@ -9,7 +9,7 @@ namespace Ssh.Tests;
 public sealed class SavedSessionStoreTests
 {
     private static readonly string[] SessionProperties =
-        ["name", "folder", "host", "port", "user", "auth", "keyPath", "terminal", "startup", "askUser", "font", "fontSize", "keepAlive", "compression", "environment", "forwards", "proxy", "jump", "forwardAgent", "x11", "delegateKerberos"];
+        ["name", "folder", "host", "port", "user", "auth", "keyPath", "terminal", "startup", "askUser", "font", "fontSize", "keepAlive", "compression", "environment", "forwards", "proxy", "jump", "forwardAgent", "x11", "delegateKerberos", "protocol"];
 
     [TestMethod]
     public void Startup_is_saved_and_missing_means_false()
@@ -91,6 +91,90 @@ public sealed class SavedSessionStoreTests
         Assert.IsTrue(SavedSession.MatchesFilter(session, "NASTY nas"));
         Assert.IsFalse(SavedSession.MatchesFilter(session, "home work"));
         Assert.IsFalse(SavedSession.MatchesFilter(session, "missing"));
+    }
+
+    private static SavedSession Rdp() => new()
+    {
+        Name = "dc",
+        Host = "dc.lan",
+        Port = SavedSession.DefaultRdpPort,
+        User = @"CORP\bmr",
+        Auth = SavedSessionAuth.Password,
+        Protocol = SessionProtocol.Rdp,
+    };
+
+    [TestMethod]
+    public void A_version_2_file_is_ssh_and_saves_as_version_3_with_a_backup()
+    {
+        const string version2 = """
+            {
+              "version": 2,
+              "sessions": [
+                { "name": "nas", "folder": "", "host": "nas.lan", "port": 22, "user": "bmr",
+                  "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" }
+              ]
+            }
+            """;
+        Write(version2);
+        var store = Store;
+        SavedSessionLoadResult loaded = store.Load();
+        Assert.IsNull(loaded.Error);
+        Assert.AreEqual(2, loaded.Version);
+        Assert.AreEqual(SessionProtocol.Ssh, loaded.Sessions.Single().Protocol);
+
+        store.Save(loaded.Sessions);
+        string saved = File.ReadAllText(_path);
+        StringAssert.Contains(saved, "\"version\": 3");
+        StringAssert.Contains(saved, "\"protocol\": \"ssh\"");
+        Assert.IsFalse(saved.Contains("\"rdp\"", StringComparison.Ordinal), "an ssh session has no rdp block");
+        string backupPath = Path.Combine(_directory, "sessions.v2.json");
+        Assert.AreEqual(version2, File.ReadAllText(backupPath));
+
+        store.Save(loaded.Sessions);
+        Assert.AreEqual(version2, File.ReadAllText(backupPath), "the backup is written once");
+    }
+
+    [TestMethod]
+    public void An_rdp_session_round_trips()
+    {
+        var store = Store;
+        SavedSession session = Rdp() with
+        {
+            Rdp = new RdpSettings { Drives = true, Audio = RdpAudio.Off, Keys = RdpKeys.FullScreen },
+        };
+        store.Save([session]);
+
+        SavedSession loaded = store.Load().Sessions.Single();
+
+        Assert.AreEqual(session, loaded);
+        string json = File.ReadAllText(_path);
+        StringAssert.Contains(json, "\"protocol\": \"rdp\"");
+        StringAssert.Contains(json, "\"rdp\"");
+        StringAssert.Contains(json, "\"drives\": true");
+        StringAssert.Contains(json, "\"audio\": \"off\"");
+        StringAssert.Contains(json, "\"keys\": \"fullScreen\"");
+    }
+
+    [TestMethod]
+    public void An_rdp_file_with_an_ssh_only_field_is_refused_not_cleared()
+    {
+        const string version3 = """
+            {
+              "version": 3,
+              "sessions": [
+                { "name": "dc", "folder": "", "host": "dc.lan", "port": 3389, "user": "bmr",
+                  "auth": "password", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color",
+                  "protocol": "rdp", "rdp": {} }
+              ]
+            }
+            """;
+        Write(version3);
+
+        SavedSessionLoadResult loaded = Store.Load();
+
+        Assert.IsNotNull(loaded.Error);
+        StringAssert.Contains(loaded.Error, "key path does not apply to an rdp session");
+        Assert.AreEqual(version3, File.ReadAllText(_path), "a bad file is reported, not changed");
     }
 
     [TestMethod]
@@ -186,7 +270,7 @@ public sealed class SavedSessionStoreTests
         SavedSessionLoadResult loaded = store.Load();
 
         Assert.IsNull(loaded.Error);
-        Assert.AreEqual(2, loaded.Version);
+        Assert.AreEqual(3, loaded.Version);
         CollectionAssert.AreEqual(sessions, loaded.Sessions.ToArray());
         Assert.AreEqual("bmr@nas.lan", loaded.Sessions[0].Target);
         Assert.AreEqual("root@pi:2200", loaded.Sessions[1].Target);
@@ -329,7 +413,7 @@ public sealed class SavedSessionStoreTests
 
         store.Save(loaded.Sessions);
         Assert.AreEqual(version1, File.ReadAllText(store.BackupPath));
-        Assert.IsTrue(File.ReadAllText(_path).Contains("\"version\": 2", StringComparison.Ordinal));
+        Assert.IsTrue(File.ReadAllText(_path).Contains("\"version\": 3", StringComparison.Ordinal));
 
         string backup = File.ReadAllText(store.BackupPath);
         store.Save([loaded.Sessions[0]]);
@@ -405,14 +489,14 @@ public sealed class SavedSessionStoreTests
     }
 
     [TestMethod]
-    public void Save_is_atomic_and_writes_version_2()
+    public void Save_is_atomic_and_writes_version_3()
     {
         var store = Store;
         store.Save([Session()]);
 
         Assert.IsTrue(File.Exists(_path));
         Assert.IsFalse(File.Exists(_path + ".tmp"));
-        Assert.IsTrue(File.ReadAllText(_path).Contains("\"version\": 2", StringComparison.Ordinal));
+        Assert.IsTrue(File.ReadAllText(_path).Contains("\"version\": 3", StringComparison.Ordinal));
     }
 
     [TestMethod]
