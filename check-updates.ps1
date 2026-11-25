@@ -64,9 +64,11 @@ if (Test-Path (Join-Path $root 'global.json')) {
 
 # One short probe bounds the cost of an offline build: without it each check
 # would wait out its own timeout.
+# -UseBasicParsing: Windows PowerShell 5.1 otherwise stops at a security
+# prompt about running page scripts, and an unattended build hangs there.
 $online = $true
 try {
-    Invoke-WebRequest -Uri 'https://api.nuget.org/v3/index.json' -Method Head -TimeoutSec 5 | Out-Null
+    Invoke-WebRequest -UseBasicParsing -Uri 'https://api.nuget.org/v3/index.json' -Method Head -TimeoutSec 5 | Out-Null
 }
 catch {
     $online = $false
