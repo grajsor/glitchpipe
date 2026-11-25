@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -275,8 +276,24 @@ internal sealed class AppDriver : IAsyncDisposable
             .Select(e => e.Current.Name)
             .Where(n => n.Length > 0));
 
-    public static void Click(AutomationElement element) =>
-        ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+    public static void Click(AutomationElement element)
+    {
+        try
+        {
+            ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ElementNotAvailableException or Win32Exception)
+        {
+            // A native dialog button on a disconnected desktop cannot be
+            // activated through UI Automation; BM_CLICK is a posted message to
+            // the button's own window, the same technique the terminal uses.
+            var hwnd = new IntPtr(element.Current.NativeWindowHandle);
+            if (hwnd == IntPtr.Zero || !PostMessage(hwnd, 0x00F5, 0, 0))
+            {
+                throw;
+            }
+        }
+    }
 
     /// <summary>The app's native MessageBox, if one is open.</summary>
     public AutomationElement? Dialog()
@@ -412,6 +429,24 @@ internal sealed class AppDriver : IAsyncDisposable
             TimeSpan.FromSeconds(10),
             "the file name box");
         return box!;
+    }
+
+    /// <summary>
+    /// Answers the RDP control's certificate warning with Yes, as a user does.
+    /// The "don't ask me again" box is never touched.
+    /// </summary>
+    public async Task AnswerRdpCertificateAsync(TimeSpan timeout)
+    {
+        AutomationElement dialog = await WaitDialogAsync(timeout);
+        string text = DialogText(dialog);
+        if (!text.Contains("certificate", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"expected the RDP certificate dialog, got '{dialog.Current.Name}': {text}");
+        }
+
+        Click(DialogButton(dialog, "Yes"));
+        await WaitAsync(() => Dialog() is null, TimeSpan.FromSeconds(10), "the certificate dialog to close");
     }
 
     /// <summary>

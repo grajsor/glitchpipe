@@ -73,6 +73,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private readonly ListCollectionView _savedView;
 
     private Session? _session;
+    private RdpView? _rdpView;
     private TerminalControl? _terminal;
     private HwndHost? _terminalHost;
     private IntPtr _terminalHwnd;
@@ -100,6 +101,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         WindowsUserItem.Content = $"Windows user ({Environment.UserName})";
         ShowDefaults();
         ApplyAuthVisibility(); // AuthCombo's first SelectionChanged runs before the rows below it exist
+        ApplyProtocolVisibility();
         FontCombo.Items.Add(DefaultFontItem);
         foreach (string family in MonospaceFonts.All)
         {
@@ -181,12 +183,26 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// The target whose saved password this tab may use: only a linked
     /// password session's, while the form still has that session's target.
     /// </summary>
-    private string? SavedPasswordTarget() =>
-        _linkedSession is { Auth: SavedSessionAuth.Password, Name.Length: > 0 } linked &&
-        TryFormTarget(out string target, out _, split: false) &&
-        string.Equals(target, linked.Target, StringComparison.OrdinalIgnoreCase)
-            ? linked.Target
-            : null;
+    private string? SavedPasswordTarget()
+    {
+        if (_linkedSession is not { Auth: SavedSessionAuth.Password, Name.Length: > 0 } linked ||
+            !TryFormTarget(out string target, out _, split: false))
+        {
+            return null;
+        }
+
+        if (linked.Protocol == SessionProtocol.Rdp)
+        {
+            (string user, _) = RdpDisplay.SplitUser(UserField.Text);
+            string expected = SavedSession.TargetOf(user.Length > 0 ? user : linked.User, linked.Host, linked.Port);
+            return string.Equals(target, expected, StringComparison.OrdinalIgnoreCase) ? linked.RdpCredentialTarget : null;
+        }
+
+        return string.Equals(target, linked.Target, StringComparison.OrdinalIgnoreCase) ? linked.Target : null;
+    }
+
+    private static string CredentialTargetOf(SavedSession session) =>
+        session.Protocol == SessionProtocol.Rdp ? session.RdpCredentialTarget : session.Target;
 
     public void FocusTarget()
     {
@@ -252,6 +268,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _linkedSession = null;
         }
 
+        if (session.Protocol == SessionProtocol.Rdp)
+        {
+            _ = await ConnectRdpAsync(session);
+            return;
+        }
+
         if (session.Auth == SavedSessionAuth.Password &&
             (SavedPasswordTarget() is not { } saved || !SavedPasswords.Exists(saved)))
         {
@@ -267,6 +289,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         if (!IsActive)
         {
+            return;
+        }
+
+        if (IsConnected && _rdpView is not null)
+        {
+            _rdpView.FocusDesktop();
             return;
         }
 
@@ -302,6 +330,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         TerminalCard.Visibility = Visibility.Collapsed;
+        RdpCard.Visibility = Visibility.Collapsed;
         ConnectScreen.Visibility = Visibility.Visible;
         LoadSavedSessions();
     }
@@ -309,7 +338,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void ShowTerminalSurface()
     {
         ConnectScreen.Visibility = Visibility.Collapsed;
+        RdpCard.Visibility = Visibility.Collapsed;
         TerminalCard.Visibility = Visibility.Visible;
+    }
+
+    private void ShowRdpSurface(RdpView view)
+    {
+        ConnectScreen.Visibility = Visibility.Collapsed;
+        TerminalCard.Visibility = Visibility.Collapsed;
+        RdpHost.Content = view;
+        RdpCard.Visibility = Visibility.Visible;
+        RdpCard.UpdateLayout();
     }
 
     private void LoadSavedSessions()
@@ -374,6 +413,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _askedField = null;
         PasswordField.Clear();
         _linkedSession = session;
+        ProtocolCombo.SelectedIndex = (int)session.Protocol;
+        RdpClipboardCheck.IsChecked = session.Rdp.Clipboard;
+        RdpDrivesCheck.IsChecked = session.Rdp.Drives;
+        RdpPrintersCheck.IsChecked = session.Rdp.Printers;
+        RdpSmartCardsCheck.IsChecked = session.Rdp.SmartCards;
+        RdpAudioCombo.SelectedIndex = (int)session.Rdp.Audio;
+        RdpKeysCombo.SelectedIndex = (int)session.Rdp.Keys;
         FormTitle.Text = session.Name.Length > 0 ? session.CardName : "new connection";
         FormName.Text = session.Name;
         FormFolder.Text = session.Folder;
@@ -403,15 +449,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ForwardAgentCheck.IsChecked = session.ForwardAgent;
         X11Field.Text = session.X11;
         DelegateKerberosCheck.IsChecked = session.DelegateKerberos;
-        ShowAdvanced(session.DelegateKerberos || session.KeepAlive is not null || session.Compression is not null || session.Environment.Length > 0 ||
+        ShowAdvanced(session.Protocol == SessionProtocol.Rdp ||
+            session.DelegateKerberos || session.KeepAlive is not null || session.Compression is not null || session.Environment.Length > 0 ||
             session.Forwards.Length > 0 || session.Proxy.Length > 0 || session.Jump.Length > 0 || session.ForwardAgent ||
             session.X11.Length > 0);
         StartupCheck.IsChecked = session.Startup;
         bool saved = session.Auth == SavedSessionAuth.Password && session.Name.Length > 0 &&
-            SavedPasswords.Exists(session.Target);
+            SavedPasswords.Exists(session.Protocol == SessionProtocol.Rdp ? session.RdpCredentialTarget : session.Target);
         SavePasswordCheck.IsChecked = saved;
         PasswordState.Text = saved ? "saved · leave empty to use it" : string.Empty;
         ApplyAuthVisibility();
+        ApplyProtocolVisibility();
         _openingSaved = false;
     }
 
@@ -526,7 +574,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         // The user as typed: an empty one is saved empty (PLAN.md 3.2).
         (_, string host, int port) = Session.ParseTarget("user" + target[target.LastIndexOf('@')..]);
-        var auth = (SavedSessionAuth)AuthCombo.SelectedIndex;
+        bool rdp = IsRdp;
+        var auth = rdp ? SavedSessionAuth.Password : (SavedSessionAuth)AuthCombo.SelectedIndex;
         session = new SavedSession
         {
             Name = name,
@@ -537,22 +586,34 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             AskUser = UserModeCombo.SelectedIndex == 1,
             Auth = auth,
             KeyPath = auth == SavedSessionAuth.Key ? ChosenKey(KeyPathField) : string.Empty,
-            Terminal = _terminalType,
+            Terminal = rdp ? TerminalTypes.Default : _terminalType,
+            Protocol = rdp ? SessionProtocol.Rdp : SessionProtocol.Ssh,
+            Rdp = rdp ? FormRdpSettings() : new RdpSettings(),
             Startup = StartupCheck.IsChecked == true,
-            Font = FormFont(),
-            FontSize = FormFontSize(),
-            KeepAlive = FormKeepAlive(),
-            Compression = FormCompression(),
-            Environment = EnvironmentField.Text,
-            Forwards = ForwardsField.Text,
-            Proxy = ProxyField.Text,
+            Font = rdp ? string.Empty : FormFont(),
+            FontSize = rdp ? 0 : FormFontSize(),
+            KeepAlive = rdp ? null : FormKeepAlive(),
+            Compression = rdp ? null : FormCompression(),
+            Environment = rdp ? string.Empty : EnvironmentField.Text,
+            Forwards = rdp ? string.Empty : ForwardsField.Text,
+            Proxy = rdp ? string.Empty : ProxyField.Text,
             Jump = FormJump(),
-            ForwardAgent = ForwardAgentCheck.IsChecked == true,
-            X11 = X11Field.Text,
-            DelegateKerberos = DelegateKerberosCheck.IsChecked == true,
+            ForwardAgent = !rdp && ForwardAgentCheck.IsChecked == true,
+            X11 = rdp ? string.Empty : X11Field.Text,
+            DelegateKerberos = !rdp && DelegateKerberosCheck.IsChecked == true,
         }.Normalized();
         return SavedSession.TryValidate(session, out error);
     }
+
+    private RdpSettings FormRdpSettings() => new()
+    {
+        Clipboard = RdpClipboardCheck.IsChecked == true,
+        Drives = RdpDrivesCheck.IsChecked == true,
+        Printers = RdpPrintersCheck.IsChecked == true,
+        SmartCards = RdpSmartCardsCheck.IsChecked == true,
+        Audio = (RdpAudio)Math.Clamp(RdpAudioCombo.SelectedIndex, 0, 2),
+        Keys = (RdpKeys)Math.Clamp(RdpKeysCombo.SelectedIndex, 0, 2),
+    };
 
     /// <summary>Empty is null (the default); anything not a number is -1, which validation refuses.</summary>
     private int? FormKeepAlive() =>
@@ -701,7 +762,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        if (session.Auth == SavedSessionAuth.Password && session.EffectiveUser.Length == 0 &&
+        if (session.Auth == SavedSessionAuth.Password &&
+            (session.Protocol == SessionProtocol.Rdp ? session.User.Trim().Length == 0 : session.EffectiveUser.Length == 0) &&
             SavePasswordCheck.IsChecked == true && PasswordField.Password.Length > 0)
         {
             // Saved passwords are kept per user@host; asking leaves no user.
@@ -790,27 +852,45 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         string typed = PasswordField.Password;
         bool save = SavePasswordCheck.IsChecked == true;
-        bool moved = original is not null &&
-            !string.Equals(original.Target, session.Target, StringComparison.OrdinalIgnoreCase);
+        string target = CredentialTargetOf(session);
+        string? originalTarget = original is null ? null : CredentialTargetOf(original);
+        bool moved = originalTarget is not null &&
+            !string.Equals(originalTarget, target, StringComparison.OrdinalIgnoreCase);
         if (session.Auth == SavedSessionAuth.Password && save && typed.Length > 0)
         {
-            SavedPasswords.Write(session.Target, typed);
+            SavedPasswords.Write(target, typed);
             if (moved)
             {
-                SavedPasswords.ForgetUnused(original!.Target, sessions);
+                ForgetUnusedCredential(originalTarget!, sessions);
             }
         }
         else if (session.Auth == SavedSessionAuth.Password && !save)
         {
-            SavedPasswords.Delete(session.Target);
+            SavedPasswords.Delete(target);
             if (moved)
             {
-                SavedPasswords.ForgetUnused(original!.Target, sessions);
+                ForgetUnusedCredential(originalTarget!, sessions);
             }
         }
-        else if (original is not null)
+        else if (originalTarget is not null && session.Auth != SavedSessionAuth.Password)
         {
-            SavedPasswords.Follow(original, session, sessions);
+            ForgetUnusedCredential(originalTarget, sessions);
+        }
+        else if (originalTarget is not null && moved &&
+                 SavedPasswords.Read(originalTarget) is { } kept)
+        {
+            SavedPasswords.Write(target, kept);
+            ForgetUnusedCredential(originalTarget, sessions);
+        }
+    }
+
+    /// <summary>A saved password is forgotten only when no remaining session still uses its target.</summary>
+    private static void ForgetUnusedCredential(string target, IEnumerable<SavedSession> remaining)
+    {
+        if (!remaining.Any(session => session.Auth == SavedSessionAuth.Password &&
+                                      string.Equals(CredentialTargetOf(session), target, StringComparison.OrdinalIgnoreCase)))
+        {
+            SavedPasswords.Delete(target);
         }
     }
 
@@ -1126,6 +1206,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _ = DisposeSessionAsync(session);
         }
 
+        RdpView? rdp = _rdpView;
+        _rdpView = null;
+        if (rdp is not null)
+        {
+            rdp.StatusChanged -= OnRdpStatus;
+            rdp.Ended -= OnRdpEnded;
+            RdpHost.Content = null;
+            rdp.Dispose();
+        }
+
         if (_terminal is not null)
         {
             HwndHost? host = _terminalHost;
@@ -1164,6 +1254,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (_connecting)
         {
             return false;
+        }
+
+        if (IsRdp)
+        {
+            string formName = FormName.Text.Trim() is { Length: > 0 } typed ? typed : "tab";
+            if (!TryReadForm(formName, out SavedSession rdpSession, out string rdpError))
+            {
+                ShowMessage(rdpError, "Bad");
+                return false;
+            }
+
+            return await ConnectRdpAsync(rdpSession);
         }
 
         if (!retrying)
@@ -1490,6 +1592,150 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _typedSecret = auth.Passphrase is not null || (auth.Kind == AuthKind.Password && !_usedSavedPassword) || typedProxyPassword;
         ProxyPasswordField.Clear();
         return true;
+    }
+
+    /// <summary>
+    /// Opens an rdp session in this tab. It uses the session's saved password;
+    /// the form's user/password asking is added with the rdp form fields.
+    /// </summary>
+    private async Task<bool> ConnectRdpAsync(SavedSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (_connecting || IsConnected)
+        {
+            return false;
+        }
+
+        if (session.Name.Length > 0)
+        {
+            _linkedSession = session;
+        }
+
+        (string user, string domain) = RdpDisplay.SplitUser(session.User);
+        if (user.Length == 0)
+        {
+            // RDP has no single sign-on here: an empty user is always asked.
+            ShowSavedSessions();
+            ShowMessage("login as: enter the user name", "Warn");
+            AskIn(UserField);
+            return false;
+        }
+
+        string credentialTarget = "rdp:" + SavedSession.TargetOf(user, session.Host, session.Port);
+        string password = PasswordField.Password.Length > 0
+            ? PasswordField.Password
+            : SavedPasswords.Read(credentialTarget) ?? string.Empty;
+        if (password.Length == 0)
+        {
+            ShowSavedSessions();
+            ShowMessage("enter password", "Warn");
+            AskIn(PasswordField);
+            return false;
+        }
+
+        var connection = new RdpConnection(session.Host, session.Port, user, domain, password, session.Rdp, default);
+        _connecting = true;
+        _askedField = null;
+        ConnectButton.IsEnabled = false;
+        SetBadge("connecting", AccBrush);
+        ShowMessage(string.Empty, "Dim");
+        StatusText.Text = $"connecting to {session.Host}";
+        StatusText.Foreground = DimBrush;
+
+        var view = new RdpView();
+        view.StatusChanged += OnRdpStatus;
+        view.Ended += OnRdpEnded;
+        RdpView? previous = _rdpView;
+        _rdpView = view;
+        ShowRdpSurface(view);
+        previous?.Dispose();
+        PasswordField.Clear();
+        TabTitle = $"{user}@{session.Host}";
+
+        try
+        {
+            await view.ConnectAsync(connection);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or COMException or Win32Exception)
+        {
+            _connecting = false;
+            ConnectButton.IsEnabled = true;
+            SetBadge("failed", BadBrush);
+            ShowMessage($"rdp could not start: {ex.Message}", "Bad");
+            ShowSavedSessions();
+            DisposeRdpView();
+            return false;
+        }
+
+        return true;
+    }
+
+    private void OnRdpStatus(string text)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (text.StartsWith("connected · rdp", StringComparison.Ordinal))
+        {
+            _connected = true;
+            _connecting = false;
+            ConnectButton.IsEnabled = true;
+            StopBusy();
+            ClearBadge();
+            StatusText.Text = text;
+            StatusText.Foreground = DimBrush;
+            return;
+        }
+
+        if (text == "reconnecting")
+        {
+            SetBadge("reconnecting", AccBrush);
+            StatusText.Text = "reconnecting";
+            StatusText.Foreground = WarnBrush;
+            return;
+        }
+
+        StatusText.Text = text;
+        StatusText.Foreground = WarnBrush;
+    }
+
+    private void OnRdpEnded(string message)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        bool quiet = message.Length == 0;
+        _connected = false;
+        _connecting = false;
+        ConnectButton.IsEnabled = true;
+        StopBusy();
+        SetBadge(quiet ? "closed" : "failed", quiet ? DimBrush : BadBrush);
+        ShowSavedSessions();
+        ShowMessage(quiet ? string.Empty : message, quiet ? "Dim" : "Bad");
+        StatusText.Text = quiet ? "not connected" : $"disconnected · {message}";
+        StatusText.Foreground = quiet ? DimBrush : BadBrush;
+        DisposeRdpView();
+        TargetField.Focus();
+    }
+
+    /// <summary>Detaches and disposes the tab's RDP surface; safe to call from its own event.</summary>
+    private void DisposeRdpView()
+    {
+        RdpView? view = _rdpView;
+        _rdpView = null;
+        if (view is null)
+        {
+            return;
+        }
+
+        view.StatusChanged -= OnRdpStatus;
+        view.Ended -= OnRdpEnded;
+        RdpHost.Content = null;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => view.Dispose());
     }
 
     private bool AskHostKey(HostKeyQuestion question)
@@ -2670,6 +2916,54 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         e.Handled = true;
         _ = await ConnectAsync();
+    }
+
+    private void ProtocolCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ProtocolCombo is null || PortField is null || AuthCombo is null)
+        {
+            return;
+        }
+
+        bool rdp = IsRdp;
+        string rdpPort = SavedSession.DefaultRdpPort.ToString(CultureInfo.InvariantCulture);
+        if (rdp && PortField.Text.Trim() == "22")
+        {
+            PortField.Text = rdpPort;
+        }
+        else if (!rdp && PortField.Text.Trim() == rdpPort)
+        {
+            PortField.Text = "22";
+        }
+
+        if (rdp)
+        {
+            // RDP has one auth method; the password row must be shown.
+            AuthCombo.SelectedIndex = (int)SavedSessionAuth.Password;
+            ShowAdvanced(true);
+        }
+
+        ApplyProtocolVisibility();
+    }
+
+    private bool IsRdp => ProtocolCombo.SelectedIndex == 1;
+
+    /// <summary>Which parts of the form a protocol has (PLAN.md 3.13).</summary>
+    private void ApplyProtocolVisibility()
+    {
+        if (RdpPanel is null || AuthRow is null || TerminalRow is null || FontRow is null || SshOnlyAdvancedPanel is null)
+        {
+            return;
+        }
+
+        bool rdp = IsRdp;
+        RdpPanel.Visibility = rdp ? Visibility.Visible : Visibility.Collapsed;
+        AuthRow.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
+        TerminalHeading.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
+        TerminalRow.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
+        FontRow.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
+        SshOnlyAdvancedPanel.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
+        ApplyAuthVisibility();
     }
 
     private void AuthCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)

@@ -1,12 +1,16 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Renci.SshNet;
 using Ssh.App;
 
 namespace Ssh.Tests;
@@ -155,6 +159,15 @@ public sealed partial class AcceptanceTests
 
     private static string Fixture(string script)
     {
+        // A write-restricted managed test host may be refused WSL's pipe
+        // (Wsl/E_ACCESSDENIED); this session's harness starts a localhost
+        // proxy that runs the same scripts.
+        if (Environment.GetEnvironmentVariable("SSH_FIXTURE_PROXY") is { Length: > 0 } proxy &&
+            int.TryParse(proxy, NumberStyles.None, CultureInfo.InvariantCulture, out int port))
+        {
+            return ProxyFixture(port, script);
+        }
+
         // A managed test host behind a write-restricted token may be refused
         // WSL's pipe (Wsl/E_ACCESSDENIED). With SSH_FIXTURE_DIRECT=1 the
         // fixture has already been started outside the test run and the
@@ -181,6 +194,18 @@ public sealed partial class AcceptanceTests
         return output;
     }
 
+    private static string ProxyFixture(int port, string script)
+    {
+        using var client = new System.Net.Sockets.TcpClient();
+        client.Connect("127.0.0.1", port);
+        client.ReceiveTimeout = 120_000;
+        using NetworkStream stream = client.GetStream();
+        using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        writer.WriteLine(script);
+        return reader.ReadToEnd();
+    }
+
     private static string DirectFixture(string script)
     {
         if (script == "up.sh")
@@ -198,7 +223,27 @@ public sealed partial class AcceptanceTests
             }
         }
 
+        if (script == "rdp_size.sh")
+        {
+            return DirectRdpSize();
+        }
+
         throw new InvalidOperationException($"the direct fixture cannot run {script}");
+    }
+
+    /// <summary>
+    /// The xrdp display size over the fixture's SSH port, for a session that
+    /// cannot start WSL (see <see cref="DirectFixture"/>).
+    /// </summary>
+    private static string DirectRdpSize()
+    {
+        string repo = RepoRoot;
+        string wslScript = $"/mnt/{char.ToLowerInvariant(repo[0])}{repo[2..].Replace('\\', '/')}/tests/sshd/rdp_size.sh";
+        using var key = new PrivateKeyFile(Out("client_ed25519"));
+        using var client = new SshClient("127.0.0.1", 2222, "sshtest", key);
+        client.Connect();
+        using SshCommand command = client.RunCommand($"bash {wslScript}");
+        return command.Result.Trim();
     }
 
     private Task<AppDriver> StartAsync(IDictionary<string, string>? env = null) => AppDriver.StartAsync(Exe, _directory, env);
@@ -2426,6 +2471,182 @@ public sealed partial class AcceptanceTests
         await Task.Delay(250);
         Assert.AreEqual(string.Empty, app.Value("EditorNameField"));
         Assert.AreEqual("work", app.ComboSelection("EditorFolderField"));
+    }
+
+    [TestMethod]
+    public async Task Rdp_opens_a_saved_session_and_fits_the_tab()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.FindListItem("xrdp") is not null, Short, "the saved rdp session");
+        AutomationElement row = app.FindListItem("xrdp")!;
+        ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        await Task.Delay(250);
+        app.Invoke("ConnectButton");
+        await app.AnswerRdpCertificateAsync(Short);
+
+        (int Width, int Height) = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
+        Assert.AreEqual(0, Width % 2, "the width is even");
+        Assert.AreEqual(0, Height % 2, "the height is even");
+        Assert.IsTrue(Width >= 200 && Height >= 200, $"{Width}×{Height} is clamped to at least 200×200");
+        Assert.AreEqual($"{Width}x{Height}", Fixture("rdp_size.sh").Trim(), "the remote desktop has the tab's size");
+
+        app.Resize(1100, 800);
+        (int NewWidth, int NewHeight) = await WaitForRdpSizeAsync(app, (Width, Height), TimeSpan.FromSeconds(15));
+        Assert.AreNotEqual((Width, Height), (NewWidth, NewHeight), "a resize changes the remote size");
+        Assert.AreEqual($"{NewWidth}x{NewHeight}", Fixture("rdp_size.sh").Trim(), "the remote desktop follows the resize");
+        Assert.AreEqual(0, NewWidth % 2);
+        Assert.AreEqual(0, NewHeight % 2);
+
+        // Closing the connected tab leaves the app up: open another first.
+        app.Invoke("NewTabButton");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a second tab");
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the rdp tab closed");
+        Assert.IsFalse(app.HasExited, "the app is still up");
+        Assert.IsNull(app.Dialog(), "no error dialog");
+        Assert.IsTrue(app.IsShown("ConnectButton"), "the remaining tab is usable");
+    }
+
+    [TestMethod]
+    public async Task Rdp_from_the_form_asks_for_user_and_password()
+    {
+        await using AppDriver app = await StartAsync();
+        app.SelectCombo("ProtocolCombo", "rdp");
+        Assert.AreEqual("3389", app.Value("PortField"), "the rdp port replaces ssh's default");
+        Assert.IsFalse(app.IsShown("KeyPathField"), "rdp has no key");
+        Assert.IsFalse(app.IsShown("TerminalCombo"), "rdp has no terminal type");
+        Assert.IsFalse(app.IsShown("FontCombo"), "rdp has no font");
+        Assert.IsFalse(app.IsShown("EnvironmentField"), "rdp has no environment");
+        Assert.IsFalse(app.IsShown("ForwardsField"), "rdp has no forwards");
+        Assert.IsFalse(app.IsShown("ProxyField"), "rdp has no proxy");
+        Assert.IsFalse(app.IsShown("X11Field"), "rdp has no X11");
+        Assert.IsFalse(app.IsShown("ForwardAgentCheck"), "rdp has no agent forwarding");
+        Assert.IsFalse(app.IsShown("DelegateKerberosCheck"), "rdp has no kerberos delegation");
+        Assert.IsFalse(app.IsShown("KeepAliveField"), "rdp has no keepalive");
+        Assert.IsFalse(app.IsShown("CompressionCombo"), "rdp has no compression");
+        Assert.IsTrue(app.IsShown("RdpClipboardCheck"), "the rdp settings are shown");
+        Assert.IsTrue(app.IsShown("JumpCombo"), "an rdp session can still go through ssh");
+
+        app.SetValue("TargetField", "127.0.0.1");
+        app.SetValue("PortField", "3390");
+        app.SelectCombo("UserModeCombo", "ask (login as)");
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine") == "login as: enter the user name", Short, "the login as question");
+        await app.WaitFocusAsync("UserField", "the user field takes the focus");
+
+        app.SetValue("UserField", "sshtest");
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine") == "enter password", Short, "the password question");
+        await app.WaitFocusAsync("PasswordField", "the password box takes the focus");
+
+        app.SetValue("PasswordField", Password);
+        Toggle(app.Get("SavePasswordCheck"));
+        app.SetValue("FormName", "x-form");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine") == "saved x-form", Short, "the saved session");
+
+        app.Invoke("ConnectButton");
+        await app.AnswerRdpCertificateAsync(Short);
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the rdp form connection");
+
+        Assert.AreEqual(Password, app.SavedPassword("rdp:sshtest@127.0.0.1:3390"), "the password is under the rdp target");
+        Assert.IsNull(app.SavedPassword("sshtest@127.0.0.1:3390"), "not under the ssh target");
+    }
+
+    [TestMethod]
+    public async Task Rdp_a_refused_connection_says_why()
+    {
+        await using AppDriver app = await StartAsync();
+        app.SelectCombo("ProtocolCombo", "rdp");
+        app.SetValue("TargetField", "127.0.0.1");
+        app.SetValue("PortField", "3399");
+        app.SetValue("UserField", "sshtest");
+        app.SetValue("PasswordField", "not-used");
+        app.Invoke("ConnectButton");
+
+        await AppDriver.WaitAsync(() => !app.Text("MessageLine").StartsWith("saved", StringComparison.Ordinal) &&
+                                        app.Text("MessageLine").Length > 0 &&
+                                        !app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30), "the refused connection's message");
+        Assert.IsTrue(app.IsShown("ConnectButton"), "the connect screen is back");
+        Assert.IsTrue(app.Get("ConnectButton").Current.IsEnabled, "Connect is enabled again");
+        Assert.AreNotEqual("connected", app.Text("StatusLine"));
+    }
+
+    [TestMethod]
+    public async Task Rdp_settings_are_saved_from_the_form()
+    {
+        await using AppDriver app = await StartAsync();
+        app.SelectCombo("ProtocolCombo", "rdp");
+        app.SetValue("TargetField", "127.0.0.1");
+        app.SetValue("PortField", "3390");
+        app.SetValue("UserField", "sshtest");
+        app.SetValue("FormName", "dc");
+        if (((TogglePattern)app.Get("RdpClipboardCheck").GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState == ToggleState.On)
+        {
+            Toggle(app.Get("RdpClipboardCheck"));
+        }
+
+        Toggle(app.Get("RdpPrintersCheck"));
+        app.SelectCombo("RdpAudioCombo", "off");
+        app.SelectCombo("RdpKeysCombo", "full screen only");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine") == "saved dc", Short, "the saved rdp session");
+
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
+        {
+            JsonElement row = document.RootElement.GetProperty("sessions").EnumerateArray()
+                .Single(session => session.GetProperty("name").GetString() == "dc");
+            Assert.AreEqual("rdp", row.GetProperty("protocol").GetString());
+            JsonElement rdp = row.GetProperty("rdp");
+            Assert.IsFalse(rdp.GetProperty("clipboard").GetBoolean());
+            Assert.IsFalse(rdp.GetProperty("printers").GetBoolean());
+            Assert.AreEqual("off", rdp.GetProperty("audio").GetString());
+            Assert.AreEqual("fullScreen", rdp.GetProperty("keys").GetString());
+        }
+
+        Assert.AreEqual("off", app.ComboSelection("RdpAudioCombo"), "re-selecting the session refills audio");
+        Assert.AreEqual("full screen only", app.ComboSelection("RdpKeysCombo"), "and keys");
+        Assert.AreEqual(ToggleState.Off,
+            ((TogglePattern)app.Get("RdpClipboardCheck").GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState);
+    }
+
+    private static async Task<(int Width, int Height)> WaitForRdpSizeAsync(
+        AppDriver app,
+        (int Width, int Height)? differentFrom,
+        TimeSpan timeout)
+    {
+        var watch = Stopwatch.StartNew();
+        string last = string.Empty;
+        while (watch.Elapsed < timeout)
+        {
+            last = app.Text("StatusLine");
+            Match match = Regex.Match(last, @"connected · rdp · (\d+)×(\d+) @(\d+)%");
+            if (match.Success &&
+                int.TryParse(match.Groups[1].Value, out int width) &&
+                int.TryParse(match.Groups[2].Value, out int height) &&
+                differentFrom != (width, height) &&
+                Fixture("rdp_size.sh").Trim() == $"{width}x{height}")
+            {
+                return (width, height);
+            }
+
+            await Task.Delay(500);
+        }
+
+        throw new TimeoutException($"no stable rdp size within {timeout.TotalSeconds:0} s; status was '{last}'");
     }
 
     [TestMethod]
