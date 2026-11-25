@@ -20,6 +20,7 @@ public sealed class LiveTests
     private const int KeyboardPort = 2223;
     private const int LegacyPort = 2224;
     private const int KerberosPort = 2225;
+    private const int RdpPort = 3390;
 
     private static readonly Lazy<bool> FixtureUp = new(() => PortIsOpen(TestHost, ModernPort));
 
@@ -43,6 +44,15 @@ public sealed class LiveTests
     }
 
     // ------------------------------------------------------------- fixture
+
+    [TestMethod]
+    public void The_xrdp_fixture_listens()
+    {
+        RequireFixture();
+        Assert.IsTrue(
+            PortIsOpen(TestHost, RdpPort),
+            $"xrdp is down at {TestHost}:{RdpPort}. Run: wsl.exe -e bash tests/sshd/up.sh");
+    }
 
     private static string RepoRoot
     {
