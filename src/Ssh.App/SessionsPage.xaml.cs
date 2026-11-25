@@ -935,8 +935,20 @@ public partial class SessionsPage : UserControl
 
     private void ImportBrowse_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { CheckFileExists = true, Filter = SessionImport.BrowseFilter(_importSource) };
         Window? owner = Window.GetWindow(this);
+        if (SessionImport.BrowsesFolder(_importSource))
+        {
+            var folder = new OpenFolderDialog { Title = $"{SessionImport.SourceName(_importSource)} Config folder" };
+            if ((owner is null ? folder.ShowDialog() : folder.ShowDialog(owner)) == true)
+            {
+                _importPath = folder.FolderName;
+                RefreshImport();
+            }
+
+            return;
+        }
+
+        var dialog = new OpenFileDialog { CheckFileExists = true, Filter = SessionImport.BrowseFilter(_importSource) };
         bool? chosen = owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
         if (chosen == true)
         {
@@ -954,8 +966,9 @@ public partial class SessionsPage : UserControl
         ImportPassphraseField.Clear();
         ImportPasswordsCheck.IsChecked = true;
         bool needsPath = SessionImport.NeedsPath(_importSource);
-        ImportBrowseButton.Visibility = needsPath ? Visibility.Visible : Visibility.Collapsed;
-        ImportPathText.Text = needsPath ? _importPath ?? string.Empty : string.Empty;
+        bool canBrowse = SessionImport.CanBrowse(_importSource);
+        ImportBrowseButton.Visibility = canBrowse ? Visibility.Visible : Visibility.Collapsed;
+        ImportPathText.Text = canBrowse ? _importPath ?? string.Empty : string.Empty;
         if (needsPath && _importPath is null)
         {
             ImportGlobalNotes.Text = "choose a file with Browse…";

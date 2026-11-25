@@ -2207,6 +2207,55 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestMethod]
+    public async Task Import_from_securecrt()
+    {
+        string config = Path.Combine(_directory, "VanDyke", "Config");
+        Directory.CreateDirectory(Path.Combine(config, "Sessions", "work"));
+        File.WriteAllText(Path.Combine(config, "Sessions", "Default.ini"), "S:\"Hostname\"=\r\n");
+        File.WriteAllText(Path.Combine(config, "Sessions", "work", "__FolderData__.ini"), "S:\"Is Expanded\"=1\r\n");
+        File.WriteAllText(Path.Combine(config, "Sessions", "work", "db.ini"), "\uFEFF" + """
+            S:"Username"=dba
+            S:"Protocol Name"=SSH2
+            S:"Hostname"=db.lan
+            D:"[SSH2] Port"=00000016
+            S:"SSH2 Authentications V2"=password,publickey
+            S:"Firewall Name"=Session:work\bastion
+            """.Replace("\n", "\r\n", StringComparison.Ordinal));
+        File.WriteAllText(Path.Combine(config, "Sessions", "work", "bastion.ini"), """
+            S:"Hostname"=bastion.lan
+            S:"SSH2 Authentications V2"=keyboard-interactive
+            """);
+        File.WriteAllText(Path.Combine(config, "Sessions", "desktop.ini"), """
+            S:"Protocol Name"=RDP
+            S:"Hostname"=pc.lan
+            """);
+
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_SECURECRT_CONFIG"] = config });
+        app.InvokeButton("Sessions");
+        await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the sessions page");
+        app.InvokeButton("Import…");
+        await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import card");
+        app.SelectCombo("ImportSourceCombo", "SecureCRT");
+        await AppDriver.WaitAsync(() => app.FindButton("Import 2 sessions") is not null, Short, "two ssh sessions");
+        Assert.IsFalse(app.FindCheckBox("Import desktop")!.Current.IsEnabled, "RDP is refused");
+        Assert.IsNull(app.FindCheckBox("Import Default"), "SecureCRT's default session is not offered");
+        Assert.IsTrue(app.IsShown("ImportBrowseButton"), "another Config folder can be picked");
+        Assert.AreEqual("securecrt", app.Value("ImportFolderField"));
+
+        app.Invoke("ImportSessionsButton");
+        await AppDriver.WaitAsync(() => app.FindGroup("work") is not null, Short, "SecureCRT's folder");
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
+        Dictionary<string, JsonElement> saved = document.RootElement.GetProperty("sessions").EnumerateArray()
+            .ToDictionary(row => row.GetProperty("name").GetString()!, row => row);
+        Assert.AreEqual("bastion, db", string.Join(", ", saved.Keys.Order(StringComparer.Ordinal)));
+        Assert.AreEqual("work", saved["db"].GetProperty("folder").GetString());
+        Assert.AreEqual("dba", saved["db"].GetProperty("user").GetString());
+        Assert.AreEqual("password", saved["db"].GetProperty("auth").GetString());
+        Assert.AreEqual("bastion", saved["db"].GetProperty("jump").GetString(), "a session firewall is the jump host");
+        Assert.IsTrue(saved["bastion"].GetProperty("askUser").GetBoolean(), "no user: ask");
+    }
+
     private static void Toggle(AutomationElement element) =>
         ((TogglePattern)element.GetCurrentPattern(TogglePattern.Pattern)).Toggle();
 

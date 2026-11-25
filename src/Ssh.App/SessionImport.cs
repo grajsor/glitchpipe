@@ -8,6 +8,7 @@ public enum ImportSource
     ShhFile,
     SshConfig,
     PuTTY,
+    SecureCrt,
 }
 
 /// <summary>
@@ -29,12 +30,13 @@ public sealed record PlannedImport(SavedSession Session, IReadOnlyList<string> N
 public static class SessionImport
 {
     /// <summary>In the order the source picker lists them; <see cref="ImportSource.SshConfig"/> is the default.</summary>
-    public static IReadOnlyList<ImportSource> Sources { get; } = [ImportSource.SshConfig, ImportSource.ShhFile, ImportSource.PuTTY];
+    public static IReadOnlyList<ImportSource> Sources { get; } = [ImportSource.SshConfig, ImportSource.ShhFile, ImportSource.PuTTY, ImportSource.SecureCrt];
 
     public static string SourceName(ImportSource source) => source switch
     {
         ImportSource.ShhFile => "shh export file",
         ImportSource.PuTTY => "PuTTY",
+        ImportSource.SecureCrt => "SecureCRT",
         _ => "~/.ssh/config",
     };
 
@@ -43,11 +45,18 @@ public static class SessionImport
     {
         ImportSource.ShhFile => string.Empty,
         ImportSource.PuTTY => "putty",
+        ImportSource.SecureCrt => "securecrt",
         _ => "ssh config",
     };
 
     /// <summary>Whether the source is a file or folder the user picks with Browse….</summary>
     public static bool NeedsPath(ImportSource source) => source is ImportSource.ShhFile;
+
+    /// <summary>Whether Browse… is offered: a file source needs it, SecureCRT may read another Config folder.</summary>
+    public static bool CanBrowse(ImportSource source) => NeedsPath(source) || BrowsesFolder(source);
+
+    /// <summary>Whether Browse… picks a folder rather than a file.</summary>
+    public static bool BrowsesFolder(ImportSource source) => source is ImportSource.SecureCrt;
 
     /// <summary>The Browse… dialog's filter for a file source.</summary>
     public static string BrowseFilter(ImportSource source) => source switch
@@ -69,6 +78,8 @@ public static class SessionImport
                 return new ImportResult(file.Candidates, [.. new[] { exported, secrets }.Where(note => note.Length > 0)], file.Secrets);
             case ImportSource.PuTTY:
                 return PuttyImport.Load();
+            case ImportSource.SecureCrt:
+                return SecureCrtImport.Load(path);
             default:
                 string configPath = path ?? SshConfig.ConfiguredPath;
                 return File.Exists(configPath)

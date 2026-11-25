@@ -260,8 +260,8 @@ every word must match the name, folder, host or user), an editor with
 them. Terminals keep running behind the page.
 
 **Import…** reads sessions from another source without changing it:
-`~/.ssh/config`, an shh export file, or PuTTY's saved sessions (settings
-only; PuTTY keeps no passwords). A session
+`~/.ssh/config`, an shh export file, PuTTY's saved sessions or SecureCRT's
+(settings and folders only, never their stored passwords). A session
 you already have is shown as `already saved`; one whose name is taken by a
 different session comes in as `name (2)`.
 

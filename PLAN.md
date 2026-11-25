@@ -531,6 +531,32 @@ Settings` is skipped. PuTTY keeps no passwords there.
 - **Noted:** a terminal type the app does not offer, a telnet, command or
   ssh proxy, a forward or environment it cannot read.
 
+#### SecureCRT
+
+The Config folder: SecureCRT's `Config Path` (`HKCU\Software\VanDyke\SecureCRT`),
+else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
+`Browse…` picks another, such as a colleague's. Folder field `securecrt`.
+
+- **Read:** `Sessions\**\*.ini`, except `__FolderData__.ini` and the root's
+  `Default.ini` / `Default_*.ini`. The name is the file's, the folder its
+  directory (`work/prod`; over 40 characters, the last part with a note).
+  Stored passwords are not imported.
+- **Mapped:** `Hostname`, `[SSH2] Port` (hex), `Username` (empty: ask),
+  `Forward X11` (`localhost:0`), `Enable Agent Forwarding`, `Idle NO-OP Check`
+  and `Timeout` (keepalive), and `Firewall Name` `Session:<path>`: that
+  session is the jump host.
+- **Auth:** the first of `SSH2 Authentications V2` (publickey → key,
+  gssapi → kerberos, password or keyboard-interactive → password); without
+  the list, key when the session has a key. The key is the session's
+  `Identity Filename V2`, or `SSH2.ini`'s with `Use Global Public Key`;
+  `${VDS_CONFIG_PATH}`, `${VDS_SSH_DATA_PATH}` (the folder above Config) and
+  environment variables expand, a `::…` suffix and a `.pub` are dropped. A
+  key file missing on this machine falls back to the default keys if there
+  are any, else password auth, with a note: a session that cannot find its
+  key cannot connect.
+- **Refused:** a `Protocol Name` other than SSH2 (`RDP session, not ssh`), no
+  host. **Noted:** other firewalls, port forward tables, unknown variables.
+
 ### 4.4 Export
 
 `Export…` lists every saved session with a checkbox, all ticked; notes say
