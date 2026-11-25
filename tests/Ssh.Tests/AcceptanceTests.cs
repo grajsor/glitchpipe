@@ -206,7 +206,7 @@ public sealed partial class AcceptanceTests
             StringAssert.Matches(status, new System.Text.RegularExpressions.Regex(@" · \d+×\d+$"));
             Assert.AreEqual("sshtest@127.0.0.1 tab", app.Pills()[0].Current.Name);
             Assert.IsFalse(app.IsShown("TargetField"), "a connected tab has no connect row");
-            app.Invoke("DisconnectButton");
+            await app.ExitAsync();
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("disconnected", StringComparison.Ordinal), Short, "disconnect");
         }
 
@@ -262,7 +262,7 @@ public sealed partial class AcceptanceTests
             string status = await app.ConnectAsync(target, password: Password);
             StringAssert.StartsWith(status, "connected", target);
             Assert.AreEqual(string.Empty, app.Text("MessageLine"), "a success clears the message");
-            app.Invoke("DisconnectButton");
+            await app.ExitAsync();
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("disconnected", StringComparison.Ordinal), Short, "disconnect");
         }
     }
@@ -565,7 +565,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Pills().Length == 6 && app.Text("StatusLine") == "not connected", Short, "a sixth tab");
         Assert.AreEqual("new tab", app.Pills()[5].Current.Name);
         // (The pill's close button and menu are in
-        // Connected_tab_gives_the_console_the_room_and_still_saves; middle-click
+        // Connected_tab_is_all_terminal_and_tab_completes; middle-click
         // and Ctrl+Shift+W need real input. Closing the window is below.)
 
         // The server goes away: every tab says so and keeps its scrollback.
@@ -816,13 +816,13 @@ public sealed partial class AcceptanceTests
                 }
             }
 
-            Inside("StatusLine", "SaveConnectedButton", "DisconnectButton");
+            Inside("StatusLine");
             string status = app.Text("StatusLine");
             Note($"status at 900 px: {status}");
             Assert.IsTrue(status.Length > 80, "the long status line is still the full text (ellipsized on screen)");
 
-            app.Invoke("DisconnectButton");
-            await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the connect row after disconnect");
+            await app.ExitAsync();
+            await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the connect row after exit");
             Inside("TargetField", "AuthCombo", "ConnectButton", "SaveSessionButton", "StatusLine");
         }
     }
@@ -846,7 +846,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Save_by_typing_a_name_works_before_and_after_connecting()
+    public async Task Save_by_typing_a_name_works()
     {
         // Typed the way a keyboard types: into whatever window has focus.
         await using AppDriver app = await StartAsync();
@@ -861,25 +861,6 @@ public sealed partial class AcceptanceTests
             Short,
             "the name typed into the form is saved");
         Assert.IsFalse(app.Text("StatusLine").StartsWith("connect", StringComparison.Ordinal), "Save does not connect");
-
-        app.SetValue("TargetField", Keyboard);
-        app.SetValue("PasswordField", Password);
-        StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
-        Term page = await app.ActiveTerminalAsync();
-        await page.RunAsync("PS1='$ '; echo up");
-        await page.WaitForAsync("up");
-
-        app.Invoke("SaveConnectedButton");
-        await AppDriver.WaitAsync(() => app.IsShown("SavedSessionNameField"), Short, "the name field while connected");
-        await Task.Delay(200);
-        Assert.AreNotEqual(page.Hwnd, app.FocusedHwnd(), "keyboard focus left the terminal for the name field");
-        app.SetValue("SavedSessionNameField", string.Empty);
-        await app.TypeIntoFocusAsync("after", enter: true);
-        await AppDriver.WaitAsync(
-            () => File.ReadAllText(app.SessionsPath).Contains("\"after\"", StringComparison.Ordinal),
-            Short,
-            "the session saved while connected");
-        Assert.IsFalse(page.Text().Contains("after", StringComparison.Ordinal), "the name never reached the shell");
     }
 
     [TestMethod]
@@ -1033,7 +1014,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("ConnectButton");
         await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected with the saved password");
-        app.Invoke("DisconnectButton");
+        await app.ExitAsync();
         await AppDriver.WaitAsync(() => app.FindListItem("pw") is not null, Short, "the connect screen again");
 
         // A wrong saved password is refused by name and the box waits.
@@ -1159,7 +1140,7 @@ public sealed partial class AcceptanceTests
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync("echo form-$TERM");
         await page.WaitForAsync("form-xterm");
-        app.Invoke("DisconnectButton");
+        await app.ExitAsync();
 
         // Back on the connect screen: the row fills the form; Connect uses the saved password.
         await AppDriver.WaitAsync(() => app.FindListItem("lab") is not null, Short, "the saved row");
@@ -1175,7 +1156,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("xterm", app.ComboSelection("TerminalCombo"));
         app.Invoke("ConnectButton");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected without typing the password");
-        app.Invoke("DisconnectButton");
+        await app.ExitAsync();
 
         // Rename, key auth, connect at startup: one Save.
         await AppDriver.WaitAsync(() => app.FindListItem("lab") is not null, Short, "the row again");
@@ -1215,7 +1196,7 @@ public sealed partial class AcceptanceTests
         await app.WaitFocusAsync("UserField", "the user field waits for the name");
         app.SetValue("UserField", "sshtest");
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
-        app.Invoke("DisconnectButton");
+        await app.ExitAsync();
 
         // Kerberos needs neither key nor password; SSPI has no ticket for the
         // fixture realm, so the message comes from the Kerberos step.
@@ -1330,7 +1311,7 @@ public sealed partial class AcceptanceTests
         Term term = await app.ActiveTerminalAsync();
         await term.RunAsync("echo \"ui-$LC_FKSHH_UI\"");
         await term.WaitForAsync("ui-from the form");
-        app.Invoke("DisconnectButton");
+        await app.ExitAsync();
         await AppDriver.WaitAsync(() => app.IsShown("SaveSessionButton"), Short, "the connect screen");
 
         // Saved with the session, and the Sessions page editor keeps what it does not show.
@@ -1384,11 +1365,11 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(json.Contains("proxy-pw", StringComparison.Ordinal), "no proxy password in the file");
 
         // Again, with the box empty: the saved password.
-        app.Invoke("DisconnectButton");
+        await app.ExitAsync();
         await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the connect screen");
         Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("ProxyPasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value, "the box was cleared");
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
-        app.Invoke("DisconnectButton");
+        await app.ExitAsync();
     }
 
     [TestMethod]
@@ -1449,7 +1430,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.Text("StatusLine").Contains("agent forwarded", StringComparison.Ordinal), "off unless asked for");
 
         // Forwarding it: the status line says so, and the server sees the agent's key.
-        app.Invoke("DisconnectButton");
+        await app.ExitAsync();
         await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the connect screen");
         app.Invoke("AdvancedButton");
         await AppDriver.WaitAsync(() => app.IsShown("ForwardAgentCheck"), Short, "the advanced options");
@@ -1476,8 +1457,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("ssh-ed25519", agent.Signed.Single(), "the agent signed");
         Assert.IsFalse(app.IsShown("PasswordField"), "no passphrase was asked for");
 
-        app.Invoke("DisconnectButton");
-        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the connect screen");
+        await app.ExitAsync();
         await app.PickKeyAsync(Out("client_ed25519_enc"));
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected", app.Text("MessageLine"));
         Assert.AreEqual(2, agent.Signed.Count, "a chosen key file the agent holds: the agent again");
@@ -1529,7 +1509,7 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(atFourteen < atDefault, $"14 pt has fewer columns than 10 pt: {atFourteen} vs {atDefault}");
 
         // A session's own size wins over the default, and is saved with it.
-        app.Invoke("DisconnectButton");
+        await app.ExitAsync();
         await AppDriver.WaitAsync(() => app.IsShown("FontSizeField"), Short, "the connect screen");
         app.SetValue("FontSizeField", "8");
         StringAssert.StartsWith(await app.ConnectAsync(Modern, Password), "connected");
@@ -1613,7 +1593,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Connected_tab_gives_the_console_the_room_and_still_saves()
+    public async Task Connected_tab_is_all_terminal_and_tab_completes()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
         await using (app)
@@ -1628,18 +1608,17 @@ public sealed partial class AcceptanceTests
             Note($"terminal starts {gap:0} DIP below the window top (header 48)");
             Assert.IsTrue(gap <= 48 + 16, $"the terminal starts right under the header, not {gap:0} DIP down");
 
-            // Save while connected, from the status line.
-            app.Invoke("SaveConnectedButton");
-            await AppDriver.WaitAsync(() => app.IsShown("SavedSessionNameField"), Short, "the name field in the status line");
-            app.SetValue("SavedSessionNameField", "live");
-            app.Invoke("SavedSessionConfirmButton");
-            await AppDriver.WaitAsync(
-                () => File.Exists(app.SessionsPath) && File.ReadAllText(app.SessionsPath).Contains("\"live\"", StringComparison.Ordinal),
-                Short,
-                "the session saved while connected");
-            await AppDriver.WaitAsync(() => app.IsShown("StatusLine"), Short, "the status line back");
-            await page.RunAsync("echo still-$((6*7))");
-            await page.WaitForAsync("still-42");
+            // Nothing on a connected tab takes the keyboard, so a Tab key press
+            // is the shell's: bash completes `ech`, and the focus stays put.
+            await page.TypeAsync("ech");
+            await page.TabAsync();
+            await Task.Delay(300);
+            AutomationElement focused = AutomationElement.FocusedElement;
+            Assert.AreEqual(page.Hwnd, app.FocusedHwnd(),
+                $"Tab moved the focus out of the terminal, to {focused.Current.ControlType.ProgrammaticName} '{focused.Current.Name}' ({focused.Current.AutomationId})");
+            await page.TypeAsync(" tab-$((6*7))");
+            await page.EnterAsync();
+            await page.WaitForAsync("tab-42");
 
             // Duplicate tab connects a second tab like the first.
             await app.OpenContextMenuAsync(app.Pills()[0]);
@@ -2778,7 +2757,7 @@ public sealed partial class AcceptanceTests
             // Back through the tab pill: output produced while the page was up
             // must still be there.
             ((InvokePattern)app.Pills()[0].GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-            await AppDriver.WaitAsync(() => app.IsShown("DisconnectButton"), Short, "the tab");
+            await AppDriver.WaitAsync(() => AppDriver.IsWindowVisible(page.Hwnd), Short, "the tab");
             Assert.IsTrue(AppDriver.IsWindowVisible(page.Hwnd), "the terminal returns");
             await page.WaitForAsync("keep-done", TimeSpan.FromSeconds(30));
 

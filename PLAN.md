@@ -170,8 +170,12 @@ or connecting, splits that into host, user and port.
   moves a saved password, and switching away from password auth forgets it
   (unless another session uses that target).
 - **Save & Connect** saves, then connects with what was typed.
-- While connected, the status line keeps `Save` (the running connection) and
-  `Disconnect`.
+- A connected tab is terminal and status line only. Tab and Shift+Tab go to
+  the server (completion; HT and `ESC [ Z`), never to the window's focus
+  navigation. `exit` ends the session and shows the connect screen, still filled
+  in, where the form's **Save** keeps it; × on the tab closes it. (The status
+  line's `Save` and `Disconnect` were removed on 2026-11-25: both repeated
+  what the form, `exit` and × already do, and they took Tab from the shell.)
 
 ### 3.2 The user
 
@@ -256,8 +260,8 @@ new tab opens.
 ### 3.7 When the connection drops
 
 - **A loss, not an ending:** the connection broke (killed, network gone,
-  server gone) without the server closing the shell. `exit`, logout and
-  `Disconnect` are endings and show the connect screen. SSH.NET raises
+  server gone) without the server closing the shell. `exit` and logout
+  are endings and show the connect screen. SSH.NET raises
   `ShellStream.Closed` only for the server's channel close, so a loss is "no
   channel close within 500 ms of the end".
 - **The tab keeps its terminal and scrollback** and writes

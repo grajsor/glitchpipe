@@ -71,8 +71,8 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | The form fills from a session, New empties it, `user@host:port` splits; Save and Save & Connect with a saved password; rename, key and startup in one Save | `Connect_screen_saves_and_connects` |
 | The list groups by folder and connects with the session's terminal type | `Connect_screen_lists_folders_and_connects_with_terminal` |
 | The row menu: Connect, Connect in New Tab, Duplicate, Delete (Cancel default), Show in Sessions | `Console_list_menu_acts` |
-| Save before and after connecting, by typing a name | `Save_by_typing_a_name_works_before_and_after_connecting` |
-| A connected tab is all terminal, and `Save` in the status line saves the running connection | `Connected_tab_gives_the_console_the_room_and_still_saves` |
+| Save by typing a name into the form | `Save_by_typing_a_name_works` |
+| A connected tab is all terminal: nothing takes the keyboard, so a Tab key press reaches the shell (bash completes `ech`) and the focus stays in the terminal | `Connected_tab_is_all_terminal_and_tab_completes` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
 | Startup sessions open in their own tabs; one without a saved password waits in its tab | `Startup_sessions_connect_in_their_own_tabs` |
@@ -174,7 +174,9 @@ keep your own `known_hosts` untouched, start the exe with
       must not see them; `Alt+` a number past the last tab does nothing),
       `Ctrl+Shift+T`
       opens one, `Ctrl+Shift+W` on a connected tab asks in the header bar,
-      `Ctrl+Shift+C` / `Ctrl+Shift+V` copy and paste.
+      `Ctrl+Shift+C` / `Ctrl+Shift+V` copy and paste. `Shift+Tab` reaches
+      the server as `ESC [ Z` (in bash, `cat -v` then `Shift+Tab` shows
+      `^[[Z`) and the focus stays in the terminal.
 - [ ] **Zoom keys while the terminal has focus:** `Ctrl` with numpad `+`/`-`
       and with the main-row plus/minus grow and shrink the font a point at a
       time (the shell sees nothing); `Ctrl+0` goes back to the tab's size.
@@ -189,7 +191,7 @@ keep your own `known_hosts` untouched, start the exe with
       pastes, Escape cancels.
 - [ ] **Keyboard only:** Tab order through the form and the Sessions page
       (filter, actions, table, editor, buttons), Enter connects, focus goes
-      into the terminal and back to the host field on disconnect; `Ctrl+F` on
+      into the terminal and back to the host field after `exit`; `Ctrl+F` on
       the Sessions page.
 - [ ] **150 % DPI** and moving between monitors with different scaling: text
       and 1 px borders stay crisp, fonts from the settings page included.

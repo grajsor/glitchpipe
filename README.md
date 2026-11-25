@@ -127,8 +127,8 @@ Give it a **name** (and a **folder** if you like) and press **Save**, or
 - **Double-click** or Enter connects. **Right-click** (or the Menu key) for
   **Connect**, **Connect in New Tab**, **Duplicate**, **Delete** and
   **Show in Sessions**.
-- **Already connected?** **Save** sits at the right of the status line; it
-  saves the running connection.
+- **Already connected?** `exit`, and the connect screen comes back filled in;
+  **Save** there keeps it.
 
 ### Passwords
 
@@ -222,7 +222,7 @@ also to connected tabs; leaving the page without saving drops the changes.
 ### When the connection drops
 
 If the connection breaks (the network goes, the server restarts) and you didn't
-`exit` or press **Disconnect**, the tab keeps its terminal and scrollback and
+`exit`, the tab keeps its terminal and scrollback and
 says so:
 
 ```
@@ -288,7 +288,7 @@ and a folder, and they are imported in one go.
 | Paste | `Shift`+right-click, `Ctrl+Shift+V` or `Shift+Insert`. Text with more than one line opens the **paste box** first: change it, then **Paste** (`Ctrl+Enter`) or **Cancel** (`Esc`). It is bracketed when the program asks for it, so nothing runs before you press Enter |
 | Font size | `Ctrl` with plus/minus (numpad or main row) or `Ctrl`+wheel; `Ctrl+0` resets; per tab, not saved |
 | Tabs | `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch, `Alt+1` … `Alt+9` go to that tab; × on a tab closes it; right-click a tab to duplicate it |
-| Disconnect | **Disconnect** in the status line, or `exit` |
+| Disconnect | `exit` (the connect screen comes back), or × on the tab |
 
 Every other key goes to the server, `Esc`, `Ctrl+C` and `Alt+…` included.
 Programs that use the mouse (tmux, vim, htop) get it. The status line shows

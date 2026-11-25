@@ -26,7 +26,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private readonly ObservableCollection<string> _keys = [];
     private readonly ObservableCollection<SavedSession> _savedSessions = [];
     private readonly SavedSessionStore _savedStore = new();
-    private SavedSession? _saveOriginal;
     private bool _savedReadOnly;
 
     // Output goes from the session straight into the native control; it parses
@@ -274,7 +273,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        if (!_connecting && SavedSessionEditor.Visibility != Visibility.Visible)
+        if (!_connecting)
         {
             LoadSavedSessions();
         }
@@ -346,7 +345,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         FormDuplicateButton.IsEnabled = !_savedReadOnly;
         FormDeleteButton.IsEnabled = !_savedReadOnly;
         ShowJumpChoices(FormName.Text.Trim(), FormJump());
-        HideSavedEditor();
     }
 
     private void SessionFilter_TextChanged(object sender, TextChangedEventArgs e)
@@ -853,139 +851,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
     }
 
-    // ------------------------------------------- status-line Save (while connected)
-
-    /// <summary>
-    /// Save while connected, from the status line. The name starts as the
-    /// session this tab came from (keeping it updates that session) or a new
-    /// suggestion (a new session).
-    /// </summary>
-    private void SaveConnected_Click(object sender, RoutedEventArgs e)
-    {
-        string? originalName = _linkedSession?.Name;
-        LoadSavedSessions(); // the page or another tab may have changed the file
-        if (_savedReadOnly)
-        {
-            ShowSavedSessionsError(SavedSessionsError.Text);
-            return;
-        }
-
-        SavedSession? original = _savedSessions.FirstOrDefault(
-            item => string.Equals(item.Name, originalName, StringComparison.OrdinalIgnoreCase));
-        if (!TryFormTarget(out string target, out string targetError))
-        {
-            ShowSavedSessionsError(targetError);
-            return;
-        }
-
-        string name = original?.Name ?? UniqueName(SuggestedName(target));
-        if (!TryReadForm(name, out _, out string error))
-        {
-            ShowSavedSessionsError(error);
-            return;
-        }
-
-        ShowSavedEditor(name, original);
-    }
-
-    private void ShowSavedEditor(string name, SavedSession? original)
-    {
-        _saveOriginal = original;
-        SavedSessionNameField.Text = name;
-        StatusText.Visibility = Visibility.Collapsed;
-        SavedSessionEditor.Visibility = Visibility.Visible;
-        SaveConnectedButton.IsEnabled = false;
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-        {
-            SavedSessionNameField.Focus();
-            SavedSessionNameField.SelectAll();
-        });
-    }
-
-    private void HideSavedEditor()
-    {
-        bool wasOpen = SavedSessionEditor.Visibility == Visibility.Visible;
-        SavedSessionEditor.Visibility = Visibility.Collapsed;
-        StatusText.Visibility = Visibility.Visible;
-        _saveOriginal = null;
-        SaveConnectedButton.IsEnabled = !_savedReadOnly;
-        if (wasOpen && IsConnected)
-        {
-            FocusTerminal();
-        }
-    }
-
-    private void SavedSessionNameField_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            e.Handled = true;
-            SavedSessionConfirm_Click(sender, e);
-        }
-        else if (e.Key == Key.Escape)
-        {
-            e.Handled = true;
-            SavedSessionCancel_Click(sender, e);
-        }
-    }
-
-    private void SavedSessionCancel_Click(object sender, RoutedEventArgs e) => HideSavedEditor();
-
-    private void SavedSessionConfirm_Click(object sender, RoutedEventArgs e)
-    {
-        if (_savedReadOnly)
-        {
-            return;
-        }
-
-        string name = SavedSessionNameField.Text.Trim();
-        if (!TryReadForm(name, out SavedSession session, out string error))
-        {
-            ShowSavedSessionsError(error);
-            return;
-        }
-
-        var sessions = _savedSessions.ToList();
-        // Keeping the original name updates it; any other name is a new session.
-        int index = _saveOriginal is not null &&
-            string.Equals(_saveOriginal.Name, session.Name, StringComparison.OrdinalIgnoreCase)
-                ? sessions.IndexOf(_saveOriginal)
-                : -1;
-        if (index >= 0)
-        {
-            // Saving a running connection keeps where it is filed and whether it starts with the app.
-            session = session with { Folder = _saveOriginal!.Folder, Startup = _saveOriginal.Startup };
-            sessions[index] = session;
-        }
-        else
-        {
-            sessions.Add(session);
-        }
-
-        if (sessions.Where((_, i) => i != (index >= 0 ? index : sessions.Count - 1))
-            .Any(other => string.Equals(other.Name, session.Name, StringComparison.OrdinalIgnoreCase)))
-        {
-            ShowSavedSessionsError($"a saved session named '{session.Name}' already exists");
-            return;
-        }
-
-        try
-        {
-            _savedStore.Save(sessions);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            ShowSavedSessionsError($"saved sessions could not be written · {ex.Message}");
-            return;
-        }
-
-        HideSavedEditor();
-        _linkedSession = session;
-        FormName.Text = session.Name;
-        LoadSavedSessions();
-        ShowMessage($"saved session {session.Name}", "Dim");
-    }
-
     // ------------------------------------------- row menu (PLAN.md 3.1)
 
     private static SavedSession? RowSession(object sender) => (sender as FrameworkElement)?.DataContext as SavedSession;
@@ -1285,13 +1150,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private async void ConnectButton_Click(object sender, RoutedEventArgs e)
     {
-        if (IsConnected)
+        if (!IsConnected)
         {
-            await DisconnectAsync("disconnected by user");
-            return;
+            _ = await ConnectAsync();
         }
-
-        _ = await ConnectAsync();
     }
 
     private async Task<bool> ConnectAsync(bool retrying = false)
@@ -1612,7 +1474,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _connecting = false;
         StopBusy();
         ConnectButton.IsEnabled = true;
-        ApplyConnectedLayout();
         PasswordField.Clear();
         _passphraseMode = false;
         ApplyAuthVisibility();
@@ -1626,29 +1487,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _typedSecret = auth.Passphrase is not null || (auth.Kind == AuthKind.Password && !_usedSavedPassword) || typedProxyPassword;
         ProxyPasswordField.Clear();
         return true;
-    }
-
-    private async Task DisconnectAsync(string reason)
-    {
-        Session? session = _session;
-        _session = null;
-        _bridge.Session = null;
-        _connected = false;
-        ApplyConnectedLayout();
-        if (session is not null)
-        {
-            await session.DisposeAsync();
-        }
-
-        ResetTerminalModes();
-        PasswordField.Clear();
-        ApplyAuthVisibility();
-        SetBadge("closed", DimBrush);
-        ShowMessage(string.Empty, "Dim");
-        StatusText.Text = $"disconnected · {reason}";
-        StatusText.Foreground = DimBrush;
-        ShowSavedSessions();
-        TargetField.Focus();
     }
 
     private bool AskHostKey(HostKeyQuestion question)
@@ -2026,6 +1864,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// <item>Shift+right-click (or a plain one, by the settings) and the native
     /// paste shortcuts paste through <see cref="Paste"/> instead of the
     /// control's unfiltered paste;</item>
+    /// <item>Tab and Shift+Tab go to the server, never to WPF's focus
+    /// navigation;</item>
     /// <item>double-click and Shift+click copy the word at the settings' word
     /// delimiters; a drag (Shift+drag in a program that takes the mouse) copies
     /// a fresh selection, never an extension of an earlier one.</item>
@@ -2053,6 +1893,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 handled = true;
                 Paste();
+            }
+
+            // Tab is the shell's (completion). Left to WPF, it is focus
+            // navigation and moves the focus to the next control in the window,
+            // so send it here as a terminal does: HT, and CSI Z with Shift.
+            // Ctrl+Tab stays with the window (switch tabs).
+            else if (IsConnected && msg.message == WmKeyDown && (int)(long)msg.wParam == VkTab &&
+                (Keyboard.Modifiers & ~ModifierKeys.Shift) == ModifierKeys.None)
+            {
+                handled = true;
+                _bridge.Send(Keyboard.Modifiers == ModifierKeys.Shift ? "\u001b[Z" : "\t");
             }
 
             return;
@@ -2324,6 +2175,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private const int MkLButton = 0x1;
     private const int MkShift = 0x4;
     private const int MkControl = 0x8;
+    private const int VkTab = 0x09;
     private const int VkInsert = 0x2D;
     private const int VkV = 0x56;
 
@@ -2405,7 +2257,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _session = null;
             _bridge.Session = null;
             _connected = false;
-            ApplyConnectedLayout();
             if (session is not null)
             {
                 _ = DisposeSessionAsync(session);
@@ -2605,15 +2456,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         MessageText.Text = text;
         MessageText.Foreground = brush;
-    }
-
-    /// <summary>
-    /// Connected tabs give the terminal the room: the connect row and message
-    /// line go away, and Save/Disconnect move into the status line.
-    /// </summary>
-    private void ApplyConnectedLayout()
-    {
-        ConnectedActions.Visibility = IsConnected ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SetBadge(string text, Brush brush)

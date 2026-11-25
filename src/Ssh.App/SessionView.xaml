@@ -568,66 +568,13 @@
             </Grid>
         </Border>
 
-        <!-- ======= status line; while connected it also holds Save and Disconnect ======= -->
+        <!-- ======= status line ======= -->
         <Grid Grid.Row="1" Margin="0,4,0,0" MinHeight="24">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
             <TextBlock x:Name="StatusText"
                        Style="{StaticResource Status}"
                        VerticalAlignment="Center"
                        Text="not connected"
                        automation:AutomationProperties.AutomationId="StatusLine" />
-
-            <StackPanel x:Name="SavedSessionEditor"
-                        Orientation="Horizontal"
-                        VerticalAlignment="Center"
-                        Visibility="Collapsed">
-                <TextBlock Text="save as"
-                           Foreground="{StaticResource Dim}"
-                           VerticalAlignment="Center"
-                           Margin="0,0,8,0" />
-                <TextBox x:Name="SavedSessionNameField"
-                         Width="240"
-                         KeyDown="SavedSessionNameField_KeyDown"
-                         automation:AutomationProperties.Name="Session name"
-                         automation:AutomationProperties.AutomationId="SavedSessionNameField" />
-                <Button x:Name="SavedSessionConfirmButton"
-                        Content="Save"
-                        Style="{StaticResource Button.Small}"
-                        Margin="8,0,0,0"
-                        Click="SavedSessionConfirm_Click"
-                        automation:AutomationProperties.AutomationId="SavedSessionConfirmButton" />
-                <Button x:Name="SavedSessionCancelButton"
-                        Content="Cancel"
-                        Style="{StaticResource Button.Small}"
-                        Margin="4,0,0,0"
-                        Click="SavedSessionCancel_Click"
-                        automation:AutomationProperties.AutomationId="SavedSessionCancelButton" />
-            </StackPanel>
-
-            <StackPanel x:Name="ConnectedActions"
-                        Grid.Column="1"
-                        Orientation="Horizontal"
-                        VerticalAlignment="Center"
-                        Visibility="Collapsed">
-                <Button x:Name="SaveConnectedButton"
-                        Content="Save"
-                        Style="{StaticResource Button.Small}"
-                        Margin="8,0,0,0"
-                        ToolTip="save this connection as a session"
-                        automation:AutomationProperties.Name="Save session"
-                        automation:AutomationProperties.AutomationId="SaveConnectedButton"
-                        Click="SaveConnected_Click" />
-                <Button x:Name="DisconnectButton"
-                        Content="Disconnect"
-                        Style="{StaticResource Button.Small}"
-                        Margin="8,0,0,0"
-                        automation:AutomationProperties.AutomationId="DisconnectButton"
-                        Click="ConnectButton_Click" />
-            </StackPanel>
         </Grid>
     </Grid>
 </UserControl>

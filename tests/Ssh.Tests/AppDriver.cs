@@ -485,6 +485,14 @@ internal sealed class AppDriver : IAsyncDisposable
         return Task.Delay(30);
     }
 
+    /// <summary>Ends the active tab's session the way a user does: `exit` in the shell, then the connect screen.</summary>
+    public async Task ExitAsync()
+    {
+        Term term = await ActiveTerminalAsync();
+        await term.RunAsync("exit");
+        await WaitAsync(() => IsShown("ConnectButton"), TimeSpan.FromSeconds(10), "the connect screen after exit");
+    }
+
     /// <summary>The window of the app's UI thread that has keyboard focus: where real typing goes.</summary>
     public IntPtr FocusedHwnd()
     {
@@ -805,6 +813,17 @@ internal sealed class Term
     public Task EnterAsync() => TypeAsync("\r");
 
     public Task CtrlAsync(char letter) => TypeAsync(((char)(char.ToUpperInvariant(letter) - '@')).ToString());
+
+    /// <summary>
+    /// Tab as a keyboard sends it: WM_KEYDOWN VK_TAB through the app's message
+    /// loop, where WPF sees it before the terminal (unlike <see cref="TypeAsync"/>).
+    /// </summary>
+    public Task TabAsync()
+    {
+        _ = PostMessage(Hwnd, WmKeyDown, 0x09, 0x000F0001);
+        _ = PostMessage(Hwnd, WmKeyUp, 0x09, unchecked((nint)0xC00F0001));
+        return Task.Delay(30);
+    }
 
     /// <summary>Esc as a key press (the control turns VK_ESCAPE into ESC).</summary>
     public Task EscapeAsync()
