@@ -406,6 +406,7 @@ public partial class SessionsPage : UserControl
         EditorPortField.Text = session.Port.ToString(CultureInfo.InvariantCulture);
         EditorUserField.Text = session.User;
         EditorUserModeCombo.SelectedIndex = session.AskUser ? 1 : 0;
+        EditorProtocolCombo.SelectedIndex = (int)session.Protocol;
         EditorAuthCombo.SelectedIndex = (int)session.Auth;
         SessionView.ChooseKey(EditorKeyField, _keyOptions, session.KeyPath);
         EditorTerminalCombo.SelectedIndex = Array.IndexOf(TerminalTypes.All, session.Terminal);
@@ -414,7 +415,8 @@ public partial class SessionsPage : UserControl
             EditorTerminalCombo.SelectedIndex = 0;
         }
 
-        bool showKey = session.Auth == SavedSessionAuth.Key;
+        ApplyEditorProtocolVisibility();
+        bool showKey = session.Protocol == SessionProtocol.Ssh && session.Auth == SavedSessionAuth.Key;
         EditorKeyBox.Visibility = showKey ? Visibility.Visible : Visibility.Collapsed;
         EditorKeyLabel.Visibility = showKey ? Visibility.Visible : Visibility.Collapsed;
         UpdateKeyNote();
@@ -437,9 +439,11 @@ public partial class SessionsPage : UserControl
         EditorPortField.Text = "22";
         EditorUserField.Text = string.Empty;
         EditorUserModeCombo.SelectedIndex = 0;
+        EditorProtocolCombo.SelectedIndex = 0;
         EditorAuthCombo.SelectedIndex = 0;
         SessionView.ChooseKey(EditorKeyField, _keyOptions, string.Empty);
         EditorTerminalCombo.SelectedIndex = 0;
+        ApplyEditorProtocolVisibility();
         EditorKeyBox.Visibility = Visibility.Visible;
         EditorKeyLabel.Visibility = Visibility.Visible;
         UpdateKeyNote();
@@ -469,7 +473,8 @@ public partial class SessionsPage : UserControl
             return;
         }
 
-        Visibility key = EditorAuthCombo.SelectedIndex == (int)SavedSessionAuth.Key
+        bool rdp = EditorProtocolCombo?.SelectedIndex == 1;
+        Visibility key = !rdp && EditorAuthCombo.SelectedIndex == (int)SavedSessionAuth.Key
             ? Visibility.Visible
             : Visibility.Collapsed;
         EditorKeyBox.Visibility = key;
@@ -480,6 +485,48 @@ public partial class SessionsPage : UserControl
         }
 
         UpdateKeyNote();
+    }
+
+    private void EditorProtocolCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (EditorKeyBox is null)
+        {
+            return;
+        }
+
+        bool rdp = EditorProtocolCombo.SelectedIndex == 1;
+        if (rdp && EditorPortField.Text.Trim() == "22")
+        {
+            EditorPortField.Text = SavedSession.DefaultRdpPort.ToString(CultureInfo.InvariantCulture);
+        }
+        else if (!rdp && EditorPortField.Text.Trim() == SavedSession.DefaultRdpPort.ToString(CultureInfo.InvariantCulture))
+        {
+            EditorPortField.Text = "22";
+        }
+
+        if (rdp)
+        {
+            EditorAuthCombo.SelectedIndex = (int)SavedSessionAuth.Password;
+        }
+
+        ApplyEditorProtocolVisibility();
+        EditorKeyBox.Visibility = rdp || EditorAuthCombo.SelectedIndex != (int)SavedSessionAuth.Key
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        EditorKeyLabel.Visibility = EditorKeyBox.Visibility;
+    }
+
+    /// <summary>rdp has no key or terminal fields; the rest of the editor stays.</summary>
+    private void ApplyEditorProtocolVisibility()
+    {
+        if (EditorTerminalBox is null)
+        {
+            return;
+        }
+
+        bool rdp = EditorProtocolCombo.SelectedIndex == 1;
+        EditorTerminalLabel.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
+        EditorTerminalBox.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void EditorTerminalCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1487,11 +1534,13 @@ public partial class SessionsPage : UserControl
             return false;
         }
 
-        var auth = (SavedSessionAuth)EditorAuthCombo.SelectedIndex;
-        string terminal = (EditorTerminalCombo.SelectedItem as ComboBoxItem)?.Content as string
-            ?? TerminalTypes.Default;
+        bool rdp = EditorProtocolCombo.SelectedIndex == 1;
+        var auth = rdp ? SavedSessionAuth.Password : (SavedSessionAuth)EditorAuthCombo.SelectedIndex;
+        string terminal = rdp
+            ? TerminalTypes.Default
+            : (EditorTerminalCombo.SelectedItem as ComboBoxItem)?.Content as string ?? TerminalTypes.Default;
         // Starts from the saved session: fields the page has no control for
-        // (fonts, advanced options) are kept, not reset.
+        // (fonts, advanced options, the rdp block) are kept, not reset.
         session = (_saved ?? new SavedSession()) with
         {
             Name = EditorNameField.Text.Trim(),
@@ -1500,6 +1549,7 @@ public partial class SessionsPage : UserControl
             Port = port,
             User = EditorUserField.Text.Trim(),
             AskUser = EditorUserModeCombo.SelectedIndex == 1,
+            Protocol = rdp ? SessionProtocol.Rdp : SessionProtocol.Ssh,
             Auth = auth,
             KeyPath = auth == SavedSessionAuth.Key ? KeyFieldValue() : string.Empty,
             Terminal = terminal,
@@ -1571,6 +1621,7 @@ public partial class SessionsPage : UserControl
             EditorPortField.Text.Trim(),
             EditorUserField.Text.Trim(),
             EditorUserModeCombo.SelectedIndex == 1,
+            EditorProtocolCombo.SelectedIndex,
             auth,
             auth == SavedSessionAuth.Key ? KeyFieldValue() : string.Empty,
             terminal);
@@ -1583,6 +1634,7 @@ public partial class SessionsPage : UserControl
         session.Port.ToString(CultureInfo.InvariantCulture),
         session.User,
         session.AskUser,
+        (int)session.Protocol,
         session.Auth,
         session.Auth == SavedSessionAuth.Key ? session.KeyPath : string.Empty,
         session.Terminal);

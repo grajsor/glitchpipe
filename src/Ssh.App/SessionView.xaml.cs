@@ -254,6 +254,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return null;
         }
 
+        if (session.Protocol == SessionProtocol.Rdp)
+        {
+            // A copy asks for the rdp password again; the saved one is per session.
+            return session with { Name = string.Empty };
+        }
+
         bool same = _linkedSession is { } linked &&
             string.Equals(linked.Target, session.Target, StringComparison.OrdinalIgnoreCase);
         return session with { Name = same ? _linkedSession!.Name : string.Empty };
@@ -1624,7 +1630,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         string credentialTarget = "rdp:" + SavedSession.TargetOf(user, session.Host, session.Port);
         string password = PasswordField.Password.Length > 0
             ? PasswordField.Password
-            : SavedPasswords.Read(credentialTarget) ?? string.Empty;
+            : session.Name.Length > 0 ? SavedPasswords.Read(credentialTarget) ?? string.Empty : string.Empty;
         if (password.Length == 0)
         {
             ShowSavedSessions();

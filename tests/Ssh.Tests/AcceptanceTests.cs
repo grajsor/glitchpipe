@@ -2623,6 +2623,110 @@ public sealed partial class AcceptanceTests
             ((TogglePattern)app.Get("RdpClipboardCheck").GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState);
     }
 
+    [TestMethod]
+    public async Task Sessions_page_edits_an_rdp_session()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "dc", "folder": "work", "host": "dc.lan", "port": 3389, "user": "bmr",
+                "auth": "password", "protocol": "rdp",
+                "rdp": { "clipboard": false, "drives": true, "audio": "off", "keys": "fullScreen" } } ] }
+            """);
+        await using AppDriver app = await StartAsync();
+        app.InvokeButton("Sessions");
+        await AppDriver.WaitAsync(() => app.IsShown("EditorNameField"), Short, "the sessions page");
+        app.SelectDataItem("dc");
+        await AppDriver.WaitAsync(() => app.Value("EditorNameField") == "dc", Short, "the rdp editor");
+
+        Assert.IsFalse(app.IsShown("EditorKeyField"), "an rdp session has no key");
+        Assert.IsFalse(app.IsShown("EditorTerminalCombo"), "an rdp session has no terminal type");
+        Assert.AreEqual("rdp", app.ComboSelection("EditorProtocolCombo"));
+        Assert.AreEqual("password", app.ComboSelection("EditorAuthCombo"));
+
+        // Changing it keeps the rdp settings the editor has no fields for.
+        app.SetValue("EditorNameField", "dc2");
+        app.SetValue("EditorHostField", "dc2.lan");
+        app.Invoke("SaveButton");
+        await AppDriver.WaitAsync(() => app.Text("EditorMessage") == "saved dc2", Short, "the rdp edit");
+
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
+        {
+            JsonElement row = document.RootElement.GetProperty("sessions").EnumerateArray()
+                .Single(session => session.GetProperty("name").GetString() == "dc2");
+            Assert.AreEqual("rdp", row.GetProperty("protocol").GetString());
+            Assert.AreEqual("password", row.GetProperty("auth").GetString());
+            JsonElement rdp = row.GetProperty("rdp");
+            Assert.IsFalse(rdp.GetProperty("clipboard").GetBoolean());
+            Assert.IsTrue(rdp.GetProperty("drives").GetBoolean());
+            Assert.AreEqual("off", rdp.GetProperty("audio").GetString());
+            Assert.AreEqual("fullScreen", rdp.GetProperty("keys").GetString());
+        }
+
+        // A new session gets rdp's default port only from ssh's default.
+        app.Invoke("NewSessionButton");
+        await AppDriver.WaitAsync(() => app.Value("EditorNameField") == string.Empty, Short, "a new editor");
+        app.SelectCombo("EditorProtocolCombo", "rdp");
+        Assert.AreEqual("3389", app.Value("EditorPortField"));
+        app.SetValue("EditorPortField", "3390");
+        app.SelectCombo("EditorProtocolCombo", "ssh");
+        Assert.AreEqual("3390", app.Value("EditorPortField"), "a typed port is not a default");
+        app.SelectCombo("EditorAuthCombo", "key");
+        Assert.IsTrue(app.IsShown("EditorKeyField"), "ssh has its key row back");
+        Assert.IsTrue(app.IsShown("EditorTerminalCombo"), "and its terminal row");
+    }
+
+    [TestMethod]
+    public async Task An_rdp_startup_session_connects_in_its_own_tab()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "boot", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "startup": true, "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+
+        await using AppDriver app = await StartAsync();
+        Assert.AreEqual(1, app.Pills().Length, "one startup tab");
+        await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the startup rdp tab");
+    }
+
+    [TestMethod]
+    public async Task Duplicate_tab_of_an_rdp_tab()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.FindListItem("xrdp") is not null, Short, "the rdp row");
+        AutomationElement row = app.FindListItem("xrdp")!;
+        ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        await Task.Delay(250);
+        app.Invoke("ConnectButton");
+        await app.AnswerRdpCertificateAsync(Short);
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the original rdp tab");
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate tab", Short));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
+        Assert.AreEqual("127.0.0.1", app.Value("TargetField"));
+        Assert.AreEqual("3390", app.Value("PortField"));
+        Assert.AreEqual("sshtest", app.Value("UserField"));
+        Assert.AreEqual("rdp", app.ComboSelection("ProtocolCombo"));
+        Assert.AreEqual("enter password", app.Text("MessageLine"), "a copy asks for the rdp password");
+        await app.WaitFocusAsync("PasswordField", "the duplicated tab's password box");
+    }
+
     private static async Task<(int Width, int Height)> WaitForRdpSizeAsync(
         AppDriver app,
         (int Width, int Height)? differentFrom,
