@@ -115,6 +115,7 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | The import preview: notes, refusals, duplicates, one write, the config untouched | `Import_from_ssh_config` |
 | An import clash: same connection is `already saved` (also as its `name (2)` copy), another is renamed `name (2)`, jump hosts follow | `SessionImportTests`, `Import_from_ssh_config` |
 | The export file: every field round-trips; passwords only encrypted, under a passphrase; a wrong passphrase, tampering or another format is refused | `SessionExchangeTests` |
+| An encrypted key the agent holds signs through the agent, without its passphrase, as ssh(1); only that key, and no agent costs no wait | `AgentKeyMatchTests`, `An_encrypted_key_in_the_agent_connects_without_its_passphrase` |
 | PuTTY sessions: every setting mapped, defaults, `user@host`, other protocols refused, notes, escaped names and lists, the registry read | `PuttyImportTests`, `Import_from_putty` |
 | SecureCRT sessions: every setting, folders, the global key, `.pub` and `${…}` paths, a missing key's fallback, auth order, session firewall as jump host, refusals and notes | `SecureCrtImportTests`, `Import_from_securecrt` |
 | Export and import through the dialogs: jump note, passphrase rules, a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved` | `Export_and_import_a_file_with_its_passwords` |

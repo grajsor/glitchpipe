@@ -57,7 +57,11 @@ a change to this table first.
 The form's authentication `method` is one of:
 
 - **key:** a file picked from the list (never typed): `default`, the
-  `~/.ssh/id_*` files, or one chosen with `Browse…`. An encrypted key asks for
+  `~/.ssh/id_*` files, or one chosen with `Browse…`. An encrypted key the SSH
+  agent already holds is signed with by the agent, as ssh(1) does, and its
+  passphrase is never asked (the match is by public key: the `.pub` beside
+  the file, else the key file's clear header; only that key is offered, not
+  the agent's others; no agent costs no wait). Otherwise an encrypted key asks for
   its passphrase in place, naming the file. A certificate is found as OpenSSH
   finds it, `<key>-cert.pub` beside the key, and offered before the plain
   key; one that certifies another key says `… -cert.pub does not certify …`.
@@ -87,7 +91,8 @@ The form's authentication `method` is one of:
 
 1. every one that loads without a passphrase is offered, in that order, in
    one connection;
-2. if none does, the first encrypted one asks for its passphrase;
+2. if none does, the agent signs with any of them it holds; else the first
+   encrypted one asks for its passphrase;
 3. if there are none: `no default key in ~/.ssh (id_rsa, id_ecdsa, id_ed25519)`;
 4. if the server refuses them all, the message names every key offered.
 

@@ -410,6 +410,80 @@ public sealed partial class Session : IAsyncDisposable
         return path;
     }
 
+    /// <summary>
+    /// A key file's public key blob without opening the key: the <c>.pub</c>
+    /// beside it, else the clear header of an OpenSSH key file (an encrypted
+    /// one too). Null when neither gives it.
+    /// </summary>
+    public static byte[]? PublicKeyOf(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        try
+        {
+            string pub = path + ".pub";
+            if (File.Exists(pub) &&
+                File.ReadAllText(pub).Split((char[]?)null, 3, StringSplitOptions.RemoveEmptyEntries) is [_, string base64, ..])
+            {
+                return Convert.FromBase64String(base64);
+            }
+
+            if (!File.Exists(path) || new FileInfo(path).Length > 64 * 1024)
+            {
+                return null;
+            }
+
+            const string Begin = "-----BEGIN OPENSSH PRIVATE KEY-----";
+            const string End = "-----END OPENSSH PRIVATE KEY-----";
+            string text = File.ReadAllText(path);
+            int begin = text.IndexOf(Begin, StringComparison.Ordinal);
+            int end = text.IndexOf(End, StringComparison.Ordinal);
+            if (begin < 0 || end < begin)
+            {
+                return null;
+            }
+
+            byte[] data = Convert.FromBase64String(string.Concat(text[(begin + Begin.Length)..end].Where(c => !char.IsWhiteSpace(c))));
+            ReadOnlySpan<byte> magic = "openssh-key-v1\0"u8;
+            if (!data.AsSpan().StartsWith(magic))
+            {
+                return null;
+            }
+
+            // cipher, kdf, kdf options, then the key count and the first public key.
+            int position = magic.Length;
+            for (int i = 0; i < 3; i++)
+            {
+                _ = ReadBlob(data, ref position);
+            }
+
+            return ReadUInt32(data, ref position) >= 1 ? ReadBlob(data, ref position) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
+    private static uint ReadUInt32(byte[] data, ref int position)
+    {
+        uint value = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(position, 4));
+        position += 4;
+        return value;
+    }
+
+    private static byte[] ReadBlob(byte[] data, ref int position)
+    {
+        uint length = ReadUInt32(data, ref position);
+        if (length > data.Length - position)
+        {
+            throw new ArgumentOutOfRangeException(nameof(data), "a length past the end of the key");
+        }
+
+        byte[] blob = data.AsSpan(position, (int)length).ToArray();
+        position += (int)length;
+        return blob;
+    }
+
     private static List<PrivateKeyFile> LoadExplicitKey(AuthRequest auth)
     {
         string keyPath = ResolveKeyPath(auth.KeyPath);
@@ -975,18 +1049,29 @@ public sealed partial class Session : IAsyncDisposable
         IGssapiContext? kerberos = null;
         if (auth.Kind == AuthKind.Key)
         {
-            List<PrivateKeyFile> loaded;
-            if (string.IsNullOrWhiteSpace(auth.KeyPath))
+            try
             {
-                loaded = LoadDefaultKeys(auth);
+                keyFiles.AddRange(string.IsNullOrWhiteSpace(auth.KeyPath) ? LoadDefaultKeys(auth) : LoadExplicitKey(auth));
+                methods.Add(new PrivateKeyAuthenticationMethod(user, keyFiles.Select(AllowList.OnlyAllowed).ToArray()));
             }
-            else
+            catch (SshConnectException ex) when (ex.KeyPath is { Length: > 0 } && string.IsNullOrEmpty(auth.Passphrase))
             {
-                loaded = LoadExplicitKey(auth);
-            }
+                // The key is encrypted. Like ssh(1), sign with the agent's
+                // unlocked copy of it when the agent has one; only then is
+                // the passphrase never asked for. Other agent keys are not offered.
+                IReadOnlyList<string> encrypted = string.IsNullOrWhiteSpace(auth.KeyPath)
+                    ? DefaultKeyFiles()
+                    : [ResolveKeyPath(auth.KeyPath)];
+                byte[][] publicKeys = [.. encrypted.Select(PublicKeyOf).OfType<byte[]>()];
+                IPrivateKeySource? agent = await Task.Run(() => SshAgent.KeysFor(publicKeys), cancellationToken).ConfigureAwait(false);
+                if (agent is null)
+                {
+                    throw;
+                }
 
-            keyFiles.AddRange(loaded);
-            methods.Add(new PrivateKeyAuthenticationMethod(user, keyFiles.Select(AllowList.OnlyAllowed).ToArray()));
+                auth.KeyPaths = [.. encrypted.Select(path => $"{DisplayKey(path)} (in the agent)")];
+                methods.Add(new PrivateKeyAuthenticationMethod(user, agent));
+            }
         }
         else if (auth.Kind == AuthKind.Agent)
         {

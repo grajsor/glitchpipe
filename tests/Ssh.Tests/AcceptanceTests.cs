@@ -1463,6 +1463,27 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task An_encrypted_key_in_the_agent_connects_without_its_passphrase()
+    {
+        // As ssh(1): the agent holds the key unlocked, so key auth signs with it
+        // and never asks for the passphrase, as the default key and as a file.
+        using var agent = new TestAgent(new Renci.SshNet.PrivateKeyFile(Out("client_ed25519_enc"), "fixture-passphrase"));
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_AUTH_SOCK"] = agent.PipePath });
+        File.Copy(Out("client_ed25519_enc"), Path.Combine(_directory, "keys", "id_ed25519")); // no .pub beside it
+        app.SetValue("TargetField", Modern);
+        app.SelectAuth("key");
+        StringAssert.StartsWith(await app.PressConnectAsync(), "connected", app.Text("MessageLine"));
+        Assert.AreEqual("ssh-ed25519", agent.Signed.Single(), "the agent signed");
+        Assert.IsFalse(app.IsShown("PasswordField"), "no passphrase was asked for");
+
+        app.Invoke("DisconnectButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the connect screen");
+        await app.PickKeyAsync(Out("client_ed25519_enc"));
+        StringAssert.StartsWith(await app.PressConnectAsync(), "connected", app.Text("MessageLine"));
+        Assert.AreEqual(2, agent.Signed.Count, "a chosen key file the agent holds: the agent again");
+    }
+
+    [TestMethod]
     public async Task Fonts_follow_the_settings_and_the_session()
     {
         await using AppDriver app = await StartAsync();

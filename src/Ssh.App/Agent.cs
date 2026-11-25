@@ -69,6 +69,50 @@ public static class SshAgent
         }
     }
 
+    /// <summary>
+    /// The agent's keys among <paramref name="publicKeys"/> (public key blobs),
+    /// as ssh(1) signs with the agent's unlocked copy of an encrypted key file.
+    /// Null when there is no agent or it holds none of them: the caller asks
+    /// for the passphrase as before. Blocks on the pipe: not on the UI thread.
+    /// </summary>
+    public static IPrivateKeySource? KeysFor(IReadOnlyCollection<byte[]> publicKeys)
+    {
+        ArgumentNullException.ThrowIfNull(publicKeys);
+        if (publicKeys.Count == 0 || !PipeExists())
+        {
+            return null;
+        }
+
+        IPrivateKeySource all;
+        try
+        {
+            all = Keys();
+        }
+        catch (SshConnectException)
+        {
+            return null;
+        }
+
+        HostAlgorithm[] matching = [.. all.HostKeyAlgorithms
+            .Where(algorithm => publicKeys.Any(key => algorithm.Data.AsSpan().SequenceEqual(key)))];
+        return matching.Length == 0 ? null : new AgentKeys(matching);
+    }
+
+    /// <summary>Whether the agent's pipe is there, without the connect timeout a missing one costs.</summary>
+    private static bool PipeExists()
+    {
+        try
+        {
+            string name = PipeName();
+            return Directory.EnumerateFiles(PipePrefix).Any(path =>
+                string.Equals(Path.GetFileName(path), name, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshConnectException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
     private static AgentKeys ParseIdentities(byte[] answer)
     {
 
