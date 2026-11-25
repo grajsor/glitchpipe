@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # tests, publish, then 35 acceptance tests (~3 min)
-.\build.ps1 -Acceptance -Full         # all 47, with the 12 long-running core tests (~4½ min)
+.\build.ps1 -Acceptance               # tests, publish, then 45 acceptance tests (~3 min)
+.\build.ps1 -Acceptance -Full         # all 57, with the 12 long-running core tests (~4½ min)
 ```
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -128,7 +128,7 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | The export file: every field round-trips (protocol and RDP settings too); version 1 files are read; passwords only encrypted, under a passphrase; an RDP password travels under its `rdp:` target; a wrong passphrase, tampering or another format is refused | `SessionExchangeTests`, `Export_and_import_a_file_with_its_passwords` |
 | An encrypted key the agent holds signs through the agent, without its passphrase, as ssh(1); only that key, and no agent costs no wait | `AgentKeyMatchTests`, `An_encrypted_key_in_the_agent_connects_without_its_passphrase` |
 | PuTTY sessions: every setting mapped, defaults, `user@host`, other protocols refused, notes, escaped names and lists, the registry read | `PuttyImportTests`, `Import_from_putty` |
-| SecureCRT sessions: every setting, folders, the global key, `.pub` and `${…}` paths, a missing key's fallback, auth order, session firewall as jump host, refusals and notes | `SecureCrtImportTests`, `Import_from_securecrt` |
+| SecureCRT sessions: every setting, folders, the global key, `.pub` and `${…}` paths, a missing key's fallback, auth order, session firewall as jump host, RDP sessions with their settings/port/notes, refusals and notes | `SecureCrtImportTests`, `Import_from_securecrt` |
 | Export and import through the dialogs: jump note, passphrase rules, a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved` | `Export_and_import_a_file_with_its_passwords` |
 | The import's 100 limit; an imported session connects | `Import_limit_refuses_over_100`, `Import_limit_and_connect` |
 | `settings.json` round-trips; a bad file means the defaults; font, size and keepalive limits; only monospace families | `AppSettingsTests` |

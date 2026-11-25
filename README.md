@@ -298,9 +298,9 @@ them. Terminals and remote desktops keep running behind the page.
 
 **Import…** reads sessions from another source without changing it:
 `~/.ssh/config`, an shh export file, PuTTY's saved sessions or SecureCRT's
-(settings and folders only, never their stored passwords). A session
-you already have is shown as `already saved`; one whose name is taken by a
-different session comes in as `name (2)`.
+(settings, folders and RDP sessions only, never their stored passwords). A
+session you already have is shown as `already saved`; one whose name is taken
+by a different session comes in as `name (2)`.
 
 **Export…** writes the sessions you tick to a `.json` file, to share with a
 colleague or move to another PC; they bring it in with **Import…** → `shh
@@ -387,8 +387,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # dotnet test, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then 35 UI acceptance tests (~3 min, opens windows)
-.\build.ps1 -Acceptance -Full  # all 47, with the 12 long-running core tests (~4½ min)
+.\build.ps1 -Acceptance        # then 45 UI acceptance tests (~3 min, opens windows)
+.\build.ps1 -Acceptance -Full  # all 57, with the 12 long-running core tests (~4½ min)
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet
@@ -429,13 +429,15 @@ field at the **absolute path** of `tests\sshd\out\client_ed25519` (or
 `client_ecdsa384`, `client_rsa3072`, `client_ed25519_enc`); those keys are
 not in the `~/.ssh/id_*` list.
 
-The 219 unit and live tests cover `known_hosts`, the allow-list as applied,
+The 320 unit and live tests cover `known_hosts`, the allow-list as applied,
 the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
-Microsoft signatures), the session and settings stores, the `~/.ssh/config`
+Microsoft signatures), the session and settings stores, the RDP control's
+resize math and settings, the `~/.ssh/config`
 reader (cross-checked with `ssh -G`), the environment and forward parsers, and
 against the fixture: every key type and auth path including Kerberos (and its delegation), the
 default-key lookup, every host-key state, ML-KEM, `TERM`/`COLORTERM`,
-compression, environment variables, local, remote and SOCKS forwards,
+compression, environment variables, local, remote and SOCKS forwards, a
+tunnel through a jump host,
 SOCKS4, SOCKS5 and HTTP proxies (with a password, a wrong one, none there),
 jump hosts (both host keys, an unreachable target, a refused or encrypted jump
 login), certificates (ed25519 and RSA, another principal, another key, no
@@ -445,7 +447,7 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 47 acceptance tests (`TestCategory=Acceptance`, only with
+The 57 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The

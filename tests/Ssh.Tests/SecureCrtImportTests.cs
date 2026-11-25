@@ -124,9 +124,68 @@ public sealed class SecureCrtImportTests
     }
 
     [TestMethod]
+    public void An_rdp_session_imports_its_settings()
+    {
+        const string text = """
+            S:"Protocol Name"=RDP
+            S:"Hostname"=pc.lan
+            D:"RDP Redirect Drives"=00000001
+            D:"RDP Redirect Audio"=00000002
+            D:"RDP Redirect Keyboard Shortcuts"=00000000
+            D:"RDP Redirect Clipboard"=00000000
+            D:"RDP Redirect Printers"=00000000
+            D:"RDP Allow Smart Card Authentication"=00000001
+            S:"Firewall Name"=Session:work\bastion
+            """;
+        ImportCandidate candidate = SecureCrtImport.Parse("desktop.ini", text, Context());
+        SavedSession session = candidate.Session;
+        Assert.IsNull(candidate.Refusal);
+        Assert.AreEqual(SessionProtocol.Rdp, session.Protocol);
+        Assert.AreEqual(3389, session.Port);
+        Assert.AreEqual("pc.lan", session.Host);
+        Assert.AreEqual(SavedSessionAuth.Password, session.Auth);
+        Assert.IsTrue(session.AskUser);
+        Assert.AreEqual(new RdpSettings
+        {
+            Drives = true,
+            Audio = RdpAudio.Off,
+            Keys = RdpKeys.Here,
+            Clipboard = false,
+            Printers = false,
+            SmartCards = true,
+        }, session.Rdp);
+        Assert.AreEqual("bastion", session.Jump);
+        Assert.IsTrue(SavedSession.TryValidate(session, out string error), error);
+    }
+
+    [TestMethod]
+    public void An_rdp_host_may_carry_its_port()
+    {
+        SavedSession session = SecureCrtImport.Parse("desktop.ini", """
+            S:"Protocol Name"=RDP
+            S:"Hostname"=pc.lan:3390
+            """, Context()).Session;
+        Assert.AreEqual("pc.lan", session.Host);
+        Assert.AreEqual(3390, session.Port);
+    }
+
+    [TestMethod]
+    public void An_rdp_credential_and_the_admin_console_are_noted()
+    {
+        ImportCandidate candidate = SecureCrtImport.Parse("desktop.ini", """
+            S:"Protocol Name"=RDP
+            S:"Hostname"=pc.lan
+            S:"Credential Title"=Work
+            D:"RDP Connect To Administrative Console"=00000001
+            """, Context());
+        string notes = string.Join(" · ", candidate.Notes);
+        StringAssert.Contains(notes, "uses SecureCRT credential Work: enter user and password");
+        StringAssert.Contains(notes, "administrative console not imported");
+    }
+
+    [TestMethod]
     public void Other_protocols_firewalls_and_forwards()
     {
-        Assert.AreEqual("RDP session, not ssh", SecureCrtImport.Parse("r.ini", "S:\"Protocol Name\"=RDP\nS:\"Hostname\"=pc", Context()).Refusal);
         Assert.AreEqual("SSH1 session, not ssh", SecureCrtImport.Parse("o.ini", "S:\"Protocol Name\"=SSH1\nS:\"Hostname\"=pc", Context()).Refusal);
         Assert.AreEqual("no host name", SecureCrtImport.Parse("e.ini", "S:\"Protocol Name\"=SSH2", Context()).Refusal);
 

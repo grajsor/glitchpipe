@@ -2316,8 +2316,8 @@ public sealed partial class AcceptanceTests
         app.InvokeButton("Import…");
         await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import card");
         app.SelectCombo("ImportSourceCombo", "SecureCRT");
-        await AppDriver.WaitAsync(() => app.FindButton("Import 2 sessions") is not null, Short, "two ssh sessions");
-        Assert.IsFalse(app.FindCheckBox("Import desktop")!.Current.IsEnabled, "RDP is refused");
+        await AppDriver.WaitAsync(() => app.FindButton("Import 3 sessions") is not null, Short, "two ssh and one rdp session");
+        Assert.IsTrue(app.FindCheckBox("Import desktop")!.Current.IsEnabled, "RDP imports too");
         Assert.IsNull(app.FindCheckBox("Import Default"), "SecureCRT's default session is not offered");
         Assert.IsTrue(app.IsShown("ImportBrowseButton"), "another Config folder can be picked");
         Assert.AreEqual("securecrt", app.Value("ImportFolderField"));
@@ -2327,12 +2327,16 @@ public sealed partial class AcceptanceTests
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
         Dictionary<string, JsonElement> saved = document.RootElement.GetProperty("sessions").EnumerateArray()
             .ToDictionary(row => row.GetProperty("name").GetString()!, row => row);
-        Assert.AreEqual("bastion, db", string.Join(", ", saved.Keys.Order(StringComparer.Ordinal)));
+        Assert.AreEqual("bastion, db, desktop", string.Join(", ", saved.Keys.Order(StringComparer.Ordinal)));
         Assert.AreEqual("work", saved["db"].GetProperty("folder").GetString());
         Assert.AreEqual("dba", saved["db"].GetProperty("user").GetString());
         Assert.AreEqual("password", saved["db"].GetProperty("auth").GetString());
         Assert.AreEqual("bastion", saved["db"].GetProperty("jump").GetString(), "a session firewall is the jump host");
         Assert.IsTrue(saved["bastion"].GetProperty("askUser").GetBoolean(), "no user: ask");
+        Assert.AreEqual("rdp", saved["desktop"].GetProperty("protocol").GetString());
+        Assert.AreEqual(3389, saved["desktop"].GetProperty("port").GetInt32());
+        Assert.AreEqual("password", saved["desktop"].GetProperty("auth").GetString());
+        Assert.IsTrue(saved["desktop"].GetProperty("askUser").GetBoolean(), "no user: ask");
     }
 
     private static void Toggle(AutomationElement element) =>

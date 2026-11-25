@@ -609,11 +609,20 @@ else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
   `Default.ini` / `Default_*.ini`. The name is the file's, the folder its
   directory (`work/prod`; over 40 characters, the last part with a note).
   Stored passwords are not imported.
-- **Mapped:** `Hostname`, `[SSH2] Port` (hex), `Username` (empty: ask),
+- **Mapped (SSH2):** `Hostname`, `[SSH2] Port` (hex), `Username` (empty: ask),
   `Forward X11` (`localhost:0`), `Enable Agent Forwarding`, `Idle NO-OP Check`
   and `Timeout` (keepalive), and `Firewall Name` `Session:<path>`: that
   session is the jump host.
-- **Auth:** the first of `SSH2 Authentications V2` (publickey → key,
+- **Mapped (RDP):** `Protocol Name=RDP` becomes an `rdp` session with a
+  password (stored passwords are not imported). SecureCRT has no RDP port
+  setting: the port is the `:port` in `Hostname`, else 3389.
+  `RDP Redirect Clipboard/Drives/Printers`, `RDP Allow Smart Card
+  Authentication`, `RDP Redirect Audio` (0 here, 1 remote, 2 off) and
+  `RDP Redirect Keyboard Shortcuts` (0 here, 1 remote, 2 full screen) become
+  the `rdp` block; `Firewall Name` is still the jump host. A `Credential
+  Title` is a note (`uses SecureCRT credential X: enter user and password`),
+  and `RDP Connect To Administrative Console` is noted as not imported.
+- **Auth (SSH2):** the first of `SSH2 Authentications V2` (publickey → key,
   gssapi → kerberos, password or keyboard-interactive → password); without
   the list, key when the session has a key. The key is the session's
   `Identity Filename V2`, or `SSH2.ini`'s with `Use Global Public Key`;
@@ -622,8 +631,9 @@ else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
   key file missing on this machine falls back to the default keys if there
   are any, else password auth, with a note: a session that cannot find its
   key cannot connect.
-- **Refused:** a `Protocol Name` other than SSH2 (`RDP session, not ssh`), no
-  host. **Noted:** other firewalls, port forward tables, unknown variables.
+- **Refused:** a `Protocol Name` other than SSH2 or RDP (`SSH1 session, not
+  ssh`), no host. **Noted:** other firewalls, port forward tables, unknown
+  variables, and the RDP credential and admin-console settings above.
 
 ### 4.4 Export
 
