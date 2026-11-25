@@ -786,6 +786,44 @@ public sealed class LiveTests
     }
 
     [TestMethod]
+    public async Task A_tunnel_forwards_a_local_port_through_a_jump_host()
+    {
+        var jump = new JumpHost(
+            "modern",
+            $"{PasswordUser}@{TestHost}:{ModernPort}",
+            new AuthRequest { Kind = AuthKind.Key, KeyPath = KeyPath("client_ed25519") });
+        var tunnel = new Session();
+        int port;
+        try
+        {
+            port = await tunnel.OpenTunnelAsync(
+                jump,
+                "127.0.0.1",
+                KeyboardPort,
+                Path.Combine(_directory, "known_hosts"),
+                _ => true);
+
+            using var client = new TcpClient();
+            await client.ConnectAsync(TestHost, port);
+            using var reader = new StreamReader(client.GetStream(), new UTF8Encoding(false));
+            string? banner = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.IsNotNull(banner, "the tunnel forwarded the kbd sshd's banner");
+            StringAssert.StartsWith(banner, "SSH-2.0-");
+        }
+        finally
+        {
+            await tunnel.DisposeAsync();
+        }
+
+        for (int i = 0; i < 20 && PortIsOpen("127.0.0.1", port); i++)
+        {
+            await Task.Delay(100);
+        }
+
+        Assert.IsFalse(PortIsOpen("127.0.0.1", port), "disposing the session closes the tunnel");
+    }
+
+    [TestMethod]
     public async Task A_target_the_jump_host_cannot_reach_is_named_and_retryable()
     {
         SshConnectException? error = await JumpFailureAsync(2299, KeyAuth("client_ed25519"));

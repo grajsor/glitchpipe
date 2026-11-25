@@ -664,32 +664,7 @@ public sealed partial class Session : IAsyncDisposable
         JumpDisplay = string.Empty;
         if (_options.Jump is { } jump)
         {
-            (string jumpUser, string jumpHost, int jumpPort) = ParseTarget(jump.Target);
-            try
-            {
-                (_jumpClient, _, _jumpKeys) = await ConnectClientAsync(
-                    jumpUser, jumpHost, jumpPort, jumpHost, jumpPort, jump.Auth, knownHosts, askHostKey, proxy, cancellationToken)
-                    .ConfigureAwait(false);
-                var tunnel = new ForwardedPortLocal("127.0.0.1", 0, host, (uint)port);
-                _jumpClient.AddForwardedPort(tunnel);
-                await Task.Run(tunnel.Start, CancellationToken.None).ConfigureAwait(false);
-                connectPort = (int)tunnel.BoundPort;
-            }
-            catch (SshConnectException ex)
-            {
-                DisposeJump();
-                // Nothing can ask for a jump key's passphrase on the way.
-                string message = ex.KeyPath is { Length: > 0 } encrypted
-                    ? $"its key {DisplayKey(encrypted)} is encrypted, and a jump host cannot ask for the passphrase"
-                    : ex.Message;
-                throw new SshConnectException($"jump host {jump.Name}: {message}", ex) { Retryable = ex.Retryable };
-            }
-            catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException)
-            {
-                DisposeJump();
-                throw new SshConnectException($"jump host {jump.Name}: {OneLine(ex.Message)}", ex) { Retryable = true };
-            }
-
+            connectPort = await ConnectJumpAsync(jump, host, port, knownHosts, askHostKey, proxy, cancellationToken).ConfigureAwait(false);
             connectHost = "127.0.0.1";
             proxy = null;
             JumpDisplay = jump.Name;
@@ -1026,6 +1001,76 @@ public sealed partial class Session : IAsyncDisposable
     /// ask for those types first, so a server that still has them presents one
     /// we can verify instead of a new type that could only be trusted blindly.
     /// </summary>
+    /// <summary>
+    /// Opens a local forward on <paramref name="through"/> for
+    /// <paramref name="host"/>:<paramref name="port"/> and returns its bound
+    /// 127.0.0.1 port. The tunnel lives until this Session is disposed; errors
+    /// are worded like the jump host's.
+    /// </summary>
+    public async Task<int> OpenTunnelAsync(
+        JumpHost through,
+        string host,
+        int port,
+        string knownHostsPath,
+        Func<HostKeyQuestion, bool> askHostKey,
+        ConnectOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(through);
+        ArgumentNullException.ThrowIfNull(askHostKey);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _options = options ?? new ConnectOptions();
+        string knownHosts = ExpandPath(knownHostsPath);
+        if (knownHosts.Length == 0)
+        {
+            knownHosts = DefaultKnownHostsPath;
+        }
+
+        DisposeJump();
+        int bound = await ConnectJumpAsync(through, host, port, knownHosts, askHostKey, _options.Proxy, cancellationToken)
+            .ConfigureAwait(false);
+        JumpDisplay = through.Name;
+        return bound;
+    }
+
+    /// <summary>The jump host's own connection, host-key check, login and local forward.</summary>
+    private async Task<int> ConnectJumpAsync(
+        JumpHost jump,
+        string host,
+        int port,
+        string knownHosts,
+        Func<HostKeyQuestion, bool> askHostKey,
+        ProxySetting? proxy,
+        CancellationToken cancellationToken)
+    {
+        (string jumpUser, string jumpHost, int jumpPort) = ParseTarget(jump.Target);
+        try
+        {
+            (_jumpClient, _, _jumpKeys) = await ConnectClientAsync(
+                jumpUser, jumpHost, jumpPort, jumpHost, jumpPort, jump.Auth, knownHosts, askHostKey, proxy, cancellationToken)
+                .ConfigureAwait(false);
+            var tunnel = new ForwardedPortLocal("127.0.0.1", 0, host, (uint)port);
+            tunnel.Exception += (_, _) => { };
+            _jumpClient.AddForwardedPort(tunnel);
+            await Task.Run(tunnel.Start, CancellationToken.None).ConfigureAwait(false);
+            return (int)tunnel.BoundPort;
+        }
+        catch (SshConnectException ex)
+        {
+            DisposeJump();
+            // Nothing can ask for a jump key's passphrase on the way.
+            string message = ex.KeyPath is { Length: > 0 } encrypted
+                ? $"its key {DisplayKey(encrypted)} is encrypted, and a jump host cannot ask for the passphrase"
+                : ex.Message;
+            throw new SshConnectException($"jump host {jump.Name}: {message}", ex) { Retryable = ex.Retryable };
+        }
+        catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException)
+        {
+            DisposeJump();
+            throw new SshConnectException($"jump host {jump.Name}: {OneLine(ex.Message)}", ex) { Retryable = true };
+        }
+    }
+
     /// <summary>
     /// One SSH connection with its auth, host-key check and allow-list:
     /// <paramref name="host"/> and <paramref name="port"/> are who it is (for
