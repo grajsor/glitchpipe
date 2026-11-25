@@ -42,6 +42,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool _connecting;
     private bool _passphraseMode;
     private bool _disposed;
+
+    /// <summary>The field the form is waiting for (<see cref="AskIn"/>); it keeps the focus when the tab comes back.</summary>
+    private Control? _askedField;
     private string _keyPath = string.Empty;
     private const string DefaultFontItem = "default";
 
@@ -189,6 +192,39 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     /// <summary>
+    /// Puts the cursor in a field the app is asking the user to fill (a
+    /// password, passphrase or user name). Deferred to input priority: the
+    /// connect screen may still be hidden behind the terminal, or a queued
+    /// <see cref="RefreshFocus"/> may be about to move focus to the target,
+    /// and WPF cannot focus a control that is not shown.
+    /// </summary>
+    private void AskIn(Control field)
+    {
+        _askedField = field;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (_disposed || !IsActive || IsConnected || _connecting || !ReferenceEquals(_askedField, field))
+            {
+                return;
+            }
+
+            FocusAsked(field);
+        });
+    }
+
+    private static bool FocusAsked(Control field)
+    {
+        if (!field.IsVisible || !field.IsEnabled)
+        {
+            return false;
+        }
+
+        field.Focus();
+        _ = Keyboard.Focus(field);
+        return true;
+    }
+
+    /// <summary>
     /// What Duplicate tab copies: the form, keeping the saved session's name
     /// (so its saved password applies) while the target is unchanged. Null
     /// when the form has no valid connection.
@@ -218,7 +254,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             (SavedPasswordTarget() is not { } saved || !SavedPasswords.Exists(saved)))
         {
             ShowMessage("enter password", "Warn");
-            PasswordField.Focus();
+            AskIn(PasswordField);
             return;
         }
 
@@ -244,6 +280,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         TargetField.Focus();
+
+        // A tab that asked for a password while in the background still waits
+        // for it. Deferred: a tab never shown before has not been laid out yet.
+        if (_askedField is { } asked && !_connecting)
+        {
+            AskIn(asked);
+        }
     }
 
     // ------------------------------------------------ connect screen (PLAN.md 3.1)
@@ -327,6 +370,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         _openingSaved = true;
         _passphraseMode = false;
+        _askedField = null;
         PasswordField.Clear();
         _linkedSession = session;
         FormTitle.Text = session.Name.Length > 0 ? session.CardName : "new connection";
@@ -1341,7 +1385,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 ShowAdvanced(true);
                 ShowMessage($"enter the password for proxy {proxy.Display}", "Warn");
-                ProxyPasswordField.Focus();
+                AskIn(ProxyPasswordField);
                 return false;
             }
         }
@@ -1377,7 +1421,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             // PuTTY's "login as:", in the form: Enter connects with the name.
             ShowMessage("login as: enter the user name", "Warn");
-            UserField.Focus();
+            AskIn(UserField);
             return false;
         }
 
@@ -1387,7 +1431,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             if (PasswordField.Password.Length == 0)
             {
                 ShowMessage("key is encrypted — enter passphrase", "Warn");
-                PasswordField.Focus();
+                AskIn(PasswordField);
                 return false;
             }
 
@@ -1422,7 +1466,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             if (password.Length == 0)
             {
                 ShowMessage("password is empty", "Warn");
-                PasswordField.Focus();
+                AskIn(PasswordField);
                 return false;
             }
 
@@ -1445,6 +1489,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         ShowTerminalSurface();
         _connecting = true;
+        _askedField = null;
         ConnectButton.IsEnabled = false;
         SetBadge("connecting", AccBrush);
         ShowMessage(string.Empty, "Dim");
@@ -1504,6 +1549,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return false;
             }
 
+            // The connect screen comes back first: the field asked for must be
+            // shown before it can take the focus.
+            ShowSavedSessions();
             if (auth.Kind == AuthKind.Key && ex.PasswordAllowed)
             {
                 // Like ssh(1): the key was refused, so ask for the password in place.
@@ -1512,7 +1560,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 ShowMessage($"{ex.Message} · enter the password", "Warn");
                 StatusText.Text = "not connected";
                 StatusText.Foreground = DimBrush;
-                PasswordField.Focus();
+                AskIn(PasswordField);
             }
             else if (auth.Kind == AuthKind.Key && ex.KeyPath is { Length: > 0 } encryptedKey)
             {
@@ -1529,16 +1577,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                         ? "authentication failed: the server refused the saved password"
                         : ex.Message,
                     "Bad");
-                if (_usedSavedPassword)
+                // A refused password or a wrong passphrase is typed again right away.
+                if (_passphraseMode || auth.Kind == AuthKind.Password)
                 {
-                    PasswordField.Focus();
+                    AskIn(PasswordField);
                 }
 
                 StatusText.Text = "not connected";
                 StatusText.Foreground = DimBrush;
             }
 
-            ShowSavedSessions();
             return false;
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException or OperationCanceledException)
@@ -1634,7 +1682,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _passphraseMode = true;
         PasswordField.Clear();
         ApplyAuthVisibility();
-        PasswordField.Focus();
+        AskIn(PasswordField);
     }
 
     private void LeavePassphraseMode()
@@ -2498,7 +2546,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 StopReconnect();
                 ShowSavedSessions();
                 ShowMessage("enter the password to reconnect", "Warn");
-                PasswordField.Focus();
+                AskIn(PasswordField);
             }
             else if (text is "r" or "R")
             {

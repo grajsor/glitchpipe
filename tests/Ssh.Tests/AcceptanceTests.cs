@@ -235,11 +235,13 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(app.IsShown("PasswordField"), "a passphrase field appears under the key");
         Assert.IsTrue(app.IsShown("KeyPathField"), "the key stays visible");
         Assert.IsFalse(app.IsShown("SavePasswordCheck"), "a passphrase is never saved");
+        await app.WaitFocusAsync("PasswordField", "the passphrase box has the focus");
 
         app.SetValue("PasswordField", "not-the-passphrase");
         _ = await app.PressConnectAsync(expectConnected: false);
         Assert.AreEqual("wrong passphrase for the key", app.Text("MessageLine"));
         Assert.IsTrue(app.IsShown("PasswordField"), "a wrong passphrase keeps the field");
+        await app.WaitFocusAsync("PasswordField", "the passphrase box keeps the focus");
 
         app.SetValue("PasswordField", "fixture-passphrase");
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
@@ -594,6 +596,7 @@ public sealed partial class AcceptanceTests
         StringAssert.Contains(app.Text("StatusLine"), "press r to reconnect");
         await pages[0].TypeAsync("r");
         await AppDriver.WaitAsync(() => app.Text("MessageLine") == "enter the password to reconnect", Short, "r asks for the password");
+        await app.WaitFocusAsync("PasswordField", "the password box has the focus, out of the terminal");
         Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value);
         app.SetValue("PasswordField", Password);
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
@@ -889,6 +892,7 @@ public sealed partial class AcceptanceTests
         StringAssert.EndsWith(app.Text("MessageLine"), " · enter the password");
         Assert.AreEqual("password", app.ComboSelection("AuthCombo"));
         Assert.IsTrue(app.IsShown("PasswordField"), "the password box is in place of the key");
+        await app.WaitFocusAsync("PasswordField", "the password box has the focus");
 
         app.SetValue("PasswordField", Password);
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
@@ -1208,7 +1212,7 @@ public sealed partial class AcceptanceTests
         app.SetValue("PasswordField", Password);
         app.Invoke("ConnectButton");
         await AppDriver.WaitAsync(() => app.Text("MessageLine") == "login as: enter the user name", Short, "login as");
-        Assert.IsTrue(app.Get("UserField").Current.HasKeyboardFocus, "the user field waits for the name");
+        await app.WaitFocusAsync("UserField", "the user field waits for the name");
         app.SetValue("UserField", "sshtest");
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
         app.Invoke("DisconnectButton");
@@ -1364,7 +1368,7 @@ public sealed partial class AcceptanceTests
         app.SetValue("ProxyField", $"http://px@127.0.0.1:{proxy.Port}");
         app.Invoke("ConnectButton");
         await AppDriver.WaitAsync(() => app.Text("MessageLine") == $"enter the password for proxy http 127.0.0.1:{proxy.Port}", Short, "the proxy password asked for");
-        Assert.IsTrue(app.Get("ProxyPasswordField").Current.HasKeyboardFocus);
+        await app.WaitFocusAsync("ProxyPasswordField", "the proxy password box has the focus");
 
         app.SetValue("ProxyPasswordField", "proxy-pw");
         app.Invoke("SaveConnectButton");
@@ -1573,6 +1577,7 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("new tab", app.Pills()[2].Current.Name, "the one without a saved password waits");
             ((InvokePattern)app.Pills()[2].GetCurrentPattern(InvokePattern.Pattern)).Invoke();
             await AppDriver.WaitAsync(() => app.Text("MessageLine") == "enter password", Short, "c-ask asks for its password");
+            await app.WaitFocusAsync("PasswordField", "the background tab's password box has the focus when shown");
             Assert.AreEqual("2223", app.Value("PortField"));
             app.SetValue("PasswordField", Password);
             StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
@@ -1626,6 +1631,7 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("2222", app.Value("PortField"));
             Assert.AreEqual("sshtest", app.Value("UserField"));
             Assert.AreEqual("enter password", app.Text("MessageLine"));
+            await app.WaitFocusAsync("PasswordField", "the duplicated tab's password box has the focus");
             app.SetValue("PasswordField", Password);
             StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
             Term copy = await app.ActiveTerminalAsync();

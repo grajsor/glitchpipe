@@ -93,6 +93,10 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public string Text(string automationId) => Find(automationId)?.Current.Name ?? string.Empty;
 
+    /// <summary>Waits until <paramref name="automationId"/> has the keyboard focus, so typing goes there.</summary>
+    public Task WaitFocusAsync(string automationId, string what) =>
+        WaitAsync(() => Find(automationId)?.Current.HasKeyboardFocus == true, TimeSpan.FromSeconds(5), what);
+
     public void SetValue(string automationId, string value) =>
         ((ValuePattern)Get(automationId).GetCurrentPattern(ValuePattern.Pattern)).SetValue(value);
 
