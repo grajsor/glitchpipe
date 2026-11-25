@@ -35,6 +35,12 @@ public sealed record RdpConnection(
    IMsRdpClient8 has Reconnect (memid 702, width and height), which returns
    ControlReconnectStatus: 0 = controlReconnectStarted,
    1 = controlReconnectBlocked.
+ - Seen against xrdp 0.10.1 (2026-11-25): IMsRdpClient8.Reconnect returns 0
+   (controlReconnectStarted) and then the control fires OnDisconnected with
+   reason 4360, "Failed to reconnect to your remote session...", with
+   AdvancedSettings9.CanAutoReconnect false. RdpView therefore asks
+   CanAutoReconnect first and reports the resize as blocked when it is false,
+   instead of calling Reconnect and losing a session that was still usable.
  - AdvancedSettings9 is IMsRdpClientAdvancedSettings8: RDPPort = 108,
    RedirectDrives = 191, RedirectPrinters = 192, RedirectSmartCards = 194,
    EnableAutoReconnect = 206, AuthenticationLevel = 212, RedirectClipboard = 213,

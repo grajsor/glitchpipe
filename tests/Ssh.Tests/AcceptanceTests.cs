@@ -2523,6 +2523,108 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(app.IsShown("ConnectButton"), "the remaining tab is usable");
     }
 
+    /// <summary>
+    /// Review Focus 5: a server that cannot resize in place either reconnects at
+    /// the new size or says it blocked the resize; it never reports a size the
+    /// remote desktop does not have. The hook makes xrdp take this path even
+    /// though it can resize in place.
+    /// </summary>
+    [TestMethod]
+    public async Task Rdp_a_server_that_cannot_resize_in_place_reconnects_or_says_so()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        string tracePath = Path.Combine(_directory, "rdp-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string>
+        {
+            ["SSH_RDP_RESIZE"] = "reconnect",
+            ["SSH_RDP_TRACE"] = tracePath,
+        });
+
+        await OpenSavedSessionAsync(app, "xrdp");
+        await app.AnswerRdpCertificateAsync(Short);
+        (int Width, int Height) = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
+
+        app.Resize(1100, 800);
+
+        // The status and rdp_size.sh must agree once the status has stopped
+        // changing for 5 s: until then the reconnect may still be moving the
+        // remote desktop.
+        string status = string.Empty;
+        var watch = Stopwatch.StartNew();
+        TimeSpan statusSince = TimeSpan.Zero;
+        bool ended = false;
+        while (watch.Elapsed < TimeSpan.FromSeconds(45))
+        {
+            app.AnswerRdpCertificateIfShown();
+            string now = app.Text("StatusLine");
+            if (now != status)
+            {
+                status = now;
+                statusSince = watch.Elapsed;
+            }
+            else if (status.StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
+                (status.EndsWith(" · resized by reconnecting", StringComparison.Ordinal) ||
+                 status.EndsWith(" · resize blocked by the server", StringComparison.Ordinal)) &&
+                watch.Elapsed - statusSince >= TimeSpan.FromSeconds(5))
+            {
+                break;
+            }
+
+            if (app.IsShown("ConnectButton"))
+            {
+                ended = true;
+                break;
+            }
+
+            await Task.Delay(250);
+        }
+
+        string remote = Fixture("rdp_size.sh").Trim();
+        string trace = TraceText(tracePath);
+        Match size = Regex.Match(status, @"^connected · rdp · (\d+)×(\d+) @(\d+)%");
+        bool reconnected = size.Success && status.EndsWith(" · resized by reconnecting", StringComparison.Ordinal);
+        bool blocked = size.Success && status.EndsWith(" · resize blocked by the server", StringComparison.Ordinal);
+        Note($"outcome: reconnected={reconnected} blocked={blocked} old={Width}x{Height} " +
+            $"status='{status}' rdp_size.sh='{remote}' ended={ended} trace:\n{trace}");
+        Assert.IsFalse(ended, $"the tab ended during the resize; status '{status}', trace:\n{trace}");
+        Assert.IsTrue(reconnected || blocked,
+            $"within 45 s the tab neither reconnected at the new size nor said the server blocked it; " +
+            $"status '{status}', rdp_size.sh '{remote}', trace:\n{trace}");
+        Assert.IsFalse(trace.Contains("resize in-place ", StringComparison.Ordinal),
+            "the hook skips the in-place resize");
+
+        (int NewWidth, int NewHeight) = (
+            int.Parse(size.Groups[1].Value, CultureInfo.InvariantCulture),
+            int.Parse(size.Groups[2].Value, CultureInfo.InvariantCulture));
+        Assert.AreEqual($"{NewWidth}x{NewHeight}", remote, "the status never shows a size the remote desktop does not have");
+        if (reconnected)
+        {
+            Assert.AreNotEqual((Width, Height), (NewWidth, NewHeight), "a reconnect reports the new size");
+            StringAssert.Contains(trace, $"reconnect-started {NewWidth}x{NewHeight}");
+        }
+        else
+        {
+            Assert.AreEqual((Width, Height), (NewWidth, NewHeight), "a blocked resize keeps the old size");
+            StringAssert.Contains(trace, "resize reconnect-blocked ");
+        }
+
+        // Closing the connected tab leaves the app up: open another first.
+        app.Invoke("NewTabButton");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a second tab");
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the rdp tab closed");
+        Assert.IsFalse(app.HasExited, "the app is still up");
+        Assert.IsNull(app.Dialog(), "no error dialog");
+        Assert.IsTrue(app.IsShown("ConnectButton"), "the remaining tab is usable");
+    }
+
     [TestMethod]
     public async Task Rdp_from_the_form_asks_for_user_and_password()
     {
