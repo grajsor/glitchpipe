@@ -3908,7 +3908,7 @@ public sealed partial class AcceptanceTests
 
             string json = File.ReadAllText(app.SessionsPath);
             using JsonDocument document = JsonDocument.Parse(json);
-            Assert.AreEqual(2, document.RootElement.GetProperty("version").GetInt32());
+            Assert.AreEqual(3, document.RootElement.GetProperty("version").GetInt32());
             JsonElement[] sessions = document.RootElement.GetProperty("sessions")
                 .EnumerateArray().ToArray();
             JsonElement kbd = sessions.Single(session => session.GetProperty("name").GetString() == "kbd");
