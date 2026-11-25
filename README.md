@@ -349,8 +349,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # dotnet test, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then 30 UI acceptance tests (~2½ min, opens windows)
-.\build.ps1 -Acceptance -Full  # all 42, with the 12 long-running core tests (~4½ min)
+.\build.ps1 -Acceptance        # then 34 UI acceptance tests (~3 min, opens windows)
+.\build.ps1 -Acceptance -Full  # all 46, with the 12 long-running core tests (~4½ min)
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet
@@ -407,7 +407,7 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 42 acceptance tests (`TestCategory=Acceptance`, only with
+The 46 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The

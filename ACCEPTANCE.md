@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # tests, publish, then 30 acceptance tests (~2½ min)
-.\build.ps1 -Acceptance -Full         # all 42, with the 12 long-running core tests (~4½ min)
+.\build.ps1 -Acceptance               # tests, publish, then 34 acceptance tests (~3 min)
+.\build.ps1 -Acceptance -Full         # all 46, with the 12 long-running core tests (~4½ min)
 ```
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
