@@ -164,10 +164,12 @@ else. SSH.NET is left out of the package list on purpose: the local `fkshh` buil
 always sorts below upstream's plain `x.y.z` on nuget.org, so it would look
 outdated on every run.
 
-An `[update]` is information, not a failure; the script exits 0 either way. A
-newer WindowsDesktop pack only reaches the app after a rebuild and republish,
-since the exe is self-contained. Run it after a Patch Tuesday, or when wondering
-whether a republish would carry a fixed WPF.
+An `[update]` is information, not a failure: the report never fails the build.
+`.\build.ps1` runs it quietly at the end, printing the `[update]` lines or one
+`dependencies: no updates` line; `-NoUpdateCheck` skips it, and an offline build
+reports `not checked` after a five-second probe. Run the script directly for the
+full per-section detail. A newer WindowsDesktop pack only reaches the app after a
+rebuild and republish, since the exe is self-contained.
 
 ## Release checklist
 

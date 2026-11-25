@@ -3,6 +3,7 @@
 #
 #   .\build.ps1              # dotnet test (live tests need the WSL fixture), then publish
 #   .\build.ps1 -NoTest      # publish only
+#   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 #   .\build.ps1 -Acceptance        # then 27 UI acceptance tests (~2 min, opens windows)
 #   .\build.ps1 -Acceptance -Full  # all 39, with the 12 long-running core tests (~4 min)
 #
@@ -11,7 +12,8 @@
 param(
     [switch]$NoTest,
     [switch]$Acceptance,
-    [switch]$Full
+    [switch]$Full,
+    [switch]$NoUpdateCheck
 )
 
 Set-StrictMode -Version Latest
@@ -59,5 +61,17 @@ if ($Acceptance) {
     }
     finally {
         Remove-Item Env:SSH_ACCEPTANCE, Env:SSH_ACCEPTANCE_EXE -ErrorAction SilentlyContinue
+    }
+}
+
+# What has moved since the pins were chosen: a newer SDK, a newer WindowsDesktop
+# (WPF) runtime pack, outdated packages, a stable BenchmarkDotNet, or a change in
+# dotnet/wpf#11842. Information only: a report never fails the build.
+if (-not $NoUpdateCheck) {
+    try {
+        & (Join-Path $PSScriptRoot 'check-updates.ps1') -Quiet | ForEach-Object { Write-Host $_ }
+    }
+    catch {
+        Write-Warning "update check failed: $($_.Exception.Message)"
     }
 }

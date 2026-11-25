@@ -7,9 +7,11 @@
 # of dotnet/wpf#11842 (why IncludeAllContentForSelfExtract is needed).
 #
 #   .\check-updates.ps1
+#   .\check-updates.ps1 -Quiet   # only updates, or one line saying there are none
 #
-# Run it after a Patch Tuesday, or when wondering whether a republish would pick
-# up a fixed WPF. The monthly automation runs it otherwise.
+# build.ps1 runs it (quiet) at the end of every build; -NoUpdateCheck skips that.
+param([switch]$Quiet)
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -17,12 +19,13 @@ $root = $PSScriptRoot
 $actions = [System.Collections.Generic.List[string]]::new()
 
 function Heading([string] $name) {
+    if ($Quiet) { return }
     Write-Output ''
     Write-Output $name
     Write-Output ('-' * $name.Length)
 }
-function Note([string] $text)    { Write-Output "  $text" }
-function Ok([string] $text)      { Write-Output "  [ok]      $text" }
+function Note([string] $text)    { if (-not $Quiet) { Write-Output "  $text" } }
+function Ok([string] $text)      { if (-not $Quiet) { Write-Output "  [ok]      $text" } }
 function Update([string] $text)  { Write-Output "  [update]  $text" }
 function Unknown([string] $text) { Write-Output "  [unknown] $text" }
 function Want([string] $text) {
@@ -40,8 +43,10 @@ function Get-StableVersions([object[]] $versions) {
     @($versions | Where-Object { "$_" -match '^\d+\.\d+\.\d+$' } | Sort-Object { [version]$_ })
 }
 
-Write-Output "shh update check - $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
-Note "repo $root"
+if (-not $Quiet) {
+    Write-Output "shh update check - $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
+    Note "repo $root"
+}
 
 $props = Get-Content (Join-Path $root 'Directory.Build.props') -Raw
 $m = [regex]::Match($props, '<SshTfm>\s*([^<]+?)\s*</SshTfm>')
@@ -55,6 +60,20 @@ if (Test-Path (Join-Path $root 'global.json')) {
     Note 'global.json pins the SDK'
 } else {
     Note 'no global.json: the newest installed SDK builds'
+}
+
+# One short probe bounds the cost of an offline build: without it each check
+# would wait out its own timeout.
+$online = $true
+try {
+    Invoke-WebRequest -Uri 'https://api.nuget.org/v3/index.json' -Method Head -TimeoutSec 5 | Out-Null
+}
+catch {
+    $online = $false
+}
+if (-not $online) {
+    Unknown 'dependencies: not checked (offline)'
+    exit 0
 }
 
 # --- .NET SDK -------------------------------------------------------------
@@ -226,6 +245,7 @@ catch {
 Heading 'Actions'
 if ($actions.Count -eq 0) {
     Note 'none - nothing to do'
+    if ($Quiet) { Write-Output '  [ok]      dependencies: no updates' }
 } else {
     $actions | ForEach-Object { Note "- $_" }
 }
