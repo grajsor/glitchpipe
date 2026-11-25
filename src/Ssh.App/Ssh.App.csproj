@@ -4,6 +4,14 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>$(SshTfm)</TargetFramework>
     <UseWPF>true</UseWPF>
+    <!-- The RDP ActiveX control is hosted through WinForms AxHost (RdpControl.cs). -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <!--
+      WFO0003: WinForms is only the AxHost container for the RDP ActiveX
+      control; the app has no WinForms Application loop, so its DPI mode is
+      the WPF manifest's and must not be configured a second time.
+    -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <RootNamespace>Ssh.App</RootNamespace>
     <AssemblyName>Ssh.App</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -13,6 +21,16 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
   </PropertyGroup>
+
+  <!--
+    UseWindowsForms adds System.Windows.Forms and System.Drawing as global
+    usings, which collide with WPF's ComboBox/Control/Brush/KeyEventArgs in
+    every view. Only RdpControl.cs needs them, so they are not global here.
+  -->
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- Upstream 2026.0.1 + external/sshnet/fkshh.patch (Kerberos, agent and X11 forwarding); nuget.config. -->

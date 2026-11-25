@@ -3,13 +3,21 @@
   <PropertyGroup>
     <TargetFramework>$(SshTfm)</TargetFramework>
     <UseWPF>true</UseWPF>
+    <!-- RdpControlTests create a WinForms form to host the ActiveX control. -->
+    <UseWindowsForms>true</UseWindowsForms>
     <IsPackable>false</IsPackable>
     <RootNamespace>Ssh.Tests</RootNamespace>
     <!-- Test names read as sentences; underscores are deliberate. -->
-    <NoWarn>$(NoWarn);CA1707</NoWarn>
+    <NoWarn>$(NoWarn);CA1707;WFO2000</NoWarn>
     <!-- TOOLING.md: avoids Win32Exception (5) in restricted shells. -->
     <_MSTestEnableParentProcessQuery>false</_MSTestEnableParentProcessQuery>
   </PropertyGroup>
+
+  <!-- As in Ssh.App: WinForms types are only needed by RdpControlTests. -->
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />

@@ -1,0 +1,297 @@
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace Ssh.App;
+
+/// <summary>What an RDP tab connects with; the password is handed over and not kept.</summary>
+public sealed record RdpConnection(
+    string Server,
+    int Port,
+    string User,
+    string Domain,
+    string Password,
+    RdpSettings Settings,
+    RdpFit Size);
+
+/*
+ The interop values below were checked against C:\Windows\System32\mstscax.dll
+ (type library MSTSCLib) on this machine, 2026-11-25:
+
+ - ProgID MsTscAx.MsTscAx -> CurVer MsTscAx.MsTscAx.10 -> CLSID
+   {8B918B82-7985-4C24-89DF-C33AD2BBFBCD} (Apartment).
+ - IMsTscNonScriptable IID {C1E6743A-41C1-4A74-832A-0DD06C1C7A0E}: the first
+   vtable method after IUnknown is put_ClearTextPassword (memid 1, BSTR).
+ - IMsTscAxEvents DIID {336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6}: OnConnected = 2,
+   OnLoginComplete = 3, OnDisconnected = 4, OnWarning = 11, OnFatalError = 10,
+   OnAutoReconnecting = 17 (reason, attemptCount, in/out continue).
+ - IMsRdpClient9 has UpdateSessionDisplaySettings (memid 802, seven parameters);
+   IMsRdpClient8 has Reconnect (memid 702, width and height).
+ - AdvancedSettings9 is IMsRdpClientAdvancedSettings8: RDPPort = 108,
+   RedirectDrives = 191, RedirectPrinters = 192, RedirectSmartCards = 194,
+   EnableAutoReconnect = 206, AuthenticationLevel = 212, RedirectClipboard = 213,
+   AudioRedirectionMode = 215, EnableCredSspSupport = 17.
+   SecuredSettings3 is IMsRdpClientSecuredSettings2: KeyboardHookMode = 4.
+ - DesktopScaleFactor/DeviceScaleFactor go through IMsRdpExtendedSettings, IID
+   {302D8188-0052-4807-806A-362B628F9AC5}, whose Property put/get is memid 1;
+   the property names are "DesktopScaleFactor" and "DeviceScaleFactor".
+*/
+
+/// <summary>
+/// Windows' Remote Desktop ActiveX control, hosted by WinForms <see cref="AxHost"/>.
+/// It knows nothing about tabs: apply the connection, connect, resize.
+/// </summary>
+public sealed class RdpControl : AxHost
+{
+    private const string ProgId = "MsTscAx.MsTscAx";
+    private const string FallbackClsid = "{8B918B82-7985-4C24-89DF-C33AD2BBFBCD}";
+    private static readonly string ControlClsid = ResolveClsid() ?? FallbackClsid;
+
+    private ConnectionPointCookie? _events;
+
+    public RdpControl()
+        : base(ControlClsid)
+    {
+    }
+
+    /// <summary>Whether the ProgID resolves to a registered CLSID on this machine.</summary>
+    public static bool IsAvailable => ResolveClsid() is { Length: > 0 };
+
+    /// <summary>The HRESULT of the last failed in-place resize, for the status line and tests.</summary>
+    public int LastDisplayError { get; private set; }
+
+    public event Action? Connected;
+
+    public event Action? LoginComplete;
+
+    public event Action<int>? Disconnected;
+
+    public event Action<int>? AutoReconnecting;
+
+    public event Action<int>? Warning;
+
+    public event Action<int>? FatalError;
+
+    /// <summary>Every setting and the password, before <see cref="Connect"/>.</summary>
+    public void Apply(RdpConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        dynamic ocx = Ocx();
+        dynamic advanced = ocx.AdvancedSettings9;
+        dynamic secured = ocx.SecuredSettings3;
+
+        ocx.Server = connection.Server;
+        advanced.RDPPort = connection.Port;
+        ocx.UserName = connection.User;
+        ocx.Domain = connection.Domain;
+        ocx.DesktopWidth = connection.Size.Width;
+        ocx.DesktopHeight = connection.Size.Height;
+
+        advanced.RedirectDrives = connection.Settings.Drives;
+        advanced.RedirectClipboard = connection.Settings.Clipboard;
+        advanced.RedirectPrinters = connection.Settings.Printers;
+        advanced.RedirectSmartCards = connection.Settings.SmartCards;
+        advanced.AudioRedirectionMode = (int)connection.Settings.Audio;
+        secured.KeyboardHookMode = (int)connection.Settings.Keys;
+
+        // The identity check stays on: 2 is "warn me", never 0 ("connect anyway").
+        advanced.EnableCredSspSupport = true;
+        advanced.AuthenticationLevel = 2;
+        advanced.EnableAutoReconnect = true;
+
+        var extended = (IMsRdpExtendedSettings)ocx;
+        extended.PutProperty("DesktopScaleFactor", connection.Size.DesktopScale);
+        extended.PutProperty("DeviceScaleFactor", connection.Size.DeviceScale);
+
+        // In memory only; Apply does not keep the connection or the password.
+        ((IMsTscNonScriptable)ocx).ClearTextPassword = connection.Password;
+    }
+
+    public void Connect() => Ocx().Connect();
+
+    public void Disconnect() => Ocx().Disconnect();
+
+    /// <summary>
+    /// Sets the remote resolution on the live session. False means this session
+    /// cannot resize in place (no display-control channel): call
+    /// <see cref="Reconnect"/> instead.
+    /// </summary>
+    public bool TryUpdateDisplay(RdpFit fit)
+    {
+        try
+        {
+            dynamic ocx = Ocx();
+            ocx.UpdateSessionDisplaySettings(
+                (uint)fit.Width, (uint)fit.Height, (uint)fit.Width, (uint)fit.Height, 0u, fit.DesktopScale, fit.DeviceScale);
+            return true;
+        }
+        catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        {
+            LastDisplayError = ex is COMException com ? com.HResult : 0;
+            return false;
+        }
+    }
+
+    /// <summary>The older-server path: reconnect at the new size (the tunnel stays).</summary>
+    public void Reconnect(RdpFit fit)
+    {
+        dynamic ocx = Ocx();
+        ocx.Reconnect((uint)fit.Width, (uint)fit.Height);
+    }
+
+    /// <summary>The control's own words for a disconnect reason.</summary>
+    public string DescribeDisconnect(int reason)
+    {
+        try
+        {
+            dynamic ocx = Ocx();
+            return (string)ocx.GetErrorDescription(reason, ToInt(ocx.ExtendedDisconnectReason));
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        {
+            return $"disconnected (reason {reason})";
+        }
+    }
+
+    /// <summary>The applied settings as the control has them; for tests and diagnostics.</summary>
+    public IReadOnlyDictionary<string, object?> ReadBack()
+    {
+        dynamic ocx = Ocx();
+        dynamic advanced = ocx.AdvancedSettings9;
+        dynamic secured = ocx.SecuredSettings3;
+        var extended = (IMsRdpExtendedSettings)ocx;
+        return new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["Server"] = (string)ocx.Server,
+            ["RDPPort"] = ToInt(advanced.RDPPort),
+            ["UserName"] = (string)ocx.UserName,
+            ["Domain"] = (string)ocx.Domain,
+            ["DesktopWidth"] = ToInt(ocx.DesktopWidth),
+            ["DesktopHeight"] = ToInt(ocx.DesktopHeight),
+            ["RedirectDrives"] = (bool)advanced.RedirectDrives,
+            ["RedirectClipboard"] = (bool)advanced.RedirectClipboard,
+            ["RedirectPrinters"] = (bool)advanced.RedirectPrinters,
+            ["RedirectSmartCards"] = (bool)advanced.RedirectSmartCards,
+            ["AudioRedirectionMode"] = ToInt(advanced.AudioRedirectionMode),
+            ["KeyboardHookMode"] = ToInt(secured.KeyboardHookMode),
+            ["EnableCredSspSupport"] = (bool)advanced.EnableCredSspSupport,
+            ["AuthenticationLevel"] = ToInt(advanced.AuthenticationLevel),
+            ["EnableAutoReconnect"] = (bool)advanced.EnableAutoReconnect,
+            ["DesktopScaleFactor"] = ToInt(extended.GetProperty("DesktopScaleFactor")),
+            ["DeviceScaleFactor"] = ToInt(extended.GetProperty("DeviceScaleFactor")),
+        };
+    }
+
+    protected override void CreateSink()
+    {
+        base.CreateSink();
+        if (GetOcx() is { } ocx)
+        {
+            _events = new ConnectionPointCookie(ocx, new RdpEventSink(this), typeof(IMsTscAxEvents));
+        }
+    }
+
+    protected override void DetachSink()
+    {
+        _events?.Disconnect();
+        _events = null;
+        base.DetachSink();
+    }
+
+    private dynamic Ocx() => GetOcx() ?? throw new InvalidOperationException("the RDP control is not created");
+
+    private static int ToInt(object? value) =>
+        value is null ? 0 : Convert.ToInt32(value, CultureInfo.InvariantCulture);
+
+    private static string? ResolveClsid()
+    {
+        try
+        {
+            using RegistryKey? current = Registry.ClassesRoot.OpenSubKey($@"{ProgId}\CurVer");
+            if (current?.GetValue(null) is not string version || version.Length == 0)
+            {
+                return null;
+            }
+
+            using RegistryKey? clsid = Registry.ClassesRoot.OpenSubKey($@"{version}\CLSID");
+            return clsid?.GetValue(null) as string;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return null;
+        }
+    }
+
+    [ComVisible(true)]
+    [ClassInterface(ClassInterfaceType.None)]
+    private sealed class RdpEventSink : IMsTscAxEvents
+    {
+        private readonly RdpControl _control;
+
+        public RdpEventSink(RdpControl control) => _control = control;
+
+        public void OnConnected() => _control.Connected?.Invoke();
+
+        public void OnLoginComplete() => _control.LoginComplete?.Invoke();
+
+        public void OnDisconnected(int discReason) => _control.Disconnected?.Invoke(discReason);
+
+        public void OnWarning(int warningCode) => _control.Warning?.Invoke(warningCode);
+
+        public void OnFatalError(int errorCode) => _control.FatalError?.Invoke(errorCode);
+
+        public void OnAutoReconnecting(int disconnectReason, int attemptCount, ref bool continueStatus)
+        {
+            _control.AutoReconnecting?.Invoke(disconnectReason);
+            continueStatus = true;
+        }
+    }
+
+    [ComImport]
+    [Guid("C1E6743A-41C1-4A74-832A-0DD06C1C7A0E")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMsTscNonScriptable
+    {
+        string ClearTextPassword { set; }
+    }
+
+    [ComImport]
+    [Guid("302D8188-0052-4807-806A-362B628F9AC5")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMsRdpExtendedSettings
+    {
+        void PutProperty([MarshalAs(UnmanagedType.BStr)] string name, [MarshalAs(UnmanagedType.Struct)] object value);
+
+        [return: MarshalAs(UnmanagedType.Struct)]
+        object GetProperty([MarshalAs(UnmanagedType.BStr)] string name);
+    }
+
+    [ComImport]
+    [Guid("336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
+    private interface IMsTscAxEvents
+    {
+        [DispId(2)]
+        void OnConnected();
+
+        [DispId(3)]
+        void OnLoginComplete();
+
+        [DispId(4)]
+        void OnDisconnected(int discReason);
+
+        [DispId(11)]
+        void OnWarning(int warningCode);
+
+        [DispId(10)]
+        void OnFatalError(int errorCode);
+
+        [DispId(17)]
+        void OnAutoReconnecting(
+            int disconnectReason,
+            int attemptCount,
+            [MarshalAs(UnmanagedType.Bool)] ref bool continueStatus);
+    }
+}
