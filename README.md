@@ -435,7 +435,11 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 C++/CLI `DirectWriteForwarder.dll` does not load from inside the bundle. It
 also carries the terminal's native `Microsoft.Terminal.Control.dll`. The whole
 bundle is extracted to `%TEMP%\.net\Ssh.App\<hash>` on first start. The SDK
-warns about this mode (`NETSDK1244`); that is expected, not an error.
+warns about this mode (`NETSDK1244`); that is expected, not an error. The
+upstream bug is [dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842):
+open, Priority:1, not fixed as of 2026-11-25. If it is fixed in a runtime pack
+update, drop the property and republish, keeping in mind that the cheap
+manifest fix would leave two or three DLLs beside the exe.
 
 The published folder then contains exactly one file:
 

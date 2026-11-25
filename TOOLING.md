@@ -115,7 +115,8 @@ First checks after a restart: `go vet ./...`, `go test ./...`,
   `DirectWriteForwarder.dll` is C++/CLI and no longer loads from inside the
   bundle: without it the exe dies before `App` runs (`BadImageFormatException`,
   exit 0xE0434352, only in the Application event log). .NET 10 loaded it from
-  the bundle. The whole bundle is extracted to `%TEMP%\.net\cgui-wpf\<hash>` on
+  the bundle. Upstream bug: [dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842)
+  (open, Priority:1; no fix committed as of 2026-11-25). The whole bundle is extracted to `%TEMP%\.net\cgui-wpf\<hash>` on
   the first start of a build (~120 MB); `BundleCleanup` deletes the other
   builds' folders at startup, skipping any a running `cgui-wpf` loads modules
   from (and deleting nothing when one cannot be inspected).
@@ -152,6 +153,21 @@ any other performance change.
 `Cgui.Benchmarks` uses BenchmarkDotNet 0.16.0-preview.2: 0.15.8, the last
 stable, throws "GetRuntimeVersion not implemented for NotRecognized" on .NET 11.
 Move to a stable 0.16 when there is one (none on NuGet as of 2026-11-16).
+
+### Updates
+
+`check-updates.ps1` reports what has moved since the pins here were chosen: a
+newer .NET SDK, a newer WindowsDesktop (WPF) runtime pack on nuget.org, outdated
+NuGet packages, a stable BenchmarkDotNet, and the state of dotnet/wpf#11842. It
+reads `SshTfm` and the installed SDK, restores into `obj/`, and changes nothing
+else. SSH.NET is left out of the package list on purpose: the local `fkshh` build
+always sorts below upstream's plain `x.y.z` on nuget.org, so it would look
+outdated on every run.
+
+An `[update]` is information, not a failure; the script exits 0 either way. A
+newer WindowsDesktop pack only reaches the app after a rebuild and republish,
+since the exe is self-contained. Run it after a Patch Tuesday, or when wondering
+whether a republish would carry a fixed WPF.
 
 ## Release checklist
 
