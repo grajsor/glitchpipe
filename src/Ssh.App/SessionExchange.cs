@@ -14,14 +14,17 @@ namespace Ssh.App;
 /// </summary>
 public sealed class SessionSecrets
 {
-    internal SessionSecrets(int iterations, byte[] salt, byte[] nonce, byte[] tag, byte[] data)
+    internal SessionSecrets(int version, int iterations, byte[] salt, byte[] nonce, byte[] tag, byte[] data)
     {
+        Version = version;
         Iterations = iterations;
         Salt = salt;
         Nonce = nonce;
         Tag = tag;
         Data = data;
     }
+
+    internal int Version { get; }
 
     internal int Iterations { get; }
 
@@ -42,7 +45,7 @@ public sealed class SessionSecrets
         try
         {
             using var aes = new AesGcm(key, SessionExchange.TagSize);
-            aes.Decrypt(Nonce, Data, Tag, plain, SessionExchange.AssociatedData);
+            aes.Decrypt(Nonce, Data, Tag, plain, SessionExchange.AssociatedDataFor(Version));
             PasswordsJson? passwords;
             try
             {
@@ -75,14 +78,15 @@ public sealed record SessionExchangeFile(IReadOnlyList<ImportCandidate> Candidat
 
 /// <summary>
 /// The file Export writes and Import reads (PLAN.md 4.3):
-/// <c>{"format":"shh-sessions","version":1,"exported":…,"sessions":[…],"secrets":{…}}</c>.
-/// Sessions are the objects of <c>sessions.json</c> version 2. Passwords
+/// <c>{"format":"shh-sessions","version":2,"exported":…,"sessions":[…],"secrets":{…}}</c>.
+/// Sessions are the objects of <c>sessions.json</c> version 3. Passwords
 /// leave Credential Manager only inside <c>secrets</c>, and only when asked.
+/// Version 1 files are still read.
 /// </summary>
 public static class SessionExchange
 {
     public const string Format = "shh-sessions";
-    public const int Version = 1;
+    public const int Version = 2;
     public const int Iterations = 600_000;
     public const int MinPassphrase = 8;
 
@@ -99,7 +103,10 @@ public static class SessionExchange
     private const int KeySize = 32;
     private const string Kdf = "pbkdf2-sha256";
 
-    internal static byte[] AssociatedData { get; } = Encoding.UTF8.GetBytes($"{Format}/{Version}");
+    internal static byte[] AssociatedData { get; } = AssociatedDataFor(Version);
+
+    /// <summary>Each file version has its own AAD; an older file's secrets keep decrypting.</summary>
+    internal static byte[] AssociatedDataFor(int version) => Encoding.UTF8.GetBytes($"{Format}/{version}");
 
     /// <summary>
     /// The file's text. With <paramref name="passwords"/> (credential target to
@@ -186,9 +193,9 @@ public static class SessionExchange
             throw new InvalidDataException("not an shh export file");
         }
 
-        if (file.Version != Version)
+        if (file.Version is not (1 or 2))
         {
-            throw new InvalidDataException($"the export file is version {file.Version}; this app reads version {Version}");
+            throw new InvalidDataException($"the export file is version {file.Version}; this app reads versions 1 and 2");
         }
 
         if (file.Sessions is null)
@@ -209,7 +216,7 @@ public static class SessionExchange
                 : new ImportCandidate(new SavedSession { Name = json.Name ?? string.Empty }, [], error ?? "not a valid session"));
         }
 
-        return new SessionExchangeFile(candidates, file.Secrets is null ? null : ParseSecrets(file.Secrets), file.Exported);
+        return new SessionExchangeFile(candidates, file.Secrets is null ? null : ParseSecrets(file.Secrets, file.Version), file.Exported);
     }
 
     internal static byte[] DeriveKey(string passphrase, byte[] salt, int iterations)
@@ -257,7 +264,7 @@ public static class SessionExchange
         };
     }
 
-    private static SessionSecrets ParseSecrets(SecretsJson json)
+    private static SessionSecrets ParseSecrets(SecretsJson json, int version)
     {
         const string damaged = "the passwords in the export file are damaged";
         if (!string.Equals(json.Kdf, Kdf, StringComparison.Ordinal) ||
@@ -277,7 +284,7 @@ public static class SessionExchange
                 throw new InvalidDataException(damaged);
             }
 
-            return new SessionSecrets(json.Iterations, salt, nonce, tag, data);
+            return new SessionSecrets(version, json.Iterations, salt, nonce, tag, data);
         }
         catch (FormatException ex)
         {

@@ -1049,6 +1049,10 @@ public partial class SessionsPage : UserControl
         });
     }
 
+    /// <summary>The Credential Manager target a session's own password lives under.</summary>
+    private static string PasswordTarget(SavedSession session) =>
+        session.Protocol == SessionProtocol.Rdp ? session.RdpCredentialTarget : session.Target;
+
     /// <summary>
     /// Saves the passwords of the imported password sessions and proxies.
     /// A password already saved here is kept, never overwritten.
@@ -1062,7 +1066,7 @@ public partial class SessionsPage : UserControl
         {
             if (session.Auth == SavedSessionAuth.Password)
             {
-                targets.Add(session.Target);
+                targets.Add(PasswordTarget(session));
             }
 
             if (session.ParsedProxy is { User.Length: > 0 } proxy)
@@ -1343,9 +1347,9 @@ public partial class SessionsPage : UserControl
             {
                 foreach (SavedSession session in sessions)
                 {
-                    if (session.Auth == SavedSessionAuth.Password && SavedPasswords.Read(session.Target) is { } password)
+                    if (session.Auth == SavedSessionAuth.Password && SavedPasswords.Read(PasswordTarget(session)) is { } password)
                     {
-                        passwords[session.Target] = password;
+                        passwords[PasswordTarget(session)] = password;
                     }
 
                     if (session.ParsedProxy is { User.Length: > 0 } proxy &&
@@ -1648,7 +1652,7 @@ public partial class SessionsPage : UserControl
             Session = session;
             try
             {
-                HasPassword = session.Auth == SavedSessionAuth.Password && SavedPasswords.Exists(session.Target);
+                HasPassword = session.Auth == SavedSessionAuth.Password && SavedPasswords.Exists(PasswordTarget(session));
             }
             catch (System.ComponentModel.Win32Exception)
             {

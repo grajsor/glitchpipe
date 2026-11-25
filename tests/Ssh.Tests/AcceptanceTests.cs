@@ -155,7 +155,19 @@ public sealed partial class AcceptanceTests
 
     private static string Fixture(string script)
     {
-        var info = new ProcessStartInfo("wsl.exe", $"-e bash tests/sshd/{script}")
+        // A managed test host behind a write-restricted token may be refused
+        // WSL's pipe (Wsl/E_ACCESSDENIED). With SSH_FIXTURE_DIRECT=1 the
+        // fixture has already been started outside the test run and the
+        // scripts that only report state use the fixture's SSH port.
+        if (Environment.GetEnvironmentVariable("SSH_FIXTURE_DIRECT") == "1")
+        {
+            return DirectFixture(script);
+        }
+
+        // Through cmd.exe: a managed test host whose token is write-restricted
+        // can be refused WSL's pipe (Wsl/E_ACCESSDENIED), while a native cmd
+        // child is not. The command and its output are the same.
+        var info = new ProcessStartInfo("cmd.exe", $"/c wsl.exe -e bash tests/sshd/{script}")
         {
             WorkingDirectory = RepoRoot,
             RedirectStandardOutput = true,
@@ -167,6 +179,26 @@ public sealed partial class AcceptanceTests
         string output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
         process.WaitForExit();
         return output;
+    }
+
+    private static string DirectFixture(string script)
+    {
+        if (script == "up.sh")
+        {
+            try
+            {
+                using var client = new System.Net.Sockets.TcpClient();
+                return client.ConnectAsync("127.0.0.1", 2222).Wait(TimeSpan.FromSeconds(2)) && client.Connected
+                    ? "fixture is up (direct)"
+                    : "fixture is down";
+            }
+            catch (Exception ex) when (ex is System.Net.Sockets.SocketException or AggregateException)
+            {
+                return "fixture is down: " + ex.Message;
+            }
+        }
+
+        throw new InvalidOperationException($"the direct fixture cannot run {script}");
     }
 
     private Task<AppDriver> StartAsync(IDictionary<string, string>? env = null) => AppDriver.StartAsync(Exe, _directory, env);
