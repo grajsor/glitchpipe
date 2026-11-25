@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # tests, publish, then 45 acceptance tests (~3 min)
-.\build.ps1 -Acceptance -Full         # all 57, with the 12 long-running core tests (~4½ min)
+.\build.ps1 -Acceptance               # tests, publish, then the 52 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 66, with the 14 long-running core tests (32 m 47 s here)
 ```
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -96,11 +96,20 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | A cut connection is a loss and `exit` is not; an unreachable server is retryable and a refused password is not | `LiveTests` (`Closed_says_whether_…`, `A_refused_port_is_retryable_…`) |
 | A password session waits for `r`, which asks for the password; the others stay closed | **R** `Five_tabs_and_a_server_going_away` |
 | RDP from the form: the protocol shows the RDP settings and hides the SSH fields, port 22 becomes 3389 only while it is the default, an empty user asks `login as`, the password is asked and saved under `rdp:user@host:port`, never the SSH target | `Rdp_from_the_form_asks_for_user_and_password` |
-| An RDP connection to a closed port shows the control's description, returns to the connect screen and re-enables Connect | `Rdp_a_refused_connection_says_why` |
+| An RDP connection to a closed port shows the control's description with a `failed` pill, returns to the connect screen and re-enables Connect | `Rdp_a_refused_connection_says_why` |
 | RDP clipboard/printers/audio/keys round-trip through the form | `Rdp_settings_are_saved_from_the_form` |
 | An RDP tab fits the tab: the status size is even, at least 200 and matches the remote display; a resize changes both; closing it with another tab open leaves the app up | `Rdp_opens_a_saved_session_and_fits_the_tab` |
 | An RDP tab through an SSH jump: the jump's host key is asked first, then the certificate; the status ends `via modern (:port)`; closing the tab closes the tunnel | `Rdp_through_an_ssh_session` |
 | An RDP jump that is not an SSH session is refused; a password jump with no saved password is named | `An_rdp_jump_must_be_an_ssh_session`, `An_rdp_jump_without_a_saved_password_says_so` |
+| A dropped RDP connection either comes back at `connected · rdp · …` or ends `failed` within the control's budget; it never stays on `reconnecting`, and the app stays up | **R** `Rdp_a_dropped_connection_never_hangs_on_reconnecting` |
+| A remote log-off ends the RDP tab `closed` (grey message), not `failed`, and the connect screen returns | `Rdp_a_remote_log_off_closes_the_tab_quietly` |
+| A dropped SSH tunnel ends its RDP tab `failed`, shows the control's message and closes the local port | **R** `Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port` |
+| A `DOMAIN\user` RDP session finds its saved password (`rdp:DOMAIN\user@host:port`) and connects without asking | `An_rdp_domain_user_uses_its_saved_password` |
+| A `DOMAIN\user` RDP startup session connects without asking | `An_rdp_domain_startup_session_connects_without_asking` |
+| An unsaved RDP form asks for its password and never uses a stored credential | `An_unsaved_rdp_form_does_not_use_a_saved_password` |
+| Closing an RDP tab while its jump tunnel opens leaves no tunnel or SSH connection, a second Connect starts nothing, and the app stays up | `Closing_an_rdp_tab_while_its_tunnel_opens_leaves_nothing_behind` |
+| Closing the app while an RDP tunnel opens exits cleanly and leaves no connection | `Closing_the_app_while_an_rdp_tunnel_opens_exits_cleanly` |
+| A server that cannot resize in place reconnects at the new size or says ` · resize blocked by the server`; the status never shows a size the remote desktop does not have, and the tab is not ended | `Rdp_a_server_that_cannot_resize_in_place_reconnects_or_says_so` |
 | A local forward through a jump host carries the target's banner and closes with the session | `LiveTests.A_tunnel_forwards_a_local_port_through_a_jump_host` |
 
 ## Saved sessions and the Sessions page
@@ -216,15 +225,33 @@ keep your own `known_hosts` untouched, start the exe with
       and import; the preview matches `ssh -G`.
 - [ ] **A real Windows host over RDP:** the certificate warning can be read and
       answered; `keys` `here`, `on the remote` and `full screen only` behave as
-      named; a wrong password shows the control's message; log-off and a
-      network drop show the control's message and the auto-reconnect badge.
-- [ ] **RDP resize on a real host:** dragging the window edge resizes in
-      place (no `resized by reconnecting`); 125 % and 150 % monitors, including
-      moving the tab between them; an older server (no display-control
-      channel) reconnects at the new size instead of stretching.
-- [ ] **RDP keyboard focus:** after clicking into the remote desktop, a tab
-      pill and the app's shortcuts still work; `Ctrl+Alt+Home` releases the
-      keyboard and `Ctrl+Tab` cycles tabs.
+      named.
+- [ ] **RDP wrong password:** the control's message shows, and the tab returns
+      to the connect screen.
+- [ ] **RDP short drop:** disable the network adapter for ~10 s, then re-enable
+      it. The status shows `reconnecting · attempt N`, then `connected · rdp ·
+      …` again; a window resize afterwards still resizes the remote desktop.
+      With `SSH_RDP_TRACE` set, the trace shows `auto-reconnecting …` then
+      `auto-reconnected`.
+- [ ] **RDP long drop:** keep the network off until the control gives up. The
+      tab ends with a `failed` pill and Windows' message, and is not stuck on
+      `reconnecting`. Through a jump host, `Get-NetTCPConnection -State Listen
+      -LocalPort <port>` then returns nothing.
+- [ ] **RDP log-off and disconnect:** log off from the remote Start menu →
+      `closed` pill, grey message; disconnect from the remote Start menu →
+      `closed`.
+- [ ] **RDP domain user:** a `DOMAIN\user` session with its saved password
+      connects without asking.
+- [ ] **RDP in-place resize:** dragging the window edge never shows `resized by
+      reconnecting`; on an older server (no display-control channel) the
+      reconnect path shows `resizing to {W}×{H} by reconnecting` then `resized
+      by reconnecting`, or ` · resize blocked by the server` when the server
+      reports it cannot auto-reconnect.
+- [ ] **RDP 125 % and 150 % monitors,** including moving the window between
+      them: the size and scale in the status line follow.
+- [ ] **RDP keyboard focus:** click into the remote desktop, then click another
+      tab pill → the app switches; `Ctrl+Alt+Home` releases the keyboard, and
+      then `Ctrl+Tab` cycles tabs.
 - [ ] **RDP through SSH against a real host:** the certificate warning names
       the tunnel; the tunnel closes with the tab (`netstat -ano | findstr`).
 - [ ] **The look** against DESIGNGUIDE.md: header, pills and badges, the

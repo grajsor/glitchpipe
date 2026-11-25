@@ -4,8 +4,8 @@
 #   .\build.ps1              # dotnet test (live tests need the WSL fixture), then publish
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-#   .\build.ps1 -Acceptance        # then 45 UI acceptance tests (~3 min, opens windows)
-#   .\build.ps1 -Acceptance -Full  # all 57, with the 12 long-running core tests (~4½ min)
+#   .\build.ps1 -Acceptance        # then the 52 non-Regression UI acceptance tests (opens windows)
+#   .\build.ps1 -Acceptance -Full  # all 66, with the 14 long-running core tests (32 m 47 s here)
 #
 # The exe is self-contained single-file win-x64 (see README "Publish" for why
 # IncludeAllContentForSelfExtract is required on .NET 11 WPF).

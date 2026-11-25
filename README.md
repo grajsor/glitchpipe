@@ -387,8 +387,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # dotnet test, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then 45 UI acceptance tests (~3 min, opens windows)
-.\build.ps1 -Acceptance -Full  # all 57, with the 12 long-running core tests (~4½ min)
+.\build.ps1 -Acceptance        # then the 52 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 66, with the 14 long-running core tests (32 m 47 s here)
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet
@@ -429,8 +429,9 @@ field at the **absolute path** of `tests\sshd\out\client_ed25519` (or
 `client_ecdsa384`, `client_rsa3072`, `client_ed25519_enc`); those keys are
 not in the `~/.ssh/id_*` list.
 
-The 320 unit and live tests cover `known_hosts`, the allow-list as applied,
-the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
+The 348 unit and live tests (330 passed, 6 known environment failures and 12
+skipped in the 2026-11-25 full run) cover `known_hosts`, the allow-list as
+applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
 reader (cross-checked with `ssh -G`), the environment and forward parsers, and
@@ -447,12 +448,13 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 57 acceptance tests (`TestCategory=Acceptance`, only with
+The 66 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The
-12 long-running core tests (host keys, every key type, colours, programs, a
-flood of output, five tabs, copy gestures, cursor blink) are also
+14 long-running core tests (host keys, every key type, colours, programs, a
+flood of output, five tabs, copy gestures, cursor blink, a dropped RDP
+connection and tunnel) are also
 `TestCategory=Regression` and run only with `-Full`. [ACCEPTANCE.md](ACCEPTANCE.md) maps every behaviour to its test and
 lists what needs a person.
 

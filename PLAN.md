@@ -389,21 +389,57 @@ instead of stretched: a resize sets the remote resolution.
   printers on, drives and smart cards off, audio here, keys **remote**).
   Auth is a password only; key path, terminal, font and the SSH-only advanced
   options are refused for an RDP session, not silently cleared.
-- **Password:** Windows Credential Manager, target `rdp:user@host:port`, so it
-  never collides with the SSH password of the same target; saved from the
-  form's `save password` and carried by the export file's `secrets`. It is
-  handed to the control in memory and cleared from the form after the connect.
+- **Password:** Windows Credential Manager, target `rdp:user@host:port` with
+  the user exactly as typed, trimmed and with its domain:
+  `rdp:CORP\bmr@dc.lan:3389`, so it never collides with the SSH password of
+  the same target; saved from the form's `save password` and carried by the
+  export file's `secrets`. It is handed to the control in memory and cleared
+  from the form after the connect. Only a linked saved session's password is
+  used: an unsaved form asks for the password even when a credential exists
+  under the typed target, and opening or saving a session links it, as for
+  SSH (2.4).
 - **Fit to the tab:** on a size change, debounced 300 ms, the surface's device
   pixels (rounded down to even, then to a multiple of 4 because xorgxrdp aligns
   its framebuffer to 4; clamped 200–8192) are set with
   `UpdateSessionDisplaySettings`, and the monitor's DPI in percent with the two
   scale factors. A server that cannot resize in place is reconnected at the new
-  size (`Reconnect`), never stretched; the status line then says `resized by
-  reconnecting`. Moving to a monitor with another scale counts as a resize.
-- **Status and events:** `connected · rdp · 1920×1080 @125%` (and
-  ` · via bastion (:<port>)` through the tunnel); `reconnecting` while the
-  control retries; a disconnect puts its own description on the message line
-  and returns to the connect screen.
+  size (`Reconnect`), never stretched; while that is in flight the status line
+  says `resizing to {W}×{H} by reconnecting`, then `resized by reconnecting`
+  once it lands, and if it is still resizing after 30 s the tab ends with
+  `could not reconnect at {W}×{H}`. A server whose control reports it cannot
+  auto-reconnect is not forced: the live session keeps its size and the status
+  line says ` · resize blocked by the server`, never a size the remote desktop
+  does not have. Moving to a monitor with another scale counts as a resize.
+- **Connection and events:** a tab is `connecting`, `connected`,
+  `reconnecting` (with the control's attempt number: `reconnecting · attempt
+  {n}`) or `resizing to {W}×{H} by reconnecting`, and then ends. The control's
+  auto-reconnect question is answered `autoReconnectContinueAutomatic`, so its
+  own retries continue; `auto-reconnected` (or a second `connected` /
+  `login-complete`) returns the tab to `connected · rdp · …`. A drop the
+  control gives up on fires `disconnected` while reconnecting: the tab ends
+  with a `failed` badge and the control's one-line description, and any tunnel
+  port closes. A disconnect reason 1, 2 or 3 (the control's documented
+  non-errors: a log-off or a controlled disconnect) ends the tab `closed` with
+  the description in grey; every other reason is `failed`. Either way a
+  disconnect puts its own description on the message line and returns to the
+  connect screen.
+- **Measured against the fixture (xrdp 0.10.1, 2026-11-25):** the control
+  reports `can-auto-reconnect false` and never fires `LoginComplete`; a
+  dropped connection ends at once with reason 2308, with no retry sequence. A
+  remote log-off gives disconnect reason 2 and extended reason 0, so it ends
+  `closed`. The reconnect-started resize path is implemented but has not been
+  proven against a real Windows host (only such a host offers the control's
+  own reconnect); `RdpLifecycleTests` proves the give-up path.
+- **Diagnostics:** setting `SSH_RDP_TRACE` to a file path appends timestamped
+  lines for the control's events (`connected`, `login-complete`,
+  `disconnected reason=n`, `extended-reason n`, `fatal-error code=n`,
+  `auto-reconnecting reason=n attempt=k`, `auto-reconnected`,
+  `can-auto-reconnect true|false`) and the resize attempts (`resize in-place
+  {W}x{H}`, `resize reconnect-started {W}x{H}`, `resize reconnect-blocked
+  {W}x{H}`). It is off unless set and never writes a password, user or target.
+  `SSH_RDP_RESIZE=reconnect` is a test hook: it makes every resize take the
+  reconnect path, as a server with no display-control channel would; it is not
+  for normal use.
 - **Identity:** `AuthenticationLevel` is always 2. The control's certificate
   warning is shown to the user and answered by the user; the app never lowers
   the check and never ticks "don't ask again".
@@ -412,7 +448,8 @@ instead of stretched: a resize sets the remote resolution.
   SSH one; validation says `jump host must be an ssh session`). The tab opens
   the jump session with the same rules as 3.9, forwards a local port to the
   RDP host, and the control dials `127.0.0.1:<port>`. The tunnel lives exactly
-  as long as the tab's RDP connection. The control has no separate
+  as long as the tab's RDP connection: if the tunnel drops, the tab ends
+  `failed` and the local port closes. The control has no separate
   certificate/NLA target name — `IMsRdpExtendedSettings` is only a generic
   property bag — so the certificate warning shows the tunnel's `127.0.0.1` and
   the user decides.
