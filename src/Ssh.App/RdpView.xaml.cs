@@ -27,12 +27,12 @@ public sealed partial class RdpView : UserControl, IDisposable
     {
         InitializeComponent();
         _control = new RdpControl();
-        _control.Connected += OnConnected;
-        _control.LoginComplete += OnConnected;
-        _control.Disconnected += OnDisconnected;
-        _control.AutoReconnecting += OnAutoReconnecting;
-        _control.Warning += OnWarning;
-        _control.FatalError += OnFatalError;
+        _control.Events.Connected += OnConnected;
+        _control.Events.LoginComplete += OnConnected;
+        _control.Events.Disconnected += OnDisconnected;
+        _control.Events.AutoReconnecting += OnAutoReconnecting;
+        _control.Events.AutoReconnected += OnConnected;
+        _control.Events.FatalError += OnFatalError;
         Host.Child = _control;
     }
 
@@ -87,12 +87,12 @@ public sealed partial class RdpView : UserControl, IDisposable
         _disposed = true;
         _resize?.Stop();
         _resize = null;
-        _control.Connected -= OnConnected;
-        _control.LoginComplete -= OnConnected;
-        _control.Disconnected -= OnDisconnected;
-        _control.AutoReconnecting -= OnAutoReconnecting;
-        _control.Warning -= OnWarning;
-        _control.FatalError -= OnFatalError;
+        _control.Events.Connected -= OnConnected;
+        _control.Events.LoginComplete -= OnConnected;
+        _control.Events.Disconnected -= OnDisconnected;
+        _control.Events.AutoReconnecting -= OnAutoReconnecting;
+        _control.Events.AutoReconnected -= OnConnected;
+        _control.Events.FatalError -= OnFatalError;
         Host.Child = null;
         try
         {
@@ -212,20 +212,12 @@ public sealed partial class RdpView : UserControl, IDisposable
         Ended?.Invoke(_userClosing ? string.Empty : _control.DescribeDisconnect(reason));
     }
 
-    private void OnAutoReconnecting(int reason)
+    private void OnAutoReconnecting(int reason, int attempt)
     {
         if (!_disposed)
         {
             _autoReconnecting = true;
             StatusChanged?.Invoke("reconnecting");
-        }
-    }
-
-    private void OnWarning(int warningCode)
-    {
-        if (!_disposed)
-        {
-            StatusChanged?.Invoke(_control.DescribeDisconnect(warningCode));
         }
     }
 

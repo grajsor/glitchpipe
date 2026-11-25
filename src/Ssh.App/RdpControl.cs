@@ -25,10 +25,16 @@ public sealed record RdpConnection(
  - IMsTscNonScriptable IID {C1E6743A-41C1-4A74-832A-0DD06C1C7A0E}: the first
    vtable method after IUnknown is put_ClearTextPassword (memid 1, BSTR).
  - IMsTscAxEvents DIID {336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6}: OnConnected = 2,
-   OnLoginComplete = 3, OnDisconnected = 4, OnWarning = 11, OnFatalError = 10,
-   OnAutoReconnecting = 17 (reason, attemptCount, in/out continue).
+   OnLoginComplete = 3, OnDisconnected = 4, OnWarning = 11 (deliberately not
+   declared), OnFatalError = 10, OnAutoReconnecting = 17 (reason, attemptCount,
+   in/out continue), OnAutoReconnected = 33. OnAutoReconnecting2 = 34 is unused.
+ - The in/out continue argument is AutoReconnectContinueState, an int enum:
+   autoReconnectContinueAutomatic = 0, autoReconnectContinueStop = 1,
+   autoReconnectContinueManual = 2.
  - IMsRdpClient9 has UpdateSessionDisplaySettings (memid 802, seven parameters);
-   IMsRdpClient8 has Reconnect (memid 702, width and height).
+   IMsRdpClient8 has Reconnect (memid 702, width and height), which returns
+   ControlReconnectStatus: 0 = controlReconnectStarted,
+   1 = controlReconnectBlocked.
  - AdvancedSettings9 is IMsRdpClientAdvancedSettings8: RDPPort = 108,
    RedirectDrives = 191, RedirectPrinters = 192, RedirectSmartCards = 194,
    EnableAutoReconnect = 206, AuthenticationLevel = 212, RedirectClipboard = 213,
@@ -67,17 +73,9 @@ public sealed class RdpControl : AxHost
     /// <summary>The HRESULT of the last failed in-place resize, for the status line and tests.</summary>
     public int LastDisplayError { get; private set; }
 
-    public event Action? Connected;
-
-    public event Action? LoginComplete;
-
-    public event Action<int>? Disconnected;
-
-    public event Action<int>? AutoReconnecting;
-
-    public event Action<int>? Warning;
-
-    public event Action<int>? FatalError;
+    /// <summary>The control's events; attached to its connection point when the control is created.</summary>
+    /// <remarks>Hides <see cref="System.ComponentModel.Component.Events"/>, which this class does not use.</remarks>
+    public new RdpEvents Events { get; } = new();
 
     /// <summary>Every setting and the password, before <see cref="Connect"/>.</summary>
     public void Apply(RdpConnection connection)
@@ -119,6 +117,43 @@ public sealed class RdpControl : AxHost
     public void Disconnect() => Ocx().Disconnect();
 
     /// <summary>
+    /// Whether the control's own auto-reconnect works for this session; false
+    /// when the control is not created or cannot answer.
+    /// </summary>
+    public bool CanAutoReconnect
+    {
+        get
+        {
+            try
+            {
+                dynamic ocx = Ocx();
+                return (bool)ocx.AdvancedSettings9.CanAutoReconnect;
+            }
+            catch (Exception ex) when (ex is COMException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>The extended disconnect reason, or 0 when the control cannot report it.</summary>
+    public int ExtendedDisconnectReason
+    {
+        get
+        {
+            try
+            {
+                dynamic ocx = Ocx();
+                return ToInt(ocx.ExtendedDisconnectReason);
+            }
+            catch (Exception ex) when (ex is COMException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+            {
+                return 0;
+            }
+        }
+    }
+
+    /// <summary>
     /// Sets the remote resolution on the live session. False means this session
     /// cannot resize in place (no display-control channel): call
     /// <see cref="Reconnect"/> instead.
@@ -139,11 +174,15 @@ public sealed class RdpControl : AxHost
         }
     }
 
-    /// <summary>The older-server path: reconnect at the new size (the tunnel stays).</summary>
-    public void Reconnect(RdpFit fit)
+    /// <summary>
+    /// The older-server path: reconnect at the new size (the tunnel stays).
+    /// True when the control started (controlReconnectStarted); false when it
+    /// refused (controlReconnectBlocked).
+    /// </summary>
+    public bool Reconnect(RdpFit fit)
     {
         dynamic ocx = Ocx();
-        ocx.Reconnect((uint)fit.Width, (uint)fit.Height);
+        return Convert.ToInt32(ocx.Reconnect((uint)fit.Width, (uint)fit.Height), CultureInfo.InvariantCulture) == 0;
     }
 
     /// <summary>The control's own words for a disconnect reason.</summary>
@@ -194,7 +233,7 @@ public sealed class RdpControl : AxHost
         base.CreateSink();
         if (GetOcx() is { } ocx)
         {
-            _events = new ConnectionPointCookie(ocx, new RdpEventSink(this), typeof(IMsTscAxEvents));
+            _events = new ConnectionPointCookie(ocx, Events, typeof(IMsTscAxEvents));
         }
     }
 
@@ -229,31 +268,6 @@ public sealed class RdpControl : AxHost
         }
     }
 
-    [ComVisible(true)]
-    [ClassInterface(ClassInterfaceType.None)]
-    private sealed class RdpEventSink : IMsTscAxEvents
-    {
-        private readonly RdpControl _control;
-
-        public RdpEventSink(RdpControl control) => _control = control;
-
-        public void OnConnected() => _control.Connected?.Invoke();
-
-        public void OnLoginComplete() => _control.LoginComplete?.Invoke();
-
-        public void OnDisconnected(int discReason) => _control.Disconnected?.Invoke(discReason);
-
-        public void OnWarning(int warningCode) => _control.Warning?.Invoke(warningCode);
-
-        public void OnFatalError(int errorCode) => _control.FatalError?.Invoke(errorCode);
-
-        public void OnAutoReconnecting(int disconnectReason, int attemptCount, ref bool continueStatus)
-        {
-            _control.AutoReconnecting?.Invoke(disconnectReason);
-            continueStatus = true;
-        }
-    }
-
     [ComImport]
     [Guid("C1E6743A-41C1-4A74-832A-0DD06C1C7A0E")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -271,32 +285,5 @@ public sealed class RdpControl : AxHost
 
         [return: MarshalAs(UnmanagedType.Struct)]
         object GetProperty([MarshalAs(UnmanagedType.BStr)] string name);
-    }
-
-    [ComImport]
-    [Guid("336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
-    private interface IMsTscAxEvents
-    {
-        [DispId(2)]
-        void OnConnected();
-
-        [DispId(3)]
-        void OnLoginComplete();
-
-        [DispId(4)]
-        void OnDisconnected(int discReason);
-
-        [DispId(11)]
-        void OnWarning(int warningCode);
-
-        [DispId(10)]
-        void OnFatalError(int errorCode);
-
-        [DispId(17)]
-        void OnAutoReconnecting(
-            int disconnectReason,
-            int attemptCount,
-            [MarshalAs(UnmanagedType.Bool)] ref bool continueStatus);
     }
 }
