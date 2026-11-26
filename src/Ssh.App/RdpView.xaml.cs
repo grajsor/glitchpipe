@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -51,7 +50,6 @@ public sealed partial class RdpView : UserControl, IDisposable
         _control.Events.AutoReconnecting += OnAutoReconnecting;
         _control.Events.AutoReconnected += OnAutoReconnected;
         _control.Events.FatalError += OnFatalError;
-        _control.Events.FocusReleased += OnFocusReleased;
         _life.PhaseChanged += OnPhaseChanged;
         _life.Ended += OnEnded;
         Host.Child = _control;
@@ -77,13 +75,67 @@ public sealed partial class RdpView : UserControl, IDisposable
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Gives the remote desktop the keyboard, as a click into it does. Focusing
+    /// the host only reaches the WinForms wrapper: the control reads keys in its
+    /// own input window (IHWindowClass), which runs on the control's thread. A
+    /// tab that was just switched to is not shown yet, so this runs once it is.
+    /// </summary>
     public void FocusDesktop()
     {
-        if (Host.Child is not null)
+        if (Host.Child is null)
         {
-            Host.Focus();
+            return;
         }
+
+        Host.Focus();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (_disposed || !IsVisible || !_control.IsHandleCreated)
+            {
+                return;
+            }
+
+            IntPtr input = FindChild(_control.Handle, InputWindowClass);
+            if (input != IntPtr.Zero)
+            {
+                _ = SetFocus(input);
+            }
+        });
     }
+
+    private const string InputWindowClass = "IHWindowClass";
+
+    private static IntPtr FindChild(IntPtr parent, string className)
+    {
+        IntPtr child = IntPtr.Zero;
+        char[] name = new char[64];
+        while ((child = FindWindowEx(parent, child, null, null)) != IntPtr.Zero)
+        {
+            int length = GetClassName(child, name, name.Length);
+            if (length == className.Length && new string(name, 0, length) == className)
+            {
+                return child;
+            }
+
+            IntPtr deeper = FindChild(child, className);
+            if (deeper != IntPtr.Zero)
+            {
+                return deeper;
+            }
+        }
+
+        return IntPtr.Zero;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string? className, string? title);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, [Out] char[] name, int capacity);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetFocus(IntPtr hwnd);
 
     public void Dispose()
     {
@@ -106,7 +158,6 @@ public sealed partial class RdpView : UserControl, IDisposable
         _control.Events.AutoReconnecting -= OnAutoReconnecting;
         _control.Events.AutoReconnected -= OnAutoReconnected;
         _control.Events.FatalError -= OnFatalError;
-        _control.Events.FocusReleased -= OnFocusReleased;
         _life.PhaseChanged -= OnPhaseChanged;
         _life.Ended -= OnEnded;
         Host.Child = null;
@@ -395,27 +446,6 @@ public sealed partial class RdpView : UserControl, IDisposable
             ? normal
             : RdpLifecycle.FailureText(reason) ?? _control.DescribeDisconnect(reason);
         _life.Disconnected(reason, description);
-    }
-
-    /// <summary>
-    /// The control's release key: the keyboard comes back to the app, so its
-    /// shortcuts (Ctrl+Tab and the rest) work again; a click into the desktop
-    /// hands it back. Posted: the control is still inside its key handling.
-    /// </summary>
-    private void OnFocusReleased(int direction)
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-        {
-            if (!_disposed)
-            {
-                _ = Keyboard.Focus(this);
-            }
-        });
     }
 
     private void OnFatalError(int errorCode)

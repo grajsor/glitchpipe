@@ -90,8 +90,6 @@ public sealed class RdpControl : AxHost
     /// </summary>
     public const int MaxReconnectAttempts = 3;
 
-    private const int VkHome = 0x24;
-
     /// <summary>The control's events; attached to its connection point when the control is created.</summary>
     /// <remarks>Hides <see cref="System.ComponentModel.Component.Events"/>, which this class does not use.</remarks>
     public new RdpEvents Events { get; } = new();
@@ -123,11 +121,6 @@ public sealed class RdpControl : AxHost
         advanced.AuthenticationLevel = 2;
         advanced.EnableAutoReconnect = true;
         advanced.MaxReconnectAttempts = MaxReconnectAttempts;
-
-        // Ctrl+Alt+Home gives the keyboard back to the app (OnFocusReleased);
-        // the control's default for this key is Ctrl+Alt+Left, and
-        // Ctrl+Alt+Right stays its other release key.
-        advanced.HotKeyFocusReleaseLeft = VkHome;
 
         // A wrong password ends the tab with the control's message, and the
         // form asks again; Windows' own credential prompt would also hold the
@@ -254,8 +247,6 @@ public sealed class RdpControl : AxHost
             ["AuthenticationLevel"] = ToInt(advanced.AuthenticationLevel),
             ["EnableAutoReconnect"] = (bool)advanced.EnableAutoReconnect,
             ["MaxReconnectAttempts"] = ToInt(advanced.MaxReconnectAttempts),
-            ["HotKeyFocusReleaseLeft"] = ToInt(advanced.HotKeyFocusReleaseLeft),
-            ["HotKeyFocusReleaseRight"] = ToInt(advanced.HotKeyFocusReleaseRight),
             ["AllowPromptingForCredentials"] = AllowPromptingForCredentials(ocx),
             ["DesktopScaleFactor"] = ToInt(extended.GetProperty("DesktopScaleFactor")),
             ["DeviceScaleFactor"] = ToInt(extended.GetProperty("DeviceScaleFactor")),

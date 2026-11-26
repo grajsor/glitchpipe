@@ -101,6 +101,60 @@ public sealed class WindowsRdpTests
         await CloseTabAsync(app);
     }
 
+    /// <summary>
+    /// Switching to an RDP tab gives the remote desktop the keyboard, so typing
+    /// goes there without a click. The keys go to the window with the focus,
+    /// which must be the control's input window (IHWindowClass, on the
+    /// control's own thread).
+    /// </summary>
+    [TestMethod]
+    public async Task Switching_to_an_rdp_tab_gives_the_remote_desktop_the_keyboard()
+    {
+        await using AppDriver app = await StartAsync(Host, RdpPort, User, Password);
+        await ConnectedAsync(app);
+        await LoggedOnAsync();
+
+        // The control takes the keyboard when it connects; this also proves
+        // the check below can see the control's input window.
+        await AppDriver.WaitAsync(() => FocusedClass(app) == InputWindowClass, TimeSpan.FromSeconds(10), "the connected desktop to have the keyboard");
+
+        for (int round = 1; round <= 2; round++)
+        {
+            if (round == 1)
+            {
+                app.Invoke("NewTabButton");
+                await AppDriver.WaitAsync(() => app.Pills().Length == 2, TimeSpan.FromSeconds(15), "a second tab");
+            }
+            else
+            {
+                AppDriver.Click(app.Pills()[1]);
+            }
+
+            await AppDriver.WaitAsync(() => FocusedClass(app) != InputWindowClass, TimeSpan.FromSeconds(5), "the other tab to take the keyboard");
+            Log($"round {round}, other tab: focus in {FocusedClass(app)}");
+
+            AppDriver.Click(app.Pills()[0]);
+            var watch = Stopwatch.StartNew();
+            while (watch.Elapsed < TimeSpan.FromSeconds(5) && FocusedClass(app) != InputWindowClass)
+            {
+                await Task.Delay(100);
+            }
+
+            Log($"round {round}, rdp tab: focus in {FocusedClass(app)} after {watch.ElapsedMilliseconds} ms");
+            Assert.AreEqual(InputWindowClass, FocusedClass(app), $"round {round}: the remote desktop has the keyboard after the switch");
+        }
+    }
+
+    private const string InputWindowClass = "IHWindowClass";
+
+    private static string FocusedClass(AppDriver app)
+    {
+        IntPtr focused = app.FocusedHwnd();
+        char[] name = new char[256];
+        int length = GetClassName(focused, name, name.Length);
+        return new string(name, 0, Math.Max(length, 0));
+    }
+
     [TestMethod]
     public async Task A_resize_while_connecting_waits_for_the_logon()
     {
@@ -549,7 +603,6 @@ public sealed class WindowsRdpTests
 
     [DllImport("user32.dll")]
     private static extern uint MapVirtualKey(uint code, uint mapType);
-
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

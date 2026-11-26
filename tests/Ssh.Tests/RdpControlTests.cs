@@ -74,7 +74,6 @@ public sealed class RdpControlTests
         Assert.AreEqual(2, read["AuthenticationLevel"]);
         Assert.AreEqual(true, read["EnableAutoReconnect"]);
         Assert.AreEqual(RdpControl.MaxReconnectAttempts, read["MaxReconnectAttempts"], "a lost connection gives up after a few tries");
-        Assert.AreEqual(0x24, read["HotKeyFocusReleaseLeft"], "Ctrl+Alt+Home gives the keyboard back to the app");
         Assert.AreEqual(false, read["AllowPromptingForCredentials"],
             "a wrong password ends the tab with a message instead of Windows' credential prompt");
         Assert.AreEqual(125, read["DesktopScaleFactor"]);

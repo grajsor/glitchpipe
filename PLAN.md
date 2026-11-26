@@ -462,14 +462,17 @@ instead of stretched: a resize sets the remote resolution.
   `AllowPromptingForCredentials` false, so a wrong password or an unknown
   user ends the tab `failed` and the form asks again. That is reason 2055,
   for which Windows has no description: the app says `login failed`.
-- **Keyboard:** the control takes the keyboard while it has focus, and
-  Ctrl+Tab and the app's other shortcuts do not reach the app. Clicking a tab
-  pill or the header takes it back. So do the control's release keys,
-  Ctrl+Alt+Home (`HotKeyFocusReleaseLeft`, which the app sets; the control's
-  default is Ctrl+Alt+Left) and Ctrl+Alt+Right: the control raises
-  `OnFocusReleased` (DISPID 23), and the RDP view takes the keyboard focus. A
-  click into the desktop hands it back. Without the event declared, the key
-  did nothing (found 2026-11-26).
+- **Keyboard:** the control reads keys in its own input window
+  (`IHWindowClass`), which runs on the control's own thread, not the app's.
+  While it has the keyboard, Ctrl+Tab and the app's other shortcuts go to the
+  remote desktop, and the app cannot see them. There is no release key: the
+  control never raised `OnFocusReleased` for its release keys in this host
+  (measured 2026-11-26, `keys` here and remote). Clicking a tab pill or the
+  header, or moving the window, takes the keyboard back. Switching to a
+  connected RDP tab (a pill, Ctrl+Tab, Alt+1…9) gives the remote desktop the
+  keyboard, so typing goes there without a click: once the tab is shown, the
+  view focuses its host and then that input window (`SetFocus` works across
+  the two threads, whose input Windows links for a child window).
 - **Checked by `WindowsRdpTests`** (`TestCategory=WindowsRdp`, opt-in with
   `SSH_WINRDP_HOST`, ACCEPTANCE.md): each measurement above that the fixture
   cannot show.
@@ -477,7 +480,6 @@ instead of stretched: a resize sets the remote resolution.
   lines for the control's events (`connected`, `login-complete`,
   `disconnected reason=n`, `extended-reason n`, `fatal-error code=n`,
   `auto-reconnecting reason=n attempt=k`, `auto-reconnected`,
-  `focus-released direction=n`,
   `can-auto-reconnect true|false`), the size a connect starts at (`connect
   {W}x{H}`), the logon wait (`logon assumed`) and the resize attempts
   (`resize in-place {W}x{H}`, `resize waits-for-logon {W}x{H}`, `resize

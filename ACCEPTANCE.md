@@ -196,6 +196,7 @@ the jump host.
 | A long drop: the control retries at most 3 times, never disconnects between attempts, and the tab ends `failed` | `A_long_drop_ends_the_tab_failed` |
 | Cancel on the reconnecting line ends the tab `closed`, `you stopped reconnecting` | `Cancelling_a_reconnect_closes_the_tab` |
 | A wrong password or an unknown user ends `failed` with `login failed`, and Windows' credential prompt stays closed | `Wrong_credentials_say_login_failed_with_no_prompt` |
+| Switching to a connected RDP tab gives the remote desktop the keyboard (its input window has the focus), twice in a row | `Switching_to_an_rdp_tab_gives_the_remote_desktop_the_keyboard` |
 | A `DOMAIN\user` session finds its saved password | `A_domain_user_finds_its_saved_password` |
 | `logoff` and `tsdiscon` inside the session end the tab `closed`, worded by the app | `Ending_the_session_from_inside_closes_the_tab` |
 | Resizing by reconnecting (forced with `SSH_RDP_RESIZE=reconnect`) lands at the new size | `A_resize_by_reconnecting_lands_at_the_new_size` |
@@ -300,11 +301,14 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **RDP 125 % and 150 % monitors,** including moving the window between
       them: the size and scale in the status line follow.
 - [ ] **RDP keyboard focus:** click into the remote desktop, then click another
-      tab pill → the app switches; `Ctrl+Alt+Home` (or `Ctrl+Alt+Right`)
-      releases the keyboard, and then `Ctrl+Tab` cycles tabs. Posted keys do
-      not trigger the control's release keys, so this needs a real keyboard.
-      *2026-11-26: the pill click passed; `Ctrl+Alt+Home` did nothing, because
-      the app did not handle `OnFocusReleased`. Fixed; to recheck.*
+      tab pill → the app switches and the keyboard is the app's. Switch back to
+      the RDP tab with its pill or `Ctrl+Tab` from another tab and type at once:
+      the keys reach the remote desktop without a click. There is no key that
+      releases the keyboard from the remote desktop (PLAN.md 3.13).
+      *2026-11-26: the pill click passed; `Ctrl+Alt+Home` did nothing, which
+      led to the no-release-key decision; the switch now gives the remote
+      desktop the keyboard
+      (`Switching_to_an_rdp_tab_gives_the_remote_desktop_the_keyboard`).*
 - [ ] **RDP through SSH against a real host:** the certificate warning names
       the tunnel; the tunnel closes with the tab (`netstat -ano | findstr`).
 - [ ] **The look** against DESIGNGUIDE.md: header, pills and badges, the
