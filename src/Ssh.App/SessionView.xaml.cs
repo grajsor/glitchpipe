@@ -1710,7 +1710,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
             catch (SshConnectException ex)
             {
-                await tunnel.DisposeAsync();
+                await DisposeSessionAsync(tunnel);
                 _connecting = false;
                 ConnectButton.IsEnabled = true;
                 ClearBadge();
@@ -1729,7 +1729,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _connecting = false;
             if (tunnel is not null)
             {
-                await tunnel.DisposeAsync();
+                await DisposeSessionAsync(tunnel);
             }
 
             return false;
