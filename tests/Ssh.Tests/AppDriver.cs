@@ -276,6 +276,52 @@ internal sealed class AppDriver : IAsyncDisposable
             .Select(e => e.Current.Name)
             .Where(n => n.Length > 0));
 
+    /// <summary>The pills' accessible names, in strip order.</summary>
+    public string[] PillNames() => [.. Pills().Select(pill => pill.Current.Name)];
+
+    /// <summary>
+    /// Drags an element: a press at its centre, eight moves 15 ms apart and a
+    /// release <paramref name="dx"/>/<paramref name="dy"/> screen pixels away,
+    /// posted to the app's own window as client coordinates (never OS input).
+    /// </summary>
+    public async Task DragAsync(AutomationElement element, double dx, double dy = 0)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        Rect bounds = element.Current.BoundingRectangle;
+        var start = new NativePoint
+        {
+            X = (int)Math.Round(bounds.X + (bounds.Width / 2)),
+            Y = (int)Math.Round(bounds.Y + (bounds.Height / 2)),
+        };
+        var end = new NativePoint
+        {
+            X = (int)Math.Round(start.X + dx),
+            Y = (int)Math.Round(start.Y + dy),
+        };
+        var hwnd = new IntPtr(Window.Current.NativeWindowHandle);
+        if (!ScreenToClient(hwnd, ref start) || !ScreenToClient(hwnd, ref end))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+
+        _ = PostMessage(hwnd, WmMouseMove, 0, Point(start.X, start.Y));
+        await Task.Delay(15);
+        _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(start.X, start.Y));
+        await Task.Delay(15);
+        for (int i = 1; i <= 8; i++)
+        {
+            _ = PostMessage(
+                hwnd,
+                WmMouseMove,
+                MkLButton,
+                Point(start.X + ((end.X - start.X) * i / 8.0), start.Y + ((end.Y - start.Y) * i / 8.0)));
+            await Task.Delay(15);
+        }
+
+        _ = PostMessage(hwnd, WmLButtonUp, 0, Point(end.X, end.Y));
+        await Task.Delay(400); // the pills' 150 ms slide and the reorder
+    }
+
     public static void Click(AutomationElement element)
     {
         try
@@ -629,6 +675,24 @@ internal sealed class AppDriver : IAsyncDisposable
 
     [DllImport("user32.dll")]
     private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
+
+    private const uint WmMouseMove = 0x200;
+    private const uint WmLButtonDown = 0x201;
+    private const uint WmLButtonUp = 0x202;
+    private const int MkLButton = 1;
+
+    private static nint Point(double x, double y) => (nint)((((int)y & 0xFFFF) << 16) | ((int)x & 0xFFFF));
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ScreenToClient(IntPtr hwnd, ref NativePoint point);
 
     public bool HasExited => _process.HasExited;
 

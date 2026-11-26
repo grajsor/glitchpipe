@@ -1,0 +1,281 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Media3D;
+
+namespace Ssh.App;
+
+/// <summary>
+/// Drags a tab pill along the strip to reorder the tabs (TABS-AND-ARROWS.md
+/// Task 3). A left press that moves past Windows' drag distance becomes a
+/// drag: the pressed pill follows the pointer, the others slide aside, and the
+/// drop calls <c>move(from, to)</c> once. A shorter press stays an ordinary
+/// click; a press on a pill's × never drags; losing the capture puts
+/// everything back. The slot arithmetic is in <see cref="TabReorder"/>.
+/// </summary>
+public sealed class TabStripDrag
+{
+    private static readonly Duration SlideDuration = new(TimeSpan.FromMilliseconds(150));
+
+    private readonly ItemsControl _strip;
+    private readonly Action<int, int> _move;
+    private FrameworkElement[] _containers = [];
+    private TranslateTransform[] _transforms = [];
+    private double[] _widths = [];
+    private Point _start;
+    private double _left;
+    private double _stripWidth;
+    private int _from;
+    private int _target;
+    private bool _pressed;
+    private bool _dragging;
+    private bool _settling;
+
+    public TabStripDrag(ItemsControl strip, Action<int, int> move)
+    {
+        ArgumentNullException.ThrowIfNull(strip);
+        ArgumentNullException.ThrowIfNull(move);
+        _strip = strip;
+        _move = move;
+        strip.PreviewMouseLeftButtonDown += OnPress;
+        strip.PreviewMouseMove += OnMove;
+        strip.PreviewMouseLeftButtonUp += OnRelease;
+        strip.LostMouseCapture += OnLostCapture;
+    }
+
+    private static bool Animated => SystemParameters.ClientAreaAnimation;
+
+    private static DependencyObject? Parent(DependencyObject element) =>
+        element is Visual or Visual3D ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
+
+    private static bool IsCloseButton(DependencyObject? source)
+    {
+        DependencyObject? current = source;
+        while (current is not null)
+        {
+            if (current is Button button)
+            {
+                return AutomationProperties.GetAutomationId(button) == "TabCloseButton";
+            }
+
+            current = Parent(current);
+        }
+
+        return false;
+    }
+
+    private void OnPress(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left)
+        {
+            return;
+        }
+
+        if (_settling)
+        {
+            e.Handled = true; // a press during the drop's slide is not a click
+            return;
+        }
+
+        DependencyObject? source = e.OriginalSource as DependencyObject;
+        if (source is null || IsCloseButton(source))
+        {
+            return;
+        }
+
+        DependencyObject? container = ItemsControl.ContainerFromElement(_strip, source);
+        int index = container is null ? -1 : _strip.ItemContainerGenerator.IndexFromContainer(container);
+        if (index < 0 || index >= _strip.Items.Count)
+        {
+            return;
+        }
+
+        _pressed = true;
+        _dragging = false;
+        _from = index;
+        _target = index;
+        _start = e.GetPosition(_strip);
+    }
+
+    private void OnMove(object sender, MouseEventArgs e)
+    {
+        if (!_pressed)
+        {
+            return;
+        }
+
+        double offset = e.GetPosition(_strip).X - _start.X;
+        if (!_dragging)
+        {
+            if (Math.Abs(offset) <= SystemParameters.MinimumHorizontalDragDistance)
+            {
+                return;
+            }
+
+            if (!BeginDrag())
+            {
+                _pressed = false;
+                return;
+            }
+        }
+
+        e.Handled = true;
+        _transforms[_from].X = Math.Clamp(offset, -_left, Math.Max(0, _stripWidth - _left - _widths[_from]));
+        int target = TabReorder.TargetIndex(_widths, _from, _transforms[_from].X);
+        if (target == _target)
+        {
+            return;
+        }
+
+        _target = target;
+        for (int i = 0; i < _transforms.Length; i++)
+        {
+            if (i != _from)
+            {
+                Slide(i, TabReorder.Shift(_widths, _from, target, i));
+            }
+        }
+    }
+
+    private void OnRelease(object sender, MouseButtonEventArgs e)
+    {
+        if (!_pressed || !_dragging || e.ChangedButton != MouseButton.Left)
+        {
+            return;
+        }
+
+        e.Handled = true; // the pill's Click must not run after a drag
+        _pressed = false;
+        _dragging = false;
+        _settling = true;
+        int from = _from;
+        int to = _target;
+        _strip.ReleaseMouseCapture();
+        if (!Animated)
+        {
+            Finish(from, to);
+            return;
+        }
+
+        var animation = new DoubleAnimation(TabReorder.SlotOffset(_widths, from, to), SlideDuration)
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+        };
+        animation.Completed += (_, _) => Finish(from, to);
+        _transforms[from].BeginAnimation(TranslateTransform.XProperty, animation, HandoffBehavior.SnapshotAndReplace);
+    }
+
+    private void OnLostCapture(object sender, MouseEventArgs e)
+    {
+        // The pill's own button loses the capture when the strip takes it; only
+        // the strip's loss (Alt+Tab, the window going away) cancels the drag.
+        if (!ReferenceEquals(e.OriginalSource, _strip) || !_dragging || _settling)
+        {
+            return;
+        }
+
+        _pressed = false;
+        _dragging = false;
+        _settling = true;
+        int from = _from;
+        if (!Animated)
+        {
+            Finish(from, from);
+            return;
+        }
+
+        for (int i = 0; i < _transforms.Length; i++)
+        {
+            if (i != from)
+            {
+                Slide(i, 0);
+            }
+        }
+
+        var animation = new DoubleAnimation(0, SlideDuration)
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+        };
+        animation.Completed += (_, _) => Finish(from, from);
+        _transforms[from].BeginAnimation(TranslateTransform.XProperty, animation, HandoffBehavior.SnapshotAndReplace);
+    }
+
+    /// <summary>
+    /// Measures the strip and gives every container a transform. False while
+    /// the containers are not all generated yet: the press stays a click.
+    /// </summary>
+    private bool BeginDrag()
+    {
+        int count = _strip.Items.Count;
+        var containers = new FrameworkElement[count];
+        var widths = new double[count];
+        double left = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (_strip.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement container)
+            {
+                return false;
+            }
+
+            containers[i] = container;
+            widths[i] = container.ActualWidth;
+            if (i < _from)
+            {
+                left += widths[i];
+            }
+        }
+
+        _containers = containers;
+        _widths = widths;
+        _left = left;
+        _stripWidth = _strip.ActualWidth;
+        _transforms = new TranslateTransform[count];
+        for (int i = 0; i < count; i++)
+        {
+            var transform = new TranslateTransform();
+            containers[i].RenderTransform = transform;
+            _transforms[i] = transform;
+        }
+
+        Panel.SetZIndex(containers[_from], 1);
+        _dragging = true;
+        _ = _strip.CaptureMouse();
+        return true;
+    }
+
+    private void Slide(int index, double x)
+    {
+        TranslateTransform transform = _transforms[index];
+        if (!Animated)
+        {
+            transform.BeginAnimation(TranslateTransform.XProperty, null);
+            transform.X = x;
+            return;
+        }
+
+        var animation = new DoubleAnimation(x, SlideDuration)
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+        };
+        transform.BeginAnimation(TranslateTransform.XProperty, animation, HandoffBehavior.SnapshotAndReplace);
+    }
+
+    private void Finish(int from, int to)
+    {
+        for (int i = 0; i < _transforms.Length; i++)
+        {
+            _transforms[i].BeginAnimation(TranslateTransform.XProperty, null);
+            _transforms[i].X = 0;
+        }
+
+        Panel.SetZIndex(_containers[from], 0);
+        _settling = false;
+        if (to != from)
+        {
+            _move(from, to);
+        }
+    }
+}

@@ -842,7 +842,13 @@ defaults.
   place, as SecureCRT (always the app's, so the remote never sees Esc+digit
   from them). Closing the last tab leaves a fresh one (the connect form,
   as `+` gives), asking first when it is connected; only the window's own
-  close (×, Alt+F4, the taskbar) quits the app, as in SecureCRT.
+  close (×, Alt+F4, the taskbar) quits the app, as in SecureCRT. A pill can be
+  dragged along the strip to reorder the tabs: it follows the pointer and the
+  others slide aside (150 ms, none with Windows' animations off); dropping it
+  moves the tab, so `Ctrl+Tab`, `Alt+1…9` and closing go by the new order. A
+  drag does not select the tab; a press that moves less than Windows' drag
+  distance is a click; losing the mouse mid-drag puts everything back. The
+  order is not saved.
 - **Questions are asked in the app:** deleting a saved session, closing a
   connected tab and closing the window with connected tabs ask in the
   **header bar**, over the tab pills: the question in `Warn`, an action

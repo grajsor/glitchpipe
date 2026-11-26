@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = this;
+        _ = new TabStripDrag(TabStrip, MoveTab);
         SessionsPage.CloseRequested += () => CloseSessionsPage();
         SessionsPage.OpenRequested += OpenSavedSession;
         SettingsPage.CloseRequested += () => SelectTab(_active is not null && Tabs.Contains(_active) ? _active : Tabs[^1]);
@@ -121,6 +122,22 @@ public partial class MainWindow : Window
         int index = Tabs.IndexOf(_active);
         int next = (index + delta + Tabs.Count) % Tabs.Count;
         SelectTab(Tabs[next]);
+    }
+
+    /// <summary>
+    /// The window's own order follows the pills: closing, <c>Ctrl+Tab</c> and
+    /// <c>Alt+1…9</c> all go by <see cref="Tabs"/> (PLAN.md 7). The active tab
+    /// stays active, and only the order changes.
+    /// </summary>
+    private void MoveTab(int from, int to)
+    {
+        if (from == to)
+        {
+            return;
+        }
+
+        Tabs.Move(from, to);
+        TabInfos.Move(from, to);
     }
 
     /// <summary>
