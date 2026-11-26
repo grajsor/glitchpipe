@@ -1819,13 +1819,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         // The tunnel is the tab's only way to the host. When the control ends
         // the tab because the local tunnel died, its generic network message
-        // blames the remote computer; the jump host is what went away.
-        if (_rdpTunnel is { } tunnel && _rdpJumpName.Length > 0)
+        // blames the remote computer; the jump host is what went away. Only a
+        // failed end is the tunnel's: a normal end (log-off, stopped
+        // reconnecting) keeps its own wording.
+        if (end.Failed && _rdpTunnel is { } tunnel && _rdpJumpName.Length > 0 && !tunnel.TunnelConnected)
         {
-            if (!tunnel.TunnelConnected)
-            {
-                end = new RdpEnd($"jump host {_rdpJumpName}: {tunnel.TunnelLostReason}", Failed: true);
-            }
+            end = new RdpEnd($"jump host {_rdpJumpName}: {tunnel.TunnelLostReason}", Failed: true);
         }
 
         _connected = false;
