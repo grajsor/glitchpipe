@@ -271,8 +271,8 @@ keep your own `known_hosts` untouched, start the exe with
       the tab at once as `jump host jump: …` and closes the tunnel port
       (`Get-NetTCPConnection -State Listen -LocalPort <port>` returns
       nothing); the long control retry is then only on the direct drop.
-      *2026-11-26, Windows 11 VM: the direct drop passed (6 attempts, about
-      2½ min, reason 516); the jump-host cut is now covered by
+      *2026-11-26, Windows 11 VM: the direct drop passed (3 attempts, about
+      70 s, reason 516); the jump-host cut is now covered by
       `Through_a_jump_host_a_dropped_tunnel_ends_the_tab_and_closes_its_port`
       (ends the tab 0.8 s after the drop, tunnel port closed).*
 - [x] **RDP log-off and disconnect:** log off from the remote Start menu →
@@ -291,10 +291,10 @@ keep your own `known_hosts` untouched, start the exe with
       auto-reconnect. *2026-11-26, Windows 11 VM: in place passed (window
       resized through UI Automation, not dragged); the reconnect path, forced
       with `SSH_RDP_RESIZE=reconnect`, shows `resizing to … by reconnecting` on
-      its first attempt and lands at the new size; the `reconnecting · attempt
-      n of 3` line needs a failed first attempt and was seen in
-      `A_resize_reconnect_can_become_an_auto_reconnect`. No older host was
-      available (2026-11-26, the user confirmed none).*
+      its first attempt and lands at the new size; the attempt-2 state is
+      covered by `A_resize_reconnect_can_become_an_auto_reconnect`, and the
+      line itself by `A_short_drop_reconnects_and_resizes_again`. No older
+      host was available (2026-11-26, the user confirmed none).*
 - [ ] **RDP 125 % and 150 % monitors,** including moving the window between
       them: the size and scale in the status line follow.
 - [ ] **RDP keyboard focus:** click into the remote desktop, then click another

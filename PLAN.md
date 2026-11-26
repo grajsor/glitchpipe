@@ -471,10 +471,12 @@ instead of stretched: a resize sets the remote resolution.
 - **Measured against Windows 11 Enterprise (a VM, 2026-11-26):** `connected`
   comes about a second before `login-complete`; in-place resizes work; a
   dropped connection fires `auto-reconnecting` and, while the network is back,
-  `auto-reconnected` after about 10 s; with the network gone it retries 6
-  times over about 2½ minutes, with no `disconnected` between attempts, and
-  ends with reason 516, also through a jump host, whose tunnel port then
-  closes. A log-off gives reason 2 / extended 12, `tsdiscon` reason 2 /
+  `auto-reconnected` after about 10 s; with the network gone it retries to the
+  3-attempt limit (about 70 s; 71–72 s in the 2026-11-26 gate), with no
+  `disconnected` between attempts, and ends with reason 516; a jumped
+  connection whose SSH tunnel is cut ends at once as `jump host {name}:
+  {reason}` (see Connection and events), so the long retry is measured on the
+  direct drop. A log-off gives reason 2 / extended 12, `tsdiscon` reason 2 /
   extended 11. With `SSH_RDP_RESIZE=reconnect` a resize reconnects at the new
   size in about 10 s; the control runs it as an auto-reconnect, so the first
   attempt shows `resizing to {W}×{H} by reconnecting` (no cancel), and only a
