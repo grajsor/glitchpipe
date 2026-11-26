@@ -381,6 +381,15 @@ but in Windows' own Remote Desktop ActiveX control (`mstscax.dll`, the engine
 of `mstsc`) hosted inside the tab. The remote desktop is fitted to the tab
 instead of stretched: a resize sets the remote resolution.
 
+- **Interop:** declared by hand, with no `COMReference`, `tlbimp` or `aximp`.
+  Every interface ID, DISPID, vtable slot and enum value is read from the
+  installed `mstscax.dll`'s type library (`LoadTypeLibEx`) and recorded, with
+  its date, in the header comments of `RdpControl.cs` and `RdpEvents.cs`. A
+  value that differs on another Windows is measured and recorded, not
+  guessed. The event sink is tested through real `IDispatch::Invoke`
+  (`DispatchCall`), because calling the C# method directly would skip the
+  marshalling where such bugs live (a `ref bool` that meant "stop").
+
 - **Saved fields:** name, folder, host, port (default 3389), user (`empty`
   always asks; `DOMAIN\user` and `user@domain` are typed as is), startup,
   `jump`, and `rdp`:
@@ -843,7 +852,15 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
   changing system settings, so Kerberos live tests make their tokens with MIT
   GSS-API in WSL (`tests/sshd/gss_client.sh`, `AuthRequest.KerberosContext`).
 - **Acceptance,** the real exe driven through UI Automation and posted window
-  messages, never OS input, never a changed system setting.
+  messages, never OS input, never a changed system setting. A test host that
+  cannot reach WSL can set `SSH_FIXTURE_DIRECT=1` (the fixture started
+  beforehand; only the scripts that report state work, over the fixture's SSH
+  port); the usual cause is a Low integrity label (ACCEPTANCE.md, Run).
+- **Windows host,** opt-in: `WindowsRdpTests` drive the RDP side against a
+  real Windows RDP host, which the xrdp fixture cannot stand in for
+  (ACCEPTANCE.md, "Against a real Windows host").
+- **Public types only:** there is no `InternalsVisibleTo`, so a type a test
+  needs is public (`RdpEvents`, `RdpLifecycle`, `RdpDisplay`, …).
 - **Isolation:** tests point `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`,
   `SSH_SETTINGS`, `SSH_CONFIG`, `SSH_KEY_DIR` and `SSH_CREDENTIAL_PREFIX` at
   their own folder and `SSH_AUTH_SOCK` at their own agent (`TestAgent`) or at
