@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -9,12 +10,13 @@ using System.Windows.Media.Media3D;
 namespace Ssh.App;
 
 /// <summary>
-/// Drags a tab pill along the strip to reorder the tabs (TABS-AND-ARROWS.md
-/// Task 3). A left press that moves past Windows' drag distance becomes a
+/// Drags a tab pill along the strip to reorder the tabs (PLAN.md 7). A left
+/// press that moves past Windows' drag distance becomes a
 /// drag: the pressed pill follows the pointer, the others slide aside, and the
 /// drop calls <c>move(from, to)</c> once. A shorter press stays an ordinary
-/// click; a press on a pill's × never drags; losing the capture puts
-/// everything back. The slot arithmetic is in <see cref="TabReorder"/>.
+/// click; a press on a pill's × never drags; losing the capture, or a tab
+/// opened or closed meanwhile, puts everything back. The slot arithmetic is in
+/// <see cref="TabReorder"/>.
 /// </summary>
 public sealed class TabStripDrag
 {
@@ -33,6 +35,7 @@ public sealed class TabStripDrag
     private bool _pressed;
     private bool _dragging;
     private bool _settling;
+    private int _generation;
 
     public TabStripDrag(ItemsControl strip, Action<int, int> move)
     {
@@ -44,6 +47,7 @@ public sealed class TabStripDrag
         strip.PreviewMouseMove += OnMove;
         strip.PreviewMouseLeftButtonUp += OnRelease;
         strip.LostMouseCapture += OnLostCapture;
+        ((INotifyCollectionChanged)strip.Items).CollectionChanged += OnItemsChanged;
     }
 
     private static bool Animated => SystemParameters.ClientAreaAnimation;
@@ -172,7 +176,14 @@ public sealed class TabStripDrag
         {
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
         };
-        animation.Completed += (_, _) => Finish(from, to);
+        int generation = _generation;
+        animation.Completed += (_, _) =>
+        {
+            if (generation == _generation)
+            {
+                Finish(from, to);
+            }
+        };
         _transforms[from].BeginAnimation(TranslateTransform.XProperty, animation, HandoffBehavior.SnapshotAndReplace);
     }
 
@@ -217,8 +228,50 @@ public sealed class TabStripDrag
         {
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
         };
-        animation.Completed += (_, _) => Finish(from, from);
+        int generation = _generation;
+        animation.Completed += (_, _) =>
+        {
+            if (generation == _generation)
+            {
+                Finish(from, from);
+            }
+        };
         _transforms[from].BeginAnimation(TranslateTransform.XProperty, animation, HandoffBehavior.SnapshotAndReplace);
+    }
+
+    /// <summary>
+    /// A tab opened or closed (Ctrl+Shift+T/W, a startup session, Duplicate
+    /// tab) while a pill is pressed, held or settling: the measured places are
+    /// stale, so the gesture ends with nothing moved. The window's own
+    /// <c>move</c> raises this too, after the gesture has finished.
+    /// </summary>
+    private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (!_pressed && !_dragging && !_settling)
+        {
+            return;
+        }
+
+        _generation++; // a drop or cancel slide still running finishes nothing
+        bool captured = _dragging;
+        _pressed = false;
+        _dragging = false;
+        _settling = false;
+        foreach (TranslateTransform transform in _transforms)
+        {
+            transform.BeginAnimation(TranslateTransform.XProperty, null);
+            transform.X = 0;
+        }
+
+        foreach (FrameworkElement container in _containers)
+        {
+            Panel.SetZIndex(container, 0);
+        }
+
+        if (captured)
+        {
+            _strip.ReleaseMouseCapture();
+        }
     }
 
     /// <summary>

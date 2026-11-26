@@ -1816,7 +1816,7 @@ public sealed partial class AcceptanceTests
 
     /// <summary>
     /// A pill can be pressed, held and dragged to another place in the strip,
-    /// and the window's own order moves with it (TABS-AND-ARROWS.md). The
+    /// and the window's own order moves with it (PLAN.md 7). The
     /// mouse is posted to the app's own window, never sent with SendInput.
     /// </summary>
     [TestMethod]
@@ -1909,6 +1909,29 @@ public sealed partial class AcceptanceTests
                 "the dragged pill to land first");
             string[] final = app.PillNames();
             CollectionAssert.AreEqual(TabOrderAfterClosing, final, $"after the drag back to the front: [{string.Join(" | ", final)}]");
+
+            // A tab closed while a pill is held (Ctrl+Shift+W does it from the
+            // keyboard; here the third pill's × through UI Automation) ends the
+            // drag: nothing moves, and the drop's old places never reach the
+            // window's order, where they used to throw and end the app.
+            app.Invoke("NewTabButton");
+            await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "a third tab again");
+            app.BringToFront();
+            await Task.Delay(200);
+            Rect held = app.Pills()[0].Current.BoundingRectangle;
+            Rect end = app.Pills()[2].Current.BoundingRectangle;
+            await app.DragAsync(
+                app.Pills()[0],
+                (end.Right - (held.X + (held.Width / 2))) + 50,
+                whileHeld: async () =>
+                {
+                    AppDriver.Click(app.CloseTabButtons()[2]);
+                    await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the third tab to close mid-drag");
+                });
+            Assert.IsFalse(app.HasExited, "closing a tab mid-drag ended the app");
+            final = app.PillNames();
+            CollectionAssert.AreEqual(TabOrderAfterClosing, final, $"after a tab closed mid-drag: [{string.Join(" | ", final)}]");
+            Assert.AreEqual(held.X, app.Pills()[0].Current.BoundingRectangle.X, 2, "the held pill went back to its place");
         }
     }
 

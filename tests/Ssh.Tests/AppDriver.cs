@@ -284,7 +284,9 @@ internal sealed class AppDriver : IAsyncDisposable
     /// release <paramref name="dx"/>/<paramref name="dy"/> screen pixels away,
     /// posted to the app's own window as client coordinates (never OS input).
     /// </summary>
-    public async Task DragAsync(AutomationElement element, double dx, double dy = 0)
+    /// <param name="whileHeld">Runs after the moves, with the button still
+    /// down, before the release.</param>
+    public async Task DragAsync(AutomationElement element, double dx, double dy = 0, Func<Task>? whileHeld = null)
     {
         (IntPtr hwnd, NativePoint start, NativePoint end) = ClientPoints(element, dx, dy);
         _ = PostMessage(hwnd, WmMouseMove, 0, Point(start.X, start.Y));
@@ -292,6 +294,11 @@ internal sealed class AppDriver : IAsyncDisposable
         _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(start.X, start.Y));
         await Task.Delay(15);
         await MoveAsync(hwnd, start, end, MkLButton);
+        if (whileHeld is not null)
+        {
+            await whileHeld();
+        }
+
         _ = PostMessage(hwnd, WmLButtonUp, 0, Point(end.X, end.Y));
         await Task.Delay(400); // the pills' 150 ms slide and the reorder
     }

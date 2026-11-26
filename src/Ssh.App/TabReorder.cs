@@ -2,7 +2,7 @@ namespace Ssh.App;
 
 /// <summary>
 /// Where a dragged tab pill lands, and how the pills around it make room
-/// (TABS-AND-ARROWS.md). Pure slot arithmetic: <c>widths</c> are the item
+/// (PLAN.md 7). Pure slot arithmetic: <c>widths</c> are the item
 /// containers' widths in order, each including the pill's 4 px right margin;
 /// <c>offset</c> is how far the dragged pill has moved, in DIP (negative is
 /// left). No WPF types, so the drag gesture stays a thin layer over this.
