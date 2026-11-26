@@ -73,8 +73,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Item | Test |
 |---|---|
 | The form fills from a session, New empties it, `user@host:port` splits; Save and Save & Connect with a saved password; rename, key and startup in one Save | `Connect_screen_saves_and_connects` |
-| The list groups by folder and connects with the session's terminal type | `Connect_screen_lists_folders_and_connects_with_terminal` |
-| The row menu: Connect, Connect in New Tab, Duplicate, Delete (Cancel default), Show in Sessions | `Console_list_menu_acts` |
+| The drawer lists folders and their counts, sessions without a folder first and `⚡` for a startup session; Open connects with the session's terminal type | `Drawer_lists_folders_and_opens_with_terminal` |
+| The row menu: Open, Open in New Tab (always a tab), Edit (fills a new tab, does not connect), Duplicate (`NAME (2)`, selected), Delete asked in the drawer's message line with Cancel the default and Escape keeping it | `Drawer_row_menu_acts` |
 | Save by typing a name into the form | `Save_by_typing_a_name_works` |
 | A connected tab is all terminal: nothing takes the keyboard, so a Tab key press reaches the shell (bash completes `ech`) and the focus stays in the terminal; the arrow keys, Home, End, Page Up and Page Down reach it (`ESC [ A` …, `ESC O A` in application cursor mode, Up recalls the last command) and the focus stays | `Connected_tab_is_all_terminal_and_tab_completes` |
 | Closing the last tab leaves a fresh tab with an empty form and the host field focused; the app does not quit | `Closing_the_last_tab_leaves_a_fresh_tab` |
@@ -139,7 +139,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Delete asks (Cancel default); Duplicate; the 100 limit | `Delete_and_duplicate_ask_and_act` |
 | Open uses the session's key, terminal and tab rules; a password is still asked; reconnect keeps the terminal type | `Opening_a_session_connects_with_its_settings` |
 | Folders group, collapse, move, rename and merge | `Folders_group_collapse_and_rename` |
-| The filter matches words over name, folder, host and user; folders open; the selection is kept | `Filter_narrows_the_table` |
+| The drawer's filter matches words over name, folder, host and user; a folder without matches hides, a collapsed one with a match opens, clearing restores the collapse state; `no session matches “zzz”` | `Drawer_filter_narrows_the_tree` |
+| A new tab is a launcher: it opens the drawer with the filter focused when there are saved sessions; typing narrows the tree and Enter opens the first match in that tab; Escape, a click on the form or New Session leaves the host field focused and empty; Enter on no match does nothing; with no saved sessions a new tab has no drawer | `A_new_tab_opens_the_drawer_as_a_launcher` |
 | Names, groups, table structure; it fits at 900 × 520 | `Host_editor_keyboard_and_names` |
 | `~/.ssh/config` is parsed like OpenSSH (agrees with `ssh -G`); `Match exec` never runs | `SshConfigTests` |
 | The import preview: notes, refusals, duplicates, one write, the config untouched | `Import_from_ssh_config` |

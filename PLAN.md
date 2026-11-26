@@ -138,16 +138,10 @@ offered upstream; what upstream takes leaves it.
 ### 3.1 The connect screen
 
 A tab that is not connected shows the connect screen in place of the
-terminal:
+terminal: the connection form alone, at full width. The saved sessions are the
+drawer's (4.2), not the form's.
 
-- **Left:** a filter box, the saved sessions under folder headers (sessions
-  without a folder first), `New`, `Duplicate`, `Delete`. A session that
-  connects at startup shows `⚡`. Double-click or Enter connects. The row menu
-  (right-click, Menu key, `Shift+F10`): `Connect`, `Connect in New Tab`,
-  `Duplicate` (`NAME (2)`, sharing the target's saved password), `Delete`
-  (asks; forgets the saved password when no other session uses that target),
-  `Show in Sessions`. `F2` focuses the name; `Delete` asks.
-- **Right:** every option of the connection, in sections, one label column:
+- **The form:** every option of the connection, in sections, one label column:
   `CONNECTION` (host and port, user, `if empty`), `AUTHENTICATION` (method,
   password with `save password`, key with `Browse…`), `TERMINAL` (type, font
   and size), `SAVED SESSION` (name, folder, `connect at startup`); then `Show
@@ -155,7 +149,8 @@ terminal:
   `Save`, `Save & Connect`, and the message line. Rows that do not apply to
   the method are hidden.
 
-Selecting a session fills the form; `New` empties it. The host field also
+The drawer's **Edit** fills the form without connecting; **New Session**
+empties it, in the folder the drawer had selected (4.2). The host field also
 takes `user@host[:port]` and the recent targets (`recent.json`); leaving it,
 or connecting, splits that into host, user and port.
 
@@ -165,10 +160,10 @@ or connecting, splits that into host, user and port.
   `authentication failed: the server refused the saved password` and waits for
   a typed one.
 - **Save** writes the form as that session (renaming it if the name changed)
-  or, after `New`, as a new one. `save password` ticked with a typed password
-  saves it; unticked forgets it; ticked and empty keeps it. A changed target
-  moves a saved password, and switching away from password auth forgets it
-  (unless another session uses that target).
+  or, after New Session, as a new one. `save password` ticked with a typed
+  password saves it; unticked forgets it; ticked and empty keeps it. A changed
+  target moves a saved password, and switching away from password auth forgets
+  it (unless another session uses that target).
 - **Save & Connect** saves, then connects with what was typed.
 - A connected tab is terminal and status line only. Tab and Shift+Tab go to
   the server (completion; HT and `ESC [ Z`), never to the window's focus
@@ -627,14 +622,50 @@ terminal and the remote desktop without resizing either. It slides in over
 focuses the filter. `Ctrl+Shift+O` toggles it too, from a terminal included; a
 double-click on the corner does not maximize the window.
 
-It closes with the corner's button, Escape, a click outside it, a tab
-selection or a new or closed tab, `Sessions`/`Settings` opening, and the
-window moving, resizing, minimizing or losing activation. None of these
-changes a session: no SSH window-change, no RDP resize.
+It closes with the corner's button, Escape, a click outside it, opening a
+session or starting an edit or New Session, a tab selection or a new or closed
+tab, `Sessions`/`Settings` opening, and the window moving, resizing,
+minimizing or losing activation. None of these changes a session: no SSH
+window-change, no RDP resize.
 
-The tree, the folder actions and the settings/import/export popups arrive with
-the drawer's next changes; until then `Sessions` in the header still opens the
-page described here.
+- **The tree:** the saved sessions under folder headers, sessions without a
+  folder first, then folders by name; a folder header has a chevron, its name
+  and the sessions' count; `⚡` marks a session that connects at startup. Rows
+  are 28 px, `RowHover`, the selected row `RowSel`; collapse state lives only
+  in this window. Empty: `no saved sessions yet · New Session or Import…`.
+- **The filter:** case-insensitive words, each matching name, folder, host or
+  user, as before. A folder without matches hides and a collapsed folder with
+  one opens while filtering; clearing the filter restores the collapse state.
+  The first session of the result is kept selected. `Ctrl+F` focuses the filter.
+- **A session row:** Enter or a double-click opens it. Right-click, the Menu key
+  or `Shift+F10` give `Open`, `Open in New Tab`, `Edit`, `Duplicate`,
+  `Delete`; `F2` edits and `Delete` deletes. From the filter, Enter opens the
+  first session of the result (nothing when there is none) and Down moves the
+  keyboard into the tree.
+  - **Open** connects in the active tab when it is a new one, else in a new
+    tab, with the session's own settings.
+  - **Open in New Tab** always adds a tab.
+  - **Edit** fills the form of the active tab when it is a new one, else of a
+    new tab, without connecting, and focuses the name field; the form's `Save`
+    (3.1) writes every field it holds.
+  - **Duplicate** saves `NAME (2)`, sharing the target's saved password, and
+    selects it.
+  - **Delete** asks in the drawer's message line: `delete nas?` with `Delete`
+    and `Cancel`, Cancel the default (Escape too). It forgets the saved
+    password when no other session uses that target.
+- **The keyboard:** Up/Down move through rows and headers, Left/Right collapse
+  and expand a folder, Tab reaches the footer's buttons.
+- **Questions** are asked in the drawer's message line, never in the header bar
+  (a click there would close the drawer). **Errors:** a `sessions.json` that
+  cannot be read shows its one `Bad` sentence in the drawer and turns off
+  everything that writes.
+- **New Session** fills the active tab's form (or a new tab's) with no session
+  but the selected folder, closes the drawer and focuses the host field.
+
+The folder actions (New Folder, Rename, Delete Folder, Move to, drag), the
+settings popup and the import/export sheets arrive with the drawer's next
+changes; until then `Sessions` in the header still opens the page described
+here.
 
 `Sessions` in the header opens a page over the tabs; terminals keep running
 behind it, hidden (the native window cannot draw over the page).
@@ -883,6 +914,13 @@ defaults.
   sideways — the wheel over it, the selected tab's pill brought into view, no
   scroll bar drawn — so `+` stays reachable at the strip's right end however
   many tabs are open. A trimmed title keeps the full name as its tooltip.
+- **A new tab is a launcher:** a tab made by `+`, `Ctrl+Shift+T`, the app
+  starting without startup sessions, or the last tab closing opens the drawer
+  (4.2) with its filter focused when `sessions.json` reads and has at least one
+  session; the form is behind it, and typing narrows the tree (Enter opens the
+  first match). Otherwise the form's host field has the focus, as before. Tabs
+  made for a purpose do not open it: Open in New Tab, Edit or New Session into
+  a new tab, Duplicate tab, startup sessions.
 - **Questions are asked in the app:** deleting a saved session, closing a
   connected tab and closing the window with connected tabs ask in the
   **header bar**, over the tab pills: the question in `Warn`, an action

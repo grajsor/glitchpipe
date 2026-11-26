@@ -77,11 +77,41 @@ internal sealed class AppDriver : IAsyncDisposable
             throw new InvalidOperationException("no main window within 30 s");
         }
 
-        var driver = new AppDriver(process, directory, AutomationElement.FromHandle(process.MainWindowHandle));
+        var driver = new AppDriver(process, directory, await MainWindowAsync(process));
         // The handle exists before the first layout; wait for a tab (startup
         // sessions may already be connected, without a connect screen).
         await WaitAsync(() => driver.Find("StatusLine") is not null, TimeSpan.FromSeconds(15), "the first tab");
         return driver;
+    }
+
+    /// <summary>
+    /// The app's own window. <see cref="Process.MainWindowHandle"/> is the first
+    /// top-level window the OS reports, which can be the drawer's popup when a
+    /// new tab opens it as a launcher (a popup is a top-level window too), so
+    /// the window is found by its tab strip instead.
+    /// </summary>
+    private static async Task<AutomationElement> MainWindowAsync(Process process)
+    {
+        var mine = new PropertyCondition(AutomationElement.ProcessIdProperty, process.Id);
+        var strip = new PropertyCondition(AutomationElement.AutomationIdProperty, "TabStrip");
+        AutomationElement? window = null;
+        await WaitAsync(
+            () =>
+            {
+                foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
+                {
+                    if (top.FindFirst(TreeScope.Descendants, strip) is not null)
+                    {
+                        window = top;
+                        return true;
+                    }
+                }
+
+                return false;
+            },
+            TimeSpan.FromSeconds(30),
+            "the app's window");
+        return window!;
     }
 
     // ------------------------------------------------------------------ WPF
@@ -936,6 +966,88 @@ internal sealed class AppDriver : IAsyncDisposable
         await EscapeAsync();
         await WaitAsync(() => !IsShown("SessionDrawer"), TimeSpan.FromSeconds(10), "the drawer to close");
     }
+
+    /// <summary>A session row of the drawer, by the session's name.</summary>
+    public AutomationElement? DrawerSessionRow(string name) => FindAnywhere(new AndCondition(
+        new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerSession"),
+        new PropertyCondition(AutomationElement.NameProperty, name)));
+
+    /// <summary>A folder row of the drawer, by the folder's name.</summary>
+    public AutomationElement? DrawerFolderRow(string name) => FindAnywhere(new AndCondition(
+        new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolder"),
+        new PropertyCondition(AutomationElement.NameProperty, name)));
+
+    /// <summary>The drawer's rows, in order: folder headers are rows too.</summary>
+    public AutomationElement[] DrawerRows()
+    {
+        AutomationElement? tree = Find("DrawerTree");
+        return tree is null
+            ? []
+            : [.. tree.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)).Cast<AutomationElement>()];
+    }
+
+    /// <summary>Text inside a drawer row, e.g. "home 2" or "nas ⚡".</summary>
+    public static string RowText(AutomationElement row) => string.Join(
+        ' ',
+        row.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
+            .Cast<AutomationElement>()
+            .Select(element => element.Current.Name)
+            .Where(name => name.Length > 0));
+
+    /// <summary>The drawer, the session's row menu and one of its items.</summary>
+    public async Task DrawerMenuAsync(string name, string item)
+    {
+        await ShowDrawerAsync();
+        AutomationElement row = DrawerSessionRow(name)
+            ?? throw new InvalidOperationException($"saved session {name} not found in the drawer");
+        await OpenContextMenuAsync(row);
+        Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
+    }
+
+    /// <summary>Opens a saved session: the drawer, the row menu, Open.</summary>
+    public Task OpenSavedAsync(string name) => DrawerMenuAsync(name, "Open");
+
+    /// <summary>Opens a saved session in a new tab: the drawer, the row menu, Open in New Tab.</summary>
+    public Task OpenSavedInNewTabAsync(string name) => DrawerMenuAsync(name, "Open in New Tab");
+
+    /// <summary>Edits a saved session in the form: the drawer, the row menu, Edit, then the form.</summary>
+    public async Task EditSavedAsync(string name)
+    {
+        await DrawerMenuAsync(name, "Edit");
+        await WaitAsync(
+            () => Find("FormName") is { } field &&
+                ((ValuePattern)field.GetCurrentPattern(ValuePattern.Pattern)).Current.Value == name,
+            TimeSpan.FromSeconds(10),
+            $"the form to hold {name}");
+    }
+
+    /// <summary>Waits for a session in sessions.json (or for it to be gone), without any UI.</summary>
+    public Task WaitSavedAsync(string name, bool present = true) =>
+        WaitAsync(
+            () =>
+            {
+                if (!File.Exists(SessionsPath))
+                {
+                    return !present;
+                }
+
+                try
+                {
+                    using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(SessionsPath));
+                    bool found = document.RootElement.GetProperty("sessions").EnumerateArray().Any(
+                        session => session.TryGetProperty("name", out System.Text.Json.JsonElement value) &&
+                                   value.GetString() == name);
+                    return found == present;
+                }
+                catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or KeyNotFoundException)
+                {
+                    return false;
+                }
+            },
+            TimeSpan.FromSeconds(10),
+            present ? $"{name} to be saved" : $"{name} to be gone");
 
     /// <summary>Opens a saved-session row's menu and invokes one of its items.</summary>
     public async Task RowMenuAsync(string row, string item)

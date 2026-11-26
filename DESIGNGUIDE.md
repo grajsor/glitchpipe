@@ -1331,10 +1331,10 @@ follows sections 1–13.
 
 | # | Area | Decision |
 |---|---|---|
-| 1 | Terminal keys | Inside the terminal every key goes to the remote, including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`. Copy is at once, as SecureCRT: a double-click or `Shift`+click copies a word, a drag what it selected, `Ctrl+Shift+C` the selection; paste is `Shift`+right-click, `Ctrl+Shift+V` or `Shift+Insert`, bracketed when the remote asked for it, and a multi-line paste opens the paste box (16.6). |
+| 1 | Terminal keys | Inside the terminal every key goes to the remote, including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`. Copy is at once, as SecureCRT: a double-click or `Shift`+click copies a word, a drag what it selected, `Ctrl+Shift+C` the selection; paste is `Shift`+right-click, `Ctrl+Shift+V` or `Shift+Insert`, bracketed when the remote asked for it, and a multi-line paste opens the paste box (16.7). |
 | 2 | Terminal colours | The ANSI palette from section 3.8, not design tokens; 256-colour and 24-bit escapes pass through unchanged. |
 | 3 | Tab pills | Header pills per 6.2 with a state word (`connecting`, `closed`, `failed`); names shrink with `…`; the trailing `+` is an action, not a view. Colour reinforces the word, never replaces it. A pill title shrinks evenly with the strip from 120 px to 40 px; past that the strip scrolls sideways with no scroll bar (wheel and scroll-into-view only) and `+` stays visible. A pill can be dragged to reorder; the others slide aside in 150 ms (none with reduced motion). |
-| 4 | Questions | Asked in the header bar over the tab pills (16.5), never in a system dialog, with **Cancel** as the default. The one native dialog is the unknown host-key prompt, Yes/No with **No** as the default. Changed host keys never prompt. |
+| 4 | Questions | Asked in the header bar over the tab pills (16.6), never in a system dialog, with **Cancel** as the default. The one native dialog is the unknown host-key prompt, Yes/No with **No** as the default. Changed host keys never prompt. |
 | 5 | Status line | 11 px `Dim`; a disconnected reason is `Bad` when it is a failure and `Dim` for a normal close; `Warn` while a forward failed or a variable was refused. |
 | 6 | Busy line | The 2 px `Acc` sweep sits in the terminal card above the native terminal window (WPF cannot draw over the HWND) and is disabled when `SystemParameters.ClientAreaAnimation` is false; the terminal cursor is made steady with it. |
 | 7 | Terminal content | The terminal (the Windows Terminal control) is its own surface, painted `#000000`, and is never given a design token or a light theme. Messages fkshh writes into it (`[connection lost: …]`) are plain text in brackets. |
@@ -1369,34 +1369,32 @@ after the visible pills. A trimmed title's full name is its tooltip. At
 
 ### 16.2 The connect screen
 
-A tab that is not connected shows the connect screen in place of the terminal:
-a 290 px list column, 8 px gap, and the form.
+A tab that is not connected shows the connection form alone, at full width; the
+saved sessions are the drawer's (16.3).
 
 ```
-┌ saved sessions ───────────┐  new connection
-│ [ filter               ]  │  CONNECTION
-│ scratch                   │  host        [ nas.lan                  ▾]  port [ 22 ]
-│ ▾ home                    │  user        [ bmr                         ]
-│   nas                  ⚡  │  if empty    [ Windows user (bmr) ▾]
-│   pi                      │  AUTHENTICATION
-│ ▸ work                    │  method      [ key ▾ ]
-│                           │  key         [ default                ▾] [Browse…]
-│                           │  TERMINAL
-│                           │  type        [ xterm-256color ▾]
-│                           │  font        [ default ▾      ]  size [   ]
-│                           │  SAVED SESSION
-│                           │  name        [ nas                         ]
-│                           │  folder      [ home                       ▾]
-│ [New] [Duplicate] [Delete]│              [x] connect at startup
-└───────────────────────────┘  [Show Advanced]
-                               [ Connect ] [Save] [Save & Connect]
-                               message line
+┌─ card ────────────────────────────────────────────────────────────────────┐
+│ new connection                                                            │
+│ CONNECTION                                                                │
+│ protocol    [ ssh ▾ ]                                                     │
+│ host        [ nas.lan                     ▾ ]  port  [ 22 ]               │
+│ user        [ bmr                            ]                            │
+│ if empty    [ Windows user (bmr) ▾ ]                                      │
+│ AUTHENTICATION                                                            │
+│ method      [ key ▾ ]                                                     │
+│ key         [ default                 ▾ ] [Browse…]                       │
+│ TERMINAL                                                                  │
+│ type        [ xterm-256color ▾ ]                                          │
+│ font        [ default ▾ ]                    size  [   ]                  │
+│ SAVED SESSION                                                             │
+│ name        [ nas                            ]                            │
+│ folder      [ home                         ▾ ]  [x] connect at startup    │
+│ [Show Advanced]                                                           │
+│ [ Connect ] [Save] [Save & Connect]                                       │
+│ message line                                                              │
+└───────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **The list** is a card: section label `saved sessions`, the filter (7.3),
-  folder headers with a chevron, rows of 28 px (`RowHover`, `RowSel`), `⚡`
-  for a startup session. Empty: `no saved sessions yet · fill in the form and
-  press Save`. The row menu is 7.12.
 - **The form** is sections under H2 eyebrows (`SectionHeading`: 12 px `Dim`,
   uppercase, 18 px above / 8 px below), one row per field, every label in one
   128 px column (`FormLabel`), values flexible up to 720 px. Only two rows
@@ -1424,7 +1422,41 @@ a 290 px list column, 8 px gap, and the form.
 - **The message line** under the buttons is 7.9: one sentence, `Bad` for an
   error, `Warn` for a question (`login as: enter the user name`).
 
-### 16.3 The Sessions page
+### 16.3 The drawer
+
+`>_ ssh` or `Ctrl+Shift+O` slides the saved sessions out of the left edge of the
+content area, over the session: a popup 300 px wide and as tall as the content
+area, `Panel`, with a 1 px `Line` on its right edge. It slides in over 150 ms,
+ease-out (at once with Windows' animations off) and puts the keyboard in its
+filter.
+
+```
+┌ saved sessions ────────────┐
+│ [ filter               ]   │
+│ scratch                    │  sessions without a folder first
+│ ▾ home                  2  │  folder header: chevron, name, count
+│   nas                   ⚡  │  ⚡ connects at startup
+│   pi                       │
+│ ▸ work                  5  │
+│ ▾ empty-one             0  │  an empty folder persists
+│                            │
+│ message line               │  Bad for errors, Warn for questions
+│ [New Session] [New Folder] │
+│ [Import…] [Export…]     ⚙  │  ⚙ = Settings
+└────────────────────────────┘
+```
+
+- **Rows** are 28 px, `RowHover` on hover, the selected row `RowSel`; sessions
+  in a folder indent 16 px under their header. The label is an H2 eyebrow
+  (`SectionHeading`); the filter is 7.3.
+- **The message line** is 7.9 under the tree; a question puts its action button
+  and `Cancel` to its right, `Cancel` the default (Escape too).
+- **The footer:** `New Session` on the left; the drawer's own actions on the
+  right (`New Folder`, `Import…`, `Export…`, `⚙` for Settings).
+- **The row menu** is 7.12, opened by right-click, the Menu key or
+  `Shift+F10`; the drawer asks its questions in the message line, never in a
+  system dialog.
+### 16.4 The Sessions page
 
 ```
 │ [ filter            ] [New Session]                   [Import…] [Export…]  │ action row
@@ -1473,7 +1505,7 @@ a 290 px list column, 8 px gap, and the form.
 - **Empty states:** `no saved sessions yet · New Session or Import…`;
   `no session matches “xyz”`.
 
-### 16.4 The Settings page
+### 16.5 The Settings page
 
 A single card on the left, the settings table of 7.14: `interface font`,
 `terminal font` with `size`, `keepalive` with a `Dim` `seconds, 0 off`, and
@@ -1481,7 +1513,7 @@ A single card on the left, the settings table of 7.14: `interface font`,
 `Ok`, an error in `Bad`). The font lists offer only installed monospace
 families.
 
-### 16.5 The header bar's questions
+### 16.6 The header bar's questions
 
 Deleting a session, closing a connected tab and closing the window with
 connected tabs replace the tab pills with one line: the question in `Warn`
@@ -1490,7 +1522,7 @@ all?`), the action (`Delete`, `Close`, `Close All`) and `Cancel`, the default
 (Escape too). Never over the terminal: WPF cannot draw on the native window,
 and the terminal never resizes for a question.
 
-### 16.6 The paste box
+### 16.7 The paste box
 
 A paste with a line break opens a 560 px card at the pointer (top left for a
 keyboard paste): `paste 3 lines · edit if you like, then Paste (Ctrl+Enter)`
@@ -1499,7 +1531,7 @@ in 12 px `Dim`, the text in a multi-line field (3 to about 12 lines), then
 window, so it can sit over the native terminal; Escape, a click in the
 terminal, another tab or the window losing focus cancel it.
 
-### 16.7 Do not
+### 16.8 Do not
 
 - Do not show a password or passphrase in a list, a table or a message, and do
   not offer to store a passphrase.

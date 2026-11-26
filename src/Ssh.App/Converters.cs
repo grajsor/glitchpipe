@@ -22,3 +22,26 @@ public sealed class BoolToVisibilityConverter : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => value is System.Windows.Visibility.Visible;
 }
+
+/// <summary>The drawer's row kind as its automation id: `DrawerFolder` or `DrawerSession`.</summary>
+public sealed class SessionRowAutomationIdConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => value is SessionTreeRow { Kind: SessionTreeRowKind.Folder } ? "DrawerFolder" : "DrawerSession";
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
+
+/// <summary>The drawer's row as its accessible name: a folder's name or a session's name.</summary>
+public sealed class SessionRowAutomationNameConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => value is SessionTreeRow { Kind: SessionTreeRowKind.Folder } folder
+            ? folder.Folder
+            : value is SessionTreeRow { Session: { } session } ? session.Name : string.Empty;
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
+

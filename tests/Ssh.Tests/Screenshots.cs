@@ -56,10 +56,11 @@ public sealed class Screenshots
         try
         {
             app.Resize(1440, 860);
-            await AppDriver.WaitAsync(() => app.FindListItem("pi5") is not null, TimeSpan.FromSeconds(10), "the saved sessions");
+            await app.ShowDrawerAsync();
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("pi5") is not null, TimeSpan.FromSeconds(10), "the saved sessions");
 
             // The connect screen with a session picked and marked to connect at startup.
-            ((SelectionItemPattern)app.FindListItem("nas")!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            await app.EditSavedAsync("nas");
             await AppDriver.WaitAsync(() => app.Value("UserField") == "admin", TimeSpan.FromSeconds(10), "the form");
             ((TogglePattern)app.Get("StartupCheck").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
             app.Invoke("SaveSessionButton");
@@ -74,8 +75,7 @@ public sealed class Screenshots
             Shot(app, Path.Combine(images, "sessions-page.png"));
             app.InvokeButton("Sessions");
 
-            await AppDriver.WaitAsync(() => app.FindListItem("test server") is not null, TimeSpan.FromSeconds(10), "the list");
-            ((SelectionItemPattern)app.FindListItem("test server")!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            await app.EditSavedAsync("test server");
             await AppDriver.WaitAsync(() => app.Value("PortField") == "2222", TimeSpan.FromSeconds(10), "the test server in the form");
             app.SetValue("PasswordField", password);
             StringAssert.StartsWith(await app.PressConnectAsync(), "connected");

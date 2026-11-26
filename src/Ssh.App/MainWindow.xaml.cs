@@ -45,6 +45,10 @@ public partial class MainWindow : Window
             KeepOpenOn = IsInsideDrawerButton,
         };
         _drawer.Closed += OnDrawerClosed;
+        _drawerContent.OpenRequested += OpenSaved;
+        _drawerContent.OpenInNewTabRequested += OpenSavedInNewTab;
+        _drawerContent.EditRequested += EditSaved;
+        _drawerContent.NewSessionRequested += NewSessionHere;
         SessionsPage.CloseRequested += () => CloseSessionsPage();
         SessionsPage.OpenRequested += OpenSavedSession;
         SettingsPage.CloseRequested += () => SelectTab(_active is not null && Tabs.Contains(_active) ? _active : Tabs[^1]);
@@ -77,9 +81,58 @@ public partial class MainWindow : Window
         }
 
         HideSettingsPage();
+        _drawerContent.Reload();
         _drawer.Open();
         SetDrawerOpen(true);
         _drawerContent.FocusFilter();
+    }
+
+    /// <summary>
+    /// A new tab made by `+`, `Ctrl+Shift+T`, app start or closing the last tab
+    /// opens the drawer as a launcher when there are saved sessions (PLAN.md 7);
+    /// otherwise the form's host field has the focus.
+    /// </summary>
+    private void OpenDrawerLauncher(SessionView view)
+    {
+        _drawerContent.Reload();
+        if (!_drawerContent.HasSessions)
+        {
+            // Deferred: a tab never shown before has not been laid out yet.
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, view.FocusTarget);
+            return;
+        }
+
+        _drawer.Open();
+        SetDrawerOpen(true);
+        _drawerContent.FocusFilter();
+    }
+
+    private void OpenSaved(SavedSession session)
+    {
+        CloseDrawer();
+        OpenSavedSession(session);
+    }
+
+    private void OpenSavedInNewTab(SavedSession session)
+    {
+        CloseDrawer();
+        OpenInNewTab(session);
+    }
+
+    /// <summary>Edit fills the active tab when it is a new one, else a new tab; it does not connect.</summary>
+    private void EditSaved(SavedSession session)
+    {
+        CloseDrawer();
+        SessionView? view = _active is { IsNewTab: true } ? _active : AddTab();
+        view?.EditSavedSession(session);
+    }
+
+    /// <summary>New Session fills the active tab when it is a new one, else a new tab, in the drawer's folder.</summary>
+    private void NewSessionHere(string folder)
+    {
+        CloseDrawer();
+        SessionView? view = _active is { IsNewTab: true } ? _active : AddTab();
+        view?.StartNewSession(folder);
     }
 
     /// <summary>Closing drawer never changes a session; the keyboard goes back to the tab.</summary>
@@ -240,7 +293,7 @@ public partial class MainWindow : Window
             .ThenBy(session => session.Name, StringComparer.OrdinalIgnoreCase)];
         if (startup.Count == 0)
         {
-            AddTab(focusTarget: true);
+            AddTab(focusTarget: true, launcher: true);
             return;
         }
 
@@ -260,10 +313,10 @@ public partial class MainWindow : Window
     public ObservableCollection<TabInfo> TabInfos { get; } = [];
 
     /// <summary>Null when the sessions page has unsaved edits the user kept.</summary>
-    private SessionView? AddTab(bool focusTarget = false)
+    private SessionView? AddTab(bool focusTarget = false, bool launcher = false)
     {
         CloseDrawer();
-        if (_sessionsOpen && !CloseSessionsPage(() => AddTab(focusTarget)))
+        if (_sessionsOpen && !CloseSessionsPage(() => AddTab(focusTarget, launcher)))
         {
             return null;
         }
@@ -272,11 +325,13 @@ public partial class MainWindow : Window
         Tabs.Add(view);
         TabInfos.Add(new TabInfo(view));
         TabHostsGrid.Children.Add(view);
-        view.EditSessionRequested += OpenSessionsForEdit;
-        view.OpenInNewTabRequested += OpenInNewTab;
         SelectTab(view);
 
-        if (focusTarget)
+        if (launcher)
+        {
+            OpenDrawerLauncher(view);
+        }
+        else if (focusTarget)
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Input, view.FocusTarget);
         }
@@ -364,7 +419,7 @@ public partial class MainWindow : Window
 
         if (Tabs.Count == 0)
         {
-            AddTab(focusTarget: true);
+            AddTab(focusTarget: true, launcher: true);
             return;
         }
 
@@ -436,7 +491,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void NewTab_Click(object sender, RoutedEventArgs e) => AddTab(focusTarget: true);
+    private void NewTab_Click(object sender, RoutedEventArgs e) => AddTab(focusTarget: true, launcher: true);
 
     // ------------------------------------------------------------- sessions page
 
@@ -476,15 +531,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OpenSessionsForEdit(SavedSession session)
-    {
-        if (!_sessionsOpen)
-        {
-            OpenSessionsPage();
-        }
-
-        SessionsPage.SelectSession(session.Name);
-    }
 
     // ------------------------------------------------------------- settings page
 
@@ -682,7 +728,7 @@ public partial class MainWindow : Window
 
         if (shift && e.Key == Key.T)
         {
-            AddTab(focusTarget: true);
+            AddTab(focusTarget: true, launcher: true);
             e.Handled = true;
             return true;
         }
