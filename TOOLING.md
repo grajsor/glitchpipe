@@ -15,6 +15,14 @@ and [README.md](README.md) is for people using the app.
   every run; nothing lasting goes there. It also has LAN access to the Windows
   11 VM and the Raspberry Pi below, so every kind of test — unit, live,
   acceptance, Windows host and benchmarks — can run there.
+  **Its desktop is a remote (terminal-server) session that is usually
+  locked, and the user cannot unlock it from there.** Posted mouse input does
+  not reach a locked desktop, so a plan written for this machine never
+  depends on posted mouse gestures (drags, posted clicks, the wheel) or
+  anything else that needs an unlocked desktop. Give such behaviour a
+  menu, keyboard or UI Automation path the tests can drive, and put the
+  gesture itself in ACCEPTANCE.md's "By hand" list (found 2026-11-27, when
+  the session-drawer run retried its two drag tests over and over).
 - **The development machine** builds, runs the unit tests and drives LAN hosts,
   but cannot start the WSL fixture, so live and acceptance tests are skipped
   there (Inconclusive, not failed). Its outbound firewall blocks by default;
