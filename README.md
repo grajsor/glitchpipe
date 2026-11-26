@@ -498,7 +498,7 @@ manifest fix would leave two or three DLLs beside the exe.
 The published folder then contains exactly one file:
 
 ```
-Ssh.App.exe   152,867,471 bytes (145.8 MiB)
+Ssh.App.exe   186,948,238 bytes (178.3 MiB)
 ```
 
 The exe is unsigned, so SmartScreen may show "Windows protected your PC" for a
