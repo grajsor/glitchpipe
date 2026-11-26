@@ -381,29 +381,130 @@ but in Windows' own Remote Desktop ActiveX control (`mstscax.dll`, the engine
 of `mstsc`) hosted inside the tab. The remote desktop is fitted to the tab
 instead of stretched: a resize sets the remote resolution.
 
+- **Interop:** declared by hand, with no `COMReference`, `tlbimp` or `aximp`.
+  Every interface ID, DISPID, vtable slot and enum value is read from the
+  installed `mstscax.dll`'s type library (`LoadTypeLibEx`) and recorded, with
+  its date, in the header comments of `RdpControl.cs` and `RdpEvents.cs`. A
+  value that differs on another Windows is measured and recorded, not
+  guessed (how to read it: TOOLING.md). The event sink is tested through
+  real `IDispatch::Invoke` (`DispatchCall`), because calling the C# method
+  directly would skip the marshalling where such bugs live (a `ref bool` that
+  meant "stop").
+
 - **Saved fields:** name, folder, host, port (default 3389), user (`empty`
   always asks; `DOMAIN\user` and `user@domain` are typed as is), startup,
   `jump`, and `rdp`:
   `{clipboard, drives, printers, smartCards, audio: here|remote|off, keys:
   here|remote|fullScreen}`. The defaults follow `mstsc` (clipboard and
   printers on, drives and smart cards off, audio here, keys **remote**).
+  `keys` decides where Windows' key combinations (Alt+Tab, the Windows key)
+  go while the remote desktop has the keyboard. The app has no full-screen
+  mode, so `fullScreen` behaves as `here` (checked 2026-11-26); it is kept
+  because `mstsc` and SecureCRT use it and imported sessions keep it.
   Auth is a password only; key path, terminal, font and the SSH-only advanced
   options are refused for an RDP session, not silently cleared.
-- **Password:** Windows Credential Manager, target `rdp:user@host:port`, so it
-  never collides with the SSH password of the same target; saved from the
-  form's `save password` and carried by the export file's `secrets`. It is
-  handed to the control in memory and cleared from the form after the connect.
+- **Password:** Windows Credential Manager, target `rdp:user@host:port` with
+  the user exactly as typed, trimmed and with its domain:
+  `rdp:CORP\bmr@dc.lan:3389`, so it never collides with the SSH password of
+  the same target; saved from the form's `save password` and carried by the
+  export file's `secrets`. It is handed to the control in memory and cleared
+  from the form after the connect. Only a linked saved session's password is
+  used: an unsaved form asks for the password even when a credential exists
+  under the typed target, and opening or saving a session links it, as for
+  SSH (2.4).
 - **Fit to the tab:** on a size change, debounced 300 ms, the surface's device
   pixels (rounded down to even, then to a multiple of 4 because xorgxrdp aligns
   its framebuffer to 4; clamped 200–8192) are set with
   `UpdateSessionDisplaySettings`, and the monitor's DPI in percent with the two
   scale factors. A server that cannot resize in place is reconnected at the new
-  size (`Reconnect`), never stretched; the status line then says `resized by
-  reconnecting`. Moving to a monitor with another scale counts as a resize.
-- **Status and events:** `connected · rdp · 1920×1080 @125%` (and
-  ` · via bastion (:<port>)` through the tunnel); `reconnecting` while the
-  control retries; a disconnect puts its own description on the message line
-  and returns to the connect screen.
+  size (`Reconnect`), never stretched; while that is in flight the status line
+  says `resizing to {W}×{H} by reconnecting`, then `resized by reconnecting`
+  once it lands, and if it is still resizing after 30 s the tab ends with
+  `could not reconnect at {W}×{H}`. A server whose control reports it cannot
+  auto-reconnect is not forced: the live session keeps its size and the status
+  line says ` · resize blocked by the server`, never a size the remote desktop
+  does not have. Moving to a monitor with another scale counts as a resize.
+  Resizes made before the desktop is connected (or reconnected) are not lost:
+  the fit is checked again on connect, logon and auto-reconnect. Until the
+  logon completes (`LoginComplete`, or 3 s after `connected` on a server that
+  never reports it, such as xrdp) a resize that cannot be done in place waits
+  for the logon; it is neither reported blocked nor reconnected. Windows
+  connects about a second before its logon, and an in-place resize fails in
+  between.
+- **Connection and events:** a tab is `connecting`, `connected`,
+  `reconnecting` (with the control's attempt number: `reconnecting · attempt
+  {n}`) or `resizing to {W}×{H} by reconnecting`, and then ends. The control's
+  auto-reconnect question is answered `autoReconnectContinueAutomatic`, so its
+  own retries continue, at most `MaxReconnectAttempts` = 3 times (a long drop
+  gives up in about 70 s instead of the control's 2½ minutes; a short one
+  came back on the first attempt in every Windows run). While it retries, the
+  control's surface is hidden, and with it Windows' own "Reconnecting" box: the
+  tab shows one line, `reconnecting · attempt {n} of 3`, and a `cancel` that
+  ends the tab `closed` with `you stopped reconnecting`; `auto-reconnected` (or a second `connected` /
+  `login-complete`) returns the tab to `connected · rdp · …`. A drop the
+  control gives up on fires `disconnected` while reconnecting: the tab ends
+  with a `failed` badge and the control's one-line description, and any tunnel
+  port closes. A disconnect reason 1, 2 or 3 (the control's documented
+  non-errors: a log-off or a controlled disconnect) ends the tab `closed`, in
+  grey, worded from the extended reason (`you signed out of the remote
+  session`, `the remote session was disconnected from inside it`, `another
+  connection took over the remote session`, …), because Windows describes a
+  log-off as "An internal error has occurred."; every other reason is
+  `failed`. The exception is a
+  resize reconnect in flight: that `disconnected` is the reconnect itself, the
+  tab does not end, and the 30 s guard decides. When a disconnect ends the tab,
+  it puts its own description on the message line and returns to the connect
+  screen.
+- **Measured against the fixture (xrdp 0.10.1, 2026-11-25):** the control
+  reports `can-auto-reconnect false` and never fires `LoginComplete`; a
+  dropped connection ends at once with reason 2308, with no retry sequence. A
+  remote log-off gives disconnect reason 2 and extended reason 0, so it ends
+  `closed`.
+- **Measured against Windows 11 Enterprise (a VM, 2026-11-26):** `connected`
+  comes about a second before `login-complete`; in-place resizes work; a
+  dropped connection fires `auto-reconnecting` and, while the network is back,
+  `auto-reconnected` after about 10 s; with the network gone it retries 6
+  times over about 2½ minutes, with no `disconnected` between attempts, and
+  ends with reason 516, also through a jump host, whose tunnel port then
+  closes. A log-off gives reason 2 / extended 12, `tsdiscon` reason 2 /
+  extended 11. With `SSH_RDP_RESIZE=reconnect` a resize reconnects at the new
+  size in about 10 s; the control runs it as an auto-reconnect, so the status
+  shows `reconnecting · attempt 1` until it lands. `CanAutoReconnect` can still
+  be false at `login-complete` and turn true a few seconds later. With the
+  control's default, a wrong password opened Windows' own credential prompt,
+  and the app did not answer while it was up; the app therefore sets
+  `AllowPromptingForCredentials` false, so a wrong password or an unknown
+  user ends the tab `failed` and the form asks again. That is reason 2055,
+  for which Windows has no description: the app says `login failed`.
+- **Keyboard:** the control reads keys in its own input window
+  (`IHWindowClass`), which runs on the control's own thread, not the app's.
+  While it has the keyboard, Ctrl+Tab and the app's other shortcuts go to the
+  remote desktop, and the app cannot see them. There is no release key: the
+  control never raised `OnFocusReleased` for its release keys in this host
+  (measured 2026-11-26, `keys` here and remote). Clicking a tab pill or the
+  header, or moving the window, takes the keyboard back. Switching to a
+  connected RDP tab (a pill, Ctrl+Tab, Alt+1…9) gives the remote desktop the
+  keyboard, so typing goes there without a click: once the tab is shown, the
+  view focuses its host and then that input window (`SetFocus` works across
+  the two threads, whose input Windows links for a child window).
+- **Checked by `WindowsRdpTests`** (`TestCategory=WindowsRdp`, opt-in with
+  `SSH_WINRDP_HOST`, ACCEPTANCE.md): each measurement above that the fixture
+  cannot show.
+- **Diagnostics:** setting `SSH_RDP_TRACE` to a file path appends timestamped
+  lines for the control's events (`connected`, `login-complete`,
+  `disconnected reason=n`, `extended-reason n`, `fatal-error code=n`,
+  `auto-reconnecting reason=n attempt=k`, `auto-reconnected`,
+  `can-auto-reconnect true|false`), the size a connect starts at (`connect
+  {W}x{H}`), the logon wait (`logon assumed`) and the resize attempts
+  (`resize in-place {W}x{H}`, `resize waits-for-logon {W}x{H}`, `resize
+  reconnect-started {W}x{H}`, `resize reconnect-blocked {W}x{H}`). It is off
+  unless set and never writes a password, user or target.
+  The append is synchronous on the thread that raises the event; this is the
+  one intentional exception to the no-blocking-I/O rule, for an opt-in
+  diagnostic path only.
+  `SSH_RDP_RESIZE=reconnect` is a test hook: it makes every resize take the
+  reconnect path, as a server with no display-control channel would; it is not
+  for normal use.
 - **Identity:** `AuthenticationLevel` is always 2. The control's certificate
   warning is shown to the user and answered by the user; the app never lowers
   the check and never ticks "don't ask again".
@@ -412,7 +513,8 @@ instead of stretched: a resize sets the remote resolution.
   SSH one; validation says `jump host must be an ssh session`). The tab opens
   the jump session with the same rules as 3.9, forwards a local port to the
   RDP host, and the control dials `127.0.0.1:<port>`. The tunnel lives exactly
-  as long as the tab's RDP connection. The control has no separate
+  as long as the tab's RDP connection: if the tunnel drops, the tab ends
+  `failed` and the local port closes. The control has no separate
   certificate/NLA target name — `IMsRdpExtendedSettings` is only a generic
   property bag — so the certificate warning shows the tunnel's `127.0.0.1` and
   the user decides.
@@ -756,6 +858,13 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
   GSS-API in WSL (`tests/sshd/gss_client.sh`, `AuthRequest.KerberosContext`).
 - **Acceptance,** the real exe driven through UI Automation and posted window
   messages, never OS input, never a changed system setting.
+- **Windows host,** opt-in: `WindowsRdpTests` drive the RDP side against a
+  real Windows RDP host, which the xrdp fixture cannot stand in for
+  (ACCEPTANCE.md, "Against a real Windows host").
+- **Public types only:** there is no `InternalsVisibleTo`, so a type a test
+  needs is public (`RdpEvents`, `RdpLifecycle`, `RdpDisplay`, …).
+- **Running them** (commands, the fixture, switches, the machines):
+  [TOOLING.md](TOOLING.md#tests).
 - **Isolation:** tests point `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`,
   `SSH_SETTINGS`, `SSH_CONFIG`, `SSH_KEY_DIR` and `SSH_CREDENTIAL_PREFIX` at
   their own folder and `SSH_AUTH_SOCK` at their own agent (`TestAgent`) or at
@@ -783,9 +892,30 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 | Anyone on the server reaches the local X server through the forwarding | only connections with the session's one-time cookie get through; off by default and shown in `Warn` |
 | A delegated Kerberos ticket is used by whoever is root on the server | off by default, per session, and shown in `Warn` |
 | Kerberos through SSPI cannot be automated here | MIT GSS-API in WSL proves the protocol; SSPI against a domain host is on the manual list |
+| The app hung once on close with an RDP and an SSH tab connected (2026-11-26, Windows `AppHangB1`, no dump) | not reproduced since and not explained; if it recurs, dump the hung process (`dotnet-dump collect -p <pid>`) before ending it |
 
 ## 11. Next
 
 Nothing planned. Later, if asked: nested folders, SFTP as a second view,
 host certificates. The benchmark check after the connection options is in
 `documentation/BENCHMARKS.md` (2026-11-22).
+
+A full-screen mode for RDP tabs, if asked: left out of the first RDP design
+on purpose, so it is a round of its own through this file first (how to enter
+and leave it when the remote desktop has the keyboard, the tab bar, which
+monitor, the control's own full screen and connection bar). It would also
+give `keys = fullScreen` its meaning.
+
+RDP loose ends from the 2026-11-26 checks against Windows 11, none blocking:
+
+- When a jump host's SSH connection is gone, the control still retries the
+  dead tunnel (about 70 s) and its message blames the remote computer; the
+  tab could end at once and name the jump host.
+- During a resize by reconnecting the status says `reconnecting · attempt 1`,
+  not `resizing to {W}×{H} by reconnecting` (the control runs it as an
+  auto-reconnect).
+- `RdpView`'s catch around `Reconnect` takes `COMException` and
+  `InvalidOperationException`, not `RuntimeBinderException` or
+  `InvalidCastException`.
+- A server that cannot resize in place has only been simulated
+  (`SSH_RDP_RESIZE=reconnect`); no older Windows server was available.

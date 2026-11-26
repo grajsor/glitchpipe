@@ -288,7 +288,14 @@ public sealed record SavedSession
 
     /// <summary>The Credential Manager target of an RDP password: <c>rdp:user@host[:port]</c>.</summary>
     [JsonIgnore]
-    public string RdpCredentialTarget => "rdp:" + TargetOf(User, Host, Port);
+    public string RdpCredentialTarget => RdpCredentialTargetOf(User, Host, Port);
+
+    /// <summary>
+    /// The Credential Manager target of an RDP password, with the user as typed
+    /// and its domain kept: <c>rdp:CORP\bmr@dc.lan:3389</c>.
+    /// </summary>
+    public static string RdpCredentialTargetOf(string user, string host, int port) =>
+        "rdp:" + TargetOf(user.Trim(), host, port);
 
     [JsonIgnore]
     public string AuthDisplay => AuthName(Auth);

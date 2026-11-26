@@ -195,12 +195,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         if (linked.Protocol == SessionProtocol.Rdp)
         {
-            (string user, _) = RdpDisplay.SplitUser(UserField.Text);
-            string expected = SavedSession.TargetOf(user.Length > 0 ? user : linked.User, linked.Host, linked.Port);
-            return string.Equals(target, expected, StringComparison.OrdinalIgnoreCase) ? linked.RdpCredentialTarget : null;
+            return int.TryParse(PortField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int port)
+                ? SavedRdpPasswordTarget(UserField.Text, TargetField.Text.Trim(), port)
+                : null;
         }
 
         return string.Equals(target, linked.Target, StringComparison.OrdinalIgnoreCase) ? linked.Target : null;
+    }
+
+    /// <summary>
+    /// The credential target whose saved password this tab may use for an RDP
+    /// connect: only the linked password session's, and only while the form
+    /// still has that session's user (domain included), host and port.
+    /// </summary>
+    private string? SavedRdpPasswordTarget(string typedUser, string host, int port)
+    {
+        if (_linkedSession is not { Protocol: SessionProtocol.Rdp, Auth: SavedSessionAuth.Password, Name.Length: > 0 } linked)
+        {
+            return null;
+        }
+
+        return string.Equals(
+            SavedSession.RdpCredentialTargetOf(typedUser, host, port),
+            linked.RdpCredentialTarget,
+            StringComparison.OrdinalIgnoreCase)
+            ? linked.RdpCredentialTarget
+            : null;
     }
 
     private static string CredentialTargetOf(SavedSession session) =>
@@ -1616,11 +1636,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        if (session.Name.Length > 0)
-        {
-            _linkedSession = session;
-        }
-
         (string user, string domain) = RdpDisplay.SplitUser(session.User);
         if (user.Length == 0)
         {
@@ -1631,10 +1646,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        string credentialTarget = "rdp:" + SavedSession.TargetOf(user, session.Host, session.Port);
+        // A typed password wins; otherwise only a linked saved session's
+        // password is used, and only while the form has its target.
         string password = PasswordField.Password.Length > 0
             ? PasswordField.Password
-            : session.Name.Length > 0 ? SavedPasswords.Read(credentialTarget) ?? string.Empty : string.Empty;
+            : SavedRdpPasswordTarget(session.User, session.Host, session.Port) is { } credentialTarget
+                ? SavedPasswords.Read(credentialTarget) ?? string.Empty
+                : string.Empty;
         if (password.Length == 0)
         {
             ShowSavedSessions();
@@ -1643,10 +1661,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        string connectHost = session.Host;
-        int connectPort = session.Port;
-        Session? tunnel = null;
-        string via = string.Empty;
+        // The jump host is looked up before the tab says it is connecting: a
+        // missing or non-ssh jump is an answer, not a connection attempt.
+        JumpHost? jump = null;
         if (session.Jump.Length > 0)
         {
             LoadSavedSessions();
@@ -1657,13 +1674,33 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return false;
             }
 
-            if (!jumpSession.TryAsJump(out JumpHost? jump, out string jumpError) || jump is null)
+            if (!jumpSession.TryAsJump(out jump, out string jumpError) || jump is null)
             {
                 ShowSavedSessions();
                 ShowMessage(jumpError, "Bad");
                 return false;
             }
+        }
 
+        // The user, password and jump checks passed. The tunnel can take
+        // seconds, so the tab shows the attempt now: a second click cannot
+        // start a second tunnel, and a closed tab is caught after the await.
+        _connecting = true;
+        _askedField = null;
+        ConnectButton.IsEnabled = false;
+        SetBadge("connecting", AccBrush);
+        ShowMessage(string.Empty, "Dim");
+        StatusText.Text = jump is null
+            ? $"connecting to {session.Host}"
+            : $"connecting to {session.Host} via {session.Jump}";
+        StatusText.Foreground = DimBrush;
+
+        string connectHost = session.Host;
+        int connectPort = session.Port;
+        Session? tunnel = null;
+        string via = string.Empty;
+        if (jump is not null)
+        {
             tunnel = new Session();
             try
             {
@@ -1673,11 +1710,29 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
             catch (SshConnectException ex)
             {
-                await tunnel.DisposeAsync();
+                await DisposeSessionAsync(tunnel);
+                _connecting = false;
+                ConnectButton.IsEnabled = true;
+                ClearBadge();
+                StatusText.Text = "not connected";
+                StatusText.Foreground = DimBrush;
                 ShowSavedSessions();
                 ShowMessage(ex.Message, "Bad");
                 return false;
             }
+        }
+
+        if (_disposed)
+        {
+            // The tab closed while the jump host connected: the tunnel is
+            // stored nowhere, so it is disposed and the dead tab's UI is left alone.
+            _connecting = false;
+            if (tunnel is not null)
+            {
+                await DisposeSessionAsync(tunnel);
+            }
+
+            return false;
         }
 
         DisposeRdpTunnel();
@@ -1685,14 +1740,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _rdpVia = via;
 
         var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default);
-        _connecting = true;
-        _askedField = null;
-        ConnectButton.IsEnabled = false;
-        SetBadge("connecting", AccBrush);
-        ShowMessage(string.Empty, "Dim");
-        StatusText.Text = $"connecting to {session.Host}";
-        StatusText.Foreground = DimBrush;
-
         var view = new RdpView();
         view.StatusChanged += OnRdpStatus;
         view.Ended += OnRdpEnded;
@@ -1741,10 +1788,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        if (text == "reconnecting")
+        if (text.StartsWith("reconnecting", StringComparison.Ordinal))
         {
             SetBadge("reconnecting", AccBrush);
-            StatusText.Text = "reconnecting";
+            StatusText.Text = text;
             StatusText.Foreground = WarnBrush;
             return;
         }
@@ -1753,23 +1800,31 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         StatusText.Foreground = WarnBrush;
     }
 
-    private void OnRdpEnded(string message)
+    private void OnRdpEnded(RdpEnd end)
     {
         if (_disposed)
         {
             return;
         }
 
-        bool quiet = message.Length == 0;
         _connected = false;
         _connecting = false;
         ConnectButton.IsEnabled = true;
         StopBusy();
-        SetBadge(quiet ? "closed" : "failed", quiet ? DimBrush : BadBrush);
+        if (end.Failed)
+        {
+            SetBadge("failed", BadBrush);
+            ShowMessage(end.Message, "Bad");
+        }
+        else
+        {
+            SetBadge("closed", DimBrush);
+            ShowMessage(end.Message, "Dim");
+        }
+
+        StatusText.Text = $"disconnected · {end.Message}";
+        StatusText.Foreground = end.Failed ? BadBrush : DimBrush;
         ShowSavedSessions();
-        ShowMessage(quiet ? string.Empty : message, quiet ? "Dim" : "Bad");
-        StatusText.Text = quiet ? "not connected" : $"disconnected · {message}";
-        StatusText.Foreground = quiet ? DimBrush : BadBrush;
         DisposeRdpTunnel();
         DisposeRdpView();
         TargetField.Focus();

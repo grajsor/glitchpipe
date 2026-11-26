@@ -25,10 +25,26 @@ public sealed record RdpConnection(
  - IMsTscNonScriptable IID {C1E6743A-41C1-4A74-832A-0DD06C1C7A0E}: the first
    vtable method after IUnknown is put_ClearTextPassword (memid 1, BSTR).
  - IMsTscAxEvents DIID {336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6}: OnConnected = 2,
-   OnLoginComplete = 3, OnDisconnected = 4, OnWarning = 11, OnFatalError = 10,
-   OnAutoReconnecting = 17 (reason, attemptCount, in/out continue).
+   OnLoginComplete = 3, OnDisconnected = 4, OnWarning = 11 (deliberately not
+   declared), OnFatalError = 10, OnAutoReconnecting = 17 (reason, attemptCount,
+   in/out continue), OnAutoReconnected = 33. OnAutoReconnecting2 = 34 is unused.
+ - The in/out continue argument is AutoReconnectContinueState, an int enum:
+   autoReconnectContinueAutomatic = 0, autoReconnectContinueStop = 1,
+   autoReconnectContinueManual = 2.
  - IMsRdpClient9 has UpdateSessionDisplaySettings (memid 802, seven parameters);
-   IMsRdpClient8 has Reconnect (memid 702, width and height).
+   IMsRdpClient8 has Reconnect (memid 702, width and height), which returns
+   ControlReconnectStatus: 0 = controlReconnectStarted,
+   1 = controlReconnectBlocked.
+ - Seen against xrdp 0.10.1 (2026-11-25): IMsRdpClient8.Reconnect returns 0
+   (controlReconnectStarted) and then the control fires OnDisconnected with
+   reason 4360, "Failed to reconnect to your remote session...", with
+   AdvancedSettings9.CanAutoReconnect false. RdpView therefore asks
+   CanAutoReconnect first and reports the resize as blocked when it is false,
+   instead of calling Reconnect and losing a session that was still usable.
+ - IMsRdpClientNonScriptable5 IID {4F6996D5-D7B1-412C-B0FF-063718566907}
+   (IUnknown): put_AllowPromptingForCredentials is vtable slot 63 and its
+   get slot 64, VARIANT_BOOL (checked 2026-11-26). Against Windows 11 with a
+   wrong password the default (true) opens Windows' credential prompt.
  - AdvancedSettings9 is IMsRdpClientAdvancedSettings8: RDPPort = 108,
    RedirectDrives = 191, RedirectPrinters = 192, RedirectSmartCards = 194,
    EnableAutoReconnect = 206, AuthenticationLevel = 212, RedirectClipboard = 213,
@@ -67,17 +83,16 @@ public sealed class RdpControl : AxHost
     /// <summary>The HRESULT of the last failed in-place resize, for the status line and tests.</summary>
     public int LastDisplayError { get; private set; }
 
-    public event Action? Connected;
+    /// <summary>
+    /// How many times the control retries a lost connection. A short drop came
+    /// back on the first attempt in every run against Windows 11; three give up
+    /// in about 70 s instead of the control's own 2½ minutes.
+    /// </summary>
+    public const int MaxReconnectAttempts = 3;
 
-    public event Action? LoginComplete;
-
-    public event Action<int>? Disconnected;
-
-    public event Action<int>? AutoReconnecting;
-
-    public event Action<int>? Warning;
-
-    public event Action<int>? FatalError;
+    /// <summary>The control's events; attached to its connection point when the control is created.</summary>
+    /// <remarks>Hides <see cref="System.ComponentModel.Component.Events"/>, which this class does not use.</remarks>
+    public new RdpEvents Events { get; } = new();
 
     /// <summary>Every setting and the password, before <see cref="Connect"/>.</summary>
     public void Apply(RdpConnection connection)
@@ -105,6 +120,12 @@ public sealed class RdpControl : AxHost
         advanced.EnableCredSspSupport = true;
         advanced.AuthenticationLevel = 2;
         advanced.EnableAutoReconnect = true;
+        advanced.MaxReconnectAttempts = MaxReconnectAttempts;
+
+        // A wrong password ends the tab with the control's message, and the
+        // form asks again; Windows' own credential prompt would also hold the
+        // app's UI thread while it is open.
+        DisallowCredentialPrompts(ocx);
 
         var extended = (IMsRdpExtendedSettings)ocx;
         extended.PutProperty("DesktopScaleFactor", connection.Size.DesktopScale);
@@ -117,6 +138,43 @@ public sealed class RdpControl : AxHost
     public void Connect() => Ocx().Connect();
 
     public void Disconnect() => Ocx().Disconnect();
+
+    /// <summary>
+    /// Whether the control's own auto-reconnect works for this session; false
+    /// when the control is not created or cannot answer.
+    /// </summary>
+    public bool CanAutoReconnect
+    {
+        get
+        {
+            try
+            {
+                dynamic ocx = Ocx();
+                return (bool)ocx.AdvancedSettings9.CanAutoReconnect;
+            }
+            catch (Exception ex) when (ex is COMException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>The extended disconnect reason, or 0 when the control cannot report it.</summary>
+    public int ExtendedDisconnectReason
+    {
+        get
+        {
+            try
+            {
+                dynamic ocx = Ocx();
+                return ToInt(ocx.ExtendedDisconnectReason);
+            }
+            catch (Exception ex) when (ex is COMException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+            {
+                return 0;
+            }
+        }
+    }
 
     /// <summary>
     /// Sets the remote resolution on the live session. False means this session
@@ -139,11 +197,15 @@ public sealed class RdpControl : AxHost
         }
     }
 
-    /// <summary>The older-server path: reconnect at the new size (the tunnel stays).</summary>
-    public void Reconnect(RdpFit fit)
+    /// <summary>
+    /// The older-server path: reconnect at the new size (the tunnel stays).
+    /// True when the control started (controlReconnectStarted); false when it
+    /// refused (controlReconnectBlocked).
+    /// </summary>
+    public bool Reconnect(RdpFit fit)
     {
         dynamic ocx = Ocx();
-        ocx.Reconnect((uint)fit.Width, (uint)fit.Height);
+        return Convert.ToInt32(ocx.Reconnect((uint)fit.Width, (uint)fit.Height), CultureInfo.InvariantCulture) == 0;
     }
 
     /// <summary>The control's own words for a disconnect reason.</summary>
@@ -184,9 +246,69 @@ public sealed class RdpControl : AxHost
             ["EnableCredSspSupport"] = (bool)advanced.EnableCredSspSupport,
             ["AuthenticationLevel"] = ToInt(advanced.AuthenticationLevel),
             ["EnableAutoReconnect"] = (bool)advanced.EnableAutoReconnect,
+            ["MaxReconnectAttempts"] = ToInt(advanced.MaxReconnectAttempts),
+            ["AllowPromptingForCredentials"] = AllowPromptingForCredentials(ocx),
             ["DesktopScaleFactor"] = ToInt(extended.GetProperty("DesktopScaleFactor")),
             ["DeviceScaleFactor"] = ToInt(extended.GetProperty("DeviceScaleFactor")),
         };
+    }
+
+    // IMsRdpClientNonScriptable5 is an IUnknown interface whose two
+    // AllowPromptingForCredentials accessors sit at vtable slots 63 and 64,
+    // after 60 inherited ones; they are called through the vtable rather than
+    // declaring every slot before them.
+    private static readonly Guid NonScriptable5Iid = new("4F6996D5-D7B1-412C-B0FF-063718566907");
+    private const int PutAllowPromptingForCredentialsSlot = 63;
+    private const int GetAllowPromptingForCredentialsSlot = 64;
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int PutVariantBool(IntPtr self, short value);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int GetVariantBool(IntPtr self, out short value);
+
+    private static void DisallowCredentialPrompts(object ocx) => WithNonScriptable5(ocx, vtable =>
+    {
+        var put = Marshal.GetDelegateForFunctionPointer<PutVariantBool>(Marshal.ReadIntPtr(vtable.Table, PutAllowPromptingForCredentialsSlot * IntPtr.Size));
+        Marshal.ThrowExceptionForHR(put(vtable.Self, 0)); // VARIANT_FALSE
+    });
+
+    /// <summary>Whether the control may open Windows' credential prompt; null when it has no such setting.</summary>
+    private static bool? AllowPromptingForCredentials(object ocx)
+    {
+        bool? allowed = null;
+        WithNonScriptable5(ocx, vtable =>
+        {
+            var get = Marshal.GetDelegateForFunctionPointer<GetVariantBool>(Marshal.ReadIntPtr(vtable.Table, GetAllowPromptingForCredentialsSlot * IntPtr.Size));
+            Marshal.ThrowExceptionForHR(get(vtable.Self, out short value));
+            allowed = value != 0;
+        });
+        return allowed;
+    }
+
+    private static void WithNonScriptable5(object ocx, Action<(IntPtr Self, IntPtr Table)> call)
+    {
+        IntPtr unknown = Marshal.GetIUnknownForObject(ocx);
+        try
+        {
+            if (Marshal.QueryInterface(unknown, in NonScriptable5Iid, out IntPtr self) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                call((self, Marshal.ReadIntPtr(self)));
+            }
+            finally
+            {
+                _ = Marshal.Release(self);
+            }
+        }
+        finally
+        {
+            _ = Marshal.Release(unknown);
+        }
     }
 
     protected override void CreateSink()
@@ -194,7 +316,7 @@ public sealed class RdpControl : AxHost
         base.CreateSink();
         if (GetOcx() is { } ocx)
         {
-            _events = new ConnectionPointCookie(ocx, new RdpEventSink(this), typeof(IMsTscAxEvents));
+            _events = new ConnectionPointCookie(ocx, Events, typeof(IMsTscAxEvents));
         }
     }
 
@@ -229,31 +351,6 @@ public sealed class RdpControl : AxHost
         }
     }
 
-    [ComVisible(true)]
-    [ClassInterface(ClassInterfaceType.None)]
-    private sealed class RdpEventSink : IMsTscAxEvents
-    {
-        private readonly RdpControl _control;
-
-        public RdpEventSink(RdpControl control) => _control = control;
-
-        public void OnConnected() => _control.Connected?.Invoke();
-
-        public void OnLoginComplete() => _control.LoginComplete?.Invoke();
-
-        public void OnDisconnected(int discReason) => _control.Disconnected?.Invoke(discReason);
-
-        public void OnWarning(int warningCode) => _control.Warning?.Invoke(warningCode);
-
-        public void OnFatalError(int errorCode) => _control.FatalError?.Invoke(errorCode);
-
-        public void OnAutoReconnecting(int disconnectReason, int attemptCount, ref bool continueStatus)
-        {
-            _control.AutoReconnecting?.Invoke(disconnectReason);
-            continueStatus = true;
-        }
-    }
-
     [ComImport]
     [Guid("C1E6743A-41C1-4A74-832A-0DD06C1C7A0E")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -271,32 +368,5 @@ public sealed class RdpControl : AxHost
 
         [return: MarshalAs(UnmanagedType.Struct)]
         object GetProperty([MarshalAs(UnmanagedType.BStr)] string name);
-    }
-
-    [ComImport]
-    [Guid("336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
-    private interface IMsTscAxEvents
-    {
-        [DispId(2)]
-        void OnConnected();
-
-        [DispId(3)]
-        void OnLoginComplete();
-
-        [DispId(4)]
-        void OnDisconnected(int discReason);
-
-        [DispId(11)]
-        void OnWarning(int warningCode);
-
-        [DispId(10)]
-        void OnFatalError(int errorCode);
-
-        [DispId(17)]
-        void OnAutoReconnecting(
-            int disconnectReason,
-            int attemptCount,
-            [MarshalAs(UnmanagedType.Bool)] ref bool continueStatus);
     }
 }

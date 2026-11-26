@@ -387,15 +387,16 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # dotnet test, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then 45 UI acceptance tests (~3 min, opens windows)
-.\build.ps1 -Acceptance -Full  # all 57, with the 12 long-running core tests (~4½ min)
+.\build.ps1 -Acceptance        # then the 53 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 67, with the 14 long-running core tests
 ```
 
-`build.ps1` first makes the patched SSH.NET package if it isn't there yet
-(`external/sshnet/build.ps1`), then publishes the single-file exe and copies
-it to the repository root as `Ssh.App.exe` (gitignored). After that, a plain
+`build.ps1` first makes the patched SSH.NET package if it isn't there yet,
+then tests, publishes the single-file exe and copies it to the repository root
+as `Ssh.App.exe` (gitignored). After that, a plain
 `dotnet build ssh.slnx -c Release` works too. The build has no warnings:
-warnings are errors.
+warnings are errors. What each step does, publishing by hand and the
+dependency report are in [TOOLING.md](TOOLING.md).
 
 ### Tests
 
@@ -405,32 +406,12 @@ dotnet test tests/Ssh.Tests/Ssh.Tests.csproj -c Release
 wsl.exe -e bash tests/sshd/down.sh   # stops only what up.sh started
 ```
 
-The fixture runs in WSL:
+The fixture runs in WSL: four sshd instances (2222–2225), an xrdp server
+(3390) and a Kerberos realm. Its instances, keys and password, the test
+switches and how to run a single test are in [TOOLING.md](TOOLING.md#tests).
 
-| Instance | Port | Auth |
-|---|---|---|
-| modern | 2222 | key, certificate (it trusts the fixture's user CA) or password, allow-list algorithms only; X11 forwarding on |
-| kbd | 2223 | key or keyboard-interactive password |
-| legacy | 2224 | legacy algorithms only, so the client must refuse at key exchange |
-| kerberos | 2225 | Kerberos (`gssapi-with-mic`) or password; no keys |
-
-and a Kerberos realm, `SSHTEST.TEST`, with its KDC on `127.0.0.1:8888`. Its
-config, database and sshd's keytab are in `tests/sshd/out/krb5`; the distro's
-`/etc/krb5.conf` is not used. Windows can't use that realm without changing
-system settings, so the Kerberos tests make their tokens with MIT GSS-API in
-WSL (`tests/sshd/gss_client.sh`); the app's own Windows Kerberos is checked by
-hand against a domain host.
-
-Generated keys, the random password and the logs live in `tests/sshd/out/`
-(gitignored). The password is in `out/password`; the encrypted key's
-passphrase is `fixture-passphrase`. `SSH_TEST_HOST` replaces `127.0.0.1` if
-WSL's localhost forwarding is off. Trying the fixture by hand, point the key
-field at the **absolute path** of `tests\sshd\out\client_ed25519` (or
-`client_ecdsa384`, `client_rsa3072`, `client_ed25519_enc`); those keys are
-not in the `~/.ssh/id_*` list.
-
-The 320 unit and live tests cover `known_hosts`, the allow-list as applied,
-the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
+The 362 unit and live tests cover `known_hosts`, the allow-list as
+applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
 reader (cross-checked with `ssh -G`), the environment and forward parsers, and
@@ -447,60 +428,20 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 57 acceptance tests (`TestCategory=Acceptance`, only with
+The 67 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The
-12 long-running core tests (host keys, every key type, colours, programs, a
-flood of output, five tabs, copy gestures, cursor blink) are also
+14 long-running core tests (host keys, every key type, colours, programs, a
+flood of output, five tabs, copy gestures, cursor blink, a dropped RDP
+connection and tunnel) are also
 `TestCategory=Regression` and run only with `-Full`. [ACCEPTANCE.md](ACCEPTANCE.md) maps every behaviour to its test and
-lists what needs a person.
+lists what needs a person. The 11 Windows RDP tests (`TestCategory=WindowsRdp`,
+only with `SSH_WINRDP_HOST` set) run the RDP side against a real Windows host.
 
-The app reads these variables so tests never touch your own files or wait for
-minutes: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`, `SSH_CONFIG`,
-`SSH_KEY_DIR`, `SSH_CREDENTIAL_PREFIX` (paths and the Credential Manager
-prefix), `SSH_AUTH_SOCK` (the agent's pipe; tests use their own), and `SSH_RECONNECT_INTERVAL` / `SSH_RECONNECT_GIVEUP` (seconds;
-15 and 300 otherwise).
-
-### Smoke test
-
-```powershell
-pwsh -File smoke.ps1 -Exe .\Ssh.App.exe
-```
-
-It starts the exe, finds the window through UI Automation, checks the connect
-form's controls and their accessible names, the `new` tab pill and the
-`not connected` text, closes the window, and exits with the number of
-failures.
-
-### Publish
-
-```powershell
-dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
-  -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
-  -p:DebugType=None -p:DebugSymbols=false -o artifacts\publish
-
-icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
-```
-
-`IncludeAllContentForSelfExtract` is required for .NET 11 WPF single-file: the
-C++/CLI `DirectWriteForwarder.dll` does not load from inside the bundle. It
-also carries the terminal's native `Microsoft.Terminal.Control.dll`. The whole
-bundle is extracted to `%TEMP%\.net\Ssh.App\<hash>` on first start. The SDK
-warns about this mode (`NETSDK1244`); that is expected, not an error. The
-upstream bug is [dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842):
-open, Priority:1, not fixed as of 2026-11-25. If it is fixed in a runtime pack
-update, drop the property and republish, keeping in mind that the cheap
-manifest fix would leave two or three DLLs beside the exe.
-
-The published folder then contains exactly one file:
-
-```
-Ssh.App.exe   152,867,471 bytes (145.8 MiB)
-```
-
-The exe is unsigned, so SmartScreen may show "Windows protected your PC" for a
-fresh local build.
+Every test points the app at its own files and Credential Manager prefix, so
+your own sessions, keys and passwords are never touched (TOOLING.md, "Test
+isolation and switches").
 
 ## How it works
 
@@ -611,14 +552,8 @@ Windows Terminal. `IUTF8`, which fkshh sends for correct Backspace over UTF-8,
 costs the server 4–12 %; Windows' `ssh.exe` doesn't send it, so the benchmark
 sets it for every client.
 
-```powershell
-$env:SSH_BENCH = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
-$env:SSH_BENCH_PUTTY = "C:\path\to\putty.exe"   # optional: portable PuTTY
-dotnet test tests/Ssh.Tests -c Release --filter TestCategory=Benchmark --logger "console;verbosity=detailed"
-```
-
-The README screenshots are retaken with `SSH_SCREENSHOTS=1` (`Screenshots.cs`,
-made-up saved sessions and the WSL test server, written to `documentation/images/`).
+How to run them, and how the README screenshots are retaken, is in
+[TOOLING.md](TOOLING.md#benchmarks).
 
 ## Layout
 
@@ -627,6 +562,7 @@ ssh.slnx, Directory.Build.props, nuget.config, build.ps1, smoke.ps1
 PLAN.md             what the app is and how it behaves
 ACCEPTANCE.md       every behaviour and its test; the manual list
 DESIGNGUIDE.md      the look
+TOOLING.md          the workshop: machines, build, tests, diagnostics, release
 src/Ssh.App/        the app: Session.cs (connection, auth, forwards, reconnect signal),
                     KnownHosts.cs, AllowList.cs, Kerberos.cs, Agent.cs, X11.cs, PortForward.cs,
                     TerminalBridge.cs, PasteFilter.cs, SavedSession.cs, SavedPasswords.cs,

@@ -450,6 +450,23 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     /// <summary>
+    /// Answers the RDP control's certificate warning with Yes if one is already
+    /// up, and returns true. Returns false at once when no such dialog is up,
+    /// so a wait loop can keep working.
+    /// </summary>
+    public bool AnswerRdpCertificateIfShown()
+    {
+        if (Dialog() is not { } dialog ||
+            !DialogText(dialog).Contains("certificate", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        Click(DialogButton(dialog, "Yes"));
+        return true;
+    }
+
+    /// <summary>
     /// Presses Connect, answers a host-key prompt with Yes, and waits until the
     /// tab is connected or shows a new message.
     /// </summary>
@@ -496,6 +513,24 @@ internal sealed class AppDriver : IAsyncDisposable
         var transform = (TransformPattern)Window.GetCurrentPattern(TransformPattern.Pattern);
         transform.Resize(width, height);
     }
+
+    /// <summary>
+    /// Resizes the main window with SetWindowPos (pixels), which still works
+    /// while a modal dialog, such as the RDP certificate question, makes UI
+    /// Automation refuse <see cref="Resize"/>.
+    /// </summary>
+    public void ResizeWhileModal(int width, int height)
+    {
+        const uint NoMoveNoZOrderNoActivate = 0x0002 | 0x0004 | 0x0010;
+        if (!SetWindowPos(new IntPtr(Window.Current.NativeWindowHandle), IntPtr.Zero, 0, 0, width, height, NoMoveNoZOrderNoActivate))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
     public void Close() => ((WindowPattern)Window.GetCurrentPattern(WindowPattern.Pattern)).Close();
 

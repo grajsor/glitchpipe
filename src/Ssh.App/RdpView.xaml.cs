@@ -8,31 +8,50 @@ namespace Ssh.App;
 
 /// <summary>
 /// One RDP tab's surface: the Remote Desktop control in a WindowsFormsHost,
-/// resized to fit the tab (PLAN.md 3.13). It owns no SSH or tab logic.
+/// resized to fit the tab (PLAN.md 3.13). It owns no SSH or tab logic; the
+/// connection's phases are <see cref="RdpLifecycle"/>'s.
 /// </summary>
 public sealed partial class RdpView : UserControl, IDisposable
 {
     private static readonly TimeSpan ResizeDebounce = TimeSpan.FromMilliseconds(300);
 
+    // A reconnect at a new size that never comes back would leave the tab on
+    // "resizing by reconnecting" forever; after this it ends with a message.
+    private static readonly TimeSpan ResizeReconnectTimeout = TimeSpan.FromSeconds(30);
+
+    // Windows fires OnConnected about a second before OnLoginComplete, and an
+    // in-place resize fails in between. xrdp never fires OnLoginComplete, so
+    // this long after a connect the logon is taken as done.
+    private static readonly TimeSpan LogonWait = TimeSpan.FromSeconds(3);
+
+    // SSH_RDP_RESIZE=reconnect is a test hook: it makes every resize take the
+    // reconnect path, as a server with no display-control channel would.
+    private static readonly bool ReconnectForEveryResize =
+        string.Equals(Environment.GetEnvironmentVariable("SSH_RDP_RESIZE"), "reconnect", StringComparison.Ordinal);
+
     private readonly RdpControl _control;
+    private readonly RdpLifecycle _life = new();
     private DispatcherTimer? _resize;
+    private DispatcherTimer? _resizeReconnect;
+    private DispatcherTimer? _logonWait;
+    private RdpFit? _pendingFit;
     private RdpFit _currentFit;
-    private bool _connected;
-    private bool _autoReconnecting;
     private bool _disposed;
-    private bool _userClosing;
     private bool _resizedByReconnecting;
+    private bool _loggedOn;
 
     public RdpView()
     {
         InitializeComponent();
         _control = new RdpControl();
-        _control.Connected += OnConnected;
-        _control.LoginComplete += OnConnected;
-        _control.Disconnected += OnDisconnected;
-        _control.AutoReconnecting += OnAutoReconnecting;
-        _control.Warning += OnWarning;
-        _control.FatalError += OnFatalError;
+        _control.Events.Connected += OnConnected;
+        _control.Events.LoginComplete += OnLoginComplete;
+        _control.Events.Disconnected += OnDisconnected;
+        _control.Events.AutoReconnecting += OnAutoReconnecting;
+        _control.Events.AutoReconnected += OnAutoReconnected;
+        _control.Events.FatalError += OnFatalError;
+        _life.PhaseChanged += OnPhaseChanged;
+        _life.Ended += OnEnded;
         Host.Child = _control;
     }
 
@@ -42,40 +61,81 @@ public sealed partial class RdpView : UserControl, IDisposable
     /// <summary>Status-line text from the control.</summary>
     public event Action<string>? StatusChanged;
 
-    /// <summary>Message-line text when the connection ended; empty when the user closed it.</summary>
-    public event Action<string>? Ended;
+    /// <summary>How the connection ended; at most once per view.</summary>
+    public event Action<RdpEnd>? Ended;
 
     public Task ConnectAsync(RdpConnection connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
         UpdateLayout();
         _currentFit = FitNow();
+        RdpTrace.Write($"connect {_currentFit.Width}x{_currentFit.Height}");
         _control.Apply(connection with { Size = _currentFit });
         _control.Connect();
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Gives the remote desktop the keyboard, as a click into it does. Focusing
+    /// the host only reaches the WinForms wrapper: the control reads keys in its
+    /// own input window (IHWindowClass), which runs on the control's thread. A
+    /// tab that was just switched to is not shown yet, so this runs once it is.
+    /// </summary>
     public void FocusDesktop()
     {
-        if (Host.Child is not null)
+        if (Host.Child is null)
         {
-            Host.Focus();
+            return;
         }
+
+        Host.Focus();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (_disposed || !IsVisible || !_control.IsHandleCreated)
+            {
+                return;
+            }
+
+            IntPtr input = FindChild(_control.Handle, InputWindowClass);
+            if (input != IntPtr.Zero)
+            {
+                _ = SetFocus(input);
+            }
+        });
     }
 
-    public void Disconnect()
+    private const string InputWindowClass = "IHWindowClass";
+
+    private static IntPtr FindChild(IntPtr parent, string className)
     {
-        _userClosing = true;
-        _resize?.Stop();
-        try
+        IntPtr child = IntPtr.Zero;
+        char[] name = new char[64];
+        while ((child = FindWindowEx(parent, child, null, null)) != IntPtr.Zero)
         {
-            _control.Disconnect();
+            int length = GetClassName(child, name, name.Length);
+            if (length == className.Length && new string(name, 0, length) == className)
+            {
+                return child;
+            }
+
+            IntPtr deeper = FindChild(child, className);
+            if (deeper != IntPtr.Zero)
+            {
+                return deeper;
+            }
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException)
-        {
-            // The control was never connected: nothing to disconnect.
-        }
+
+        return IntPtr.Zero;
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string? className, string? title);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, [Out] char[] name, int capacity);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetFocus(IntPtr hwnd);
 
     public void Dispose()
     {
@@ -85,14 +145,21 @@ public sealed partial class RdpView : UserControl, IDisposable
         }
 
         _disposed = true;
+        _life.Close();
         _resize?.Stop();
         _resize = null;
-        _control.Connected -= OnConnected;
-        _control.LoginComplete -= OnConnected;
-        _control.Disconnected -= OnDisconnected;
-        _control.AutoReconnecting -= OnAutoReconnecting;
-        _control.Warning -= OnWarning;
-        _control.FatalError -= OnFatalError;
+        _resizeReconnect?.Stop();
+        _resizeReconnect = null;
+        _logonWait?.Stop();
+        _logonWait = null;
+        _control.Events.Connected -= OnConnected;
+        _control.Events.LoginComplete -= OnLoginComplete;
+        _control.Events.Disconnected -= OnDisconnected;
+        _control.Events.AutoReconnecting -= OnAutoReconnecting;
+        _control.Events.AutoReconnected -= OnAutoReconnected;
+        _control.Events.FatalError -= OnFatalError;
+        _life.PhaseChanged -= OnPhaseChanged;
+        _life.Ended -= OnEnded;
         Host.Child = null;
         try
         {
@@ -116,7 +183,7 @@ public sealed partial class RdpView : UserControl, IDisposable
 
     private void ScheduleResize()
     {
-        if (_disposed || !_connected)
+        if (_disposed || !_life.CanResize)
         {
             return;
         }
@@ -131,7 +198,7 @@ public sealed partial class RdpView : UserControl, IDisposable
     private void OnResizeTick(object? sender, EventArgs e)
     {
         _resize?.Stop();
-        if (_disposed || !_connected)
+        if (_disposed || !_life.CanResize)
         {
             return;
         }
@@ -142,25 +209,120 @@ public sealed partial class RdpView : UserControl, IDisposable
             return;
         }
 
-        if (_control.TryUpdateDisplay(fit))
+        if (!ReconnectForEveryResize && _control.TryUpdateDisplay(fit))
         {
             _currentFit = fit;
+            RdpTrace.Write($"resize in-place {fit.Width}x{fit.Height}");
             StatusChanged?.Invoke(ConnectedStatus());
             return;
         }
 
+        // Before the logon completes the in-place channel may just not be open
+        // yet: the resize waits for the logon, which checks the fit again,
+        // instead of being called blocked or starting a reconnect.
+        if (!_loggedOn)
+        {
+            RdpTrace.Write($"resize waits-for-logon {fit.Width}x{fit.Height}");
+            return;
+        }
+
+        // The control's Reconnect needs the server's own reconnect support: on a
+        // server without it (xrdp here) Reconnect reports "started" and then
+        // drops the session with reason 4360, "Failed to reconnect...", ending a
+        // tab that could still have shown the desktop at its old size.
+        if (!_control.CanAutoReconnect)
+        {
+            RdpTrace.Write($"resize reconnect-blocked {fit.Width}x{fit.Height}");
+            StatusChanged?.Invoke(BlockedStatus());
+            return;
+        }
+
         // The server has no display-control channel: reconnect at the new size.
-        _resizedByReconnecting = true;
-        _currentFit = fit;
+        bool started;
         try
         {
-            _control.Reconnect(fit);
-            StatusChanged?.Invoke(ConnectedStatus());
+            started = _control.Reconnect(fit);
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException)
         {
-            Ended?.Invoke($"could not reconnect at {fit.Width}×{fit.Height}");
+            // A server that refuses to reconnect is not the end of the tab.
+            RdpTrace.Write($"resize reconnect-blocked {fit.Width}x{fit.Height}");
+            StatusChanged?.Invoke(BlockedStatus());
+            return;
         }
+
+        if (!started)
+        {
+            RdpTrace.Write($"resize reconnect-blocked {fit.Width}x{fit.Height}");
+            StatusChanged?.Invoke(BlockedStatus());
+            return;
+        }
+
+        RdpTrace.Write($"resize reconnect-started {fit.Width}x{fit.Height}");
+        _pendingFit = fit;
+        _life.ResizeReconnectStarted();
+        if (_life.Phase == RdpPhase.ResizeReconnecting)
+        {
+            StartResizeReconnectGuard();
+        }
+    }
+
+    /// <summary>The old size stays current until a resize reconnect has landed.</summary>
+    private string BlockedStatus()
+    {
+        RdpFit fit = _currentFit;
+        return $"connected · rdp · {fit.Width}×{fit.Height} @{fit.DesktopScale}% · resize blocked by the server";
+    }
+
+    private void StartResizeReconnectGuard()
+    {
+        _resizeReconnect ??= new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = ResizeReconnectTimeout,
+        };
+        _resizeReconnect.Stop();
+        _resizeReconnect.Tick -= OnResizeReconnectTimeout;
+        _resizeReconnect.Tick += OnResizeReconnectTimeout;
+        _resizeReconnect.Start();
+    }
+
+    private void StopResizeReconnectGuard()
+    {
+        _resizeReconnect?.Stop();
+    }
+
+    private void OnResizeReconnectTimeout(object? sender, EventArgs e)
+    {
+        _resizeReconnect?.Stop();
+        if (_disposed || _pendingFit is not { } fit)
+        {
+            return;
+        }
+
+        // If the control already moved on to its own auto-reconnect, that path
+        // owns the outcome; a late success still commits the pending size.
+        if (_life.Phase == RdpPhase.ResizeReconnecting)
+        {
+            _pendingFit = null;
+            _life.ResizeReconnectTimedOut($"could not reconnect at {fit.Width}×{fit.Height}");
+        }
+    }
+
+    /// <summary>
+    /// A resize reconnect landed: the desktop now has the pending size, and the
+    /// status line says how it got there.
+    /// </summary>
+    private void CommitPendingResize()
+    {
+        if (_pendingFit is not { } fit)
+        {
+            return;
+        }
+
+        _pendingFit = null;
+        _currentFit = fit;
+        _resizedByReconnecting = true;
+        StopResizeReconnectGuard();
     }
 
     private RdpFit FitNow()
@@ -188,9 +350,87 @@ public sealed partial class RdpView : UserControl, IDisposable
             return;
         }
 
-        _connected = true;
-        _autoReconnecting = false;
-        StatusChanged?.Invoke(ConnectedStatus());
+        CommitPendingResize();
+        _life.LoggedIn();
+        StartLogonWait();
+        RefitWhenConnected();
+    }
+
+    private void OnLoginComplete()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        RdpTrace.Write($"can-auto-reconnect {(_control.CanAutoReconnect ? "true" : "false")}");
+        LogonDone();
+        CommitPendingResize();
+        _life.LoggedIn();
+        RefitWhenConnected();
+    }
+
+    /// <summary>
+    /// Resizes are ignored until the desktop is connected and wait while it
+    /// logs on, so each of those points checks the fit again; an unchanged fit
+    /// costs nothing.
+    /// </summary>
+    private void RefitWhenConnected() => ScheduleResize();
+
+    private void StartLogonWait()
+    {
+        if (_loggedOn)
+        {
+            return;
+        }
+
+        _logonWait ??= new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = LogonWait };
+        _logonWait.Stop();
+        _logonWait.Tick -= OnLogonWaitTick;
+        _logonWait.Tick += OnLogonWaitTick;
+        _logonWait.Start();
+    }
+
+    private void OnLogonWaitTick(object? sender, EventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        RdpTrace.Write("logon assumed");
+        LogonDone();
+        RefitWhenConnected();
+    }
+
+    private void LogonDone()
+    {
+        _loggedOn = true;
+        _logonWait?.Stop();
+    }
+
+    private void OnAutoReconnecting(int reason, int attempt)
+    {
+        if (!_disposed)
+        {
+            // A reconnect logs on again; resizes wait for that logon too.
+            _loggedOn = false;
+            _logonWait?.Stop();
+            _life.AutoReconnecting(attempt);
+        }
+    }
+
+    private void OnAutoReconnected()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        CommitPendingResize();
+        _life.AutoReconnected();
+        StartLogonWait();
+        RefitWhenConnected();
     }
 
     private void OnDisconnected(int reason)
@@ -200,41 +440,82 @@ public sealed partial class RdpView : UserControl, IDisposable
             return;
         }
 
-        _connected = false;
-        _resize?.Stop();
-        if (_autoReconnecting)
-        {
-            // The control is reconnecting by itself; the tab stays.
-            StatusChanged?.Invoke("reconnecting");
-            return;
-        }
-
-        Ended?.Invoke(_userClosing ? string.Empty : _control.DescribeDisconnect(reason));
-    }
-
-    private void OnAutoReconnecting(int reason)
-    {
-        if (!_disposed)
-        {
-            _autoReconnecting = true;
-            StatusChanged?.Invoke("reconnecting");
-        }
-    }
-
-    private void OnWarning(int warningCode)
-    {
-        if (!_disposed)
-        {
-            StatusChanged?.Invoke(_control.DescribeDisconnect(warningCode));
-        }
+        int extended = _control.ExtendedDisconnectReason;
+        RdpTrace.Write($"extended-reason {extended}");
+        string description = RdpLifecycle.IsNormalEnd(reason) && RdpLifecycle.NormalEndText(extended) is { } normal
+            ? normal
+            : RdpLifecycle.FailureText(reason) ?? _control.DescribeDisconnect(reason);
+        _life.Disconnected(reason, description);
     }
 
     private void OnFatalError(int errorCode)
     {
         if (!_disposed)
         {
-            _autoReconnecting = false;
-            Ended?.Invoke(_control.DescribeDisconnect(errorCode));
+            _life.FatalError(_control.DescribeDisconnect(errorCode));
         }
+    }
+
+    private void OnPhaseChanged(RdpPhase phase)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        ShowReconnecting(phase == RdpPhase.Reconnecting);
+        switch (phase)
+        {
+            case RdpPhase.Connected:
+                StatusChanged?.Invoke(ConnectedStatus());
+                break;
+            case RdpPhase.Reconnecting:
+                StatusChanged?.Invoke(ReconnectingText.Text);
+                break;
+            case RdpPhase.ResizeReconnecting:
+                RdpFit pending = _pendingFit ?? _currentFit;
+                StatusChanged?.Invoke($"resizing to {pending.Width}×{pending.Height} by reconnecting");
+                break;
+            default:
+                break;
+        }
+    }
+
+    /// <summary>
+    /// While the control reconnects, its surface (and with it Windows' own
+    /// "Reconnecting" box) is hidden and the tab says so in one line with a
+    /// cancel. Hidden, not collapsed: the control keeps its size and keeps
+    /// reconnecting.
+    /// </summary>
+    private void ShowReconnecting(bool reconnecting)
+    {
+        // The control raises one more attempt than its limit just before it
+        // gives up; "attempt 4 of 3" would be shown for that moment.
+        int attempt = Math.Min(_life.ReconnectAttempt, RdpControl.MaxReconnectAttempts);
+        ReconnectingText.Text = $"reconnecting · attempt {attempt} of {RdpControl.MaxReconnectAttempts}";
+        Host.Visibility = reconnecting ? Visibility.Hidden : Visibility.Visible;
+        Reconnecting.Visibility = reconnecting ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void CancelReconnectButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_disposed)
+        {
+            RdpTrace.Write("reconnect cancelled");
+            _life.StopReconnecting();
+        }
+    }
+
+    private void OnEnded(RdpEnd end)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _resize?.Stop();
+        _logonWait?.Stop();
+        StopResizeReconnectGuard();
+        Ended?.Invoke(end);
     }
 }

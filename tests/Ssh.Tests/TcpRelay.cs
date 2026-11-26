@@ -1,0 +1,274 @@
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+
+namespace Ssh.Tests;
+
+/// <summary>
+/// A test-side TCP relay in front of a fixture port. <see cref="Drop"/> resets
+/// the client connection the way a network drop does while the relay keeps
+/// listening, so the control's own reconnect can try again; with
+/// <c>holdUpstream</c> the server's first bytes are held until
+/// <see cref="Release"/>, which keeps an SSH handshake from finishing.
+/// </summary>
+public sealed class TcpRelay : IAsyncDisposable
+{
+    private readonly string _upstreamHost;
+    private readonly int _upstreamPort;
+    private readonly bool _holdUpstream;
+    private readonly TcpListener _listener;
+    private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly List<Pair> _pairs = [];
+    private readonly List<Task> _work = [];
+    private readonly object _gate = new();
+    private int _accepted;
+    private int _open;
+    private bool _disposed;
+
+    /// <summary>Listens on a free loopback port and relays to 127.0.0.1:<paramref name="upstreamPort"/>.</summary>
+    public TcpRelay(int upstreamPort, bool holdUpstream = false)
+        : this("127.0.0.1", upstreamPort, holdUpstream)
+    {
+    }
+
+    /// <summary>Listens on a free loopback port and relays to <paramref name="upstreamHost"/>:<paramref name="upstreamPort"/>.</summary>
+    public TcpRelay(string upstreamHost, int upstreamPort, bool holdUpstream = false)
+    {
+        _upstreamHost = upstreamHost;
+        _upstreamPort = upstreamPort;
+        _holdUpstream = holdUpstream;
+        _listener = new TcpListener(IPAddress.Loopback, 0);
+        _listener.Start();
+        Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        Track(AcceptLoopAsync());
+    }
+
+    /// <summary>The loopback port clients connect to.</summary>
+    public int Port { get; }
+
+    /// <summary>Client connections accepted so far.</summary>
+    public int Accepted => Volatile.Read(ref _accepted);
+
+    /// <summary>Relayed pairs whose client side is still open.</summary>
+    public int Open => Volatile.Read(ref _open);
+
+    /// <summary>Resets every open pair (a TCP RST to the client) and keeps listening.</summary>
+    public void Drop()
+    {
+        Pair[] pairs;
+        lock (_gate)
+        {
+            pairs = [.. _pairs];
+        }
+
+        foreach (Pair pair in pairs)
+        {
+            pair.Close();
+        }
+    }
+
+    /// <summary>Stops accepting new connections; pairs already open stay open.</summary>
+    public void StopListening()
+    {
+        try
+        {
+            _listener.Stop();
+        }
+        catch (SocketException)
+        {
+            // Already stopped.
+        }
+    }
+
+    /// <summary>Lets a <c>holdUpstream</c> relay pass the server's bytes on.</summary>
+    public void Release() => _released.TrySetResult();
+
+    public async ValueTask DisposeAsync()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+        }
+
+        StopListening();
+        Drop();
+        Task[] work;
+        lock (_gate)
+        {
+            work = [.. _work];
+        }
+
+        try
+        {
+            await Task.WhenAll(work).WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // A socket that will not close must not hang the test run.
+        }
+    }
+
+    private async Task AcceptLoopAsync()
+    {
+        while (true)
+        {
+            TcpClient client;
+            try
+            {
+                client = await _listener.AcceptTcpClientAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException or SocketException or InvalidOperationException)
+            {
+                return;
+            }
+
+            if (Volatile.Read(ref _disposed))
+            {
+                client.Dispose();
+                return;
+            }
+
+            Interlocked.Increment(ref _accepted);
+            Track(HandleClientAsync(client));
+        }
+    }
+
+    private async Task HandleClientAsync(TcpClient client)
+    {
+        var upstream = new TcpClient();
+        Pair? pair = null;
+        try
+        {
+            await upstream.ConnectAsync(_upstreamHost, _upstreamPort).ConfigureAwait(false);
+            pair = new Pair(client, upstream, this);
+            lock (_gate)
+            {
+                if (_disposed)
+                {
+                    pair.Close();
+                    return;
+                }
+
+                _pairs.Add(pair);
+                Interlocked.Increment(ref _open);
+                pair.Counted = true;
+            }
+
+            Task toUpstream = PumpAsync(pair, client, upstream, gate: false);
+            Task toClient = PumpAsync(pair, upstream, client, gate: _holdUpstream);
+            await Task.WhenAll(toUpstream, toClient).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is SocketException or IOException or ObjectDisposedException)
+        {
+            // The upstream end refused: the client sees a closed connection.
+        }
+        finally
+        {
+            if (pair is not null)
+            {
+                pair.Close();
+                lock (_gate)
+                {
+                    _pairs.Remove(pair);
+                }
+            }
+            else
+            {
+                client.Dispose();
+                upstream.Dispose();
+            }
+        }
+    }
+
+    private async Task PumpAsync(Pair pair, TcpClient from, TcpClient to, bool gate)
+    {
+        try
+        {
+            if (gate)
+            {
+                _ = await Task.WhenAny(_released.Task, pair.Closed.Task).ConfigureAwait(false);
+                if (pair.Closed.Task.IsCompleted)
+                {
+                    return;
+                }
+            }
+
+            NetworkStream source = from.GetStream();
+            NetworkStream target = to.GetStream();
+            byte[] buffer = new byte[16 * 1024];
+            while (true)
+            {
+                int read = await source.ReadAsync(buffer).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    return;
+                }
+
+                await target.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // A closed side ends the pump.
+        }
+        finally
+        {
+            pair.Close();
+        }
+    }
+
+    private void Track(Task task)
+    {
+        lock (_gate)
+        {
+            _work.Add(task);
+        }
+    }
+
+    private sealed class Pair
+    {
+        private readonly TcpRelay _relay;
+        private int _closed;
+
+        public Pair(TcpClient client, TcpClient upstream, TcpRelay relay)
+        {
+            Client = client;
+            Upstream = upstream;
+            _relay = relay;
+        }
+
+        public TcpClient Client { get; }
+
+        public TcpClient Upstream { get; }
+
+        public TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool Counted { get; set; }
+
+        public void Close()
+        {
+            if (Interlocked.Exchange(ref _closed, 1) != 0)
+            {
+                return;
+            }
+
+            Closed.TrySetResult();
+            try
+            {
+                Client.Client.LingerState = new LingerOption(true, 0);
+            }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+            {
+                // Already gone.
+            }
+
+            Client.Dispose();
+            Upstream.Dispose();
+            if (Counted)
+            {
+                Counted = false;
+                Interlocked.Decrement(ref _relay._open);
+            }
+        }
+    }
+}

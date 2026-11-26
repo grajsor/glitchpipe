@@ -1,208 +1,363 @@
 # TOOLING.md
 
-How to work on cfetch and `cgui-wpf.exe`: the development environment, shell
-and toolchain, build/test commands, Windows publish details and the release
-checklist. Product behaviour and architecture live in
-[AGENTS.md](AGENTS.md); this file is the workshop, not the product.
+How to work on fkshh: the machines, shells and toolchain, building and
+publishing, running each kind of test, the diagnostics the app and the tests
+offer, and the release checklist. This file is the workshop, not the product:
+behaviour lives in [PLAN.md](PLAN.md), every behaviour's test in
+[ACCEPTANCE.md](ACCEPTANCE.md), the look in [DESIGNGUIDE.md](DESIGNGUIDE.md),
+and [README.md](README.md) is for people using the app.
+
+## Machines
+
+- **The development machine** builds, runs the unit tests and drives LAN hosts,
+  but cannot start the WSL fixture, so live and acceptance tests are skipped
+  there (Inconclusive, not failed). Its outbound firewall blocks by default;
+  allowed are `dotnet.exe`, `pwsh.exe`, Windows' and Git's `ssh.exe`, the
+  published `Ssh.App.exe` at the repository root (not the `bin\` build) and
+  `tests\Ssh.Tests\bin\Release\net11.0-windows\testhost.exe`. Loopback is
+  exempt. Publish with `.\build.ps1 -NoTest -NoUpdateCheck` before anything
+  that leaves the machine.
+- **The WSL machine** runs the fixture and the full gate
+  (`.\build.ps1 -Acceptance -Full`) and writes its results to a
+  `*-RESULT.md` scratch file in the repository root. That file is replaced on
+  every run; nothing lasting goes there.
+- **Test hosts on the LAN:** a Windows 11 Enterprise VM (`192.0.2.1`,
+  computer `DESKTOP-V4HE6KQ`, a local test account) for the
+  [Windows host tests](#windows-host-tests), and a Raspberry Pi
+  (`192.168.0.8`, user `bmr`, key login) that reaches the VM and serves as an
+  SSH jump host or an ad-hoc server. Never run `tests/sshd/up.sh` on the Pi:
+  it disables the system's sshd.
 
 ## Shells and tools
 
-- **Git Bash is the default shell for Unix-style work**:
-  `C:\Program Files\Git\bin\bash.exe`. It provides `awk`, `sed`, `grep`,
-  `find`, `perl`, `python` and the rest of the usual GNU-ish toolchain.
-- `bash` on `PATH` is the WindowsApps WSL launcher, not Git Bash. WSL2 is
-  enabled on this machine, but it currently reports **no installed
-  distributions**; use Git Bash until one is installed. Then
-  `wsl.exe -e bash -lc '…'` works too.
-- **PowerShell (`pwsh`) for Windows-specific work**: publishing the WPF
-  executable, `icacls`/integrity labels, UI Automation, process and job-object
-  handling. The harness's shell tool is PowerShell-only, but it can invoke Git
-  Bash as a child process.
-- On this machine: Python 3.13.2, `uv`/`uvx` 0.13.9, `jq` 1.8.2. Go is pinned by
-  `go.mod`; the GUI uses the installed .NET 11 SDK. `git`, `ssh` and `7z` are
-  expected on `PATH`.
+- **PowerShell 7 (`pwsh`)** for Windows work: `build.ps1`, `icacls`,
+  UI Automation, processes. **Git Bash** for Unix-style work (`grep`, `sed`,
+  `python`).
+- The **.NET 11 SDK** (`11.0.100`), `git`, and network access the first time
+  (SSH.NET is fetched and built with its patch). **WSL with Ubuntu** for the
+  fixture.
+- `dotnet-dump` (a global tool, `%USERPROFILE%\.dotnet\tools`) for a hung or
+  stuck app: see [Hangs](#hangs).
+- Every text file is LF (`.gitattributes`: `* text=auto eol=lf`; the
+  fixture's `.sh` and `.conf` explicitly).
+- Stage files by name, never `git add -A`.
 - **Never pipe a script into `ssh … bash -s` from Windows.** PowerShell sends
-  CR LF, and the remote shell then fails on `fi\r` or hands `head` an argument
-  ending in `\r`. Pass the script as ssh's command argument, or base64-encode
-  it and decode on the remote side.
-- Every text file is LF in the repository and the working copy
-  (`.gitattributes`: `* text=auto eol=lf`); the two fixtures are `-text`.
-  `gofmt -l` must stay empty.
-- Stage files by name, never `git add -A`: releases are often downloaded into
-  the repository and `.gitignore` lists them individually.
-- In test scripts, stop only the processes the test started. Killing every
-  `ssh.exe` on the machine also ends the user's own sessions.
+  CR LF and the remote shell fails on `fi\r`. Pass the script as ssh's command
+  argument, or base64-encode it and decode on the other side.
+- In scripts and tests, stop only the processes you started (find them by
+  parent process). Killing every `Ssh.App.exe` or `ssh.exe` also ends the
+  user's own sessions.
 
-## Version and dirty stamp
+## Build
 
-The version is `version` in `cli/main.go`. `cfetch` prints it as
-`v1.0beta1-<short commit>[-dirty]`; the GUI reads the same number at build time
-and shows the same label.
-
-- `build.ps1`/`build.sh` pass the commit as
-  `-ldflags "-X main.build=<sha>[.dirty]"`. A plain `go build` falls back to
-  Go's own VCS stamp, or just the number.
-- The dirty check is `git status --porcelain --untracked-files=no` with
-  `gui.conf` and `cfetch.conf` excluded. Those two are local runtime config,
-  not source; editing destinations, keys or the watch list must not stamp a
-  release build dirty. Every other tracked change still counts.
-- `Directory.Build.props` maps a display number like `1.0beta1` to the
-  NuGet-compatible `1.0.0-beta1` for assembly metadata, while keeping
-  `1.0beta1` as the informational version. Do not set `Version` to a non-NuGet
-  string.
-- `build.ps1` passes `-p:CguiGit=<git>` because the dirty check runs git
-  through `cmd.exe`, which cannot start this machine's scoop shim by name. A
-  plain `dotnet build` still gets the number and commit; a git it could not run
-  leaves the build unmarked rather than falsely dirty.
-- Rebuild after committing so the published exe is stamped with the commit and
-  not `-dirty`.
-
-## Build and test
-
-```
-./build.sh            # Linux/Git Bash: go vet + go test + ./cfetch
-./build.sh --all      # also dist/cfetch-{windows,linux}-{amd64,arm64}
-.\build.ps1           # Windows: Go steps + dotnet test/publish + both exes
-.\build.ps1 -All      # cross-compile into dist\ (the C# GUI too)
-.\build.ps1 -NoTest   # skip go vet/test and dotnet test
+```powershell
+.\build.ps1                    # dotnet test, then publish .\Ssh.App.exe into this folder
+.\build.ps1 -NoTest            # publish only
+.\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
+.\build.ps1 -Acceptance        # then the non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all acceptance tests, the long-running core ones too
 ```
 
-The C# half on its own:
+`build.ps1`, in order: makes the patched SSH.NET package if it is missing
+(`external/sshnet/build.ps1`), runs `dotnet test ssh.slnx -c Release` (with
+`SSH_ACCEPTANCE` cleared, so no windows open), publishes the single-file exe,
+checks the publish folder holds exactly one `.exe`, copies it to the
+repository root as `Ssh.App.exe` (gitignored), sets it to Medium integrity,
+prints its size, runs the acceptance tests against that exe when asked, and
+ends with the dependency report. After the first run a plain
+`dotnet build ssh.slnx -c Release` works too.
 
+- **Settings that apply everywhere** are in `Directory.Build.props`: the target
+  framework is named once (`SshTfm`, `net11.0-windows`), `TreatWarningsAsErrors`
+  with `AnalysisMode` Recommended (so an analyzer finding fails the build; a
+  suppression needs a one-line reason beside it), no Release symbols, and the
+  version (`Version`, shown as `v0.1` in the header).
+- **Packages:** `SSH.NET` comes only from `external/sshnet/packages`
+  (`nuget.config` maps it there): upstream 2026.0.1, fetched by commit, with
+  `external/sshnet/fkshh.patch` (Kerberos, agent and X11 forwarding).
+  Changing the patch means a new package version in three places (the
+  script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
+  NuGet caches by id and version. Everything else comes from nuget.org at an
+  exact version: `CI.Microsoft.Terminal.Wpf` (the terminal control), MSTest.
+- **COM interop** with the Remote Desktop control is declared by hand (no
+  `COMReference`, `tlbimp` or `aximp`); its values are read from the type
+  library, see [Reading the RDP control's type library](#reading-the-rdp-controls-type-library).
+
+### Publish
+
+```powershell
+dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
+  -p:DebugType=None -p:DebugSymbols=false -o artifacts\publish
+
+icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 ```
-dotnet build cgui-cs/Cgui.slnx -c Release
-dotnet test  cgui-cs/Cgui.slnx -c Release
-dotnet publish cgui-cs/Cgui.Wpf -c Release -o cgui-cs/artifacts/wpf
-```
 
-`go vet ./...` and `go test ./...` cover cfetch; the GUI is C# and is built and
-tested by `dotnet`. The C# solution builds on any host, but the executable is
-`win-x64`. `build.ps1` skips the C# steps when `dotnet` is not installed.
-
-First checks after a restart: `go vet ./...`, `go test ./...`,
-`dotnet test cgui-cs/Cgui.slnx -c Release`, `.\build.ps1`; then
-`.\cgui-cs\smoke.ps1` and `.\cgui-wpf.exe`.
-
-### Tests
-
-- `Cgui.Tests.csproj` sets `_MSTestEnableParentProcessQuery=false`, which makes
-  the test host skip opening a handle to the vstest process. Without it a
-  restricted or elevated shell fails before the first test with
-  `Win32Exception (5): Access is denied` in `SetParentProcessExitCallback`.
-- `build.ps1` also sets `TMP`/`TEMP` to `cgui-cs/artifacts/test-temp` for the
-  test run, because a restricted shell can deny the test host writes to the
-  user's TEMP. Both are test-infrastructure concerns, not test behaviour.
-- `cgui-cs\smoke.ps1` starts the published exe against stand-ins and checks the
-  window through UI Automation: `Cgui.FakeTool` copied as `ssh.exe` first on
-  PATH, answering by what each remote command contains (the `match` field of
-  its script) with the two real fixtures; config, cache and state in a temp
-  folder. It checks the count lines of both tabs, that a first fill announces
-  nothing to the watch list (its `WATCH` matches every fixture row) and leaves
-  Reload enabled, a `!word` filter, 0DAY's index slot and bundled marker index,
-  pause, the Log, the Settings keys, the close and the state file, and that no
-  crash was written. Exit code = failures. It does not press keys or click
-  (Fetch, the `.nfo` viewer and the row menu stay manual), since the table
-  publishes no automation peers. It found the .NET 11 `DirectWriteForwarder`
-  crash on its first run.
-
-### Windows publish
-
-- `cgui-wpf.exe` is a self-contained single file for `win-x64`, on .NET 11
-  (`CguiTfm` in `Directory.Build.props`, the one place the target framework is
-  named; nothing pins the SDK, so the newest installed builds, and the publish
-  bundles the newest runtime patch it knows, `TargetLatestRuntimePatch`).
-- **.NET 11 single file needs `IncludeAllContentForSelfExtract`.** WPF's
-  `DirectWriteForwarder.dll` is C++/CLI and no longer loads from inside the
-  bundle: without it the exe dies before `App` runs (`BadImageFormatException`,
-  exit 0xE0434352, only in the Application event log). .NET 10 loaded it from
-  the bundle. Upstream bug: [dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842)
-  (open, Priority:1; no fix committed as of 2026-11-25). The whole bundle is extracted to `%TEMP%\.net\cgui-wpf\<hash>` on
-  the first start of a build (~120 MB); `BundleCleanup` deletes the other
-  builds' folders at startup, skipping any a running `cgui-wpf` loads modules
-  from (and deleting nothing when one cannot be inspected).
-  Shipping the dll beside the exe instead (`ExcludeFromSingleFile`) was tried:
-  it then fails with `FileNotFoundException`, because its native dependencies
-  (`vcruntime140_cor3`, `ijwhost`, ...) are still unpacked to `%TEMP%`, where
-  the loader does not look; with those beside the exe too it works with no
-  `%TEMP%` at all, but as eight files. One file was preferred.
-- Each publish directory must hold exactly one `.exe`; `Directory.Build.props`
-  turns off Release symbols so the NuGet-fetched PDBs do not follow.
-- `build.ps1` raises the published `cgui-wpf.exe` and `cfetch.exe` to Medium
-  integrity with `icacls`. A checkout can carry a Low mandatory label (a
-  sandboxed/downloaded workspace); a Low-integrity `cgui-wpf.exe` cannot create
-  its .NET single-file bundle directory in `%TEMP%`, so the apphost exits
-  before the window appears with `Failed to create directory ... Error code:
-  5`. Keep that step; copying the exe into another Low folder applies the
-  folder's label again.
-- The exe is unsigned, so a fresh build can get the SmartScreen "Windows
-  protected your PC" prompt. That is reputation for an unsigned local build,
-  not an antivirus detection; "More info → Run anyway" is expected.
-
-### Packages
-
-NuGet packages are allowed in every project (the earlier no-package rule was
-dropped on 2026-11-15). Pin an exact version, note the published
-`cgui-wpf.exe` size before and after (it is one self-contained file), and keep
-the build warning-free: `TreatWarningsAsErrors` and `AnalysisLevel=latest` apply
-to whatever a package's analyzers add. A package that replaces a hot path we own
-(the span parsers, the binary cache) still has to win on `Cgui.Benchmarks`, like
-any other performance change.
-
-### Benchmarks
-
-`Cgui.Benchmarks` uses BenchmarkDotNet 0.16.0-preview.2: 0.15.8, the last
-stable, throws "GetRuntimeVersion not implemented for NotRecognized" on .NET 11.
-Move to a stable 0.16 when there is one (none on NuGet as of 2026-11-16).
+- `IncludeAllContentForSelfExtract` is required on .NET 11 WPF single-file: the
+  C++/CLI `DirectWriteForwarder.dll` does not load from inside the bundle
+  (upstream [dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842), open,
+  Priority:1, not fixed as of 2026-11-25). It also carries the terminal's native
+  `Microsoft.Terminal.Control.dll`. The whole bundle is extracted to
+  `%TEMP%\.net\Ssh.App\<hash>` on the first start of a build. The SDK warns
+  (`NETSDK1244`); that is expected. If the bug is fixed in a runtime pack
+  update, drop the property and republish, keeping in mind that the cheap
+  manifest fix would leave two or three DLLs beside the exe.
+- The folder then holds exactly one file, `Ssh.App.exe` (178.3 MiB on
+  2026-11-26).
+- **Medium integrity:** a checkout can carry a Low mandatory label (a
+  sandboxed or downloaded workspace). A Low-integrity exe cannot create its
+  single-file bundle folder in `%TEMP%` and exits before the window appears;
+  copying the exe into another Low folder applies that folder's label again.
+  See also [A Low integrity label](#a-low-integrity-label) for the tests.
+- The exe is unsigned, so a fresh build can get SmartScreen's "Windows
+  protected your PC"; "More info → Run anyway" is expected.
 
 ### Updates
 
-`check-updates.ps1` reports what has moved since the pins here were chosen: a
-newer .NET SDK, a newer WindowsDesktop (WPF) runtime pack on nuget.org, outdated
-NuGet packages, a stable BenchmarkDotNet, and the state of dotnet/wpf#11842. It
-reads `SshTfm` and the installed SDK, restores into `obj/`, and changes nothing
-else. SSH.NET is left out of the package list on purpose: the local `fkshh` build
-always sorts below upstream's plain `x.y.z` on nuget.org, so it would look
-outdated on every run.
+`check-updates.ps1` reports what has moved since the pins were chosen: a newer
+.NET SDK, a newer WindowsDesktop (WPF) runtime pack on nuget.org, outdated NuGet
+packages, and the state of dotnet/wpf#11842. It reads `SshTfm` and the
+installed SDK, restores into `obj/`, and changes nothing else. SSH.NET is left
+out of the package list on purpose: the local `fkshh` build always sorts below
+upstream's plain `x.y.z`, so it would look outdated on every run. (It also
+looks for a BenchmarkDotNet pin, which this repository does not have; that
+part only prints a note.)
 
-An `[update]` is information, not a failure: the report never fails the build.
-`.\build.ps1` runs it quietly at the end, printing the `[update]` lines or one
-`dependencies: no updates` line; `-NoUpdateCheck` skips it, and an offline build
-reports `not checked` after a five-second probe. Run the script directly for the
-full per-section detail. A newer WindowsDesktop pack only reaches the app after a
-rebuild and republish, since the exe is self-contained.
+An `[update]` is information, not a failure. `.\build.ps1` runs the report
+quietly at the end, printing the `[update]` lines or `dependencies: no
+updates`; an offline build reports `not checked` after a five-second probe.
+Run the script directly for the full detail. A newer WindowsDesktop pack only
+reaches the app after a rebuild and republish, since the exe is
+self-contained.
+
+## Tests
+
+| Kind | Command | Needs |
+|---|---|---|
+| Unit and live | `dotnet test ssh.slnx -c Release` | live tests: the WSL fixture, else Inconclusive |
+| One class or test | `dotnet test ssh.slnx -c Release --no-build --filter "FullyQualifiedName~<Name>"` | |
+| Acceptance (UI) | `.\build.ps1 -Acceptance [-Full]` | the fixture, a connected unlocked desktop |
+| One UI test | see below | the same |
+| Windows host | see [Windows host tests](#windows-host-tests) | a Windows RDP host |
+| Smoke | `pwsh -File smoke.ps1 -Exe .\Ssh.App.exe` | the published exe |
+| Benchmarks | see [Benchmarks](#benchmarks) | the fixture |
+
+One UI test, against the published exe:
+
+```powershell
+.\build.ps1 -NoTest -NoUpdateCheck
+$env:SSH_ACCEPTANCE = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
+dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter "Name=<Test>"
+```
+
+The UI tests drive the real exe through UI Automation and messages posted to
+its own windows, never the keyboard or mouse; but their windows take focus,
+so keep hands off while they run, and run them on a connected, unlocked
+desktop (a disconnected one fails the native-dialog tests). Tests only see
+public types: there is no `InternalsVisibleTo`, so a type a test needs is
+public.
+
+### The fixture
+
+```powershell
+wsl.exe -e bash tests/sshd/up.sh     # idempotent; the last line says "fixture is up"
+wsl.exe -e bash tests/sshd/down.sh   # stops only what up.sh started
+```
+
+| Instance | Port | Auth |
+|---|---|---|
+| modern | 2222 | key, certificate (it trusts the fixture's user CA) or password, allow-list algorithms only; X11 forwarding on |
+| kbd | 2223 | key or keyboard-interactive password |
+| legacy | 2224 | legacy algorithms only, so the client must refuse at key exchange |
+| kerberos | 2225 | Kerberos (`gssapi-with-mic`) or password; no keys |
+| xrdp | 3390 | RDP, user `sshtest`; reachable directly and through `modern` |
+
+and a Kerberos realm, `SSHTEST.TEST`, with its KDC on `127.0.0.1:8888`. Its
+config, database and sshd's keytab are in `tests/sshd/out/krb5`; the distro's
+`/etc/krb5.conf` is not used. Windows cannot use that realm without changing
+system settings, so the Kerberos tests make their tokens with MIT GSS-API in
+WSL (`tests/sshd/gss_client.sh`).
+
+Generated keys, the random password and the logs are in `tests/sshd/out/`
+(gitignored). The password is in `out/password`; the encrypted key's
+passphrase is `fixture-passphrase`. Trying the fixture by hand, point the key
+field at the absolute path of `tests\sshd\out\client_ed25519` (or
+`client_ecdsa384`, `client_rsa3072`, `client_ed25519_enc`); those keys are not
+in the `~/.ssh/id_*` list. Helper scripts the tests call: `rdp_size.sh` (the
+xrdp desktop's size), `rdp_end.sh` (ends sshtest's X session like a log-off),
+`ssh_kill.sh` (kills sshtest's sshd sessions, not the listeners).
+
+### Test isolation and switches
+
+Each test gets its own folder, and the app is pointed at it, so nothing of
+yours is read or written: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
+`SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_CREDENTIAL_PREFIX` (Credential Manager
+entries are stored as `ssh-test-<folder>:` and deleted when the test's app
+is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent` pipe, or none).
+`recent.json` is restored and the clipboard snapshotted around the tests that
+use it.
+
+| Variable | Effect |
+|---|---|
+| `SSH_ACCEPTANCE=1`, `SSH_ACCEPTANCE_EXE` | run the UI tests, against that exe |
+| `SSH_TEST_HOST` | replaces `127.0.0.1` for the fixture, if WSL's localhost forwarding is off |
+| `SSH_RECONNECT_INTERVAL`, `SSH_RECONNECT_GIVEUP` | the SSH reconnect timing in seconds (15 and 300 otherwise) |
+| `SSH_PUTTY_SESSIONS`, `SSH_SECURECRT_CONFIG` | where the PuTTY and SecureCRT imports read from |
+| `SSH_FIXTURE_DIRECT=1` | a test host that cannot start WSL: the fixture is started beforehand, and only the scripts that report state work, over the fixture's SSH port; `rdp_end.sh` and `ssh_kill.sh` need real `wsl.exe` |
+| `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
+
+A run that is killed skips that cleanup: remove the leftovers with
+`cmdkey /list`, deleting only the `ssh-test-` targets.
+
+### A Low integrity label
+
+If the tests cannot start WSL (`Wsl/E_ACCESSDENIED`), cannot write `%TEMP%`
+or `%APPDATA%`, or fail on native dialogs' default buttons, check the
+checkout's integrity label. A workspace once used by a sandbox can carry a
+Low mandatory label, which `testhost.exe` and every build output inherit, so
+they run at Low integrity. Reset it, and the plain commands work with no
+workaround (2026-11-26):
+
+```powershell
+icacls <checkout> /setintegritylevel "(OI)(CI)Medium" /T /C
+```
+
+A sandbox that writes to the workspace again applies the Low label again.
+
+### Windows host tests
+
+`WindowsRdpTests` (`TestCategory=WindowsRdp`) check what only a real Windows
+RDP host shows; ACCEPTANCE.md lists them. They are skipped unless the host is
+named. The host's session is logged off and reconnected over and over: use a
+test account nobody works in. A `TcpRelay` in front of the host makes the
+network drops, so both `Ssh.App.exe` and `testhost.exe` must reach the host.
+
+```powershell
+.\build.ps1 -NoTest -NoUpdateCheck
+$env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
+$env:SSH_WINRDP_HOST = '<host>'; $env:SSH_WINRDP_USER = '<user>'; $env:SSH_WINRDP_PASSWORD = '<password>'
+$env:SSH_WINRDP_DOMAIN_USER = '<DOMAIN or COMPUTERNAME>\<user>'   # optional
+$env:SSH_WINRDP_JUMP = '<user>@<ssh host>'                        # optional, with:
+$env:SSH_WINRDP_JUMP_HOSTKEY = 'ssh-ed25519 AAAA…'                 #   its host key
+$env:SSH_WINRDP_JUMP_KEY = "$HOME\.ssh\id_ed25519"                 #   a key it accepts
+$env:SSH_WINRDP_AGENT = '\\.\pipe\openssh-ssh-agent'               #   for an encrypted key
+$env:SSH_WINRDP_OUT = '<folder>'                                   # optional: logs and traces
+dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter TestCategory=WindowsRdp
+```
+
+The whole set takes about 7 minutes; the two long drops take most of it. Run
+only the tests a change touches while working, the whole set before a
+release. Each test writes `test.log` (every status change) and
+`rdp-trace.txt` under `SSH_WINRDP_OUT`.
+
+### Smoke test
+
+`pwsh -File smoke.ps1 -Exe .\Ssh.App.exe` starts the exe, finds the window
+through UI Automation, checks the connect form's controls and their
+accessible names, the `new` tab pill and the `not connected` text, closes the
+window, and exits with the number of failures. Point `SSH_SESSIONS`,
+`SSH_SETTINGS`, `SSH_KNOWN_HOSTS` and `SSH_KEY_DIR` at a scratch folder first.
+
+### Benchmarks
+
+```powershell
+$env:SSH_BENCH = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
+$env:SSH_BENCH_PUTTY = "C:\path\to\putty.exe"   # optional: portable PuTTY
+dotnet test tests/Ssh.Tests -c Release --filter TestCategory=Benchmark --logger "console;verbosity=detailed"
+```
+
+`SSH_BENCH_MOBA_FILES` picks the files for the MobaXterm comparison. Results,
+method and explanation are in
+[documentation/BENCHMARKS.md](documentation/BENCHMARKS.md). The README
+screenshots are retaken with `SSH_SCREENSHOTS=1` (`Screenshots.cs`, made-up
+saved sessions and the fixture, written to `documentation/images/`).
+
+## Diagnostics
+
+| Variable or switch | What it does |
+|---|---|
+| `SSH_RDP_TRACE=<file>` | appends a timestamped line for each RDP control event and resize attempt (PLAN.md 3.13); never a password, user or target |
+| `SSH_RDP_RESIZE=reconnect` | test hook: every RDP resize takes the reconnect path, as a server without in-place resize would |
+| `SSH_ECHO_TRACE=<file>` | appends the time from sending a key to the terminal having parsed its echo, in ms |
+| `SSH_TRACE_BINDINGS=<file>` | WPF data-binding warnings |
+| `Ssh.App.exe --screenshot <png> [--size WxH]` | renders the window to a PNG and exits |
+
+### Hangs
+
+The app has no crash log of its own. An exception crash is in Windows'
+Application log (`.NET Runtime`, event 1026); a hang that Windows ended is
+`Application Hang` 1002 and `AppHangB1`, without detail. To see where a hung
+app waits, dump it **before** ending it:
+
+```powershell
+dotnet-dump collect -p <pid>
+dotnet-dump analyze <dump>    # then: clrstack -all
+```
+
+### Reading the RDP control's type library
+
+Interface IDs, DISPIDs, vtable slots and enum values for `mstscax.dll` come
+from its type library, not from memory, and are recorded with their date in
+the header comments of `RdpControl.cs` and `RdpEvents.cs`. A vtable slot is
+`FUNCDESC.oVft / IntPtr.Size`. From PowerShell:
+
+```powershell
+Add-Type -Language CSharp -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using System.Runtime.InteropServices.ComTypes; using System.Text;
+public static class Tlb {
+  [DllImport("oleaut32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+  static extern void LoadTypeLibEx(string file, int kind, out ITypeLib lib);
+  public static string Find(string member) {
+    ITypeLib lib; LoadTypeLibEx(@"C:\Windows\System32\mstscax.dll", 2, out lib);
+    var sb = new StringBuilder();
+    for (int i = 0; i < lib.GetTypeInfoCount(); i++) {
+      ITypeInfo ti; lib.GetTypeInfo(i, out ti);
+      string type, d, h; int c; ti.GetDocumentation(-1, out type, out d, out c, out h);
+      IntPtr pa; ti.GetTypeAttr(out pa); var ta = Marshal.PtrToStructure<TYPEATTR>(pa);
+      for (int f = 0; f < ta.cFuncs; f++) {
+        IntPtr pf; ti.GetFuncDesc(f, out pf); var fd = Marshal.PtrToStructure<FUNCDESC>(pf);
+        string name, d2, h2; int c2; ti.GetDocumentation(fd.memid, out name, out d2, out c2, out h2);
+        if (name.IndexOf(member, StringComparison.OrdinalIgnoreCase) >= 0)
+          sb.AppendLine(type + " " + ta.guid + " " + name + " " + fd.invkind + " memid=" + fd.memid + " slot=" + fd.oVft / IntPtr.Size);
+        ti.ReleaseFuncDesc(pf);
+      }
+      ti.ReleaseTypeAttr(pa);
+    }
+    return sb.ToString();
+  }
+}
+'@
+[Tlb]::Find('Reconnect')
+```
+
+The control's extended settings (`IMsRdpExtendedSettings`) are looked up by
+name and are not in the type library; their names are strings in the DLL.
+Measure what a setting does on a real host before relying on its name:
+`DisableAutoReconnectComponent`, for one, switches reconnecting off
+altogether, not just its dialog.
+
+### Working with the remote desktop from a test
+
+- **Window captures** without the foreground: `PrintWindow(hwnd, hdc, 2)`
+  (`PW_RENDERFULLCONTENT`) renders the app, the remote desktop included.
+- **The control's windows:** its input window (`IHWindowClass`) and its
+  output windows run on the control's own threads, not the app's UI thread.
+  The app's message loop never sees their keys.
+- **Keys into the remote session:** post `WM_KEYDOWN`/`WM_KEYUP` with scan
+  codes to `IHWindowClass` (`WindowsRdpTests.RunInRemote`: Win+R, a command,
+  Enter). Posted keys do not trigger the control's own hotkeys, and the
+  user's pointer over the remote desktop can swallow them.
 
 ## Release checklist
 
-1. `gofmt -l cli/*.go`, `go vet ./...`, `go test ./...`.
-2. `./build.sh --all` (Linux/Git Bash) or `.\build.ps1 -All` (Windows).
-3. `dotnet test cgui-cs/Cgui.slnx -c Release`; publish `cgui-wpf.exe` and
-   confirm the folder has one `.exe`; `.\cgui-cs\smoke.ps1` passes.
-4. Smoke-test cfetch: a fresh fetch, a re-run, resume, and `--checksum-verify`.
-5. Smoke-test `cgui-wpf.exe`: list both views, filter, fetch with bars, fetch
-   several rows selected with ctrl+click (and from the row menu), cancel,
-   cancel a queued job, retry a cancelled one, unpack, the taskbar bar and its
-   flash with the window in the background, close the window mid-transfer
-   (it asks first), a second launch (focuses the first), the *have* badge and
-   its menu (Open in Explorer; Delete with Enter keeping the folder, Yes
-   removing it; Delete refused while a job runs into the folder), the `.nfo`
-   viewer from the menu and with `I` (art solid, Save as…), a filter with
-   `!word` and `is:have`, the selection line with several rows, a typed
-   destination surviving a tab switch, a restart coming back on the same
-   tab, sort and place, a double-click opening the `.nfo`, a paused queue
-   starting nothing until resumed (and the pause line naming `next #N`), a
-   `WATCH` word badging a new release and flashing the taskbar (also
-   minimised, and for the tab not showing; the notice clicked), a finished
-   job's line with its time and rate, a long name scrolling under the mouse
-   after 0.7 s and resting when it leaves (table and job list), `Down` from the
-   filter then `Enter`, the row menu's Filter, Watch and Steam, the job row's
-   *Copy output* and *Open cfetch log*, a 0DAY release unpacked to its files in
-   one go, a held repaint (`3 new · F5 shows them` with a row selected, then
-   `F5`), a transfer that really fails (the row's error and tooltip are
-   cfetch's own lines), and the window coming back maximized on a second
-   monitor.
-6. Bump `version` in `cli/main.go`, README, AGENTS.md and TOOLING.md (where
-   version examples appear). The GUI takes its number from `cli/main.go` at
-   build time; rebuild after committing so the published `cgui-wpf.exe` is
-   stamped with that commit and not `-dirty`.
-7. Update README behaviour/config/test rows.
-8. Stage files by name; commit; push.
+1. `dotnet build ssh.slnx -c Release`: 0 warnings, 0 errors.
+2. `dotnet test ssh.slnx -c Release`: no failures.
+3. On the WSL machine, `.\build.ps1 -Acceptance -Full`: every acceptance test
+   passes.
+4. `pwsh -File smoke.ps1 -Exe .\Ssh.App.exe` passes.
+5. When the RDP code changed: the Windows host tests against a real host.
+6. The **By hand** list in ACCEPTANCE.md, for what the change touches.
+7. Bump `Version` in `Directory.Build.props`; update the test counts in
+   README.md, ACCEPTANCE.md and `build.ps1`'s header, and the exe size under
+   [Publish](#publish).
+8. Stage files by name; commit; push. Rebuild after committing.
