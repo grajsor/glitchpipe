@@ -1394,6 +1394,18 @@ internal sealed class TerminalPixels
 
     public double CellWidth => _cellWidth;
 
+    /// <summary>The capture as an image, alpha kept (a popup's transparent parts stay transparent).</summary>
+    public System.Windows.Media.Imaging.BitmapSource Image =>
+        System.Windows.Media.Imaging.BitmapSource.Create(
+            Width,
+            Height,
+            96,
+            96,
+            System.Windows.Media.PixelFormats.Bgra32,
+            null,
+            _bgra,
+            _stride);
+
     /// <summary>Saves the capture as PNG (for looking at a failure).</summary>
     public void Save(string path)
     {

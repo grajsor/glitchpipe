@@ -12,6 +12,7 @@
     <UserControl.Resources>
         <local:SessionRowAutomationIdConverter x:Key="RowAutomationId" />
         <local:SessionRowAutomationNameConverter x:Key="RowAutomationName" />
+        <local:SessionRowIndentConverter x:Key="RowIndent" />
 
         <!-- A session row's menu (PLAN.md 4.2); Move to is filled as it opens. -->
         <ContextMenu x:Key="DrawerRowMenu" x:Shared="False" Opened="RowMenu_Opened">
@@ -126,7 +127,7 @@
                         <DataTemplate>
                             <Grid>
                                 <!-- A session row: its name and ⚡. -->
-                                <Grid x:Name="SessionLine" Margin="10,0,8,0">
+                                <Grid x:Name="SessionLine" Margin="{Binding Folder, Converter={StaticResource RowIndent}}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
@@ -234,12 +235,13 @@
                 </StackPanel>
             </Grid>
 
+            <!-- Two rows, as the sketch: the session actions, then the drawer's own. -->
             <Grid Grid.Row="4" Margin="14,0,14,14">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <WrapPanel Orientation="Horizontal">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <StackPanel Orientation="Horizontal">
                     <Button x:Name="DrawerNewSession"
                             Content="New Session"
                             Style="{StaticResource Button.Small}"
@@ -253,24 +255,31 @@
                             Click="DrawerNewFolder_Click"
                             automation:AutomationProperties.Name="New Folder"
                             automation:AutomationProperties.AutomationId="DrawerNewFolder" />
-                </WrapPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal">
-                    <Button x:Name="DrawerImport"
-                            Content="Import…"
-                            Style="{StaticResource Button.Small}"
-                            Visibility="Collapsed"
-                            Click="DrawerImport_Click"
-                            automation:AutomationProperties.Name="Import…"
-                            automation:AutomationProperties.AutomationId="DrawerImport" />
-                    <Button x:Name="DrawerExport"
-                            Content="Export…"
-                            Style="{StaticResource Button.Small}"
-                            Margin="6,0,0,0"
-                            Visibility="Collapsed"
-                            Click="DrawerExport_Click"
-                            automation:AutomationProperties.Name="Export…"
-                            automation:AutomationProperties.AutomationId="DrawerExport" />
+                </StackPanel>
+                <Grid Grid.Row="1" Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="DrawerImport"
+                                Content="Import…"
+                                Style="{StaticResource Button.Small}"
+                                Visibility="Collapsed"
+                                Click="DrawerImport_Click"
+                                automation:AutomationProperties.Name="Import…"
+                                automation:AutomationProperties.AutomationId="DrawerImport" />
+                        <Button x:Name="DrawerExport"
+                                Content="Export…"
+                                Style="{StaticResource Button.Small}"
+                                Margin="6,0,0,0"
+                                Visibility="Collapsed"
+                                Click="DrawerExport_Click"
+                                automation:AutomationProperties.Name="Export…"
+                                automation:AutomationProperties.AutomationId="DrawerExport" />
+                    </StackPanel>
                     <Button x:Name="DrawerSettings"
+                            Grid.Column="1"
                             Content="⚙"
                             Style="{StaticResource Button.Small}"
                             Margin="6,0,0,0"
@@ -279,7 +288,7 @@
                             Click="DrawerSettings_Click"
                             automation:AutomationProperties.Name="Settings"
                             automation:AutomationProperties.AutomationId="DrawerSettings" />
-                </StackPanel>
+                </Grid>
             </Grid>
         </Grid>
     </Border>

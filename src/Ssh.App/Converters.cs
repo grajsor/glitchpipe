@@ -45,3 +45,13 @@ public sealed class SessionRowAutomationNameConverter : IValueConverter
         => throw new NotSupportedException();
 }
 
+
+/// <summary>A session row's inset: 16 px further in when it is in a folder (DESIGNGUIDE 16.3).</summary>
+public sealed class SessionRowIndentConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => value is string { Length: > 0 } ? new System.Windows.Thickness(26, 0, 8, 0) : new System.Windows.Thickness(10, 0, 8, 0);
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
