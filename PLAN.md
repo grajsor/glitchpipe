@@ -859,7 +859,9 @@ window works from 900 × 520.
 
 ## 9. Tests
 
-Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
+Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md). Each
+behaviour is proven once, at the cheapest level that can prove it; UI tests
+stay only for what only the window shows:
 
 - **Unit** for pure logic: `known_hosts`, the allow-list, parsers (config,
   environment, forwards), the stores.

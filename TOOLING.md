@@ -250,7 +250,7 @@ $env:SSH_WINRDP_OUT = '<folder>'                                   # optional: l
 dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter TestCategory=WindowsRdp
 ```
 
-The whole set takes about 3½ minutes (3 m 21 s in the 2026-11-26 gate); the
+The whole set takes about 3½ minutes (3 m 18 s in the 2026-11-26 gate); the
 long direct drop takes most of it, and the jump-host drop now ends within
 15 s. Run only the tests a change touches while working, the whole set before
 a release. Each test writes `test.log` (every status change) and
