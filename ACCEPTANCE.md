@@ -76,7 +76,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The list groups by folder and connects with the session's terminal type | `Connect_screen_lists_folders_and_connects_with_terminal` |
 | The row menu: Connect, Connect in New Tab, Duplicate, Delete (Cancel default), Show in Sessions | `Console_list_menu_acts` |
 | Save by typing a name into the form | `Save_by_typing_a_name_works` |
-| A connected tab is all terminal: nothing takes the keyboard, so a Tab key press reaches the shell (bash completes `ech`) and the focus stays in the terminal | `Connected_tab_is_all_terminal_and_tab_completes` |
+| A connected tab is all terminal: nothing takes the keyboard, so a Tab key press reaches the shell (bash completes `ech`) and the focus stays in the terminal; the arrow keys, Home, End, Page Up and Page Down reach it (`ESC [ A` …, `ESC O A` in application cursor mode, Up recalls the last command) and the focus stays | `Connected_tab_is_all_terminal_and_tab_completes` |
 | Closing the last tab leaves a fresh tab with an empty form and the host field focused; the app does not quit | `Closing_the_last_tab_leaves_a_fresh_tab` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
@@ -224,7 +224,9 @@ keep your own `known_hosts` untouched, start the exe with
       opens one, `Ctrl+Shift+W` on a connected tab asks in the header bar,
       `Ctrl+Shift+C` / `Ctrl+Shift+V` copy and paste. `Shift+Tab` reaches
       the server as `ESC [ Z` (in bash, `cat -v` then `Shift+Tab` shows
-      `^[[Z`) and the focus stays in the terminal.
+      `^[[Z`) and the focus stays in the terminal. `Ctrl`, `Shift` and
+      `Alt` with the arrows reach the server (in bash, `cat -v` shows
+      `^[[1;5A`, `^[[1;2A`, `^[[1;3A`) and the focus stays in the terminal.
 - [ ] **Zoom keys while the terminal has focus:** `Ctrl` with numpad `+`/`-`
       and with the main-row plus/minus grow and shrink the font a point at a
       time (the shell sees nothing); `Ctrl+0` goes back to the tab's size.

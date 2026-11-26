@@ -888,18 +888,21 @@ internal sealed class Term
     /// Tab as a keyboard sends it: WM_KEYDOWN VK_TAB through the app's message
     /// loop, where WPF sees it before the terminal (unlike <see cref="TypeAsync"/>).
     /// </summary>
-    public Task TabAsync()
-    {
-        _ = PostMessage(Hwnd, WmKeyDown, 0x09, 0x000F0001);
-        _ = PostMessage(Hwnd, WmKeyUp, 0x09, unchecked((nint)0xC00F0001));
-        return Task.Delay(30);
-    }
+    public Task TabAsync() => KeyAsync(0x09, 0x0F);
 
     /// <summary>Esc as a key press (the control turns VK_ESCAPE into ESC).</summary>
-    public Task EscapeAsync()
+    public Task EscapeAsync() => KeyAsync(0x1B, 0x01);
+
+    /// <summary>
+    /// A key press as a keyboard sends it: WM_KEYDOWN and WM_KEYUP with the
+    /// scan code (and the extended-key bit for the navigation cluster),
+    /// through the app's message loop, where WPF sees it before the terminal.
+    /// </summary>
+    public Task KeyAsync(int virtualKey, int scanCode, bool extended = false)
     {
-        _ = PostMessage(Hwnd, WmKeyDown, 0x1B, 0x00010001);
-        _ = PostMessage(Hwnd, WmKeyUp, 0x1B, unchecked((nint)0xC0010001));
+        long down = 1 | ((long)scanCode << 16) | (extended ? 1L << 24 : 0);
+        _ = PostMessage(Hwnd, WmKeyDown, virtualKey, (nint)down);
+        _ = PostMessage(Hwnd, WmKeyUp, virtualKey, (nint)(down | 0xC0000000L));
         return Task.Delay(30);
     }
 

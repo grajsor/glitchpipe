@@ -172,7 +172,11 @@ or connecting, splits that into host, user and port.
 - **Save & Connect** saves, then connects with what was typed.
 - A connected tab is terminal and status line only. Tab and Shift+Tab go to
   the server (completion; HT and `ESC [ Z`), never to the window's focus
-  navigation. `exit` ends the session and shows the connect screen, still filled
+  navigation. So do the arrow keys, Home, End, Page Up and Page Down, plain
+  or with `Ctrl` and `Shift`, dispatched to the terminal itself so its
+  encoding is kept (`ESC O A` in application cursor mode); WPF's arrow-key
+  focus navigation moved the focus to the header's `Settings` (fixed
+  2026-11-26). `exit` ends the session and shows the connect screen, still filled
   in, where the form's **Save** keeps it; × on the tab closes it. (The status
   line's `Save` and `Disconnect` were removed on 2026-11-25: both repeated
   what the form, `exit` and × already do, and they took Tab from the shell.)

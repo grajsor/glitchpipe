@@ -2295,6 +2295,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// control's unfiltered paste;</item>
     /// <item>Tab and Shift+Tab go to the server, never to WPF's focus
     /// navigation;</item>
+    /// <item>so do the arrow keys, Home, End, Page Up and Page Down, handed
+    /// straight to the control so its own encoding is kept;</item>
     /// <item>double-click and Shift+click copy the word at the settings' word
     /// delimiters; a drag (Shift+drag in a program that takes the mouse) copies
     /// a fresh selection, never an extension of an earlier one.</item>
@@ -2333,6 +2335,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 handled = true;
                 _bridge.Send(Keyboard.Modifiers == ModifierKeys.Shift ? "\u001b[Z" : "\t");
+            }
+
+            // The arrows and the navigation cluster are the shell's too. Left
+            // to WPF, they are directional focus navigation (Up went to the
+            // header's Settings) and never reach the control. Dispatched here,
+            // the control encodes them itself (ESC O A in application cursor
+            // mode, the modifiers). Not only while connected: the terminal has
+            // the focus only while it is shown, and an arrow never moves it.
+            else if (msg.message == WmKeyDown && (int)(long)msg.wParam is >= VkPrior and <= VkDown)
+            {
+                handled = true;
+                _ = TranslateMessage(ref msg);
+                _ = DispatchMessage(ref msg);
             }
 
             return;
@@ -2606,6 +2621,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private const int MkShift = 0x4;
     private const int MkControl = 0x8;
     private const int VkTab = 0x09;
+    private const int VkPrior = 0x21;
+    private const int VkDown = 0x28;
     private const int VkInsert = 0x2D;
     private const int VkV = 0x56;
 
@@ -2627,6 +2644,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetFocus(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool TranslateMessage(ref MSG msg);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr DispatchMessage(ref MSG msg);
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetCapture(IntPtr hwnd);

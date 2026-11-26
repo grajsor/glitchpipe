@@ -1655,6 +1655,37 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    /// <summary>
+    /// The arrow keys and the navigation cluster are the shell's too. Left to
+    /// WPF, Up was focus navigation and moved the focus to the header's
+    /// Settings. The page's shell has <c>PS1='$ '</c>.
+    /// </summary>
+    internal static async Task ArrowKeysReachTheShellAsync(AppDriver app, Term page)
+    {
+        (int Vk, int Scan)[] keys = [(0x26, 0x48), (0x28, 0x50), (0x27, 0x4D), (0x25, 0x4B), (0x24, 0x47), (0x23, 0x4F), (0x21, 0x49), (0x22, 0x51)];
+        await page.RunAsync("read -rsn26 k; printf 'keys:%q\\n' \"$k\"");
+        foreach ((int vk, int scan) in keys)
+        {
+            await page.KeyAsync(vk, scan, extended: true);
+        }
+
+        await page.WaitForAsync(@"keys:$'\E[A\E[B\E[C\E[D\E[H\E[F\E[5~\E[6~'");
+        Assert.AreEqual(page.Hwnd, app.FocusedHwnd(), "an arrow key moved the focus out of the terminal");
+
+        // The control's own encoding is kept: application cursor mode sends ESC O A.
+        await page.RunAsync("printf '\\e[?1h'; read -rsn3 k; printf '\\e[?1l'; printf 'app:%q\\n' \"$k\"");
+        await page.KeyAsync(0x26, 0x48, extended: true);
+        await page.WaitForAsync(@"app:$'\EOA'");
+
+        // And what the user does: Up brings back the last command.
+        await page.RunAsync("echo hist-$((6*7))");
+        await page.WaitForAsync("\nhist-42");
+        await page.KeyAsync(0x26, 0x48, extended: true);
+        await page.EnterAsync();
+        await AppDriver.WaitAsync(() => page.Text().Split('\n').Count(line => line == "hist-42") == 2, TimeSpan.FromSeconds(10), "Up and Enter ran the command again");
+        Assert.AreEqual(page.Hwnd, app.FocusedHwnd(), "the focus is still in the terminal");
+    }
+
     [TestMethod]
     public async Task Connected_tab_is_all_terminal_and_tab_completes()
     {
@@ -1682,6 +1713,8 @@ public sealed partial class AcceptanceTests
             await page.TypeAsync(" tab-$((6*7))");
             await page.EnterAsync();
             await page.WaitForAsync("tab-42");
+
+            await ArrowKeysReachTheShellAsync(app, page);
 
             // Duplicate tab connects a second tab like the first.
             await app.OpenContextMenuAsync(app.Pills()[0]);
