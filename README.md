@@ -235,9 +235,10 @@ makes the warning more likely, because the control dials `127.0.0.1`.
 **An RDP session can go through an SSH session.** Pick the SSH session in
 `jump host`: fkshh opens it with the same rules as above (its key is checked,
 it must not need to ask), forwards a local port to the RDP host, and the tab's
-remote desktop dials that port. A tunnel lives only while its tab does; the
-status line shows `via bastion (:50123)`. Only an `ssh` session can be the jump
-host for either protocol.
+remote desktop dials that port. A tunnel lives only while its tab does; if
+that SSH connection drops, the tab ends at once as `jump host bastion: …` and
+the tunnel port closes. The status line shows `via bastion (:50123)`. Only an
+`ssh` session can be the jump host for either protocol.
 
 ### Settings
 
@@ -410,7 +411,7 @@ The fixture runs in WSL: four sshd instances (2222–2225), an xrdp server
 (3390) and a Kerberos realm. Its instances, keys and password, the test
 switches and how to run a single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 362 unit and live tests cover `known_hosts`, the allow-list as
+The 365 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`

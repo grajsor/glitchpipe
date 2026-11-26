@@ -9,6 +9,12 @@ and [README.md](README.md) is for people using the app.
 
 ## Machines
 
+- **The WSL machine** runs the fixture and the full gate
+  (`.\build.ps1 -Acceptance -Full`), and writes its results to a
+  `*-RESULT.md` scratch file in the repository root. That file is replaced on
+  every run; nothing lasting goes there. It also has LAN access to the Windows
+  11 VM and the Raspberry Pi below, so every kind of test — unit, live,
+  acceptance, Windows host and benchmarks — can run there.
 - **The development machine** builds, runs the unit tests and drives LAN hosts,
   but cannot start the WSL fixture, so live and acceptance tests are skipped
   there (Inconclusive, not failed). Its outbound firewall blocks by default;
@@ -17,14 +23,10 @@ and [README.md](README.md) is for people using the app.
   `tests\Ssh.Tests\bin\Release\net11.0-windows\testhost.exe`. Loopback is
   exempt. Publish with `.\build.ps1 -NoTest -NoUpdateCheck` before anything
   that leaves the machine.
-- **The WSL machine** runs the fixture and the full gate
-  (`.\build.ps1 -Acceptance -Full`) and writes its results to a
-  `*-RESULT.md` scratch file in the repository root. That file is replaced on
-  every run; nothing lasting goes there.
 - **Test hosts on the LAN:** a Windows 11 Enterprise VM (`192.0.2.1`,
   computer `DESKTOP-V4HE6KQ`, a local test account) for the
   [Windows host tests](#windows-host-tests), and a Raspberry Pi
-  (`192.168.0.8`, user `bmr`, key login) that reaches the VM and serves as an
+  (`SIGNER_HOST`, user `bmr`, key login) that reaches the VM and serves as an
   SSH jump host or an ad-hoc server. Never run `tests/sshd/up.sh` on the Pi:
   it disables the system's sshd.
 
@@ -245,9 +247,10 @@ $env:SSH_WINRDP_OUT = '<folder>'                                   # optional: l
 dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter TestCategory=WindowsRdp
 ```
 
-The whole set takes about 7 minutes; the two long drops take most of it. Run
-only the tests a change touches while working, the whole set before a
-release. Each test writes `test.log` (every status change) and
+The whole set takes about 3½ minutes (3 m 21 s in the 2026-11-26 gate); the
+long direct drop takes most of it, and the jump-host drop now ends within
+15 s. Run only the tests a change touches while working, the whole set before
+a release. Each test writes `test.log` (every status change) and
 `rdp-trace.txt` under `SSH_WINRDP_OUT`.
 
 ### Smoke test

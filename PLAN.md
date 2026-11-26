@@ -417,13 +417,14 @@ instead of stretched: a resize sets the remote resolution.
   its framebuffer to 4; clamped 200–8192) are set with
   `UpdateSessionDisplaySettings`, and the monitor's DPI in percent with the two
   scale factors. A server that cannot resize in place is reconnected at the new
-  size (`Reconnect`), never stretched; while that is in flight the status line
-  says `resizing to {W}×{H} by reconnecting`, then `resized by reconnecting`
-  once it lands, and if it is still resizing after 30 s the tab ends with
-  `could not reconnect at {W}×{H}`. A server whose control reports it cannot
-  auto-reconnect is not forced: the live session keeps its size and the status
-  line says ` · resize blocked by the server`, never a size the remote desktop
-  does not have. Moving to a monitor with another scale counts as a resize.
+  size (`Reconnect`), never stretched; while the control's first attempt is in
+  flight the status line says `resizing to {W}×{H} by reconnecting`, then
+  `resized by reconnecting` once it lands, and if the first attempt is still in
+  flight after 30 s the tab ends with `could not reconnect at {W}×{H}`. A
+  server whose control reports it cannot auto-reconnect is not forced: the live
+  session keeps its size and the status line says ` · resize blocked by the
+  server`, never a size the remote desktop does not have. Moving to a monitor
+  with another scale counts as a resize.
   Resizes made before the desktop is connected (or reconnected) are not lost:
   the fit is checked again on connect, logon and auto-reconnect. Until the
   logon completes (`LoginComplete`, or 3 s after `connected` on a server that
@@ -440,21 +441,28 @@ instead of stretched: a resize sets the remote resolution.
   came back on the first attempt in every Windows run). While it retries, the
   control's surface is hidden, and with it Windows' own "Reconnecting" box: the
   tab shows one line, `reconnecting · attempt {n} of 3`, and a `cancel` that
-  ends the tab `closed` with `you stopped reconnecting`; `auto-reconnected` (or a second `connected` /
-  `login-complete`) returns the tab to `connected · rdp · …`. A drop the
-  control gives up on fires `disconnected` while reconnecting: the tab ends
-  with a `failed` badge and the control's one-line description, and any tunnel
-  port closes. A disconnect reason 1, 2 or 3 (the control's documented
+  ends the tab `closed` with `you stopped reconnecting`; `auto-reconnected` (or
+  a second `connected` / `login-complete`) returns the tab to `connected · rdp
+  · …`. A resize by reconnecting is worded as a resize while the control's
+  first attempt runs: `resizing to {W}×{H} by reconnecting`, with no `cancel`;
+  only from the second attempt (`reconnecting · attempt {n} of 3`, the first
+  attempt failed) does it show the cancel. A drop the control gives up on
+  fires `disconnected` while reconnecting: the tab ends with a `failed` badge
+  and the control's one-line description, and any tunnel port closes. A lost
+  jump host ends a tunneled tab at once, `failed`, as `jump host {name}:
+  {reason}` — the jump client's last error, or `connection lost` — even when
+  the control noticed the dead tunnel first, and closes the tunnel port; a
+  normal end keeps its own wording. A disconnect reason 1, 2 or 3 (the
+  control's documented
   non-errors: a log-off or a controlled disconnect) ends the tab `closed`, in
   grey, worded from the extended reason (`you signed out of the remote
   session`, `the remote session was disconnected from inside it`, `another
   connection took over the remote session`, …), because Windows describes a
   log-off as "An internal error has occurred."; every other reason is
-  `failed`. The exception is a
-  resize reconnect in flight: that `disconnected` is the reconnect itself, the
-  tab does not end, and the 30 s guard decides. When a disconnect ends the tab,
-  it puts its own description on the message line and returns to the connect
-  screen.
+  `failed`. The exception is a resize reconnect in flight: that `disconnected`
+  is the reconnect itself, the tab does not end, and the 30 s guard for the
+  first attempt decides. When a disconnect ends the tab, it puts its own
+  description on the message line and returns to the connect screen.
 - **Measured against the fixture (xrdp 0.10.1, 2026-11-25):** the control
   reports `can-auto-reconnect false` and never fires `LoginComplete`; a
   dropped connection ends at once with reason 2308, with no retry sequence. A
@@ -468,9 +476,11 @@ instead of stretched: a resize sets the remote resolution.
   ends with reason 516, also through a jump host, whose tunnel port then
   closes. A log-off gives reason 2 / extended 12, `tsdiscon` reason 2 /
   extended 11. With `SSH_RDP_RESIZE=reconnect` a resize reconnects at the new
-  size in about 10 s; the control runs it as an auto-reconnect, so the status
-  shows `reconnecting · attempt 1` until it lands. `CanAutoReconnect` can still
-  be false at `login-complete` and turn true a few seconds later. With the
+  size in about 10 s; the control runs it as an auto-reconnect, so the first
+  attempt shows `resizing to {W}×{H} by reconnecting` (no cancel), and only a
+  second attempt shows `reconnecting · attempt {n} of 3` with the cancel.
+  `CanAutoReconnect` can still be false at `login-complete` and turn true a few
+  seconds later. With the
   control's default, a wrong password opened Windows' own credential prompt,
   and the app did not answer while it was up; the app therefore sets
   `AllowPromptingForCredentials` false, so a wrong password or an unknown
@@ -892,7 +902,7 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 | Anyone on the server reaches the local X server through the forwarding | only connections with the session's one-time cookie get through; off by default and shown in `Warn` |
 | A delegated Kerberos ticket is used by whoever is root on the server | off by default, per session, and shown in `Warn` |
 | Kerberos through SSPI cannot be automated here | MIT GSS-API in WSL proves the protocol; SSPI against a domain host is on the manual list |
-| The app hung once on close with an RDP and an SSH tab connected (2026-11-26, Windows `AppHangB1`, no dump) | not reproduced since and not explained; if it recurs, dump the hung process (`dotnet-dump collect -p <pid>`) before ending it |
+| The app hung once on close with an RDP and an SSH tab connected (2026-11-26, Windows `AppHangB1`, no dump) | not reproduced in 40 rounds (20 with each tab active), 2026-11-26; no code fix was claimed; if it recurs, dump the hung process (`dotnet-dump collect -p <pid>`) before ending it |
 
 ## 11. Next
 
@@ -908,14 +918,6 @@ give `keys = fullScreen` its meaning.
 
 RDP loose ends from the 2026-11-26 checks against Windows 11, none blocking:
 
-- When a jump host's SSH connection is gone, the control still retries the
-  dead tunnel (about 70 s) and its message blames the remote computer; the
-  tab could end at once and name the jump host.
-- During a resize by reconnecting the status says `reconnecting · attempt 1`,
-  not `resizing to {W}×{H} by reconnecting` (the control runs it as an
-  auto-reconnect).
-- `RdpView`'s catch around `Reconnect` takes `COMException` and
-  `InvalidOperationException`, not `RuntimeBinderException` or
-  `InvalidCastException`.
 - A server that cannot resize in place has only been simulated
-  (`SSH_RDP_RESIZE=reconnect`); no older Windows server was available.
+  (`SSH_RDP_RESIZE=reconnect`); no older host available (2026-11-26, the user
+  confirmed none).
