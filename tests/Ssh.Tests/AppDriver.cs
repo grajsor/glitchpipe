@@ -286,6 +286,37 @@ internal sealed class AppDriver : IAsyncDisposable
     /// </summary>
     public async Task DragAsync(AutomationElement element, double dx, double dy = 0)
     {
+        (IntPtr hwnd, NativePoint start, NativePoint end) = ClientPoints(element, dx, dy);
+        _ = PostMessage(hwnd, WmMouseMove, 0, Point(start.X, start.Y));
+        await Task.Delay(15);
+        _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(start.X, start.Y));
+        await Task.Delay(15);
+        await MoveAsync(hwnd, start, end, MkLButton);
+        _ = PostMessage(hwnd, WmLButtonUp, 0, Point(end.X, end.Y));
+        await Task.Delay(400); // the pills' 150 ms slide and the reorder
+    }
+
+    /// <summary>
+    /// A plain click at an element's centre (press and release in place),
+    /// then the pointer moves <paramref name="dx"/> screen pixels with no
+    /// button held, as a hand heading for another control does.
+    /// </summary>
+    public async Task ClickThenHoverAsync(AutomationElement element, double dx)
+    {
+        (IntPtr hwnd, NativePoint start, NativePoint end) = ClientPoints(element, dx, 0);
+        _ = PostMessage(hwnd, WmMouseMove, 0, Point(start.X, start.Y));
+        await Task.Delay(15);
+        _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(start.X, start.Y));
+        await Task.Delay(15);
+        _ = PostMessage(hwnd, WmLButtonUp, 0, Point(start.X, start.Y));
+        await Task.Delay(100);
+        await MoveAsync(hwnd, start, end, 0);
+        await Task.Delay(400); // as long as a drop would take
+    }
+
+    /// <summary>An element's centre and that point moved by (dx, dy), in the window's client pixels.</summary>
+    private (IntPtr Hwnd, NativePoint Start, NativePoint End) ClientPoints(AutomationElement element, double dx, double dy)
+    {
         ArgumentNullException.ThrowIfNull(element);
         Rect bounds = element.Current.BoundingRectangle;
         var start = new NativePoint
@@ -304,22 +335,21 @@ internal sealed class AppDriver : IAsyncDisposable
             throw new Win32Exception(Marshal.GetLastWin32Error());
         }
 
-        _ = PostMessage(hwnd, WmMouseMove, 0, Point(start.X, start.Y));
-        await Task.Delay(15);
-        _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(start.X, start.Y));
-        await Task.Delay(15);
+        return (hwnd, start, end);
+    }
+
+    /// <summary>Eight moves 15 ms apart from <paramref name="start"/> to <paramref name="end"/>.</summary>
+    private static async Task MoveAsync(IntPtr hwnd, NativePoint start, NativePoint end, int buttons)
+    {
         for (int i = 1; i <= 8; i++)
         {
             _ = PostMessage(
                 hwnd,
                 WmMouseMove,
-                MkLButton,
+                buttons,
                 Point(start.X + ((end.X - start.X) * i / 8.0), start.Y + ((end.Y - start.Y) * i / 8.0)));
             await Task.Delay(15);
         }
-
-        _ = PostMessage(hwnd, WmLButtonUp, 0, Point(end.X, end.Y));
-        await Task.Delay(400); // the pills' 150 ms slide and the reorder
     }
 
     public static void Click(AutomationElement element)

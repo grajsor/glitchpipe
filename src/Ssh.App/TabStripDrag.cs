@@ -142,8 +142,16 @@ public sealed class TabStripDrag
 
     private void OnRelease(object sender, MouseButtonEventArgs e)
     {
-        if (!_pressed || !_dragging || e.ChangedButton != MouseButton.Left)
+        if (e.ChangedButton != MouseButton.Left)
         {
+            return;
+        }
+
+        // Every release ends the press. A click (no drag) that left it set
+        // made the next hover along the strip, no button held, a drag.
+        if (!_dragging)
+        {
+            _pressed = false;
             return;
         }
 
@@ -170,9 +178,19 @@ public sealed class TabStripDrag
 
     private void OnLostCapture(object sender, MouseEventArgs e)
     {
-        // The pill's own button loses the capture when the strip takes it; only
-        // the strip's loss (Alt+Tab, the window going away) cancels the drag.
-        if (!ReferenceEquals(e.OriginalSource, _strip) || !_dragging || _settling)
+        // Before a drag, the pill's button losing the capture ends the press
+        // (its release, or the press taken away), even when the release itself
+        // never reached the strip.
+        if (!_dragging)
+        {
+            _pressed = false;
+            return;
+        }
+
+        // The pill's own button loses the capture when the strip takes it (the
+        // drag has begun by then); only the strip's loss (Alt+Tab, the window
+        // going away) cancels the drag.
+        if (!ReferenceEquals(e.OriginalSource, _strip) || _settling)
         {
             return;
         }
