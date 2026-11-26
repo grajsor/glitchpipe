@@ -624,11 +624,14 @@ terminal and the remote desktop without resizing either. It slides in over
 focuses the filter. `Ctrl+Shift+O` toggles it too, from a terminal included; a
 double-click on the corner does not maximize the window.
 
-It closes with the corner's button, Escape, a click outside it, opening a
-session or starting an edit or New Session, a tab selection or a new or closed
-tab, `Sessions`/`Settings` opening, and the window moving, resizing,
-minimizing or losing activation. None of these changes a session: no SSH
-window-change, no RDP resize.
+It closes with the corner's button, Escape, a click outside it (the window or
+the terminal), opening a session or starting an edit or New Session, a tab
+selection or a new or closed tab, Settings, Import… or Export… opening, and the
+window moving, resizing, minimizing or losing activation. None of these changes
+a session: no SSH window-change, no RDP resize. A click in its own row or folder
+menu, or in the settings card's drop-downs, is not outside: those are popup
+windows of their own, and a click there used to close the drawer or the card
+(fixed 2026-11-27).
 
 - **The tree:** the saved sessions under folder headers, sessions without a
   folder first, then folders by name; a folder header has a chevron, its name
@@ -674,7 +677,8 @@ window-change, no RDP resize.
   folder header the drop would target is highlighted `RowSel`. Dropping it on
   a folder header or on a row inside a folder moves it there; dropping it on a
   top-level row or on the empty space below the tree moves it to no folder;
-  dropping it where it started, Escape, or losing the mouse does nothing. One
+  dropping it where it started, outside the tree (the filter, the footer, the
+  terminal), Escape, or losing the mouse does nothing. One
   write per move. A collapsed folder under a drag opens after 0.7 s. The
   gesture is the app's own (preview mouse events and mouse capture, as the tab
   strip's), not OLE drag and drop.

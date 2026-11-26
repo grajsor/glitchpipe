@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # tests, publish, then the 51 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 65, with the 14 long-running core tests
+.\build.ps1 -Acceptance               # tests, publish, then the 52 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 66, with the 14 long-running core tests
 ```
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -137,6 +137,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Edit fills the form and Save writes it (folder kept); a bad port is refused and nothing is written; New Session takes the selected folder; an empty host and a taken name say so | `Edit_from_the_drawer_saves_through_the_form` |
 | The form's key field lists `default` and the `id_*` files (not `.pub`); a picked key is saved; password auth forgets it | `Connect_form_key_field_lists_default_and_keys` |
 | Duplicate at 100 sessions says `100 saved sessions is the limit` in the drawer's message line | `Drawer_row_menu_acts` |
+| A click in the drawer's row menu or in the settings card's drop-down keeps the drawer or the card open (they are popup windows of their own) | `Clicks_in_the_drawers_menus_and_the_cards_drop_downs_keep_them_open` |
+| A drag let go outside the tree (the filter, the footer, the terminal) moves nothing; inside, below the rows, it means no folder | `SessionTreeTests.Letting_go_outside_the_tree_moves_nothing` |
 | Open uses the session's key, terminal and tab rules; a password is still asked; reconnect keeps the terminal type | `Opening_a_session_connects_with_its_settings` |
 | Folders in the drawer: create, collapse, move, rename, merge, ungroup | `Drawer_folders_create_move_rename_and_ungroup` |
 | The drawer's filter matches words over name, folder, host and user; a folder without matches hides, a collapsed one with a match opens, clearing restores the collapse state; `no session matches “zzz”` | `Drawer_filter_narrows_the_tree` |

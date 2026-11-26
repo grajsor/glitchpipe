@@ -81,6 +81,16 @@ public static class SessionTree
         return index >= 0 && index < rows.Count ? rows[index].Folder : string.Empty;
     }
 
+    /// <summary>
+    /// Where a dragged session from <paramref name="from"/> goes when let go
+    /// over row <paramref name="index"/>: outside the tree (the filter, the
+    /// footer, the terminal) it stays where it was; inside, as
+    /// <see cref="DropFolder"/> says, the empty space below the rows meaning
+    /// no folder.
+    /// </summary>
+    public static string DropTarget(IReadOnlyList<SessionTreeRow> rows, int index, bool insideTree, string from) =>
+        insideTree ? DropFolder(rows, index) : from;
+
     public static SavedSession? FirstSession(IReadOnlyList<SessionTreeRow> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);

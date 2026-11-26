@@ -256,13 +256,13 @@ public sealed class Overlay
             _popupHandle = PresentationSource.FromVisual(_content) is HwndSource source ? source.Handle : IntPtr.Zero;
         }
 
-        if (msg.hwnd == new WindowInteropHelper(_window).Handle || msg.hwnd == _popupHandle)
-        {
-            return;
-        }
-
-        _ = GetWindowThreadProcessId(msg.hwnd, out uint process);
-        if (process == (uint)Environment.ProcessId)
+        // Only the main window's native children (the terminal) are outside.
+        // The app's other top-level windows are its own popups: a row menu, a
+        // drop-down, its submenus. A press there belongs to the overlay; it
+        // used to close the drawer under its own menu (losing Delete's
+        // question) and the settings card under its own drop-down.
+        IntPtr main = new WindowInteropHelper(_window).Handle;
+        if (msg.hwnd != main && msg.hwnd != _popupHandle && IsChild(main, msg.hwnd))
         {
             Close();
         }
@@ -323,7 +323,8 @@ public sealed class Overlay
     }
 
     [DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsChild(IntPtr parent, IntPtr hwnd);
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetFocus(IntPtr hwnd);

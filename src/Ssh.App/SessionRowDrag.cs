@@ -156,7 +156,8 @@ public sealed class SessionRowDrag
         DependencyObject? hit = _tree.InputHitTest(point) as DependencyObject;
         ListBoxItem? item = hit is null ? null : ItemsControl.ContainerFromElement(_tree, hit) as ListBoxItem;
         int index = item is null ? -1 : _tree.ItemContainerGenerator.IndexFromContainer(item);
-        string folder = SessionTree.DropFolder(rows, index);
+        bool inside = point.X >= 0 && point.Y >= 0 && point.X < _tree.ActualWidth && point.Y < _tree.ActualHeight;
+        string folder = SessionTree.DropTarget(rows, index, inside, _session!.Folder);
         if (folder != _target)
         {
             _target = folder;
@@ -164,7 +165,7 @@ public sealed class SessionRowDrag
 
         SessionTreeRow? header = rows.FirstOrDefault(row => row.Kind == SessionTreeRowKind.Folder &&
             string.Equals(row.Folder, folder, StringComparison.OrdinalIgnoreCase));
-        Highlight(header);
+        Highlight(inside ? header : null);
         if (header is { Expanded: false } && !string.Equals(folder, _session?.Folder, StringComparison.OrdinalIgnoreCase))
         {
             if (!string.Equals(folder, _hoverFolder, StringComparison.OrdinalIgnoreCase))
@@ -228,9 +229,18 @@ public sealed class SessionRowDrag
 
     private void OnLostCapture(object sender, MouseEventArgs e)
     {
-        if (!ReferenceEquals(e.OriginalSource, _tree) || !_dragging)
+        // Before a drag, a lost capture ends the press. Once dragging, only the
+        // tree's own loss (Alt+Tab, the window going away) cancels it: a row
+        // that loses the capture when the tree takes it must not stop the
+        // ghost following the pointer (the tab strip's 3d2dd40 rule).
+        if (!_dragging)
         {
             _pressed = false;
+            return;
+        }
+
+        if (!ReferenceEquals(e.OriginalSource, _tree))
+        {
             return;
         }
 

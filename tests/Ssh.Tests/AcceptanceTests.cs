@@ -1163,6 +1163,56 @@ public sealed partial class AcceptanceTests
     private static void Toggle(AppDriver app, string automationId) =>
         ((TogglePattern)app.Get(automationId).GetCurrentPattern(TogglePattern.Pattern)).Toggle();
 
+    /// <summary>The drawer's sessions file for <see cref="ClicksInOwnPopupsKeepThemOpenAsync"/>.</summary>
+    internal const string OneFolderedSession =
+        """{"version":4,"folders":["home"],"sessions":[{"name":"nas","folder":"home","host":"127.0.0.1","port":2222,"user":"sshtest","auth":"password"}]}""";
+
+    /// <summary>
+    /// A row menu and a drop-down are windows of their own. A press in one
+    /// used to count as a press outside the drawer or the settings card and
+    /// closed it, so Delete's question, a rename and every settings
+    /// drop-down were lost to a real click. The press is posted to the
+    /// popup's own window: WPF may ignore it, the overlay's filter sees it.
+    /// Needs the saved session <see cref="OneFolderedSession"/>.
+    /// </summary>
+    internal static async Task ClicksInOwnPopupsKeepThemOpenAsync(AppDriver app)
+    {
+        TimeSpan wait = TimeSpan.FromSeconds(10);
+        await app.ShowDrawerAsync();
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("nas") is not null, wait, "the nas row");
+        IntPtr[] before = app.TopLevelWindows();
+        await app.OpenContextMenuAsync(app.DrawerSessionRow("nas")!);
+        AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate", wait);
+        IntPtr menu = await NewWindowAsync(app, before, "the row menu");
+        await AppDriver.PostClickAsync(menu, duplicate);
+        Assert.IsTrue(app.IsShown("SessionDrawer"), "a click in the row menu closed the drawer");
+
+        await app.OpenSettingsAsync();
+        AutomationElement combo = app.Get("CompressionDefaultCombo");
+        before = app.TopLevelWindows();
+        ((ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        IntPtr dropDown = await NewWindowAsync(app, before, "the compression drop-down");
+        AutomationElement item = combo.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
+            ?? throw new InvalidOperationException("no item in the compression drop-down");
+        await AppDriver.PostClickAsync(dropDown, item);
+        Assert.IsTrue(app.IsShown("SettingsCard"), "a click in the card's drop-down closed the settings card");
+    }
+
+    private static async Task<IntPtr> NewWindowAsync(AppDriver app, IntPtr[] before, string what)
+    {
+        IntPtr[] fresh = [];
+        await AppDriver.WaitAsync(() => (fresh = [.. app.TopLevelWindows().Except(before)]).Length == 1, TimeSpan.FromSeconds(5), what);
+        return fresh[0];
+    }
+
+    [TestMethod]
+    public async Task Clicks_in_the_drawers_menus_and_the_cards_drop_downs_keep_them_open()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneFolderedSession);
+        await using AppDriver app = await StartAsync();
+        await ClicksInOwnPopupsKeepThemOpenAsync(app);
+    }
+
     [TestMethod]
     public async Task Drawer_row_menu_acts()
     {

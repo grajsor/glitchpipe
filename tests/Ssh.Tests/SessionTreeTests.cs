@@ -86,6 +86,17 @@ public sealed class SessionTreeTests
     }
 
     [TestMethod]
+    public void Letting_go_outside_the_tree_moves_nothing()
+    {
+        IReadOnlyList<SessionTreeRow> rows = SessionTree.Build(Fixture(), Folders, string.Empty, new HashSet<string>());
+
+        Assert.AreEqual("home", SessionTree.DropTarget(rows, -1, insideTree: false, from: "home"), "the filter, the footer, the terminal");
+        Assert.AreEqual("home", SessionTree.DropTarget(rows, 5, insideTree: false, from: "home"), "outside wins over a stale row");
+        Assert.AreEqual(string.Empty, SessionTree.DropTarget(rows, -1, insideTree: true, from: "home"), "the empty space below the rows");
+        Assert.AreEqual("home", SessionTree.DropTarget(rows, 2, insideTree: true, from: "work"), "a folder header");
+    }
+
+    [TestMethod]
     public void First_session()
     {
         Assert.AreEqual("pi", SessionTree.FirstSession(SessionTree.Build(Fixture(), Folders, "pi", new HashSet<string>()))?.Name);

@@ -720,6 +720,59 @@ internal sealed class AppDriver : IAsyncDisposable
         await WaitAsync(() => IsShown("ConnectButton"), TimeSpan.FromSeconds(10), "the connect screen after exit");
     }
 
+    /// <summary>
+    /// The app's visible top-level windows: the main window and every popup
+    /// (the drawer, a card, a sheet, an open drop-down or context menu).
+    /// </summary>
+    public IntPtr[] TopLevelWindows()
+    {
+        uint mine = (uint)_process.Id;
+        var found = new List<IntPtr>();
+        _ = EnumWindows(
+            (hwnd, unused) =>
+            {
+                _ = GetWindowThreadProcessId(hwnd, out uint process);
+                if (process == mine && IsWindowVisibleNative(hwnd))
+                {
+                    found.Add(hwnd);
+                }
+
+                return true;
+            },
+            IntPtr.Zero);
+        return [.. found];
+    }
+
+    /// <summary>
+    /// A press and release posted to <paramref name="hwnd"/> at
+    /// <paramref name="element"/>'s centre (no OS input). WPF may ignore the
+    /// press itself; the app's own message filters still see it.
+    /// </summary>
+    public static async Task PostClickAsync(IntPtr hwnd, AutomationElement element)
+    {
+        Rect bounds = element.Current.BoundingRectangle;
+        var point = new NativePoint
+        {
+            X = (int)Math.Round(bounds.X + (bounds.Width / 2)),
+            Y = (int)Math.Round(bounds.Y + (bounds.Height / 2)),
+        };
+        if (!ScreenToClient(hwnd, ref point))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+
+        _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(point.X, point.Y));
+        await Task.Delay(30);
+        _ = PostMessage(hwnd, WmLButtonUp, 0, Point(point.X, point.Y));
+        await Task.Delay(400);
+    }
+
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
     /// <summary>The window of the app's UI thread that has keyboard focus: where real typing goes.</summary>
     public IntPtr FocusedHwnd()
     {
