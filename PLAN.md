@@ -451,9 +451,14 @@ instead of stretched: a resize sets the remote resolution.
   extended 11. With `SSH_RDP_RESIZE=reconnect` a resize reconnects at the new
   size in about 10 s; the control runs it as an auto-reconnect, so the status
   shows `reconnecting · attempt 1` until it lands. `CanAutoReconnect` can still
-  be false at `login-complete` and turn true a few seconds later. A wrong
-  password opens Windows' own credential prompt instead of ending with a
-  message.
+  be false at `login-complete` and turn true a few seconds later. With the
+  control's default, a wrong password opened Windows' own credential prompt,
+  and the app did not answer while it was up; the app therefore sets
+  `AllowPromptingForCredentials` false, so a wrong password ends the tab
+  `failed` with Windows' message and the form asks again.
+- **Checked by `WindowsRdpTests`** (`TestCategory=WindowsRdp`, opt-in with
+  `SSH_WINRDP_HOST`, ACCEPTANCE.md): each measurement above that the fixture
+  cannot show.
 - **Diagnostics:** setting `SSH_RDP_TRACE` to a file path appends timestamped
   lines for the control's events (`connected`, `login-complete`,
   `disconnected reason=n`, `extended-reason n`, `fatal-error code=n`,

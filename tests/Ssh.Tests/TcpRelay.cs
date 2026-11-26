@@ -13,6 +13,7 @@ namespace Ssh.Tests;
 /// </summary>
 public sealed class TcpRelay : IAsyncDisposable
 {
+    private readonly string _upstreamHost;
     private readonly int _upstreamPort;
     private readonly bool _holdUpstream;
     private readonly TcpListener _listener;
@@ -26,7 +27,14 @@ public sealed class TcpRelay : IAsyncDisposable
 
     /// <summary>Listens on a free loopback port and relays to 127.0.0.1:<paramref name="upstreamPort"/>.</summary>
     public TcpRelay(int upstreamPort, bool holdUpstream = false)
+        : this("127.0.0.1", upstreamPort, holdUpstream)
     {
+    }
+
+    /// <summary>Listens on a free loopback port and relays to <paramref name="upstreamHost"/>:<paramref name="upstreamPort"/>.</summary>
+    public TcpRelay(string upstreamHost, int upstreamPort, bool holdUpstream = false)
+    {
+        _upstreamHost = upstreamHost;
         _upstreamPort = upstreamPort;
         _holdUpstream = holdUpstream;
         _listener = new TcpListener(IPAddress.Loopback, 0);
@@ -131,7 +139,7 @@ public sealed class TcpRelay : IAsyncDisposable
         Pair? pair = null;
         try
         {
-            await upstream.ConnectAsync(IPAddress.Loopback, _upstreamPort).ConfigureAwait(false);
+            await upstream.ConnectAsync(_upstreamHost, _upstreamPort).ConfigureAwait(false);
             pair = new Pair(client, upstream, this);
             lock (_gate)
             {

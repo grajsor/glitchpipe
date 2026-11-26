@@ -163,6 +163,43 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 `smoke.ps1` checks the published exe's window, accessible names and empty
 state.
 
+## Against a real Windows host
+
+`WindowsRdpTests` (`TestCategory=WindowsRdp`) check what only a real Windows
+RDP host shows. They are skipped unless the host is named; the published exe
+is driven like the acceptance tests, and a TCP relay in front of the host
+makes the network drops. The host's session is logged off and reconnected
+over and over: use a test account nobody works in. Each test writes its log
+and RDP trace under `SSH_WINRDP_OUT`.
+
+```powershell
+.\build.ps1 -NoTest -NoUpdateCheck
+$env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
+$env:SSH_WINRDP_HOST = '<host>'; $env:SSH_WINRDP_USER = '<user>'; $env:SSH_WINRDP_PASSWORD = '<password>'
+$env:SSH_WINRDP_DOMAIN_USER = '<DOMAIN or COMPUTERNAME>\<user>'   # optional
+$env:SSH_WINRDP_JUMP = '<user>@<ssh host>'                        # optional, with:
+$env:SSH_WINRDP_JUMP_HOSTKEY = 'ssh-ed25519 AAAA…'                 #   its host key
+$env:SSH_WINRDP_JUMP_KEY = "$HOME\.ssh\id_ed25519"                 #   a key it accepts
+$env:SSH_WINRDP_AGENT = '\.\pipe\openssh-ssh-agent'               #   for an encrypted key
+dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter TestCategory=WindowsRdp
+```
+
+The test process (`testhost.exe`) and `Ssh.App.exe` both need to reach the
+host. Last run: 2026-11-26, Windows 11 Enterprise, through a Raspberry Pi as
+the jump host.
+
+| Behaviour | Test |
+|---|---|
+| Connects, Windows reports the logon (`login-complete`), resizes in place | `Connects_logs_on_and_resizes_in_place` |
+| A window resized under the certificate question is fitted after the logon, never reported blocked | `A_resize_while_connecting_waits_for_the_logon` |
+| A short drop shows `reconnecting · attempt N`, the control reconnects (`auto-reconnected`), and resizing works again | `A_short_drop_reconnects_and_resizes_again` |
+| A long drop: the control retries, never disconnects between attempts, and the tab ends `failed` | `A_long_drop_ends_the_tab_failed` |
+| A wrong password ends `failed` with Windows' message, and Windows' credential prompt stays closed | `A_wrong_password_ends_with_the_message_and_no_prompt` |
+| A `DOMAIN\user` session finds its saved password | `A_domain_user_finds_its_saved_password` |
+| `logoff` and `tsdiscon` inside the session end the tab `closed`, worded by the app | `Ending_the_session_from_inside_closes_the_tab` |
+| Resizing by reconnecting (forced with `SSH_RDP_RESIZE=reconnect`) lands at the new size | `A_resize_by_reconnecting_lands_at_the_new_size` |
+| Through a jump host, cutting the SSH connection ends the tab `failed` and closes the tunnel port | `Through_a_jump_host_a_dropped_tunnel_ends_the_tab_and_closes_its_port` |
+
 ## By hand
 
 These need real OS input (modifier keys, a physical Shift, the file dialog),
@@ -227,10 +264,10 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **A real Windows host over RDP:** the certificate warning can be read and
       answered; `keys` `here`, `on the remote` and `full screen only` behave as
       named.
-- [ ] **RDP wrong password:** the control's message shows, and the tab returns
-      to the connect screen. *2026-11-26, Windows 11: not so — Windows' own
-      credential prompt opens instead, and the app does not answer UI
-      Automation while it is up. Open.*
+- [x] **RDP wrong password:** the control's message shows, and the tab returns
+      to the connect screen. *2026-11-26, Windows 11: Windows' credential
+      prompt opened at first; it is now switched off and
+      `A_wrong_password_ends_with_the_message_and_no_prompt` covers it.*
 - [x] **RDP short drop:** disable the network adapter for ~10 s, then re-enable
       it. The status shows `reconnecting · attempt N`, then `connected · rdp ·
       …` again; a window resize afterwards still resizes the remote desktop.

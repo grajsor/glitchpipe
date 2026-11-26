@@ -41,6 +41,10 @@ public sealed record RdpConnection(
    AdvancedSettings9.CanAutoReconnect false. RdpView therefore asks
    CanAutoReconnect first and reports the resize as blocked when it is false,
    instead of calling Reconnect and losing a session that was still usable.
+ - IMsRdpClientNonScriptable5 IID {4F6996D5-D7B1-412C-B0FF-063718566907}
+   (IUnknown): put_AllowPromptingForCredentials is vtable slot 63 and its
+   get slot 64, VARIANT_BOOL (checked 2026-11-26). Against Windows 11 with a
+   wrong password the default (true) opens Windows' credential prompt.
  - AdvancedSettings9 is IMsRdpClientAdvancedSettings8: RDPPort = 108,
    RedirectDrives = 191, RedirectPrinters = 192, RedirectSmartCards = 194,
    EnableAutoReconnect = 206, AuthenticationLevel = 212, RedirectClipboard = 213,
@@ -109,6 +113,11 @@ public sealed class RdpControl : AxHost
         advanced.EnableCredSspSupport = true;
         advanced.AuthenticationLevel = 2;
         advanced.EnableAutoReconnect = true;
+
+        // A wrong password ends the tab with the control's message, and the
+        // form asks again; Windows' own credential prompt would also hold the
+        // app's UI thread while it is open.
+        DisallowCredentialPrompts(ocx);
 
         var extended = (IMsRdpExtendedSettings)ocx;
         extended.PutProperty("DesktopScaleFactor", connection.Size.DesktopScale);
@@ -229,9 +238,68 @@ public sealed class RdpControl : AxHost
             ["EnableCredSspSupport"] = (bool)advanced.EnableCredSspSupport,
             ["AuthenticationLevel"] = ToInt(advanced.AuthenticationLevel),
             ["EnableAutoReconnect"] = (bool)advanced.EnableAutoReconnect,
+            ["AllowPromptingForCredentials"] = AllowPromptingForCredentials(ocx),
             ["DesktopScaleFactor"] = ToInt(extended.GetProperty("DesktopScaleFactor")),
             ["DeviceScaleFactor"] = ToInt(extended.GetProperty("DeviceScaleFactor")),
         };
+    }
+
+    // IMsRdpClientNonScriptable5 is an IUnknown interface whose two
+    // AllowPromptingForCredentials accessors sit at vtable slots 63 and 64,
+    // after 60 inherited ones; they are called through the vtable rather than
+    // declaring every slot before them.
+    private static readonly Guid NonScriptable5Iid = new("4F6996D5-D7B1-412C-B0FF-063718566907");
+    private const int PutAllowPromptingForCredentialsSlot = 63;
+    private const int GetAllowPromptingForCredentialsSlot = 64;
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int PutVariantBool(IntPtr self, short value);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int GetVariantBool(IntPtr self, out short value);
+
+    private static void DisallowCredentialPrompts(object ocx) => WithNonScriptable5(ocx, vtable =>
+    {
+        var put = Marshal.GetDelegateForFunctionPointer<PutVariantBool>(Marshal.ReadIntPtr(vtable.Table, PutAllowPromptingForCredentialsSlot * IntPtr.Size));
+        Marshal.ThrowExceptionForHR(put(vtable.Self, 0)); // VARIANT_FALSE
+    });
+
+    /// <summary>Whether the control may open Windows' credential prompt; null when it has no such setting.</summary>
+    private static bool? AllowPromptingForCredentials(object ocx)
+    {
+        bool? allowed = null;
+        WithNonScriptable5(ocx, vtable =>
+        {
+            var get = Marshal.GetDelegateForFunctionPointer<GetVariantBool>(Marshal.ReadIntPtr(vtable.Table, GetAllowPromptingForCredentialsSlot * IntPtr.Size));
+            Marshal.ThrowExceptionForHR(get(vtable.Self, out short value));
+            allowed = value != 0;
+        });
+        return allowed;
+    }
+
+    private static void WithNonScriptable5(object ocx, Action<(IntPtr Self, IntPtr Table)> call)
+    {
+        IntPtr unknown = Marshal.GetIUnknownForObject(ocx);
+        try
+        {
+            if (Marshal.QueryInterface(unknown, in NonScriptable5Iid, out IntPtr self) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                call((self, Marshal.ReadIntPtr(self)));
+            }
+            finally
+            {
+                _ = Marshal.Release(self);
+            }
+        }
+        finally
+        {
+            _ = Marshal.Release(unknown);
+        }
     }
 
     protected override void CreateSink()
