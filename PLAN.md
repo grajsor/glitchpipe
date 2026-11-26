@@ -871,9 +871,24 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 | Anyone on the server reaches the local X server through the forwarding | only connections with the session's one-time cookie get through; off by default and shown in `Warn` |
 | A delegated Kerberos ticket is used by whoever is root on the server | off by default, per session, and shown in `Warn` |
 | Kerberos through SSPI cannot be automated here | MIT GSS-API in WSL proves the protocol; SSPI against a domain host is on the manual list |
+| The app hung once on close with an RDP and an SSH tab connected (2026-11-26, Windows `AppHangB1`, no dump) | not reproduced since and not explained; if it recurs, dump the hung process (`dotnet-dump collect -p <pid>`) before ending it |
 
 ## 11. Next
 
 Nothing planned. Later, if asked: nested folders, SFTP as a second view,
-host certificates. The benchmark check after the connection options is in
+host certificates.
+
+RDP loose ends from the 2026-11-26 checks against Windows 11, none blocking:
+
+- When a jump host's SSH connection is gone, the control still retries the
+  dead tunnel (about 70 s) and its message blames the remote computer; the
+  tab could end at once and name the jump host.
+- During a resize by reconnecting the status says `reconnecting · attempt 1`,
+  not `resizing to {W}×{H} by reconnecting` (the control runs it as an
+  auto-reconnect).
+- `RdpView`'s catch around `Reconnect` takes `COMException` and
+  `InvalidOperationException`, not `RuntimeBinderException` or
+  `InvalidCastException`.
+- A server that cannot resize in place has only been simulated
+  (`SSH_RDP_RESIZE=reconnect`); no older Windows server was available. The benchmark check after the connection options is in
 `documentation/BENCHMARKS.md` (2026-11-22).

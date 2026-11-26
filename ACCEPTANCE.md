@@ -28,6 +28,13 @@ put back in full around the copy and paste tests. Two tests stop and restart
 the fixture (`down.sh` / `up.sh`). Tests marked **R** are the long-running
 core tests (`TestCategory=Regression`) and run only with `-Full`.
 
+If the tests cannot start WSL (`Wsl/E_ACCESSDENIED`), cannot write `%TEMP%`,
+or fail on native dialogs' default buttons, check the checkout's integrity
+label: a workspace once used by a sandbox can carry a Low mandatory label,
+which `testhost.exe` and every build output inherit (TOOLING.md). Reset it
+and the plain commands work:
+`icacls <checkout> /setintegritylevel "(OI)(CI)Medium" /T /C` (2026-11-26).
+
 ## Security
 
 | Item | Test |
