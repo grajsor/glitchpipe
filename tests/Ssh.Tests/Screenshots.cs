@@ -60,14 +60,6 @@ public sealed class Screenshots
         try
         {
             app.Resize(1440, 860);
-            await app.ShowDrawerAsync();
-            Console.WriteLine($"drawer element hwnd {app.Get("SessionDrawer").Current.NativeWindowHandle} rect {app.Get("SessionDrawer").Current.BoundingRectangle}");
-            var mine = new PropertyCondition(AutomationElement.ProcessIdProperty, app.Window.Current.ProcessId);
-            foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
-            {
-                Console.WriteLine($"top '{top.Current.ClassName}' '{top.Current.Name}' hwnd {top.Current.NativeWindowHandle} rect {top.Current.BoundingRectangle}");
-            }
-            await app.HideDrawerAsync();
 
             // The connect screen is the form alone, at full width, the drawer closed.
             await app.HideDrawerAsync();
