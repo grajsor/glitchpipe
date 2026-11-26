@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # tests, publish, then the 52 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 66, with the 14 long-running core tests (32 m 47 s here)
+.\build.ps1 -Acceptance               # tests, publish, then the 53 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 67, with the 14 long-running core tests
 ```
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -99,6 +99,7 @@ core tests (`TestCategory=Regression`) and run only with `-Full`.
 | An RDP connection to a closed port shows the control's description with a `failed` pill, returns to the connect screen and re-enables Connect | `Rdp_a_refused_connection_says_why` |
 | RDP clipboard/printers/audio/keys round-trip through the form | `Rdp_settings_are_saved_from_the_form` |
 | An RDP tab fits the tab: the status size is even, at least 200 and matches the remote display; a resize changes both; closing it with another tab open leaves the app up | `Rdp_opens_a_saved_session_and_fits_the_tab` |
+| A window resized while an RDP tab is still connecting (the certificate question is up) is fitted once the desktop connects, in place, and the remote display matches | `Rdp_a_resize_while_connecting_is_fitted_once_connected` |
 | An RDP tab through an SSH jump: the jump's host key is asked first, then the certificate; the status ends `via modern (:port)`; closing the tab closes the tunnel | `Rdp_through_an_ssh_session` |
 | An RDP jump that is not an SSH session is refused; a password jump with no saved password is named | `An_rdp_jump_must_be_an_ssh_session`, `An_rdp_jump_without_a_saved_password_says_so` |
 | A dropped RDP connection either comes back at `connected · rdp · …` or ends `failed` within the control's budget; it never stays on `reconnecting`, and the app stays up | **R** `Rdp_a_dropped_connection_never_hangs_on_reconnecting` |

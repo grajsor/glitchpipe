@@ -410,6 +410,8 @@ instead of stretched: a resize sets the remote resolution.
   auto-reconnect is not forced: the live session keeps its size and the status
   line says ` · resize blocked by the server`, never a size the remote desktop
   does not have. Moving to a monitor with another scale counts as a resize.
+  Resizes made before the desktop is connected (or reconnected) are not lost:
+  the fit is checked again on connect, logon and auto-reconnect.
 - **Connection and events:** a tab is `connecting`, `connected`,
   `reconnecting` (with the control's attempt number: `reconnecting · attempt
   {n}`) or `resizing to {W}×{H} by reconnecting`, and then ends. The control's
@@ -436,9 +438,9 @@ instead of stretched: a resize sets the remote resolution.
   lines for the control's events (`connected`, `login-complete`,
   `disconnected reason=n`, `extended-reason n`, `fatal-error code=n`,
   `auto-reconnecting reason=n attempt=k`, `auto-reconnected`,
-  `can-auto-reconnect true|false`) and the resize attempts (`resize in-place
-  {W}x{H}`, `resize reconnect-started {W}x{H}`, `resize reconnect-blocked
-  {W}x{H}`). It is off unless set and never writes a password, user or target.
+  `can-auto-reconnect true|false`), the size a connect starts at (`connect
+  {W}x{H}`) and the resize attempts (`resize in-place {W}x{H}`, `resize
+  reconnect-started {W}x{H}`, `resize reconnect-blocked {W}x{H}`). It is off unless set and never writes a password, user or target.
   The append is synchronous on the thread that raises the event; this is the
   one intentional exception to the no-blocking-I/O rule, for an opt-in
   diagnostic path only.

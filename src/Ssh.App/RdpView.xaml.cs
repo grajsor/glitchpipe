@@ -62,6 +62,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         ArgumentNullException.ThrowIfNull(connection);
         UpdateLayout();
         _currentFit = FitNow();
+        RdpTrace.Write($"connect {_currentFit.Width}x{_currentFit.Height}");
         _control.Apply(connection with { Size = _currentFit });
         _control.Connect();
         return Task.CompletedTask;
@@ -279,6 +280,7 @@ public sealed partial class RdpView : UserControl, IDisposable
 
         CommitPendingResize();
         _life.LoggedIn();
+        RefitWhenConnected();
     }
 
     private void OnLoginComplete()
@@ -291,7 +293,16 @@ public sealed partial class RdpView : UserControl, IDisposable
         RdpTrace.Write($"can-auto-reconnect {(_control.CanAutoReconnect ? "true" : "false")}");
         CommitPendingResize();
         _life.LoggedIn();
+        RefitWhenConnected();
     }
+
+    /// <summary>
+    /// Resizes are ignored until the desktop is connected, and a resize made
+    /// between a Windows server's connect and its logon can fail (the in-place
+    /// channel is not open yet). Each of those points therefore checks the
+    /// fit again; an unchanged fit costs nothing.
+    /// </summary>
+    private void RefitWhenConnected() => ScheduleResize();
 
     private void OnAutoReconnecting(int reason, int attempt)
     {
@@ -310,6 +321,7 @@ public sealed partial class RdpView : UserControl, IDisposable
 
         CommitPendingResize();
         _life.AutoReconnected();
+        RefitWhenConnected();
     }
 
     private void OnDisconnected(int reason)

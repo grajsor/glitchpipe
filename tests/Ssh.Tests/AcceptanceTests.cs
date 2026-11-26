@@ -2524,6 +2524,53 @@ public sealed partial class AcceptanceTests
     }
 
     /// <summary>
+    /// A window resized while the tab is still connecting (here: while the
+    /// certificate question is up) is fitted once the desktop is connected,
+    /// instead of keeping the size the connect started with.
+    /// </summary>
+    [TestMethod]
+    public async Task Rdp_a_resize_while_connecting_is_fitted_once_connected()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        string tracePath = Path.Combine(_directory, "rdp-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
+
+        await OpenSavedSessionAsync(app, "xrdp");
+        await AppDriver.WaitAsync(() => app.Dialog() is not null, Short, "the rdp certificate dialog");
+        string before = TraceText(tracePath);
+        Match started = Regex.Match(before, @"connect (\d+)x(\d+)");
+        Assert.IsTrue(started.Success, $"the trace records the size the connect started with:\n{before}");
+        if (TraceLineCount(before, "connected") > 0)
+        {
+            Assert.Inconclusive($"the control connected before its certificate question, so this resize is not one made while connecting:\n{before}");
+        }
+
+        if (!app.Window.Current.IsEnabled ||
+            !((TransformPattern)app.Window.GetCurrentPattern(TransformPattern.Pattern)).Current.CanResize)
+        {
+            Assert.Inconclusive("the certificate dialog keeps the main window from being resized; nothing was tested");
+        }
+
+        app.Resize(1000, 700);
+        await app.AnswerRdpCertificateAsync(Short);
+
+        // Without the refit the status keeps the connect size, and this times out.
+        (int, int) connectSize = (
+            int.Parse(started.Groups[1].Value, CultureInfo.InvariantCulture),
+            int.Parse(started.Groups[2].Value, CultureInfo.InvariantCulture));
+        (int Width, int Height) = await WaitForRdpSizeAsync(app, connectSize, TimeSpan.FromSeconds(30));
+        string trace = TraceText(tracePath);
+        Note($"connect {connectSize}, fitted {Width}x{Height}, trace:\n{trace}");
+        Assert.AreEqual($"{Width}x{Height}", Fixture("rdp_size.sh").Trim(), "the remote desktop has the fitted size");
+        StringAssert.Contains(trace, $"resize in-place {Width}x{Height}", "the connected desktop was fitted in place");
+    }
+
+    /// <summary>
     /// Review Focus 5: a server that cannot resize in place either reconnects at
     /// the new size or says it blocked the resize; it never reports a size the
     /// remote desktop does not have. The hook makes xrdp take this path even
@@ -2891,8 +2938,8 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task An_unsaved_rdp_form_does_not_use_a_saved_password()
     {
-        // No saved session links this form; only a credential under the ssh
-        // style target exists, and it must not be read.
+        // No saved session links this form; only a credential under the rdp
+        // target the form types exists, and it must not be read.
         AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
 
         await using AppDriver app = await StartAsync();
