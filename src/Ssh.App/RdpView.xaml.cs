@@ -452,18 +452,15 @@ public sealed partial class RdpView : UserControl, IDisposable
             return;
         }
 
-        ShowReconnecting(phase == RdpPhase.Reconnecting);
+        ShowOverlay(phase);
         switch (phase)
         {
             case RdpPhase.Connected:
                 StatusChanged?.Invoke(ConnectedStatus());
                 break;
             case RdpPhase.Reconnecting:
-                StatusChanged?.Invoke(ReconnectingText.Text);
-                break;
             case RdpPhase.ResizeReconnecting:
-                RdpFit pending = _pendingFit ?? _currentFit;
-                StatusChanged?.Invoke($"resizing to {pending.Width}×{pending.Height} by reconnecting");
+                StatusChanged?.Invoke(ReconnectingText.Text);
                 break;
             default:
                 break;
@@ -472,18 +469,32 @@ public sealed partial class RdpView : UserControl, IDisposable
 
     /// <summary>
     /// While the control reconnects, its surface (and with it Windows' own
-    /// "Reconnecting" box) is hidden and the tab says so in one line with a
-    /// cancel. Hidden, not collapsed: the control keeps its size and keeps
-    /// reconnecting.
+    /// "Reconnecting" box) is hidden and the tab says so in one line: the
+    /// control's attempt with a cancel, or the size a resize reconnect is
+    /// landing at, without one. Hidden, not collapsed: the control keeps its
+    /// size and keeps reconnecting.
     /// </summary>
-    private void ShowReconnecting(bool reconnecting)
+    private void ShowOverlay(RdpPhase phase)
     {
-        // The control raises one more attempt than its limit just before it
-        // gives up; "attempt 4 of 3" would be shown for that moment.
-        int attempt = Math.Min(_life.ReconnectAttempt, RdpControl.MaxReconnectAttempts);
-        ReconnectingText.Text = $"reconnecting · attempt {attempt} of {RdpControl.MaxReconnectAttempts}";
-        Host.Visibility = reconnecting ? Visibility.Hidden : Visibility.Visible;
-        Reconnecting.Visibility = reconnecting ? Visibility.Visible : Visibility.Collapsed;
+        bool reconnecting = phase == RdpPhase.Reconnecting;
+        bool resizing = phase == RdpPhase.ResizeReconnecting;
+
+        if (reconnecting)
+        {
+            // The control raises one more attempt than its limit just before it
+            // gives up; "attempt 4 of 3" would be shown for that moment.
+            int attempt = Math.Min(_life.ReconnectAttempt, RdpControl.MaxReconnectAttempts);
+            ReconnectingText.Text = $"reconnecting · attempt {attempt} of {RdpControl.MaxReconnectAttempts}";
+        }
+        else if (resizing)
+        {
+            RdpFit pending = _pendingFit ?? _currentFit;
+            ReconnectingText.Text = $"resizing to {pending.Width}×{pending.Height} by reconnecting";
+        }
+
+        CancelReconnectButton.Visibility = reconnecting ? Visibility.Visible : Visibility.Collapsed;
+        Host.Visibility = reconnecting || resizing ? Visibility.Hidden : Visibility.Visible;
+        Reconnecting.Visibility = reconnecting || resizing ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void CancelReconnectButton_Click(object sender, RoutedEventArgs e)

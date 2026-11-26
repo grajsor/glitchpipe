@@ -67,6 +67,15 @@ public sealed class RdpLifecycle
         }
 
         ReconnectAttempt = attempt;
+
+        // The control runs a resize reconnect as its own auto-reconnect: its
+        // first attempt is the resize itself, so the tab keeps saying it is
+        // resizing; from attempt 2 the control is retrying the reconnect.
+        if (Phase == RdpPhase.ResizeReconnecting && attempt == 1)
+        {
+            return;
+        }
+
         Enter(RdpPhase.Reconnecting, notifyEvenIfUnchanged: true);
     }
 

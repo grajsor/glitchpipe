@@ -164,11 +164,26 @@ public sealed class RdpLifecycleTests
         observed.Life.ResizeReconnectStarted();
         observed.Life.AutoReconnecting(1);
 
-        Assert.AreEqual(RdpPhase.Reconnecting, observed.Life.Phase);
+        Assert.AreEqual(RdpPhase.ResizeReconnecting, observed.Life.Phase, "attempt 1 is the resize itself");
+        Assert.AreEqual("Connected,ResizeReconnecting", observed.PhaseText);
+
+        observed.Life.AutoReconnecting(2);
+
+        Assert.AreEqual(RdpPhase.Reconnecting, observed.Life.Phase, "attempt 2 is the control reconnecting");
+        Assert.AreEqual(2, observed.Life.ReconnectAttempt);
 
         observed.Life.Disconnected(2308, "lost");
 
         Assert.AreEqual("lost|failed", observed.EndedText);
+
+        var stopped = new Observed();
+        stopped.Life.LoggedIn();
+        stopped.Life.ResizeReconnectStarted();
+        stopped.Life.AutoReconnecting(1);
+        stopped.Life.AutoReconnecting(2);
+        stopped.Life.StopReconnecting();
+
+        Assert.AreEqual("you stopped reconnecting|closed", stopped.EndedText);
     }
 
     [TestMethod]
