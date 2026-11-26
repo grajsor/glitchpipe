@@ -238,20 +238,9 @@ public sealed partial class RdpView : UserControl, IDisposable
         }
 
         // The server has no display-control channel: reconnect at the new size.
-        bool started;
-        try
-        {
-            started = _control.Reconnect(fit);
-        }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException)
-        {
-            // A server that refuses to reconnect is not the end of the tab.
-            RdpTrace.Write($"resize reconnect-blocked {fit.Width}x{fit.Height}");
-            StatusChanged?.Invoke(BlockedStatus());
-            return;
-        }
-
-        if (!started)
+        // The control reports a reconnect it cannot start as blocked, not by
+        // throwing: a server that refuses to reconnect is not the end of the tab.
+        if (!_control.Reconnect(fit))
         {
             RdpTrace.Write($"resize reconnect-blocked {fit.Width}x{fit.Height}");
             StatusChanged?.Invoke(BlockedStatus());
