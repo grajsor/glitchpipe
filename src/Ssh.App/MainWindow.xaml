@@ -83,60 +83,72 @@
                                VerticalAlignment="Center" />
                 </StackPanel>
 
-                <Grid Grid.Column="1"
+                <Grid x:Name="StripArea"
+                      Grid.Column="1"
                       Margin="14,0,0,0"
                       ClipToBounds="True"
                       VerticalAlignment="Center"
                       shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <StackPanel Orientation="Horizontal">
-                        <ItemsControl x:Name="TabStrip" ItemsSource="{Binding TabInfos}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Horizontal" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Button Style="{StaticResource TabPill}"
-                                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                                            Tag="{Binding View.IsActive, Converter={StaticResource OnOff}}"
-                                            Click="TabPill_Click"
-                                            MouseDown="TabPill_MouseDown"
-                                            automation:AutomationProperties.Name="{Binding View.TabAutomationName}"
-                                            automation:AutomationProperties.ItemStatus="{Binding View.IsActive, Converter={StaticResource OnOff}}"
-                                            automation:AutomationProperties.AutomationId="TabPill">
-                                        <Button.ContextMenu>
-                                            <ContextMenu>
-                                                <MenuItem Header="Close tab" Click="CloseTabMenu_Click" />
-                                                <MenuItem Header="Duplicate tab" Click="DuplicateTabMenu_Click" />
-                                            </ContextMenu>
-                                        </Button.ContextMenu>
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding View.TabTitle}"
-                                                       MaxWidth="120"
-                                                       TextTrimming="CharacterEllipsis"
-                                                       VerticalAlignment="Center" />
-                                            <Border Style="{StaticResource Badge}"
-                                                    Visibility="{Binding View.HasBadge, Converter={StaticResource BoolToVis}}">
-                                                <TextBlock Style="{StaticResource BadgeText}"
-                                                           Text="{Binding View.BadgeText}"
-                                                           Foreground="{Binding View.BadgeBrush}" />
-                                            </Border>
-                                            <Button Style="{StaticResource TabClose}"
-                                                    shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                                                    ToolTip="Close tab"
-                                                    Click="TabClose_Click"
-                                                    automation:AutomationProperties.Name="{Binding View.TabAutomationName, StringFormat=Close {0}}"
-                                                    automation:AutomationProperties.AutomationId="TabCloseButton">
-                                                <Path Data="M1,1 L7,7 M7,1 L1,7"
-                                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                                      StrokeThickness="1" />
-                                            </Button>
-                                        </StackPanel>
-                                    </Button>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                        <!-- The pills scroll here once their titles are at the
+                             minimum; + stays outside it, so it never scrolls
+                             away (PLAN.md 7). -->
+                        <ScrollViewer x:Name="TabStripScroller"
+                                      Focusable="False"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="Hidden"
+                                      PreviewMouseWheel="TabStripScroller_PreviewMouseWheel"
+                                      automation:AutomationProperties.AutomationId="TabStripScroller">
+                            <ItemsControl x:Name="TabStrip" ItemsSource="{Binding TabInfos}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource TabPill}"
+                                                shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                                Tag="{Binding View.IsActive, Converter={StaticResource OnOff}}"
+                                                Click="TabPill_Click"
+                                                MouseDown="TabPill_MouseDown"
+                                                automation:AutomationProperties.Name="{Binding View.TabAutomationName}"
+                                                automation:AutomationProperties.ItemStatus="{Binding View.IsActive, Converter={StaticResource OnOff}}"
+                                                automation:AutomationProperties.AutomationId="TabPill">
+                                            <Button.ContextMenu>
+                                                <ContextMenu>
+                                                    <MenuItem Header="Close tab" Click="CloseTabMenu_Click" />
+                                                    <MenuItem Header="Duplicate tab" Click="DuplicateTabMenu_Click" />
+                                                </ContextMenu>
+                                            </Button.ContextMenu>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding View.TabTitle}"
+                                                           MaxWidth="{Binding PillTitleWidth, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                           ToolTip="{Binding View.TabTitle}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           VerticalAlignment="Center" />
+                                                <Border Style="{StaticResource Badge}"
+                                                        Visibility="{Binding View.HasBadge, Converter={StaticResource BoolToVis}}">
+                                                    <TextBlock Style="{StaticResource BadgeText}"
+                                                               Text="{Binding View.BadgeText}"
+                                                               Foreground="{Binding View.BadgeBrush}" />
+                                                </Border>
+                                                <Button Style="{StaticResource TabClose}"
+                                                        shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                                        ToolTip="Close tab"
+                                                        Click="TabClose_Click"
+                                                        automation:AutomationProperties.Name="{Binding View.TabAutomationName, StringFormat=Close {0}}"
+                                                        automation:AutomationProperties.AutomationId="TabCloseButton">
+                                                    <Path Data="M1,1 L7,7 M7,1 L1,7"
+                                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                          StrokeThickness="1" />
+                                                </Button>
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
 
                         <Button x:Name="NewTabButton"
                                 Style="{StaticResource TabPill}"

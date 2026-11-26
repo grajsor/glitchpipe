@@ -19,11 +19,22 @@ public partial class MainWindow : Window
     private bool _sessionsOpen;
     private bool _settingsOpen;
 
+    /// <summary>
+    /// Every pill title's width, set from <see cref="TabStripLayout.TitleWidth"/>
+    /// whenever the strip's width or the pills change (PLAN.md 7).
+    /// </summary>
+    public static readonly DependencyProperty PillTitleWidthProperty = DependencyProperty.Register(
+        nameof(PillTitleWidth),
+        typeof(double),
+        typeof(MainWindow),
+        new PropertyMetadata(TabStripLayout.MaxTitle));
+
     public MainWindow()
     {
         InitializeComponent();
         DataContext = this;
         _ = new TabStripDrag(TabStrip, MoveTab);
+        TabStrip.LayoutUpdated += (_, _) => UpdateStripLayout();
         SessionsPage.CloseRequested += () => CloseSessionsPage();
         SessionsPage.OpenRequested += OpenSavedSession;
         SettingsPage.CloseRequested += () => SelectTab(_active is not null && Tabs.Contains(_active) ? _active : Tabs[^1]);
@@ -35,6 +46,107 @@ public partial class MainWindow : Window
             }
         };
         Loaded += async (_, _) => await OpenStartupTabsAsync();
+    }
+
+    public double PillTitleWidth
+    {
+        get => (double)GetValue(PillTitleWidthProperty);
+        private set => SetValue(PillTitleWidthProperty, value);
+    }
+
+    /// <summary>
+    /// Sizes the pill titles to the strip: they shrink evenly down to
+    /// <see cref="TabStripLayout.MinTitle"/>, then the strip scrolls and
+    /// <c>+</c> stays pinned at its right end (PLAN.md 7).
+    /// </summary>
+    private void UpdateStripLayout()
+    {
+        double available = StripArea.ActualWidth;
+        if (available <= 0)
+        {
+            return;
+        }
+
+
+        double plus = NewTabButton.ActualWidth + NewTabButton.Margin.Left + NewTabButton.Margin.Right;
+        if (plus <= 0)
+        {
+            plus = NewTabButton.DesiredSize.Width;
+        }
+
+        double forPills = Math.Max(0, available - plus);
+        if (Math.Abs(TabStripScroller.MaxWidth - forPills) > 0.5)
+        {
+            TabStripScroller.MaxWidth = forPills;
+        }
+
+        var chrome = new List<double>(TabInfos.Count);
+        foreach (TabInfo info in TabInfos)
+        {
+            if (TabStrip.ItemContainerGenerator.ContainerFromItem(info) is not FrameworkElement container ||
+                FirstText(container) is not { } title ||
+                container.ActualWidth <= 0 ||
+                title.ActualWidth <= 0)
+            {
+                return; // not laid out yet: the next pass has the widths
+            }
+
+            chrome.Add(Math.Max(0, container.ActualWidth - title.ActualWidth));
+        }
+
+        double width = TabStripLayout.TitleWidth(forPills, chrome);
+        if (Math.Abs(PillTitleWidth - width) > 0.01)
+        {
+            PillTitleWidth = width;
+        }
+    }
+
+    /// <summary>The first text in a pill: its title (the badge's text comes after it).</summary>
+    private static TextBlock? FirstText(DependencyObject parent)
+    {
+        if (parent is TextBlock text)
+        {
+            return text;
+        }
+
+        int count = VisualTreeHelper.GetChildrenCount(parent);
+        for (int child = 0; child < count; child++)
+        {
+            if (FirstText(VisualTreeHelper.GetChild(parent, child)) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private void TabStripScroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is ScrollViewer scroller && e.Delta != 0 && scroller.ScrollableWidth > 0)
+        {
+            scroller.ScrollToHorizontalOffset(
+                Math.Clamp(scroller.HorizontalOffset - e.Delta, 0, scroller.ScrollableWidth));
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>Scrolls the active tab's pill into view (PLAN.md 7: the wheel and a selection scroll).</summary>
+    private void BringPillIntoView(SessionView view)
+    {
+        TabInfo? info = TabInfos.FirstOrDefault(candidate => ReferenceEquals(candidate.View, view));
+        if (info is null)
+        {
+            return;
+        }
+
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (TabStrip.ItemContainerGenerator.ContainerFromItem(info) is FrameworkElement container)
+            {
+                container.BringIntoView();
+            }
+        });
     }
 
     /// <summary>
@@ -110,6 +222,7 @@ public partial class MainWindow : Window
 
         _active = view;
         view.RefreshFocus();
+        BringPillIntoView(view);
     }
 
     private void CycleTab(int delta)

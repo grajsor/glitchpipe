@@ -2000,6 +2000,92 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    /// <summary>
+    /// <c>+</c> never leaves the view however many tabs are open: the pill
+    /// titles shrink evenly to 40 DIP, then the strip scrolls and the active
+    /// pill is kept in view (PLAN.md 7).
+    /// </summary>
+    [TestMethod]
+    public async Task Many_tabs_keep_the_new_tab_button_reachable()
+    {
+        await using AppDriver app = await StartAsync();
+        app.Resize(1278, 800);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the first tab");
+
+        for (int count = 2; count <= 12; count++)
+        {
+            app.Invoke("NewTabButton");
+            await AppDriver.WaitAsync(() => app.Pills().Length == count, Short, $"tab {count}");
+            await ActivePillOnScreenAsync(app, count);
+            AssertPlusReachable(app, count);
+        }
+
+        // A resize does not re-scroll the strip (only a selection does): only
+        // + must still be reachable.
+        app.Resize(900, 520);
+        await Task.Delay(400);
+        AssertPlusReachable(app, 12);
+
+        app.Invoke("NewTabButton");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 13, Short, "the thirteenth tab");
+        await ActivePillOnScreenAsync(app, 13);
+        AssertPlusReachable(app, 13);
+    }
+
+    private static async Task ActivePillOnScreenAsync(AppDriver app, int pills)
+    {
+        AutomationElement plus = app.Get("NewTabButton");
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                AutomationElement[] now = app.Pills();
+                return now.Length > 0 &&
+                    !now[^1].Current.IsOffscreen &&
+                    now[^1].Current.BoundingRectangle.Right <= plus.Current.BoundingRectangle.Left + 2;
+            },
+            Short,
+            $"the active pill on screen beside + with {pills} tabs");
+    }
+
+    /// <summary>
+    /// <c>+</c> is on screen, inside the window and left of the caption
+    /// buttons; the active pill shows; no title is crushed below the 40 DIP
+    /// floor (a title whose whole text is shorter, such as <c>new</c>, is not
+    /// clipped by it; the floor itself is unit-tested in TabStripLayoutTests).
+    /// </summary>
+    private static void AssertPlusReachable(AppDriver app, int pills)
+    {
+        double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+        Rect window = app.Window.Current.BoundingRectangle;
+        AutomationElement plus = app.Get("NewTabButton");
+        Assert.IsFalse(plus.Current.IsOffscreen, $"{pills} tabs: + is off screen");
+        Rect button = plus.Current.BoundingRectangle;
+        Assert.IsTrue(
+            button.Left >= window.Left - 1 && button.Right <= window.Right + 1 &&
+            button.Top >= window.Top - 1 && button.Bottom <= window.Bottom + 1,
+            $"{pills} tabs: + at {button} is outside the window {window}");
+        double minimize = app.Get("MinimizeButton").Current.BoundingRectangle.Left;
+        Assert.IsTrue(
+            button.Right <= minimize + 1,
+            $"{pills} tabs: + ends at {button.Right:0}, under the caption buttons from {minimize:0}");
+
+        AutomationElement[] shown = app.Pills();
+        Assert.AreEqual(pills, shown.Length);
+        Assert.IsFalse(shown[^1].Current.IsOffscreen, $"{pills} tabs: the active pill is off screen");
+        foreach (AutomationElement pill in shown)
+        {
+            AutomationElement title = pill.FindFirst(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
+                ?? throw new InvalidOperationException($"a pill has no title: {AppDriver.PillText(pill)}");
+            double width = title.Current.BoundingRectangle.Width / scale;
+            bool shortText = title.Current.Name.Length <= 3;
+            Assert.IsTrue(
+                width >= (shortText ? 20 : 39),
+                $"{pills} tabs: pill title '{title.Current.Name}' is {width:0.0} DIP wide");
+        }
+    }
+
     [TestMethod]
     [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Cursor_blink_follows_the_windows_animation_setting()

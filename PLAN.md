@@ -860,6 +860,11 @@ defaults.
   drag does not select the tab; a press that moves less than Windows' drag
   distance is a click; losing the mouse mid-drag, or a tab opening or closing
   meanwhile (`Ctrl+Shift+T/W`), puts everything back. The order is not saved.
+  Pills shrink before the strip clips: a title is at most 120 px and shrinks
+  evenly with the space available, down to 40 px. Below that the strip scrolls
+  sideways — the wheel over it, the selected tab's pill brought into view, no
+  scroll bar drawn — so `+` stays reachable at the strip's right end however
+  many tabs are open. A trimmed title keeps the full name as its tooltip.
 - **Questions are asked in the app:** deleting a saved session, closing a
   connected tab and closing the window with connected tabs ask in the
   **header bar**, over the tab pills: the question in `Warn`, an action
