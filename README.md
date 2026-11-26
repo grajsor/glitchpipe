@@ -396,8 +396,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # dotnet test, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 50 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 64, with the 14 long-running core tests
+.\build.ps1 -Acceptance        # then the 51 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 65, with the 14 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
@@ -419,7 +419,7 @@ The fixture runs in WSL: four sshd instances (2222–2225), an xrdp server
 (3390) and a Kerberos realm. Its instances, keys and password, the test
 switches and how to run a single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 362 unit and live tests cover `known_hosts`, the allow-list as
+The 398 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
@@ -437,7 +437,7 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 64 acceptance tests (`TestCategory=Acceptance`, only with
+The 65 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The

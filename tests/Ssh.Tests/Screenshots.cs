@@ -56,10 +56,9 @@ public sealed class Screenshots
         try
         {
             app.Resize(1440, 860);
-            await app.ShowDrawerAsync();
-            await AppDriver.WaitAsync(() => app.DrawerSessionRow("pi5") is not null, TimeSpan.FromSeconds(10), "the saved sessions");
 
-            // The connect screen with a session picked and marked to connect at startup.
+            // The connect screen is the form alone, at full width, the drawer closed.
+            await app.HideDrawerAsync();
             await app.EditSavedAsync("nas");
             await AppDriver.WaitAsync(() => app.Value("UserField") == "admin", TimeSpan.FromSeconds(10), "the form");
             ((TogglePattern)app.Get("StartupCheck").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
@@ -68,17 +67,15 @@ public sealed class Screenshots
             await Task.Delay(500);
             Shot(app, Path.Combine(images, "connect-screen.png"));
 
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("FilterField"), TimeSpan.FromSeconds(10), "the Sessions page");
-            app.SelectDataItem("pi5");
-            await Task.Delay(400);
-            Shot(app, Path.Combine(images, "sessions-page.png"));
-            app.InvokeButton("Sessions");
-
+            // The drawer over a connected tab, its sessions in their folders.
             await app.EditSavedAsync("test server");
             await AppDriver.WaitAsync(() => app.Value("PortField") == "2222", TimeSpan.FromSeconds(10), "the test server in the form");
             app.SetValue("PasswordField", password);
             StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+            await app.ShowDrawerAsync();
+            await Task.Delay(600);
+            Shot(app, Path.Combine(images, "drawer.png"));
+
             Term page = await app.ActiveTerminalAsync();
             await page.RunAsync("htop");
             await Task.Delay(2500);
