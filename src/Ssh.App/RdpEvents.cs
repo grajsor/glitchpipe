@@ -11,7 +11,8 @@ namespace Ssh.App;
  - IMsTscAxEvents DIID {336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6}: OnConnected = 2,
    OnLoginComplete = 3, OnDisconnected = 4, OnWarning = 11 (deliberately not
    declared), OnFatalError = 10, OnAutoReconnecting = 17 (reason, attemptCount,
-   in/out continue), OnAutoReconnected = 33. OnAutoReconnecting2 = 34 is unused.
+   in/out continue), OnAutoReconnected = 33, OnFocusReleased = 23 (direction).
+   OnAutoReconnecting2 = 34 is unused.
  - The in/out continue argument is AutoReconnectContinueState, an int enum:
    autoReconnectContinueAutomatic = 0, autoReconnectContinueStop = 1,
    autoReconnectContinueManual = 2. It must not be marshalled as a BOOL:
@@ -75,6 +76,12 @@ public sealed class RdpEvents : IMsTscAxEvents
     /// <summary>The control reconnected; DISPID 33.</summary>
     public event Action? AutoReconnected;
 
+    /// <summary>
+    /// DISPID 23: the user pressed a release key (Ctrl+Alt+Home or
+    /// Ctrl+Alt+Right) and the control asks the app to take the keyboard back.
+    /// </summary>
+    public event Action<int>? FocusReleased;
+
     void IMsTscAxEvents.OnConnected()
     {
         RdpTrace.Write("connected");
@@ -114,6 +121,12 @@ public sealed class RdpEvents : IMsTscAxEvents
         RdpTrace.Write("auto-reconnected");
         AutoReconnected?.Invoke();
     }
+
+    void IMsTscAxEvents.OnFocusReleased(int direction)
+    {
+        RdpTrace.Write($"focus-released direction={direction}");
+        FocusReleased?.Invoke(direction);
+    }
 }
 
 /// <summary>The connection point's dispinterface; internal because the sink is the public type.</summary>
@@ -136,6 +149,9 @@ internal interface IMsTscAxEvents
 
     [DispId(17)]
     void OnAutoReconnecting(int disconnectReason, int attemptCount, ref int continueStatus);
+
+    [DispId(23)]
+    void OnFocusReleased(int direction);
 
     [DispId(33)]
     void OnAutoReconnected();

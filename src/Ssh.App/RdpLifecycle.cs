@@ -109,6 +109,17 @@ public sealed class RdpLifecycle
         }
     }
 
+    /// <summary>
+    /// The message for a failure Windows has no words for; null to keep
+    /// Windows' description. 2055 is the control's "logon failed": the user
+    /// name or password was refused (GetErrorDescription returns nothing).
+    /// </summary>
+    public static string? FailureText(int reason) => reason switch
+    {
+        2055 => "login failed",
+        _ => null,
+    };
+
     /// <summary>The user cancelled the control's reconnect: a normal end.</summary>
     public void StopReconnecting()
     {

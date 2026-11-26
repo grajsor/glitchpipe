@@ -194,14 +194,17 @@ public sealed class WindowsRdpTests
     }
 
     [TestMethod]
-    public async Task A_wrong_password_ends_with_the_message_and_no_prompt()
+    [DataRow("", "-wrong", DisplayName = "wrong password")]
+    [DataRow("-nosuchuser", "", DisplayName = "unknown user")]
+    public async Task Wrong_credentials_say_login_failed_with_no_prompt(string userSuffix, string passwordSuffix)
     {
-        await using AppDriver app = await StartAsync(Host, RdpPort, User, Password + "-wrong");
+        await using AppDriver app = await StartAsync(Host, RdpPort, User + userSuffix, Password + passwordSuffix);
         bool ended = await WatchAsync(app, TimeSpan.FromSeconds(90), () =>
             CredentialPromptOpen() || (app.IsShown("ConnectButton") && app.Text("MessageLine").Length > 0));
         Assert.IsFalse(CredentialPromptOpen(), "Windows' credential prompt stays closed");
         Assert.IsTrue(ended, $"a wrong password ends the attempt: {Status(app)}");
         Assert.IsTrue(Pill(app).EndsWith("failed", StringComparison.Ordinal), Status(app));
+        Assert.AreEqual("login failed", app.Text("MessageLine"), TraceText());
         Assert.IsTrue(app.Get("ConnectButton").Current.IsEnabled, "Connect is usable again");
     }
 
@@ -546,6 +549,7 @@ public sealed class WindowsRdpTests
 
     [DllImport("user32.dll")]
     private static extern uint MapVirtualKey(uint code, uint mapType);
+
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

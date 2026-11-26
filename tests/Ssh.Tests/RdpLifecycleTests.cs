@@ -227,6 +227,15 @@ public sealed class RdpLifecycleTests
     public void A_normal_end_is_worded_from_its_extended_reason(int extended, string expected) =>
         Assert.AreEqual(expected, RdpLifecycle.NormalEndText(extended));
 
+    /// <summary>Windows has no description for reason 2055 (logon failed, seen 2026-11-26).</summary>
+    [TestMethod]
+    public void A_rejected_logon_says_login_failed() =>
+        Assert.AreEqual("login failed", RdpLifecycle.FailureText(2055));
+
+    [TestMethod]
+    public void Other_failures_keep_windows_words() =>
+        Assert.IsNull(RdpLifecycle.FailureText(516));
+
     [TestMethod]
     public void An_unknown_extended_reason_leaves_the_wording_to_windows() =>
         Assert.IsNull(RdpLifecycle.NormalEndText(4360));

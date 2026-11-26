@@ -5,6 +5,8 @@
              xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
              Background="Black"
              SizeChanged="RdpView_SizeChanged"
+             Focusable="True"
+             FocusVisualStyle="{x:Null}"
              automation:AutomationProperties.Name="Remote desktop"
              automation:AutomationProperties.AutomationId="RdpSurface">
     <Grid x:Name="Surface">

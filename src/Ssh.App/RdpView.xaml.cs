@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -50,6 +51,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         _control.Events.AutoReconnecting += OnAutoReconnecting;
         _control.Events.AutoReconnected += OnAutoReconnected;
         _control.Events.FatalError += OnFatalError;
+        _control.Events.FocusReleased += OnFocusReleased;
         _life.PhaseChanged += OnPhaseChanged;
         _life.Ended += OnEnded;
         Host.Child = _control;
@@ -104,6 +106,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         _control.Events.AutoReconnecting -= OnAutoReconnecting;
         _control.Events.AutoReconnected -= OnAutoReconnected;
         _control.Events.FatalError -= OnFatalError;
+        _control.Events.FocusReleased -= OnFocusReleased;
         _life.PhaseChanged -= OnPhaseChanged;
         _life.Ended -= OnEnded;
         Host.Child = null;
@@ -390,8 +393,29 @@ public sealed partial class RdpView : UserControl, IDisposable
         RdpTrace.Write($"extended-reason {extended}");
         string description = RdpLifecycle.IsNormalEnd(reason) && RdpLifecycle.NormalEndText(extended) is { } normal
             ? normal
-            : _control.DescribeDisconnect(reason);
+            : RdpLifecycle.FailureText(reason) ?? _control.DescribeDisconnect(reason);
         _life.Disconnected(reason, description);
+    }
+
+    /// <summary>
+    /// The control's release key: the keyboard comes back to the app, so its
+    /// shortcuts (Ctrl+Tab and the rest) work again; a click into the desktop
+    /// hands it back. Posted: the control is still inside its key handling.
+    /// </summary>
+    private void OnFocusReleased(int direction)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (!_disposed)
+            {
+                _ = Keyboard.Focus(this);
+            }
+        });
     }
 
     private void OnFatalError(int errorCode)

@@ -12,6 +12,7 @@ public sealed class RdpEventsTests
     private static readonly int[] ReconnectArgs = [2308, 3];
     private static readonly int[] DisconnectedArgs = [3];
     private static readonly int[] FatalErrorArgs = [7];
+    private static readonly int[] FocusReleasedArgs = [1];
 
     [TestMethod]
     public void Auto_reconnecting_is_told_to_continue_automatically()
@@ -38,6 +39,23 @@ public sealed class RdpEventsTests
 
         Assert.AreEqual(0, hr);
         Assert.AreEqual(1, calls);
+    }
+
+    /// <summary>
+    /// The control's release key (Ctrl+Alt+Home, Ctrl+Alt+Right) only asks the
+    /// container to take the keyboard back; without this event nothing happens.
+    /// </summary>
+    [TestMethod]
+    public void Focus_released_is_delivered_with_its_direction()
+    {
+        var events = new RdpEvents();
+        int? direction = null;
+        events.FocusReleased += value => direction = value;
+
+        int hr = DispatchCall.Invoke(events, RdpEvents.EventsIid, 23, FocusReleasedArgs, null, out _);
+
+        Assert.AreEqual(0, hr, "DISPID 23 is declared; DISP_E_MEMBERNOTFOUND would drop the key");
+        Assert.AreEqual(1, direction);
     }
 
     [TestMethod]
