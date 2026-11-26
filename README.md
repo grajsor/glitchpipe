@@ -429,7 +429,7 @@ field at the **absolute path** of `tests\sshd\out\client_ed25519` (or
 `client_ecdsa384`, `client_rsa3072`, `client_ed25519_enc`); those keys are
 not in the `~/.ssh/id_*` list.
 
-The 356 unit and live tests cover `known_hosts`, the allow-list as
+The 360 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
