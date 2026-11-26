@@ -1749,6 +1749,35 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    /// <summary>
+    /// Closing the last tab leaves a fresh one: only the window's own close
+    /// quits the app (PLAN.md 7). Needs no server.
+    /// </summary>
+    [TestMethod]
+    public async Task Closing_the_last_tab_leaves_a_fresh_tab()
+    {
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the first tab");
+        app.SetValue("TargetField", "typed.example");
+
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        await Task.Delay(1000);
+
+        Assert.IsFalse(app.HasExited, "closing the last tab does not quit the app");
+        Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "an unconnected tab closes without asking");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "a fresh tab in its place");
+        Assert.AreEqual(string.Empty, app.Value("TargetField"), "the new tab is fresh, not the old form");
+        Assert.IsTrue(app.IsShown("ConnectButton"), "the fresh tab shows the connect form");
+
+        // The host field is an editable combo box: the focus is in its text box.
+        await AppDriver.WaitAsync(
+            () => AutomationElement.FocusedElement is { } focused &&
+                (focused.Current.AutomationId == "TargetField" ||
+                 TreeWalker.ControlViewWalker.GetParent(focused)?.Current.AutomationId == "TargetField"),
+            Short,
+            "the fresh tab's host field to have the focus");
+    }
+
     [TestMethod]
     [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Cursor_blink_follows_the_windows_animation_setting()
@@ -2511,16 +2540,16 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(0, NewWidth % 2);
         Assert.AreEqual(0, NewHeight % 2);
 
-        // Closing the connected tab leaves the app up: open another first.
-        app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a second tab");
+        // Closing the only, connected tab asks, then leaves a fresh tab: the
+        // app stays up (PLAN.md 7).
+        Assert.AreEqual(1, app.Pills().Length);
         AppDriver.Click(app.CloseTabButtons()[0]);
         Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the rdp tab closed");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton") && app.Pills().Length == 1, Short, "a fresh tab");
         Assert.IsFalse(app.HasExited, "the app is still up");
         Assert.IsNull(app.Dialog(), "no error dialog");
-        Assert.IsTrue(app.IsShown("ConnectButton"), "the remaining tab is usable");
+        Assert.AreEqual(string.Empty, app.Value("TargetField"), "the fresh tab's form is empty");
     }
 
     /// <summary>
