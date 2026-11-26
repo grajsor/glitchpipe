@@ -249,9 +249,11 @@ keep your own `known_hosts` untouched, start the exe with
       not.
 - [ ] **A real `~/.ssh/config`:** copy yours, point `SSH_CONFIG` at the copy
       and import; the preview matches `ssh -G`.
-- [ ] **A real Windows host over RDP:** the certificate warning can be read and
+- [x] **A real Windows host over RDP:** the certificate warning can be read and
       answered; `keys` `here`, `on the remote` and `full screen only` behave as
-      named.
+      named. *2026-11-26, Windows 11, by the user: Alt+Tab and the Windows key
+      act locally with `here`, on the remote with `on the remote`; `full screen
+      only` acts like `here`, as the app has no full screen (PLAN.md 3.13).*
 - [x] **RDP wrong password:** the control's message shows, and the tab returns
       to the connect screen. *2026-11-26, Windows 11: Windows' credential
       prompt opened at first; it is now switched off and

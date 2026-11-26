@@ -397,6 +397,10 @@ instead of stretched: a resize sets the remote resolution.
   `{clipboard, drives, printers, smartCards, audio: here|remote|off, keys:
   here|remote|fullScreen}`. The defaults follow `mstsc` (clipboard and
   printers on, drives and smart cards off, audio here, keys **remote**).
+  `keys` decides where Windows' key combinations (Alt+Tab, the Windows key)
+  go while the remote desktop has the keyboard. The app has no full-screen
+  mode, so `fullScreen` behaves as `here` (checked 2026-11-26); it is kept
+  because `mstsc` and SecureCRT use it and imported sessions keep it.
   Auth is a password only; key path, terminal, font and the SSH-only advanced
   options are refused for an RDP session, not silently cleared.
 - **Password:** Windows Credential Manager, target `rdp:user@host:port` with
@@ -895,6 +899,12 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 Nothing planned. Later, if asked: nested folders, SFTP as a second view,
 host certificates. The benchmark check after the connection options is in
 `documentation/BENCHMARKS.md` (2026-11-22).
+
+A full-screen mode for RDP tabs, if asked: left out of the first RDP design
+on purpose, so it is a round of its own through this file first (how to enter
+and leave it when the remote desktop has the keyboard, the tab bar, which
+monitor, the control's own full screen and connection bar). It would also
+give `keys = fullScreen` its meaning.
 
 RDP loose ends from the 2026-11-26 checks against Windows 11, none blocking:
 
