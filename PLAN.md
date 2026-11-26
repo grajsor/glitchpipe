@@ -420,9 +420,11 @@ instead of stretched: a resize sets the remote resolution.
   with a `failed` badge and the control's one-line description, and any tunnel
   port closes. A disconnect reason 1, 2 or 3 (the control's documented
   non-errors: a log-off or a controlled disconnect) ends the tab `closed` with
-  the description in grey; every other reason is `failed`. Either way a
-  disconnect puts its own description on the message line and returns to the
-  connect screen.
+  the description in grey; every other reason is `failed`. The exception is a
+  resize reconnect in flight: that `disconnected` is the reconnect itself, the
+  tab does not end, and the 30 s guard decides. When a disconnect ends the tab,
+  it puts its own description on the message line and returns to the connect
+  screen.
 - **Measured against the fixture (xrdp 0.10.1, 2026-11-25):** the control
   reports `can-auto-reconnect false` and never fires `LoginComplete`; a
   dropped connection ends at once with reason 2308, with no retry sequence. A
@@ -437,6 +439,9 @@ instead of stretched: a resize sets the remote resolution.
   `can-auto-reconnect true|false`) and the resize attempts (`resize in-place
   {W}x{H}`, `resize reconnect-started {W}x{H}`, `resize reconnect-blocked
   {W}x{H}`). It is off unless set and never writes a password, user or target.
+  The append is synchronous on the thread that raises the event; this is the
+  one intentional exception to the no-blocking-I/O rule, for an opt-in
+  diagnostic path only.
   `SSH_RDP_RESIZE=reconnect` is a test hook: it makes every resize take the
   reconnect path, as a server with no display-control channel would; it is not
   for normal use.
