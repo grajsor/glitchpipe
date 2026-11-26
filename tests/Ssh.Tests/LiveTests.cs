@@ -793,6 +793,8 @@ public sealed class LiveTests
             $"{PasswordUser}@{TestHost}:{ModernPort}",
             new AuthRequest { Kind = AuthKind.Key, KeyPath = KeyPath("client_ed25519") });
         var tunnel = new Session();
+        bool tunnelLost = false;
+        tunnel.TunnelLost += _ => tunnelLost = true;
         int port;
         try
         {
@@ -821,6 +823,69 @@ public sealed class LiveTests
         }
 
         Assert.IsFalse(PortIsOpen("127.0.0.1", port), "disposing the session closes the tunnel");
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        Assert.IsFalse(tunnelLost, "disposing a healthy tunnel is not a lost jump connection");
+    }
+
+    [TestMethod]
+    public async Task A_dropped_jump_connection_reports_the_tunnel_lost()
+    {
+        await using var relay = new TcpRelay(TestHost, ModernPort);
+        string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub"))
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        Assert.IsTrue(hostKey.Length >= 2, "the fixture's ed25519 public key has a type and a blob");
+        string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+        var jump = new JumpHost(
+            "modern",
+            $"{PasswordUser}@127.0.0.1:{relay.Port}",
+            new AuthRequest { Kind = AuthKind.Key, KeyPath = KeyPath("client_ed25519") });
+        var tunnel = new Session();
+        var lost = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int raised = 0;
+        tunnel.TunnelLost += reason =>
+        {
+            Interlocked.Increment(ref raised);
+            lost.TrySetResult(reason);
+        };
+        int port;
+        try
+        {
+            port = await tunnel.OpenTunnelAsync(
+                jump,
+                "127.0.0.1",
+                KeyboardPort,
+                knownHosts,
+                _ => true);
+
+            relay.StopListening();
+            relay.Drop();
+            string reason = string.Empty;
+            bool reported = true;
+            try
+            {
+                reason = await lost.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            catch (TimeoutException)
+            {
+                reported = false;
+            }
+
+            Assert.IsTrue(reported, "TunnelLost is raised within 5 s of the jump connection dropping");
+            Assert.IsFalse(string.IsNullOrWhiteSpace(reason), "the lost tunnel names a reason");
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            Assert.AreEqual(1, Volatile.Read(ref raised), "TunnelLost is raised exactly once");
+        }
+        finally
+        {
+            await tunnel.DisposeAsync();
+        }
+
+        for (int i = 0; i < 20 && PortIsOpen("127.0.0.1", port); i++)
+        {
+            await Task.Delay(100);
+        }
+
+        Assert.IsFalse(PortIsOpen("127.0.0.1", port), "the tunnel port closes within 2 s of disposing the session");
     }
 
     [TestMethod]

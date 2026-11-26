@@ -380,7 +380,12 @@ public sealed class WindowsRdpTests
 
         relay.StopListening();
         relay.Drop();
-        await EndsFailedAfterReconnectingAsync(app);
+        var watch = Stopwatch.StartNew();
+        bool ended = await WatchAsync(app, TimeSpan.FromSeconds(15), () => app.IsShown("ConnectButton"));
+        Log($"connect screen after {watch.Elapsed.TotalSeconds:0.0} s (ended={ended})");
+        Assert.IsTrue(ended, $"the tab ends within 15 s of the jump host dropping: {Status(app)}");
+        Assert.IsTrue(Pill(app).EndsWith("failed", StringComparison.Ordinal), Status(app));
+        StringAssert.StartsWith(app.Text("MessageLine"), "jump host jump: ");
         await AppDriver.WaitAsync(() => !IsPortOpen(port), TimeSpan.FromSeconds(10), "the tunnel port to close");
     }
 

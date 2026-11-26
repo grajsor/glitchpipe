@@ -75,6 +75,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private Session? _session;
     private RdpView? _rdpView;
     private Session? _rdpTunnel;
+    private Action<string>? _rdpTunnelLost;
+    private string _rdpJumpName = string.Empty;
     private string _rdpVia = string.Empty;
     private TerminalControl? _terminal;
     private HwndHost? _terminalHost;
@@ -1737,6 +1739,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         DisposeRdpTunnel();
         _rdpTunnel = tunnel;
+        _rdpJumpName = session.Jump;
+        if (tunnel is not null)
+        {
+            Session watched = tunnel;
+            _rdpTunnelLost = reason => OnRdpTunnelLost(watched, reason);
+            tunnel.TunnelLost += _rdpTunnelLost;
+        }
+
         _rdpVia = via;
 
         var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default);
@@ -1807,6 +1817,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
+        // The tunnel is the tab's only way to the host. When the control ends
+        // the tab because the local tunnel died, its generic network message
+        // blames the remote computer; the jump host is what went away.
+        if (_rdpTunnel is { } tunnel && _rdpJumpName.Length > 0)
+        {
+            if (!tunnel.TunnelConnected)
+            {
+                end = new RdpEnd($"jump host {_rdpJumpName}: {tunnel.TunnelLostReason}", Failed: true);
+            }
+        }
+
         _connected = false;
         _connecting = false;
         ConnectButton.IsEnabled = true;
@@ -1830,14 +1851,48 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         TargetField.Focus();
     }
 
+    /// <summary>
+    /// The jump connection under this tab's tunnel died. Raised on a
+    /// thread-pool thread, so the tab work is dispatched to the UI thread; the
+    /// event names the tunnel it belongs to, and a tab whose tunnel has been
+    /// replaced or disposed ignores it. Ending goes through
+    /// <see cref="OnRdpEnded"/>, which disposes the surface and the tunnel and
+    /// closes the local port.
+    /// </summary>
+    private void OnRdpTunnelLost(Session tunnel, string reason)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+        {
+            if (_disposed || !ReferenceEquals(tunnel, _rdpTunnel))
+            {
+                return;
+            }
+
+            OnRdpEnded(new RdpEnd($"jump host {_rdpJumpName}: {reason}", Failed: true));
+        });
+    }
+
     /// <summary>The tunnel lives exactly as long as the tab's rdp connection.</summary>
     private void DisposeRdpTunnel()
     {
         Session? tunnel = _rdpTunnel;
+        Action<string>? lost = _rdpTunnelLost;
         _rdpTunnel = null;
+        _rdpTunnelLost = null;
+        _rdpJumpName = string.Empty;
         _rdpVia = string.Empty;
         if (tunnel is not null)
         {
+            if (lost is not null)
+            {
+                tunnel.TunnelLost -= lost;
+            }
+
             _ = DisposeSessionAsync(tunnel);
         }
     }

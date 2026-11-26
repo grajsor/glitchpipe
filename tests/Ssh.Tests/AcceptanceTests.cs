@@ -3340,13 +3340,14 @@ public sealed partial class AcceptanceTests
         int tunnelPort = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
         Assert.IsTrue(IsPortOpen(tunnelPort), "the tunnel is listening while the tab is open");
 
+        int disconnectsBefore = Regex.Count(TraceText(tracePath), @"disconnected reason=");
         Note($"ssh_kill.sh: {Fixture("ssh_kill.sh").Trim()}");
         var watch = Stopwatch.StartNew();
         string status = string.Empty;
         string message = string.Empty;
         string pill = string.Empty;
         bool portClosed = false;
-        while (watch.Elapsed < TimeSpan.FromMinutes(5))
+        while (watch.Elapsed < TimeSpan.FromSeconds(20))
         {
             app.AnswerRdpCertificateIfShown();
             status = app.Text("StatusLine");
@@ -3363,14 +3364,16 @@ public sealed partial class AcceptanceTests
         }
 
         string trace = TraceText(tracePath);
-        Note($"tunnel drop: status='{status}' message='{message}' pill='{pill}' portOpen={!portClosed} trace:\n{trace}");
+        int disconnects = Regex.Count(trace, @"disconnected reason=") - disconnectsBefore;
+        Note($"tunnel drop after {watch.Elapsed.TotalSeconds:0.0} s: status='{status}' message='{message}' pill='{pill}' portOpen={!portClosed} disconnected={disconnects} trace:\n{trace}");
         Assert.IsFalse(status.StartsWith("reconnecting", StringComparison.Ordinal),
             $"the tab was still on 'reconnecting' at the deadline; trace:\n{trace}");
         Assert.IsTrue(portClosed, $"the tunnel port {tunnelPort} is closed after the tab ended; trace:\n{trace}");
         Assert.IsTrue(app.IsShown("ConnectButton"), $"the connect screen is back; trace:\n{trace}");
         Assert.IsTrue(pill.EndsWith("failed", StringComparison.Ordinal),
             $"the drop is a failure; pill '{pill}', trace:\n{trace}");
-        Assert.AreNotEqual(string.Empty, message, $"the message line is not empty; trace:\n{trace}");
+        StringAssert.StartsWith(message, "jump host modern: ");
+        Assert.IsTrue(disconnects <= 1, $"the control reports the dead tunnel at most once; trace:\n{trace}");
         Assert.IsFalse(app.HasExited, "the app is still up");
     }
 
