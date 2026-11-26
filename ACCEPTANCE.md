@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # tests, publish, then the 49 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 63, with the 14 long-running core tests
+.\build.ps1 -Acceptance               # tests, publish, then the 50 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 64, with the 14 long-running core tests
 ```
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -76,8 +76,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The list groups by folder and connects with the session's terminal type | `Connect_screen_lists_folders_and_connects_with_terminal` |
 | The row menu: Connect, Connect in New Tab, Duplicate, Delete (Cancel default), Show in Sessions | `Console_list_menu_acts` |
 | Save by typing a name into the form | `Save_by_typing_a_name_works` |
-| A connected tab is all terminal: nothing takes the keyboard, so a Tab key press reaches the shell (bash completes `ech`) and the focus stays in the terminal | `Connected_tab_is_all_terminal_and_tab_completes` |
+| A connected tab is all terminal: nothing takes the keyboard, so a Tab key press reaches the shell (bash completes `ech`) and the focus stays in the terminal; the arrow keys, Home, End, Page Up and Page Down reach it (`ESC [ A` …, `ESC O A` in application cursor mode, Up recalls the last command) and the focus stays | `Connected_tab_is_all_terminal_and_tab_completes` |
 | Closing the last tab leaves a fresh tab with an empty form and the host field focused; the app does not quit | `Closing_the_last_tab_leaves_a_fresh_tab` |
+| Dragging a pill reorders the tabs and the window's own order (closing picks the new neighbour); past the end it lands first or last; a drag does not select; a press on × that moves reorders nothing; a click and then a hover along the strip drags nothing; a tab closed while a pill is held ends the drag with nothing moved and the app up | `Tab_pills_reorder_by_dragging` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
 | Startup sessions open in their own tabs; one without a saved password waits in its tab | `Startup_sessions_connect_in_their_own_tabs` |
@@ -224,12 +225,19 @@ keep your own `known_hosts` untouched, start the exe with
       opens one, `Ctrl+Shift+W` on a connected tab asks in the header bar,
       `Ctrl+Shift+C` / `Ctrl+Shift+V` copy and paste. `Shift+Tab` reaches
       the server as `ESC [ Z` (in bash, `cat -v` then `Shift+Tab` shows
-      `^[[Z`) and the focus stays in the terminal.
+      `^[[Z`) and the focus stays in the terminal. `Ctrl`, `Shift` and
+      `Alt` with the arrows reach the server (in bash, `cat -v` shows
+      `^[[1;5A`, `^[[1;2A`, `^[[1;3A`) and the focus stays in the terminal.
 - [ ] **Zoom keys while the terminal has focus:** `Ctrl` with numpad `+`/`-`
       and with the main-row plus/minus grow and shrink the font a point at a
       time (the shell sees nothing); `Ctrl+0` goes back to the tab's size.
 - [ ] **The mouse on tabs:** middle-click a pill, its menu (`Close tab`,
-      `Duplicate tab`); a connected tab asks first.
+      `Duplicate tab`); a connected tab asks first. A drag reorders the tabs:
+      the pill follows the pointer and the others slide aside; with Windows'
+      animation effects off they jump instead; `Alt+Tab` mid-drag puts every
+      pill back; after a drop `Alt+1` picks the new first tab. A 3 px move is
+      a click (the tab is selected and the order unchanged), and a press on
+      the pill's × that moves closes nothing.
 - [ ] **Shift inside a program that takes the mouse:** in
       `tmux -f /dev/null new \; set -g mouse on`, `Shift`+drag,
       `Shift`+click and `Shift`+double-click copy instead of going to tmux,

@@ -1655,6 +1655,37 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    /// <summary>
+    /// The arrow keys and the navigation cluster are the shell's too. Left to
+    /// WPF, Up was focus navigation and moved the focus to the header's
+    /// Settings. The page's shell has <c>PS1='$ '</c>.
+    /// </summary>
+    internal static async Task ArrowKeysReachTheShellAsync(AppDriver app, Term page)
+    {
+        (int Vk, int Scan)[] keys = [(0x26, 0x48), (0x28, 0x50), (0x27, 0x4D), (0x25, 0x4B), (0x24, 0x47), (0x23, 0x4F), (0x21, 0x49), (0x22, 0x51)];
+        await page.RunAsync("read -rsn26 k; printf 'keys:%q\\n' \"$k\"");
+        foreach ((int vk, int scan) in keys)
+        {
+            await page.KeyAsync(vk, scan, extended: true);
+        }
+
+        await page.WaitForAsync(@"keys:$'\E[A\E[B\E[C\E[D\E[H\E[F\E[5~\E[6~'");
+        Assert.AreEqual(page.Hwnd, app.FocusedHwnd(), "an arrow key moved the focus out of the terminal");
+
+        // The control's own encoding is kept: application cursor mode sends ESC O A.
+        await page.RunAsync("printf '\\e[?1h'; read -rsn3 k; printf '\\e[?1l'; printf 'app:%q\\n' \"$k\"");
+        await page.KeyAsync(0x26, 0x48, extended: true);
+        await page.WaitForAsync(@"app:$'\EOA'");
+
+        // And what the user does: Up brings back the last command.
+        await page.RunAsync("echo hist-$((6*7))");
+        await page.WaitForAsync("\nhist-42");
+        await page.KeyAsync(0x26, 0x48, extended: true);
+        await page.EnterAsync();
+        await AppDriver.WaitAsync(() => page.Text().Split('\n').Count(line => line == "hist-42") == 2, TimeSpan.FromSeconds(10), "Up and Enter ran the command again");
+        Assert.AreEqual(page.Hwnd, app.FocusedHwnd(), "the focus is still in the terminal");
+    }
+
     [TestMethod]
     public async Task Connected_tab_is_all_terminal_and_tab_completes()
     {
@@ -1682,6 +1713,8 @@ public sealed partial class AcceptanceTests
             await page.TypeAsync(" tab-$((6*7))");
             await page.EnterAsync();
             await page.WaitForAsync("tab-42");
+
+            await ArrowKeysReachTheShellAsync(app, page);
 
             // Duplicate tab connects a second tab like the first.
             await app.OpenContextMenuAsync(app.Pills()[0]);
@@ -1760,6 +1793,211 @@ public sealed partial class AcceptanceTests
                  TreeWalker.ControlViewWalker.GetParent(focused)?.Current.AutomationId == "TargetField"),
             Short,
             "the fresh tab's host field to have the focus");
+    }
+
+    private static async Task<Term> VisibleTerminalAsync(AppDriver app, string what)
+    {
+        try
+        {
+            return await app.ActiveTerminalAsync();
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException(
+                $"{what}: no visible terminal; pills [{string.Join(" | ", app.PillNames())}], " +
+                $"status '{app.Text("StatusLine")}', confirm bar {app.IsShown("ConfirmCancelButton")}",
+                ex);
+        }
+    }
+
+    private static readonly string[] StartedTabOrder = ["sshtest@127.0.0.1 tab", "sshtest@localhost tab", "new tab"];
+    private static readonly string[] TabOrderAfterDragging = ["sshtest@localhost tab", "new tab", "sshtest@127.0.0.1 tab"];
+    private static readonly string[] TabOrderAfterClosing = ["sshtest@127.0.0.1 tab", "sshtest@localhost tab"];
+
+    /// <summary>
+    /// Posts a drag until the expected pill order appears. WPF sometimes drops
+    /// mouse messages posted to a window (for instance while the desktop is
+    /// locked, or the real pointer is elsewhere); retrying the same gesture
+    /// separates that from a broken drag. Three losses fail the test.
+    /// </summary>
+    private async Task DragPillUntilAsync(AppDriver app, int index, double dx, string[] expected, string what)
+    {
+        for (int attempt = 1; attempt <= 3; attempt++)
+        {
+            app.BringToFront();
+            await Task.Delay(150);
+            await app.DragAsync(app.Pills()[index], dx);
+            if (await OrderReachedAsync(app, expected, TimeSpan.FromSeconds(5)))
+            {
+                return;
+            }
+
+            Note($"{what}: the posted drag did not reach the app (attempt {attempt} of 3)");
+        }
+
+        throw new TimeoutException(
+            $"{what}: three posted drags; pills [{string.Join(" | ", app.PillNames())}]");
+    }
+
+    private static async Task<bool> OrderReachedAsync(AppDriver app, string[] expected, TimeSpan timeout)
+    {
+        try
+        {
+            await AppDriver.WaitAsync(
+                () => string.Join("|", app.PillNames()) == string.Join("|", expected),
+                timeout,
+                "the pill order");
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// A pill can be pressed, held and dragged to another place in the strip,
+    /// and the window's own order moves with it (PLAN.md 7). The
+    /// mouse is posted to the app's own window, never sent with SendInput.
+    /// </summary>
+    [TestMethod]
+    public async Task Tab_pills_reorder_by_dragging()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("echo tab-a");
+            await page.WaitForAsync("tab-a");
+
+            app.Invoke("NewTabButton");
+            await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the second tab");
+            _ = await app.ConnectAsync("sshtest@localhost:2222", password: Password);
+            Term second = await VisibleTerminalAsync(app, "the second tab");
+            await second.RunAsync("echo tab-b");
+            await second.WaitForAsync("tab-b");
+
+            app.Invoke("NewTabButton");
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 3 && app.Text("StatusLine") == "not connected",
+                Short,
+                "a new active tab");
+
+            await AppDriver.WaitAsync(
+                () => string.Join("|", app.PillNames()) == string.Join("|", StartedTabOrder),
+                Short,
+                "the three pills' names");
+            string[] names = app.PillNames();
+            CollectionAssert.AreEqual(StartedTabOrder, names, $"after the third tab: [{string.Join(" | ", names)}]");
+            Assert.AreEqual("not connected", app.Text("StatusLine"), "the new tab is the active one");
+
+            // Posted mouse input needs the app's own window in front; a real
+            // press would activate it, a posted one cannot.
+            app.BringToFront();
+            await Task.Delay(200);
+
+            // A press on × that moves reorders nothing and closes nothing.
+            await app.DragAsync(app.CloseTabButtons()[0], 60);
+            names = app.PillNames();
+            CollectionAssert.AreEqual(StartedTabOrder, names, $"after the press on ×: [{string.Join(" | ", names)}]");
+            Assert.AreEqual(3, app.Pills().Length, "the × did not close the tab");
+            Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "a moved press on × asks nothing");
+
+            // Past the end: the first pill lands last, and a drag never selects.
+            Rect first = app.Pills()[0].Current.BoundingRectangle;
+            Rect last = app.Pills()[2].Current.BoundingRectangle;
+            Note($"dragging pill 0 by {(last.Right - (first.X + (first.Width / 2))) + 200:0} px");
+            await DragPillUntilAsync(
+                app,
+                0,
+                (last.Right - (first.X + (first.Width / 2))) + 200,
+                TabOrderAfterDragging,
+                "the dragged pill to land last");
+            names = app.PillNames();
+            CollectionAssert.AreEqual(TabOrderAfterDragging, names, $"after the past-the-end drag: [{string.Join(" | ", names)}]");
+            Assert.AreEqual("not connected", app.Text("StatusLine"), "the drag did not select a tab");
+
+            // A click, then the hand moves along the strip with no button held
+            // (on its way to Settings, say): nothing is dragged. Once the
+            // click left the strip thinking the button was still down, and the
+            // pill followed the pointer. Right after a drag that landed, so
+            // posted presses are reaching the app and the step tests something.
+            Rect clicked = app.Pills()[0].Current.BoundingRectangle;
+            await app.ClickThenHoverAsync(app.Pills()[0], app.Pills()[2].Current.BoundingRectangle.Right - clicked.X);
+            Rect hovered = app.Pills()[0].Current.BoundingRectangle;
+            Assert.AreEqual(clicked.X, hovered.X, 2, $"the clicked pill followed the pointer, from x {clicked.X:0} to {hovered.X:0}");
+            names = app.PillNames();
+            CollectionAssert.AreEqual(TabOrderAfterDragging, names, $"after a click and a hover: [{string.Join(" | ", names)}]");
+
+            // A 3 px move is a click is in ACCEPTANCE.md's By hand list: WPF
+            // buttons ignore mouse presses posted to the window (the + button
+            // does not react either), so only a real hand can show the click.
+
+            // The window's order moved too: close the middle tab (the new one)
+            // and the tab now at index 1, the 127.0.0.1 one, is shown. With
+            // Tabs unmoved it would be the localhost tab.
+            AppDriver.Click(app.Pills()[1]);
+            await Task.Delay(200);
+            AppDriver.Click(app.CloseTabButtons()[1]);
+            await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the middle tab to close");
+            Term shown = await VisibleTerminalAsync(app, "the tab after closing");
+            Assert.IsTrue(await shown.ContainsAsync("tab-a"), "closing picked the tab now at the same index");
+
+            // And back to the front.
+            Rect front = app.Pills()[0].Current.BoundingRectangle;
+            Rect moving = app.Pills()[1].Current.BoundingRectangle;
+            await DragPillUntilAsync(
+                app,
+                1,
+                -(((moving.X + (moving.Width / 2)) - front.X) + 50),
+                TabOrderAfterClosing,
+                "the dragged pill to land first");
+            string[] final = app.PillNames();
+            CollectionAssert.AreEqual(TabOrderAfterClosing, final, $"after the drag back to the front: [{string.Join(" | ", final)}]");
+
+            // A tab closed while a pill is held (Ctrl+Shift+W does it from the
+            // keyboard; here the third pill's × through UI Automation) ends the
+            // drag: nothing moves, and the drop's old places never reach the
+            // window's order, where they used to throw and end the app. The
+            // held pill has to be seen following the pointer first, or the
+            // posted press missed and the close would test nothing.
+            bool heldDrag = false;
+            for (int attempt = 1; attempt <= 3 && !heldDrag; attempt++)
+            {
+                app.Invoke("NewTabButton");
+                await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "a third tab again");
+                app.BringToFront();
+                await Task.Delay(200);
+                Rect held = app.Pills()[0].Current.BoundingRectangle;
+                Rect end = app.Pills()[2].Current.BoundingRectangle;
+                await app.DragAsync(
+                    app.Pills()[0],
+                    (end.Right - (held.X + (held.Width / 2))) + 50,
+                    whileHeld: async () =>
+                    {
+                        try
+                        {
+                            await AppDriver.WaitAsync(
+                                () => app.Pills()[0].Current.BoundingRectangle.X != held.X,
+                                TimeSpan.FromSeconds(2),
+                                "the held pill to follow the pointer");
+                            heldDrag = true;
+                        }
+                        catch (TimeoutException)
+                        {
+                            Note($"the mid-drag close: the posted drag did not reach the app (attempt {attempt} of 3)");
+                        }
+
+                        AppDriver.Click(app.CloseTabButtons()[2]);
+                        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the third tab to close mid-drag");
+                    });
+                Assert.IsFalse(app.HasExited, "closing a tab mid-drag ended the app");
+                final = app.PillNames();
+                CollectionAssert.AreEqual(TabOrderAfterClosing, final, $"after a tab closed mid-drag: [{string.Join(" | ", final)}]");
+                Assert.AreEqual(held.X, app.Pills()[0].Current.BoundingRectangle.X, 2, "the held pill went back to its place");
+            }
+
+            Assert.IsTrue(heldDrag, "the mid-drag close never had a drag to close under");
+        }
     }
 
     [TestMethod]

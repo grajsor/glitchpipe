@@ -276,6 +276,89 @@ internal sealed class AppDriver : IAsyncDisposable
             .Select(e => e.Current.Name)
             .Where(n => n.Length > 0));
 
+    /// <summary>The pills' accessible names, in strip order.</summary>
+    public string[] PillNames() => [.. Pills().Select(pill => pill.Current.Name)];
+
+    /// <summary>
+    /// Drags an element: a press at its centre, eight moves 15 ms apart and a
+    /// release <paramref name="dx"/>/<paramref name="dy"/> screen pixels away,
+    /// posted to the app's own window as client coordinates (never OS input).
+    /// </summary>
+    /// <param name="whileHeld">Runs after the moves, with the button still
+    /// down, before the release.</param>
+    public async Task DragAsync(AutomationElement element, double dx, double dy = 0, Func<Task>? whileHeld = null)
+    {
+        (IntPtr hwnd, NativePoint start, NativePoint end) = ClientPoints(element, dx, dy);
+        _ = PostMessage(hwnd, WmMouseMove, 0, Point(start.X, start.Y));
+        await Task.Delay(15);
+        _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(start.X, start.Y));
+        await Task.Delay(15);
+        await MoveAsync(hwnd, start, end, MkLButton);
+        if (whileHeld is not null)
+        {
+            await whileHeld();
+        }
+
+        _ = PostMessage(hwnd, WmLButtonUp, 0, Point(end.X, end.Y));
+        await Task.Delay(400); // the pills' 150 ms slide and the reorder
+    }
+
+    /// <summary>
+    /// A plain click at an element's centre (press and release in place),
+    /// then the pointer moves <paramref name="dx"/> screen pixels with no
+    /// button held, as a hand heading for another control does.
+    /// </summary>
+    public async Task ClickThenHoverAsync(AutomationElement element, double dx)
+    {
+        (IntPtr hwnd, NativePoint start, NativePoint end) = ClientPoints(element, dx, 0);
+        _ = PostMessage(hwnd, WmMouseMove, 0, Point(start.X, start.Y));
+        await Task.Delay(15);
+        _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(start.X, start.Y));
+        await Task.Delay(15);
+        _ = PostMessage(hwnd, WmLButtonUp, 0, Point(start.X, start.Y));
+        await Task.Delay(100);
+        await MoveAsync(hwnd, start, end, 0);
+        await Task.Delay(400); // as long as a drop would take
+    }
+
+    /// <summary>An element's centre and that point moved by (dx, dy), in the window's client pixels.</summary>
+    private (IntPtr Hwnd, NativePoint Start, NativePoint End) ClientPoints(AutomationElement element, double dx, double dy)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        Rect bounds = element.Current.BoundingRectangle;
+        var start = new NativePoint
+        {
+            X = (int)Math.Round(bounds.X + (bounds.Width / 2)),
+            Y = (int)Math.Round(bounds.Y + (bounds.Height / 2)),
+        };
+        var end = new NativePoint
+        {
+            X = (int)Math.Round(start.X + dx),
+            Y = (int)Math.Round(start.Y + dy),
+        };
+        var hwnd = new IntPtr(Window.Current.NativeWindowHandle);
+        if (!ScreenToClient(hwnd, ref start) || !ScreenToClient(hwnd, ref end))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+
+        return (hwnd, start, end);
+    }
+
+    /// <summary>Eight moves 15 ms apart from <paramref name="start"/> to <paramref name="end"/>.</summary>
+    private static async Task MoveAsync(IntPtr hwnd, NativePoint start, NativePoint end, int buttons)
+    {
+        for (int i = 1; i <= 8; i++)
+        {
+            _ = PostMessage(
+                hwnd,
+                WmMouseMove,
+                buttons,
+                Point(start.X + ((end.X - start.X) * i / 8.0), start.Y + ((end.Y - start.Y) * i / 8.0)));
+            await Task.Delay(15);
+        }
+    }
+
     public static void Click(AutomationElement element)
     {
         try
@@ -630,6 +713,24 @@ internal sealed class AppDriver : IAsyncDisposable
     [DllImport("user32.dll")]
     private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
 
+    private const uint WmMouseMove = 0x200;
+    private const uint WmLButtonDown = 0x201;
+    private const uint WmLButtonUp = 0x202;
+    private const int MkLButton = 1;
+
+    private static nint Point(double x, double y) => (nint)((((int)y & 0xFFFF) << 16) | ((int)x & 0xFFFF));
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ScreenToClient(IntPtr hwnd, ref NativePoint point);
+
     public bool HasExited => _process.HasExited;
 
     // ----------------------------------------------------------- terminal
@@ -888,18 +989,21 @@ internal sealed class Term
     /// Tab as a keyboard sends it: WM_KEYDOWN VK_TAB through the app's message
     /// loop, where WPF sees it before the terminal (unlike <see cref="TypeAsync"/>).
     /// </summary>
-    public Task TabAsync()
-    {
-        _ = PostMessage(Hwnd, WmKeyDown, 0x09, 0x000F0001);
-        _ = PostMessage(Hwnd, WmKeyUp, 0x09, unchecked((nint)0xC00F0001));
-        return Task.Delay(30);
-    }
+    public Task TabAsync() => KeyAsync(0x09, 0x0F);
 
     /// <summary>Esc as a key press (the control turns VK_ESCAPE into ESC).</summary>
-    public Task EscapeAsync()
+    public Task EscapeAsync() => KeyAsync(0x1B, 0x01);
+
+    /// <summary>
+    /// A key press as a keyboard sends it: WM_KEYDOWN and WM_KEYUP with the
+    /// scan code (and the extended-key bit for the navigation cluster),
+    /// through the app's message loop, where WPF sees it before the terminal.
+    /// </summary>
+    public Task KeyAsync(int virtualKey, int scanCode, bool extended = false)
     {
-        _ = PostMessage(Hwnd, WmKeyDown, 0x1B, 0x00010001);
-        _ = PostMessage(Hwnd, WmKeyUp, 0x1B, unchecked((nint)0xC0010001));
+        long down = 1 | ((long)scanCode << 16) | (extended ? 1L << 24 : 0);
+        _ = PostMessage(Hwnd, WmKeyDown, virtualKey, (nint)down);
+        _ = PostMessage(Hwnd, WmKeyUp, virtualKey, (nint)(down | 0xC0000000L));
         return Task.Delay(30);
     }
 

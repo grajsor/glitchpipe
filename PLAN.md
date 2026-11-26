@@ -172,7 +172,11 @@ or connecting, splits that into host, user and port.
 - **Save & Connect** saves, then connects with what was typed.
 - A connected tab is terminal and status line only. Tab and Shift+Tab go to
   the server (completion; HT and `ESC [ Z`), never to the window's focus
-  navigation. `exit` ends the session and shows the connect screen, still filled
+  navigation. So do the arrow keys, Home, End, Page Up and Page Down, plain
+  or with `Ctrl` and `Shift`, dispatched to the terminal itself so its
+  encoding is kept (`ESC O A` in application cursor mode); WPF's arrow-key
+  focus navigation moved the focus to the header's `Settings` (fixed
+  2026-11-26). `exit` ends the session and shows the connect screen, still filled
   in, where the form's **Save** keeps it; × on the tab closes it. (The status
   line's `Save` and `Disconnect` were removed on 2026-11-25: both repeated
   what the form, `exit` and × already do, and they took Tab from the shell.)
@@ -838,7 +842,13 @@ defaults.
   place, as SecureCRT (always the app's, so the remote never sees Esc+digit
   from them). Closing the last tab leaves a fresh one (the connect form,
   as `+` gives), asking first when it is connected; only the window's own
-  close (×, Alt+F4, the taskbar) quits the app, as in SecureCRT.
+  close (×, Alt+F4, the taskbar) quits the app, as in SecureCRT. A pill can be
+  dragged along the strip to reorder the tabs: it follows the pointer and the
+  others slide aside (150 ms, none with Windows' animations off); dropping it
+  moves the tab, so `Ctrl+Tab`, `Alt+1…9` and closing go by the new order. A
+  drag does not select the tab; a press that moves less than Windows' drag
+  distance is a click; losing the mouse mid-drag, or a tab opening or closing
+  meanwhile (`Ctrl+Shift+T/W`), puts everything back. The order is not saved.
 - **Questions are asked in the app:** deleting a saved session, closing a
   connected tab and closing the window with connected tabs ask in the
   **header bar**, over the tab pills: the question in `Warn`, an action

@@ -89,7 +89,7 @@
                       VerticalAlignment="Center"
                       shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <StackPanel Orientation="Horizontal">
-                        <ItemsControl ItemsSource="{Binding TabInfos}">
+                        <ItemsControl x:Name="TabStrip" ItemsSource="{Binding TabInfos}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <StackPanel Orientation="Horizontal" />
