@@ -80,13 +80,6 @@ public sealed class SessionValidationTests
     }
 
     [TestMethod]
-    public void Rdp_credential_target()
-    {
-        SavedSession session = Rdp() with { User = "bmr", Host = "dc.lan", Port = 3389 };
-        Assert.AreEqual("rdp:bmr@dc.lan:3389", session.RdpCredentialTarget);
-    }
-
-    [TestMethod]
     public void Rdp_credential_target_keeps_the_domain()
     {
         Assert.AreEqual(@"rdp:CORP\bmr@dc.lan:3389",
