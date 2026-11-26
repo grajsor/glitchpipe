@@ -824,7 +824,9 @@ defaults.
   connecting at once or asking for the password). `Ctrl+Shift+T/W`,
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, and `Alt+1` … `Alt+9` for the tab at that
   place, as SecureCRT (always the app's, so the remote never sees Esc+digit
-  from them). Closing the last tab closes the window.
+  from them). Closing the last tab leaves a fresh one (the connect form,
+  as `+` gives), asking first when it is connected; only the window's own
+  close (×, Alt+F4, the taskbar) quits the app, as in SecureCRT.
 - **Questions are asked in the app:** deleting a saved session, closing a
   connected tab and closing the window with connected tabs ask in the
   **header bar**, over the tab pills: the question in `Warn`, an action

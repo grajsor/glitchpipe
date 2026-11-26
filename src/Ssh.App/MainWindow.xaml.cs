@@ -123,16 +123,13 @@ public partial class MainWindow : Window
         SelectTab(Tabs[next]);
     }
 
+    /// <summary>
+    /// Closes a tab, asking first when it is connected. The last tab is
+    /// replaced by a fresh one (<see cref="RemoveTab"/>): only the window's own
+    /// close quits the app, as in SecureCRT.
+    /// </summary>
     private void CloseTab(SessionView view)
     {
-        if (Tabs.Count == 1)
-        {
-            // Like Windows Terminal: the last tab closes the window, which
-            // asks about a connected session itself.
-            Close();
-            return;
-        }
-
         if (view.IsConnected)
         {
             Ask("close this session?", "Close", () => RemoveTab(view));

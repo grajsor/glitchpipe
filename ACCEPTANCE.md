@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # tests, publish, then the 53 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 67, with the 14 long-running core tests
+.\build.ps1 -Acceptance               # tests, publish, then the 54 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 68, with the 14 long-running core tests
 ```
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -77,6 +77,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The row menu: Connect, Connect in New Tab, Duplicate, Delete (Cancel default), Show in Sessions | `Console_list_menu_acts` |
 | Save by typing a name into the form | `Save_by_typing_a_name_works` |
 | A connected tab is all terminal: nothing takes the keyboard, so a Tab key press reaches the shell (bash completes `ech`) and the focus stays in the terminal | `Connected_tab_is_all_terminal_and_tab_completes` |
+| Closing the last tab leaves a fresh tab with an empty form and the host field focused; the app does not quit | `Closing_the_last_tab_leaves_a_fresh_tab` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
 | Startup sessions open in their own tabs; one without a saved password waits in its tab | `Startup_sessions_connect_in_their_own_tabs` |
@@ -102,7 +103,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | RDP from the form: the protocol shows the RDP settings and hides the SSH fields, port 22 becomes 3389 only while it is the default, an empty user asks `login as`, the password is asked and saved under `rdp:user@host:port`, never the SSH target | `Rdp_from_the_form_asks_for_user_and_password` |
 | An RDP connection to a closed port shows the control's description with a `failed` pill, returns to the connect screen and re-enables Connect | `Rdp_a_refused_connection_says_why` |
 | RDP clipboard/printers/audio/keys round-trip through the form | `Rdp_settings_are_saved_from_the_form` |
-| An RDP tab fits the tab: the status size is even, at least 200 and matches the remote display; a resize changes both; closing it with another tab open leaves the app up | `Rdp_opens_a_saved_session_and_fits_the_tab` |
+| An RDP tab fits the tab: the status size is even, at least 200 and matches the remote display; a resize changes both; closing it, the only tab, asks and leaves a fresh tab, the app up | `Rdp_opens_a_saved_session_and_fits_the_tab` |
 | A window resized while an RDP tab is still connecting (the certificate question is up) is fitted once the desktop connects, in place, and the remote display matches | `Rdp_a_resize_while_connecting_is_fitted_once_connected` |
 | An RDP tab through an SSH jump: the jump's host key is asked first, then the certificate; the status ends `via modern (:port)`; closing the tab closes the tunnel | `Rdp_through_an_ssh_session` |
 | An RDP jump that is not an SSH session is refused; a password jump with no saved password is named | `An_rdp_jump_must_be_an_ssh_session`, `An_rdp_jump_without_a_saved_password_says_so` |
