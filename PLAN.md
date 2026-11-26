@@ -421,7 +421,12 @@ instead of stretched: a resize sets the remote resolution.
   `reconnecting` (with the control's attempt number: `reconnecting · attempt
   {n}`) or `resizing to {W}×{H} by reconnecting`, and then ends. The control's
   auto-reconnect question is answered `autoReconnectContinueAutomatic`, so its
-  own retries continue; `auto-reconnected` (or a second `connected` /
+  own retries continue, at most `MaxReconnectAttempts` = 3 times (a long drop
+  gives up in about 70 s instead of the control's 2½ minutes; a short one
+  came back on the first attempt in every Windows run). While it retries, the
+  control's surface is hidden, and with it Windows' own "Reconnecting" box: the
+  tab shows one line, `reconnecting · attempt {n} of 3`, and a `cancel` that
+  ends the tab `closed` with `you stopped reconnecting`; `auto-reconnected` (or a second `connected` /
   `login-complete`) returns the tab to `connected · rdp · …`. A drop the
   control gives up on fires `disconnected` while reconnecting: the tab ends
   with a `failed` badge and the control's one-line description, and any tunnel

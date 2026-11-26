@@ -83,6 +83,13 @@ public sealed class RdpControl : AxHost
     /// <summary>The HRESULT of the last failed in-place resize, for the status line and tests.</summary>
     public int LastDisplayError { get; private set; }
 
+    /// <summary>
+    /// How many times the control retries a lost connection. A short drop came
+    /// back on the first attempt in every run against Windows 11; three give up
+    /// in about 70 s instead of the control's own 2½ minutes.
+    /// </summary>
+    public const int MaxReconnectAttempts = 3;
+
     /// <summary>The control's events; attached to its connection point when the control is created.</summary>
     /// <remarks>Hides <see cref="System.ComponentModel.Component.Events"/>, which this class does not use.</remarks>
     public new RdpEvents Events { get; } = new();
@@ -113,6 +120,7 @@ public sealed class RdpControl : AxHost
         advanced.EnableCredSspSupport = true;
         advanced.AuthenticationLevel = 2;
         advanced.EnableAutoReconnect = true;
+        advanced.MaxReconnectAttempts = MaxReconnectAttempts;
 
         // A wrong password ends the tab with the control's message, and the
         // form asks again; Windows' own credential prompt would also hold the
@@ -238,6 +246,7 @@ public sealed class RdpControl : AxHost
             ["EnableCredSspSupport"] = (bool)advanced.EnableCredSspSupport,
             ["AuthenticationLevel"] = ToInt(advanced.AuthenticationLevel),
             ["EnableAutoReconnect"] = (bool)advanced.EnableAutoReconnect,
+            ["MaxReconnectAttempts"] = ToInt(advanced.MaxReconnectAttempts),
             ["AllowPromptingForCredentials"] = AllowPromptingForCredentials(ocx),
             ["DesktopScaleFactor"] = ToInt(extended.GetProperty("DesktopScaleFactor")),
             ["DeviceScaleFactor"] = ToInt(extended.GetProperty("DeviceScaleFactor")),

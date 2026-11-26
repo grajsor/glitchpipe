@@ -455,7 +455,7 @@ setting; but each test window takes focus, so don't type while they run. The
 flood of output, five tabs, copy gestures, cursor blink, a dropped RDP
 connection and tunnel) are also
 `TestCategory=Regression` and run only with `-Full`. [ACCEPTANCE.md](ACCEPTANCE.md) maps every behaviour to its test and
-lists what needs a person. The 9 Windows RDP tests (`TestCategory=WindowsRdp`,
+lists what needs a person. The 10 Windows RDP tests (`TestCategory=WindowsRdp`,
 only with `SSH_WINRDP_HOST` set) run the RDP side against a real Windows host.
 
 The app reads these variables so tests never touch your own files or wait for

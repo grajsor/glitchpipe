@@ -409,13 +409,14 @@ public sealed partial class RdpView : UserControl, IDisposable
             return;
         }
 
+        ShowReconnecting(phase == RdpPhase.Reconnecting);
         switch (phase)
         {
             case RdpPhase.Connected:
                 StatusChanged?.Invoke(ConnectedStatus());
                 break;
             case RdpPhase.Reconnecting:
-                StatusChanged?.Invoke($"reconnecting · attempt {_life.ReconnectAttempt}");
+                StatusChanged?.Invoke(ReconnectingText.Text);
                 break;
             case RdpPhase.ResizeReconnecting:
                 RdpFit pending = _pendingFit ?? _currentFit;
@@ -423,6 +424,31 @@ public sealed partial class RdpView : UserControl, IDisposable
                 break;
             default:
                 break;
+        }
+    }
+
+    /// <summary>
+    /// While the control reconnects, its surface (and with it Windows' own
+    /// "Reconnecting" box) is hidden and the tab says so in one line with a
+    /// cancel. Hidden, not collapsed: the control keeps its size and keeps
+    /// reconnecting.
+    /// </summary>
+    private void ShowReconnecting(bool reconnecting)
+    {
+        // The control raises one more attempt than its limit just before it
+        // gives up; "attempt 4 of 3" would be shown for that moment.
+        int attempt = Math.Min(_life.ReconnectAttempt, RdpControl.MaxReconnectAttempts);
+        ReconnectingText.Text = $"reconnecting · attempt {attempt} of {RdpControl.MaxReconnectAttempts}";
+        Host.Visibility = reconnecting ? Visibility.Hidden : Visibility.Visible;
+        Reconnecting.Visibility = reconnecting ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void CancelReconnectButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_disposed)
+        {
+            RdpTrace.Write("reconnect cancelled");
+            _life.StopReconnecting();
         }
     }
 

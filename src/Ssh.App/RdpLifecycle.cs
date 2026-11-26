@@ -109,6 +109,15 @@ public sealed class RdpLifecycle
         }
     }
 
+    /// <summary>The user cancelled the control's reconnect: a normal end.</summary>
+    public void StopReconnecting()
+    {
+        if (Phase == RdpPhase.Reconnecting)
+        {
+            End(new RdpEnd("you stopped reconnecting", false));
+        }
+    }
+
     /// <summary>The user closed the tab; it ends quietly.</summary>
     public void Close()
     {

@@ -192,8 +192,9 @@ the jump host.
 |---|---|
 | Connects, Windows reports the logon (`login-complete`), resizes in place | `Connects_logs_on_and_resizes_in_place` |
 | A window resized under the certificate question is fitted after the logon, never reported blocked | `A_resize_while_connecting_waits_for_the_logon` |
-| A short drop shows `reconnecting · attempt N`, the control reconnects (`auto-reconnected`), and resizing works again | `A_short_drop_reconnects_and_resizes_again` |
-| A long drop: the control retries, never disconnects between attempts, and the tab ends `failed` | `A_long_drop_ends_the_tab_failed` |
+| A short drop shows the tab's own `reconnecting · attempt N of 3` line with a cancel (not Windows' box), the control reconnects (`auto-reconnected`), and resizing works again | `A_short_drop_reconnects_and_resizes_again` |
+| A long drop: the control retries at most 3 times, never disconnects between attempts, and the tab ends `failed` | `A_long_drop_ends_the_tab_failed` |
+| Cancel on the reconnecting line ends the tab `closed`, `you stopped reconnecting` | `Cancelling_a_reconnect_closes_the_tab` |
 | A wrong password ends `failed` with Windows' message, and Windows' credential prompt stays closed | `A_wrong_password_ends_with_the_message_and_no_prompt` |
 | A `DOMAIN\user` session finds its saved password | `A_domain_user_finds_its_saved_password` |
 | `logoff` and `tsdiscon` inside the session end the tab `closed`, worded by the app | `Ending_the_session_from_inside_closes_the_tab` |

@@ -142,11 +142,13 @@ public sealed class WindowsRdpTests
         bool sawReconnecting = false;
         bool back = await WatchAsync(app, TimeSpan.FromSeconds(150), () =>
         {
-            sawReconnecting |= app.Text("StatusLine").StartsWith("reconnecting · attempt ", StringComparison.Ordinal);
+            sawReconnecting |= app.Text("StatusLine").StartsWith("reconnecting · attempt ", StringComparison.Ordinal) &&
+                app.Text("RdpReconnectingText") == app.Text("StatusLine") && app.IsShown("RdpCancelReconnectButton");
             return (IsConnected(app) && TraceText().Contains("auto-reconnected", StringComparison.Ordinal)) || app.IsShown("ConnectButton");
         });
         Assert.IsTrue(back && IsConnected(app), $"the tab comes back after a short drop: {Status(app)}");
-        Assert.IsTrue(sawReconnecting, "the status showed the reconnect attempt");
+        Assert.IsTrue(sawReconnecting, "the tab showed its own reconnecting line with a cancel");
+        Assert.IsFalse(app.IsShown("RdpReconnectingText"), "the line goes once the desktop is back");
         StringAssert.Contains(TraceText(), "auto-reconnecting reason=", "the control asked whether to continue");
 
         string before = app.Text("StatusLine");
@@ -168,6 +170,27 @@ public sealed class WindowsRdpTests
         relay.StopListening();
         relay.Drop();
         await EndsFailedAfterReconnectingAsync(app);
+    }
+
+    [TestMethod]
+    public async Task Cancelling_a_reconnect_closes_the_tab()
+    {
+        await using var relay = new TcpRelay(Host, RdpPort);
+        await using AppDriver app = await StartAsync("127.0.0.1", relay.Port, User, Password);
+        await ConnectedAsync(app);
+        await LoggedOnAsync();
+        await Task.Delay(5000);
+
+        relay.StopListening();
+        relay.Drop();
+        Assert.IsTrue(await WatchAsync(app, TimeSpan.FromSeconds(30), () => app.IsShown("RdpCancelReconnectButton")),
+            $"the reconnecting line offers cancel: {Status(app)}");
+        app.Invoke("RdpCancelReconnectButton");
+        Assert.IsTrue(await WatchAsync(app, TimeSpan.FromSeconds(10), () => app.IsShown("ConnectButton")),
+            $"cancel ends the tab at once: {Status(app)}");
+        Assert.IsTrue(Pill(app).EndsWith("closed", StringComparison.Ordinal), $"cancelling is not a failure: {Status(app)}");
+        Assert.AreEqual("you stopped reconnecting", app.Text("MessageLine"));
+        Assert.IsTrue(app.Get("ConnectButton").Current.IsEnabled, "Connect is usable again");
     }
 
     [TestMethod]
@@ -343,12 +366,16 @@ public sealed class WindowsRdpTests
     private async Task EndsFailedAfterReconnectingAsync(AppDriver app)
     {
         bool sawReconnecting = false;
-        bool ended = await WatchAsync(app, TimeSpan.FromMinutes(8), () =>
+        var watch = Stopwatch.StartNew();
+        bool ended = await WatchAsync(app, TimeSpan.FromMinutes(4), () =>
         {
-            sawReconnecting |= app.Text("StatusLine").StartsWith("reconnecting · attempt ", StringComparison.Ordinal);
+            string status = app.Text("StatusLine");
+            sawReconnecting |= status.StartsWith("reconnecting · attempt ", StringComparison.Ordinal);
+            Assert.IsFalse(status.StartsWith($"reconnecting · attempt {RdpControl.MaxReconnectAttempts + 1}", StringComparison.Ordinal), status);
             return app.IsShown("ConnectButton");
         });
-        Assert.IsTrue(ended, $"the tab ends once the control gives up: {Status(app)}");
+        Log($"gave up after {watch.Elapsed.TotalSeconds:0} s");
+        Assert.IsTrue(ended, $"the tab ends once the control gives up, {RdpControl.MaxReconnectAttempts} attempts: {Status(app)}");
         Assert.IsTrue(sawReconnecting, "the status showed the reconnect attempts");
         Assert.IsTrue(Pill(app).EndsWith("failed", StringComparison.Ordinal), Status(app));
         Assert.AreNotEqual(string.Empty, app.Text("MessageLine"));

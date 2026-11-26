@@ -231,6 +231,34 @@ public sealed class RdpLifecycleTests
     public void An_unknown_extended_reason_leaves_the_wording_to_windows() =>
         Assert.IsNull(RdpLifecycle.NormalEndText(4360));
 
+    [TestMethod]
+    public void Cancelling_a_reconnect_closes_the_tab()
+    {
+        var observed = new Observed();
+        observed.Life.LoggedIn();
+        observed.Life.AutoReconnecting(1);
+        observed.Life.StopReconnecting();
+        Assert.AreEqual("you stopped reconnecting|closed", observed.EndedText);
+        Assert.AreEqual(RdpPhase.Ended, observed.Life.Phase);
+
+        // The disconnect the cancel causes does not end the tab twice.
+        observed.Life.Disconnected(1, "x");
+        Assert.AreEqual(1, observed.Ends.Count);
+    }
+
+    [TestMethod]
+    [DataRow(RdpPhase.Connecting)]
+    [DataRow(RdpPhase.Connected)]
+    [DataRow(RdpPhase.ResizeReconnecting)]
+    public void Cancelling_outside_a_reconnect_does_nothing(RdpPhase phase)
+    {
+        var observed = new Observed();
+        DriveTo(observed.Life, phase);
+        observed.Life.StopReconnecting();
+        Assert.AreEqual(phase, observed.Life.Phase);
+        Assert.AreEqual(string.Empty, observed.EndedText);
+    }
+
     private static void DriveTo(RdpLifecycle life, RdpPhase phase)
     {
         switch (phase)
