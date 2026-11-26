@@ -386,9 +386,10 @@ instead of stretched: a resize sets the remote resolution.
   installed `mstscax.dll`'s type library (`LoadTypeLibEx`) and recorded, with
   its date, in the header comments of `RdpControl.cs` and `RdpEvents.cs`. A
   value that differs on another Windows is measured and recorded, not
-  guessed. The event sink is tested through real `IDispatch::Invoke`
-  (`DispatchCall`), because calling the C# method directly would skip the
-  marshalling where such bugs live (a `ref bool` that meant "stop").
+  guessed (how to read it: TOOLING.md). The event sink is tested through
+  real `IDispatch::Invoke` (`DispatchCall`), because calling the C# method
+  directly would skip the marshalling where such bugs live (a `ref bool` that
+  meant "stop").
 
 - **Saved fields:** name, folder, host, port (default 3389), user (`empty`
   always asks; `DOMAIN\user` and `user@domain` are typed as is), startup,
@@ -852,15 +853,14 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
   changing system settings, so Kerberos live tests make their tokens with MIT
   GSS-API in WSL (`tests/sshd/gss_client.sh`, `AuthRequest.KerberosContext`).
 - **Acceptance,** the real exe driven through UI Automation and posted window
-  messages, never OS input, never a changed system setting. A test host that
-  cannot reach WSL can set `SSH_FIXTURE_DIRECT=1` (the fixture started
-  beforehand; only the scripts that report state work, over the fixture's SSH
-  port); the usual cause is a Low integrity label (ACCEPTANCE.md, Run).
+  messages, never OS input, never a changed system setting.
 - **Windows host,** opt-in: `WindowsRdpTests` drive the RDP side against a
   real Windows RDP host, which the xrdp fixture cannot stand in for
   (ACCEPTANCE.md, "Against a real Windows host").
 - **Public types only:** there is no `InternalsVisibleTo`, so a type a test
   needs is public (`RdpEvents`, `RdpLifecycle`, `RdpDisplay`, …).
+- **Running them** (commands, the fixture, switches, the machines):
+  [TOOLING.md](TOOLING.md#tests).
 - **Isolation:** tests point `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`,
   `SSH_SETTINGS`, `SSH_CONFIG`, `SSH_KEY_DIR` and `SSH_CREDENTIAL_PREFIX` at
   their own folder and `SSH_AUTH_SOCK` at their own agent (`TestAgent`) or at
@@ -893,7 +893,8 @@ Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md):
 ## 11. Next
 
 Nothing planned. Later, if asked: nested folders, SFTP as a second view,
-host certificates.
+host certificates. The benchmark check after the connection options is in
+`documentation/BENCHMARKS.md` (2026-11-22).
 
 RDP loose ends from the 2026-11-26 checks against Windows 11, none blocking:
 
@@ -907,5 +908,4 @@ RDP loose ends from the 2026-11-26 checks against Windows 11, none blocking:
   `InvalidOperationException`, not `RuntimeBinderException` or
   `InvalidCastException`.
 - A server that cannot resize in place has only been simulated
-  (`SSH_RDP_RESIZE=reconnect`); no older Windows server was available. The benchmark check after the connection options is in
-`documentation/BENCHMARKS.md` (2026-11-22).
+  (`SSH_RDP_RESIZE=reconnect`); no older Windows server was available.

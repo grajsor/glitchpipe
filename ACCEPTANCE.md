@@ -28,12 +28,9 @@ put back in full around the copy and paste tests. Two tests stop and restart
 the fixture (`down.sh` / `up.sh`). Tests marked **R** are the long-running
 core tests (`TestCategory=Regression`) and run only with `-Full`.
 
-If the tests cannot start WSL (`Wsl/E_ACCESSDENIED`), cannot write `%TEMP%`,
-or fail on native dialogs' default buttons, check the checkout's integrity
-label: a workspace once used by a sandbox can carry a Low mandatory label,
-which `testhost.exe` and every build output inherit (TOOLING.md). Reset it
-and the plain commands work:
-`icacls <checkout> /setintegritylevel "(OI)(CI)Medium" /T /C` (2026-11-26).
+How to run one test, the switches, and what to check when the tests cannot
+start WSL or write `%TEMP%` (a Low integrity label) are in
+[TOOLING.md](TOOLING.md#tests).
 
 ## Security
 
@@ -173,27 +170,9 @@ state.
 ## Against a real Windows host
 
 `WindowsRdpTests` (`TestCategory=WindowsRdp`) check what only a real Windows
-RDP host shows. They are skipped unless the host is named; the published exe
-is driven like the acceptance tests, and a TCP relay in front of the host
-makes the network drops. The host's session is logged off and reconnected
-over and over: use a test account nobody works in. Each test writes its log
-and RDP trace under `SSH_WINRDP_OUT`.
-
-```powershell
-.\build.ps1 -NoTest -NoUpdateCheck
-$env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
-$env:SSH_WINRDP_HOST = '<host>'; $env:SSH_WINRDP_USER = '<user>'; $env:SSH_WINRDP_PASSWORD = '<password>'
-$env:SSH_WINRDP_DOMAIN_USER = '<DOMAIN or COMPUTERNAME>\<user>'   # optional
-$env:SSH_WINRDP_JUMP = '<user>@<ssh host>'                        # optional, with:
-$env:SSH_WINRDP_JUMP_HOSTKEY = 'ssh-ed25519 AAAA…'                 #   its host key
-$env:SSH_WINRDP_JUMP_KEY = "$HOME\.ssh\id_ed25519"                 #   a key it accepts
-$env:SSH_WINRDP_AGENT = '\.\pipe\openssh-ssh-agent'               #   for an encrypted key
-dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter TestCategory=WindowsRdp
-```
-
-The test process (`testhost.exe`) and `Ssh.App.exe` both need to reach the
-host. Last run: 2026-11-26, Windows 11 Enterprise, through a Raspberry Pi as
-the jump host.
+RDP host shows. They are skipped unless a host is named; how to run them is in
+[TOOLING.md](TOOLING.md#windows-host-tests). Last run: 2026-11-26, Windows 11
+Enterprise, through a Raspberry Pi as the jump host.
 
 | Behaviour | Test |
 |---|---|

@@ -7,7 +7,7 @@
 #   .\build.ps1 -Acceptance        # then the 53 non-Regression UI acceptance tests (opens windows)
 #   .\build.ps1 -Acceptance -Full  # all 67, with the 14 long-running core tests
 #
-# The exe is self-contained single-file win-x64 (see README "Publish" for why
+# The exe is self-contained single-file win-x64 (see TOOLING.md "Publish" for why
 # IncludeAllContentForSelfExtract is required on .NET 11 WPF).
 param(
     [switch]$NoTest,
