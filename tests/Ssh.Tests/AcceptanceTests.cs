@@ -1902,17 +1902,6 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual(3, app.Pills().Length, "the × did not close the tab");
             Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "a moved press on × asks nothing");
 
-            // A click, then the hand moves along the strip with no button held
-            // (on its way to Settings, say): nothing is dragged. Once the
-            // click left the strip thinking the button was still down, and the
-            // pill followed the pointer.
-            Rect clicked = app.Pills()[0].Current.BoundingRectangle;
-            await app.ClickThenHoverAsync(app.Pills()[0], app.Pills()[2].Current.BoundingRectangle.Right - clicked.X);
-            Rect hovered = app.Pills()[0].Current.BoundingRectangle;
-            Assert.AreEqual(clicked.X, hovered.X, 2, $"the clicked pill followed the pointer, from x {clicked.X:0} to {hovered.X:0}");
-            names = app.PillNames();
-            CollectionAssert.AreEqual(StartedTabOrder, names, $"after a click and a hover: [{string.Join(" | ", names)}]");
-
             // Past the end: the first pill lands last, and a drag never selects.
             Rect first = app.Pills()[0].Current.BoundingRectangle;
             Rect last = app.Pills()[2].Current.BoundingRectangle;
@@ -1926,6 +1915,18 @@ public sealed partial class AcceptanceTests
             names = app.PillNames();
             CollectionAssert.AreEqual(TabOrderAfterDragging, names, $"after the past-the-end drag: [{string.Join(" | ", names)}]");
             Assert.AreEqual("not connected", app.Text("StatusLine"), "the drag did not select a tab");
+
+            // A click, then the hand moves along the strip with no button held
+            // (on its way to Settings, say): nothing is dragged. Once the
+            // click left the strip thinking the button was still down, and the
+            // pill followed the pointer. Right after a drag that landed, so
+            // posted presses are reaching the app and the step tests something.
+            Rect clicked = app.Pills()[0].Current.BoundingRectangle;
+            await app.ClickThenHoverAsync(app.Pills()[0], app.Pills()[2].Current.BoundingRectangle.Right - clicked.X);
+            Rect hovered = app.Pills()[0].Current.BoundingRectangle;
+            Assert.AreEqual(clicked.X, hovered.X, 2, $"the clicked pill followed the pointer, from x {clicked.X:0} to {hovered.X:0}");
+            names = app.PillNames();
+            CollectionAssert.AreEqual(TabOrderAfterDragging, names, $"after a click and a hover: [{string.Join(" | ", names)}]");
 
             // A 3 px move is a click is in ACCEPTANCE.md's By hand list: WPF
             // buttons ignore mouse presses posted to the window (the + button
