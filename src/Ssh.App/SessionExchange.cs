@@ -79,7 +79,7 @@ public sealed record SessionExchangeFile(IReadOnlyList<ImportCandidate> Candidat
 /// <summary>
 /// The file Export writes and Import reads (PLAN.md 4.3):
 /// <c>{"format":"shh-sessions","version":2,"exported":…,"sessions":[…],"secrets":{…}}</c>.
-/// Sessions are the objects of <c>sessions.json</c> version 3. Passwords
+/// Sessions are the objects of <c>sessions.json</c> version 4. Passwords
 /// leave Credential Manager only inside <c>secrets</c>, and only when asked.
 /// Version 1 files are still read.
 /// </summary>

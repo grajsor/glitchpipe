@@ -539,12 +539,13 @@ instead of stretched: a resize sets the remote resolution.
 
 ### 4.1 `sessions.json`
 
-`%APPDATA%\ssh\sessions.json`, version 3. It holds what was typed, never a
+`%APPDATA%\ssh\sessions.json`, version 4. It holds what was typed, never a
 secret.
 
 ```json
 {
-  "version": 3,
+  "version": 4,
+  "folders": ["empty-one", "home", "work"],
   "sessions": [
     {
       "name": "nas", "folder": "home", "host": "nas.lan", "port": 22,
@@ -566,8 +567,9 @@ secret.
 
 | Field | Rule |
 |---|---|
+| `folders` | every folder, empty ones included, 1–40 characters each without control characters, unique ignoring case, first spelling kept; sorted ignoring case |
 | `name` | trimmed, 1–60 characters, no control characters, unique ignoring case; display only, never a path |
-| `folder` | trimmed, 0–40 characters, no control characters; empty is no folder. Folders compare ignoring case; the first spelling saved is kept |
+| `folder` | trimmed, 0–40 characters, no control characters; empty is no folder. Empty or one of `folders`; folders compare ignoring case and the first spelling saved is kept |
 | `host` | 1–253 characters, what `Session.ParseTarget` accepts; IPv6 without brackets |
 | `port` | 1–65535, default 22 |
 | `user` | 0–64 characters; no whitespace, `@`, `:` or control characters. Empty: `askUser` decides (3.2) |
@@ -591,20 +593,29 @@ secret.
 
 - Version 1 files (`target`, `auth`, `keyPath`) are read: the target is
   split, folder empty, terminal `xterm-256color`. Version 2 files are read as
-  before, all `ssh`. Nothing is written on load; the first save copies the file
-  to `sessions.v1.json` / `sessions.v2.json`, once, then writes version 3.
+  before, all `ssh`, and both take their folders from their sessions. Version
+  3 files are read as before and also take their folders from their sessions.
+  Nothing is written on load; the first save copies the file to
+  `sessions.v1.json` / `sessions.v2.json` / `sessions.v3.json`, once, then
+  writes version 4 with the folders it found.
 - An RDP session's SSH-only fields (terminal, key path, fonts, keepalive,
   compression, environment, forwards, proxy, X11, agent and Kerberos
   delegation) must be empty or default; the file is refused, not silently
   changed. A jump host must be an `ssh` session, for either protocol.
+- A session's `folder` must be empty or listed in `folders`, and no folder may
+  be listed twice; a file where either breaks is refused like a malformed one.
 - A malformed file or an unknown version shows one `Bad` sentence and saving
   stays off until it is fixed; the file is never overwritten.
 - Writes are atomic (temporary file, then replace), only on an explicit
   action. Every write first checks that the file is unchanged since it was
   loaded; if not: `sessions.json changed outside this window · reload to see
   it`.
-- At most 100 sessions. A folder exists while a session is in it; renaming a
-  folder rewrites its sessions in one write, merging into an existing folder.
+- At most 100 sessions. A folder exists once it is created and stays when its
+  last session leaves it, so empty folders persist. Each of these is one
+  write: creating a folder, renaming a folder (merging into an existing one
+  and rewriting its sessions), moving a session to a folder or to no folder,
+  and deleting a folder. Deleting a folder moves its sessions to the top
+  level; it never deletes a session or a saved password.
 
 ### 4.2 The Sessions page
 
