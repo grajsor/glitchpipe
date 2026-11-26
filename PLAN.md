@@ -617,7 +617,24 @@ secret.
   and deleting a folder. Deleting a folder moves its sessions to the top
   level; it never deletes a session or a saved password.
 
-### 4.2 The Sessions page
+### 4.2 The drawer and the Sessions page
+
+The `>_ ssh v0.1` corner is a button (`Saved sessions`). It slides the saved
+sessions out over the content area, from the left: 300 px wide and as tall as
+the content area, a popup (a window of its own) so it can sit over the native
+terminal and the remote desktop without resizing either. It slides in over
+150 ms, ease-out, and appears at once with Windows' animations off. Opening it
+focuses the filter. `Ctrl+Shift+O` toggles it too, from a terminal included; a
+double-click on the corner does not maximize the window.
+
+It closes with the corner's button, Escape, a click outside it, a tab
+selection or a new or closed tab, `Sessions`/`Settings` opening, and the
+window moving, resizing, minimizing or losing activation. None of these
+changes a session: no SSH window-change, no RDP resize.
+
+The tree, the folder actions and the settings/import/export popups arrive with
+the drawer's next changes; until then `Sessions` in the header still opens the
+page described here.
 
 `Sessions` in the header opens a page over the tabs; terminals keep running
 behind it, hidden (the native window cannot draw over the page).
@@ -814,8 +831,9 @@ defaults.
   Colours 16–255 are the xterm cube and grey ramp; 24-bit colour passes
   through exactly.
 - **Keys:** every key goes to the remote, `Esc`, `Ctrl+C` and `Alt+…`
-  included, except the app's own: copy and paste below, the tab keys (7) and
-  zoom.
+  included, except the app's own: copy and paste below, the tab keys (7), zoom
+  and `Ctrl+Shift+O`, which opens and closes the drawer (4.2) from a terminal
+  too.
 - **Zoom:** `Ctrl` with plus or minus (numpad or main row) or `Ctrl`+wheel
   makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back
   to the tab's size. As in Windows Terminal: per tab, never saved, kept over

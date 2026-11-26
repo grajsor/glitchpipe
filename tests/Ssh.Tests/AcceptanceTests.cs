@@ -545,7 +545,7 @@ public sealed partial class AcceptanceTests
                 (double px, double py) = page.CellCenter("intr-14", 0);
                 await page.RightClickAsync(px, py, shift: true);
                 await PasteBoxAsync(app);
-                AppDriver.Click(app.FindInApp("PasteBoxPaste")!);
+                AppDriver.Click(app.Find("PasteBoxPaste")!);
                 await page.WaitForAsync("echo p-");
 
                 // A negative check: the pasted text is shown before a wrongly
@@ -1015,12 +1015,12 @@ public sealed partial class AcceptanceTests
                 SetClipboardText("echo m-$((1+1))\necho n-$((2+2))");
                 await page.RightClickAsync(rx, ry, shift: true);
                 AutomationElement box = await PasteBoxAsync(app);
-                StringAssert.StartsWith(app.FindInApp("PasteBoxTitle")!.Current.Name, "paste 2 lines");
+                StringAssert.StartsWith(app.Find("PasteBoxTitle")!.Current.Name, "paste 2 lines");
                 var value = (ValuePattern)box.GetCurrentPattern(ValuePattern.Pattern);
                 Assert.AreEqual("echo m-$((1+1))\necho n-$((2+2))", value.Current.Value.ReplaceLineEndings("\n"));
                 value.SetValue("echo m-$((1+1))\r\necho n-$((3+3))");
-                AppDriver.Click(app.FindInApp("PasteBoxPaste")!);
-                await AppDriver.WaitAsync(() => app.FindInApp("PasteBoxText") is null, Short, "the box closes");
+                AppDriver.Click(app.Find("PasteBoxPaste")!);
+                await AppDriver.WaitAsync(() => app.Find("PasteBoxText") is null, Short, "the box closes");
                 await page.WaitForAsync("echo m-");
 
                 // A negative check: give a wrongly executed line time to print.
@@ -1034,8 +1034,8 @@ public sealed partial class AcceptanceTests
                 SetClipboardText("echo c-$((4+4))\necho d-$((5+5))");
                 await page.RightClickAsync(rx, ry, shift: true);
                 _ = await PasteBoxAsync(app);
-                AppDriver.Click(app.FindInApp("PasteBoxCancel")!);
-                await AppDriver.WaitAsync(() => app.FindInApp("PasteBoxText") is null, Short, "Cancel closes the box");
+                AppDriver.Click(app.Find("PasteBoxCancel")!);
+                await AppDriver.WaitAsync(() => app.Find("PasteBoxText") is null, Short, "Cancel closes the box");
                 await page.RunAsync("echo after-$((2*3))");
                 await page.WaitForAsync("after-6");
                 Assert.IsFalse(await page.ContainsAsync("c-8"), "Cancel pastes nothing");
@@ -1067,7 +1067,7 @@ public sealed partial class AcceptanceTests
                 (double ex, double ey) = page.CellCenter("end", 0);
                 await page.RightClickAsync(ex, ey);
                 await Task.Delay(700);
-                Assert.IsNull(app.FindInApp("PasteBoxText"), "no box");
+                Assert.IsNull(app.Find("PasteBoxText"), "no box");
                 Assert.IsFalse(await page.ContainsAsync("t-14"), "still bracketed");
                 await page.EnterAsync();
                 await page.WaitForAsync("t-14");
@@ -1083,7 +1083,7 @@ public sealed partial class AcceptanceTests
     private static async Task<AutomationElement> PasteBoxAsync(AppDriver app)
     {
         AutomationElement? box = null;
-        await AppDriver.WaitAsync(() => (box = app.FindInApp("PasteBoxText")) is not null, Short, "the paste box");
+        await AppDriver.WaitAsync(() => (box = app.Find("PasteBoxText")) is not null, Short, "the paste box");
         return box!;
     }
 
@@ -1794,6 +1794,88 @@ public sealed partial class AcceptanceTests
             Short,
             "the fresh tab's host field to have the focus");
     }
+
+    /// <summary>
+    /// The drawer opens over the running session and closes again; neither
+    /// opening nor closing it resizes the session, so the server sees no WINCH
+    /// (PLAN.md 4.2, DESIGNGUIDE 16.3).
+    /// </summary>
+    [TestMethod]
+    public async Task Drawer_opens_over_a_session_without_resizing_it()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            // This desktop is shorter than the window's default height; a window
+            // taller than the screen would make WPF move the drawer up to keep
+            // it on screen, hiding the placement under test. The resize happens
+            // before the WINCH trap is set, so it is not what the test watches.
+            app.Resize(1200, 700);
+            await Task.Delay(800);
+
+            await page.RunAsync("trap 'echo winch-$((40+2))' WINCH; echo size-before; stty size");
+            string before = await SizeAfterAsync(page, "size-before");
+
+            await app.ShowDrawerAsync();
+            await app.WaitFocusAsync("DrawerFilter", "the drawer's filter");
+            Assert.AreEqual("on", app.Get("DrawerButton").Current.ItemStatus);
+            double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+            Rect window = app.Window.Current.BoundingRectangle;
+            Rect drawer = app.Get("SessionDrawer").Current.BoundingRectangle;
+
+            Assert.IsTrue(
+                drawer.Left - window.Left <= 16,
+                $"the drawer starts at the content area's left edge, {drawer.Left - window.Left:0} px in");
+            Assert.IsTrue(
+                drawer.Top >= window.Top + (48 * scale),
+                $"the drawer starts below the header, {drawer.Top - window.Top:0} px down");
+            Assert.AreEqual(300, drawer.Width / scale, 2, "the drawer is 300 DIP wide");
+            Assert.IsTrue(
+                Math.Abs((window.Bottom - drawer.Bottom) / scale - 8) <= 3,
+                $"the drawer reaches the content area's bottom, {(window.Bottom - drawer.Bottom) / scale:0} DIP above it");
+
+            await Task.Delay(800); // past the 300 ms resize debounce
+            await app.HideDrawerAsync();
+            Assert.AreEqual("off", app.Get("DrawerButton").Current.ItemStatus);
+            await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the terminal's keyboard focus");
+
+            // The header button toggles it; + closes it and the new tab's ×
+            // closes that tab (no saved sessions, so nothing reopens it).
+            app.Invoke("DrawerButton");
+            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer");
+            app.Invoke("DrawerButton");
+            await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed again");
+            await app.ShowDrawerAsync();
+            app.Invoke("NewTabButton");
+            await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed by the new tab");
+            await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the new tab");
+            AppDriver.Click(app.CloseTabButtons()[1]);
+            await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the new tab closed");
+
+            await page.RunAsync("echo size-after; stty size");
+            Assert.AreEqual(before, await SizeAfterAsync(page, "size-after"), "opening and closing the drawer did not resize the session");
+            Assert.IsFalse(page.Text().Contains("winch-42", StringComparison.Ordinal), "the server never saw a WINCH");
+        }
+    }
+
+    /// <summary>The <c>rows cols</c> line that follows the marker's own output line.</summary>
+    private static async Task<string> SizeAfterAsync(Term page, string marker)
+    {
+        string[] lines = [];
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                lines = [.. page.Text().Split('\n').Select(line => line.TrimEnd())];
+                int at = Array.FindIndex(lines, line => line.Trim() == marker);
+                return at >= 0 && lines.Skip(at + 1).Any(IsSizeLine);
+            },
+            Short,
+            $"the terminal size after {marker}");
+        int markerAt = Array.FindIndex(lines, line => line.Trim() == marker);
+        return lines.Skip(markerAt + 1).First(IsSizeLine);
+    }
+
+    private static bool IsSizeLine(string line) => Regex.IsMatch(line.Trim(), @"^\d+ \d+$");
 
     private static async Task<Term> VisibleTerminalAsync(AppDriver app, string what)
     {

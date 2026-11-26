@@ -4,6 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 
 namespace Ssh.App;
@@ -13,6 +14,8 @@ public partial class MainWindow : Window
     private const string MaximizeGlyphData = "M1,1 L9,1 L9,9 L1,9 Z";
     private const string RestoreGlyphData = "M3,1 L9,1 L9,7 M1,3 L7,3 L7,9 L1,9 Z";
 
+    private readonly Overlay _drawer;
+    private readonly SessionDrawer _drawerContent;
     private SessionView? _active;
     private Action? _onConfirm;
     private bool _closeConfirmed;
@@ -35,6 +38,13 @@ public partial class MainWindow : Window
         DataContext = this;
         _ = new TabStripDrag(TabStrip, MoveTab);
         TabStrip.LayoutUpdated += (_, _) => UpdateStripLayout();
+        _drawerContent = new SessionDrawer();
+        _drawer = new Overlay(this, ContentArea, _drawerContent, OverlayKind.Drawer)
+        {
+            Shortcuts = HandleAppKey,
+            KeepOpenOn = IsInsideDrawerButton,
+        };
+        _drawer.Closed += OnDrawerClosed;
         SessionsPage.CloseRequested += () => CloseSessionsPage();
         SessionsPage.OpenRequested += OpenSavedSession;
         SettingsPage.CloseRequested += () => SelectTab(_active is not null && Tabs.Contains(_active) ? _active : Tabs[^1]);
@@ -46,6 +56,73 @@ public partial class MainWindow : Window
             }
         };
         Loaded += async (_, _) => await OpenStartupTabsAsync();
+    }
+
+    // ---------------------------------------------------------------- drawer
+
+    private void DrawerButton_Click(object sender, RoutedEventArgs e) => ToggleDrawer();
+
+    /// <summary>The drawer's button and <c>Ctrl+Shift+O</c> toggle it (PLAN.md 4.2).</summary>
+    private void ToggleDrawer()
+    {
+        if (_drawer.IsOpen)
+        {
+            _drawer.Close();
+            return;
+        }
+
+        if (_sessionsOpen && !CloseSessionsPage())
+        {
+            return; // the page asked about unsaved edits and kept them
+        }
+
+        HideSettingsPage();
+        _drawer.Open();
+        SetDrawerOpen(true);
+        _drawerContent.FocusFilter();
+    }
+
+    /// <summary>Closing drawer never changes a session; the keyboard goes back to the tab.</summary>
+    private void OnDrawerClosed()
+    {
+        SetDrawerOpen(false);
+        if (WindowState != WindowState.Minimized && IsActive)
+        {
+            _active?.RefreshFocus();
+        }
+    }
+
+    private void CloseDrawer()
+    {
+        if (_drawer.IsOpen)
+        {
+            _drawer.Close();
+        }
+    }
+
+    private void SetDrawerOpen(bool open)
+    {
+        DrawerButton.Tag = open ? "on" : "off";
+        AutomationProperties.SetItemStatus(DrawerButton, open ? "on" : "off");
+    }
+
+    /// <summary>A press on the drawer's button toggles the drawer itself rather than light-dismissing it.</summary>
+    private bool IsInsideDrawerButton(DependencyObject source)
+    {
+        DependencyObject? current = source;
+        while (current is not null)
+        {
+            if (ReferenceEquals(current, DrawerButton))
+            {
+                return true;
+            }
+
+            current = current is Visual or Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+
+        return false;
     }
 
     public double PillTitleWidth
@@ -185,6 +262,7 @@ public partial class MainWindow : Window
     /// <summary>Null when the sessions page has unsaved edits the user kept.</summary>
     private SessionView? AddTab(bool focusTarget = false)
     {
+        CloseDrawer();
         if (_sessionsOpen && !CloseSessionsPage(() => AddTab(focusTarget)))
         {
             return null;
@@ -208,6 +286,7 @@ public partial class MainWindow : Window
 
     private void SelectTab(SessionView view)
     {
+        CloseDrawer();
         if (_sessionsOpen && !CloseSessionsPage(() => SelectTab(view)))
         {
             return;
@@ -271,6 +350,7 @@ public partial class MainWindow : Window
 
     private void RemoveTab(SessionView view)
     {
+        CloseDrawer();
         int index = Tabs.IndexOf(view);
         if (index < 0)
         {
@@ -422,6 +502,7 @@ public partial class MainWindow : Window
 
     private void OpenSettingsPage()
     {
+        CloseDrawer();
         if (_sessionsOpen && !CloseSessionsPage(OpenSettingsPage))
         {
             return;
@@ -458,6 +539,7 @@ public partial class MainWindow : Window
 
     private void OpenSessionsPage()
     {
+        CloseDrawer();
         HideSettingsPage();
         _sessionsOpen = true;
         SessionsPage.Visibility = Visibility.Visible;
@@ -554,13 +636,20 @@ public partial class MainWindow : Window
 
     // ------------------------------------------------------------- keyboard
 
-    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e) => HandleAppKey(e);
+
+    /// <summary>
+    /// The app's own keys (PLAN.md 6, 7); false when the key belongs to whatever
+    /// has the focus. The drawer's popup calls this too, so the shortcuts keep
+    /// working while it holds the keyboard.
+    /// </summary>
+    private bool HandleAppKey(KeyEventArgs e)
     {
         if (e.Key == Key.Escape && ConfirmBar.Visibility == Visibility.Visible)
         {
             e.Handled = true;
-            ConfirmCancel_Click(sender, e);
-            return;
+            ConfirmCancel_Click(this, e);
+            return true;
         }
 
         // Alt+1…9 picks that tab, as SecureCRT; the keys are the app's even
@@ -574,31 +663,45 @@ public partial class MainWindow : Window
             }
 
             e.Handled = true;
-            return;
+            return true;
         }
 
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         if (!ctrl)
         {
-            return;
+            return false;
         }
 
         if (e.Key == Key.Tab)
         {
             CycleTab(shift ? -1 : 1);
             e.Handled = true;
+            return true;
         }
-        else if (shift && e.Key == Key.T)
+
+        if (shift && e.Key == Key.T)
         {
             AddTab(focusTarget: true);
             e.Handled = true;
+            return true;
         }
-        else if (shift && e.Key == Key.W && _active is not null)
+
+        if (shift && e.Key == Key.W && _active is not null)
         {
             CloseTab(_active);
             e.Handled = true;
+            return true;
         }
+
+        if (shift && e.Key == Key.O)
+        {
+            ToggleDrawer();
+            e.Handled = true;
+            return true;
+        }
+
+        return false;
     }
 
     // -------------------------------------------------------------- caption
@@ -652,6 +755,7 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        CloseDrawer();
         if (_sessionsOpen && !SessionsPage.TryLeave(Close))
         {
             e.Cancel = true;

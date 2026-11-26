@@ -56,32 +56,42 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="20"
-                            Height="20"
-                            CornerRadius="4"
-                            Background="{StaticResource Bg}"
-                            BorderBrush="{StaticResource BtnLine}"
-                            BorderThickness="1"
-                            VerticalAlignment="Center">
-                        <TextBlock Text="&gt;_"
-                                   Foreground="{StaticResource Acc}"
-                                   FontSize="9"
+                <Button x:Name="DrawerButton"
+                        Grid.Column="0"
+                        Style="{StaticResource BrandButton}"
+                        VerticalAlignment="Center"
+                        Click="DrawerButton_Click"
+                        automation:AutomationProperties.Name="Saved sessions"
+                        automation:AutomationProperties.ItemStatus="off"
+                        automation:AutomationProperties.AutomationId="DrawerButton"
+                        shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="20"
+                                Height="20"
+                                CornerRadius="4"
+                                Background="{StaticResource Bg}"
+                                BorderBrush="{StaticResource BtnLine}"
+                                BorderThickness="1"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="&gt;_"
+                                       Foreground="{StaticResource Acc}"
+                                       FontSize="9"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Text="ssh"
                                    FontWeight="Bold"
-                                   HorizontalAlignment="Center"
+                                   Foreground="{StaticResource Bright}"
+                                   Margin="9,0,0,0"
                                    VerticalAlignment="Center" />
-                    </Border>
-                    <TextBlock Text="ssh"
-                               FontWeight="Bold"
-                               Foreground="{StaticResource Bright}"
-                               Margin="9,0,0,0"
-                               VerticalAlignment="Center" />
-                    <TextBlock Text="v0.1"
-                               FontSize="11"
-                               Foreground="{StaticResource Dim}"
-                               Margin="8,0,0,0"
-                               VerticalAlignment="Center" />
-                </StackPanel>
+                        <TextBlock Text="v0.1"
+                                   FontSize="11"
+                                   Foreground="{StaticResource Dim}"
+                                   Margin="8,0,0,0"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
 
                 <Grid x:Name="StripArea"
                       Grid.Column="1"
@@ -247,7 +257,7 @@
         </Border>
 
         <!-- ================================ content ================================ -->
-        <Grid Grid.Row="1" Margin="8,6,8,8">
+        <Grid x:Name="ContentArea" Grid.Row="1" Margin="8,6,8,8">
             <Grid x:Name="TabHostsGrid" />
             <local:SessionsPage x:Name="SessionsPage" Visibility="Collapsed" />
             <local:SettingsPage x:Name="SettingsPage" Visibility="Collapsed" />

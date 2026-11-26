@@ -80,6 +80,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Closing the last tab leaves a fresh tab with an empty form and the host field focused; the app does not quit | `Closing_the_last_tab_leaves_a_fresh_tab` |
 | Dragging a pill reorders the tabs and the window's own order (closing picks the new neighbour); past the end it lands first or last; a drag does not select; a press on × that moves reorders nothing; a click and then a hover along the strip drags nothing; a tab closed while a pill is held ends the drag with nothing moved and the app up | `Tab_pills_reorder_by_dragging` |
 | Many tabs: the pill titles shrink evenly down to 40 DIP and the strip then scrolls, keeping the active pill in view; `+` stays on screen inside the window and left of the caption buttons at 12 and 13 tabs, at 1278 × 800 and at 900 × 520 | `Many_tabs_keep_the_new_tab_button_reachable` |
+| The drawer opens from the `>_ ssh` corner over the running session (its left edge, below the header, 300 DIP wide, as tall as the content area) and closes with Escape and with the corner; the terminal has the keyboard again; a new tab closes it; the session keeps its size and the server sees no WINCH | `Drawer_opens_over_a_session_without_resizing_it` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
 | Startup sessions open in their own tabs; one without a saved password waits in its tab | `Startup_sessions_connect_in_their_own_tabs` |
@@ -232,6 +233,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **Zoom keys while the terminal has focus:** `Ctrl` with numpad `+`/`-`
       and with the main-row plus/minus grow and shrink the font a point at a
       time (the shell sees nothing); `Ctrl+0` goes back to the tab's size.
+- [ ] **The drawer's motion and light dismiss:** a click outside the drawer (the terminal, the form, a tab pill) closes it and the click still acts; moving, resizing, minimizing or Alt+Tab away from the window closes it; the slide is smooth, and instant with Windows' animation effects off; `Ctrl+Shift+O` from a connected terminal opens and closes it; a double-click on `>_ ssh` does not maximize the window.
 - [ ] **A wheel over the tab strip:** with more tabs than fit (their titles at 40 DIP), the wheel scrolls the strip sideways with no scroll bar drawn; selecting a tab (a click, `Ctrl+Tab`, `Alt+1`) scrolls its pill into view; a drag still reorders while the strip is scrolled and does not scroll it by itself.
 - [ ] **The mouse on tabs:** middle-click a pill, its menu (`Close tab`,
       `Duplicate tab`); a connected tab asks first. A drag reorders the tabs:

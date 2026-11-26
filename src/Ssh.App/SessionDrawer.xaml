@@ -1,0 +1,47 @@
+<UserControl x:Class="Ssh.App.SessionDrawer"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
+             FontFamily="{DynamicResource Mono}"
+             FontSize="13"
+             Focusable="False"
+             automation:AutomationProperties.Name="saved sessions"
+             automation:AutomationProperties.AutomationId="SessionDrawer">
+    <Border Background="{StaticResource Panel}"
+            BorderBrush="{StaticResource Line}"
+            BorderThickness="0,0,1,0">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Grid.Row="0"
+                       Text="saved sessions"
+                       Style="{StaticResource SectionHeading}"
+                       Margin="14,12,14,8" />
+
+            <TextBox x:Name="DrawerFilter"
+                     Grid.Row="1"
+                     Margin="14,0,14,10"
+                     ToolTip="filter by name, folder, host or user"
+                     automation:AutomationProperties.Name="Filter saved sessions"
+                     automation:AutomationProperties.AutomationId="DrawerFilter" />
+
+            <!-- The tree, its folders and the footer arrive with the next tasks. -->
+            <Grid Grid.Row="2" />
+
+            <TextBlock x:Name="DrawerMessage"
+                       Grid.Row="3"
+                       Margin="14,6,14,6"
+                       TextWrapping="Wrap"
+                       Foreground="{StaticResource Dim}"
+                       automation:AutomationProperties.AutomationId="DrawerMessage" />
+
+            <Grid Grid.Row="4" Margin="14,4,14,14" />
+        </Grid>
+    </Border>
+</UserControl>

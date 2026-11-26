@@ -86,8 +86,38 @@ internal sealed class AppDriver : IAsyncDisposable
 
     // ------------------------------------------------------------------ WPF
 
+    /// <summary>
+    /// An element of the app's main window or of one of its popups. A popup is
+    /// a top-level window of its own, so UI Automation finds it under the
+    /// desktop root, not under the main window.
+    /// </summary>
+    public AutomationElement? FindAnywhere(System.Windows.Automation.Condition condition)
+    {
+        ArgumentNullException.ThrowIfNull(condition);
+        if (Window.FindFirst(TreeScope.Descendants, condition) is { } found)
+        {
+            return found;
+        }
+
+        var mine = new PropertyCondition(AutomationElement.ProcessIdProperty, Window.Current.ProcessId);
+        foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
+        {
+            if (top.Current.NativeWindowHandle == Window.Current.NativeWindowHandle)
+            {
+                continue;
+            }
+
+            if (top.FindFirst(TreeScope.Subtree, condition) is { } other)
+            {
+                return other;
+            }
+        }
+
+        return null;
+    }
+
     public AutomationElement? Find(string automationId) =>
-        Window.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, automationId));
+        FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, automationId));
 
     public AutomationElement Get(string automationId) =>
         Find(automationId) ?? throw new InvalidOperationException($"{automationId} not found");
@@ -132,11 +162,11 @@ internal sealed class AppDriver : IAsyncDisposable
         .Select(element => element.Current.Name)
         .ToArray();
 
-    public AutomationElement? FindListItem(string name) => Window.FindFirst(TreeScope.Descendants, new AndCondition(
+    public AutomationElement? FindListItem(string name) => FindAnywhere(new AndCondition(
         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
         new PropertyCondition(AutomationElement.NameProperty, name)));
 
-    public AutomationElement? FindButton(string name) => Window.FindFirst(TreeScope.Descendants, new AndCondition(
+    public AutomationElement? FindButton(string name) => FindAnywhere(new AndCondition(
         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
         new PropertyCondition(AutomationElement.NameProperty, name)));
 
@@ -177,15 +207,15 @@ internal sealed class AppDriver : IAsyncDisposable
         return items;
     }
 
-    public AutomationElement? FindDataItem(string name) => Window.FindFirst(TreeScope.Descendants, new AndCondition(
+    public AutomationElement? FindDataItem(string name) => FindAnywhere(new AndCondition(
         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem),
         new PropertyCondition(AutomationElement.NameProperty, name)));
 
-    public AutomationElement? FindGroup(string name) => Window.FindFirst(TreeScope.Descendants, new AndCondition(
+    public AutomationElement? FindGroup(string name) => FindAnywhere(new AndCondition(
         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Group),
         new PropertyCondition(AutomationElement.NameProperty, name)));
 
-    public AutomationElement? FindCheckBox(string name) => Window.FindFirst(TreeScope.Descendants, new AndCondition(
+    public AutomationElement? FindCheckBox(string name) => FindAnywhere(new AndCondition(
         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox),
         new PropertyCondition(AutomationElement.NameProperty, name)));
 
@@ -630,9 +660,15 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public static bool IsWindowVisible(IntPtr hwnd) => IsWindowVisibleNative(hwnd);
 
+    /// <summary>Escape goes to the window with the keyboard focus, a popup included.</summary>
     public Task EscapeAsync()
     {
-        var hwnd = new IntPtr(Window.Current.NativeWindowHandle);
+        IntPtr hwnd = FocusedHwnd();
+        if (hwnd == IntPtr.Zero)
+        {
+            hwnd = new IntPtr(Window.Current.NativeWindowHandle);
+        }
+
         _ = PostMessage(hwnd, 0x100, 0x1B, 0x00010001);
         _ = PostMessage(hwnd, 0x101, 0x1B, unchecked((nint)0xC0010001));
         return Task.Delay(30);
@@ -700,9 +736,15 @@ internal sealed class AppDriver : IAsyncDisposable
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
 
+    /// <summary>A key press for the window with the keyboard focus, a popup included.</summary>
     public Task KeyAsync(int virtualKey)
     {
-        var hwnd = new IntPtr(Window.Current.NativeWindowHandle);
+        IntPtr hwnd = FocusedHwnd();
+        if (hwnd == IntPtr.Zero)
+        {
+            hwnd = new IntPtr(Window.Current.NativeWindowHandle);
+        }
+
         nint down = (nint)(0x00000001 | ((long)virtualKey << 16));
         nint up = (nint)(0xC0000001L | ((long)virtualKey << 16));
         _ = PostMessage(hwnd, 0x100, virtualKey, down);
@@ -877,20 +919,22 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public void ConfirmCancel() => Invoke("ConfirmCancelButton");
 
-    /// <summary>An element in any of this app's windows, popups included (they are top-level windows of their own).</summary>
-    public AutomationElement? FindInApp(string automationId)
+    /// <summary>The drawer is up: the saved sessions are reachable.</summary>
+    public async Task ShowDrawerAsync()
     {
-        var mine = new PropertyCondition(AutomationElement.ProcessIdProperty, Window.Current.ProcessId);
-        var id = new PropertyCondition(AutomationElement.AutomationIdProperty, automationId);
-        foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
+        if (!IsShown("SessionDrawer"))
         {
-            if (top.FindFirst(TreeScope.Descendants, id) is { } found)
-            {
-                return found;
-            }
+            Invoke("DrawerButton");
         }
 
-        return null;
+        await WaitAsync(() => IsShown("SessionDrawer"), TimeSpan.FromSeconds(10), "the session drawer");
+    }
+
+    /// <summary>Escape closes the drawer, as it does for the user.</summary>
+    public async Task HideDrawerAsync()
+    {
+        await EscapeAsync();
+        await WaitAsync(() => !IsShown("SessionDrawer"), TimeSpan.FromSeconds(10), "the drawer to close");
     }
 
     /// <summary>Opens a saved-session row's menu and invokes one of its items.</summary>

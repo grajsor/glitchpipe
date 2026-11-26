@@ -1,0 +1,299 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Media3D;
+
+namespace Ssh.App;
+
+public enum OverlayKind
+{
+    /// <summary>Slides in from the area's left edge, as tall as the area, light-dismissed.</summary>
+    Drawer,
+
+    /// <summary>At the area's top-left, its content's size, light-dismissed, no animation.</summary>
+    Card,
+
+    /// <summary>Covers the area, not light-dismissed, follows the window.</summary>
+    Sheet,
+}
+
+/// <summary>
+/// A popup over the window's content area (PLAN.md 4.2). The terminal and the
+/// remote desktop are native windows WPF cannot draw over, so the session
+/// drawer, the settings card and the import/export sheets are top-level popup
+/// windows placed over the area: opening one never resizes a session.
+/// </summary>
+public sealed class Overlay
+{
+    private static readonly Duration SlideDuration = new(TimeSpan.FromMilliseconds(150));
+
+    private readonly Window _window;
+    private readonly FrameworkElement _area;
+    private readonly FrameworkElement _content;
+    private readonly OverlayKind _kind;
+    private readonly Popup _popup;
+    private IntPtr _popupHandle;
+    private bool _open;
+    private bool _hiddenWhileMinimized;
+    private double _nudge;
+
+    public Overlay(Window window, FrameworkElement area, FrameworkElement content, OverlayKind kind)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        ArgumentNullException.ThrowIfNull(area);
+        ArgumentNullException.ThrowIfNull(content);
+        _window = window;
+        _area = area;
+        _content = content;
+        _kind = kind;
+        _popup = new Popup
+        {
+            Child = content,
+            PlacementTarget = area,
+            Placement = PlacementMode.Relative,
+            AllowsTransparency = true,
+            // Closing is ours (below): a drawer or card closes on a press
+            // outside it, keeping the click itself.
+            StaysOpen = true,
+            Focusable = true,
+        };
+        content.PreviewKeyDown += OnContentPreviewKeyDown;
+        content.KeyDown += OnContentKeyDown;
+    }
+
+    public bool IsOpen => _open;
+
+    /// <summary>Raised once each time the overlay closes, however it closed.</summary>
+    public event Action? Closed;
+
+    /// <summary>
+    /// Elements whose presses do not light-dismiss a drawer or card: the header
+    /// button that toggles the drawer closes it itself, so its own press must
+    /// not close and reopen it.
+    /// </summary>
+    public Func<DependencyObject, bool>? KeepOpenOn { get; set; }
+
+    /// <summary>The app's own keys, handled while the overlay has the keyboard.</summary>
+    public Func<KeyEventArgs, bool>? Shortcuts { get; set; }
+
+    public void Open()
+    {
+        if (_open)
+        {
+            return;
+        }
+
+        _open = true;
+        _content.LayoutUpdated += OnPopupLayout;
+        Place();
+        _popup.IsOpen = true;
+        _window.LocationChanged += OnWindowMoved;
+        _window.SizeChanged += OnWindowResized;
+        _window.StateChanged += OnWindowStateChanged;
+        _window.Deactivated += OnWindowDeactivated;
+        _window.PreviewMouseDown += OnWindowPress;
+        if (_kind != OverlayKind.Sheet)
+        {
+            ComponentDispatcher.ThreadFilterMessage += OnThreadMessage;
+        }
+
+        if (_kind == OverlayKind.Drawer && SystemParameters.ClientAreaAnimation)
+        {
+            var slide = new TranslateTransform(-_content.Width, 0);
+            _content.RenderTransform = slide;
+            slide.BeginAnimation(
+                TranslateTransform.XProperty,
+                new DoubleAnimation(0, SlideDuration)
+                {
+                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+                });
+        }
+    }
+
+    public void Close()
+    {
+        if (!_open)
+        {
+            return;
+        }
+
+        _open = false;
+        _hiddenWhileMinimized = false;
+        _content.LayoutUpdated -= OnPopupLayout;
+        _popup.IsOpen = false;
+        _popupHandle = IntPtr.Zero;
+        _content.RenderTransform = Transform.Identity;
+        _window.LocationChanged -= OnWindowMoved;
+        _window.SizeChanged -= OnWindowResized;
+        _window.StateChanged -= OnWindowStateChanged;
+        _window.Deactivated -= OnWindowDeactivated;
+        _window.PreviewMouseDown -= OnWindowPress;
+        ComponentDispatcher.ThreadFilterMessage -= OnThreadMessage;
+        Closed?.Invoke();
+    }
+
+    /// <summary>The drawer is the area's left edge and height, 300 wide; a sheet covers the area; a card keeps its size.</summary>
+    private void Place()
+    {
+        switch (_kind)
+        {
+            case OverlayKind.Drawer:
+                _content.Width = 300;
+                _content.Height = Math.Max(0, _area.ActualHeight);
+                break;
+            case OverlayKind.Sheet:
+                _content.Width = Math.Max(0, _area.ActualWidth);
+                _content.Height = Math.Max(0, _area.ActualHeight);
+                break;
+            default:
+                _content.MaxHeight = Math.Max(0, _area.ActualHeight);
+                break;
+        }
+
+        Reposition();
+    }
+
+    /// <summary>Makes the popup place itself again after the window or the area moved.</summary>
+    private void Reposition()
+    {
+        _nudge = _nudge == 0 ? 0.1 : 0;
+        _popup.HorizontalOffset = _nudge;
+        _popup.VerticalOffset = _nudge;
+    }
+
+    private void OnPopupLayout(object? sender, EventArgs e)
+    {
+        if (_open)
+        {
+            _popupHandle = PresentationSource.FromVisual(_content) is HwndSource source ? source.Handle : IntPtr.Zero;
+        }
+    }
+
+    /// <summary>Escape closes a drawer or card; a field that handled it keeps the overlay open.</summary>
+    private void OnContentKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_kind == OverlayKind.Sheet || e.Key != Key.Escape || e.Handled)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        Close();
+    }
+
+    private void OnContentPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Shortcuts is { } shortcuts && shortcuts(e))
+        {
+            e.Handled = true;
+        }
+    }
+
+    private void OnWindowPress(object sender, MouseButtonEventArgs e)
+    {
+        if (_kind == OverlayKind.Sheet)
+        {
+            return;
+        }
+
+        if (KeepOpenOn is { } keep && e.OriginalSource is DependencyObject source && keep(source))
+        {
+            return;
+        }
+
+        Close();
+    }
+
+    /// <summary>
+    /// A press on a native window of the app (the terminal, the remote desktop)
+    /// is outside the overlay too, and WPF never sees those messages; this
+    /// filter does. The window's own WPF content is handled by
+    /// <see cref="OnWindowPress"/>, which can tell a press on the drawer's own
+    /// button apart.
+    /// </summary>
+    private void OnThreadMessage(ref MSG msg, ref bool handled)
+    {
+        if (handled || _kind == OverlayKind.Sheet ||
+            msg.message is not (0x0201 or 0x0204 or 0x0207)) // WM_L/R/MBUTTONDOWN
+        {
+            return;
+        }
+
+        if (_popupHandle == IntPtr.Zero)
+        {
+            _popupHandle = PresentationSource.FromVisual(_content) is HwndSource source ? source.Handle : IntPtr.Zero;
+        }
+
+        if (msg.hwnd == new WindowInteropHelper(_window).Handle || msg.hwnd == _popupHandle)
+        {
+            return;
+        }
+
+        _ = GetWindowThreadProcessId(msg.hwnd, out uint process);
+        if (process == (uint)Environment.ProcessId)
+        {
+            Close();
+        }
+    }
+
+    private void OnWindowMoved(object? sender, EventArgs e)
+    {
+        if (_kind == OverlayKind.Sheet)
+        {
+            Reposition();
+            return;
+        }
+
+        Close();
+    }
+
+    private void OnWindowResized(object sender, SizeChangedEventArgs e)
+    {
+        if (_kind == OverlayKind.Sheet)
+        {
+            Place();
+            return;
+        }
+
+        Close();
+    }
+
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        if (_window.WindowState != WindowState.Minimized)
+        {
+            if (_hiddenWhileMinimized)
+            {
+                _hiddenWhileMinimized = false;
+                Place();
+                _popup.IsOpen = true;
+            }
+
+            return;
+        }
+
+        if (_kind == OverlayKind.Sheet)
+        {
+            _hiddenWhileMinimized = true;
+            _popup.IsOpen = false;
+            return;
+        }
+
+        Close();
+    }
+
+    private void OnWindowDeactivated(object? sender, EventArgs e)
+    {
+        if (_kind != OverlayKind.Sheet)
+        {
+            Close();
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+}
