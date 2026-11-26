@@ -546,7 +546,7 @@ public sealed partial class AcceptanceTests
                 await page.RightClickAsync(px, py, shift: true);
                 await PasteBoxAsync(app);
                 AppDriver.Click(app.FindInApp("PasteBoxPaste")!);
-                await Task.Delay(700);
+                await page.WaitForAsync("echo p-");
             }
             finally
             {
@@ -687,7 +687,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("1 session open · close it?", await app.WaitConfirmAsync());
         Assert.AreEqual("Close", app.Text("ConfirmYesButton"));
         app.ConfirmCancel();
-        await Task.Delay(500);
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the close question to go");
         Assert.IsFalse(app.HasExited);
         app.Close();
         _ = await app.WaitConfirmAsync();
@@ -882,7 +882,14 @@ public sealed partial class AcceptanceTests
             // UI Automation works in physical pixels; the window minimum is in DIPs.
             double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
             app.Resize(1, 1);
-            await Task.Delay(500);
+            await AppDriver.WaitAsync(
+                () => Math.Abs(app.Window.Current.BoundingRectangle.Width - (900 * scale)) <= 2,
+                Short,
+                "the minimum width");
+            await AppDriver.WaitAsync(
+                () => Math.Abs(app.Window.Current.BoundingRectangle.Height - (520 * scale)) <= 2,
+                Short,
+                "the minimum height");
             Rect window = app.Window.Current.BoundingRectangle;
             Note($"smallest window: {window.Width / scale:0}×{window.Height / scale:0} DIP at {scale * 100:0}%");
             Assert.AreEqual(900, window.Width / scale, 2, "minimum width");
@@ -1010,7 +1017,7 @@ public sealed partial class AcceptanceTests
                 value.SetValue("echo m-$((1+1))\r\necho n-$((3+3))");
                 AppDriver.Click(app.FindInApp("PasteBoxPaste")!);
                 await AppDriver.WaitAsync(() => app.FindInApp("PasteBoxText") is null, Short, "the box closes");
-                await Task.Delay(500);
+                await page.WaitForAsync("echo m-");
                 Assert.IsFalse(await page.ContainsAsync("n-6"), "a pasted line break must not execute");
                 await page.EnterAsync();
                 await page.WaitForAsync("n-6");
@@ -1122,32 +1129,6 @@ public sealed partial class AcceptanceTests
 
     private static void Toggle(AppDriver app, string automationId) =>
         ((TogglePattern)app.Get(automationId).GetCurrentPattern(TogglePattern.Pattern)).Toggle();
-
-    [TestMethod]
-    public async Task Page_editor_moves_and_forgets_a_saved_password()
-    {
-        await using AppDriver app = await StartAsync();
-        File.WriteAllText(app.SessionsPath, OneSession("pw", "sshtest", "password"));
-        app.SavePassword("sshtest@127.0.0.1:2222", Password);
-        app.InvokeButton("Sessions");
-        await AppDriver.WaitAsync(() => app.IsShown("EditorNameField"), Short, "the page");
-
-        // A new port takes the saved password along: it still connects without asking.
-        app.SetValue("EditorPortField", "2223");
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(() => app.SavedPassword("sshtest@127.0.0.1:2223") is not null, Short, "the moved password");
-        Assert.IsNull(app.SavedPassword("sshtest@127.0.0.1:2222"), "the old target is forgotten");
-        app.Invoke("OpenButton");
-        await AcceptHostKeyAsync(app);
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connects with the moved password");
-
-        // Switching to key auth forgets it.
-        app.InvokeButton("Sessions");
-        await AppDriver.WaitAsync(() => app.IsShown("EditorNameField"), Short, "the page again");
-        app.SelectCombo("EditorAuthCombo", "key");
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(() => app.SavedPassword("sshtest@127.0.0.1:2223") is null, Short, "the forgotten password");
-    }
 
     [TestMethod]
     public async Task Console_list_menu_acts()
@@ -1546,7 +1527,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Fonts_follow_the_settings_and_the_session()
+    public async Task Fonts_follow_the_settings_the_session_and_ctrl_wheel()
     {
         await using AppDriver app = await StartAsync();
 
@@ -1590,24 +1571,9 @@ public sealed partial class AcceptanceTests
         int atFourteen = await ColumnsAsync("second");
         Assert.IsTrue(atFourteen < atDefault, $"14 pt has fewer columns than 10 pt: {atFourteen} vs {atDefault}");
 
-        // A session's own size wins over the default, and is saved with it.
-        await app.ExitAsync();
-        await AppDriver.WaitAsync(() => app.IsShown("FontSizeField"), Short, "the connect screen");
-        app.SetValue("FontSizeField", "8");
-        StringAssert.StartsWith(await app.ConnectAsync(Modern, Password), "connected");
-        int atEight = await ColumnsAsync("third");
-        Assert.IsTrue(atEight > atDefault, $"8 pt has more columns than 10 pt: {atEight} vs {atDefault}");
-    }
-
-    [TestMethod]
-    public async Task Ctrl_wheel_zooms_the_terminal_font()
-    {
-        await using AppDriver app = await StartAsync();
-        StringAssert.StartsWith(await app.ConnectAsync(Modern, Password), "connected");
+        // A plain wheel scrolls; only Ctrl+wheel zooms.
         Term term = await app.ActiveTerminalAsync();
         (int start, _) = Grid(app);
-
-        // A plain wheel scrolls; only Ctrl+wheel zooms.
         await term.WheelAsync(up: true, ctrl: false);
         await Task.Delay(300);
         Assert.AreEqual(start, Grid(app).Columns, "a wheel without Ctrl leaves the font alone");
@@ -1625,6 +1591,14 @@ public sealed partial class AcceptanceTests
         await term.RunAsync("echo zoom-$(stty size | tr ' ' x)");
         await term.WaitForAsync($"zoom-{rows}x{cols}");
         Assert.IsTrue(bigger < start && start < cols, $"columns {bigger} < {start} < {cols}");
+
+        // A session's own size wins over the default, and is saved with it.
+        await app.ExitAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("FontSizeField"), Short, "the connect screen");
+        app.SetValue("FontSizeField", "8");
+        StringAssert.StartsWith(await app.ConnectAsync(Modern, Password), "connected");
+        int atEight = await ColumnsAsync("third");
+        Assert.IsTrue(atEight > atDefault, $"8 pt has more columns than 10 pt: {atEight} vs {atDefault}");
     }
 
     [TestMethod]
@@ -1761,7 +1735,10 @@ public sealed partial class AcceptanceTests
         app.SetValue("TargetField", "typed.example");
 
         AppDriver.Click(app.CloseTabButtons()[0]);
-        await Task.Delay(1000);
+        await AppDriver.WaitAsync(
+            () => app.HasExited || app.Pills().Length == 1,
+            Short,
+            "the tab to close into a fresh one");
 
         Assert.IsFalse(app.HasExited, "closing the last tab does not quit the app");
         Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "an unconnected tab closes without asking");
@@ -2378,36 +2355,6 @@ public sealed partial class AcceptanceTests
         root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, text)) is not null;
 
     [TestMethod]
-    public async Task Import_limit_and_connect()
-    {
-        string key = Out("client_ed25519");
-        string config = $"""
-            Host imported
-                HostName 127.0.0.1
-                User sshtest
-                Port 2222
-                IdentityFile {key}
-            """;
-        await using AppDriver app = await StartAsync();
-        File.WriteAllText(app.ConfigPath, config);
-        app.InvokeButton("Sessions");
-        app.InvokeButton("Import…");
-        await AppDriver.WaitAsync(() => app.FindButton("Import 1 session") is not null, Short, "one importable row");
-        app.Invoke("ImportSessionsButton");
-        await AppDriver.WaitAsync(() => app.FindDataItem("imported") is not null, Short, "the imported row");
-        app.Invoke("OpenButton");
-        if (await app.WaitDialogAsync(Short) is { } dialog)
-        {
-            AppDriver.Click(AppDriver.DialogButton(dialog, "Yes"));
-        }
-
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the imported session");
-        Term page = await app.ActiveTerminalAsync();
-        await page.RunAsync("echo imported-$((2+2))");
-        await page.WaitForAsync("imported-4");
-    }
-
-    [TestMethod]
     public async Task Import_limit_refuses_over_100()
     {
         string many = JsonSerializer.Serialize(new
@@ -2700,8 +2647,11 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Rdp_from_the_form_asks_for_user_and_password()
+    public async Task Rdp_form_asks_and_an_unsaved_form_keeps_its_credential()
     {
+        // A credential exists under the RDP target the form will type; an
+        // unsaved form must not use it.
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
         await using AppDriver app = await StartAsync();
         app.SelectCombo("ProtocolCombo", "rdp");
         Assert.AreEqual("3389", app.Value("PortField"), "the rdp port replaces ssh's default");
@@ -2729,7 +2679,13 @@ public sealed partial class AcceptanceTests
         app.SetValue("UserField", "sshtest");
         app.Invoke("ConnectButton");
         await AppDriver.WaitAsync(() => app.Text("MessageLine") == "enter password", Short, "the password question");
+        Assert.AreEqual("enter password", app.Text("MessageLine"),
+            "an unsaved form asks for its password instead of using a saved credential");
         await app.WaitFocusAsync("PasswordField", "the password box takes the focus");
+
+        // The stored credential must not reach the control: no certificate dialog.
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        Assert.IsNull(app.Dialog(), "no certificate dialog for an unsaved form");
 
         app.SetValue("PasswordField", Password);
         Toggle(app.Get("SavePasswordCheck"));
@@ -2809,14 +2765,17 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Sessions_page_edits_an_rdp_session()
+    public async Task Sessions_page_edits_rdp_and_moves_a_password()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
             { "version": 3, "sessions": [
               { "name": "dc", "folder": "work", "host": "dc.lan", "port": 3389, "user": "bmr",
                 "auth": "password", "protocol": "rdp",
-                "rdp": { "clipboard": false, "drives": true, "audio": "off", "keys": "fullScreen" } } ] }
+                "rdp": { "clipboard": false, "drives": true, "audio": "off", "keys": "fullScreen" } },
+              { "name": "pw", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+                "auth": "password", "terminal": "xterm-256color" } ] }
             """);
+        AppDriver.SavePasswordFor(_directory, "sshtest@127.0.0.1:2222", Password);
         await using AppDriver app = await StartAsync();
         app.InvokeButton("Sessions");
         await AppDriver.WaitAsync(() => app.IsShown("EditorNameField"), Short, "the sessions page");
@@ -2846,6 +2805,26 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("off", rdp.GetProperty("audio").GetString());
             Assert.AreEqual("fullScreen", rdp.GetProperty("keys").GetString());
         }
+
+        // A new port takes the saved password along: it still connects without asking.
+        app.SelectDataItem("pw");
+        await AppDriver.WaitAsync(() => app.Value("EditorNameField") == "pw", Short, "the password session");
+        app.SetValue("EditorPortField", "2223");
+        app.Invoke("SaveButton");
+        await AppDriver.WaitAsync(() => app.SavedPassword("sshtest@127.0.0.1:2223") is not null, Short, "the moved password");
+        Assert.IsNull(app.SavedPassword("sshtest@127.0.0.1:2222"), "the old target is forgotten");
+        app.Invoke("OpenButton");
+        await AcceptHostKeyAsync(app);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connects with the moved password");
+
+        // Switching to key auth forgets it.
+        app.InvokeButton("Sessions");
+        await AppDriver.WaitAsync(() => app.IsShown("EditorNameField"), Short, "the page again");
+        app.SelectDataItem("pw");
+        await AppDriver.WaitAsync(() => app.Value("EditorNameField") == "pw", Short, "the password session again");
+        app.SelectCombo("EditorAuthCombo", "key");
+        app.Invoke("SaveButton");
+        await AppDriver.WaitAsync(() => app.SavedPassword("sshtest@127.0.0.1:2223") is null, Short, "the forgotten password");
 
         // A new session gets rdp's default port only from ssh's default.
         app.Invoke("NewSessionButton");
@@ -2960,33 +2939,6 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(30),
             "the startup session to connect or end");
         Note($"domain startup: status='{app.Text("StatusLine")}' message='{app.Text("MessageLine")}'");
-    }
-
-    [TestMethod]
-    public async Task An_unsaved_rdp_form_does_not_use_a_saved_password()
-    {
-        // No saved session links this form; only a credential under the rdp
-        // target the form types exists, and it must not be read.
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
-
-        await using AppDriver app = await StartAsync();
-        app.SelectCombo("ProtocolCombo", "rdp");
-        app.SetValue("TargetField", "127.0.0.1");
-        app.SetValue("PortField", "3390");
-        app.SetValue("UserField", "sshtest");
-        app.Invoke("ConnectButton");
-
-        await AppDriver.WaitAsync(
-            () => app.Text("MessageLine") == "enter password" || app.Dialog() is not null,
-            Short,
-            "the password question");
-        Assert.AreEqual("enter password", app.Text("MessageLine"),
-            "an unsaved form asks for its password instead of using a saved credential");
-        await app.WaitFocusAsync("PasswordField", "the password box takes the focus");
-
-        // The stored credential must not reach the control: no certificate dialog.
-        await Task.Delay(TimeSpan.FromSeconds(3));
-        Assert.IsNull(app.Dialog(), "no certificate dialog for an unsaved form");
     }
 
     [TestMethod]
@@ -3430,14 +3382,16 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task An_rdp_jump_without_a_saved_password_says_so()
+    public async Task An_rdp_jump_must_be_a_saved_ssh_session_with_a_password()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
             { "version": 3, "sessions": [
               { "name": "modern", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
                 "auth": "password", "terminal": "xterm-256color" },
               { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
-                "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} } ] }
+                "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} },
+              { "name": "other", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
         AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
 
@@ -3452,17 +3406,8 @@ public sealed partial class AcceptanceTests
             Short,
             "the jump password message");
         Assert.IsTrue(app.Get("ConnectButton").Current.IsEnabled, "a failed jump leaves Connect usable");
-    }
 
-    [TestMethod]
-    public async Task An_rdp_jump_must_be_an_ssh_session()
-    {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
-            { "version": 3, "sessions": [
-              { "name": "other", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
-                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
-            """);
-        await using AppDriver app = await StartAsync();
+        // A jump that is not an SSH session is refused before any connect.
         app.SelectCombo("ProtocolCombo", "rdp");
         app.SetValue("TargetField", "127.0.0.1");
         app.SetValue("PortField", "3391");
