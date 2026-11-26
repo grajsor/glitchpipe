@@ -16,7 +16,9 @@ public sealed partial class RdpView : UserControl, IDisposable
     private static readonly TimeSpan ResizeDebounce = TimeSpan.FromMilliseconds(300);
 
     // A reconnect at a new size that never comes back would leave the tab on
-    // "resizing by reconnecting" forever; after this it ends with a message.
+    // "resizing to {W}×{H} by reconnecting" forever; after this it ends with a
+    // message. It covers the resize's first attempt; attempts 2 and later are
+    // the control's own auto-reconnect path.
     private static readonly TimeSpan ResizeReconnectTimeout = TimeSpan.FromSeconds(30);
 
     // Windows fires OnConnected about a second before OnLoginComplete, and an

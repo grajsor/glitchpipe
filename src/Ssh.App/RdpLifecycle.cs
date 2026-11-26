@@ -36,13 +36,20 @@ public sealed class RdpLifecycle
     /// <summary>The current phase; starts <see cref="RdpPhase.Connecting"/>.</summary>
     public RdpPhase Phase { get; private set; } = RdpPhase.Connecting;
 
-    /// <summary>The last reconnect attempt while <see cref="RdpPhase.Reconnecting"/>; 0 otherwise.</summary>
+    /// <summary>
+    /// The control's last reconnect attempt while <see cref="RdpPhase.Reconnecting"/>;
+    /// 1 while a resize reconnect's first attempt runs; 0 otherwise.
+    /// </summary>
     public int ReconnectAttempt { get; private set; }
 
     /// <summary>True only while <see cref="RdpPhase.Connected"/>.</summary>
     public bool CanResize => Phase == RdpPhase.Connected;
 
-    /// <summary>Raised on every phase change, and on every <see cref="AutoReconnecting"/> call.</summary>
+    /// <summary>
+    /// Raised on every phase change, and on every <see cref="AutoReconnecting"/>
+    /// call except a resize reconnect's first attempt, which stays in
+    /// <see cref="RdpPhase.ResizeReconnecting"/>.
+    /// </summary>
     public event Action<RdpPhase>? PhaseChanged;
 
     /// <summary>Raised at most once, when the connection ends for the user.</summary>
