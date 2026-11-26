@@ -17,12 +17,48 @@ public sealed class RdpControlTests
             Assert.Inconclusive("the Remote Desktop ActiveX control is not registered on this machine");
         }
 
+        RunOnSta(Run);
+    }
+
+    [TestMethod]
+    public void Only_controlReconnectStarted_counts_as_started()
+    {
+        Assert.IsTrue(RdpControl.IsReconnectStarted(0), "controlReconnectStarted is 0");
+        Assert.IsTrue(RdpControl.IsReconnectStarted(0u));
+        Assert.IsTrue(RdpControl.IsReconnectStarted((short)0));
+        Assert.IsTrue(RdpControl.IsReconnectStarted(0L));
+        Assert.IsFalse(RdpControl.IsReconnectStarted(1), "controlReconnectBlocked is 1");
+        Assert.IsFalse(RdpControl.IsReconnectStarted(2u), "another number is not started");
+        Assert.IsFalse(RdpControl.IsReconnectStarted(null), "no status is not started");
+        Assert.IsFalse(RdpControl.IsReconnectStarted("0"), "a string is not a status");
+        Assert.IsFalse(RdpControl.IsReconnectStarted(0.0), "a non-integral number is not a status");
+    }
+
+    [TestMethod]
+    public void Reconnect_on_a_control_that_is_not_created_is_blocked_not_thrown()
+    {
+        if (!RdpControl.IsAvailable)
+        {
+            Assert.Inconclusive("the Remote Desktop ActiveX control is not registered on this machine");
+        }
+
+        RunOnSta(() =>
+        {
+            using var control = new RdpControl();
+            Assert.IsFalse(
+                control.Reconnect(new RdpFit(800, 600, 100, 100)),
+                "a control that was never created cannot start a reconnect, so the resize is blocked");
+        });
+    }
+
+    private static void RunOnSta(Action test)
+    {
         Exception? failure = null;
         var thread = new Thread(() =>
         {
             try
             {
-                Run();
+                test();
             }
             catch (Exception ex)
             {

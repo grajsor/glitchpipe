@@ -323,12 +323,25 @@ public sealed class WindowsRdpTests
         foreach ((int width, int height) in Sizes)
         {
             string before = SizeText(app);
+            string resizingSize = string.Empty;
             app.Resize(width, height);
             bool landed = await WatchAsync(app, TimeSpan.FromSeconds(60), () =>
-                app.IsShown("ConnectButton") ||
-                (IsConnected(app) && SizeText(app) != before && app.Text("StatusLine").EndsWith(" · resized by reconnecting", StringComparison.Ordinal)));
+            {
+                string status = app.Text("StatusLine");
+                Assert.IsFalse(status.StartsWith("reconnecting", StringComparison.Ordinal),
+                    $"a resize reconnect says it is resizing, not reconnecting: {Status(app)}");
+                Match resizing = Regex.Match(status, @"^resizing to (\d+)×(\d+) by reconnecting$");
+                if (resizing.Success)
+                {
+                    resizingSize = $"{resizing.Groups[1].Value}x{resizing.Groups[2].Value}";
+                }
+
+                return app.IsShown("ConnectButton") ||
+                    (IsConnected(app) && SizeText(app) != before && status.EndsWith(" · resized by reconnecting", StringComparison.Ordinal));
+            });
             Assert.IsTrue(landed && IsConnected(app), $"a {width}x{height} window reconnects at its size: {Status(app)}");
             StringAssert.Contains(TraceText(), $"resize reconnect-started {SizeText(app)}");
+            Assert.AreEqual(SizeText(app), resizingSize, $"the resize line named the size the round landed at: {Status(app)}");
         }
     }
 
@@ -367,7 +380,12 @@ public sealed class WindowsRdpTests
 
         relay.StopListening();
         relay.Drop();
-        await EndsFailedAfterReconnectingAsync(app);
+        var watch = Stopwatch.StartNew();
+        bool ended = await WatchAsync(app, TimeSpan.FromSeconds(15), () => app.IsShown("ConnectButton"));
+        Log($"connect screen after {watch.Elapsed.TotalSeconds:0.0} s (ended={ended})");
+        Assert.IsTrue(ended, $"the tab ends within 15 s of the jump host dropping: {Status(app)}");
+        Assert.IsTrue(Pill(app).EndsWith("failed", StringComparison.Ordinal), Status(app));
+        StringAssert.StartsWith(app.Text("MessageLine"), "jump host jump: ");
         await AppDriver.WaitAsync(() => !IsPortOpen(port), TimeSpan.FromSeconds(10), "the tunnel port to close");
     }
 

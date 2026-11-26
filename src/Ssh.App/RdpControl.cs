@@ -200,13 +200,42 @@ public sealed class RdpControl : AxHost
     /// <summary>
     /// The older-server path: reconnect at the new size (the tunnel stays).
     /// True when the control started (controlReconnectStarted); false when it
-    /// refused (controlReconnectBlocked).
+    /// refused (controlReconnectBlocked) or could not be asked at all: a
+    /// server that refuses to reconnect is not the end of the tab, so every
+    /// failure is reported as blocked and traced, never thrown.
     /// </summary>
     public bool Reconnect(RdpFit fit)
     {
-        dynamic ocx = Ocx();
-        return Convert.ToInt32(ocx.Reconnect((uint)fit.Width, (uint)fit.Height), CultureInfo.InvariantCulture) == 0;
+        try
+        {
+            dynamic ocx = Ocx();
+            return IsReconnectStarted(ocx.Reconnect((uint)fit.Width, (uint)fit.Height));
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException)
+        {
+            RdpTrace.Write($"resize reconnect-error {ex.GetType().Name}");
+            return false;
+        }
     }
+
+    /// <summary>
+    /// Whether a <c>Reconnect</c> status is <c>controlReconnectStarted</c> (0,
+    /// an integral number). Anything else - <c>controlReconnectBlocked</c>, no
+    /// status, a string, a non-integral number - means the reconnect did not
+    /// start.
+    /// </summary>
+    public static bool IsReconnectStarted(object? status) => status switch
+    {
+        sbyte value => value == 0,
+        byte value => value == 0,
+        short value => value == 0,
+        ushort value => value == 0,
+        int value => value == 0,
+        uint value => value == 0,
+        long value => value == 0,
+        ulong value => value == 0,
+        _ => false,
+    };
 
     /// <summary>The control's own words for a disconnect reason.</summary>
     public string DescribeDisconnect(int reason)

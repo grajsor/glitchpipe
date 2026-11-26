@@ -168,6 +168,8 @@ public sealed partial class Session : IAsyncDisposable
     private string? _hostKeyReject;
     private string? _lastError;
     private CancellationTokenSource? _monitor;
+    private CancellationTokenSource? _tunnelMonitor;
+    private int _tunnelLostRaised;
     private int _closedRaised;
     private readonly ManualResetEventSlim _shellExited = new();
     private readonly System.Threading.Channels.Channel<byte[]> _outgoing =
@@ -180,6 +182,15 @@ public sealed partial class Session : IAsyncDisposable
     public event Action<byte[]>? DataReceived;
 
     public event Action<string>? Closed;
+
+    /// <summary>
+    /// Raised at most once, on a thread-pool thread, when the jump connection
+    /// of a tunnel opened by <see cref="OpenTunnelAsync"/> is lost. The argument
+    /// is the jump client's last error, one line, or <c>connection lost</c>.
+    /// Never raised once <see cref="DisposeAsync"/> has started, and never for
+    /// a shell session.
+    /// </summary>
+    public event Action<string>? TunnelLost;
 
     /// <summary>
     /// Set before <see cref="Closed"/>: true when the connection broke, false
@@ -242,6 +253,17 @@ public sealed partial class Session : IAsyncDisposable
 
     /// <summary>The jump host's saved-session name, or empty.</summary>
     public string JumpDisplay { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// True while a tunnel opened by <see cref="OpenTunnelAsync"/> still has its
+    /// jump connection. The tab asks it when the RDP control ends a tunneled
+    /// connection: when the jump is already gone, the end belongs to the jump
+    /// host, whatever message the control produced.
+    /// </summary>
+    internal bool TunnelConnected => _jumpClient is { IsConnected: true };
+
+    /// <summary>The one line a lost tunnel is reported with.</summary>
+    internal string TunnelLostReason => _lastError is { Length: > 0 } error ? error : "connection lost";
 
     /// <summary>The proxy the connection went through (<c>socks5 host:1080</c>), or empty.</summary>
     public string ProxyDisplay => _options.Proxy?.Display ?? string.Empty;
@@ -820,6 +842,7 @@ public sealed partial class Session : IAsyncDisposable
         _disposed = true;
         _disposing = true;
         _monitor?.Cancel();
+        _tunnelMonitor?.Cancel();
         _ = _outgoing.Writer.TryComplete();
 
         ShellStream? shell;
@@ -856,6 +879,8 @@ public sealed partial class Session : IAsyncDisposable
         DisposeJump();
         _monitor?.Dispose();
         _monitor = null;
+        _tunnelMonitor?.Dispose();
+        _tunnelMonitor = null;
         DisposeKeys(keyFiles);
         return ValueTask.CompletedTask;
     }
@@ -889,6 +914,51 @@ public sealed partial class Session : IAsyncDisposable
         {
             // DisposeAsync cancelled the monitor.
         }
+    }
+
+    /// <summary>
+    /// A tunnel's only connection is its jump host, and it has no shell whose
+    /// Closed event would say the connection is gone: poll the jump client so a
+    /// dead jump host ends the tab at once instead of leaving the RDP control
+    /// to retry a tunnel that cannot come back.
+    /// </summary>
+    private async Task MonitorTunnelAsync(SshClient jump, CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                await Task.Delay(500, token).ConfigureAwait(false);
+                if (jump.IsConnected)
+                {
+                    continue;
+                }
+
+                // A newer tunnel replaced this one (OpenTunnelAsync disposes the
+                // old jump connection itself): its own watch owns the outcome.
+                if (!ReferenceEquals(jump, _jumpClient))
+                {
+                    return;
+                }
+
+                RaiseTunnelLost(_lastError is { Length: > 0 } error ? error : "connection lost");
+                return;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // DisposeAsync cancelled the tunnel watch.
+        }
+    }
+
+    private void RaiseTunnelLost(string reason)
+    {
+        if (_disposing || Interlocked.Exchange(ref _tunnelLostRaised, 1) != 0)
+        {
+            return;
+        }
+
+        TunnelLost?.Invoke(reason);
     }
 
     private void VerifyHostKey(
@@ -1020,6 +1090,7 @@ public sealed partial class Session : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(askHostKey);
         ObjectDisposedException.ThrowIf(_disposed, this);
         _options = options ?? new ConnectOptions();
+        _lastError = null;
         string knownHosts = ExpandPath(knownHostsPath);
         if (knownHosts.Length == 0)
         {
@@ -1030,6 +1101,19 @@ public sealed partial class Session : IAsyncDisposable
         int bound = await ConnectJumpAsync(through, host, port, knownHosts, askHostKey, _options.Proxy, cancellationToken)
             .ConfigureAwait(false);
         JumpDisplay = through.Name;
+
+        // A tunnel has no shell and no Closed event: watch its jump connection
+        // so a dead jump host reaches the tab instead of leaving the control to
+        // retry a tunnel that cannot come back.
+        SshClient? jump = _jumpClient;
+        if (jump is not null)
+        {
+            _tunnelMonitor?.Cancel();
+            _tunnelMonitor?.Dispose();
+            _tunnelMonitor = new CancellationTokenSource();
+            _ = MonitorTunnelAsync(jump, _tunnelMonitor.Token);
+        }
+
         return bound;
     }
 

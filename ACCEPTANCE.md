@@ -109,14 +109,15 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | An RDP jump that is not an SSH session is refused; a password jump with no saved password is named | `An_rdp_jump_must_be_an_ssh_session`, `An_rdp_jump_without_a_saved_password_says_so` |
 | A dropped RDP connection either comes back at `connected · rdp · …` or ends `failed` within the control's budget; it never stays on `reconnecting`, and the app stays up | **R** `Rdp_a_dropped_connection_never_hangs_on_reconnecting` |
 | A remote log-off ends the RDP tab `closed` (grey message), not `failed`, and the connect screen returns | `Rdp_a_remote_log_off_closes_the_tab_quietly` |
-| A dropped SSH tunnel ends its RDP tab `failed`, shows the control's message and closes the local port | **R** `Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port` |
+| A dropped SSH tunnel ends its RDP tab `failed` within 20 s as `jump host modern: …` (the jump client's last error), with at most one `disconnected reason=` in the trace after the kill, and closes the local port | **R** `Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port` |
 | A `DOMAIN\user` RDP session finds its saved password (`rdp:DOMAIN\user@host:port`) and connects without asking | `An_rdp_domain_user_uses_its_saved_password` |
 | A `DOMAIN\user` RDP startup session connects without asking | `An_rdp_domain_startup_session_connects_without_asking` |
 | An unsaved RDP form asks for its password and never uses a stored credential | `An_unsaved_rdp_form_does_not_use_a_saved_password` |
 | Closing an RDP tab while its jump tunnel opens leaves no tunnel or SSH connection, a second Connect starts nothing, and the app stays up | `Closing_an_rdp_tab_while_its_tunnel_opens_leaves_nothing_behind` |
 | Closing the app while an RDP tunnel opens exits cleanly and leaves no connection | `Closing_the_app_while_an_rdp_tunnel_opens_exits_cleanly` |
 | A server that cannot resize in place reconnects at the new size or says ` · resize blocked by the server`; the status never shows a size the remote desktop does not have, and the tab is not ended | `Rdp_a_server_that_cannot_resize_in_place_reconnects_or_says_so` |
-| A local forward through a jump host carries the target's banner and closes with the session | `LiveTests.A_tunnel_forwards_a_local_port_through_a_jump_host` |
+| A local forward through a jump host carries the target's banner and closes with the session; a normal close never raises `TunnelLost` | `LiveTests.A_tunnel_forwards_a_local_port_through_a_jump_host` |
+| A tunnel's jump connection dropping raises `TunnelLost` exactly once with a non-empty one-line reason, and the tunnel's local port closes after disposal | `LiveTests.A_dropped_jump_connection_reports_the_tunnel_lost` |
 
 ## Saved sessions and the Sessions page
 
@@ -186,8 +187,8 @@ Enterprise, through a Raspberry Pi as the jump host.
 | Switching to a connected RDP tab gives the remote desktop the keyboard (its input window has the focus), twice in a row | `Switching_to_an_rdp_tab_gives_the_remote_desktop_the_keyboard` |
 | A `DOMAIN\user` session finds its saved password | `A_domain_user_finds_its_saved_password` |
 | `logoff` and `tsdiscon` inside the session end the tab `closed`, worded by the app | `Ending_the_session_from_inside_closes_the_tab` |
-| Resizing by reconnecting (forced with `SSH_RDP_RESIZE=reconnect`) lands at the new size | `A_resize_by_reconnecting_lands_at_the_new_size` |
-| Through a jump host, cutting the SSH connection ends the tab `failed` and closes the tunnel port | `Through_a_jump_host_a_dropped_tunnel_ends_the_tab_and_closes_its_port` |
+| Resizing by reconnecting (forced with `SSH_RDP_RESIZE=reconnect`) shows `resizing to {W}×{H} by reconnecting` and never starts with `reconnecting`, and lands at the new size | `A_resize_by_reconnecting_lands_at_the_new_size` |
+| Through a jump host, cutting the SSH connection ends the tab `failed` within 15 s as `jump host jump: …`, even after the control started reconnecting, and closes the tunnel port within 10 s | `Through_a_jump_host_a_dropped_tunnel_ends_the_tab_and_closes_its_port` |
 
 ## By hand
 
@@ -267,10 +268,14 @@ keep your own `known_hosts` untouched, start the exe with
       made by a TCP relay in front of the host rather than the adapter.*
 - [x] **RDP long drop:** keep the network off until the control gives up. The
       tab ends with a `failed` pill and Windows' message, and is not stuck on
-      `reconnecting`. Through a jump host, `Get-NetTCPConnection -State Listen
-      -LocalPort <port>` then returns nothing. *2026-11-26, Windows 11 VM:
-      passed (6 attempts, about 2½ min, reason 516), directly and through a
-      jump host whose SSH connection was cut; the tunnel port closed.*
+      `reconnecting`. Through a jump host, cutting its SSH connection now ends
+      the tab at once as `jump host jump: …` and closes the tunnel port
+      (`Get-NetTCPConnection -State Listen -LocalPort <port>` returns
+      nothing); the long control retry is then only on the direct drop.
+      *2026-11-26, Windows 11 VM: the direct drop passed (3 attempts, about
+      70 s, reason 516); the jump-host cut is now covered by
+      `Through_a_jump_host_a_dropped_tunnel_ends_the_tab_and_closes_its_port`
+      (ends the tab 0.8 s after the drop, tunnel port closed).*
 - [x] **RDP log-off and disconnect:** log off from the remote Start menu →
       `closed` pill, grey message; disconnect from the remote Start menu →
       `closed`. *2026-11-26, Windows 11 VM: passed with `logoff` and
@@ -280,13 +285,17 @@ keep your own `known_hosts` untouched, start the exe with
       VM.*
 - [ ] **RDP in-place resize:** dragging the window edge never shows `resized by
       reconnecting`; on an older server (no display-control channel) the
-      reconnect path shows `resizing to {W}×{H} by reconnecting` then `resized
-      by reconnecting`, or ` · resize blocked by the server` when the server
-      reports it cannot auto-reconnect. *2026-11-26, Windows 11 VM: in place
-      passed (window resized through UI Automation, not dragged); the
-      reconnect path, forced with `SSH_RDP_RESIZE=reconnect`, lands at the new
-      size but shows `reconnecting · attempt 1` while in flight. No older
-      server was available.*
+      reconnect path's first attempt shows `resizing to {W}×{H} by reconnecting`
+      without a cancel, then `resized by reconnecting`; a second attempt shows
+      `reconnecting · attempt n of 3` with the cancel, or the status says
+      ` · resize blocked by the server` when the server reports it cannot
+      auto-reconnect. *2026-11-26, Windows 11 VM: in place passed (window
+      resized through UI Automation, not dragged); the reconnect path, forced
+      with `SSH_RDP_RESIZE=reconnect`, shows `resizing to … by reconnecting` on
+      its first attempt and lands at the new size; the attempt-2 state is
+      covered by `A_resize_reconnect_can_become_an_auto_reconnect`, and the
+      line itself by `A_short_drop_reconnects_and_resizes_again`. No older
+      host was available (2026-11-26, the user confirmed none).*
 - [ ] **RDP 125 % and 150 % monitors,** including moving the window between
       them: the size and scale in the status line follow.
 - [ ] **RDP keyboard focus:** click into the remote desktop, then click another
