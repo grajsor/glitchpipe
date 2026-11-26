@@ -203,26 +203,6 @@
                 </Grid>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="SettingsButton"
-                            Style="{StaticResource TabPill}"
-                            Content="Settings"
-                            Tag="off"
-                            Margin="0,0,10,0"
-                            Click="SettingsButton_Click"
-                            automation:AutomationProperties.Name="Settings"
-                            automation:AutomationProperties.ItemStatus="off"
-                            automation:AutomationProperties.AutomationId="SettingsButton"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True" />
-                    <Button x:Name="SessionsButton"
-                            Style="{StaticResource TabPill}"
-                            Content="Sessions"
-                            Tag="off"
-                            Margin="0,0,10,0"
-                            Click="SessionsButton_Click"
-                            automation:AutomationProperties.Name="Sessions"
-                            automation:AutomationProperties.ItemStatus="off"
-                            automation:AutomationProperties.AutomationId="SessionsButton"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True" />
                     <Button Style="{StaticResource CaptionButton}"
                             Click="Minimize_Click"
                             automation:AutomationProperties.Name="Minimize"
@@ -259,8 +239,6 @@
         <!-- ================================ content ================================ -->
         <Grid x:Name="ContentArea" Grid.Row="1" Margin="8,6,8,8">
             <Grid x:Name="TabHostsGrid" />
-            <local:SessionsPage x:Name="SessionsPage" Visibility="Collapsed" />
-            <local:SettingsPage x:Name="SettingsPage" Visibility="Collapsed" />
         </Grid>
     </Grid>
 </Window>

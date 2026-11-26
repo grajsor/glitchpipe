@@ -5,10 +5,9 @@
              FontFamily="{DynamicResource Mono}"
              FontSize="13"
              Focusable="True"
-             Background="{StaticResource Bg}"
              PreviewKeyDown="Page_PreviewKeyDown"
-             automation:AutomationProperties.Name="Settings page"
-             automation:AutomationProperties.AutomationId="SettingsPage">
+             automation:AutomationProperties.Name="Settings"
+             automation:AutomationProperties.AutomationId="SettingsCard">
     <!-- PLAN.md 5: app-wide settings; every session that says "default" uses them. -->
     <Border Style="{StaticResource Card}" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="16,12">
         <Grid>

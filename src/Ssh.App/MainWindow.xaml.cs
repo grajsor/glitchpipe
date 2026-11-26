@@ -16,11 +16,16 @@ public partial class MainWindow : Window
 
     private readonly Overlay _drawer;
     private readonly SessionDrawer _drawerContent;
+    private readonly Overlay _settingsCard;
+    private readonly SettingsPage _settingsContent;
+    private readonly Overlay _importSheet;
+    private readonly ImportSheet _importContent;
+    private readonly Overlay _exportSheet;
+    private readonly ExportSheet _exportContent;
     private SessionView? _active;
     private Action? _onConfirm;
     private bool _closeConfirmed;
-    private bool _sessionsOpen;
-    private bool _settingsOpen;
+    private bool _openingOverlay;
 
     /// <summary>
     /// Every pill title's width, set from <see cref="TabStripLayout.TitleWidth"/>
@@ -49,16 +54,31 @@ public partial class MainWindow : Window
         _drawerContent.OpenInNewTabRequested += OpenSavedInNewTab;
         _drawerContent.EditRequested += EditSaved;
         _drawerContent.NewSessionRequested += NewSessionHere;
-        SessionsPage.CloseRequested += () => CloseSessionsPage();
-        SessionsPage.OpenRequested += OpenSavedSession;
-        SettingsPage.CloseRequested += () => SelectTab(_active is not null && Tabs.Contains(_active) ? _active : Tabs[^1]);
-        SettingsPage.Saved += () =>
+        _drawerContent.SettingsRequested += OpenSettings;
+        _drawerContent.ImportRequested += OpenImport;
+        _drawerContent.ExportRequested += OpenExport;
+
+        _settingsContent = new SettingsPage();
+        _settingsCard = new Overlay(this, ContentArea, _settingsContent, OverlayKind.Card) { Shortcuts = HandleAppKey };
+        _settingsCard.Closed += OnOverlayClosed;
+        _settingsContent.CloseRequested += () => _settingsCard.Close();
+        _settingsContent.Saved += () =>
         {
             foreach (SessionView tab in Tabs)
             {
                 tab.SettingsChanged();
             }
         };
+
+        _importContent = new ImportSheet();
+        _importSheet = new Overlay(this, ContentArea, _importContent, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
+        _importSheet.Closed += OnOverlayClosed;
+        _importContent.Done += () => FinishSheet(_importSheet, _importContent.Result);
+
+        _exportContent = new ExportSheet();
+        _exportSheet = new Overlay(this, ContentArea, _exportContent, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
+        _exportSheet.Closed += OnOverlayClosed;
+        _exportContent.Done += () => FinishSheet(_exportSheet, _exportContent.Result);
         Loaded += async (_, _) => await OpenStartupTabsAsync();
     }
 
@@ -75,12 +95,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_sessionsOpen && !CloseSessionsPage())
-        {
-            return; // the page asked about unsaved edits and kept them
-        }
-
-        HideSettingsPage();
+        _settingsCard.Close();
         _drawerContent.Reload();
         _drawer.Open();
         SetDrawerOpen(true);
@@ -139,7 +154,7 @@ public partial class MainWindow : Window
     private void OnDrawerClosed()
     {
         SetDrawerOpen(false);
-        if (WindowState != WindowState.Minimized && IsActive)
+        if (!_openingOverlay && WindowState != WindowState.Minimized && IsActive)
         {
             _active?.RefreshFocus();
         }
@@ -312,15 +327,9 @@ public partial class MainWindow : Window
 
     public ObservableCollection<TabInfo> TabInfos { get; } = [];
 
-    /// <summary>Null when the sessions page has unsaved edits the user kept.</summary>
     private SessionView? AddTab(bool focusTarget = false, bool launcher = false)
     {
         CloseDrawer();
-        if (_sessionsOpen && !CloseSessionsPage(() => AddTab(focusTarget, launcher)))
-        {
-            return null;
-        }
-
         var view = new SessionView();
         Tabs.Add(view);
         TabInfos.Add(new TabInfo(view));
@@ -342,12 +351,7 @@ public partial class MainWindow : Window
     private void SelectTab(SessionView view)
     {
         CloseDrawer();
-        if (_sessionsOpen && !CloseSessionsPage(() => SelectTab(view)))
-        {
-            return;
-        }
-
-        HideSettingsPage();
+        _settingsCard.Close();
         foreach (SessionView tab in Tabs)
         {
             tab.IsActive = ReferenceEquals(tab, view);
@@ -450,10 +454,7 @@ public partial class MainWindow : Window
     private void ConfirmCancel_Click(object sender, RoutedEventArgs e)
     {
         HideConfirm();
-        if (!_sessionsOpen)
-        {
-            _active?.RefreshFocus();
-        }
+        _active?.RefreshFocus();
     }
 
     private void HideConfirm()
@@ -493,27 +494,8 @@ public partial class MainWindow : Window
 
     private void NewTab_Click(object sender, RoutedEventArgs e) => AddTab(focusTarget: true, launcher: true);
 
-    // ------------------------------------------------------------- sessions page
-
-    private void SessionsButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_sessionsOpen)
-        {
-            _ = CloseSessionsPage();
-        }
-        else
-        {
-            OpenSessionsPage();
-        }
-    }
-
     private async void OpenSavedSession(SavedSession session)
     {
-        if (_sessionsOpen && !CloseSessionsPage(() => OpenSavedSession(session)))
-        {
-            return;
-        }
-
         if ((_active is { IsNewTab: true } ? _active : AddTab()) is not { } view)
         {
             return;
@@ -531,115 +513,86 @@ public partial class MainWindow : Window
         }
     }
 
+    // -------------------------------------------------- settings, import, export
 
-    // ------------------------------------------------------------- settings page
-
-    private void SettingsButton_Click(object sender, RoutedEventArgs e)
+    private void OpenSettings()
     {
-        if (_settingsOpen)
+        _openingOverlay = true;
+        try
         {
-            SelectTab(_active is not null && Tabs.Contains(_active) ? _active : Tabs[^1]);
+            CloseDrawer();
+            _settingsCard.Open();
+            _settingsContent.Open();
         }
-        else
+        finally
         {
-            OpenSettingsPage();
+            _openingOverlay = false;
         }
     }
 
-    private void OpenSettingsPage()
+    private void OpenImport()
     {
-        CloseDrawer();
-        if (_sessionsOpen && !CloseSessionsPage(OpenSettingsPage))
+        _openingOverlay = true;
+        try
         {
-            return;
+            CloseDrawer();
+            _importContent.Start();
+            _importSheet.Open();
         }
-
-        _settingsOpen = true;
-        SettingsPage.Visibility = Visibility.Visible;
-        TabHostsGrid.Visibility = Visibility.Collapsed;
-        foreach (SessionView tab in Tabs)
+        finally
         {
-            tab.IsActive = false;
-            tab.Visibility = Visibility.Collapsed;
+            _openingOverlay = false;
         }
-
-        SettingsButton.Tag = "on";
-        AutomationProperties.SetItemStatus(SettingsButton, "on");
-        SettingsPage.Open();
     }
 
-    /// <summary>Unsaved changes on the page are dropped; Save is the only way in.</summary>
-    private void HideSettingsPage()
+    private void OpenExport()
     {
-        if (!_settingsOpen)
+        _openingOverlay = true;
+        try
         {
-            return;
+            CloseDrawer();
+            _exportContent.Start();
+            _exportSheet.Open();
         }
-
-        _settingsOpen = false;
-        SettingsPage.Visibility = Visibility.Collapsed;
-        TabHostsGrid.Visibility = Visibility.Visible;
-        SettingsButton.Tag = "off";
-        AutomationProperties.SetItemStatus(SettingsButton, "off");
+        finally
+        {
+            _openingOverlay = false;
+        }
     }
 
-    private void OpenSessionsPage()
+    /// <summary>A sheet closed: back to its place in the drawer, with what it did.</summary>
+    private void FinishSheet(Overlay sheet, string? result)
     {
-        CloseDrawer();
-        HideSettingsPage();
-        _sessionsOpen = true;
-        SessionsPage.Visibility = Visibility.Visible;
-        TabHostsGrid.Visibility = Visibility.Collapsed;
-        foreach (SessionView tab in Tabs)
+        // The drawer takes the keyboard from here: the tab's terminal must not
+        // grab it in between, or the drawer would be open but unresponsive.
+        _openingOverlay = true;
+        try
         {
-            tab.IsActive = false;
-            tab.Visibility = Visibility.Collapsed;
-        }
-
-        SessionsButton.Tag = "on";
-        AutomationProperties.SetItemStatus(SessionsButton, "on");
-        SessionsPage.Open();
-    }
-
-    /// <summary>
-    /// False while the page asks about unsaved changes; its Save or Discard
-    /// Changes then closes it and runs <paramref name="then"/>.
-    /// </summary>
-    private bool CloseSessionsPage(Action? then = null)
-    {
-        if (!_sessionsOpen)
-        {
-            return true;
-        }
-
-        if (!SessionsPage.TryLeave(() =>
+            sheet.Close();
+            _drawerContent.Reload();
+            if (result is { Length: > 0 })
             {
-                if (CloseSessionsPage())
-                {
-                    then?.Invoke();
-                }
-            }))
-        {
-            return false;
-        }
+                _drawerContent.ShowStatus(result);
+            }
 
-        _sessionsOpen = false;
-        SessionsPage.Visibility = Visibility.Collapsed;
-        TabHostsGrid.Visibility = Visibility.Visible;
-        SessionsButton.Tag = "off";
-        AutomationProperties.SetItemStatus(SessionsButton, "off");
-        if (_active is not null && Tabs.Contains(_active))
-        {
-            SelectTab(_active);
+            _drawer.Open();
+            SetDrawerOpen(true);
+            _drawerContent.FocusFilter();
         }
-        else if (Tabs.Count > 0)
+        finally
         {
-            SelectTab(Tabs[^1]);
+            _openingOverlay = false;
         }
-
-        return true;
     }
 
+    /// <summary>The keyboard goes back to the tab when a card or sheet closes.</summary>
+    private void OnOverlayClosed()
+    {
+        if (!_openingOverlay && WindowState != WindowState.Minimized && IsActive)
+        {
+            _active?.RefreshFocus();
+        }
+    }
     private static SessionView? ViewFromMenu(object sender)
     {
         if (sender is not MenuItem item)
@@ -802,12 +755,7 @@ public partial class MainWindow : Window
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         CloseDrawer();
-        if (_sessionsOpen && !SessionsPage.TryLeave(Close))
-        {
-            e.Cancel = true;
-            return;
-        }
-
+        _settingsCard.Close();
         int connected = Tabs.Count(tab => tab.IsConnected);
         if (connected > 0 && !_closeConfirmed)
         {

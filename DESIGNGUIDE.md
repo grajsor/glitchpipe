@@ -1331,14 +1331,14 @@ follows sections 1–13.
 
 | # | Area | Decision |
 |---|---|---|
-| 1 | Terminal keys | Inside the terminal every key goes to the remote, including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`. Copy is at once, as SecureCRT: a double-click or `Shift`+click copies a word, a drag what it selected, `Ctrl+Shift+C` the selection; paste is `Shift`+right-click, `Ctrl+Shift+V` or `Shift+Insert`, bracketed when the remote asked for it, and a multi-line paste opens the paste box (16.7). |
+| 1 | Terminal keys | Inside the terminal every key goes to the remote, including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`. Copy is at once, as SecureCRT: a double-click or `Shift`+click copies a word, a drag what it selected, `Ctrl+Shift+C` the selection; paste is `Shift`+right-click, `Ctrl+Shift+V` or `Shift+Insert`, bracketed when the remote asked for it, and a multi-line paste opens the paste box (16.6). |
 | 2 | Terminal colours | The ANSI palette from section 3.8, not design tokens; 256-colour and 24-bit escapes pass through unchanged. |
 | 3 | Tab pills | Header pills per 6.2 with a state word (`connecting`, `closed`, `failed`); names shrink with `…`; the trailing `+` is an action, not a view. Colour reinforces the word, never replaces it. A pill title shrinks evenly with the strip from 120 px to 40 px; past that the strip scrolls sideways with no scroll bar (wheel and scroll-into-view only) and `+` stays visible. A pill can be dragged to reorder; the others slide aside in 150 ms (none with reduced motion). |
-| 4 | Questions | Asked in the header bar over the tab pills (16.6), never in a system dialog, with **Cancel** as the default. The one native dialog is the unknown host-key prompt, Yes/No with **No** as the default. Changed host keys never prompt. |
+| 4 | Questions | Asked in the header bar over the tab pills (16.5), never in a system dialog, with **Cancel** as the default. The one native dialog is the unknown host-key prompt, Yes/No with **No** as the default. Changed host keys never prompt. |
 | 5 | Status line | 11 px `Dim`; a disconnected reason is `Bad` when it is a failure and `Dim` for a normal close; `Warn` while a forward failed or a variable was refused. |
 | 6 | Busy line | The 2 px `Acc` sweep sits in the terminal card above the native terminal window (WPF cannot draw over the HWND) and is disabled when `SystemParameters.ClientAreaAnimation` is false; the terminal cursor is made steady with it. |
 | 7 | Terminal content | The terminal (the Windows Terminal control) is its own surface, painted `#000000`, and is never given a design token or a light theme. Messages fkshh writes into it (`[connection lost: …]`) are plain text in brackets. |
-| 8 | Font | The interface font may be another installed monospace family from the Settings page (4.1); the terminal font is chosen separately, per connection or by default. |
+| 8 | Font | The interface font may be another installed monospace family from the settings card (16.4); the terminal font is chosen separately, per connection or by default. |
 
 ---
 
@@ -1455,74 +1455,49 @@ filter.
   right (`New Folder`, `Import…`, `Export…`, `⚙` for Settings).
 - **The row menu** is 7.12, opened by right-click, the Menu key or
   `Shift+F10`; the drawer asks its questions in the message line, never in a
-  system dialog.
-### 16.4 The Sessions page
+  system dialog. A session's `Move to` is a submenu of `no folder` and the
+  folders; a folder's menu is `Rename` and `Delete Folder`.
+- **In place:** `New Folder` opens a name field at the top of the tree; a
+  folder's `Rename`/`F2` turns its name into a field in the row (Enter saves,
+  Escape cancels). Both are ordinary text fields (7.2), one row tall.
+- **The drag:** a session row dragged past Windows' drag distance becomes a
+  ghost under the pointer — the row's name in a `RowSel` box with a `BtnLine`
+  border (`DrawerDragGhost`) — and the folder header the drop would target gets
+  the `RowSel` background. The gesture moves nothing until the drop.
+- **Import… and Export…** close the drawer and open a **sheet** over the whole
+  content area: `Panel`, a 1 px `Line` border, 16 px padding. Not
+  light-dismissed — only `Cancel`, Escape outside a field, or finishing closes
+  it — and it follows the window when it moves or resizes. `Import` shows
+  `IMPORT FROM [source ▾]` (and `Browse…` for a file source), a card of the
+  table rules (7.7) with a 32 px checkbox column, folder and auth columns and
+  a flexible notes column (`Warn` for what is left behind, `Bad` for
+  refusals), then a folder field, `Cancel` and `Import N sessions`; a file
+  with passwords adds `[x] import saved passwords  passphrase [••••]`.
+  `Export` shows `EXPORT`, a card with a checkbox per session (all ticked) and
+  a notes column, `[ ] include saved passwords` (which shows
+  `passphrase [••••]  again [••••]`), a `Dim` line saying what the file holds,
+  then the message, `Cancel` and `Export N sessions…`.
 
-```
-│ [ filter            ] [New Session]                   [Import…] [Export…]  │ action row
-│ ┌ card ───────────────────────────────────────────────────────────────────┐  │
-│ │ name       host            port  user   auth   key             terminal │  │ 26 px header strip
-│ │ scratch    10.0.0.9          22  root   pass…  —               xterm    │  │ no folder: first, no header
-│ │ ▾ home  2                                                               │  │ folder header row
-│ │   nas      nas.lan           22  bmr    key    default         xterm-256color │
-│ │ ▸ work  5                                                               │  │ collapsed
-│ └─────────────────────────────────────────────────────────────────────────┘  │
-│ 8 sessions                                                                   │ count line, Dim
-│ SESSION                                                                      │ H2 eyebrow
-│ ┌ card ───────────────────────────────────────────────────────────────────┐  │
-│ │ name       [ nas                         ]                               │  │
-│ │ folder     [ home                      ▾ ]                               │  │
-│ │ host       [ nas.lan                     ]   port [ 22    ]              │  │
-│ │ user       [ bmr          ]   if empty [ Windows user ▾ ]                │  │
-│ │ auth       [ key ▾ ]                                                     │  │
-│ │ key        [ default                   ▾ ] [Browse…]                     │  │
-│ │            tries ~/.ssh/id_ed25519                                       │  │ Dim note
-│ │ terminal   [ xterm-256color ▾ ]                                          │  │
-│ └─────────────────────────────────────────────────────────────────────────┘  │
-│ message line                      [Delete] [Duplicate] [Revert] [Save] [Open] │
-```
+### 16.4 The settings card
 
-- **Table:** 7.7 with 28 px rows. Widths: name 1.2*, host 2*, port 60
-  (right-aligned), user 120, auth 92 (a neutral badge), key 160, terminal
-  130. Below 1100 px the key and terminal columns hide. An empty user shows
-  as `name (windows)` or `ask`.
-- **Folder header rows:** 28 px, `Bg`, name in `Fg`, count in 11 px `Dim`, an
-  8 × 4 chevron in `Dim` (`Fg` on hover); sessions in a folder indent 16 px.
-- **Buttons:** `Delete` is neutral with `Bad` text only on hover, never filled
-  red; `Save` is the default button.
-- **Unsaved changes** ask in a bar over the button row: `unsaved changes to
-  nas` with `Save`, `Discard Changes` and `Keep Editing` (the default).
-- **Import** replaces the table and editor with `IMPORT FROM [source ▾]`
-  (and `Browse…` for a file source), a card of the same table rules with a
-  32 px checkbox column, folder and auth columns and a flexible notes column
-  (`Warn` for what is left behind, `Bad` for refusals), then a folder field,
-  `Cancel` and `Import N sessions`. A file with passwords adds a row:
-  `[x] import saved passwords  passphrase [••••]`.
-- **Export** replaces them the same way: `EXPORT`, a card with a checkbox per
-  session (all ticked) and a notes column, `[ ] include saved passwords` (which
-  shows `passphrase [••••]  again [••••]`), a `Dim` line saying what the file
-  holds, then the message, `Cancel` and `Export N sessions…`.
-- **Empty states:** `no saved sessions yet · New Session or Import…`;
-  `no session matches “xyz”`.
+A card at the content area's top-left (its own popup, the size of its content), the settings
+table of 7.14: `interface font`, `terminal font` with `size`, `keepalive` with
+a `Dim` `seconds, 0 off`, `compression`, then `COPY AND PASTE` with `word
+delimiters` and its `Default`, `right-click pastes` and `edit a paste with line
+breaks`; then `Save` and `Revert`, and the message line (`saved` in `Ok`, an
+error in `Bad`). The font lists offer only installed monospace families.
+Escape or a click outside closes it and drops the edits.
 
-### 16.5 The Settings page
+### 16.5 The header bar's questions
 
-A single card on the left, the settings table of 7.14: `interface font`,
-`terminal font` with `size`, `keepalive` with a `Dim` `seconds, 0 off`, and
-`compression`; then `Save` and `Revert`, and the message line (`saved` in
-`Ok`, an error in `Bad`). The font lists offer only installed monospace
-families.
+Closing a connected tab and closing the window with connected tabs replace the
+tab pills with one line: the question in `Warn` (`close this session?`,
+`2 sessions open · close all?`), the action (`Close`, `Close All`) and
+`Cancel`, the default (Escape too). Deleting a saved session is asked in the
+drawer's own message line (16.3). Never over the terminal: WPF cannot draw on
+the native window, and the terminal never resizes for a question.
 
-### 16.6 The header bar's questions
-
-Deleting a session, closing a connected tab and closing the window with
-connected tabs replace the tab pills with one line: the question in `Warn`
-(`delete saved session nas?`, `close this session?`, `2 sessions open · close
-all?`), the action (`Delete`, `Close`, `Close All`) and `Cancel`, the default
-(Escape too). Never over the terminal: WPF cannot draw on the native window,
-and the terminal never resizes for a question.
-
-### 16.7 The paste box
+### 16.6 The paste box
 
 A paste with a line break opens a 560 px card at the pointer (top left for a
 keyboard paste): `paste 3 lines · edit if you like, then Paste (Ctrl+Enter)`
@@ -1531,7 +1506,7 @@ in 12 px `Dim`, the text in a multi-line field (3 to about 12 lines), then
 window, so it can sit over the native terminal; Escape, a click in the
 terminal, another tab or the window losing focus cancel it.
 
-### 16.8 Do not
+### 16.7 Do not
 
 - Do not show a password or passphrase in a list, a table or a message, and do
   not offer to store a passphrase.

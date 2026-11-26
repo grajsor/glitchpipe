@@ -656,7 +656,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         AdvancedButton.Content = show ? "Hide Advanced" : "Show Advanced";
     }
 
-    /// <summary>What "default" means here, from the settings page.</summary>
+    /// <summary>What "default" means here, from the settings.</summary>
     private void ShowDefaults()
     {
         CompressionDefaultItem.Content = $"default ({(AppSettings.Current.Compression ? "zlib" : "off")})";
@@ -665,7 +665,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             : "empty: off";
     }
 
-    /// <summary>The settings page saved: new defaults for the form and the terminal font.</summary>
+    /// <summary>The settings saved: new defaults for the form and the terminal font.</summary>
     public void SettingsChanged()
     {
         ShowDefaults();
@@ -680,7 +680,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int size) ? size : -1;
 
     /// <summary>
-    /// The tab's terminal font: its session's, else the settings page's
+    /// The tab's terminal font: its session's, else the settings'
     /// default. Called on connect and when the default changes.
     /// </summary>
     public void ApplyTerminalFont()
@@ -698,7 +698,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
     }
 
-    /// <summary>The session's font, else the settings page's, with the tab's zoom.</summary>
+    /// <summary>The session's font, else the settings', with the tab's zoom.</summary>
     private (string Family, int Size) TerminalFont()
     {
         int size = _fontSize > 0 ? _fontSize : AppSettings.Current.TerminalFontSize;
@@ -829,7 +829,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// <summary>
     /// The password half of Save: ticked with a typed password saves it,
     /// unticked forgets it, ticked and empty keeps it (and a changed target
-    /// takes it along, as on the Sessions page).
+    /// takes it along, as the drawer does).
     /// </summary>
     private void SaveFormPassword(SavedSession? original, SavedSession session, List<SavedSession> sessions)
     {
@@ -1747,7 +1747,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         // DESIGNGUIDE: Cascadia Mono at 13 px (10 pt) unless the session or
-        // the settings page say otherwise; colours are real ANSI.
+        // the settings say otherwise; colours are real ANSI.
         _appliedFont = TerminalFont();
         terminal.SetTheme(MakeTheme(), _appliedFont.Family, (short)_appliedFont.Size, Colors.Black);
         terminal.Connection = _bridge;
@@ -1850,7 +1850,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     /// <summary>
     /// Copies the word at <paramref name="point"/> (terminal client pixels),
-    /// split at the settings page's word delimiters. The control only hands out
+    /// split at the settings' word delimiters. The control only hands out
     /// its selection, so the row is selected with posted messages and read back
     /// (reading clears the selection again).
     /// </summary>

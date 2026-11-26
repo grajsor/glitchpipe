@@ -6,6 +6,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Media3D;
+using System.Windows.Threading;
 
 namespace Ssh.App;
 
@@ -59,7 +60,6 @@ public sealed class Overlay
             // Closing is ours (below): a drawer or card closes on a press
             // outside it, keeping the click itself.
             StaysOpen = true,
-            Focusable = true,
         };
         content.PreviewKeyDown += OnContentPreviewKeyDown;
         content.KeyDown += OnContentKeyDown;
@@ -79,6 +79,21 @@ public sealed class Overlay
 
     /// <summary>The app's own keys, handled while the overlay has the keyboard.</summary>
     public Func<KeyEventArgs, bool>? Shortcuts { get; set; }
+
+    /// <summary>
+    /// Gives the popup window the Win32 keyboard after its content has taken
+    /// WPF's focus. WPF alone moves only its own focus, and a native terminal
+    /// that had the keyboard would keep the user's keystrokes; a popup is a
+    /// window of its own. Deferred, so the content is laid out and focused.
+    /// </summary>
+    public void TakeKeyboard() =>
+        _ = _window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (_open && PresentationSource.FromVisual(_content) is HwndSource source && source.Handle != IntPtr.Zero)
+            {
+                _ = SetFocus(source.Handle);
+            }
+        });
 
     public void Open()
     {
@@ -170,6 +185,19 @@ public sealed class Overlay
         if (_open)
         {
             _popupHandle = PresentationSource.FromVisual(_content) is HwndSource source ? source.Handle : IntPtr.Zero;
+        }
+    }
+
+    /// <summary>
+    /// Gives the popup window the Win32 keyboard focus: WPF would otherwise
+    /// move only its own focus, and a native terminal (which had the keyboard)
+    /// would keep the user's keystrokes.
+    /// </summary>
+    private void Activate()
+    {
+        if (_open && PresentationSource.FromVisual(_content) is HwndSource source && source.Handle != IntPtr.Zero)
+        {
+            _ = SetFocus(source.Handle);
         }
     }
 
@@ -296,4 +324,7 @@ public sealed class Overlay
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetFocus(IntPtr hwnd);
 }

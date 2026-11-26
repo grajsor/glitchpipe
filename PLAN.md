@@ -17,7 +17,9 @@ password, keyboard-interactive and Kerberos authentication; saved sessions in fo
 Credential Manager; import from `~/.ssh/config`; sessions that connect at
 startup; reconnect after a lost connection; per-connection keepalive,
 compression, environment variables, port forwarding, a proxy, a jump host,
-agent and X11 forwarding, Kerberos delegation and terminal font; a settings page for the defaults and the interface font.
+agent and X11 forwarding, Kerberos delegation and terminal font; the session
+drawer with its folders; a settings popup for the defaults and the interface
+font.
 
 **Not in the app:** host certificates
 (`@cert-authority`), SFTP, `Match` blocks, a light theme. Adding anything is a change
@@ -612,7 +614,7 @@ secret.
   and deleting a folder. Deleting a folder moves its sessions to the top
   level; it never deletes a session or a saved password.
 
-### 4.2 The drawer and the Sessions page
+### 4.2 The drawer
 
 The `>_ ssh v0.1` corner is a button (`Saved sessions`). It slides the saved
 sessions out over the content area, from the left: 300 px wide and as tall as
@@ -653,8 +655,31 @@ window-change, no RDP resize.
   - **Delete** asks in the drawer's message line: `delete nas?` with `Delete`
     and `Cancel`, Cancel the default (Escape too). It forgets the saved
     password when no other session uses that target.
+- **A folder header:** a click (or Enter) toggles it; right-click gives
+  `Rename` (`F2` too) and `Delete Folder`. `Rename` turns the name into a field
+  in the row: Enter saves, Escape cancels; a name that exists merges into that
+  folder, as before. `Delete Folder` moves its sessions to no folder and
+  removes the folder, in one write, without a question; the message line says
+  `work removed · 5 sessions moved to the top level` (`1 session` and
+  `no sessions` for one and none).
+- **New Folder** adds a name field at the top of the tree: Enter creates the
+  folder (empty, and it persists), Escape cancels. A name that exists
+  (ignoring case) selects that folder instead; a name that breaks the folder
+  rules (1–40 characters, no control characters) says so in the message line
+  and keeps the field.
+- **Move to** in a session's row menu lists `no folder` and every folder by
+  name, the session's own disabled; the move is one write.
+- **Dragging:** a session row pressed and moved past Windows' drag distance
+  follows the pointer as a ghost (the row's name in a `RowSel` box); the
+  folder header the drop would target is highlighted `RowSel`. Dropping it on
+  a folder header or on a row inside a folder moves it there; dropping it on a
+  top-level row or on the empty space below the tree moves it to no folder;
+  dropping it where it started, Escape, or losing the mouse does nothing. One
+  write per move. A collapsed folder under a drag opens after 0.7 s. The
+  gesture is the app's own (preview mouse events and mouse capture, as the tab
+  strip's), not OLE drag and drop.
 - **The keyboard:** Up/Down move through rows and headers, Left/Right collapse
-  and expand a folder, Tab reaches the footer's buttons.
+  and expand a folder, F2 renames a folder, Tab reaches the footer's buttons.
 - **Questions** are asked in the drawer's message line, never in the header bar
   (a click there would close the drawer). **Errors:** a `sessions.json` that
   cannot be read shows its one `Bad` sentence in the drawer and turns off
@@ -662,42 +687,24 @@ window-change, no RDP resize.
 - **New Session** fills the active tab's form (or a new tab's) with no session
   but the selected folder, closes the drawer and focuses the host field.
 
-The folder actions (New Folder, Rename, Delete Folder, Move to, drag), the
-settings popup and the import/export sheets arrive with the drawer's next
-changes; until then `Sessions` in the header still opens the page described
-here.
+- **The footer:** `New Session` on the left, `New Folder` beside it; on the
+  right `Import…`, `Export…` (off when there are no sessions) and `⚙` for the
+  settings. Each closes the drawer and opens its own popup.
 
-`Sessions` in the header opens a page over the tabs; terminals keep running
-behind it, hidden (the native window cannot draw over the page).
-
-- **Table:** name, host, port, user, auth, key, terminal, grouped under
-  folder headers with a count and a chevron (folderless sessions first, no
-  header). Collapse state lives only in this window. Below 1100 px the key
-  and terminal columns hide.
-- **Filter:** `Ctrl+F` while the page has focus; case-insensitive words, each
-  matching name, folder, host or user; folders without matches hide and
-  collapsed ones with matches open while filtering; `3 of 12 sessions`. A
-  filtered-out selection stays in the editor.
-- **Editor:** name, folder (an editable list of the folders), host, port,
-  user and `if empty`, protocol (`ssh`/`rdp`; `rdp` hides the key and terminal
-  rows and defaults the port to 3389), auth, key, terminal. It keeps every
-  field it has no control for (fonts, advanced options, startup, and an RDP
-  session's `rdp` block). `New Session` starts in the selected folder.
-  `Rename folder` (or `F2` on a header) renames in place.
-- **Actions:** `New Session`, `Duplicate`, `Delete` (asks), `Revert`, `Save`
-  (the default button), `Open` (in the active new tab, else a new tab).
-- **Unsaved edits** ask in the page, not in a system dialog: `unsaved changes
-  to nas` with `Save`, `Discard Changes` and `Keep Editing` (the default,
-  Escape too), before switching rows, New, Duplicate, a rename, an import,
-  leaving the page or closing the window.
-- **Validation** is one `Bad` sentence above the editor; the field in error
-  gets the focus border.
-- Leaving the page: `Sessions` again, a tab pill, `+`, or Escape outside a
-  field.
+The drawer is the one place for saved sessions; there is no Sessions page, and
+the header's right cluster holds only the caption buttons. The settings card
+and the import/export sheets are 4.2's siblings: 5, 4.3 and 4.4.
 
 ### 4.3 Import
 
-`Import…` opens one panel with a source picker (`IMPORT FROM [source ▾]`).
+`Import…` in the drawer closes it and opens a **sheet** over the content area
+with a source picker (`IMPORT FROM [source ▾]`). A sheet is not
+light-dismissed: only `Cancel`, Escape outside a field, or the import closes
+it, so a stray click never loses the preview. It follows the window when it
+moves or resizes and hides while the window is minimized. After it closes, a
+finished import reloads the drawer and says `imported N session(s)` in its
+message line; a cancelled one just reopens the drawer.
+
 Every source is only read, never written, and nothing in it is executed.
 
 - **Clashes:** a name already saved with the same host, port, user, auth and
@@ -814,17 +821,21 @@ else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
 
 ### 4.4 Export
 
-`Export…` lists every saved session with a checkbox, all ticked; notes say
-`has saved password` and, when a ticked session's jump host is unticked,
-`jump host bastion not exported`. `include saved passwords` (off) shows the
-passphrase boxes. `Export N sessions…` opens a Save dialog
+`Export…` in the drawer closes it and opens a **sheet** like the import's over
+the content area; it lists every saved session with a checkbox, all ticked.
+Notes say `has saved password` and, when a ticked session's jump host is
+unticked, `jump host bastion not exported`. `include saved passwords` (off)
+shows the passphrase boxes. `Export N sessions…` opens a Save dialog
 (`shh-sessions-YYYY-MM-DD.json`); the file is written through a temporary
-file, and the passphrase boxes are cleared afterwards.
+file, and the passphrase boxes are cleared afterwards. The sheet is never
+light-dismissed, follows the window and hides with it minimized; closing it
+reloads the drawer, which says `exported N session(s) … to <file>` when the
+file was written.
 
 ## 5. Settings
 
-`Settings` in the header opens a page over the tabs, written to
-`%APPDATA%\ssh\settings.json`:
+`⚙` in the drawer closes it and opens a **card** at the content area's top-left
+(a popup, like the drawer), written to `%APPDATA%\ssh\settings.json`:
 
 | Setting | Default | Rule |
 |---|---|---|
@@ -839,9 +850,9 @@ file, and the passphrase boxes are cleared afterwards.
 `Save` validates, writes and applies at once: the interface font through the
 dynamic `Mono` resource, the terminal default to every tab without its own,
 copy and paste to every tab, the keepalive and compression defaults to the
-next connection. Leaving the
-page without saving drops the edits. A missing or invalid file means the
-defaults.
+next connection. Escape, a click outside the card, or the window moving,
+resizing, minimizing or losing activation closes it and drops unsaved edits,
+as leaving the page did. A missing or invalid file means the defaults.
 
 ## 6. Terminal
 
@@ -936,8 +947,8 @@ DESIGNGUIDE.md sections 1–14 are the design system; section 15 lists this
 app's departures and section 16 its screens. In short: dark only, monospace
 throughout, lowercase labels and Title Case actions, inline messages (no
 toasts), every colour a named token in `Theme.xaml`. The header's right
-cluster holds `Settings` and `Sessions` before the caption buttons. The
-window works from 900 × 520.
+cluster is the caption buttons alone; `Settings` and the saved sessions are
+the drawer's. The window works from 900 × 520.
 
 ## 9. Tests
 

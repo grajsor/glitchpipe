@@ -158,7 +158,7 @@
                                 <DockPanel x:Name="FontRow" Margin="0,3">
                                     <TextBlock Text="font" Style="{StaticResource FormLabel}" />
                                     <StackPanel Orientation="Horizontal">
-                                        <!-- default (the settings page's), or a monospace family (PLAN.md 3.3). -->
+                                        <!-- default (the settings'), or a monospace family (PLAN.md 3.3). -->
                                         <ComboBox x:Name="FontCombo"
                                                   Width="200"
                                                   SelectedIndex="0"
@@ -245,7 +245,7 @@
                                           ToolTip="opens in its own tab and connects when fkshh starts"
                                           automation:AutomationProperties.AutomationId="StartupCheck" />
 
-                                <!-- PLAN.md 3.4: per-connection options; empty or "default" uses the settings page. -->
+                                <!-- PLAN.md 3.4: per-connection options; empty or "default" uses the settings. -->
                                 <Button x:Name="AdvancedButton"
                                         Content="Show Advanced"
                                         Margin="0,18,0,0"

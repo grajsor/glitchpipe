@@ -186,11 +186,6 @@ internal sealed class AppDriver : IAsyncDisposable
         .Cast<AutomationElement>()
         .Select(element => element.Current.Name));
 
-    public string[] HeaderNames() => Window
-        .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.HeaderItem))
-        .Cast<AutomationElement>()
-        .Select(element => element.Current.Name)
-        .ToArray();
 
     public AutomationElement? FindListItem(string name) => FindAnywhere(new AndCondition(
         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
@@ -241,9 +236,6 @@ internal sealed class AppDriver : IAsyncDisposable
         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem),
         new PropertyCondition(AutomationElement.NameProperty, name)));
 
-    public AutomationElement? FindGroup(string name) => FindAnywhere(new AndCondition(
-        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Group),
-        new PropertyCondition(AutomationElement.NameProperty, name)));
 
     public AutomationElement? FindCheckBox(string name) => FindAnywhere(new AndCondition(
         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox),
@@ -263,20 +255,6 @@ internal sealed class AppDriver : IAsyncDisposable
         ((TogglePattern)button.GetCurrentPattern(TogglePattern.Pattern)).Toggle();
     }
 
-    public void ToggleGroup(string name)
-    {
-        AutomationElement group = FindGroup(name)
-            ?? throw new InvalidOperationException($"group {name} not found");
-        var pattern = (ExpandCollapsePattern)group.GetCurrentPattern(ExpandCollapsePattern.Pattern);
-        if (pattern.Current.ExpandCollapseState == ExpandCollapseState.Expanded)
-        {
-            pattern.Collapse();
-        }
-        else
-        {
-            pattern.Expand();
-        }
-    }
 
     public void SelectDataItem(string name)
     {
@@ -297,6 +275,18 @@ internal sealed class AppDriver : IAsyncDisposable
         element.SetFocus();
         await Task.Delay(50);
         await KeyAsync(0x5D); // VK_APPS
+    }
+
+    /// <summary>A menu item that has a submenu opens it; one without a submenu is invoked.</summary>
+    private static void Expand(AutomationElement item)
+    {
+        if (item.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out object? expand))
+        {
+            ((ExpandCollapsePattern)expand).Expand();
+            return;
+        }
+
+        Click(item);
     }
 
     /// <summary>A menu item of this process's open context menu (a popup window of its own).</summary>
@@ -342,7 +332,8 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>
     /// Drags an element: a press at its centre, eight moves 15 ms apart and a
     /// release <paramref name="dx"/>/<paramref name="dy"/> screen pixels away,
-    /// posted to the app's own window as client coordinates (never OS input).
+    /// posted as client coordinates to the top-level window that holds it — the
+    /// drawer's rows live in a popup of their own (never OS input).
     /// </summary>
     /// <param name="whileHeld">Runs after the moves, with the button still
     /// down, before the release.</param>
@@ -396,13 +387,30 @@ internal sealed class AppDriver : IAsyncDisposable
             X = (int)Math.Round(start.X + dx),
             Y = (int)Math.Round(start.Y + dy),
         };
-        var hwnd = new IntPtr(Window.Current.NativeWindowHandle);
+        IntPtr hwnd = TopLevelHandle(element);
+        if (hwnd == IntPtr.Zero)
+        {
+            hwnd = new IntPtr(Window.Current.NativeWindowHandle);
+        }
+
         if (!ScreenToClient(hwnd, ref start) || !ScreenToClient(hwnd, ref end))
         {
             throw new Win32Exception(Marshal.GetLastWin32Error());
         }
 
         return (hwnd, start, end);
+    }
+
+    /// <summary>The HWND of the top-level window an element is in: the main window or one of its popups.</summary>
+    private static IntPtr TopLevelHandle(AutomationElement element)
+    {
+        AutomationElement top = element;
+        while (TreeWalker.RawViewWalker.GetParent(top) is { } parent && parent != AutomationElement.RootElement)
+        {
+            top = parent;
+        }
+
+        return new IntPtr(top.Current.NativeWindowHandle);
     }
 
     /// <summary>Eight moves 15 ms apart from <paramref name="start"/> to <paramref name="end"/>.</summary>
@@ -996,6 +1004,54 @@ internal sealed class AppDriver : IAsyncDisposable
             .Select(element => element.Current.Name)
             .Where(name => name.Length > 0));
 
+    /// <summary>The drawer's ⚙: the settings card.</summary>
+    public async Task OpenSettingsAsync()
+    {
+        await ShowDrawerAsync();
+        Invoke("DrawerSettings");
+        await WaitAsync(() => IsShown("SettingsCard"), TimeSpan.FromSeconds(10), "the settings card");
+    }
+
+    /// <summary>The drawer's Import…: the import sheet.</summary>
+    public async Task OpenImportAsync()
+    {
+        await ShowDrawerAsync();
+        Invoke("DrawerImport");
+        await WaitAsync(() => IsShown("ImportSheet"), TimeSpan.FromSeconds(10), "the import sheet");
+    }
+
+    /// <summary>The drawer's Export…: the export sheet.</summary>
+    public async Task OpenExportAsync()
+    {
+        await ShowDrawerAsync();
+        Invoke("DrawerExport");
+        await WaitAsync(() => IsShown("ExportSheet"), TimeSpan.FromSeconds(10), "the export sheet");
+    }
+    /// <summary>The rename field inside a folder row, while that row is renamed.</summary>
+    public AutomationElement? DrawerFolderRenameField(string folder) => DrawerFolderRow(folder)?.FindFirst(
+        TreeScope.Descendants,
+        new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderRenameField"));
+
+    /// <summary>The drawer, a folder row's menu and one of its items.</summary>
+    public async Task DrawerFolderMenuAsync(string folder, string item)
+    {
+        await ShowDrawerAsync();
+        AutomationElement row = DrawerFolderRow(folder)
+            ?? throw new InvalidOperationException($"folder {folder} not found in the drawer");
+        await OpenContextMenuAsync(row);
+        Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
+    }
+
+    /// <summary>The drawer, a session's Move to and one of its folders (`no folder` for none).</summary>
+    public async Task MoveSavedToAsync(string name, string folder)
+    {
+        await ShowDrawerAsync();
+        AutomationElement row = DrawerSessionRow(name)
+            ?? throw new InvalidOperationException($"saved session {name} not found in the drawer");
+        await OpenContextMenuAsync(row);
+        Expand(await WaitMenuItemAsync("Move to", TimeSpan.FromSeconds(5)));
+        Click(await WaitMenuItemAsync(folder, TimeSpan.FromSeconds(5)));
+    }
     /// <summary>The drawer, the session's row menu and one of its items.</summary>
     public async Task DrawerMenuAsync(string name, string item)
     {
@@ -1049,13 +1105,6 @@ internal sealed class AppDriver : IAsyncDisposable
             TimeSpan.FromSeconds(10),
             present ? $"{name} to be saved" : $"{name} to be gone");
 
-    /// <summary>Opens a saved-session row's menu and invokes one of its items.</summary>
-    public async Task RowMenuAsync(string row, string item)
-    {
-        AutomationElement element = FindListItem(row) ?? throw new InvalidOperationException($"saved session {row} not found");
-        await OpenContextMenuAsync(element);
-        Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
-    }
 }
 
 /// <summary>

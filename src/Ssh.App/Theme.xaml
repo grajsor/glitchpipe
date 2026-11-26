@@ -167,6 +167,16 @@
         </Setter>
     </Style>
 
+    <!-- 16.4: the box that follows the pointer while a saved session is dragged. -->
+    <Style x:Key="DrawerDragGhost" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource RowSel}" />
+        <Setter Property="BorderBrush" Value="{StaticResource BtnLine}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Padding" Value="8,3" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+
     <!-- ===================== 6.2 tab pills ===================== -->
     <Style x:Key="TabPill" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />

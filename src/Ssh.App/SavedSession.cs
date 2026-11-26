@@ -104,16 +104,16 @@ public sealed record SavedSession
     /// <summary>mstsc's default port; the record's <see cref="Port"/> default stays SSH's 22.</summary>
     public const int DefaultRdpPort = 3389;
 
-    /// <summary>Terminal font family; empty means the settings page's default.</summary>
+    /// <summary>Terminal font family; empty means the settings' default.</summary>
     public string Font { get; init; } = string.Empty;
 
-    /// <summary>Terminal font size in points; 0 means the settings page's default.</summary>
+    /// <summary>Terminal font size in points; 0 means the settings' default.</summary>
     public int FontSize { get; init; }
 
-    /// <summary>Seconds between keepalives, 0 off; null means the settings page's.</summary>
+    /// <summary>Seconds between keepalives, 0 off; null means the settings'.</summary>
     public int? KeepAlive { get; init; }
 
-    /// <summary>zlib on or off; null means the settings page's.</summary>
+    /// <summary>zlib on or off; null means the settings'.</summary>
     public bool? Compression { get; init; }
 
     /// <summary><c>NAME=value</c> lines, sent as <c>env</c> requests (PLAN.md 3.4).</summary>

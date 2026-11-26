@@ -1069,8 +1069,8 @@ public sealed partial class AcceptanceTests
 
                 // All three are settings: only a space as delimiter, a plain
                 // right-click that pastes, and multi-line pastes sent straight.
-                app.Invoke("SettingsButton");
-                await AppDriver.WaitAsync(() => app.IsShown("WordDelimitersField"), Short, "the settings page");
+                await app.OpenSettingsAsync();
+                await AppDriver.WaitAsync(() => app.IsShown("WordDelimitersField"), Short, "the settings card");
                 app.SetValue("WordDelimitersField", " ");
                 Toggle(app, "RightClickPastesCheck");
                 Toggle(app, "EditMultiLinePasteCheck");
@@ -1083,7 +1083,7 @@ public sealed partial class AcceptanceTests
                     Assert.IsFalse(document.RootElement.GetProperty("editMultiLinePaste").GetBoolean());
                 }
 
-                app.Invoke("SettingsButton");
+                await app.EscapeAsync();
                 await AppDriver.WaitAsync(() => !app.IsShown("WordDelimitersField"), Short, "back to the tab");
                 await page.RunAsync("clear; printf 'host%s pi5.lan:22/x-y end\\n' ''");
                 await page.WaitForAsync("host pi5.lan:22/x-y end");
@@ -1218,6 +1218,30 @@ public sealed partial class AcceptanceTests
         await app.WaitSavedAsync("a (2)", present: false);
         await AppDriver.WaitAsync(() => app.DrawerSessionRow("a (2)") is null, Short, "the row to go");
         Assert.AreEqual("deleted a (2)", app.Text("DrawerMessage"));
+
+        // Duplicate at the limit says so in the drawer's message line.
+        string many = JsonSerializer.Serialize(new
+        {
+            version = 3,
+            sessions = Enumerable.Range(0, 100).Select(i => new
+            {
+                name = $"s{i}",
+                folder = "",
+                host = $"h{i}",
+                port = 22,
+                user = "bmr",
+                auth = "password",
+                keyPath = "",
+                terminal = "xterm-256color",
+            }),
+        });
+        File.WriteAllText(app.SessionsPath, many);
+        app.Invoke("DrawerButton"); // close and reopen: a fresh read of the file
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer to close");
+        app.Invoke("DrawerButton");
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("s0") is not null, Short, "the hundred rows");
+        await app.DrawerMenuAsync("s0", "Duplicate");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "100 saved sessions is the limit", Short, "the limit");
     }
 
     [TestMethod]
@@ -1432,16 +1456,26 @@ public sealed partial class AcceptanceTests
         await app.ExitAsync();
         await AppDriver.WaitAsync(() => app.IsShown("SaveSessionButton"), Short, "the connect screen");
 
-        // Saved with the session, and the Sessions page editor keeps what it does not show.
+        // Saved with the session; a folder move, then Edit: every advanced field is in the form.
         app.SetValue("FormName", "adv");
         app.Invoke("SaveSessionButton");
         await app.WaitSavedAsync("adv");
-        app.InvokeButton("Sessions");
-        await AppDriver.WaitAsync(() => app.IsShown("SessionsTable"), Short, "the table");
-        app.SelectDataItem("adv");
-        app.SetValue("EditorFolderField", "lab");
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(() => File.ReadAllText(app.SessionsPath).Contains("\"folder\": \"lab\"", StringComparison.Ordinal), Short, "the page's save");
+        await app.ShowDrawerAsync();
+        app.Invoke("DrawerNewFolder");
+        app.SetValue("DrawerNewFolderField", "lab");
+        await app.TypeIntoFocusAsync(string.Empty, enter: true);
+        await AppDriver.WaitAsync(() => app.DrawerFolderRow("lab") is not null, Short, "the lab folder");
+        await app.MoveSavedToAsync("adv", "lab");
+        await AppDriver.WaitAsync(
+            () => File.ReadAllText(app.SessionsPath).Contains("\"folder\": \"lab\"", StringComparison.Ordinal),
+            Short,
+            "the move");
+        await app.EditSavedAsync("adv");
+        Assert.AreEqual("10", app.Value("KeepAliveField"));
+        Assert.AreEqual("zlib", app.ComboSelection("CompressionCombo"));
+        Assert.AreEqual("LC_FKSHH_UI=from the form\nFKSHH_NOT_ACCEPTED=1", app.Value("EnvironmentField"));
+        Assert.AreEqual($"L {forward}:127.0.0.1:2222", app.Value("ForwardsField"));
+        Assert.AreEqual($"127.0.0.1:{x.Number}", app.Value("X11Field"));
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
         JsonElement row = document.RootElement.GetProperty("sessions").EnumerateArray().Single();
         Assert.AreEqual(10, row.GetProperty("keepAlive").GetInt32());
@@ -1602,8 +1636,8 @@ public sealed partial class AcceptanceTests
         int atDefault = await ColumnsAsync("first");
 
         // A new default terminal size reaches the connected tab at once.
-        app.Invoke("SettingsButton");
-        await AppDriver.WaitAsync(() => app.IsShown("TerminalFontSizeField"), Short, "the settings page");
+        await app.OpenSettingsAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("TerminalFontSizeField"), Short, "the settings card");
         Assert.AreEqual("10", app.Value("TerminalFontSizeField"));
         app.SetValue("TerminalFontSizeField", "99");
         app.Invoke("SaveSettingsButton");
@@ -1624,7 +1658,7 @@ public sealed partial class AcceptanceTests
         // UIA reports the family with Theme.xaml's fallbacks: "Consolas, Consolas, Courier New".
         StringAssert.StartsWith((string)text.DocumentRange.GetAttributeValue(TextPattern.FontNameAttribute), "Consolas,");
 
-        app.Invoke("SettingsButton");
+        await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("TerminalFontSizeField"), Short, "back to the tab");
         int atFourteen = await ColumnsAsync("second");
         Assert.IsTrue(atFourteen < atDefault, $"14 pt has fewer columns than 10 pt: {atFourteen} vs {atDefault}");
@@ -1869,6 +1903,7 @@ public sealed partial class AcceptanceTests
 
             await app.ShowDrawerAsync();
             await app.WaitFocusAsync("DrawerFilter", "the drawer's filter");
+
             Assert.AreEqual("on", app.Get("DrawerButton").Current.ItemStatus);
             double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
             Rect window = app.Window.Current.BoundingRectangle;
@@ -1903,6 +1938,19 @@ public sealed partial class AcceptanceTests
             AppDriver.Click(app.CloseTabButtons()[1]);
             await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the new tab closed");
 
+            // The settings card and the import sheet sit over the live session too.
+
+            await app.OpenSettingsAsync();
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close");
+
+            await app.OpenImportAsync();
+            app.Invoke("ImportCancelButton");
+            await AppDriver.WaitAsync(() => !app.IsShown("ImportSheet"), Short, "the sheet to close");
+
+            await app.HideDrawerAsync();
+            await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the keyboard back in the terminal");
+
             await page.RunAsync("echo size-after; stty size");
             Assert.AreEqual(before, await SizeAfterAsync(page, "size-after"), "opening and closing the drawer did not resize the session");
             Assert.IsFalse(page.Text().Contains("winch-42", StringComparison.Ordinal), "the server never saw a WINCH");
@@ -1927,6 +1975,218 @@ public sealed partial class AcceptanceTests
     }
 
     private static bool IsSizeLine(string line) => Regex.IsMatch(line.Trim(), @"^\d+ \d+$");
+
+    /// <summary>
+    /// Folder management in the drawer (PLAN.md 4.2): create an empty folder
+    /// (it persists), move a session into one, drag one onto a header, rename,
+    /// merge, ungroup, and no folder action loses a session or its password.
+    /// </summary>
+    [TestMethod]
+    public async Task Drawer_folders_create_move_rename_and_ungroup()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 3,
+            sessions = new object[]
+            {
+                new { name = "scratch", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "nas", folder = "home", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
+                new { name = "pi", folder = "home", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "dc", folder = "work", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+
+        AppDriver app = await StartAsync();
+        try
+        {
+            // One session's password is saved through the form, so Credential
+            // Manager has an entry for its target.
+            await app.EditSavedAsync("nas");
+            app.SetValue("PasswordField", Password);
+            Toggle(app, "SavePasswordCheck");
+            app.Invoke("SaveSessionButton");
+            await AppDriver.WaitAsync(() => app.SavedPassword("sshtest@127.0.0.1:2222") == Password, Short, "the saved password");
+
+            // An empty folder is created from the footer and persists.
+            await app.ShowDrawerAsync();
+            app.Invoke("DrawerNewFolder");
+            await AppDriver.WaitAsync(() => app.IsShown("DrawerNewFolderField"), Short, "the new-folder field");
+            app.SetValue("DrawerNewFolderField", "lab");
+            await app.TypeIntoFocusAsync(string.Empty, enter: true);
+            await AppDriver.WaitAsync(() => app.DrawerFolderRow("lab") is not null, Short, "the lab folder");
+            StringAssert.EndsWith(AppDriver.RowText(app.DrawerFolderRow("lab")!), "lab 0", "an empty folder shows a count of 0");
+        }
+        finally
+        {
+            await app.DisposeAsync();
+        }
+
+        app = await StartAsync();
+        try
+        {
+            await app.ShowDrawerAsync();
+            await AppDriver.WaitAsync(() => app.DrawerFolderRow("lab") is not null, Short, "the empty folder after a restart");
+
+            // A name that exists (ignoring case) creates nothing and selects it.
+            int folders = FolderRows(app).Length;
+            app.Invoke("DrawerNewFolder");
+            app.SetValue("DrawerNewFolderField", "HOME");
+            await app.TypeIntoFocusAsync(string.Empty, enter: true);
+            await AppDriver.WaitAsync(() => !app.IsShown("DrawerNewFolderField"), Short, "the field to close");
+            Assert.AreEqual(folders, FolderRows(app).Length, "no second folder for another spelling");
+            Assert.IsTrue(Selected(app.DrawerFolderRow("home")!), "the existing folder is selected");
+
+            // A name that breaks the folder rule keeps the field and says why.
+            app.Invoke("DrawerNewFolder");
+            app.SetValue("DrawerNewFolderField", new string('f', 41));
+            await app.TypeIntoFocusAsync(string.Empty, enter: true);
+            StringAssert.Contains(app.Text("DrawerMessage"), "folder must be 1–40 characters");
+            Assert.IsTrue(app.IsShown("DrawerNewFolderField"), "the field keeps the bad name");
+            await app.EscapeAsync();
+            Assert.IsTrue(app.IsShown("SessionDrawer"), "Escape in the field keeps the drawer");
+
+            // Move to puts scratch in lab.
+            await app.MoveSavedToAsync("scratch", "lab");
+            await AppDriver.WaitAsync(() => SessionFolder(app, "scratch") == "lab", Short, "scratch in lab");
+            StringAssert.EndsWith(AppDriver.RowText(app.DrawerFolderRow("lab")!), "lab 1", "the folder's count");
+
+            // Dragging dc's row onto home's header moves it; a drag released
+            // where it started moves nothing. The posted gesture retries, and
+            // each attempt waits for the ghost, as the tab strip's drag test does.
+            bool dragged = false;
+            for (int attempt = 1; attempt <= 3 && !dragged; attempt++)
+            {
+                app.BringToFront();
+                await Task.Delay(150);
+                Rect from = app.DrawerSessionRow("dc")!.Current.BoundingRectangle;
+                Rect to = app.DrawerFolderRow("home")!.Current.BoundingRectangle;
+                await app.DragAsync(
+                    app.DrawerSessionRow("dc")!,
+                    (to.X + (to.Width / 2)) - (from.X + (from.Width / 2)),
+                    (to.Y + (to.Height / 2)) - (from.Y + (from.Height / 2)),
+                    whileHeld: async () =>
+                    {
+                        try
+                        {
+                            await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, TimeSpan.FromSeconds(2), "the drag ghost");
+                            dragged = true;
+                        }
+                        catch (TimeoutException)
+                        {
+                            Note($"the drawer drag: the posted press did not reach the app (attempt {attempt} of 3)");
+                        }
+                    });
+            }
+
+            Assert.IsTrue(dragged, "the drawer drag never started");
+            await AppDriver.WaitAsync(() => SessionFolder(app, "dc") == "home", Short, "dc moved onto the folder's header");
+            await app.DragAsync(app.DrawerSessionRow("pi")!, 0, 0);
+            Assert.AreEqual("home", SessionFolder(app, "pi"), "a drag released where it started moves nothing");
+
+            // Rename lab to spare with F2, then spare onto home from the menu: merged.
+            AutomationElement lab = app.DrawerFolderRow("lab")
+                ?? throw new InvalidOperationException("lab is not in the drawer");
+            ((SelectionItemPattern)lab.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            lab.SetFocus();
+            await Task.Delay(100);
+            await app.KeyAsync(0x71); // VK_F2
+            AutomationElement field = app.DrawerFolderRenameField("lab")
+                ?? throw new InvalidOperationException("lab has no rename field");
+            Assert.IsFalse(field.Current.IsOffscreen, "F2 opens the rename field in the row");
+            ((ValuePattern)field.GetCurrentPattern(ValuePattern.Pattern)).SetValue("spare");
+            await app.TypeIntoFocusAsync(string.Empty, enter: true);
+            await AppDriver.WaitAsync(() => app.DrawerFolderRow("spare") is not null, Short, "the renamed folder");
+            CollectionAssert.Contains(FileFolders(app), "spare");
+
+            await app.DrawerFolderMenuAsync("spare", "Rename");
+            AutomationElement merge = app.DrawerFolderRenameField("spare")
+                ?? throw new InvalidOperationException("spare has no rename field");
+            ((ValuePattern)merge.GetCurrentPattern(ValuePattern.Pattern)).SetValue("home");
+            await app.TypeIntoFocusAsync(string.Empty, enter: true);
+            await AppDriver.WaitAsync(() => app.DrawerFolderRow("spare") is null, Short, "the merged folder");
+            StringAssert.EndsWith(AppDriver.RowText(app.DrawerFolderRow("home")!), "home 4", "the merged folder's count");
+            string[] merged = ["home", "work"];
+            CollectionAssert.AreEqual(merged, FileFolders(app));
+
+            // Delete Folder ungroups without a question, and no session is lost.
+            await app.DrawerFolderMenuAsync("home", "Delete Folder");
+            Assert.IsFalse(app.IsShown("DrawerQuestionCancel"), "Delete Folder asks nothing");
+            await AppDriver.WaitAsync(
+                () => app.Text("DrawerMessage") == "home removed · 4 sessions moved to the top level",
+                Short,
+                "the ungroup message");
+            foreach (string name in new[] { "nas", "pi", "dc", "scratch" })
+            {
+                Assert.AreEqual(string.Empty, SessionFolder(app, name), $"{name} is at the top level");
+            }
+
+            Assert.AreEqual(4, SessionCount(app), "no session was lost");
+            string[] ungrouped = ["work"];
+            CollectionAssert.AreEqual(ungrouped, FileFolders(app));
+
+            // The password saved before every folder action still connects.
+            await app.OpenSavedAsync("nas");
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "nas connects with its saved password, never asked");
+            Assert.IsFalse(app.IsShown("SessionDrawer"), "Open closes the drawer");
+
+            // Collapse and expand with the chevron; the state survives closing and reopening.
+            await app.MoveSavedToAsync("pi", "work");
+            await AppDriver.WaitAsync(() => SessionFolder(app, "pi") == "work", Short, "pi in work");
+            ToggleFolder(app, "work");
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("pi") is null, Short, "work collapsed");
+            await app.HideDrawerAsync();
+            await app.ShowDrawerAsync();
+            Assert.AreEqual(ToggleState.Off, FolderToggleState(app, "work"), "the collapse state is kept");
+            Assert.IsNull(app.DrawerSessionRow("pi"), "and so are its hidden sessions");
+            ToggleFolder(app, "work");
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("pi") is not null, Short, "work expanded");
+        }
+        finally
+        {
+            await app.DisposeAsync();
+        }
+    }
+
+    private static bool Selected(AutomationElement element) =>
+        ((SelectionItemPattern)element.GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected;
+
+    private static AutomationElement[] FolderRows(AppDriver app) =>
+        [.. app.DrawerRows().Where(row => row.Current.AutomationId == "DrawerFolder")];
+
+    private static ToggleState FolderToggleState(AppDriver app, string name)
+    {
+        AutomationElement row = app.DrawerFolderRow(name)
+            ?? throw new InvalidOperationException($"folder {name} is not in the drawer");
+        AutomationElement toggle = row.FindFirst(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderToggle"))
+            ?? throw new InvalidOperationException($"folder {name} has no toggle");
+        return ((TogglePattern)toggle.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState;
+    }
+
+    private static string SessionFolder(AppDriver app, string name)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
+        return document.RootElement.GetProperty("sessions").EnumerateArray()
+            .Single(row => row.GetProperty("name").GetString() == name)
+            .GetProperty("folder").GetString() ?? string.Empty;
+    }
+
+    private static int SessionCount(AppDriver app)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
+        return document.RootElement.GetProperty("sessions").GetArrayLength();
+    }
+
+    private static string[] FileFolders(AppDriver app)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
+        return [.. document.RootElement.GetProperty("folders").EnumerateArray().Select(folder => folder.GetString() ?? string.Empty)];
+    }
 
     private static async Task<Term> VisibleTerminalAsync(AppDriver app, string what)
     {
@@ -2251,74 +2511,6 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    [TestMethod]
-    public async Task Host_table_lists_version_1_and_2_files()
-    {
-        const string version2 = """
-            { "version": 2, "sessions": [
-              { "name": "nas", "folder": "home", "host": "nas.lan", "port": 22, "user": "bmr",
-                "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
-              { "name": "pi", "folder": "", "host": "SIGNER_HOST", "port": 2200, "user": "root",
-                "auth": "password", "keyPath": "", "terminal": "xterm" },
-              { "name": "build", "folder": "work", "host": "build.corp", "port": 22, "user": "ci",
-                "auth": "key", "keyPath": "~/.ssh/ci_key", "terminal": "xterm-direct" } ] }
-            """;
-        await using (AppDriver app = await StartAsync())
-        {
-            File.WriteAllText(app.SessionsPath, version2);
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("SessionsTable"), Short, "the host table");
-            Assert.AreEqual("3 sessions", app.Text("SessionsCount"));
-            string all = app.AllText();
-            foreach (string value in new[] { "nas", "nas.lan", "2200", "build.corp", "default", "xterm-direct" })
-            {
-                StringAssert.Contains(all, value);
-            }
-
-            CollectionAssert.Contains(app.HeaderNames(), "key");
-            CollectionAssert.Contains(app.HeaderNames(), "terminal");
-
-            app.Resize(1000, 700);
-            await Task.Delay(400);
-            CollectionAssert.DoesNotContain(app.HeaderNames(), "key");
-            CollectionAssert.DoesNotContain(app.HeaderNames(), "terminal");
-        }
-
-        const string version1 = """
-            { "version": 1, "sessions": [
-              { "name": "old", "target": "bmr@old.lan:22", "auth": "key", "keyPath": "~/.ssh/id_ed25519" } ] }
-            """;
-        await using (AppDriver app = await StartAsync())
-        {
-            File.WriteAllText(app.SessionsPath, version1);
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("SessionsTable"), Short, "the version 1 table");
-            Assert.AreEqual("1 session", app.Text("SessionsCount"));
-            StringAssert.Contains(app.AllText(), "old.lan");
-            Assert.AreEqual(version1, File.ReadAllText(app.SessionsPath));
-        }
-
-        await using (AppDriver app = await StartAsync())
-        {
-            File.WriteAllText(app.SessionsPath, "{ not json");
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(
-                () => app.IsShown("SessionsErrorText"),
-                Short,
-                "the read error");
-            StringAssert.Contains(app.Text("SessionsErrorText"), "saved sessions could not be read");
-            Assert.IsFalse(app.IsShown("SessionsTable"));
-            Assert.IsFalse(app.Get("NewSessionButton").Current.IsEnabled);
-        }
-
-        await using (AppDriver app = await StartAsync())
-        {
-            File.Delete(Path.Combine(_directory, "sessions.json"));
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("SessionsEmptyText"), Short, "the empty state");
-            Assert.AreEqual("0 sessions", app.Text("SessionsCount"));
-        }
-    }
 
     [TestMethod]
     public async Task Drawer_filter_narrows_the_tree()
@@ -2373,6 +2565,146 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Drawer_lists_version_1_and_2_files()
+    {
+        const string version2 = """
+            { "version": 2, "sessions": [
+              { "name": "nas", "folder": "home", "host": "nas.lan", "port": 22, "user": "bmr",
+                "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
+              { "name": "pi", "folder": "", "host": "SIGNER_HOST", "port": 2200, "user": "root",
+                "auth": "password", "keyPath": "", "terminal": "xterm" },
+              { "name": "build", "folder": "work", "host": "build.corp", "port": 22, "user": "ci",
+                "auth": "key", "keyPath": "~/.ssh/ci_key", "terminal": "xterm-direct" } ] }
+            """;
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), version2);
+        await using (AppDriver app = await StartAsync())
+        {
+            await app.ShowDrawerAsync();
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("nas") is not null, Short, "the version 2 rows");
+            string[] rows = ["pi", "home", "nas", "work", "build"];
+            CollectionAssert.AreEqual(rows, app.DrawerRows().Select(row => row.Current.Name).ToArray());
+        }
+
+        // A version 1 file lists and is not changed by opening the drawer.
+        const string version1 = """
+            { "version": 1, "sessions": [
+              { "name": "old", "target": "bmr@old.lan:22", "auth": "key", "keyPath": "~/.ssh/id_ed25519" } ] }
+            """;
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), version1);
+        await using (AppDriver app = await StartAsync())
+        {
+            await app.ShowDrawerAsync();
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("old") is not null, Short, "the version 1 row");
+            Assert.AreEqual(version1, File.ReadAllText(app.SessionsPath));
+        }
+
+        // An unreadable file shows its sentence and turns every write off.
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), "{ not json");
+        await using (AppDriver app = await StartAsync())
+        {
+            await app.ShowDrawerAsync();
+            await AppDriver.WaitAsync(
+                () => app.Text("DrawerMessage").StartsWith("saved sessions could not be read", StringComparison.Ordinal),
+                Short,
+                "the read error");
+            Assert.IsFalse(app.IsShown("DrawerNewSession"), "nothing writes");
+            Assert.IsFalse(app.IsShown("DrawerNewFolder"));
+        }
+
+        // No file: the empty state says what to do.
+        await using (AppDriver app = await StartAsync())
+        {
+            File.Delete(Path.Combine(_directory, "sessions.json"));
+            await app.ShowDrawerAsync();
+            await AppDriver.WaitAsync(() => app.IsShown("DrawerEmpty"), Short, "the empty state");
+            StringAssert.Contains(app.Text("DrawerEmpty"), "no saved sessions yet");
+        }
+    }
+
+    [TestMethod]
+    public async Task Drawer_keyboard_and_names()
+    {
+        const string sessions = """
+            { "version": 2, "sessions": [
+              { "name": "n1", "folder": "home", "host": "n1", "port": 22, "user": "bmr",
+                "auth": "password", "keyPath": "", "terminal": "xterm-256color" },
+              { "name": "n2", "folder": "home", "host": "n2", "port": 22, "user": "bmr",
+                "auth": "password", "keyPath": "", "terminal": "xterm-256color" } ] }
+            """;
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), sessions);
+        await using AppDriver app = await StartAsync();
+
+        // The drawer fits at 900 × 520, its footer on screen. A resize closes
+        // the drawer, so it is opened after it.
+        app.Resize(900, 520);
+        await Task.Delay(400);
+        await app.ShowDrawerAsync();
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is not null, Short, "the drawer's rows");
+        Assert.IsFalse(app.Get("DrawerNewSession").Current.IsOffscreen, "the footer at 900 × 520");
+        Assert.IsFalse(app.Get("DrawerNewFolder").Current.IsOffscreen);
+        AssertAllControlsNamed(app.Get("SessionDrawer"));
+
+        // The card and both sheets name every control too.
+        await app.OpenImportAsync();
+        AssertAllControlsNamed(app.Get("ImportSheet"));
+        app.Invoke("ImportCancelButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("ImportSheet"), Short, "the import sheet to close");
+        await app.OpenExportAsync();
+        AssertAllControlsNamed(app.Get("ExportSheet"));
+        app.Invoke("ExportCancelButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("ExportSheet"), Short, "the export sheet to close");
+        await app.OpenSettingsAsync();
+        AssertAllControlsNamed(app.Get("SettingsCard"));
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close");
+
+        // Down from the filter moves the keyboard into the tree.
+        await app.ShowDrawerAsync();
+        await app.WaitFocusAsync("DrawerFilter", "the filter");
+        app.BringToFront();
+        await app.KeyAsync(0x28); // VK_DOWN
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1")?.Current.HasKeyboardFocus == true, Short, "Down into the tree");
+
+        // F2 renames the folder in place; Escape cancels.
+        AutomationElement folder = app.DrawerFolderRow("home")!;
+        ((SelectionItemPattern)folder.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        folder.SetFocus();
+        await app.KeyAsync(0x71); // VK_F2
+        await AppDriver.WaitAsync(
+            () => app.DrawerFolderRenameField("home") is { } field && !field.Current.IsOffscreen,
+            Short,
+            "F2 to rename");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(
+            () => app.DrawerFolderRenameField("home") is not { } field || field.Current.IsOffscreen,
+            Short,
+            "Escape to cancel the rename");
+
+        // Left/Right collapse and expand the selected folder; Enter toggles it.
+        folder.SetFocus();
+        await app.KeyAsync(0x25); // VK_LEFT
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is null, Short, "Left collapse");
+        await app.KeyAsync(0x27); // VK_RIGHT
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is not null, Short, "Right expand");
+        await app.KeyAsync(0x0D); // VK_RETURN
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is null, Short, "Enter collapse");
+        await app.KeyAsync(0x27); // VK_RIGHT
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is not null, Short, "expanded again");
+
+        // Delete asks in the message line with Cancel the default; Escape keeps it.
+        AutomationElement row = app.DrawerSessionRow("n2")
+            ?? throw new InvalidOperationException("n2 is not in the drawer");
+        ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        row.SetFocus();
+        await app.KeyAsync(0x2E); // VK_DELETE
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionCancel"), Short, "the delete question");
+        Assert.AreEqual("delete n2?", app.Text("DrawerMessage"));
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("DrawerQuestionCancel"), Short, "Escape keeps it");
+        Assert.IsTrue(app.IsShown("SessionDrawer"), "and keeps the drawer");
+        Assert.IsNotNull(app.DrawerSessionRow("n2"), "and the session");
+    }
+    [TestMethod]
     public async Task A_new_tab_opens_the_drawer_as_a_launcher()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
@@ -2423,92 +2755,6 @@ public sealed partial class AcceptanceTests
         await WaitHostFieldFocusAsync(fresh);
     }
 
-    [TestMethod]
-    public async Task Host_editor_keyboard_and_names()
-    {
-        const string sessions = """
-            { "version": 2, "sessions": [
-              { "name": "n1", "folder": "home", "host": "n1", "port": 22, "user": "bmr",
-                "auth": "password", "keyPath": "", "terminal": "xterm-256color" },
-              { "name": "n2", "folder": "home", "host": "n2", "port": 22, "user": "bmr",
-                "auth": "password", "keyPath": "", "terminal": "xterm-256color" } ] }
-            """;
-        await using AppDriver app = await StartAsync();
-        File.WriteAllText(app.SessionsPath, sessions);
-        app.InvokeButton("Sessions");
-        await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the keyboard page");
-
-        app.Resize(900, 520);
-        await Task.Delay(400);
-        Assert.AreEqual("Import…", app.FindButton("Import…")?.Current.Name);
-        CollectionAssert.DoesNotContain(app.HeaderNames(), "key");
-        CollectionAssert.DoesNotContain(app.HeaderNames(), "terminal");
-        Assert.IsFalse(app.Get("SaveButton").Current.IsOffscreen);
-        Assert.IsFalse(app.Get("EditorNameField").Current.IsOffscreen);
-
-        AssertAllControlsNamed(app.Window);
-        AutomationElement row = app.FindDataItem("n1")!;
-        Assert.IsNotNull(row);
-        Assert.IsTrue(row.FindAll(TreeScope.Descendants,
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
-            .Cast<AutomationElement>()
-            .Any(cell => !string.IsNullOrWhiteSpace(cell.Current.Name)), "row cells");
-        AutomationElement group = app.FindGroup("home")!;
-        var expand = (ExpandCollapsePattern)group.GetCurrentPattern(ExpandCollapsePattern.Pattern);
-        Assert.IsTrue(expand.Current.ExpandCollapseState is ExpandCollapseState.Expanded or ExpandCollapseState.Collapsed);
-
-        // Escape in a field reverts only that field.
-        app.SetValue("EditorNameField", "changed");
-        app.Get("EditorNameField").SetFocus();
-        app.BringToFront();
-        await app.KeyAsync(0x1B);
-        await AppDriver.WaitAsync(() => app.Value("EditorNameField") == "n1", Short, "field Escape");
-
-        // F2 renames the selected session's folder.
-        app.BringToFront();
-        app.Get("SessionsTable").SetFocus();
-        await app.KeyAsync(0x71);
-        await AppDriver.WaitAsync(() => app.IsShown("FolderRenameField"), Short, "F2 rename");
-        app.Invoke("FolderRenameCancel");
-
-        // Left/Right collapse and expand the selected session's folder.
-        app.BringToFront();
-        app.Get("SessionsTable").SetFocus();
-        await app.KeyAsync(0x25);
-        await AppDriver.WaitAsync(() => app.FindDataItem("n1") is null, Short, "Left collapse");
-        await app.KeyAsync(0x27);
-        await AppDriver.WaitAsync(() => app.FindDataItem("n1") is not null, Short, "Right expand");
-
-        // Delete asks, with No as the default.
-        app.Get("SessionsTable").SetFocus();
-        await app.KeyAsync(0x2E);
-        StringAssert.StartsWith(await app.WaitConfirmAsync(), "delete saved session");
-        app.ConfirmCancel();
-        Assert.IsNotNull(app.FindDataItem("n1"));
-
-        // The import card also has names for every control.
-        app.InvokeButton("Import…");
-        await AppDriver.WaitAsync(() => app.IsShown("ImportList"), Short, "the import card");
-        AssertAllControlsNamed(app.Window);
-        app.Invoke("ImportCancelButton");
-    }
-
-    private static void AssertAllControlsNamed(AutomationElement root)
-    {
-        AutomationElement[] controls = root.FindAll(TreeScope.Descendants, new PropertyCondition(
-                AutomationElement.IsControlElementProperty, true))
-            .Cast<AutomationElement>()
-            .Where(control => control.Current.ControlType == ControlType.Button ||
-                              control.Current.ControlType == ControlType.Edit ||
-                              control.Current.ControlType == ControlType.ComboBox ||
-                              control.Current.ControlType == ControlType.CheckBox)
-            .ToArray();
-        AutomationElement[] unnamed = controls
-            .Where(control => string.IsNullOrWhiteSpace(control.Current.Name))
-            .ToArray();
-        Assert.AreEqual(0, unnamed.Length,
-            string.Join(", ", unnamed.Select(control => $"{control.Current.ControlType.ProgrammaticName}:{control.Current.AutomationId}")));
-    }
 
     [TestMethod]
     public async Task Drawer_lists_folders_and_opens_with_terminal()
@@ -2590,10 +2836,16 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(app.SessionsPath, existing);
         File.WriteAllText(app.ConfigPath, config);
         byte[] configBytes = File.ReadAllBytes(app.ConfigPath);
-        app.InvokeButton("Sessions");
-        await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the sessions page");
-        app.InvokeButton("Import…");
+        await app.OpenImportAsync();
         await AppDriver.WaitAsync(() => app.IsShown("ImportList"), Short, "the import preview");
+
+        // A sheet is not light-dismissed: a click outside and a window move leave it up.
+        AppDriver.Click(app.Pills()[0]);
+        app.Resize(1100, 700);
+        await Task.Delay(400);
+        app.Resize(1280, 800);
+        await Task.Delay(400);
+        Assert.IsTrue(app.IsShown("ImportSheet"), "the sheet survives a click outside and a window move");
         Assert.AreEqual(5, app.Get("ImportList").FindAll(
             TreeScope.Descendants,
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem)).Count);
@@ -2612,9 +2864,21 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(app.FindButton("Import 3 sessions") is not null);
         CollectionAssert.AreEqual(configBytes, File.ReadAllBytes(app.ConfigPath));
 
+        // Escape in the folder field keeps the sheet; Escape on the list closes it.
+        app.Get("ImportFolderField").SetFocus();
+        await app.WaitFocusAsync("ImportFolderField", "the folder field");
+        await app.EscapeAsync();
+        await Task.Delay(300);
+        Assert.IsTrue(app.IsShown("ImportSheet"), "Escape in a field keeps the sheet");
+        Assert.AreEqual(5, app.Get("ImportList").FindAll(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem)).Count);
+
         app.Invoke("ImportSessionsButton");
-        await AppDriver.WaitAsync(() => app.FindGroup("ssh config") is not null, Short, "the imported folder");
-        Assert.AreEqual("5 sessions", app.Text("SessionsCount"));
+        await app.WaitSavedAsync("one");
+        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer after the import");
+        await AppDriver.WaitAsync(() => app.DrawerFolderRow("ssh config") is not null, Short, "the imported folder");
+        StringAssert.Contains(app.Text("DrawerMessage"), "imported 3 session(s)");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
             Assert.AreEqual(3, document.RootElement.GetProperty("sessions").EnumerateArray()
@@ -2624,7 +2888,7 @@ public sealed partial class AcceptanceTests
         }
 
         // Re-import sees every row already saved (two as its copy) and cannot import.
-        app.InvokeButton("Import…");
+        await app.OpenImportAsync();
         await AppDriver.WaitAsync(() => app.IsShown("ImportList"), Short, "the second preview");
         Assert.AreEqual(ToggleState.Off, app.CheckBoxState("Import jump"));
         Assert.IsFalse(app.Get("ImportSessionsButton").Current.IsEnabled);
@@ -2634,7 +2898,7 @@ public sealed partial class AcceptanceTests
 
         // Missing config shows its sentence.
         File.Delete(app.ConfigPath);
-        app.InvokeButton("Import…");
+        await app.OpenImportAsync();
         await AppDriver.WaitAsync(() => app.Text("ImportGlobalNotes").Contains("no ~/.ssh/config found", StringComparison.Ordinal), Short, "no config");
         app.Invoke("ImportCancelButton");
     }
@@ -2657,12 +2921,10 @@ public sealed partial class AcceptanceTests
 
         await using (AppDriver app = await StartAsync())
         {
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the sessions page");
-            app.InvokeButton("Export…");
-            await AppDriver.WaitAsync(() => app.IsShown("ExportList"), Short, "the export card");
+            await app.OpenExportAsync();
+            await AppDriver.WaitAsync(() => app.IsShown("ExportList"), Short, "the export sheet");
             Assert.IsNotNull(app.FindButton("Export 3 sessions…"), "every session starts ticked");
-            AssertAllControlsNamed(app.Window);
+            AssertAllControlsNamed(app.Get("ExportSheet"));
 
             // Unticking a jump host says what the other session loses.
             Toggle(app.FindCheckBox("Export web")!);
@@ -2682,8 +2944,8 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(app.Get("ExportSessionsButton").Current.IsEnabled);
 
             await app.SaveAsAsync(file, "ExportSessionsButton");
-            await AppDriver.WaitAsync(() => app.Text("EditorMessage").StartsWith("exported", StringComparison.Ordinal), Short, "the export");
-            Assert.AreEqual("exported 3 session(s) with 1 saved password(s) to shared.json", app.Text("EditorMessage"));
+            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer after the export");
+            Assert.AreEqual("exported 3 session(s) with 1 saved password(s) to shared.json", app.Text("DrawerMessage"));
         }
 
         string text = File.ReadAllText(file);
@@ -2694,10 +2956,8 @@ public sealed partial class AcceptanceTests
         Directory.CreateDirectory(other);
         await using (AppDriver app = await AppDriver.StartAsync(Exe, other))
         {
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the sessions page");
-            app.InvokeButton("Import…");
-            await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import card");
+            await app.OpenImportAsync();
+            await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import sheet");
             app.SelectCombo("ImportSourceCombo", "shh export file");
             await AppDriver.WaitAsync(() => app.IsShown("ImportBrowseButton"), Short, "Browse for the file");
             await app.PickKeyAsync(file, "ImportBrowseButton");
@@ -2714,8 +2974,9 @@ public sealed partial class AcceptanceTests
 
             app.SetValue("ImportPassphraseField", "correct horse");
             app.Invoke("ImportSessionsButton");
-            await AppDriver.WaitAsync(() => app.FindGroup("work") is not null && app.FindGroup("home") is not null, Short, "the folders");
-            StringAssert.Contains(app.Text("EditorMessage"), "imported 3 session(s) · 1 saved password(s)");
+            await app.WaitSavedAsync("web");
+            await AppDriver.WaitAsync(() => app.DrawerFolderRow("work") is not null && app.DrawerFolderRow("home") is not null, Short, "the folders");
+            StringAssert.Contains(app.Text("DrawerMessage"), "imported 3 session(s) · 1 saved password(s)");
             Assert.AreEqual("nas-secret-1", app.SavedPassword("bmr@nas.lan"));
             using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
             {
@@ -2724,7 +2985,7 @@ public sealed partial class AcceptanceTests
             }
 
             // The same file again: everything is already saved.
-            app.InvokeButton("Import…");
+            await app.OpenImportAsync();
             await AppDriver.WaitAsync(() => app.FindButton("Import 0 sessions") is not null, Short, "nothing new");
             Assert.IsFalse(app.Get("ImportSessionsButton").Current.IsEnabled);
             app.Invoke("ImportCancelButton");
@@ -2753,10 +3014,8 @@ public sealed partial class AcceptanceTests
             }
 
             await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_PUTTY_SESSIONS"] = key });
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the sessions page");
-            app.InvokeButton("Import…");
-            await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import card");
+            await app.OpenImportAsync();
+            await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import sheet");
             app.SelectCombo("ImportSourceCombo", "PuTTY");
             await AppDriver.WaitAsync(() => app.FindButton("Import 1 session") is not null, Short, "one ssh session");
             Assert.AreEqual(ToggleState.On, app.CheckBoxState("Import my web"));
@@ -2766,7 +3025,8 @@ public sealed partial class AcceptanceTests
             Assert.IsFalse(app.IsShown("ImportBrowseButton"), "PuTTY needs no file");
 
             app.Invoke("ImportSessionsButton");
-            await AppDriver.WaitAsync(() => app.FindGroup("putty") is not null, Short, "the putty folder");
+            await app.WaitSavedAsync("my web");
+            await AppDriver.WaitAsync(() => app.DrawerFolderRow("putty") is not null, Short, "the putty folder");
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
             JsonElement imported = document.RootElement.GetProperty("sessions").EnumerateArray().Single();
             Assert.AreEqual("my web", imported.GetProperty("name").GetString());
@@ -2813,10 +3073,8 @@ public sealed partial class AcceptanceTests
             """);
 
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_SECURECRT_CONFIG"] = config });
-        app.InvokeButton("Sessions");
-        await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the sessions page");
-        app.InvokeButton("Import…");
-        await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import card");
+        await app.OpenImportAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import sheet");
         app.SelectCombo("ImportSourceCombo", "SecureCRT");
         await AppDriver.WaitAsync(() => app.FindButton("Import 3 sessions") is not null, Short, "two ssh and one rdp session");
         Assert.IsTrue(app.FindCheckBox("Import desktop")!.Current.IsEnabled, "RDP imports too");
@@ -2825,7 +3083,8 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("securecrt", app.Value("ImportFolderField"));
 
         app.Invoke("ImportSessionsButton");
-        await AppDriver.WaitAsync(() => app.FindGroup("work") is not null, Short, "SecureCRT's folder");
+        await app.WaitSavedAsync("db");
+        await AppDriver.WaitAsync(() => app.DrawerFolderRow("work") is not null, Short, "SecureCRT's folder");
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
         Dictionary<string, JsonElement> saved = document.RootElement.GetProperty("sessions").EnumerateArray()
             .ToDictionary(row => row.GetProperty("name").GetString()!, row => row);
@@ -2841,6 +3100,22 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(saved["desktop"].GetProperty("askUser").GetBoolean(), "no user: ask");
     }
 
+    private static void AssertAllControlsNamed(AutomationElement root)
+    {
+        AutomationElement[] controls = root.FindAll(TreeScope.Descendants, new PropertyCondition(
+                AutomationElement.IsControlElementProperty, true))
+            .Cast<AutomationElement>()
+            .Where(control => control.Current.ControlType == ControlType.Button ||
+                              control.Current.ControlType == ControlType.Edit ||
+                              control.Current.ControlType == ControlType.ComboBox ||
+                              control.Current.ControlType == ControlType.CheckBox)
+            .ToArray();
+        AutomationElement[] unnamed = controls
+            .Where(control => string.IsNullOrWhiteSpace(control.Current.Name))
+            .ToArray();
+        Assert.AreEqual(0, unnamed.Length,
+            string.Join(", ", unnamed.Select(control => $"{control.Current.ControlType.ProgrammaticName}:{control.Current.AutomationId}")));
+    }
     private static void Toggle(AutomationElement element) =>
         ((TogglePattern)element.GetCurrentPattern(TogglePattern.Pattern)).Toggle();
 
@@ -2876,78 +3151,12 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         File.WriteAllText(app.SessionsPath, many);
         File.WriteAllText(app.ConfigPath, config);
-        app.InvokeButton("Sessions");
-        app.InvokeButton("Import…");
+        await app.OpenImportAsync();
         await AppDriver.WaitAsync(() => app.FindButton("Import 3 sessions") is not null, Short, "three selected");
         Assert.IsFalse(app.Get("ImportSessionsButton").Current.IsEnabled);
         StringAssert.Contains(app.Text("ImportMessage"), "100 saved sessions is the limit");
     }
 
-    [TestMethod]
-    public async Task Folders_group_collapse_and_rename()
-    {
-        const string seeded = """
-            { "version": 2, "sessions": [
-              { "name": "pi", "folder": "", "host": "pi", "port": 22, "user": "bmr", "auth": "password", "keyPath": "", "terminal": "xterm-256color" },
-              { "name": "n1", "folder": "home", "host": "n1", "port": 22, "user": "bmr", "auth": "password", "keyPath": "", "terminal": "xterm-256color" },
-              { "name": "n2", "folder": "home", "host": "n2", "port": 22, "user": "bmr", "auth": "password", "keyPath": "", "terminal": "xterm-256color" },
-              { "name": "w1", "folder": "work", "host": "w1", "port": 22, "user": "bmr", "auth": "password", "keyPath": "", "terminal": "xterm-256color" },
-              { "name": "w2", "folder": "work", "host": "w2", "port": 22, "user": "bmr", "auth": "password", "keyPath": "", "terminal": "xterm-256color" },
-              { "name": "w3", "folder": "work", "host": "w3", "port": 22, "user": "bmr", "auth": "password", "keyPath": "", "terminal": "xterm-256color" } ] }
-            """;
-        await using AppDriver app = await StartAsync();
-        File.WriteAllText(app.SessionsPath, seeded);
-        app.InvokeButton("Sessions");
-        await AppDriver.WaitAsync(() => app.FindGroup("home") is not null, Short, "the folder groups");
-        Assert.IsNotNull(app.FindGroup("work"));
-        Assert.IsNotNull(app.FindDataItem("pi"));
-        Assert.IsNotNull(app.FindGroup("home"));
-
-        app.ToggleGroup("work");
-        await AppDriver.WaitAsync(() => app.FindDataItem("w1") is null, Short, "work collapsed");
-        app.ToggleGroup("work");
-        await AppDriver.WaitAsync(() => app.FindDataItem("w1") is not null, Short, "work expanded");
-
-        // Closing and reopening starts folders expanded again.
-        app.InvokeButton("Sessions");
-        app.InvokeButton("Sessions");
-        await AppDriver.WaitAsync(() => app.FindDataItem("w1") is not null, Short, "reopened expanded");
-
-        // The selected folderless session moves to a new folder and back.
-        app.SetValue("EditorFolderField", "lab");
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(() => app.FindGroup("lab") is not null, Short, "lab group");
-        app.SetValue("EditorFolderField", "");
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(() => app.FindGroup("lab") is null, Short, "lab gone");
-
-        // Put the selected folderless session into home, then rename home and
-        // merge it into work.
-        app.SetValue("EditorFolderField", "home");
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(() => app.FindGroup("home") is not null, Short, "home after move");
-        app.InvokeButton("Rename folder");
-        await AppDriver.WaitAsync(() => app.IsShown("FolderRenameField"), Short, "the rename field");
-        app.SetValue("FolderRenameField", "Home Lab");
-        app.Invoke("FolderRenameSave");
-        await AppDriver.WaitAsync(() => app.FindGroup("Home Lab") is not null, Short, "renamed folder");
-        app.InvokeButton("Rename folder");
-        app.SetValue("FolderRenameField", "work");
-        app.Invoke("FolderRenameSave");
-        await AppDriver.WaitAsync(() => app.FindGroup("Home Lab") is null, Short, "merged folder");
-        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
-        {
-            Assert.AreEqual(6, document.RootElement.GetProperty("sessions")
-                .EnumerateArray().Count(row => row.GetProperty("folder").GetString() == "work"));
-        }
-
-        // New Session inherits the selected row's folder (the rename selected
-        // the first session now in work).
-        app.Invoke("NewSessionButton");
-        await Task.Delay(250);
-        Assert.AreEqual(string.Empty, app.Value("EditorNameField"));
-        Assert.AreEqual("work", app.ComboSelection("EditorFolderField"));
-    }
 
     [TestMethod]
     public async Task Rdp_opens_a_saved_session_and_fits_the_tab()
@@ -2975,6 +3184,16 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual($"{NewWidth}x{NewHeight}", Fixture("rdp_size.sh").Trim(), "the remote desktop follows the resize");
         Assert.AreEqual(0, NewWidth % 2);
         Assert.AreEqual(0, NewHeight % 2);
+
+        // The drawer opens and closes over the connected desktop: the remote
+        // display keeps its size and the tab never says it is resizing.
+        string rdpStatus = app.Text("StatusLine");
+        await app.ShowDrawerAsync();
+        await Task.Delay(500);
+        await app.HideDrawerAsync();
+        await Task.Delay(2000);
+        Assert.AreEqual(rdpStatus, app.Text("StatusLine"), "the drawer did not resize the remote desktop");
+        Assert.IsFalse(app.Text("StatusLine").Contains("resizing", StringComparison.Ordinal), "never resizing");
 
         // Closing the only, connected tab asks, then leaves a fresh tab: the
         // app stays up (PLAN.md 7).
@@ -3254,7 +3473,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Sessions_page_edits_rdp_and_moves_a_password()
+    public async Task Editing_an_rdp_session_keeps_its_settings_and_moves_its_password()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
             { "version": 3, "sessions": [
@@ -3265,29 +3484,30 @@ public sealed partial class AcceptanceTests
                 "auth": "password", "terminal": "xterm-256color" } ] }
             """);
         AppDriver.SavePasswordFor(_directory, "sshtest@127.0.0.1:2222", Password);
+        AppDriver.SavePasswordFor(_directory, "rdp:bmr@dc.lan:3389", Password);
         await using AppDriver app = await StartAsync();
-        app.InvokeButton("Sessions");
-        await AppDriver.WaitAsync(() => app.IsShown("EditorNameField"), Short, "the sessions page");
-        app.SelectDataItem("dc");
-        await AppDriver.WaitAsync(() => app.Value("EditorNameField") == "dc", Short, "the rdp editor");
 
-        Assert.IsFalse(app.IsShown("EditorKeyField"), "an rdp session has no key");
-        Assert.IsFalse(app.IsShown("EditorTerminalCombo"), "an rdp session has no terminal type");
-        Assert.AreEqual("rdp", app.ComboSelection("EditorProtocolCombo"));
-        Assert.AreEqual("password", app.ComboSelection("EditorAuthCombo"));
+        // Edit shows the form's rdp rows with the session's own settings.
+        await app.EditSavedAsync("dc");
+        Assert.IsFalse(app.IsShown("KeyPathField"), "an rdp session has no key");
+        Assert.IsFalse(app.IsShown("TerminalCombo"), "an rdp session has no terminal type");
+        Assert.AreEqual("rdp", app.ComboSelection("ProtocolCombo"));
+        Assert.AreEqual(ToggleState.Off, ToggleOf(app, "RdpClipboardCheck"));
+        Assert.AreEqual(ToggleState.On, ToggleOf(app, "RdpDrivesCheck"));
+        Assert.AreEqual("off", app.ComboSelection("RdpAudioCombo"));
+        Assert.AreEqual("full screen only", app.ComboSelection("RdpKeysCombo"));
 
-        // Changing it keeps the rdp settings the editor has no fields for.
-        app.SetValue("EditorNameField", "dc2");
-        app.SetValue("EditorHostField", "dc2.lan");
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(() => app.Text("EditorMessage") == "saved dc2", Short, "the rdp edit");
-
+        // A new host keeps the rdp block and moves the saved password to the new target.
+        app.SetValue("TargetField", "dc2.lan");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => File.ReadAllText(app.SessionsPath).Contains("dc2.lan", StringComparison.Ordinal), Short, "the rdp edit");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
             JsonElement row = document.RootElement.GetProperty("sessions").EnumerateArray()
-                .Single(session => session.GetProperty("name").GetString() == "dc2");
+                .Single(session => session.GetProperty("name").GetString() == "dc");
             Assert.AreEqual("rdp", row.GetProperty("protocol").GetString());
             Assert.AreEqual("password", row.GetProperty("auth").GetString());
+            Assert.AreEqual("work", row.GetProperty("folder").GetString());
             JsonElement rdp = row.GetProperty("rdp");
             Assert.IsFalse(rdp.GetProperty("clipboard").GetBoolean());
             Assert.IsTrue(rdp.GetProperty("drives").GetBoolean());
@@ -3295,37 +3515,37 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("fullScreen", rdp.GetProperty("keys").GetString());
         }
 
-        // A new port takes the saved password along: it still connects without asking.
-        app.SelectDataItem("pw");
-        await AppDriver.WaitAsync(() => app.Value("EditorNameField") == "pw", Short, "the password session");
-        app.SetValue("EditorPortField", "2223");
-        app.Invoke("SaveButton");
+        await AppDriver.WaitAsync(() => app.SavedPassword("rdp:bmr@dc2.lan:3389") is not null, Short, "the moved rdp password");
+        Assert.IsNull(app.SavedPassword("rdp:bmr@dc.lan:3389"), "the old target is forgotten");
+
+        // A new port takes the SSH session's saved password along; it connects without asking.
+        await app.EditSavedAsync("pw");
+        app.SetValue("PortField", "2223");
+        app.Invoke("SaveSessionButton");
         await AppDriver.WaitAsync(() => app.SavedPassword("sshtest@127.0.0.1:2223") is not null, Short, "the moved password");
         Assert.IsNull(app.SavedPassword("sshtest@127.0.0.1:2222"), "the old target is forgotten");
-        app.Invoke("OpenButton");
+        await app.OpenSavedAsync("pw");
         await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connects with the moved password");
 
         // Switching to key auth forgets it.
-        app.InvokeButton("Sessions");
-        await AppDriver.WaitAsync(() => app.IsShown("EditorNameField"), Short, "the page again");
-        app.SelectDataItem("pw");
-        await AppDriver.WaitAsync(() => app.Value("EditorNameField") == "pw", Short, "the password session again");
-        app.SelectCombo("EditorAuthCombo", "key");
-        app.Invoke("SaveButton");
+        await app.EditSavedAsync("pw");
+        app.SelectAuth("key");
+        app.Invoke("SaveSessionButton");
         await AppDriver.WaitAsync(() => app.SavedPassword("sshtest@127.0.0.1:2223") is null, Short, "the forgotten password");
 
-        // A new session gets rdp's default port only from ssh's default.
-        app.Invoke("NewSessionButton");
-        await AppDriver.WaitAsync(() => app.Value("EditorNameField") == string.Empty, Short, "a new editor");
-        app.SelectCombo("EditorProtocolCombo", "rdp");
-        Assert.AreEqual("3389", app.Value("EditorPortField"));
-        app.SetValue("EditorPortField", "3390");
-        app.SelectCombo("EditorProtocolCombo", "ssh");
-        Assert.AreEqual("3390", app.Value("EditorPortField"), "a typed port is not a default");
-        app.SelectCombo("EditorAuthCombo", "key");
-        Assert.IsTrue(app.IsShown("EditorKeyField"), "ssh has its key row back");
-        Assert.IsTrue(app.IsShown("EditorTerminalCombo"), "and its terminal row");
+        // A new session takes rdp's default port only from ssh's default.
+        await app.ShowDrawerAsync();
+        app.Invoke("DrawerNewSession");
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "New Session closes the drawer");
+        app.SelectCombo("ProtocolCombo", "rdp");
+        Assert.AreEqual("3389", app.Value("PortField"));
+        app.SetValue("PortField", "3390");
+        app.SelectCombo("ProtocolCombo", "ssh");
+        Assert.AreEqual("3390", app.Value("PortField"), "a typed port is not a default");
+        app.SelectAuth("key");
+        Assert.IsTrue(app.IsShown("KeyPathField"), "ssh has its key row back");
+        Assert.IsTrue(app.IsShown("TerminalCombo"), "and its terminal row");
     }
 
     [TestMethod]
@@ -3937,7 +4157,7 @@ public sealed partial class AcceptanceTests
     {
         string keyDir = Path.Combine(_directory, "keys");
         Directory.CreateDirectory(keyDir);
-        File.Copy(Out("client_ed25519"), Path.Combine(keyDir, "id_ed25519"));
+        File.Copy(Out("client_ed25519"), Path.Combine(keyDir, "id_ed25519"), overwrite: true);
         var env = new Dictionary<string, string> { ["SSH_KEY_DIR"] = keyDir };
         const string sessionJson = """
             { "version": 2, "sessions": [
@@ -3948,25 +4168,17 @@ public sealed partial class AcceptanceTests
         await using (AppDriver app = await StartAsync(env))
         {
             File.WriteAllText(app.SessionsPath, sessionJson);
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("SessionsTable"), Short, "the table");
-            app.Invoke("OpenButton");
-            if (await app.WaitDialogAsync(Short) is { } dialog)
-            {
-                AppDriver.Click(AppDriver.DialogButton(dialog, "Yes"));
-            }
-
+            await app.OpenSavedAsync("term");
+            await AcceptHostKeyAsync(app);
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the opened tab");
-            Assert.IsFalse(app.IsShown("FilterField"), "the page closes");
+            Assert.IsFalse(app.IsShown("SessionDrawer"), "the drawer closes");
             Term page = await app.ActiveTerminalAsync();
             await page.RunAsync("echo term-$TERM");
             await page.WaitForAsync("term-xterm");
             Assert.AreEqual(1, app.Pills().Length);
 
             // Opening the same session while the first is connected adds a tab.
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("SessionsTable"), Short, "the page while connected");
-            app.Invoke("OpenButton");
+            await app.OpenSavedInNewTabAsync("term");
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a second tab");
             await AppDriver.WaitAsync(
                 () => !app.Pills().Any(pill => AppDriver.PillText(pill).Contains("closed", StringComparison.Ordinal)),
@@ -3984,17 +4196,15 @@ public sealed partial class AcceptanceTests
             await reconnected.WaitForAsync("again-xterm");
         }
 
+        const string passwordJson = """
+            { "version": 2, "sessions": [
+              { "name": "pw", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+                "auth": "password", "keyPath": "", "terminal": "xterm-256color" } ] }
+            """;
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), passwordJson);
         await using (AppDriver app = await StartAsync(env))
         {
-            const string passwordJson = """
-                { "version": 2, "sessions": [
-                  { "name": "pw", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
-                    "auth": "password", "keyPath": "", "terminal": "xterm-256color" } ] }
-                """;
-            File.WriteAllText(app.SessionsPath, passwordJson);
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("SessionsTable"), Short, "the password table");
-            app.Invoke("OpenButton");
+            await app.OpenSavedAsync("pw");
             await AppDriver.WaitAsync(() => app.IsShown("PasswordField"), Short, "the password box");
             app.SetValue("PasswordField", Password);
             _ = await app.PressConnectAsync();
@@ -4008,132 +4218,39 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Delete_and_duplicate_ask_and_act()
-    {
-        string Seed(string name = "nas") => $$"""
-            { "version": 2, "sessions": [
-              { "name": "{{name}}", "folder": "", "host": "nas.lan", "port": 22, "user": "bmr",
-                "auth": "key", "keyPath": "", "terminal": "xterm-256color" } ] }
-            """;
-
-        await using (AppDriver app = await StartAsync())
-        {
-            File.WriteAllText(app.SessionsPath, Seed());
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("SessionsTable"), Short, "the table");
-
-            app.Invoke("DeleteButton");
-            Assert.AreEqual("delete saved session nas?", await app.WaitConfirmAsync());
-            Assert.AreEqual("Delete", app.Text("ConfirmYesButton"));
-            app.ConfirmCancel();
-            await Task.Delay(250);
-            Assert.IsNotNull(app.FindDataItem("nas"), "Cancel keeps the row");
-
-            app.Invoke("DeleteButton");
-            _ = await app.WaitConfirmAsync();
-            app.ConfirmYes();
-            await AppDriver.WaitAsync(() => app.FindDataItem("nas") is null, Short, "the deleted row");
-            using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
-            {
-                Assert.AreEqual(0, document.RootElement.GetProperty("sessions").GetArrayLength());
-            }
-        }
-
-        await using (AppDriver app = await StartAsync())
-        {
-            File.WriteAllText(app.SessionsPath, Seed());
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("SessionsTable"), Short, "the duplicate table");
-
-            // Duplicate reloads the editor: an unsaved edit is asked about first.
-            app.SetValue("EditorHostField", "edited.lan");
-            app.Invoke("DuplicateButton");
-            await AppDriver.WaitAsync(() => app.IsShown("LeaveKeepButton"), Short, "the unsaved-changes bar");
-            Assert.AreEqual("unsaved changes to nas", app.Text("LeaveText"));
-            Assert.IsNull(app.Dialog(), "asked in the page, not in a system dialog");
-            app.Invoke("LeaveKeepButton");
-            await Task.Delay(250);
-            Assert.IsNull(app.FindDataItem("nas (2)"), "Keep Editing keeps the edit and duplicates nothing");
-            Assert.AreEqual("edited.lan", app.Value("EditorHostField"));
-
-            // Discard Changes reverts the edit and then duplicates.
-            app.Invoke("DuplicateButton");
-            await AppDriver.WaitAsync(() => app.IsShown("LeaveKeepButton"), Short, "the bar again");
-            app.Invoke("LeaveDiscardButton");
-            await AppDriver.WaitAsync(() => app.FindDataItem("nas (2)") is not null, Short, "nas (2)");
-            Assert.AreEqual("nas.lan", app.Value("EditorHostField"));
-            app.Invoke("DuplicateButton");
-            await AppDriver.WaitAsync(() => app.FindDataItem("nas (3)") is not null, Short, "nas (3)");
-            using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
-            JsonElement[] rows = document.RootElement.GetProperty("sessions").EnumerateArray().ToArray();
-            Assert.AreEqual(3, rows.Length);
-            Assert.AreEqual("nas.lan", rows[1].GetProperty("host").GetString());
-            Assert.AreEqual(rows[1].GetProperty("host").GetString(), rows[2].GetProperty("host").GetString());
-        }
-
-        string many = JsonSerializer.Serialize(new
-        {
-            version = 2,
-            sessions = Enumerable.Range(0, 100).Select(i => new
-            {
-                name = $"s{i}",
-                folder = "",
-                host = $"h{i}",
-                port = 22,
-                user = "bmr",
-                auth = "password",
-                keyPath = "",
-                terminal = "xterm-256color",
-            }),
-        });
-        await using (AppDriver app = await StartAsync())
-        {
-            File.WriteAllText(app.SessionsPath, many);
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("SessionsTable"), Short, "the 100-row table");
-            Assert.IsFalse(app.Get("NewSessionButton").Current.IsEnabled);
-            Assert.IsFalse(app.Get("DuplicateButton").Current.IsEnabled);
-            StringAssert.Contains(app.Text("EditorMessage"), "100 saved sessions is the limit");
-        }
-    }
-
-    [TestMethod]
-    public async Task Host_editor_key_field_lists_default_and_keys()
+    public async Task Connect_form_key_field_lists_default_and_keys()
     {
         string keyDir = Path.Combine(_directory, "keys");
         Directory.CreateDirectory(keyDir);
-        File.Copy(Out("client_ed25519"), Path.Combine(keyDir, "id_ed25519"));
-        File.Copy(Out("client_rsa3072"), Path.Combine(keyDir, "id_rsa"));
-        File.Copy(Out("client_ed25519.pub"), Path.Combine(keyDir, "id_ed25519.pub"));
+        File.Copy(Out("client_ed25519"), Path.Combine(keyDir, "id_ed25519"), overwrite: true);
+        File.Copy(Out("client_rsa3072"), Path.Combine(keyDir, "id_rsa"), overwrite: true);
+        File.Copy(Out("client_ed25519.pub"), Path.Combine(keyDir, "id_ed25519.pub"), overwrite: true);
         var env = new Dictionary<string, string> { ["SSH_KEY_DIR"] = keyDir };
 
         await using AppDriver app = await StartAsync(env);
-        app.InvokeButton("Sessions");
-        await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the sessions page");
-        app.Invoke("NewSessionButton");
+        CollectionAssert.Contains(app.ComboItems("KeyPathField"), "default");
+        CollectionAssert.Contains(app.ComboItems("KeyPathField"), "~/.ssh/id_ed25519");
+        CollectionAssert.Contains(app.ComboItems("KeyPathField"), "~/.ssh/id_rsa");
+        CollectionAssert.DoesNotContain(app.ComboItems("KeyPathField"), "~/.ssh/id_ed25519.pub");
 
-        CollectionAssert.Contains(app.ComboItems("EditorKeyField"), "default");
-        CollectionAssert.Contains(app.ComboItems("EditorKeyField"), "~/.ssh/id_ed25519");
-        CollectionAssert.Contains(app.ComboItems("EditorKeyField"), "~/.ssh/id_rsa");
-        CollectionAssert.DoesNotContain(app.ComboItems("EditorKeyField"), "~/.ssh/id_ed25519.pub");
-        StringAssert.Contains(app.Text("EditorKeyNote"), "tries ~/.ssh/id_rsa, ~/.ssh/id_ed25519");
-
-        app.SetValue("EditorNameField", "typed");
-        app.SetValue("EditorHostField", "typed.lan");
-        app.SetValue("EditorUserField", "bmr");
+        app.SetValue("TargetField", "typed.lan");
+        app.SetValue("FormName", "typed");
+        app.SetValue("UserField", "bmr");
         string picked = Path.Combine(_directory, "picked-key");
-        File.Copy(Out("client_ed25519"), picked);
-        await app.PickKeyAsync(picked, "EditorKeyBrowse");
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(() => app.FindDataItem("typed") is not null, Short, "the picked row");
+        File.Copy(Out("client_ed25519"), picked, overwrite: true);
+        await app.PickKeyAsync(picked, "BrowseKeyButton");
+        app.Invoke("SaveSessionButton");
+        await app.WaitSavedAsync("typed");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
             Assert.AreEqual(picked, document.RootElement.GetProperty("sessions")[0]
                 .GetProperty("keyPath").GetString());
         }
 
-        app.SelectCombo("EditorAuthCombo", "password");
-        app.Invoke("SaveButton");
+        // Password auth forgets the key path.
+        await app.EditSavedAsync("typed");
+        app.SelectAuth("password");
+        app.Invoke("SaveSessionButton");
         await Task.Delay(200);
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
@@ -4144,173 +4261,67 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Host_editor_creates_edits_and_validates()
+    public async Task Edit_from_the_drawer_saves_through_the_form()
     {
         await using AppDriver app = await StartAsync();
-        app.InvokeButton("Sessions");
-        await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the sessions page");
+        File.WriteAllText(app.SessionsPath, OneSession("nas", "bmr", "key", "", "xterm-256color", "home"));
 
-        app.Invoke("NewSessionButton");
-        app.SetValue("EditorNameField", "lab");
-        app.SetValue("EditorFolderField", "home");
-        app.SetValue("EditorHostField", "lab.lan");
-        app.SetValue("EditorPortField", "2222");
-        app.SetValue("EditorUserField", "bmr");
-        app.SelectCombo("EditorAuthCombo", "key");
-        File.Copy(Out("client_ed25519"), Path.Combine(app.KeyDirectory, "id_ed25519"), overwrite: true);
-        await app.PickKeyAsync(Path.Combine(app.KeyDirectory, "id_ed25519"), "EditorKeyBrowse");
-        app.SelectCombo("EditorTerminalCombo", "xterm");
-        CollectionAssert.AreEquivalent(TerminalTypes.All, app.ComboItems("EditorTerminalCombo"));
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(() => app.FindDataItem("lab") is not null, Short, "the saved lab row");
-
+        // Edit fills the form; the form's Save writes the changed fields.
+        await app.EditSavedAsync("nas");
+        app.SetValue("TargetField", "nas2.lan");
+        app.SetValue("PortField", "2200");
+        app.SetValue("UserField", "root");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => File.ReadAllText(app.SessionsPath).Contains("nas2.lan", StringComparison.Ordinal), Short, "the edit in the file");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
             JsonElement row = document.RootElement.GetProperty("sessions")[0];
-            Assert.AreEqual("lab", row.GetProperty("name").GetString());
-            Assert.AreEqual("home", row.GetProperty("folder").GetString());
-            Assert.AreEqual("lab.lan", row.GetProperty("host").GetString());
-            Assert.AreEqual(2222, row.GetProperty("port").GetInt32());
-            Assert.AreEqual("bmr", row.GetProperty("user").GetString());
-            Assert.AreEqual("key", row.GetProperty("auth").GetString());
-            Assert.AreEqual("~/.ssh/id_ed25519", row.GetProperty("keyPath").GetString());
-            Assert.AreEqual("xterm", row.GetProperty("terminal").GetString());
+            Assert.AreEqual("nas", row.GetProperty("name").GetString());
+            Assert.AreEqual("home", row.GetProperty("folder").GetString(), "the folder is kept");
+            Assert.AreEqual("nas2.lan", row.GetProperty("host").GetString());
+            Assert.AreEqual(2200, row.GetProperty("port").GetInt32());
+            Assert.AreEqual("root", row.GetProperty("user").GetString());
         }
 
-        // Edit and Revert.
-        app.SetValue("EditorPortField", "2200");
-        app.Invoke("SaveButton");
+        // A bad port is refused and nothing is written.
+        string before = File.ReadAllText(app.SessionsPath);
+        await app.EditSavedAsync("nas");
+        app.SetValue("PortField", "0");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine") == "port must be 1–65535", Short, "the bad port");
+        Assert.AreEqual(before, File.ReadAllText(app.SessionsPath), "invalid edits are not written");
+
+        // New Session in the drawer's folder, saved there; a taken name is refused.
+        await app.ShowDrawerAsync();
+        app.Invoke("DrawerNewSession");
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "New Session closes the drawer");
+        Assert.AreEqual("home", app.Value("FormFolder"), "the selected session's folder");
+        Assert.AreEqual(string.Empty, app.Value("TargetField"), "the form is empty");
+        app.SetValue("TargetField", "inner.lan");
+        app.SetValue("FormName", "nas");
+        app.Invoke("SaveSessionButton");
         await AppDriver.WaitAsync(
-            () => File.ReadAllText(app.SessionsPath).Contains("\"port\": 2200", StringComparison.Ordinal),
+            () => app.Text("MessageLine").Contains("already exists", StringComparison.Ordinal),
             Short,
-            "port 2200 in the file");
-        app.SetValue("EditorPortField", "9999");
-        app.Invoke("RevertButton");
-        Assert.AreEqual("2200", app.Value("EditorPortField"));
-
-        string beforeInvalid = File.ReadAllText(app.SessionsPath);
-        app.SetValue("EditorHostField", string.Empty);
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(() => app.IsShown("EditorError"), Short, "the host error");
-        StringAssert.Contains(app.Text("EditorError"), "host");
-
-        app.SetValue("EditorHostField", "lab.lan");
-        app.SetValue("EditorPortField", "0");
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(() => app.Text("EditorError").Contains("port", StringComparison.Ordinal), Short, "port 0");
-        app.SetValue("EditorPortField", "65536");
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(() => app.Text("EditorError").Contains("port", StringComparison.Ordinal), Short, "port 65536");
-        app.SetValue("EditorPortField", "2200");
-        app.SetValue("EditorUserField", "bad@user");
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(() => app.Text("EditorError").Contains("user", StringComparison.Ordinal), Short, "bad user");
-        Assert.AreEqual(beforeInvalid, File.ReadAllText(app.SessionsPath), "invalid edits are not written");
-
-        // A second session, then a duplicate name.
-        app.SetValue("EditorUserField", "bmr");
-        app.Invoke("NewSessionButton");
-        Assert.AreEqual("", app.Value("EditorNameField"));
-        app.SetValue("EditorNameField", "lab2");
-        app.SetValue("EditorHostField", "lab2.lan");
-        app.SetValue("EditorPortField", "22");
-        app.SetValue("EditorUserField", "bmr");
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(() => app.FindDataItem("lab2") is not null, Short, "the lab2 row");
-        app.SetValue("EditorNameField", "LAB");
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(
-            () => app.Text("EditorError").Contains("already exists", StringComparison.Ordinal),
-            Short,
-            "the duplicate-name error");
-
-        // Unsaved edit, then New Session: Keep Editing keeps it, Discard Changes drops it.
-        app.SetValue("EditorNameField", "lab2");
-        app.SetValue("EditorPortField", "2201");
-        app.Invoke("NewSessionButton");
-        await AppDriver.WaitAsync(() => app.IsShown("LeaveKeepButton"), Short, "the unsaved-changes bar");
-        Assert.AreEqual("unsaved changes to lab2", app.Text("LeaveText"));
-        await AppDriver.WaitAsync(() => app.Get("LeaveKeepButton").Current.HasKeyboardFocus, Short, "Keep Editing is the default");
-        app.Invoke("LeaveKeepButton");
-        await Task.Delay(250);
-        Assert.AreEqual("lab2", app.Value("EditorNameField"));
-        Assert.AreEqual("2201", app.Value("EditorPortField"));
-
-        app.Invoke("NewSessionButton");
-        await AppDriver.WaitAsync(() => app.IsShown("LeaveKeepButton"), Short, "the bar again");
-        app.Invoke("LeaveDiscardButton");
-        await Task.Delay(250);
-        Assert.AreEqual("", app.Value("EditorNameField"));
-        Assert.AreEqual("22", app.Value("EditorPortField"));
-
-        // Leaving the page with an unsaved edit: Save in the bar saves, then leaves.
-        app.SetValue("EditorNameField", "lab9");
-        app.SetValue("EditorHostField", "lab9.lan");
-        app.SetValue("EditorUserField", "bmr");
-        app.InvokeButton("Sessions");
-        await AppDriver.WaitAsync(() => app.IsShown("LeaveKeepButton"), Short, "the bar on leaving");
-        Assert.IsNull(app.Dialog(), "no system dialog");
-        app.Invoke("LeaveSaveButton");
-        await AppDriver.WaitAsync(() => !app.IsShown("FilterField"), Short, "the page closes after Save");
-        StringAssert.Contains(File.ReadAllText(app.SessionsPath), "lab9.lan");
-        app.InvokeButton("Sessions");
-        await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the page again");
-        app.Invoke("NewSessionButton");
-
-        // An outside change refuses the next write.
-        app.SetValue("EditorNameField", "lab3");
-        app.SetValue("EditorHostField", "lab3.lan");
-        app.SetValue("EditorUserField", "bmr");
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(() => app.FindDataItem("lab3") is not null, Short, "the lab3 row");
-        File.AppendAllText(app.SessionsPath, "\n");
-        app.SetValue("EditorPortField", "2202");
-        app.Invoke("SaveButton");
-        await AppDriver.WaitAsync(
-            () => app.Text("EditorError").Contains("changed outside this window", StringComparison.Ordinal),
-            Short,
-            "the outside-change refusal");
-    }
-
-    [TestMethod]
-    public async Task Sessions_button_opens_the_page_and_tabs_keep_running()
-    {
-        (AppDriver app, Term page) = await ConnectedAsync();
-        await using (app)
+            "a taken name");
+        app.SetValue("FormName", "inner");
+        app.Invoke("SaveSessionButton");
+        await app.WaitSavedAsync("inner");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
-            await page.RunAsync("for i in $(seq 1 60); do echo keep-$i; sleep 0.1; done; echo keep-done");
-            await page.WaitForAsync("keep-3");
-            Assert.IsTrue(AppDriver.IsWindowVisible(page.Hwnd), "the terminal starts visible");
-
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the sessions page");
-            Assert.AreEqual("on", app.Get("SessionsButton").Current.ItemStatus);
-            foreach (AutomationElement pill in app.Pills())
-            {
-                Assert.AreEqual("off", pill.Current.ItemStatus, "no tab pill is active while the page shows");
-            }
-
-            Assert.IsFalse(AppDriver.IsWindowVisible(page.Hwnd), "the native terminal is hidden by the page");
-
-            // Back through the tab pill: output produced while the page was up
-            // must still be there.
-            ((InvokePattern)app.Pills()[0].GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-            await AppDriver.WaitAsync(() => AppDriver.IsWindowVisible(page.Hwnd), Short, "the tab");
-            Assert.IsTrue(AppDriver.IsWindowVisible(page.Hwnd), "the terminal returns");
-            await page.WaitForAsync("keep-done", TimeSpan.FromSeconds(30));
-
-            // Escape leaves the page when no field owns the focus.
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the page again");
-            await app.EscapeAsync();
-            await AppDriver.WaitAsync(() => !app.IsShown("FilterField"), Short, "Escape to leave the page");
-
-            // + also leaves it, by opening a tab.
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("FilterField"), Short, "the page for +");
-            app.Invoke("NewTabButton");
-            await AppDriver.WaitAsync(() => !app.IsShown("FilterField") && app.Pills().Length == 2, Short, "+ to leave the page");
+            Assert.AreEqual("home", document.RootElement.GetProperty("sessions").EnumerateArray()
+                .Single(row => row.GetProperty("name").GetString() == "inner").GetProperty("folder").GetString());
         }
+
+        // An empty host names the rule; an empty name is filled from the target.
+        await app.ShowDrawerAsync();
+        app.Invoke("DrawerNewSession");
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "New Session again");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine") == "host is empty",
+            Short,
+            "the empty host");
     }
 
     [TestMethod]
@@ -4381,36 +4392,30 @@ public sealed partial class AcceptanceTests
     {
         await using (AppDriver app = await StartAsync())
         {
-            Assert.IsTrue(app.IsShown("SavedSessionsEmpty"), "the empty guide is shown");
             app.SetValue("TargetField", Modern);
             app.SelectAuth("password");
             app.SetValue("FormName", "nas");
             app.Invoke("SaveSessionButton");
-            await AppDriver.WaitAsync(() => app.FindListItem("nas") is not null, Short, "saved session nas");
+            await app.WaitSavedAsync("nas");
 
-            app.Invoke("FormNewButton");
+            await app.ShowDrawerAsync();
+            app.Invoke("DrawerNewSession");
+            await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "New Session");
             app.SetValue("TargetField", Keyboard);
             app.SelectAuth("key");
             await app.PickKeyAsync(Out("client_ed25519"));
             app.SetValue("FormName", "kbd");
             app.Invoke("SaveSessionButton");
-            await AppDriver.WaitAsync(
-                () => app.FindListItem("nas") is not null && app.FindListItem("kbd") is not null,
-                Short,
-                "two saved sessions");
+            await app.WaitSavedAsync("kbd");
 
-            string json = File.ReadAllText(app.SessionsPath);
-            using JsonDocument document = JsonDocument.Parse(json);
-            Assert.AreEqual(3, document.RootElement.GetProperty("version").GetInt32());
-            JsonElement[] sessions = document.RootElement.GetProperty("sessions")
-                .EnumerateArray().ToArray();
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
+            Assert.AreEqual(4, document.RootElement.GetProperty("version").GetInt32());
+            JsonElement[] sessions = document.RootElement.GetProperty("sessions").EnumerateArray().ToArray();
             JsonElement kbd = sessions.Single(session => session.GetProperty("name").GetString() == "kbd");
             Assert.AreEqual("key", kbd.GetProperty("auth").GetString());
             StringAssert.EndsWith(kbd.GetProperty("keyPath").GetString(), "client_ed25519");
             Assert.AreEqual("", kbd.GetProperty("folder").GetString());
-
-            string[] properties = sessions[0]
-                .EnumerateObject().Select(property => property.Name).ToArray();
+            string[] properties = sessions[0].EnumerateObject().Select(property => property.Name).ToArray();
             CollectionAssert.DoesNotContain(properties, "password");
             CollectionAssert.DoesNotContain(properties, "passphrase");
             CollectionAssert.DoesNotContain(properties, "keyMaterial");
@@ -4418,38 +4423,29 @@ public sealed partial class AcceptanceTests
 
         await using (AppDriver app = await StartAsync())
         {
-            await AppDriver.WaitAsync(
-                () => app.FindListItem("nas") is not null && app.FindListItem("kbd") is not null,
-                Short,
-                "profiles after restart");
+            await app.WaitSavedAsync("nas");
+            await app.WaitSavedAsync("kbd");
 
-            await app.RowMenuAsync("nas", "Show in Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("EditorNameField"), Short, "the page editor");
-            Assert.AreEqual("nas", app.Value("EditorNameField"));
-            Assert.AreEqual(string.Empty, app.Value("FilterField"));
-            app.SetValue("EditorNameField", "nas2");
-            app.Invoke("SaveButton");
-            await AppDriver.WaitAsync(() => app.FindDataItem("nas2") is not null, Short, "renamed session");
-            Assert.IsNull(app.FindDataItem("nas"), "the old name is gone");
+            // Edit in the form renames; Delete asks in the drawer's message line.
+            await app.EditSavedAsync("nas");
+            app.SetValue("FormName", "nas2");
+            app.Invoke("SaveSessionButton");
+            await app.WaitSavedAsync("nas2");
+            await app.WaitSavedAsync("nas", present: false);
 
-            app.SelectDataItem("kbd");
-            app.Invoke("DeleteButton");
-            Assert.AreEqual("delete saved session kbd?", await app.WaitConfirmAsync());
-            app.ConfirmCancel();
-            await Task.Delay(250);
-            Assert.IsNotNull(app.FindDataItem("kbd"), "Cancel keeps the profile");
+            await app.DrawerMenuAsync("kbd", "Delete");
+            await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionCancel"), Short, "the delete question");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => !app.IsShown("DrawerQuestionCancel"), Short, "Cancel keeps the profile");
+            await Task.Delay(200);
+            await app.WaitSavedAsync("kbd");
 
-            app.Invoke("DeleteButton");
-            _ = await app.WaitConfirmAsync();
-            app.ConfirmYes();
-            await AppDriver.WaitAsync(() => app.FindDataItem("kbd") is null, Short, "deleted profile");
-            Assert.IsNotNull(app.FindDataItem("nas2"), "the other profile stays");
-
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(
-                () => app.FindListItem("nas2") is not null && app.FindListItem("kbd") is null,
-                Short,
-                "the updated card");
+            await app.DrawerMenuAsync("kbd", "Delete");
+            await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionYes"), Short, "the question again");
+            app.Invoke("DrawerQuestionYes");
+            await app.WaitSavedAsync("kbd", present: false);
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("kbd") is null, Short, "the deleted row");
+            Assert.IsNotNull(app.DrawerSessionRow("nas2"), "the other profile stays");
         }
     }
 }

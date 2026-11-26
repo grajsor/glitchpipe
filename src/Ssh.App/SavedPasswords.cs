@@ -107,9 +107,12 @@ public static class SavedPasswords
         }
     }
 
-    /// <summary>RDP passwords live under their own <c>rdp:</c> target.</summary>
-    private static string CredentialTargetOf(SavedSession session) =>
-        session.Protocol == SessionProtocol.Rdp ? session.RdpCredentialTarget : session.Target;
+    /// <summary>The Credential Manager target a session's own password lives under (RDP under <c>rdp:</c>).</summary>
+    public static string CredentialTargetOf(SavedSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return session.Protocol == SessionProtocol.Rdp ? session.RdpCredentialTarget : session.Target;
+    }
 
     /// <summary>Removes <paramref name="target"/>'s password unless a remaining password session still uses it.</summary>
     public static void ForgetUnused(string target, IEnumerable<SavedSession> remaining)
