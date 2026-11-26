@@ -122,6 +122,23 @@ public sealed class RdpLifecycle
     /// <summary>True for the control's reasons that are not an error: 1, 2 and 3.</summary>
     public static bool IsNormalEnd(int reason) => reason is 1 or 2 or 3;
 
+    /// <summary>
+    /// The message for a normal end, from the control's extended disconnect
+    /// reason (ExtendedDisconnectReasonCode); null when the app has no words
+    /// for it. Windows describes a log-off as "An internal error has occurred."
+    /// </summary>
+    public static string? NormalEndText(int extendedReason) => extendedReason switch
+    {
+        0 => "the remote session ended",
+        1 => "the remote session was disconnected",
+        2 => "the remote session was signed out",
+        3 => "the remote session was disconnected after being idle",
+        5 => "another connection took over the remote session",
+        11 => "the remote session was disconnected from inside it",
+        12 => "you signed out of the remote session",
+        _ => null,
+    };
+
     private void Enter(RdpPhase phase, bool notifyEvenIfUnchanged = false)
     {
         if (!notifyEvenIfUnchanged && Phase == phase)

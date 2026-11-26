@@ -228,26 +228,37 @@ keep your own `known_hosts` untouched, start the exe with
       answered; `keys` `here`, `on the remote` and `full screen only` behave as
       named.
 - [ ] **RDP wrong password:** the control's message shows, and the tab returns
-      to the connect screen.
-- [ ] **RDP short drop:** disable the network adapter for ~10 s, then re-enable
+      to the connect screen. *2026-11-26, Windows 11: not so — Windows' own
+      credential prompt opens instead, and the app does not answer UI
+      Automation while it is up. Open.*
+- [x] **RDP short drop:** disable the network adapter for ~10 s, then re-enable
       it. The status shows `reconnecting · attempt N`, then `connected · rdp ·
       …` again; a window resize afterwards still resizes the remote desktop.
       With `SSH_RDP_TRACE` set, the trace shows `auto-reconnecting …` then
-      `auto-reconnected`.
-- [ ] **RDP long drop:** keep the network off until the control gives up. The
+      `auto-reconnected`. *2026-11-26, Windows 11 VM: passed, with the drop
+      made by a TCP relay in front of the host rather than the adapter.*
+- [x] **RDP long drop:** keep the network off until the control gives up. The
       tab ends with a `failed` pill and Windows' message, and is not stuck on
       `reconnecting`. Through a jump host, `Get-NetTCPConnection -State Listen
-      -LocalPort <port>` then returns nothing.
-- [ ] **RDP log-off and disconnect:** log off from the remote Start menu →
+      -LocalPort <port>` then returns nothing. *2026-11-26, Windows 11 VM:
+      passed (6 attempts, about 2½ min, reason 516), directly and through a
+      jump host whose SSH connection was cut; the tunnel port closed.*
+- [x] **RDP log-off and disconnect:** log off from the remote Start menu →
       `closed` pill, grey message; disconnect from the remote Start menu →
-      `closed`.
-- [ ] **RDP domain user:** a `DOMAIN\user` session with its saved password
-      connects without asking.
+      `closed`. *2026-11-26, Windows 11 VM: passed with `logoff` and
+      `tsdiscon` typed into Win+R (not the Start menu).*
+- [x] **RDP domain user:** a `DOMAIN\user` session with its saved password
+      connects without asking. *2026-11-26: `COMPUTER\user` on the Windows 11
+      VM.*
 - [ ] **RDP in-place resize:** dragging the window edge never shows `resized by
       reconnecting`; on an older server (no display-control channel) the
       reconnect path shows `resizing to {W}×{H} by reconnecting` then `resized
       by reconnecting`, or ` · resize blocked by the server` when the server
-      reports it cannot auto-reconnect.
+      reports it cannot auto-reconnect. *2026-11-26, Windows 11 VM: in place
+      passed (window resized through UI Automation, not dragged); the
+      reconnect path, forced with `SSH_RDP_RESIZE=reconnect`, lands at the new
+      size but shows `reconnecting · attempt 1` while in flight. No older
+      server was available.*
 - [ ] **RDP 125 % and 150 % monitors,** including moving the window between
       them: the size and scale in the status line follow.
 - [ ] **RDP keyboard focus:** click into the remote desktop, then click another

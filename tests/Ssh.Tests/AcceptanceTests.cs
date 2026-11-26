@@ -2550,13 +2550,9 @@ public sealed partial class AcceptanceTests
             Assert.Inconclusive($"the control connected before its certificate question, so this resize is not one made while connecting:\n{before}");
         }
 
-        if (!app.Window.Current.IsEnabled ||
-            !((TransformPattern)app.Window.GetCurrentPattern(TransformPattern.Pattern)).Current.CanResize)
-        {
-            Assert.Inconclusive("the certificate dialog keeps the main window from being resized; nothing was tested");
-        }
-
-        app.Resize(1000, 700);
+        // UI Automation refuses to resize a window under a modal dialog, so
+        // this resizes it the way a window manager does.
+        app.ResizeWhileModal(1000, 700);
         await app.AnswerRdpCertificateAsync(Short);
 
         // Without the refit the status keeps the connect size, and this times out.
@@ -2568,6 +2564,8 @@ public sealed partial class AcceptanceTests
         Note($"connect {connectSize}, fitted {Width}x{Height}, trace:\n{trace}");
         Assert.AreEqual($"{Width}x{Height}", Fixture("rdp_size.sh").Trim(), "the remote desktop has the fitted size");
         StringAssert.Contains(trace, $"resize in-place {Width}x{Height}", "the connected desktop was fitted in place");
+        Assert.IsFalse(trace.Contains("reconnect-blocked", StringComparison.Ordinal),
+            $"a resize before the logon waits for it; it is not reported blocked:\n{trace}");
     }
 
     /// <summary>

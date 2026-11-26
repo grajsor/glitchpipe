@@ -210,6 +210,27 @@ public sealed class RdpLifecycleTests
         Assert.AreEqual("the remote desktop failed|failed", emptyFatal.EndedText);
     }
 
+    /// <summary>
+    /// Windows describes a log-off or a disconnect from inside the session
+    /// (reason 2, extended 12 or 11, seen 2026-11-26 on Windows 11) as "An
+    /// internal error has occurred."; a normal end is worded from its extended
+    /// reason instead.
+    /// </summary>
+    [TestMethod]
+    [DataRow(12, "you signed out of the remote session")]
+    [DataRow(11, "the remote session was disconnected from inside it")]
+    [DataRow(5, "another connection took over the remote session")]
+    [DataRow(3, "the remote session was disconnected after being idle")]
+    [DataRow(2, "the remote session was signed out")]
+    [DataRow(1, "the remote session was disconnected")]
+    [DataRow(0, "the remote session ended")]
+    public void A_normal_end_is_worded_from_its_extended_reason(int extended, string expected) =>
+        Assert.AreEqual(expected, RdpLifecycle.NormalEndText(extended));
+
+    [TestMethod]
+    public void An_unknown_extended_reason_leaves_the_wording_to_windows() =>
+        Assert.IsNull(RdpLifecycle.NormalEndText(4360));
+
     private static void DriveTo(RdpLifecycle life, RdpPhase phase)
     {
         switch (phase)

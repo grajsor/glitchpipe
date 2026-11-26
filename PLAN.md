@@ -411,7 +411,12 @@ instead of stretched: a resize sets the remote resolution.
   line says ` · resize blocked by the server`, never a size the remote desktop
   does not have. Moving to a monitor with another scale counts as a resize.
   Resizes made before the desktop is connected (or reconnected) are not lost:
-  the fit is checked again on connect, logon and auto-reconnect.
+  the fit is checked again on connect, logon and auto-reconnect. Until the
+  logon completes (`LoginComplete`, or 3 s after `connected` on a server that
+  never reports it, such as xrdp) a resize that cannot be done in place waits
+  for the logon; it is neither reported blocked nor reconnected. Windows
+  connects about a second before its logon, and an in-place resize fails in
+  between.
 - **Connection and events:** a tab is `connecting`, `connected`,
   `reconnecting` (with the control's attempt number: `reconnecting · attempt
   {n}`) or `resizing to {W}×{H} by reconnecting`, and then ends. The control's
@@ -421,8 +426,12 @@ instead of stretched: a resize sets the remote resolution.
   control gives up on fires `disconnected` while reconnecting: the tab ends
   with a `failed` badge and the control's one-line description, and any tunnel
   port closes. A disconnect reason 1, 2 or 3 (the control's documented
-  non-errors: a log-off or a controlled disconnect) ends the tab `closed` with
-  the description in grey; every other reason is `failed`. The exception is a
+  non-errors: a log-off or a controlled disconnect) ends the tab `closed`, in
+  grey, worded from the extended reason (`you signed out of the remote
+  session`, `the remote session was disconnected from inside it`, `another
+  connection took over the remote session`, …), because Windows describes a
+  log-off as "An internal error has occurred."; every other reason is
+  `failed`. The exception is a
   resize reconnect in flight: that `disconnected` is the reconnect itself, the
   tab does not end, and the 30 s guard decides. When a disconnect ends the tab,
   it puts its own description on the message line and returns to the connect
@@ -431,16 +440,29 @@ instead of stretched: a resize sets the remote resolution.
   reports `can-auto-reconnect false` and never fires `LoginComplete`; a
   dropped connection ends at once with reason 2308, with no retry sequence. A
   remote log-off gives disconnect reason 2 and extended reason 0, so it ends
-  `closed`. The reconnect-started resize path is implemented but has not been
-  proven against a real Windows host (only such a host offers the control's
-  own reconnect); `RdpLifecycleTests` proves the give-up path.
+  `closed`.
+- **Measured against Windows 11 Enterprise (a VM, 2026-11-26):** `connected`
+  comes about a second before `login-complete`; in-place resizes work; a
+  dropped connection fires `auto-reconnecting` and, while the network is back,
+  `auto-reconnected` after about 10 s; with the network gone it retries 6
+  times over about 2½ minutes, with no `disconnected` between attempts, and
+  ends with reason 516, also through a jump host, whose tunnel port then
+  closes. A log-off gives reason 2 / extended 12, `tsdiscon` reason 2 /
+  extended 11. With `SSH_RDP_RESIZE=reconnect` a resize reconnects at the new
+  size in about 10 s; the control runs it as an auto-reconnect, so the status
+  shows `reconnecting · attempt 1` until it lands. `CanAutoReconnect` can still
+  be false at `login-complete` and turn true a few seconds later. A wrong
+  password opens Windows' own credential prompt instead of ending with a
+  message.
 - **Diagnostics:** setting `SSH_RDP_TRACE` to a file path appends timestamped
   lines for the control's events (`connected`, `login-complete`,
   `disconnected reason=n`, `extended-reason n`, `fatal-error code=n`,
   `auto-reconnecting reason=n attempt=k`, `auto-reconnected`,
   `can-auto-reconnect true|false`), the size a connect starts at (`connect
-  {W}x{H}`) and the resize attempts (`resize in-place {W}x{H}`, `resize
-  reconnect-started {W}x{H}`, `resize reconnect-blocked {W}x{H}`). It is off unless set and never writes a password, user or target.
+  {W}x{H}`), the logon wait (`logon assumed`) and the resize attempts
+  (`resize in-place {W}x{H}`, `resize waits-for-logon {W}x{H}`, `resize
+  reconnect-started {W}x{H}`, `resize reconnect-blocked {W}x{H}`). It is off
+  unless set and never writes a password, user or target.
   The append is synchronous on the thread that raises the event; this is the
   one intentional exception to the no-blocking-I/O rule, for an opt-in
   diagnostic path only.

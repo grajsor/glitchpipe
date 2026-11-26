@@ -514,6 +514,24 @@ internal sealed class AppDriver : IAsyncDisposable
         transform.Resize(width, height);
     }
 
+    /// <summary>
+    /// Resizes the main window with SetWindowPos (pixels), which still works
+    /// while a modal dialog, such as the RDP certificate question, makes UI
+    /// Automation refuse <see cref="Resize"/>.
+    /// </summary>
+    public void ResizeWhileModal(int width, int height)
+    {
+        const uint NoMoveNoZOrderNoActivate = 0x0002 | 0x0004 | 0x0010;
+        if (!SetWindowPos(new IntPtr(Window.Current.NativeWindowHandle), IntPtr.Zero, 0, 0, width, height, NoMoveNoZOrderNoActivate))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+
     public void Close() => ((WindowPattern)Window.GetCurrentPattern(WindowPattern.Pattern)).Close();
 
     /// <summary>Bring the app window forward without any OS input.</summary>

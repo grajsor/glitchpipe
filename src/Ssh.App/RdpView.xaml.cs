@@ -19,6 +19,11 @@ public sealed partial class RdpView : UserControl, IDisposable
     // "resizing by reconnecting" forever; after this it ends with a message.
     private static readonly TimeSpan ResizeReconnectTimeout = TimeSpan.FromSeconds(30);
 
+    // Windows fires OnConnected about a second before OnLoginComplete, and an
+    // in-place resize fails in between. xrdp never fires OnLoginComplete, so
+    // this long after a connect the logon is taken as done.
+    private static readonly TimeSpan LogonWait = TimeSpan.FromSeconds(3);
+
     // SSH_RDP_RESIZE=reconnect is a test hook: it makes every resize take the
     // reconnect path, as a server with no display-control channel would.
     private static readonly bool ReconnectForEveryResize =
@@ -28,10 +33,12 @@ public sealed partial class RdpView : UserControl, IDisposable
     private readonly RdpLifecycle _life = new();
     private DispatcherTimer? _resize;
     private DispatcherTimer? _resizeReconnect;
+    private DispatcherTimer? _logonWait;
     private RdpFit? _pendingFit;
     private RdpFit _currentFit;
     private bool _disposed;
     private bool _resizedByReconnecting;
+    private bool _loggedOn;
 
     public RdpView()
     {
@@ -89,6 +96,8 @@ public sealed partial class RdpView : UserControl, IDisposable
         _resize = null;
         _resizeReconnect?.Stop();
         _resizeReconnect = null;
+        _logonWait?.Stop();
+        _logonWait = null;
         _control.Events.Connected -= OnConnected;
         _control.Events.LoginComplete -= OnLoginComplete;
         _control.Events.Disconnected -= OnDisconnected;
@@ -151,6 +160,15 @@ public sealed partial class RdpView : UserControl, IDisposable
             _currentFit = fit;
             RdpTrace.Write($"resize in-place {fit.Width}x{fit.Height}");
             StatusChanged?.Invoke(ConnectedStatus());
+            return;
+        }
+
+        // Before the logon completes the in-place channel may just not be open
+        // yet: the resize waits for the logon, which checks the fit again,
+        // instead of being called blocked or starting a reconnect.
+        if (!_loggedOn)
+        {
+            RdpTrace.Write($"resize waits-for-logon {fit.Width}x{fit.Height}");
             return;
         }
 
@@ -280,6 +298,7 @@ public sealed partial class RdpView : UserControl, IDisposable
 
         CommitPendingResize();
         _life.LoggedIn();
+        StartLogonWait();
         RefitWhenConnected();
     }
 
@@ -291,23 +310,58 @@ public sealed partial class RdpView : UserControl, IDisposable
         }
 
         RdpTrace.Write($"can-auto-reconnect {(_control.CanAutoReconnect ? "true" : "false")}");
+        LogonDone();
         CommitPendingResize();
         _life.LoggedIn();
         RefitWhenConnected();
     }
 
     /// <summary>
-    /// Resizes are ignored until the desktop is connected, and a resize made
-    /// between a Windows server's connect and its logon can fail (the in-place
-    /// channel is not open yet). Each of those points therefore checks the
-    /// fit again; an unchanged fit costs nothing.
+    /// Resizes are ignored until the desktop is connected and wait while it
+    /// logs on, so each of those points checks the fit again; an unchanged fit
+    /// costs nothing.
     /// </summary>
     private void RefitWhenConnected() => ScheduleResize();
+
+    private void StartLogonWait()
+    {
+        if (_loggedOn)
+        {
+            return;
+        }
+
+        _logonWait ??= new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = LogonWait };
+        _logonWait.Stop();
+        _logonWait.Tick -= OnLogonWaitTick;
+        _logonWait.Tick += OnLogonWaitTick;
+        _logonWait.Start();
+    }
+
+    private void OnLogonWaitTick(object? sender, EventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        RdpTrace.Write("logon assumed");
+        LogonDone();
+        RefitWhenConnected();
+    }
+
+    private void LogonDone()
+    {
+        _loggedOn = true;
+        _logonWait?.Stop();
+    }
 
     private void OnAutoReconnecting(int reason, int attempt)
     {
         if (!_disposed)
         {
+            // A reconnect logs on again; resizes wait for that logon too.
+            _loggedOn = false;
+            _logonWait?.Stop();
             _life.AutoReconnecting(attempt);
         }
     }
@@ -321,6 +375,7 @@ public sealed partial class RdpView : UserControl, IDisposable
 
         CommitPendingResize();
         _life.AutoReconnected();
+        StartLogonWait();
         RefitWhenConnected();
     }
 
@@ -331,8 +386,12 @@ public sealed partial class RdpView : UserControl, IDisposable
             return;
         }
 
-        RdpTrace.Write($"extended-reason {_control.ExtendedDisconnectReason}");
-        _life.Disconnected(reason, _control.DescribeDisconnect(reason));
+        int extended = _control.ExtendedDisconnectReason;
+        RdpTrace.Write($"extended-reason {extended}");
+        string description = RdpLifecycle.IsNormalEnd(reason) && RdpLifecycle.NormalEndText(extended) is { } normal
+            ? normal
+            : _control.DescribeDisconnect(reason);
+        _life.Disconnected(reason, description);
     }
 
     private void OnFatalError(int errorCode)
@@ -375,6 +434,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         }
 
         _resize?.Stop();
+        _logonWait?.Stop();
         StopResizeReconnectGuard();
         Ended?.Invoke(end);
     }
