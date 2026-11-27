@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.IO;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
@@ -98,6 +99,28 @@ public sealed class X11Tests
         Assert.IsFalse(gate.TryCheck(good[..20], out _, out _), "half a packet waits for the rest");
         Assert.IsTrue(gate.TryCheck("GET / HTTP/1.1\r\n"u8.ToArray(), out setup, out _));
         Assert.IsNull(setup, "not X11");
+    }
+
+    [TestMethod]
+    public void Seventeen_x11_channels_and_the_last_is_refused()
+    {
+        var budget = new X11ChannelBudget(16);
+        var opened = new List<Stream>();
+        for (int i = 0; i < 16; i++)
+        {
+            Assert.IsTrue(budget.TryOpen(() => new X11GateStream(new X11Display("localhost", 0, 0), X11GateStream.NewCookie()), out Stream stream), $"channel {i + 1}");
+            opened.Add(stream);
+        }
+
+        Assert.IsFalse(budget.TryOpen(() => throw new InvalidOperationException("must not dial"), out Stream refused));
+        Assert.AreEqual(0, refused.Read(new byte[8], 0, 8), "the 17th ends at once, without a display");
+        opened[0].Dispose();
+        Assert.IsTrue(budget.TryOpen(() => new X11GateStream(new X11Display("localhost", 0, 0), X11GateStream.NewCookie()), out Stream again));
+        again.Dispose();
+        foreach (Stream stream in opened)
+        {
+            stream.Dispose();
+        }
     }
 
     [TestMethod]

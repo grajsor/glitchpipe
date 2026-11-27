@@ -1177,6 +1177,13 @@ The next start shows once, in the header bar,
 `crashNoticed`. Escape dismisses it. `SSH_TEST_CRASH=ui|task|thread` is a test
 seam that fails on purpose one second after the window appears.
 
+The `SSH_*` test variables (`SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
+`SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CRASH_DIR`,
+`SSH_CREDENTIAL_PREFIX`, `SSH_AUTH_SOCK`, `SSH_SECURECRT_CONFIG`,
+`SSH_PUTTY_SESSIONS`, `SSH_BENCH*`, `SSH_TEST_CRASH`, `SSH_TRACE_BINDINGS`)
+are same-user test seams: the app trusts them like its own files, and
+same-user code can already read or replace those files. There is no code gate.
+
 ## 10. Risks
 
 | Risk | Answer |

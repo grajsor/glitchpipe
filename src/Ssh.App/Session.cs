@@ -257,6 +257,8 @@ public sealed partial class Session : IAsyncDisposable
     /// <summary>Active forwards whose bind is not loopback: the status line must say so.</summary>
     public IReadOnlyList<string> ExposedForwards { get; private set; } = [];
 
+    private readonly X11ChannelBudget _x11Budget = new();
+
     /// <summary>The input queue's 8 MiB budget; a write over it is refused, not queued.</summary>
     public InputBacklog Backlog { get; } = new(8 * 1024 * 1024);
 
@@ -1835,7 +1837,11 @@ public sealed partial class Session : IAsyncDisposable
             if (_options.X11 is { } display)
             {
                 byte[] cookie = X11GateStream.NewCookie();
-                client.ForwardX11(() => new X11GateStream(display, cookie));
+                client.ForwardX11(() =>
+                {
+                    _ = _x11Budget.TryOpen(() => new X11GateStream(display, cookie), out Stream stream);
+                    return stream;
+                });
                 X11Forwarded = InvokeChannel(
                     channelType, channel, "SendX11ForwardingRequest", false, "MIT-MAGIC-COOKIE-1", X11GateStream.Hex(cookie), (uint)display.Screen) is true;
             }

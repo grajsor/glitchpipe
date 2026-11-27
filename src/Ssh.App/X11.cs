@@ -58,6 +58,56 @@ public sealed record X11Display(string Host, int Number, int Screen)
     }
 }
 
+/// <summary>At most 16 X11 channels per session; the 17th ends at once.</summary>
+public sealed class X11ChannelBudget(int limit = 16)
+{
+    private int _open;
+
+    public bool TryOpen(Func<Stream> create, out Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        if (Interlocked.Increment(ref _open) > limit)
+        {
+            _ = Interlocked.Decrement(ref _open);
+            stream = Stream.Null;
+            return false;
+        }
+
+        stream = new Counted(create(), () => Interlocked.Decrement(ref _open));
+        return true;
+    }
+
+    private sealed class Counted(Stream inner, Action release) : Stream
+    {
+        private bool _released;
+        public override bool CanRead => inner.CanRead;
+        public override bool CanSeek => inner.CanSeek;
+        public override bool CanWrite => inner.CanWrite;
+        public override long Length => inner.Length;
+        public override long Position { get => inner.Position; set => inner.Position = value; }
+        public override void Flush() => inner.Flush();
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+        public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
+        public override void SetLength(long value) => inner.SetLength(value);
+        public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !_released)
+            {
+                _released = true;
+                release();
+            }
+
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+}
+
 /// <summary>
 /// One forwarded X11 connection. The server's X client must open with the
 /// session's one-time cookie, as OpenSSH requires; only then is the local X
