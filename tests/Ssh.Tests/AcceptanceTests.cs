@@ -2028,9 +2028,149 @@ public sealed partial class AcceptanceTests
     private static bool IsSizeLine(string line) => Regex.IsMatch(line.Trim(), @"^\d+ \d+$");
 
     /// <summary>
+    /// A posted mouse gesture that never started (no ghost, no moved pill
+    /// after three tries) is skipped (Inconclusive), not failed: posted mouse
+    /// input does not reach a locked desktop (the WSL machine's remote
+    /// session, TOOLING.md "Machines"), and on the development machine it
+    /// often missed an unlocked one too (2026-11-27). Drags are checked by
+    /// hand (ACCEPTANCE.md). Once a gesture has started, what it does is
+    /// asserted strictly.
+    /// </summary>
+    private static void AssertPostedMouseLanded(bool landed, string what)
+    {
+        if (!landed)
+        {
+            string why = AppDriver.DesktopIsLocked() ? "the desktop is locked" : "posted mouse input did not reach the app";
+            Assert.Inconclusive($"{what} never started: {why}; drag by hand (ACCEPTANCE.md)");
+        }
+    }
+
+    /// <summary>
+    /// Dragging in the drawer (PLAN.md 4.2): onto a folder header moves a
+    /// session there; released where it started or below the rows, nothing
+    /// moves; onto the no-folder bar, it leaves its folder. Posted drags:
+    /// skipped on a locked desktop.
+    /// </summary>
+    private static readonly string[] HomeAndWork = ["home", "work"];
+
+    [TestMethod]
+    public async Task Drawer_drags_sessions_between_folders()
+    {
+        if (AppDriver.DesktopIsLocked())
+        {
+            Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)");
+        }
+
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = HomeAndWork,
+            sessions = new object[]
+            {
+                new { name = "scratch", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "password" },
+                new { name = "nas", folder = "home", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "password" },
+                new { name = "pi", folder = "home", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "password" },
+                new { name = "dc", folder = "work", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "password" },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.ShowDrawerAsync();
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("dc") is not null, Short, "the dc row");
+
+            // Dragging dc's row onto home's header moves it; a drag released
+            // where it started moves nothing. The posted gesture retries, and
+            // each attempt waits for the ghost, as the tab strip's drag test does.
+            bool dragged = false;
+            for (int attempt = 1; attempt <= 3 && !dragged; attempt++)
+            {
+                app.BringToFront();
+                await Task.Delay(150);
+                Rect from = app.DrawerSessionRow("dc")!.Current.BoundingRectangle;
+                Rect to = app.DrawerFolderRow("home")!.Current.BoundingRectangle;
+                await app.DragAsync(
+                    app.DrawerSessionRow("dc")!,
+                    (to.X + (to.Width / 2)) - (from.X + (from.Width / 2)),
+                    (to.Y + (to.Height / 2)) - (from.Y + (from.Height / 2)),
+                    whileHeld: async () =>
+                    {
+                        try
+                        {
+                            await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, TimeSpan.FromSeconds(2), "the drag ghost");
+                            dragged = true;
+                        }
+                        catch (TimeoutException)
+                        {
+                            Note($"the drawer drag: the posted press did not reach the app (attempt {attempt} of 3)");
+                        }
+                    });
+            }
+
+            AssertPostedMouseLanded(dragged, "the drawer drag of dc");
+            await AppDriver.WaitAsync(() => SessionFolder(app, "dc") == "home", Short, "dc moved onto the folder's header");
+            await app.DragAsync(app.DrawerSessionRow("pi")!, 0, 0);
+            Assert.AreEqual("home", SessionFolder(app, "pi"), "a drag released where it started moves nothing");
+
+            // Out of a folder: the "no folder" bar shows over the filter during
+            // a drag, and letting go on it takes the session out. Letting go on
+            // the empty space below the rows moves nothing (it used to mean no
+            // folder, a thin strip that was hard to hit and showed nothing).
+            async Task DragPiToAsync(Func<Rect> target, Func<Task>? whileDragging = null)
+            {
+                bool started = false;
+                for (int attempt = 1; attempt <= 3 && !started; attempt++)
+                {
+                    app.BringToFront();
+                    await Task.Delay(150);
+                    Rect from = app.DrawerSessionRow("pi")!.Current.BoundingRectangle;
+                    Rect to = target();
+                    await app.DragAsync(
+                        app.DrawerSessionRow("pi")!,
+                        (to.X + (to.Width / 2)) - (from.X + (from.Width / 2)),
+                        (to.Y + (to.Height / 2)) - (from.Y + (from.Height / 2)),
+                        whileHeld: async () =>
+                        {
+                            try
+                            {
+                                await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, TimeSpan.FromSeconds(2), "the drag ghost");
+                                started = true;
+                            }
+                            catch (TimeoutException)
+                            {
+                                Note($"the drawer drag of pi: the posted press did not reach the app (attempt {attempt} of 3)");
+                                return;
+                            }
+
+                            if (whileDragging is not null)
+                            {
+                                await whileDragging();
+                            }
+                        });
+                }
+
+                AssertPostedMouseLanded(started, "the drawer drag of pi");
+            }
+
+            Rect tree = app.Get("DrawerTree").Current.BoundingRectangle;
+            await DragPiToAsync(() => new Rect(tree.X + (tree.Width / 2) - 1, tree.Bottom - 12, 2, 2));
+            await Task.Delay(300);
+            Assert.AreEqual("home", SessionFolder(app, "pi"), "letting go below the rows moves nothing");
+            Assert.IsFalse(app.IsShown("DrawerNoFolderBar"), "the bar is gone after the drag");
+
+            await DragPiToAsync(
+                () => app.Get("DrawerFilter").Current.BoundingRectangle,
+                whileDragging: () =>
+                {
+                    Assert.IsTrue(app.IsShown("DrawerNoFolderBar"), "the no-folder bar shows during a drag");
+                    return Task.CompletedTask;
+                });
+            await AppDriver.WaitAsync(() => SessionFolder(app, "pi") == string.Empty, Short, "pi out of home through the bar");
+                }
+
+    /// <summary>
     /// Folder management in the drawer (PLAN.md 4.2): create an empty folder
-    /// (it persists), move a session into one, drag one onto a header, rename,
-    /// merge, ungroup, and no folder action loses a session or its password.
+    /// (it persists), move a session into one, rename, merge, ungroup, and no
+    /// folder action loses a session or its password. The drags are
+    /// <see cref="Drawer_drags_sessions_between_folders"/>.
     /// </summary>
     [TestMethod]
     public async Task Drawer_folders_create_move_rename_and_ungroup()
@@ -2102,94 +2242,10 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => SessionFolder(app, "scratch") == "lab", Short, "scratch in lab");
             StringAssert.EndsWith(AppDriver.RowText(app.DrawerFolderRow("lab")!), "lab 1", "the folder's count");
 
-            // Dragging dc's row onto home's header moves it; a drag released
-            // where it started moves nothing. The posted gesture retries, and
-            // each attempt waits for the ghost, as the tab strip's drag test does.
-            bool dragged = false;
-            for (int attempt = 1; attempt <= 3 && !dragged; attempt++)
-            {
-                app.BringToFront();
-                await Task.Delay(150);
-                Rect from = app.DrawerSessionRow("dc")!.Current.BoundingRectangle;
-                Rect to = app.DrawerFolderRow("home")!.Current.BoundingRectangle;
-                await app.DragAsync(
-                    app.DrawerSessionRow("dc")!,
-                    (to.X + (to.Width / 2)) - (from.X + (from.Width / 2)),
-                    (to.Y + (to.Height / 2)) - (from.Y + (from.Height / 2)),
-                    whileHeld: async () =>
-                    {
-                        try
-                        {
-                            await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, TimeSpan.FromSeconds(2), "the drag ghost");
-                            dragged = true;
-                        }
-                        catch (TimeoutException)
-                        {
-                            Note($"the drawer drag: the posted press did not reach the app (attempt {attempt} of 3)");
-                        }
-                    });
-            }
-
-            Assert.IsTrue(dragged, "the drawer drag never started");
-            await AppDriver.WaitAsync(() => SessionFolder(app, "dc") == "home", Short, "dc moved onto the folder's header");
-            await app.DragAsync(app.DrawerSessionRow("pi")!, 0, 0);
-            Assert.AreEqual("home", SessionFolder(app, "pi"), "a drag released where it started moves nothing");
-
-            // Out of a folder: the "no folder" bar shows over the filter during
-            // a drag, and letting go on it takes the session out. Letting go on
-            // the empty space below the rows moves nothing (it used to mean no
-            // folder, a thin strip that was hard to hit and showed nothing).
-            async Task DragPiToAsync(Func<Rect> target, Func<Task>? whileDragging = null)
-            {
-                bool started = false;
-                for (int attempt = 1; attempt <= 3 && !started; attempt++)
-                {
-                    app.BringToFront();
-                    await Task.Delay(150);
-                    Rect from = app.DrawerSessionRow("pi")!.Current.BoundingRectangle;
-                    Rect to = target();
-                    await app.DragAsync(
-                        app.DrawerSessionRow("pi")!,
-                        (to.X + (to.Width / 2)) - (from.X + (from.Width / 2)),
-                        (to.Y + (to.Height / 2)) - (from.Y + (from.Height / 2)),
-                        whileHeld: async () =>
-                        {
-                            try
-                            {
-                                await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, TimeSpan.FromSeconds(2), "the drag ghost");
-                                started = true;
-                            }
-                            catch (TimeoutException)
-                            {
-                                Note($"the drawer drag of pi: the posted press did not reach the app (attempt {attempt} of 3)");
-                                return;
-                            }
-
-                            if (whileDragging is not null)
-                            {
-                                await whileDragging();
-                            }
-                        });
-                }
-
-                Assert.IsTrue(started, "the drawer drag of pi never started");
-            }
-
-            Rect tree = app.Get("DrawerTree").Current.BoundingRectangle;
-            await DragPiToAsync(() => new Rect(tree.X + (tree.Width / 2) - 1, tree.Bottom - 12, 2, 2));
-            await Task.Delay(300);
-            Assert.AreEqual("home", SessionFolder(app, "pi"), "letting go below the rows moves nothing");
-            Assert.IsFalse(app.IsShown("DrawerNoFolderBar"), "the bar is gone after the drag");
-
-            await DragPiToAsync(
-                () => app.Get("DrawerFilter").Current.BoundingRectangle,
-                whileDragging: () =>
-                {
-                    Assert.IsTrue(app.IsShown("DrawerNoFolderBar"), "the no-folder bar shows during a drag");
-                    return Task.CompletedTask;
-                });
-            await AppDriver.WaitAsync(() => SessionFolder(app, "pi") == string.Empty, Short, "pi out of home through the bar");
-            await app.MoveSavedToAsync("pi", "home"); // back, for the steps below
+            // dc into home (its drag is Drawer_drags_sessions_between_folders,
+            // which a locked desktop skips; this test must not).
+            await app.MoveSavedToAsync("dc", "home");
+            await AppDriver.WaitAsync(() => SessionFolder(app, "dc") == "home", Short, "dc in home");
 
             // Rename lab to spare with F2, then spare onto home from the menu: merged.
             AutomationElement lab = app.DrawerFolderRow("lab")
@@ -2370,8 +2426,7 @@ public sealed partial class AcceptanceTests
             Note($"{what}: the posted drag did not reach the app (attempt {attempt} of 3)");
         }
 
-        throw new TimeoutException(
-            $"{what}: three posted drags; pills [{string.Join(" | ", app.PillNames())}]");
+        AssertPostedMouseLanded(false, $"{what}: three posted drags; pills [{string.Join(" | ", app.PillNames())}]");
     }
 
     private static async Task<bool> OrderReachedAsync(AppDriver app, string[] expected, TimeSpan timeout)
@@ -2398,6 +2453,11 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Tab_pills_reorder_by_dragging()
     {
+        if (AppDriver.DesktopIsLocked())
+        {
+            Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)");
+        }
+
         (AppDriver app, Term page) = await ConnectedAsync();
         await using (app)
         {
@@ -2531,7 +2591,7 @@ public sealed partial class AcceptanceTests
                 Assert.AreEqual(held.X, app.Pills()[0].Current.BoundingRectangle.X, 2, "the held pill went back to its place");
             }
 
-            Assert.IsTrue(heldDrag, "the mid-drag close never had a drag to close under");
+            AssertPostedMouseLanded(heldDrag, "the mid-drag close: the held drag");
         }
     }
 

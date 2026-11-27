@@ -767,6 +767,25 @@ internal sealed class AppDriver : IAsyncDisposable
         await Task.Delay(400);
     }
 
+    /// <summary>
+    /// True while the input desktop is locked (or otherwise not this
+    /// session's): Windows then refuses the cursor position, as the WSL
+    /// machine's locked remote session did (2026-11-27). Posted mouse input
+    /// does not reach the app on a locked desktop.
+    /// </summary>
+    public static bool DesktopIsLocked() => !GetCursorPos(out _);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CursorPoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out CursorPoint point);
+
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
     [DllImport("user32.dll")]
