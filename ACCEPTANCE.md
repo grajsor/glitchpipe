@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 54 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 68, with the 14 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 55 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 69, with the 14 long-running core tests
 ```
 
 The two tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
