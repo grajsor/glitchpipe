@@ -1087,6 +1087,12 @@ as leaving the page did. A missing or invalid file means the defaults.
 - **The one exception** is the unknown host-key prompt: a native dialog with
   **No** as the default. It is a security decision and must not be missed.
 
+The tab strip relayouts on add, remove, move, resize, a title change and a
+tab-font setting, coalesced to one loaded-priority pass; it does not use
+`LayoutUpdated`. `known_hosts` keeps one parsed snapshot keyed by existence,
+length and last-write time, and `Append` drops it. The drawer's filter waits
+150 ms; Enter or Down applies the pending filter at once.
+
 ## 8. Look
 
 DESIGNGUIDE.md sections 1–14 are the design system; section 15 lists this
@@ -1128,6 +1134,21 @@ stay only for what only the window shows:
   shorten reconnect.
 - **Performance** changes are measured against Windows Terminal + `ssh.exe`
   (`documentation/BENCHMARKS.md`); fkshh uses less CPU and must stay so.
+
+## When the app fails
+
+An unhandled UI, AppDomain or observed-task exception writes
+`%LOCALAPPDATA%\ssh\crash-<UTC stamp>.txt`: app version, OS, UTC time, exception
+type, message and stack (inner exceptions included), **nothing else** — no
+session options, environment, command line or window text. A fatal exception
+then exits with code 3, with no dialog because the UI may be broken. An
+unobserved task is reported but does not end the app.
+
+The next start shows once, in the header bar,
+`the last session ended with an error · report in <path>` with action
+`Open Folder`; the report name is remembered in `window.json` as
+`crashNoticed`. Escape dismisses it. `SSH_TEST_CRASH=ui|task|thread` is a test
+seam that fails on purpose one second after the window appears.
 
 ## 10. Risks
 

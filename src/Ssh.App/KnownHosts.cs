@@ -30,6 +30,13 @@ public sealed record KnownHostsResult(KnownHostsState State, string KeyType, str
 public sealed class KnownHosts
 {
     private readonly Lock _gate = new();
+    private Snapshot? _snapshot;
+
+    private readonly record struct Stamp(bool Exists, long Length, DateTime Write);
+    private sealed record Snapshot(Stamp Stamp, string[] Lines);
+
+    /// <summary>Test seam: how many times the file has been read and parsed.</summary>
+    public int ParseCount { get; private set; }
 
     public KnownHosts(string path)
     {
@@ -72,12 +79,7 @@ public sealed class KnownHosts
         var types = new HashSet<string>(StringComparer.Ordinal);
         lock (_gate)
         {
-            if (!File.Exists(Path))
-            {
-                return types;
-            }
-
-            foreach (string rawLine in File.ReadLines(Path))
+            foreach (string rawLine in Lines())
             {
                 string line = rawLine.Trim();
                 if (line.Length == 0 || line[0] is '#' or '@')
@@ -118,12 +120,7 @@ public sealed class KnownHosts
 
         lock (_gate)
         {
-            if (!File.Exists(Path))
-            {
-                return new KnownHostsResult(KnownHostsState.Unknown, keyType, Fingerprint(keyBlob));
-            }
-
-            foreach (string rawLine in File.ReadLines(Path))
+            foreach (string rawLine in Lines())
             {
                 string line = rawLine.Trim();
                 if (line.Length == 0 || line[0] == '#')
@@ -264,9 +261,28 @@ public sealed class KnownHosts
                 writer.Write(entry);
                 writer.Flush();
                 stream.Flush(flushToDisk: true);
+                _snapshot = null;
             }
         }
     }
+
+    private string[] Lines()
+    {
+        Stamp stamp = CurrentStamp();
+        if (_snapshot is { } cached && cached.Stamp == stamp)
+        {
+            return cached.Lines;
+        }
+
+        string[] lines = stamp.Exists ? File.ReadAllLines(Path) : [];
+        _snapshot = new Snapshot(stamp, lines);
+        ParseCount++;
+        return lines;
+    }
+
+    private Stamp CurrentStamp() => File.Exists(Path)
+        ? new Stamp(true, new FileInfo(Path).Length, File.GetLastWriteTimeUtc(Path))
+        : new Stamp(false, 0, default);
 
     /// <summary>
     /// OpenSSH host-list semantics: comma-separated patterns with <c>*</c> and
