@@ -259,7 +259,12 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 | `D [bind:]port` | dynamic: a SOCKS4/5 proxy on this machine |
 
 - Every forward listens on 127.0.0.1 (this machine's for `L` and `D`, the
-  server's for `R`) unless a bind address is typed.
+  server's for `R`) unless a bind address is typed. A bind other than the
+  default is kept in the display (`L 127.0.0.2:8080`, `L 0.0.0.0:8080`,
+  `D [::]:1080`); one outside loopback (127.0.0.0/8, `::1`, `localhost`) is
+  listed among the status line's warnings as
+  `exposed beyond this machine: …` and turns it `Warn`, and the form shows
+  `exposed beyond this machine: …` under the forwards field.
 - They start after login, off the UI thread, and again after a reconnect.
 - One that cannot listen (port taken, server refuses) is named in the status
   line (`fwd failed: L 8080 (…)`, `Warn`) and the session stays; active ones
@@ -1089,7 +1094,7 @@ stay only for what only the window shows:
 | The config import disagrees with OpenSSH, or runs code | tests cross-check `ssh.exe -G`; the parser never starts a process |
 | The patched SSH.NET drifts from upstream | built from a fixed commit; an upgrade rebases the patch and reruns the Kerberos tests |
 | A reconnect loop retries into a changed host key or a wrong password | refusals are never retried |
-| A forward opens a port to the network by accident | 127.0.0.1 unless an address is typed |
+| A forward opens a port to the network by accident | 127.0.0.1 unless an address is typed; any other bind is shown in the status line and the form, and turns the status `Warn` |
 | A proxy password leaks through the URL or the file | the URL takes no password; it is typed or in Credential Manager |
 | A jump host's tunnel gets trusted in place of the target | the target's host key is checked under the target's own name |
 | A forwarded agent signs for whoever is root on the server | off by default, per session only, and shown in `Warn` in the status line while on |

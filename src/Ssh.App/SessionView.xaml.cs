@@ -518,6 +518,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         CompressionCombo.SelectedIndex = session.Compression switch { null => 0, true => 1, false => 2 };
         EnvironmentField.Text = session.Environment;
         ForwardsField.Text = session.Forwards;
+        UpdateForwardsExposure();
         ProxyField.Text = session.Proxy;
         ProxyPasswordField.Clear();
         ShowJumpChoices(session.Name, session.Jump);
@@ -2862,6 +2863,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         string warnings =
             (session.RefusedEnvironment.Count > 0 ? $" · env not accepted: {string.Join(", ", session.RefusedEnvironment)}" : string.Empty) +
             (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +
+            (session.ExposedForwards.Count > 0 ? $" · exposed beyond this machine: {string.Join(", ", session.ExposedForwards)}" : string.Empty) +
             (_forwardAgentAsked && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
             (_x11Asked is not null && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty);
         string details =
@@ -2890,6 +2892,28 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         fingerprint.Length <= 12
             ? fingerprint
             : string.Concat(fingerprint.AsSpan(0, 11), "…", fingerprint.AsSpan(fingerprint.Length - 3));
+
+    private void ForwardsField_TextChanged(object sender, TextChangedEventArgs e) => UpdateForwardsExposure();
+
+    private void UpdateForwardsExposure()
+    {
+        if (ForwardsExposure is null)
+        {
+            return;
+        }
+
+        if (!PortForward.TryParseAll(ForwardsField.Text, out IReadOnlyList<PortForward> forwards, out _))
+        {
+            ForwardsExposure.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        string[] exposed = [.. forwards
+            .Where(forward => !PortForward.IsLoopback(forward.BindHost))
+            .Select(forward => forward.Display)];
+        ForwardsExposure.Text = exposed.Length == 0 ? string.Empty : $"exposed beyond this machine: {string.Join(", ", exposed)}";
+        ForwardsExposure.Visibility = exposed.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     private void SetStatus(string text, Brush brush, string? full = null)
     {

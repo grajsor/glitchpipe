@@ -247,6 +247,9 @@ public sealed partial class Session : IAsyncDisposable
     /// <summary>The forwards that could not start, with the reason.</summary>
     public IReadOnlyList<string> FailedForwards { get; private set; } = [];
 
+    /// <summary>Active forwards whose bind is not loopback: the status line must say so.</summary>
+    public IReadOnlyList<string> ExposedForwards { get; private set; } = [];
+
     /// <summary>The server accepted agent forwarding (asked for with <see cref="ConnectOptions.ForwardAgent"/>).</summary>
     public bool AgentForwarded { get; private set; }
 
@@ -1365,6 +1368,7 @@ public sealed partial class Session : IAsyncDisposable
     {
         var active = new List<string>();
         var failed = new List<string>();
+        var exposed = new List<string>();
         foreach (PortForward forward in _options.Forwards)
         {
             ForwardedPort? port = null;
@@ -1383,6 +1387,10 @@ public sealed partial class Session : IAsyncDisposable
                 client.AddForwardedPort(port);
                 port.Start();
                 active.Add(forward.Display);
+                if (!PortForward.IsLoopback(forward.BindHost))
+                {
+                    exposed.Add(forward.Display);
+                }
             }
             catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException or ArgumentException)
             {
@@ -1405,6 +1413,7 @@ public sealed partial class Session : IAsyncDisposable
 
         ActiveForwards = active;
         FailedForwards = failed;
+        ExposedForwards = exposed;
     }
 
     /// <summary>Unreachable, timed out or cut off: worth another try. Never a host-key or auth refusal.</summary>

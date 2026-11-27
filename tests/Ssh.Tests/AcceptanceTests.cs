@@ -1772,6 +1772,33 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Forwards_beyond_loopback_are_shown_and_warned()
+    {
+        await using AppDriver app = await StartAsync();
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardsField"), Short, "the advanced options");
+
+        app.SetValue("ForwardsField", "L 0.0.0.0:12345:127.0.0.1:2222");
+        await AppDriver.WaitAsync(
+            () => app.IsShown("ForwardsExposure") &&
+                app.Text("ForwardsExposure") == "exposed beyond this machine: L 0.0.0.0:12345",
+            Short,
+            "the exposed forward note");
+
+        app.SetValue("ForwardsField", "L 127.0.0.2:12345:127.0.0.1:2222");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardsExposure"), Short, "the note for a loopback bind");
+
+        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Parse("127.0.0.2"), 0);
+        probe.Start();
+        int port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        app.SetValue("ForwardsField", $"L 127.0.0.2:{port}:127.0.0.1:2222");
+        string status = await app.ConnectAsync(Modern, password: Password);
+        StringAssert.Contains(status, $" · fwd L 127.0.0.2:{port}");
+        Assert.IsFalse(status.Contains("exposed beyond this machine", StringComparison.Ordinal), "a loopback bind is not exposed");
+    }
+
+    [TestMethod]
     public async Task Advanced_options_reach_the_server_and_are_kept()
     {
         await using AppDriver app = await StartAsync();
