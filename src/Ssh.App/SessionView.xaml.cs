@@ -2706,8 +2706,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         try
         {
-            return File.Exists(RecentPath)
-                ? [.. (JsonSerializer.Deserialize<List<string>>(File.ReadAllText(RecentPath)) ?? [])
+            return File.Exists(AppSettings.RecentPath)
+                ? [.. (JsonSerializer.Deserialize<List<string>>(File.ReadAllText(AppSettings.RecentPath)) ?? [])
                     .Where(target => !string.IsNullOrWhiteSpace(target))]
                 : [];
         }
@@ -2740,9 +2740,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         try
         {
-            string directory = Path.GetDirectoryName(RecentPath)!;
+            string directory = Path.GetDirectoryName(AppSettings.RecentPath)!;
             Directory.CreateDirectory(directory);
-            File.WriteAllText(RecentPath, JsonSerializer.Serialize(recent));
+            File.WriteAllText(AppSettings.RecentPath, JsonSerializer.Serialize(recent));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -2754,11 +2754,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         Environment.GetEnvironmentVariable("SSH_KNOWN_HOSTS") is { Length: > 0 } path
             ? path
             : Session.DefaultKnownHostsPath;
-
-    private static string RecentPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "ssh",
-        "recent.json");
 
     private void LoadKeys()
     {

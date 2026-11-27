@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
 # build.ps1 - test, publish, and put Ssh.App.exe in this folder.
 #
-#   .\build.ps1              # dotnet test (live tests need the WSL fixture), then publish
+#   .\build.ps1              # build, the unit/live tests, then publish .\Ssh.App.exe
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 #   .\build.ps1 -Acceptance        # then the 53 non-Regression UI acceptance tests (opens windows)
@@ -20,58 +20,228 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
-# SSH.NET with the Kerberos patch, built once into external/sshnet/packages.
-& (Join-Path $PSScriptRoot 'external\sshnet\build.ps1')
+# Phase timings, printed at the end. SSH_TRX=1 writes the two dotnet test runs'
+# TRX files to artifacts\faster-suite\trx; SSH_TRX=<dir> writes them under <dir>.
+$timings = [System.Collections.Generic.List[object]]::new()
+$total = [System.Diagnostics.Stopwatch]::StartNew()
+$script:target = $null
+$script:updateJob = $null
 
-if (-not $NoTest) {
-    # Acceptance tests run after publishing, against the exe that ships.
-    Remove-Item Env:SSH_ACCEPTANCE -ErrorAction SilentlyContinue
-    dotnet test ssh.slnx -c Release
-    if ($LASTEXITCODE -ne 0) { throw "dotnet test failed ($LASTEXITCODE)" }
+function Invoke-Phase {
+    param([string]$Name, [scriptblock]$Body)
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    try { & $Body }
+    finally {
+        $watch.Stop()
+        $timings.Add([pscustomobject]@{ Phase = $Name; Seconds = $watch.Elapsed.TotalSeconds })
+    }
 }
 
-$publish = Join-Path $PSScriptRoot 'artifacts\publish'
-dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
-    -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
-    -p:DebugType=None -p:DebugSymbols=false -o $publish
-if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
+function Get-TestArgs {
+    param([string]$Label)
+    # Every dotnet test run gets a hang limit: a test that has run for 10
+    # minutes (none takes one) is ended with a mini dump of its test host and
+    # its children, and the run fails naming it, instead of hanging the gate.
+    $dir = if (-not $env:SSH_TRX) { Join-Path $PSScriptRoot 'artifacts\test-results' }
+        elseif ($env:SSH_TRX -eq '1') { Join-Path $PSScriptRoot 'artifacts\faster-suite\trx' }
+        else { $env:SSH_TRX }
+    $runDir = Join-Path $dir $Label
+    New-Item -ItemType Directory -Force -Path $runDir | Out-Null
+    $testArgs = @('--results-directory', $runDir, '--blame-hang-timeout', '10m', '--blame-hang-dump-type', 'mini')
+    if ($env:SSH_TRX) { $testArgs += @('--logger', "trx;LogFileName=$Label.trx") }
+    return $testArgs
+}
 
-$exes = @(Get-ChildItem $publish -Filter *.exe)
-if ($exes.Count -ne 1) { throw "expected exactly one exe in $publish, found $($exes.Count)" }
+try {
+Invoke-Phase 'ssh.net' {
+    # SSH.NET with the Kerberos patch, built once into external/sshnet/packages.
+    & (Join-Path $PSScriptRoot 'external\sshnet\build.ps1')
+}
 
-$target = Join-Path $PSScriptRoot 'Ssh.App.exe'
-Copy-Item $exes[0].FullName $target -Force
-# A Low-integrity label (sandboxed checkout) stops the single-file bundle from
-# extracting to %TEMP%; see TOOLING.md.
-icacls $target /setintegritylevel Medium | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "icacls could not set Medium integrity on $target ($LASTEXITCODE)" }
+if (-not $NoTest) {
+    Invoke-Phase 'build' {
+        dotnet build ssh.slnx -c Release
+        if ($LASTEXITCODE -ne 0) { throw "dotnet build failed ($LASTEXITCODE)" }
+    }
 
-$size = (Get-Item $target).Length
-Write-Host ("built {0} ({1:N0} bytes, {2:N1} MiB)" -f $target, $size, ($size / 1MB))
+    # Without -Acceptance the unit/live tests run here, before publishing, so a
+    # failing test stops the build before an exe is made (with -Acceptance they
+    # run beside the UI tests below instead).
+    if (-not $Acceptance) {
+        Invoke-Phase 'unit/live' {
+            Remove-Item Env:SSH_ACCEPTANCE -ErrorAction SilentlyContinue
+            $testArgs = @(Get-TestArgs 'unit-live')
+            dotnet test ssh.slnx -c Release --no-build --filter 'TestCategory!=Acceptance' @testArgs
+            if ($LASTEXITCODE -ne 0) { throw "unit/live tests failed ($LASTEXITCODE)" }
+        }
+    }
+}
+
+Invoke-Phase 'publish' {
+    $publish = Join-Path $PSScriptRoot 'artifacts\publish'
+    dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
+        -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
+        -p:DebugType=None -p:DebugSymbols=false -o $publish
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
+
+    $exes = @(Get-ChildItem $publish -Filter *.exe)
+    if ($exes.Count -ne 1) { throw "expected exactly one exe in $publish, found $($exes.Count)" }
+
+    $script:target = Join-Path $PSScriptRoot 'Ssh.App.exe'
+    Copy-Item $exes[0].FullName $script:target -Force
+    # A Low-integrity label (sandboxed checkout) stops the single-file bundle from
+    # extracting to %TEMP%; see TOOLING.md.
+    icacls $script:target /setintegritylevel Medium | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls could not set Medium integrity on $script:target ($LASTEXITCODE)" }
+
+    $size = (Get-Item $script:target).Length
+    Write-Host ("built {0} ({1:N0} bytes, {2:N1} MiB)" -f $script:target, $size, ($size / 1MB))
+}
+
+# What has moved since the pins were chosen: a newer SDK, a newer WindowsDesktop
+# (WPF) runtime pack, outdated packages, a stable BenchmarkDotNet, or a change in
+# dotnet/wpf#11842. Information only: a report never fails the build. It runs
+# while the tests do, so its network probes are off the critical path.
+if (-not $NoUpdateCheck) {
+    $script:updateJob = Start-Job -ScriptBlock {
+        param($script)
+        & $script -Quiet
+    } -ArgumentList (Join-Path $PSScriptRoot 'check-updates.ps1')
+}
 
 if ($Acceptance) {
     $env:SSH_ACCEPTANCE = '1'
-    $env:SSH_ACCEPTANCE_EXE = $target
+    $env:SSH_ACCEPTANCE_EXE = $script:target
     try {
         # The long-running core tests (host keys, key types, pixels, flood, five
         # tabs, ...) are TestCategory=Regression and run only with -Full.
         $filter = if ($Full) { 'TestCategory=Acceptance' } else { 'TestCategory=Acceptance&TestCategory!=Regression' }
-        dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --filter $filter
-        if ($LASTEXITCODE -ne 0) { throw "acceptance tests failed ($LASTEXITCODE)" }
+        # These two stop and restart the fixture; they run after the overlap, when
+        # no live test is connecting. Both are Regression, so not in the default run.
+        $restartFilter = 'Name=Five_tabs_and_a_server_going_away|Name=A_lost_connection_retries_then_waits_for_r'
+
+        if ($NoTest) {
+            # Nothing to overlap: one process runs the acceptance tests as before.
+            Invoke-Phase 'acceptance' {
+                $trx = @(Get-TestArgs 'acceptance')
+                dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --filter $filter @trx
+                if ($LASTEXITCODE -ne 0) { throw "acceptance tests failed ($LASTEXITCODE)" }
+            }
+        }
+        else {
+            # The unit/live tests do not stop the fixture and need no window, so
+            # they run while the UI tests do; only these two are held back. The
+            # fixture must be up before both processes start: the live tests do
+            # not start it themselves, and starting it here also proves it is up.
+            Invoke-Phase 'fixture' {
+                # up.sh is idempotent but takes about 2 s; when every port already
+                # answers there is nothing to start, and the tests connect anyway.
+                $open = $true
+                foreach ($port in 2222, 2223, 2224, 2225, 3390) {
+                    try {
+                        $probe = [System.Net.Sockets.TcpClient]::new()
+                        $probe.Connect('127.0.0.1', $port)
+                        $probe.Dispose()
+                    }
+                    catch {
+                        $open = $false
+                        break
+                    }
+                }
+
+                if (-not $open) {
+                    $fixture = & wsl.exe -e bash tests/sshd/up.sh 2>&1
+                    if (($fixture -join "`n") -notmatch 'fixture is up') {
+                        throw "the fixture did not start: $($fixture -join ' ')"
+                    }
+                }
+
+                # The acceptance class would otherwise run up.sh once more.
+                $env:SSH_FIXTURE_UP = '1'
+            }
+
+            $overlapFilter = if ($Full) {
+                "$filter&Name!=Five_tabs_and_a_server_going_away&Name!=A_lost_connection_retries_then_waits_for_r"
+            } else {
+                $filter
+            }
+
+            Invoke-Phase 'tests (overlap)' {
+                $consoleDir = Join-Path $PSScriptRoot 'artifacts\faster-suite'
+                New-Item -ItemType Directory -Force $consoleDir | Out-Null
+                $unitOut = Join-Path $consoleDir 'unit-live.console.log'
+                $unitErr = Join-Path $consoleDir 'unit-live.console.err'
+                $unitTrx = @(Get-TestArgs 'unit-live')
+                $unitArgs = @('test', 'ssh.slnx', '-c', 'Release', '--no-build', '--filter', 'TestCategory!=Acceptance') + $unitTrx
+                $unit = Start-Process dotnet -ArgumentList $unitArgs -WorkingDirectory $PSScriptRoot `
+                    -NoNewWindow -PassThru -RedirectStandardOutput $unitOut -RedirectStandardError $unitErr
+
+                $trx = @(Get-TestArgs 'acceptance')
+                dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter $overlapFilter @trx
+                $acceptanceCode = $LASTEXITCODE
+
+                $unit.WaitForExit()
+                Get-Content $unitOut -Tail 3 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+                Get-Content $unitErr -Tail 6 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+                if ($unit.ExitCode -ne 0) { throw "unit/live tests failed ($($unit.ExitCode))" }
+                if ($acceptanceCode -ne 0) { throw "acceptance tests failed ($acceptanceCode)" }
+            }
+
+            if ($Full) {
+                Invoke-Phase 'fixture tests' {
+                    $trx = @(Get-TestArgs 'fixture-tests')
+                    dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter $restartFilter @trx
+                    if ($LASTEXITCODE -ne 0) { throw "the fixture tests failed ($LASTEXITCODE)" }
+                }
+            }
+        }
     }
     finally {
-        Remove-Item Env:SSH_ACCEPTANCE, Env:SSH_ACCEPTANCE_EXE -ErrorAction SilentlyContinue
+        # SSH_FIXTURE_UP is this run's word only; left set, it would tell a
+        # later test run in the same shell that the fixture is up.
+        Remove-Item Env:SSH_ACCEPTANCE, Env:SSH_ACCEPTANCE_EXE, Env:SSH_FIXTURE_UP -ErrorAction SilentlyContinue
     }
 }
 
 # What has moved since the pins were chosen: a newer SDK, a newer WindowsDesktop
 # (WPF) runtime pack, outdated packages, a stable BenchmarkDotNet, or a change in
 # dotnet/wpf#11842. Information only: a report never fails the build.
-if (-not $NoUpdateCheck) {
-    try {
-        & (Join-Path $PSScriptRoot 'check-updates.ps1') -Quiet | ForEach-Object { Write-Host $_ }
+if ($script:updateJob) {
+    Invoke-Phase 'update check' {
+        try {
+            Receive-Job -Job $script:updateJob -Wait -AutoRemoveJob | ForEach-Object { Write-Host $_ }
+        }
+        catch {
+            Write-Warning "update check failed: $($_.Exception.Message)"
+        }
+        finally {
+            $script:updateJob = $null
+        }
     }
-    catch {
-        Write-Warning "update check failed: $($_.Exception.Message)"
+}
+
+}
+finally {
+    # A failed phase still reports where the time went, and leaves no job behind.
+    if ($script:updateJob) {
+        try {
+            Receive-Job -Job $script:updateJob -Wait | ForEach-Object { Write-Host $_ }
+        }
+        catch {
+            Write-Warning "update check failed: $($_.Exception.Message)"
+        }
+
+        Remove-Job -Job $script:updateJob -Force -ErrorAction SilentlyContinue
+        $script:updateJob = $null
     }
+
+    $total.Stop()
+    $sum = ($timings | Measure-Object -Property Seconds -Sum).Sum
+    Write-Host ''
+    Write-Host 'phase timings:'
+    foreach ($entry in $timings) {
+        Write-Host ("  {0,-14} {1,7:N1} s" -f $entry.Phase, $entry.Seconds)
+    }
+    Write-Host ("  {0,-14} {1,7:N1} s" -f 'overhead', ($total.Elapsed.TotalSeconds - $sum))
+    Write-Host ("  {0,-14} {1,7:N1} s" -f 'total', $total.Elapsed.TotalSeconds)
 }

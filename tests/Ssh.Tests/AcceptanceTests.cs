@@ -29,7 +29,9 @@ public sealed partial class AcceptanceTests
     private const string Keyboard = "sshtest@127.0.0.1:2223";
     private const string Legacy = "sshtest@127.0.0.1:2224";
 
-    private static string? recentBackup;
+    private static readonly object FixtureGate = new();
+    private static bool fixtureUp;
+    private static bool fixtureStopped;
     private string _directory = string.Empty;
 
     public TestContext TestContext { get; set; } = null!;
@@ -51,9 +53,6 @@ public sealed partial class AcceptanceTests
     private static string Out(string name) => Path.Combine(RepoRoot, "tests", "sshd", "out", name);
 
     private static string Password => File.ReadAllText(Out("password")).Trim();
-
-    private static string RecentPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ssh", "recent.json");
 
     /// <summary>
     /// The exe under test: <c>SSH_ACCEPTANCE_EXE</c> if set (build.ps1 points
@@ -85,29 +84,9 @@ public sealed partial class AcceptanceTests
 
     private static string TempRoot => Path.Combine(Path.GetTempPath(), "ssh-acceptance");
 
-    [ClassInitialize]
-    public static void ClassInitialize(TestContext context)
-    {
-        recentBackup = File.Exists(RecentPath) ? File.ReadAllText(RecentPath) : null;
-    }
-
     [ClassCleanup]
     public static void ClassCleanup()
     {
-        if (recentBackup is null)
-        {
-            // On a machine where the app has never run, %APPDATA%\ssh does not
-            // exist and File.Delete of a path below it would throw in cleanup.
-            if (File.Exists(RecentPath))
-            {
-                File.Delete(RecentPath);
-            }
-        }
-        else
-        {
-            File.WriteAllText(RecentPath, recentBackup);
-        }
-
         // Any profile a test could not delete (WebView2 still exiting) goes now.
         TryDelete(TempRoot);
     }
@@ -139,13 +118,67 @@ public sealed partial class AcceptanceTests
             Assert.Inconclusive("set SSH_ACCEPTANCE=1 to run the acceptance tests (they open windows)");
         }
 
-        if (!File.Exists(Out("password")) || !Fixture("up.sh").Contains("fixture is up", StringComparison.Ordinal))
+        if (!File.Exists(Out("password")))
         {
             Assert.Inconclusive("the WSL sshd fixture could not be started");
         }
 
+        EnsureFixture();
         _directory = Path.Combine(TempRoot, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_directory);
+    }
+
+    /// <summary>
+    /// The fixture is a service for the whole class: starting it once is enough,
+    /// and every test still fails if it cannot connect. Only
+    /// <see cref="StopFixture"/>/<see cref="StartFixture"/> change it.
+    /// </summary>
+    private static void EnsureFixture()
+    {
+        lock (FixtureGate)
+        {
+            if (fixtureUp)
+            {
+                return;
+            }
+
+            // build.ps1 checked the fixture just before it started this run;
+            // every test after this one still connects to it. Not once a test
+            // in this run stopped it: a test that failed before starting it
+            // again leaves it down, and the next one must start it.
+            if (!fixtureStopped && Environment.GetEnvironmentVariable("SSH_FIXTURE_UP") == "1")
+            {
+                fixtureUp = true;
+                return;
+            }
+
+            if (!Fixture("up.sh").Contains("fixture is up", StringComparison.Ordinal))
+            {
+                Assert.Inconclusive("the WSL sshd fixture could not be started");
+            }
+
+            fixtureUp = true;
+        }
+    }
+
+    /// <summary>Stops the fixture for a test that proves the server going away; <see cref="StartFixture"/> must follow.</summary>
+    private void StopFixture()
+    {
+        lock (FixtureGate)
+        {
+            fixtureUp = false;
+            fixtureStopped = true;
+            Note(Fixture("down.sh").Trim());
+        }
+    }
+
+    private static void StartFixture()
+    {
+        lock (FixtureGate)
+        {
+            StringAssert.Contains(Fixture("up.sh"), "fixture is up");
+            fixtureUp = true;
+        }
     }
 
     [TestCleanup]
@@ -653,7 +686,7 @@ public sealed partial class AcceptanceTests
         // and Ctrl+Shift+W need real input. Closing the window is below.)
 
         // The server goes away: every tab says so and keeps its scrollback.
-        Note(Fixture("down.sh").Trim());
+        StopFixture();
         try
         {
             await AppDriver.WaitAsync(
@@ -671,7 +704,7 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            StringAssert.Contains(Fixture("up.sh"), "fixture is up");
+            StartFixture();
         }
 
         // Reconnecting one tab leaves the others closed. The password is asked
@@ -1421,8 +1454,8 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task A_lost_connection_retries_then_waits_for_r()
     {
-        // 15 s and 5 minutes in the app; 1 s and 4 s here.
-        var env = new Dictionary<string, string> { ["SSH_RECONNECT_INTERVAL"] = "1", ["SSH_RECONNECT_GIVEUP"] = "4" };
+        // 15 s and 5 minutes in the app; 1 s and 2 s here.
+        var env = new Dictionary<string, string> { ["SSH_RECONNECT_INTERVAL"] = "1", ["SSH_RECONNECT_GIVEUP"] = "2" };
         await using AppDriver app = await StartAsync(env);
         StringAssert.StartsWith(await app.ConnectAsync(Modern, keyPath: Out("client_ed25519")), "connected");
         Term term = await app.ActiveTerminalAsync();
@@ -1438,16 +1471,16 @@ public sealed partial class AcceptanceTests
         StringAssert.Contains(term.Text(), "before-2", "the scrollback stays");
 
         // The server stays away: after the give-up time the tab waits for r.
-        Note(Fixture("down.sh").Trim());
+        StopFixture();
         try
         {
-            await term.WaitForAsync("[could not reconnect for 4 s: ", TimeSpan.FromSeconds(30));
+            await term.WaitForAsync("[could not reconnect for 2 s: ", TimeSpan.FromSeconds(30));
             StringAssert.Contains(app.Text("StatusLine"), "press r to reconnect");
             Assert.IsFalse(app.IsShown("ConnectButton"), "the terminal stays, not the connect screen");
         }
         finally
         {
-            StringAssert.Contains(Fixture("up.sh"), "fixture is up");
+            StartFixture();
         }
 
         await term.TypeAsync("r");
@@ -2158,11 +2191,10 @@ public sealed partial class AcceptanceTests
 
             await DragPiToAsync(
                 () => app.Get("DrawerFilter").Current.BoundingRectangle,
-                whileDragging: () =>
-                {
-                    Assert.IsTrue(app.IsShown("DrawerNoFolderBar"), "the no-folder bar shows during a drag");
-                    return Task.CompletedTask;
-                });
+                whileDragging: () => AppDriver.WaitAsync(
+                    () => app.IsShown("DrawerNoFolderBar"),
+                    TimeSpan.FromSeconds(2),
+                    "the no-folder bar during a drag"));
             await AppDriver.WaitAsync(() => SessionFolder(app, "pi") == string.Empty, Short, "pi out of home through the bar");
                 }
 
@@ -3488,8 +3520,8 @@ public sealed partial class AcceptanceTests
         app.Resize(1100, 800);
 
         // The status and rdp_size.sh must agree once the status has stopped
-        // changing for 5 s: until then the reconnect may still be moving the
-        // remote desktop.
+        // changing for 2 s: until then the reconnect may still be moving the
+        // remote desktop. (5 s proved the same and cost 3 s a run.)
         string status = string.Empty;
         var watch = Stopwatch.StartNew();
         TimeSpan statusSince = TimeSpan.Zero;
@@ -3506,7 +3538,7 @@ public sealed partial class AcceptanceTests
             else if (status.StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
                 (status.EndsWith(" · resized by reconnecting", StringComparison.Ordinal) ||
                  status.EndsWith(" · resize blocked by the server", StringComparison.Ordinal)) &&
-                watch.Elapsed - statusSince >= TimeSpan.FromSeconds(5))
+                watch.Elapsed - statusSince >= TimeSpan.FromSeconds(2))
             {
                 break;
             }

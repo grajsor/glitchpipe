@@ -39,6 +39,27 @@ public sealed class AppSettingsTests
     }
 
     [TestMethod]
+    public void Recent_path_defaults_to_appdata_and_ssh_recent_moves_it()
+    {
+        string? before = Environment.GetEnvironmentVariable("SSH_RECENT");
+        try
+        {
+            Environment.SetEnvironmentVariable("SSH_RECENT", null);
+            Assert.AreEqual(
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ssh", "recent.json"),
+                AppSettings.RecentPath);
+
+            string moved = Path.Combine(Path.GetTempPath(), "ssh-recent-" + Guid.NewGuid().ToString("N") + ".json");
+            Environment.SetEnvironmentVariable("SSH_RECENT", moved);
+            Assert.AreEqual(moved, AppSettings.RecentPath);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_RECENT", before);
+        }
+    }
+
+    [TestMethod]
     public void Font_rules_are_enforced()
     {
         Assert.IsTrue(AppSettings.TryValidate(new AppSettings(), out _));

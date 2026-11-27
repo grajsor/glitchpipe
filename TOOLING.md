@@ -23,6 +23,13 @@ and [README.md](README.md) is for people using the app.
   menu, keyboard or UI Automation path the tests can drive, and put the
   gesture itself in ACCEPTANCE.md's "By hand" list (found 2026-11-27, when
   the session-drawer run retried its two drag tests over and over).
+  The gate also needs the session to accept **window activation**. If every
+  `HasKeyboardFocus` assertion and focus wait fails, `GetForegroundWindow`
+  returns 0, and a freshly started app cannot activate either, the remote
+  client has stopped delivering input: reconnect the RDP session (smoke and
+  the unit/live suites still pass; `AttachThreadInput` plus
+  `SetForegroundWindow` did not restore it). Seen on 2026-11-27 after a long
+  run of gates.
 - **The development machine** builds, runs the unit tests and drives LAN hosts,
   but cannot start the WSL fixture, so live and acceptance tests are skipped
   there (Inconclusive, not failed). Its outbound firewall blocks by default;
@@ -64,7 +71,7 @@ and [README.md](README.md) is for people using the app.
 ## Build
 
 ```powershell
-.\build.ps1                    # dotnet test, then publish .\Ssh.App.exe into this folder
+.\build.ps1                    # build, the unit/live tests, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 .\build.ps1 -Acceptance        # then the non-Regression UI acceptance tests (opens windows)
@@ -72,13 +79,29 @@ and [README.md](README.md) is for people using the app.
 ```
 
 `build.ps1`, in order: makes the patched SSH.NET package if it is missing
-(`external/sshnet/build.ps1`), runs `dotnet test ssh.slnx -c Release` (with
-`SSH_ACCEPTANCE` cleared, so no windows open), publishes the single-file exe,
-checks the publish folder holds exactly one `.exe`, copies it to the
-repository root as `Ssh.App.exe` (gitignored), sets it to Medium integrity,
-prints its size, runs the acceptance tests against that exe when asked, and
-ends with the dependency report. After the first run a plain
-`dotnet build ssh.slnx -c Release` works too.
+(`external/sshnet/build.ps1`), builds the solution (`dotnet build ssh.slnx -c
+Release`), runs the unit/live tests when `-Acceptance` is not given (before
+publishing, so a failing test stops the build before an exe is made),
+publishes the single-file exe, checks the publish folder holds
+exactly one `.exe`, copies it to the repository root as `Ssh.App.exe`
+(gitignored), sets it to Medium integrity and prints its size. With
+`-Acceptance` it next checks the fixture (a port probe; `up.sh` only when a
+port is closed), then runs the acceptance tests against that exe: all of them
+in one `dotnet test` when `-NoTest` is given, otherwise in the foreground while
+the unit/live suite runs in the background (`TestCategory!=Acceptance` there;
+the live tests never stop the fixture). With `-Full`, after those overlapped
+runs, the two tests that stop and restart the fixture run in their own
+`dotnet test` process, so the live tests never see the fixture down. The
+dependency report runs in the background from the start of the acceptance phase
+and is printed at the end. A table of phase wall times is printed last, also
+when a phase fails (`SSH_TRX` writes TRX files; see [Tests](#tests)). Every
+`dotnet test` it runs has a 10-minute hang limit (`--blame-hang-timeout`): a
+test that runs that long (none does) is ended with a mini dump of its test host
+and children under `artifacts	est-results\<run>\`, and the run fails naming
+it, instead of hanging the gate. `SSH_FIXTURE_UP`, its word to the acceptance
+tests that the fixture is up, is cleared when it ends, and a test run trusts it
+only until one of its tests stops the fixture. After the
+first run a plain `dotnet build ssh.slnx -c Release` works too.
 
 - **Settings that apply everywhere** are in `Directory.Build.props`: the target
   framework is named once (`SshTfm`, `net11.0-windows`), `TreatWarningsAsErrors`
@@ -149,7 +172,7 @@ self-contained.
 |---|---|---|
 | Unit and live | `dotnet test ssh.slnx -c Release` | live tests: the WSL fixture, else Inconclusive |
 | One class or test | `dotnet test ssh.slnx -c Release --no-build --filter "FullyQualifiedName~<Name>"` | |
-| Acceptance (UI) | `.\build.ps1 -Acceptance [-Full]` | the fixture, a connected unlocked desktop |
+| Acceptance (UI) | `.\build.ps1 -Acceptance [-Full]` | the fixture, a connected desktop (locked is fine: the two posted-drag tests skip) |
 | One UI test | see below | the same |
 | Windows host | see [Windows host tests](#windows-host-tests) | a Windows RDP host |
 | Smoke | `pwsh -File smoke.ps1 -Exe .\Ssh.App.exe` | the published exe |
@@ -165,10 +188,12 @@ dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter "Nam
 
 The UI tests drive the real exe through UI Automation and messages posted to
 its own windows, never the keyboard or mouse; but their windows take focus,
-so keep hands off while they run, and run them on a connected, unlocked
-desktop (a disconnected one fails the native-dialog tests). Tests only see
-public types: there is no `InternalsVisibleTo`, so a type a test needs is
-public.
+so keep hands off while they run, and run them on a connected desktop that can
+activate windows. A locked one can be fine — the two posted-drag tests skip
+(ACCEPTANCE.md) — but if no window can take the foreground, the focus
+assertions fail; see [Machines](#machines). A disconnected one fails the
+native-dialog tests. Tests only see public types: there is no
+`InternalsVisibleTo`, so a type a test needs is public.
 
 ### The fixture
 
@@ -204,19 +229,21 @@ xrdp desktop's size), `rdp_end.sh` (ends sshtest's X session like a log-off),
 
 Each test gets its own folder, and the app is pointed at it, so nothing of
 yours is read or written: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
-`SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_CREDENTIAL_PREFIX` (Credential Manager
-entries are stored as `ssh-test-<folder>:` and deleted when the test's app
+`SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_CREDENTIAL_PREFIX` (Credential
+Manager entries are stored as `ssh-test-<folder>:` and deleted when the test's app
 is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent` pipe, or none).
-`recent.json` is restored and the clipboard snapshotted around the tests that
-use it.
+The clipboard is snapshotted around the tests that use it.
 
 | Variable | Effect |
 |---|---|
 | `SSH_ACCEPTANCE=1`, `SSH_ACCEPTANCE_EXE` | run the UI tests, against that exe |
 | `SSH_TEST_HOST` | replaces `127.0.0.1` for the fixture, if WSL's localhost forwarding is off |
+| `SSH_TRX` | `1` (or a directory) makes `build.ps1` write TRX for each test phase under `artifacts\faster-suite\trx` (or that directory); the phase table is printed after every run |
 | `SSH_RECONNECT_INTERVAL`, `SSH_RECONNECT_GIVEUP` | the SSH reconnect timing in seconds (15 and 300 otherwise) |
+| `SSH_RECENT` | the path of `recent.json`, the connect screen's recent targets (`%APPDATA%\ssh\recent.json` otherwise) |
 | `SSH_PUTTY_SESSIONS`, `SSH_SECURECRT_CONFIG` | where the PuTTY and SecureCRT imports read from |
 | `SSH_FIXTURE_DIRECT=1` | a test host that cannot start WSL: the fixture is started beforehand, and only the scripts that report state work, over the fixture's SSH port; `rdp_end.sh` and `ssh_kill.sh` need real `wsl.exe` |
+| `SSH_FIXTURE_UP=1` | build.ps1 sets it once it has checked the fixture, so the acceptance class does not run `up.sh` again |
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
 
 A run that is killed skips that cleanup: remove the leftovers with
