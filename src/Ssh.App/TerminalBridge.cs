@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -33,6 +34,7 @@ public sealed class VtModes
         EscapeIntermediate,
         CsiEntry,
         CsiParam,
+        CsiSkip,
         CsiIntermediate,
         CsiIgnore,
         Osc,
@@ -40,6 +42,13 @@ public sealed class VtModes
         Dcs,
         SosPmApc,
     }
+
+    /// <summary>
+    /// The only characters that can end a CSI that cannot be a mode: its final
+    /// byte, ESC, and the two C0 controls that cancel a sequence.
+    /// </summary>
+    private static readonly SearchValues<char> CsiSkipStops = SearchValues.Create(
+        "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\u001b\u0018\u001a");
 
     private readonly Lock _gate = new();
     private readonly StringBuilder _parameters = new();
@@ -82,6 +91,12 @@ public sealed class VtModes
     /// <summary>On the alternate screen (47, 1047, 1049): vim, less, top.</summary>
     public bool AlternateScreen { get; private set; }
 
+    /// <summary>How many parameter characters a CSI may carry before it is ignored whole.</summary>
+    public const int MaxParameterLength = 1024;
+
+    /// <summary>The parameter buffer's current length; for tests and diagnostics.</summary>
+    public int ParameterLength => _parameters.Length;
+
     /// <summary>
     /// Whether the last feed printed text while the normal screen was active.
     /// <see cref="ResetPrintedOnNormalScreen"/> starts the check for a chunk;
@@ -118,6 +133,20 @@ public sealed class VtModes
                     }
 
                     rest = rest[escape..];
+                }
+
+                // A CSI that cannot change a mode is skipped to its final byte
+                // without being buffered: colour sequences never touch the
+                // parameter buffer, and a hostile digit run cannot grow it.
+                if (_state == State.CsiSkip)
+                {
+                    int stop = rest.IndexOfAny(CsiSkipStops);
+                    if (stop < 0)
+                    {
+                        return;
+                    }
+
+                    rest = rest[stop..];
                 }
 
                 Step(rest[0]);
@@ -195,6 +224,18 @@ public sealed class VtModes
             case State.CsiEntry:
             case State.CsiParam:
                 Csi(c);
+                break;
+
+            case State.CsiSkip:
+                if (c == '\u001b')
+                {
+                    _state = State.Escape;
+                }
+                else if (c >= '@' && c <= '~')
+                {
+                    _state = State.Ground;
+                }
+
                 break;
 
             case State.CsiIntermediate:
@@ -286,19 +327,42 @@ public sealed class VtModes
 
     private void Csi(char c)
     {
-        if (_state == State.CsiEntry &&
-            (c == '<' || c == '=' || c == '>' || c == '?'))
+        if (_state == State.CsiEntry)
         {
-            _private = c == '?';
-            _state = State.CsiParam;
+            if (c == '?')
+            {
+                // The only thing that can make this a DECSET/DECRST.
+                _private = true;
+                _state = State.CsiParam;
+                return;
+            }
+
+            if (c == '\u001b')
+            {
+                _state = State.Escape;
+                return;
+            }
+
+            if (c >= '@' && c <= '~')
+            {
+                // An empty or one-byte sequence such as ESC[H: no mode can
+                // come from it, and it is already over.
+                _state = State.Ground;
+                return;
+            }
+
+            // Without '?', no CSI can change a mode. Skip it to its final byte;
+            // a colour sequence never touches the parameter buffer.
+            _state = State.CsiSkip;
             return;
         }
 
         if (char.IsAsciiDigit(c))
         {
-            if (!_subParameter)
+            if (!_subParameter && !AppendParameter(c))
             {
-                _parameters.Append(c);
+                _state = State.CsiSkip;
+                return;
             }
 
             _state = State.CsiParam;
@@ -307,9 +371,10 @@ public sealed class VtModes
 
         if (c == ';')
         {
-            if (!_subParameter)
+            if (!_subParameter && !AppendParameter(c))
             {
-                _parameters.Append(c);
+                _state = State.CsiSkip;
+                return;
             }
 
             _state = State.CsiParam;
@@ -326,14 +391,14 @@ public sealed class VtModes
         if (c is '<' or '=' or '>' or '?')
         {
             // A parameter byte after the first position is not a DECSET/DECRST.
-            _state = State.CsiIgnore;
+            _state = State.CsiSkip;
             return;
         }
 
         if (c >= ' ' && c <= '/')
         {
             _intermediate = true;
-            _state = State.CsiIntermediate;
+            _state = State.CsiSkip;
             return;
         }
 
@@ -345,16 +410,24 @@ public sealed class VtModes
 
         if (c >= '@' && c <= '~')
         {
-            if (_state == State.CsiParam)
-            {
-                ApplyParameters(c);
-            }
-
+            ApplyParameters(c);
             _state = State.Ground;
             return;
         }
 
         // C0 and DEL inside a CSI are executed/ignored without ending it.
+    }
+
+    /// <summary>Appends one parameter byte while there is room; false means the sequence is now ignored whole.</summary>
+    private bool AppendParameter(char c)
+    {
+        if (_parameters.Length >= MaxParameterLength)
+        {
+            return false;
+        }
+
+        _parameters.Append(c);
+        return true;
     }
 
     private void ApplyParameters(char final)
@@ -364,14 +437,47 @@ public sealed class VtModes
             return;
         }
 
+        // Parse the buffer in place: a DECSET is at most a few parameters, and
+        // ToString()/Split() per sequence is measurable on colour-heavy output.
         bool on = final == 'h';
-        foreach (string raw in _parameters.ToString().Split(';'))
+        long value = 0;
+        bool any = false;
+        bool overflow = false;
+        for (int i = 0; i < _parameters.Length; i++)
         {
-            if (raw.Length > 0 && int.TryParse(raw, System.Globalization.NumberStyles.None,
-                    System.Globalization.CultureInfo.InvariantCulture, out int mode))
+            char c = _parameters[i];
+            if (c == ';')
             {
-                Apply(mode, on);
+                if (any && !overflow)
+                {
+                    Apply((int)value, on);
+                }
+
+                value = 0;
+                any = false;
+                overflow = false;
+                continue;
             }
+
+            any = true;
+            if (overflow)
+            {
+                continue;
+            }
+
+            int digit = c - '0';
+            if (value > (int.MaxValue - digit) / 10)
+            {
+                overflow = true;
+                continue;
+            }
+
+            value = (value * 10) + digit;
+        }
+
+        if (any && !overflow)
+        {
+            Apply((int)value, on);
         }
     }
 

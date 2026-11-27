@@ -917,6 +917,12 @@ as leaving the page did. A missing or invalid file means the defaults.
   which parses synchronously: that is the backpressure. No timer, queue or UI
   hop. SSH.NET's receive thread is paused above 1 MiB unread, so a slow
   terminal slows the server instead of filling memory.
+- **Mode parser bound:** the app tracks mouse and paste modes itself. A CSI
+  that cannot be a DECSET/DECRST (no `?` at entry, or an intermediate) is
+  skipped to its final byte without being buffered, and a private sequence's
+  parameters are capped at `VtModes.MaxParameterLength` (1024 characters);
+  an over-long sequence is ignored whole, never parsed as a prefix. A server
+  cannot grow the parser's memory with an endless parameter run.
 
 ## 7. Tabs and questions
 
