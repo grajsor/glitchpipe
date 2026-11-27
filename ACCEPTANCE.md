@@ -47,7 +47,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A changed key fails with both fingerprints and no prompt | **R** `Changed_key_and_legacy_server_fail_inline_without_a_prompt` |
 | A legacy-only server fails before auth: `no common key exchange: server offers only …` | **R** same |
 | A new key type for a known host is announced as such, **No** default, nothing appended | **R** `A_new_key_type_for_a_known_host_is_announced_with_no_as_default` |
-| Key types known_hosts holds are negotiated first; `@revoked` wins (including a tab-separated marker); hashed and wildcard lines match | `LiveTests` (`A_tab_separated_revoked_key_fails_hard`), `KnownHostsTests` |
+| Key types known_hosts holds are negotiated first; `@revoked` wins (including a tab-separated marker); hashed and wildcard lines match; two parallel first connects write one line | `LiveTests` (`A_tab_separated_revoked_key_fails_hard`), `KnownHostsTests` (`Parallel_appends_write_one_line`) |
 | Only allow-listed algorithms are offered; compression only when asked; user keys never sign with SHA-1 | `AllowListTests`, `LiveTests.An_rsa_key_never_offers_sha1` |
 | The terminal binaries are signed by Microsoft | `TerminalBridgeTests.Terminal_binaries_are_signed_by_microsoft` |
 | No password, passphrase or key material in `sessions.json` | `SavedSessionStoreTests.Serialized_file_has_no_secret_fields`, `Opening_a_session_connects_with_its_settings` |
@@ -136,7 +136,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 
 | Item | Test |
 |---|---|
-| Version 4 store: every field rule, the folders list (empty ones persist, unlisted/duplicate folders refused), v1, v2 and v3 migration with one backup each, an RDP round trip, SSH-only fields refused on RDP, create/move/delete folder in one write each, rename in one write, outside-change refusal, the 100 limit | `SavedSessionStoreTests`, `SessionValidationTests` |
+| Version 4 store: every field rule, the folders list (empty ones persist, unlisted/duplicate folders refused), v1, v2 and v3 migration with one backup each, an RDP round trip, SSH-only fields refused on RDP, create/move/delete folder in one write each, rename in one write, outside-change refusal, the 100 limit; a 1 MiB+ file and a `null` session are one-line errors; two stores saving at once leave one winner | `SavedSessionStoreTests`, `SessionValidationTests` |
+| A failed write leaves the old file and no temporary; two parallel writers leave one complete file | `SafeFileTests` |
 | The drawer's rows and the filter come from the model: sessions without a folder first, folders by name with their counts, a filter over name, folder, host and user, collapsed folders opened by a match, drop targets | `SessionTreeTests` |
 | An RDP startup session connects in its own tab | `An_rdp_startup_session_connects_in_its_own_tab` |
 | Duplicating an RDP tab fills the form and asks for the password | `Duplicate_tab_of_an_rdp_tab` |

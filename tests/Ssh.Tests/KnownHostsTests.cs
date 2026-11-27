@@ -237,6 +237,19 @@ public sealed class KnownHostsTests
     }
 
     [TestMethod]
+    public async Task Parallel_appends_write_one_line()
+    {
+        string path = Path.Combine(_directory, "known_hosts");
+        byte[] blob = Blob(8, 8, 9);
+
+        await Task.WhenAll(
+            Task.Run(() => new KnownHosts(path).Append("example.com", 22, "ssh-ed25519", blob)),
+            Task.Run(() => new KnownHosts(path).Append("example.com", 22, "ssh-ed25519", blob)));
+
+        Assert.AreEqual(1, File.ReadAllLines(path).Length);
+    }
+
+    [TestMethod]
     public void Append_round_trip_keeps_existing_content_and_adds_newline()
     {
         string path = Write("# keep me\nexample.com ssh-rsa " + Convert.ToBase64String(Blob(1)) + "\n");

@@ -39,6 +39,9 @@ to this file first.
 - `known_hosts` stays OpenSSH-compatible: lowercase host, `[host]:port` when
   not 22, plain appends, existing lines never rewritten or reordered. Host
   names that would change a line's meaning are refused before connecting.
+- A new line is appended once, under a per-file lock with a re-read and an
+  exact duplicate check, and flushed to disk; two concurrent first connects
+  write one line.
 
 ### 2.2 The allow-list
 
@@ -622,10 +625,16 @@ secret.
   be listed twice; a file where either breaks is refused like a malformed one.
 - A malformed file or an unknown version shows one `Bad` sentence and saving
   stays off until it is fixed; the file is never overwritten.
-- Writes are atomic (temporary file, then replace), only on an explicit
-  action. Every write first checks that the file is unchanged since it was
-  loaded; if not: `sessions.json changed outside this window · reload to see
-  it`.
+- Writes are atomic (a unique temporary file in the target folder, a flush
+  to disk, then replace), only on an explicit action. A failed write leaves
+  the old file intact and no temporary file behind. A named mutex per file
+  serializes two app instances; every write then checks that the file is
+  unchanged since it was loaded, and the loser says
+  `sessions.json changed outside this window · reload to see it`.
+- A file larger than 1 MiB is refused before it is read
+  (`sessions.json is too large (over 1 MiB)`), and a `null` entry in
+  `sessions` is refused with one line (`sessions.json: session N is not a
+  session`); neither is a crash and neither allows a save over the file.
 - At most 100 sessions. A folder exists once it is created and stays when its
   last session leaves it, so empty folders persist. Each of these is one
   write: creating a folder, renaming a folder (merging into an existing one
@@ -1053,7 +1062,7 @@ stay only for what only the window shows:
 | Risk | Answer |
 |---|---|
 | A version 1 or 2 `sessions.json` is lost by the upgrade | nothing is written on load; the first save keeps `sessions.v1.json` / `sessions.v2.json` |
-| Two windows overwrite each other's edits | every write is refused if the file changed since it was loaded |
+| Two windows overwrite each other's edits | a named mutex serializes writes and the loser is refused if the file changed since it was loaded |
 | The native terminal draws over a page (airspace) | terminals are hidden while a page is shown |
 | Several default keys trip the server's `MaxAuthTries` | at most three; the message names them |
 | The config import disagrees with OpenSSH, or runs code | tests cross-check `ssh.exe -G`; the parser never starts a process |

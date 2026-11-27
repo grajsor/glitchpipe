@@ -594,6 +594,9 @@ public sealed class SavedSessionStore
     public const int CurrentVersion = 4;
     public const int MaxSessions = 100;
 
+    /// <summary>Larger than 100 sessions can need; a corrupt or synced file is refused before it is read.</summary>
+    public const long MaxFileBytes = 1024 * 1024;
+
     internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -648,6 +651,13 @@ public sealed class SavedSessionStore
         string text;
         try
         {
+            if (new FileInfo(FilePath).Length > MaxFileBytes)
+            {
+                string tooLarge = $"{FileName} is too large (over 1 MiB)";
+                ResetState(Stamp(), tooLarge);
+                return new SavedSessionLoadResult([], tooLarge, FileExists: true);
+            }
+
             text = File.ReadAllText(FilePath, Encoding.UTF8);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -693,8 +703,16 @@ public sealed class SavedSessionStore
         }
 
         var sessions = new List<SavedSession>(file.Sessions.Count);
-        foreach (SessionJson session in file.Sessions)
+        for (int index = 0; index < file.Sessions.Count; index++)
         {
+            SessionJson? session = file.Sessions[index];
+            if (session is null)
+            {
+                string message = $"{FileName}: session {index + 1} is not a session";
+                ResetState(_loaded, message);
+                return new SavedSessionLoadResult([], message, FileExists: true, file.Version);
+            }
+
             if (!TryFromJson(session, file.Version, out SavedSession? converted, out string? reason))
             {
                 string message = $"{FileName}: {reason}";
@@ -730,7 +748,6 @@ public sealed class SavedSessionStore
     public void Save(IReadOnlyList<SavedSession> sessions)
     {
         ArgumentNullException.ThrowIfNull(sessions);
-        EnsureUnchanged();
         if (sessions.Count > MaxSessions)
         {
             throw new InvalidOperationException($"at most {MaxSessions} saved sessions are supported");
@@ -896,14 +913,17 @@ public sealed class SavedSessionStore
 
     private void Commit(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders)
     {
-        EnsureUnchanged();
-        BackupOnce();
-        Write(sessions, folders);
-        _folders = folders;
-        _sessions = sessions;
-        _loadError = null;
-        _loadedVersion = CurrentVersion;
-        _loaded = Stamp();
+        using (SafeFile.Lock(FilePath))
+        {
+            EnsureUnchanged();
+            BackupOnce();
+            Write(sessions, folders);
+            _folders = folders;
+            _sessions = sessions;
+            _loadError = null;
+            _loadedVersion = CurrentVersion;
+            _loaded = Stamp();
+        }
     }
 
     private void EnsureLoaded()
@@ -1004,24 +1024,10 @@ public sealed class SavedSessionStore
             {
                 Version = CurrentVersion,
                 Folders = [.. folders],
-                Sessions = sessions.Select(ToJson).ToList(),
+                Sessions = [.. sessions.Select(session => (SessionJson?)ToJson(session))],
             },
             JsonOptions);
-        string directory = Path.GetDirectoryName(FilePath)!;
-        Directory.CreateDirectory(directory);
-        string temp = FilePath + ".tmp";
-        try
-        {
-            File.WriteAllText(temp, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            File.Move(temp, FilePath, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temp))
-            {
-                File.Delete(temp);
-            }
-        }
+        SafeFile.WriteAllText(FilePath, json);
     }
 
     private void EnsureUnchanged()
@@ -1259,7 +1265,7 @@ public sealed class SavedSessionStore
 
         public List<string>? Folders { get; init; }
 
-        public List<SessionJson>? Sessions { get; init; }
+        public List<SessionJson?>? Sessions { get; init; }
     }
 
     internal sealed class SessionJson

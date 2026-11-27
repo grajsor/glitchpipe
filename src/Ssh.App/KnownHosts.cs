@@ -234,25 +234,37 @@ public sealed class KnownHosts
         }
 
         string entry = $"{LookupName(host, port)} {NormalizeKeyType(keyType)} {Convert.ToBase64String(keyBlob)}\n";
+        string line = entry.TrimEnd('\n');
 
         lock (_gate)
         {
-            bool needsNewline = false;
-            if (File.Exists(fullPath) && new FileInfo(fullPath).Length > 0)
+            using (SafeFile.Lock(fullPath))
             {
-                using var reader = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                reader.Seek(-1, SeekOrigin.End);
-                needsNewline = reader.ReadByte() != '\n';
-            }
+                if (File.Exists(fullPath) &&
+                    File.ReadLines(fullPath).Any(existing => string.Equals(existing.Trim(), line, StringComparison.Ordinal)))
+                {
+                    return;
+                }
 
-            using var stream = new FileStream(fullPath, FileMode.Append, FileAccess.Write, FileShare.Read);
-            using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            if (needsNewline)
-            {
-                writer.Write('\n');
-            }
+                bool needsNewline = false;
+                if (File.Exists(fullPath) && new FileInfo(fullPath).Length > 0)
+                {
+                    using var reader = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    reader.Seek(-1, SeekOrigin.End);
+                    needsNewline = reader.ReadByte() != '\n';
+                }
 
-            writer.Write(entry);
+                using var stream = new FileStream(fullPath, FileMode.Append, FileAccess.Write, FileShare.Read, 4096, FileOptions.WriteThrough);
+                using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                if (needsNewline)
+                {
+                    writer.Write('\n');
+                }
+
+                writer.Write(entry);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
+            }
         }
     }
 

@@ -2890,7 +2890,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         try
         {
-            return File.Exists(AppSettings.RecentPath)
+            return File.Exists(AppSettings.RecentPath) && new FileInfo(AppSettings.RecentPath).Length <= 64 * 1024
                 ? [.. (JsonSerializer.Deserialize<List<string>>(File.ReadAllText(AppSettings.RecentPath)) ?? [])
                     .Where(target => !string.IsNullOrWhiteSpace(target))]
                 : [];
@@ -2924,9 +2924,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         try
         {
-            string directory = Path.GetDirectoryName(AppSettings.RecentPath)!;
-            Directory.CreateDirectory(directory);
-            File.WriteAllText(AppSettings.RecentPath, JsonSerializer.Serialize(recent));
+            SafeFile.WriteAllText(AppSettings.RecentPath, JsonSerializer.Serialize(recent));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

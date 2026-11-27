@@ -83,6 +83,59 @@ public sealed class SavedSessionStoreTests
     private SavedSessionStore Store => new(_path);
 
     [TestMethod]
+    public void A_file_over_the_size_cap_is_refused()
+    {
+        File.WriteAllText(_path, new string('x', (int)SavedSessionStore.MaxFileBytes + 1));
+
+        SavedSessionLoadResult result = Store.Load();
+
+        Assert.IsNotNull(result.Error);
+        StringAssert.Contains(result.Error, "too large");
+        Assert.AreEqual(0, result.Sessions.Count);
+    }
+
+    [TestMethod]
+    public void A_null_session_is_a_one_line_error()
+    {
+        Write("""{"version":4,"folders":[],"sessions":[null]}""");
+
+        SavedSessionLoadResult result = Store.Load();
+
+        Assert.IsNotNull(result.Error);
+        StringAssert.Contains(result.Error, "not a session");
+        Assert.AreEqual(0, result.Sessions.Count);
+    }
+
+    [TestMethod]
+    public async Task Two_stores_saving_at_once_leave_one_winner()
+    {
+        SavedSession first = Session(name: "first");
+        SavedSession second = Session(name: "second");
+        SavedSessionStore a = Store;
+        SavedSessionStore b = Store;
+        Assert.IsNull(a.Load().Error);
+        Assert.IsNull(b.Load().Error);
+
+        Task saveA = Task.Run(() => a.Save([first]));
+        Task saveB = Task.Run(() => b.Save([second]));
+        Exception? failure = null;
+        try
+        {
+            await Task.WhenAll(saveA, saveB);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException)
+        {
+            failure = ex;
+        }
+
+        Assert.IsNotNull(failure, "the loser must report the outside change");
+        StringAssert.Contains(failure.Message, "changed outside this window");
+        SavedSessionLoadResult result = Store.Load();
+        Assert.IsNull(result.Error);
+        Assert.AreEqual(1, result.Sessions.Count, "one complete list, not a mix");
+    }
+
+    [TestMethod]
     public void Filter_matches_words_in_any_field()
     {
         SavedSession session = Session(name: "Nasty Server", folder: "Home Lab", host: "nas.lan", user: "bmr");
