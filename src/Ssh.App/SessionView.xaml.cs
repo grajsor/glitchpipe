@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.ComponentModel;
 using System.IO;
@@ -20,6 +21,8 @@ using Microsoft.Terminal.Wpf;
 namespace Ssh.App;
 
 /// <summary>One tab: connect row, message line, terminal card and status line.</summary>
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
+    Justification = "SessionView is disposed through DisposeSession by its owning tab.")]
 public partial class SessionView : UserControl, INotifyPropertyChanged
 {
     private readonly ObservableCollection<string> _recent = [];
@@ -40,7 +43,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool _hasActivity;
     private bool _isActive;
     private bool _connected;
+    private enum TypedSecretKind
+    {
+        None,
+        Password,
+        Passphrase,
+        ProxyPassword,
+    }
+
     private bool _connecting;
+    private CancellationTokenSource? _connectCancel;
     private bool _passphraseMode;
     private bool _disposed;
 
@@ -57,7 +69,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private DateTime _lostAt;
     private int _retryAttempt;
     private bool _awaitingReconnect;
-    private bool _typedSecret;
+    private TypedSecretKind _typedSecret;
     private SshConnectException? _retryFailure;
     private string _font = string.Empty;
     private int _fontSize;
@@ -1018,6 +1030,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public void DisposeSession()
     {
         _disposed = true;
+
+        // First, before anything is destroyed: the session's reader thread
+        // stops delivering here. The network teardown below runs in the
+        // background and a session that is still receiving (a tab closed
+        // mid-flood) kept feeding a terminal whose window was gone, which
+        // ended the app.
+        if (_session is { } live)
+        {
+            live.DataReceived -= _bridge.Output;
+            live.Closed -= OnSessionClosed;
+        }
+
+        _connectCancel?.Cancel();
+        _connectCancel?.Dispose();
+        _connectCancel = null;
+        CancelConnectButton.Visibility = Visibility.Collapsed;
         StopReconnect();
         _connected = false;
         ResetActivity();
@@ -1030,10 +1058,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         Session? session = _session;
         _session = null;
-        if (session is not null)
-        {
-            _ = DisposeSessionAsync(session);
-        }
 
         RdpView? rdp = _rdpView;
         _rdpView = null;
@@ -1055,6 +1079,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _terminalHwnd = IntPtr.Zero;
             TerminalHost.Content = null;
             host?.Dispose();
+        }
+
+        // The UI side is detached; the network teardown may block on the
+        // channel-close timeout, so it runs on the thread pool and the tab (or
+        // the window) does not wait for it.
+        if (session is not null)
+        {
+            _ = DisposeSessionAsync(session);
         }
     }
 
@@ -1078,6 +1110,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             _ = await ConnectAsync();
         }
+    }
+
+    private void CancelConnect_Click(object sender, RoutedEventArgs e)
+    {
+        if (_connecting)
+        {
+            _connectCancel?.Cancel();
+        }
+    }
+
+    /// <summary>One place for the connecting state: Cancel replaces Connect while a connect runs.</summary>
+    private void SetConnecting(bool connecting)
+    {
+        _connecting = connecting;
+        ConnectButton.IsEnabled = !connecting;
+        CancelConnectButton.Visibility = connecting ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async Task<bool> ConnectAsync(bool retrying = false)
@@ -1285,10 +1333,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             };
         }
 
+        _connectCancel?.Cancel();
+        _connectCancel?.Dispose();
+        _connectCancel = new CancellationTokenSource();
+        CancellationToken cancellationToken = _connectCancel.Token;
+
         ShowTerminalSurface();
-        _connecting = true;
+        SetConnecting(true);
         _askedField = null;
-        ConnectButton.IsEnabled = false;
         SetBadge("connecting", AccBrush);
         ShowMessage(string.Empty, "Dim");
         StatusText.Text = $"connecting to {target}";
@@ -1302,12 +1354,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or COMException or TimeoutException)
         {
-            _connecting = false;
-            ConnectButton.IsEnabled = true;
+            SetConnecting(false);
             StopBusy();
             SetBadge("failed", BadBrush);
             ShowMessage($"terminal could not start: {ex.Message}", "Bad");
             ShowConnectScreen();
+            return false;
+        }
+
+        if (_disposed || cancellationToken.IsCancellationRequested)
+        {
+            SetConnecting(false);
+            if (!_disposed)
+            {
+                ShowConnectScreen();
+                ShowMessage("connect cancelled", "Dim");
+            }
+
             return false;
         }
 
@@ -1327,20 +1390,43 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 KnownHostsPath,
                 AskHostKey,
                 terminal: _terminalType,
-                options: options);
+                options: options,
+                cancellationToken: cancellationToken);
 
-            if (_disposed)
+            if (_disposed || cancellationToken.IsCancellationRequested)
             {
                 await session.DisposeAsync();
+                SetConnecting(false);
+                if (!_disposed)
+                {
+                    ShowConnectScreen();
+                    ShowMessage("connect cancelled", "Dim");
+                }
+
                 return false;
             }
+        }
+        catch (OperationCanceledException)
+        {
+            await session.DisposeAsync();
+            SetConnecting(false);
+            if (_disposed)
+            {
+                return false;
+            }
+
+            ShowConnectScreen();
+            ClearBadge();
+            StatusText.Text = "not connected";
+            StatusText.Foreground = DimBrush;
+            ShowMessage("connect cancelled", "Dim");
+            return false;
         }
         catch (SshConnectException ex)
         {
             await session.DisposeAsync();
-            _connecting = false;
+            SetConnecting(false);
             StopBusy();
-            ConnectButton.IsEnabled = true;
             if (retrying)
             {
                 _retryFailure = ex;
@@ -1387,12 +1473,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
             return false;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException or OperationCanceledException)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException)
         {
             await session.DisposeAsync();
-            _connecting = false;
+            SetConnecting(false);
             StopBusy();
-            ConnectButton.IsEnabled = true;
             if (retrying)
             {
                 _retryFailure = new SshConnectException(ex.Message, ex) { Retryable = true };
@@ -1407,11 +1492,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _session = session;
         _bridge.Session = session;
         _connected = true;
-        _connecting = false;
+        SetConnecting(false);
         ResetActivity();
         RefreshActivityDot();
         StopBusy();
-        ConnectButton.IsEnabled = true;
         PasswordField.Clear();
         _passphraseMode = false;
         ApplyAuthVisibility();
@@ -1421,8 +1505,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         AddRecent(target);
         UpdateConnectedStatus();
         FocusTerminal();
-        // Whether a lost connection can be retried without asking (PLAN.md 3.7).
-        _typedSecret = auth.Passphrase is not null || (auth.Kind == AuthKind.Password && !_usedSavedPassword) || typedProxyPassword;
+        // What a lost connection must ask for before it can retry (PLAN.md 3.7).
+        _typedSecret = auth.Passphrase is not null
+            ? TypedSecretKind.Passphrase
+            : auth.Kind == AuthKind.Password && !_usedSavedPassword
+                ? TypedSecretKind.Password
+                : typedProxyPassword ? TypedSecretKind.ProxyPassword : TypedSecretKind.None;
         ProxyPasswordField.Clear();
         return true;
     }
@@ -2584,9 +2672,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return;
             }
 
-            SetBadge("closed", DimBrush);
+            bool localFailure = reason.StartsWith("terminal handler failed:", StringComparison.Ordinal) ||
+                reason.StartsWith("cannot send to the server:", StringComparison.Ordinal);
+            SetBadge(localFailure ? "failed" : "closed", localFailure ? BadBrush : DimBrush);
             StatusText.Text = $"disconnected · {reason}";
-            StatusText.Foreground = reason.Contains("closed", StringComparison.OrdinalIgnoreCase)
+            StatusText.Foreground = !localFailure && reason.Contains("closed", StringComparison.OrdinalIgnoreCase)
                 ? DimBrush
                 : BadBrush;
             ShowConnectScreen();
@@ -2614,7 +2704,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _lostAt = DateTime.UtcNow;
         _retryAttempt = 0;
         SetBadge("closed", BadBrush);
-        if (_typedSecret)
+        if (_typedSecret != TypedSecretKind.None)
         {
             _bridge.Show($"\r\n[connection lost: {reason} · press r to reconnect]\r\n");
             StatusText.Text = $"disconnected · {reason} · press r to reconnect";
@@ -2706,13 +2796,29 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 ShowConnectScreen();
                 TargetField.Focus();
             }
-            else if (text is "r" or "R" && _typedSecret)
+            else if (text is "r" or "R" && _typedSecret != TypedSecretKind.None)
             {
-                // The password was never kept: ask for it in the form.
+                // The secret was never kept: ask for the one the session used.
                 StopReconnect();
                 ShowConnectScreen();
-                ShowMessage("enter the password to reconnect", "Warn");
-                AskIn(PasswordField);
+                switch (_typedSecret)
+                {
+                    case TypedSecretKind.Passphrase:
+                        EnterPassphraseMode();
+                        ShowMessage("enter the key's passphrase to reconnect", "Warn");
+                        break;
+
+                    case TypedSecretKind.ProxyPassword:
+                        ShowAdvanced(true);
+                        ShowMessage("enter the proxy password to reconnect", "Warn");
+                        AskIn(ProxyPasswordField);
+                        break;
+
+                    default:
+                        ShowMessage("enter the password to reconnect", "Warn");
+                        AskIn(PasswordField);
+                        break;
+                }
             }
             else if (text is "r" or "R")
             {
@@ -2824,7 +2930,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         try
         {
-            return File.Exists(AppSettings.RecentPath)
+            return File.Exists(AppSettings.RecentPath) && new FileInfo(AppSettings.RecentPath).Length <= 64 * 1024
                 ? [.. (JsonSerializer.Deserialize<List<string>>(File.ReadAllText(AppSettings.RecentPath)) ?? [])
                     .Where(target => !string.IsNullOrWhiteSpace(target))]
                 : [];
@@ -2858,9 +2964,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         try
         {
-            string directory = Path.GetDirectoryName(AppSettings.RecentPath)!;
-            Directory.CreateDirectory(directory);
-            File.WriteAllText(AppSettings.RecentPath, JsonSerializer.Serialize(recent));
+            SafeFile.WriteAllText(AppSettings.RecentPath, JsonSerializer.Serialize(recent));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -2927,6 +3031,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private async void SessionView_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (_connecting && e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            _connectCancel?.Cancel();
+            return;
+        }
+
         // WPF sees keys before the native terminal does; these two are ours.
         if (IsConnected && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key is Key.C or Key.V)
         {

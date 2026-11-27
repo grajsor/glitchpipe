@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using Ssh.App;
 using System.Net.Sockets;
@@ -1179,6 +1180,69 @@ public sealed class LiveTests
     }
 
     [TestMethod]
+    public async Task A_terminal_handler_failure_ends_the_session()
+    {
+        (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+        await using (session)
+        {
+            var closed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            session.Closed += reason => closed.TrySetResult(reason);
+            session.DataReceived += _ => throw new ArgumentException("boom");
+            await WriteAsync(session, "echo handler-$((50+2))\r");
+
+            string reason = await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            StringAssert.StartsWith(reason, "terminal handler failed: boom");
+            Assert.IsFalse(session.ConnectionLost, "a handler failure is not a network loss");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_connect_to_a_black_hole_can_be_cancelled()
+    {
+        await using var relay = new TcpRelay(ModernPort, holdUpstream: true);
+        await using var session = new Session();
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        var watch = Stopwatch.StartNew();
+
+        try
+        {
+            await session.ConnectAsync(
+                $"{PasswordUser}@127.0.0.1:{relay.Port}",
+                KeyAuth("client_ed25519"),
+                120,
+                40,
+                NewKnownHostsPath(),
+                _ => true,
+                cancellationToken: cancel.Token);
+            Assert.Fail("the connect completed instead of being cancelled");
+        }
+        catch (OperationCanceledException)
+        {
+            // The awaited connect is cancelled; the worker's own cancellation
+            // surfaces as TaskCanceledException, which is one.
+        }
+
+        Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(2), $"cancel took {watch.Elapsed}");
+        Assert.IsFalse(session.IsConnected);
+    }
+
+    [TestMethod]
+    public async Task Disposing_a_session_on_a_dead_socket_returns_at_once()
+    {
+        await using var relay = new TcpRelay(ModernPort);
+        (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), NewKnownHostsPath(), _ => true);
+        relay.Freeze();
+
+        var watch = Stopwatch.StartNew();
+        ValueTask disposing = session.DisposeAsync();
+        watch.Stop();
+
+        Assert.IsTrue(watch.Elapsed < TimeSpan.FromMilliseconds(200), $"dispose blocked the caller for {watch.Elapsed}");
+        Assert.IsFalse(disposing.IsCompleted, "disposal must yield before the network teardown");
+        await disposing.AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [TestMethod]
     public async Task A_refused_port_is_retryable_and_a_wrong_password_is_not()
     {
         SshConnectException? down = await ConnectFailureAsync(2299, PasswordAuth());
@@ -1402,6 +1466,34 @@ public sealed class LiveTests
         await second.DisposeAsync();
 
         Assert.IsFalse(askedAgain, "a stored key must not ask again");
+    }
+
+    [TestMethod]
+    public async Task A_tab_separated_revoked_key_fails_hard()
+    {
+        string path = NewKnownHostsPath();
+        (Session first, _) = await OpenShellAsync(ModernPort, PasswordAuth(), path, _ => true);
+        await first.DisposeAsync();
+
+        string line = File.ReadAllLines(path)
+            .First(candidate => candidate.StartsWith($"[{TestHost}]:{ModernPort} ", StringComparison.Ordinal));
+        File.AppendAllText(path, $"@revoked\t{line}\n");
+
+        bool asked = false;
+        SshConnectException? error = await ConnectFailureAsync(
+            ModernPort,
+            PasswordAuth(),
+            path,
+            _ =>
+            {
+                asked = true;
+                return true;
+            });
+
+        Assert.IsNotNull(error);
+        StringAssert.Contains(error.Message, "host key for");
+        StringAssert.Contains(error.Message, "is revoked");
+        Assert.IsFalse(asked, "a revoked key is a hard failure, never a prompt");
     }
 
     [TestMethod]

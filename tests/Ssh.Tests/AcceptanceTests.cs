@@ -1560,6 +1560,200 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Connecting_can_be_cancelled()
+    {
+        await using var relay = new TcpRelay(2222, holdUpstream: true);
+        await using AppDriver app = await StartAsync();
+
+        void FillConnectForm()
+        {
+            app.SetValue("TargetField", "127.0.0.1");
+            app.SetValue("UserField", "sshtest");
+            app.SetValue("PortField", relay.Port.ToString(CultureInfo.InvariantCulture));
+            app.SelectAuth("password");
+            app.SetValue("PasswordField", Password);
+            app.Invoke("ConnectButton");
+        }
+
+        FillConnectForm();
+        await AppDriver.WaitAsync(() => app.IsShown("CancelConnectButton"), Short, "Cancel while connecting");
+        await AppDriver.WaitAsync(() => relay.Accepted == 1, Short, "the relay connection");
+        Assert.IsFalse(app.IsShown("ConnectButton"), "the form is hidden while connecting");
+
+        app.Invoke("CancelConnectButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine") == "connect cancelled", Short, "the cancel message");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton") && app.Get("ConnectButton").Current.IsEnabled, Short, "the connect form back");
+        Assert.IsFalse(app.IsShown("CancelConnectButton"), "Cancel is gone after the attempt");
+
+        // A second attempt on a second tab is cancelled by closing the tab:
+        // it goes at once and the app stays up.
+        app.Invoke("NewTabButton");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a second tab");
+        FillConnectForm();
+        await AppDriver.WaitAsync(() => app.IsShown("CancelConnectButton"), Short, "the second attempt");
+        await AppDriver.WaitAsync(() => relay.Accepted == 2, Short, "the second relay connection");
+        AppDriver.Click(app.CloseTabButtons()[1]);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the connecting tab closed");
+        Assert.IsNull(app.Dialog(), "closing a connecting tab does not ask");
+        Assert.IsFalse(app.HasExited, "the app is still up");
+        await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(10), "the app closed its relay pair");
+    }
+
+    /// <summary>
+    /// Closing a tab while the server is still flooding it: the session's
+    /// reader kept feeding a terminal whose window was already gone (the
+    /// network teardown runs in the background), and the app died (seen
+    /// 2026-11-27, against the Pi, on the first close).
+    /// </summary>
+    [TestMethod]
+    public async Task Closing_a_flooding_tab_keeps_the_app_up()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            for (int round = 1; round <= 3; round++)
+            {
+                if (round > 1)
+                {
+                    app.Invoke("NewTabButton");
+                    await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a new tab");
+                    _ = await app.ConnectAsync(Modern, password: Password);
+                    page = await app.ActiveTerminalAsync();
+                }
+
+                await page.RunAsync("cat /dev/urandom | base64");
+                await Task.Delay(1500);
+                AppDriver.Click(app.CloseTabButtons()[^1]);
+                Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+                app.ConfirmYes();
+                await Task.Delay(3000);
+                Assert.IsFalse(app.HasExited, $"the app ended when a flooding tab was closed (round {round})");
+                await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the closed tab gone");
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task Closing_tabs_on_dead_connections_stays_responsive()
+    {
+        await using var relay = new TcpRelay(2222);
+        await using AppDriver app = await StartAsync();
+
+        for (int i = 0; i < 3; i++)
+        {
+            if (i > 0)
+            {
+                app.Invoke("NewTabButton");
+                await AppDriver.WaitAsync(() => app.Pills().Length == i + 1, Short, $"tab {i + 1}");
+            }
+
+            await app.ConnectAsync($"sshtest@127.0.0.1:{relay.Port}", password: Password);
+        }
+
+        relay.Freeze();
+
+        // Two connected tabs close one after another; the frozen sockets must
+        // not hold the UI thread while their teardown waits.
+        for (int remaining = 2; remaining >= 1; remaining--)
+        {
+            AppDriver.Click(app.CloseTabButtons()[^1]);
+            Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+            var watch = Stopwatch.StartNew();
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.Pills().Length == remaining, TimeSpan.FromSeconds(1), "the tab to close");
+            watch.Stop();
+            Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(1), $"closing took {watch.Elapsed}");
+        }
+
+        // The last connected tab goes with the window; the exit is bounded too.
+        app.Close();
+        Assert.AreEqual("1 session open · close it?", await app.WaitConfirmAsync());
+        var exit = Stopwatch.StartNew();
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.HasExited, TimeSpan.FromSeconds(3), "the app to exit");
+        exit.Stop();
+        Assert.IsTrue(exit.Elapsed < TimeSpan.FromSeconds(3), $"exit took {exit.Elapsed}");
+    }
+
+    [TestMethod]
+    [TestCategory("Regression")] // stops the fixture: only with build.ps1 -Full
+    public async Task Reconnect_asks_for_the_passphrase()
+    {
+        await using AppDriver app = await StartAsync();
+        _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519_enc"), expectConnected: false);
+        StringAssert.StartsWith(app.Text("MessageLine"), "key is encrypted — enter passphrase for ");
+        app.SetValue("PasswordField", "fixture-passphrase");
+        StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+        Term term = await app.ActiveTerminalAsync();
+
+        StopFixture();
+        try
+        {
+            await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
+            await term.TypeAsync("r");
+            await AppDriver.WaitAsync(
+                () => app.Text("MessageLine") == "enter the key's passphrase to reconnect",
+                Short,
+                "the passphrase prompt");
+            Assert.IsTrue(app.IsShown("PasswordField"), "the passphrase field is visible");
+            await app.WaitFocusAsync("PasswordField", "the passphrase field has the focus");
+
+            app.SetValue("PasswordField", "fixture-passphrase");
+            StartFixture();
+            StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+        }
+        finally
+        {
+            StartFixture();
+        }
+    }
+
+    [TestMethod]
+    [TestCategory("Regression")] // stops the fixture: only with build.ps1 -Full
+    public async Task Reconnect_asks_for_the_proxy_password()
+    {
+        using var proxy = new HttpConnectProxy("px", "proxy-pw");
+        await using AppDriver app = await StartAsync();
+        app.SetValue("TargetField", Modern);
+        app.SelectAuth("key");
+        await app.PickKeyAsync(Out("client_ed25519"));
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ProxyField"), Short, "the advanced options");
+        app.SetValue("ProxyField", $"http://px@127.0.0.1:{proxy.Port}");
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine") == $"enter the password for proxy http 127.0.0.1:{proxy.Port}",
+            Short,
+            "the proxy password asked for");
+        app.SetValue("ProxyPasswordField", "proxy-pw");
+        app.Invoke("ConnectButton");
+        await AcceptHostKeyAsync(app);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected through the proxy");
+        Term term = await app.ActiveTerminalAsync();
+
+        StopFixture();
+        try
+        {
+            await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
+            await term.TypeAsync("r");
+            await AppDriver.WaitAsync(
+                () => app.Text("MessageLine") == "enter the proxy password to reconnect",
+                Short,
+                "the proxy password prompt");
+            Assert.IsTrue(app.IsShown("ProxyPasswordField"), "the proxy password field is visible");
+            await app.WaitFocusAsync("ProxyPasswordField", "the proxy password field has the focus");
+
+            app.SetValue("ProxyPasswordField", "proxy-pw");
+            StartFixture();
+            StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+        }
+        finally
+        {
+            StartFixture();
+        }
+    }
+
+    [TestMethod]
     public async Task Advanced_options_reach_the_server_and_are_kept()
     {
         await using AppDriver app = await StartAsync();
@@ -3005,6 +3199,21 @@ public sealed partial class AcceptanceTests
                 "the read error");
             Assert.IsFalse(app.IsShown("DrawerNewSession"), "nothing writes");
             Assert.IsFalse(app.IsShown("DrawerNewFolder"));
+
+            // Both sheets open and say why they cannot do anything.
+            app.Invoke("DrawerImport");
+            await AppDriver.WaitAsync(() => app.IsShown("ImportSheet"), Short, "the import sheet");
+            Assert.AreEqual("saved sessions could not be read · fix sessions.json first", app.Text("ImportMessage"));
+            Assert.IsFalse(app.Get("ImportSessionsButton").Current.IsEnabled, "nothing can be imported");
+            app.Invoke("ImportCancelButton");
+            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer back");
+
+            app.Invoke("DrawerExport");
+            await AppDriver.WaitAsync(() => app.IsShown("ExportSheet"), Short, "the export sheet");
+            Assert.AreEqual("saved sessions could not be read · fix sessions.json first", app.Text("ExportMessage"));
+            Assert.IsFalse(app.Get("ExportSessionsButton").Current.IsEnabled, "nothing can be exported");
+            app.Invoke("ExportCancelButton");
+            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer back again");
         }
 
         // No file: the empty state says what to do.

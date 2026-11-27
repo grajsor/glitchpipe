@@ -89,6 +89,7 @@ public sealed record AppSettings
         try
         {
             if (File.Exists(FilePath) &&
+                new FileInfo(FilePath).Length <= 256 * 1024 &&
                 JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), JsonOptions) is { } read &&
                 TryValidate(read, out _))
             {
@@ -108,11 +109,7 @@ public sealed record AppSettings
     public static void Save(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        string path = FilePath;
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        string temporary = path + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(settings, JsonOptions));
-        File.Move(temporary, path, overwrite: true);
+        SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(settings, JsonOptions));
         Current = settings;
     }
 

@@ -39,6 +39,9 @@ to this file first.
 - `known_hosts` stays OpenSSH-compatible: lowercase host, `[host]:port` when
   not 22, plain appends, existing lines never rewritten or reordered. Host
   names that would change a line's meaning are refused before connecting.
+- A new line is appended once, under a per-file lock with a re-read and an
+  exact duplicate check, and flushed to disk; two concurrent first connects
+  write one line.
 
 ### 2.2 The allow-list
 
@@ -76,7 +79,11 @@ The form's authentication `method` is one of:
   SSH_AUTH_SOCK`, `the SSH agent has no keys · add one with ssh-add`,
   `authentication failed: the server refused every key in the agent`, `the
   SSH agent did not sign · …`. The agent's pipe is only ever read off the UI
-  thread. The agent is not trusted further than that: a signature of another
+  thread, and it cannot block a connect forever: listing keys has a 5 s
+  deadline and a signature 60 s (a Pageant confirmation may be waiting), after
+  which the pipe is closed and the message is
+  `the SSH agent did not answer within N s`. The agent is not trusted further
+  than that: a signature of another
   kind than asked (`ssh-rsa` for `rsa-sha2-512`) is refused, a malformed
   answer is a message, and `SSH_AUTH_SOCK` must be `\\.\pipe\` and a plain
   name.
@@ -115,7 +122,8 @@ commit, with `external/sshnet/fkshh.patch` (Kerberos: `IGssapiContext`,
 `GssapiWithMicAuthenticationMethod`, messages 60–66; agent and X11
 forwarding: `SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent-req@openssh.com` request, and server-opened
-`auth-agent@openssh.com` and `x11` channels bound to a stream), as package `SSH.NET 2026.0.1-fkshh.1`,
+`auth-agent@openssh.com` and `x11` channels bound to a stream; a successful
+forwarding request opens the gate before any later message), as package `SSH.NET 2026.0.1-fkshh.2`,
 the only source for SSH.NET (`nuget.config`). The patch is written to be
 offered upstream; what upstream takes leaves it.
 
@@ -167,6 +175,15 @@ or connecting, splits that into host, user and port.
   target moves a saved password, and switching away from password auth forgets
   it (unless another session uses that target).
 - **Save & Connect** saves, then connects with what was typed.
+- **Cancel while connecting:** the status line shows `Cancel` while a connect
+  runs; it cancels the attempt (TCP, SSH, agent, shell or jump) and returns
+  the form with `connect cancelled`. A host-key question already on screen is
+  answered, not cancelled. Closing the tab or the window does the same; a
+  connection that succeeds after the cancel is disposed before any UI uses it.
+- **Closing does not wait:** a tab or the window detaches the terminal and
+  the event handlers first, then the network teardown runs on the thread pool.
+  A frozen socket cannot hold the UI for the channel-close timeout; the
+  window exits without waiting for the last teardown.
 - A connected tab is terminal and status line only. Tab and Shift+Tab go to
   the server (completion; HT and `ESC [ Z`), never to the window's focus
   navigation. So do the arrow keys, Home, End, Page Up and Page Down, plain
@@ -277,10 +294,18 @@ new tab opens.
   a cut connection. A refusal (auth, host key, algorithms) stops at once and
   shows the connect screen with the reason; a changed host key is never
   retried into.
-- **Typed secrets are not kept:** a session that needed a typed password or
-  passphrase says `press r to reconnect`, and `r` opens the connect screen
-  with `enter the password to reconnect`. Key, Kerberos and saved-password
-  sessions retry on their own.
+- **A terminal or writer failure ends the tab:** if a `DataReceived` handler
+  or the write loop throws, the tab ends `failed` with
+  `terminal handler failed: …` or `cannot send to the server: …` and shows
+  the connect screen. A handler failure is not a network loss and is not
+  retried automatically; a writer failure is retried only if the connection
+  itself is gone.
+- **Typed secrets are not kept:** a session that needed a typed password,
+  passphrase or proxy password says `press r to reconnect`, and `r` opens the
+  connect screen asking for that secret: `enter the password to reconnect`,
+  `enter the key's passphrase to reconnect` (passphrase mode, field visible)
+  or `enter the proxy password to reconnect` (Advanced open). Key, Kerberos
+  and saved-password sessions retry on their own.
 
 ### 3.8 Proxy
 
@@ -340,7 +365,9 @@ that server can too while the session lasts. Keys never leave the agent.
   channel only.
 - The status line says `agent forwarded`, in `Warn`, while it is on, and
   `agent forwarding refused` when the server said no (`AllowAgentForwarding
-  no`).
+  no`). A channel that arrives before the success reply is refused with
+  `SSH_OPEN_ADMINISTRATIVELY_PROHIBITED` and never reaches the agent, so the
+  refusal is true in effect as well as in the status line.
 - `forwardAgent` in `sessions.json`; per session, with no settings-page
   default, so it is always a choice for that server.
 
@@ -359,7 +386,9 @@ server on this PC (VcXsrv, X410), reached at TCP port 6000 + the number, as
 - The local X server must accept local clients without its own cookie
   (VcXsrv with access control off, X410 as installed).
 - The status line says `X11 to localhost:0`, in `Warn`, or `X11 forwarding
-  refused` (`X11Forwarding no`).
+  refused` (`X11Forwarding no`). A channel that arrives before the success
+  reply is refused administratively and never reaches the X server; the
+  one-time cookie alone is not the gate.
 - `x11` in `sessions.json`; per session.
 
 ### 3.12 Kerberos delegation
@@ -603,10 +632,16 @@ secret.
   be listed twice; a file where either breaks is refused like a malformed one.
 - A malformed file or an unknown version shows one `Bad` sentence and saving
   stays off until it is fixed; the file is never overwritten.
-- Writes are atomic (temporary file, then replace), only on an explicit
-  action. Every write first checks that the file is unchanged since it was
-  loaded; if not: `sessions.json changed outside this window · reload to see
-  it`.
+- Writes are atomic (a unique temporary file in the target folder, a flush
+  to disk, then replace), only on an explicit action. A failed write leaves
+  the old file intact and no temporary file behind. A named mutex per file
+  serializes two app instances; every write then checks that the file is
+  unchanged since it was loaded, and the loser says
+  `sessions.json changed outside this window · reload to see it`.
+- A file larger than 1 MiB is refused before it is read
+  (`sessions.json is too large (over 1 MiB)`), and a `null` entry in
+  `sessions` is refused with one line (`sessions.json: session N is not a
+  session`); neither is a crash and neither allows a save over the file.
 - At most 100 sessions. A folder exists once it is created and stays when its
   last session leaves it, so empty folders persist. Each of these is one
   write: creating a folder, renaming a folder (merging into an existing one
@@ -702,6 +737,9 @@ windows of their own, and a click there used to close the drawer or the card
 - **The footer:** `New Session` on the left, `New Folder` beside it; on the
   right `Import…`, `Export…` (off when there are no sessions) and `⚙` for the
   settings. Each closes the drawer and opens its own popup.
+- **An unreadable store:** `Import…` and `Export…` stay reachable, and each
+  sheet opens with `saved sessions could not be read · fix sessions.json
+  first` and its action off. Nothing is written and no session is offered.
 
 The drawer is the one place for saved sessions; there is no Sessions page, and
 the header's right cluster holds only the caption buttons. The settings card
@@ -917,6 +955,12 @@ as leaving the page did. A missing or invalid file means the defaults.
   which parses synchronously: that is the backpressure. No timer, queue or UI
   hop. SSH.NET's receive thread is paused above 1 MiB unread, so a slow
   terminal slows the server instead of filling memory.
+- **Mode parser bound:** the app tracks mouse and paste modes itself. A CSI
+  that cannot be a DECSET/DECRST (no `?` at entry, or an intermediate) is
+  skipped to its final byte without being buffered, and a private sequence's
+  parameters are capped at `VtModes.MaxParameterLength` (1024 characters);
+  an over-long sequence is ignored whole, never parsed as a prefix. A server
+  cannot grow the parser's memory with an endless parameter run.
 
 ## 7. Tabs and questions
 
@@ -1028,7 +1072,7 @@ stay only for what only the window shows:
 | Risk | Answer |
 |---|---|
 | A version 1 or 2 `sessions.json` is lost by the upgrade | nothing is written on load; the first save keeps `sessions.v1.json` / `sessions.v2.json` |
-| Two windows overwrite each other's edits | every write is refused if the file changed since it was loaded |
+| Two windows overwrite each other's edits | a named mutex serializes writes and the loser is refused if the file changed since it was loaded |
 | The native terminal draws over a page (airspace) | terminals are hidden while a page is shown |
 | Several default keys trip the server's `MaxAuthTries` | at most three; the message names them |
 | The config import disagrees with OpenSSH, or runs code | tests cross-check `ssh.exe -G`; the parser never starts a process |

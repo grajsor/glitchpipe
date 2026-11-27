@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 55 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 69, with the 14 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 58 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 74, with the 16 long-running core tests
 ```
 
 The two tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
@@ -47,7 +47,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A changed key fails with both fingerprints and no prompt | **R** `Changed_key_and_legacy_server_fail_inline_without_a_prompt` |
 | A legacy-only server fails before auth: `no common key exchange: server offers only …` | **R** same |
 | A new key type for a known host is announced as such, **No** default, nothing appended | **R** `A_new_key_type_for_a_known_host_is_announced_with_no_as_default` |
-| Key types known_hosts holds are negotiated first; `@revoked` wins; hashed and wildcard lines match | `LiveTests`, `KnownHostsTests` |
+| Key types known_hosts holds are negotiated first; `@revoked` wins (including a tab-separated marker); hashed and wildcard lines match; two parallel first connects write one line | `LiveTests` (`A_tab_separated_revoked_key_fails_hard`), `KnownHostsTests` (`Parallel_appends_write_one_line`) |
 | Only allow-listed algorithms are offered; compression only when asked; user keys never sign with SHA-1 | `AllowListTests`, `LiveTests.An_rsa_key_never_offers_sha1` |
 | The terminal binaries are signed by Microsoft | `TerminalBridgeTests.Terminal_binaries_are_signed_by_microsoft` |
 | No password, passphrase or key material in `sessions.json` | `SavedSessionStoreTests.Serialized_file_has_no_secret_fields`, `Opening_a_session_connects_with_its_settings` |
@@ -60,10 +60,10 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Password on 2222 and keyboard-interactive on 2223; a wrong one → `authentication failed: the server refused the password`, pill `failed` | **R** `Password_keyboard_interactive_and_wrong_passwords` |
 | `default` offers the unencrypted `id_*` keys together, asks for the first encrypted one, names every refused key, and says when there are none | `LiveTests` (`Default_key_…`, `Refused_default_keys_are_all_named`) |
 | A certificate beside the key logs in a key that is not in authorized_keys (ed25519, and RSA with `rsa-sha2-512-cert-v01`); one for another principal is refused; one for another key is named | `LiveTests` (`A_certificate_next_to_the_key_logs_in`, `A_certificate_for_another_principal_is_refused`, `A_certificate_for_another_key_is_named`) |
-| Agent keys log in: ed25519, RSA signing with `rsa-sha2-512`, and a certificate the agent holds; no agent, an empty agent and refused keys each say so | `LiveTests` (`Agent_keys_log_in_and_sign_with_sha2`, `No_agent_an_empty_one_and_refused_keys_say_so`), with `TestAgent` |
+| Agent keys log in: ed25519, RSA signing with `rsa-sha2-512`, and a certificate the agent holds; no agent, an empty agent and refused keys each say so; a pipe that accepts but never answers says `the SSH agent did not answer within N s` | `LiveTests` (`Agent_keys_log_in_and_sign_with_sha2`, `No_agent_an_empty_one_and_refused_keys_say_so`), `AgentTimeoutTests.A_pipe_that_never_answers_times_out`, with `TestAgent` |
 | An agent is held to what was asked: a SHA-1 signature for a SHA-2 request is refused, a malformed answer is a message (never a crash), and `SSH_AUTH_SOCK` must be a plain pipe name | `LiveTests.An_agent_is_held_to_what_was_asked` |
 | A forwarded agent signs for the server: `ssh-add -l` there lists the agent's key, and an `ssh` there logs in with it (`rsa-sha2-512`) | `LiveTests.A_forwarded_agent_signs_for_the_server` |
-| Without forwarding the server has no agent; a server that refuses it is reported; nothing reaches the agent | `LiveTests.Without_forwarding_the_server_has_no_agent_and_a_refusal_is_reported` |
+| Without forwarding the server has no agent; a server that refuses it is reported; nothing reaches the agent; a forwarding gate starts closed and opens only on acceptance | `LiveTests.Without_forwarding_the_server_has_no_agent_and_a_refusal_is_reported`, `ForwardingGateTests.A_forwarding_gate_starts_closed_and_opens` |
 | `agent` in the form needs neither key nor password, connects with the agent's key and is saved; `forward agent` shows `agent forwarded` and the server sees the key | `The_agent_logs_in_without_a_key_file_or_password` |
 | X11: `xdpyinfo` on the server reaches the local X server with its cookie stripped; a wrong cookie never reaches it; a server with `X11Forwarding no` is reported | `LiveTests.X11_reaches_the_local_x_server_only_with_the_sessions_cookie`, with `FakeXServer` |
 | X11 displays parse; the gate passes only the session's cookie, in either byte order, and strips it | `X11Tests` |
@@ -79,6 +79,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Item | Test |
 |---|---|
 | The form fills from a session, New empties it, `user@host:port` splits; Save and Save & Connect with a saved password; rename, key and startup in one Save | `Connect_screen_saves_and_connects` |
+| A connect can be cancelled from the status line (`connect cancelled`, the form back), a black-hole `Session.ConnectAsync` is cancelled, and closing a connecting tab leaves no connection behind | `Connecting_can_be_cancelled`, `LiveTests.A_connect_to_a_black_hole_can_be_cancelled` |
+| Closing tabs on frozen sockets stays responsive (each close under 1 s) and the window exits within 3 s; `DisposeAsync` yields before the network teardown | `Closing_tabs_on_dead_connections_stays_responsive`, `LiveTests.Disposing_a_session_on_a_dead_socket_returns_at_once` |
+| Closing a tab while the server floods it keeps the app up, three times over (the session's output is unhooked before the terminal goes) | `Closing_a_flooding_tab_keeps_the_app_up` |
 | The drawer lists folders and their counts, sessions without a folder first and `⚡` for a startup session; Open connects with the session's terminal type | `Drawer_lists_folders_and_opens_with_terminal` |
 | The row menu: Open, Open in New Tab (always a tab), Edit (fills a new tab, does not connect), Duplicate (`NAME (2)`, selected), Delete asked in the drawer's message line with Cancel the default and Escape keeping it | `Drawer_row_menu_acts` |
 | Save by typing a name into the form | `Save_by_typing_a_name_works` |
@@ -109,11 +112,13 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | `ProxyJump` with one alias is imported as the jump host; chains, `user@host:port` and `none` are not | `SshConfigTests.Only_a_single_alias_proxy_jump_is_imported` |
 | A proxy password stays while a session uses that proxy and is forgotten after | `SavedPasswordsTests.A_proxy_password_stays_while_a_session_uses_that_proxy` |
 | A cut connection keeps the scrollback, says so and reconnects; with the server gone it gives up after the limit and `r` reconnects; `exit` shows the connect screen | `A_lost_connection_retries_then_waits_for_r` |
-| A cut connection is a loss and `exit` is not; an unreachable server is retryable and a refused password is not | `LiveTests` (`Closed_says_whether_…`, `A_refused_port_is_retryable_…`) |
+| A cut connection is a loss and `exit` is not; a terminal handler failure ends the tab and is not retried; an unreachable server is retryable and a refused password is not | `LiveTests` (`Closed_says_whether_…`, `A_terminal_handler_failure_ends_the_session`, `A_refused_port_is_retryable_…`) |
 | A password session waits for `r`, which asks for the password; the others stay closed | **R** `Five_tabs_and_a_server_going_away` |
+| A lost session with a typed passphrase asks for the passphrase in a visible, focused field; a typed proxy password opens Advanced and asks for the proxy password | `Reconnect_asks_for_the_passphrase`, `Reconnect_asks_for_the_proxy_password` |
 | RDP from the form: the protocol shows the RDP settings and hides the SSH fields, port 22 becomes 3389 only while it is the default, an empty user asks `login as`, the password is asked and saved under `rdp:user@host:port`, never the SSH target; an unsaved form never uses the stored credential | `Rdp_form_asks_and_an_unsaved_form_keeps_its_credential` |
 | An RDP connection to a closed port shows the control's description with a `failed` pill, returns to the connect screen and re-enables Connect | `Rdp_a_refused_connection_says_why` |
 | RDP clipboard/printers/audio/keys round-trip through the form | `Rdp_settings_are_saved_from_the_form` |
+| A resize or disconnect description asked of an RDP control that was never created returns its fallback instead of throwing | `RdpControlTests.A_control_that_is_not_created_does_not_throw_from_resize_or_describe` |
 | An RDP tab fits the tab: the status size is even, at least 200 and matches the remote display; a resize changes both; it shows no activity dot; closing it, the only tab, asks and leaves a fresh tab, the app up | `Rdp_opens_a_saved_session_and_fits_the_tab` |
 | A window resized while an RDP tab is still connecting (the certificate question is up) is fitted once the desktop connects, in place, and the remote display matches | `Rdp_a_resize_while_connecting_is_fitted_once_connected` |
 | An RDP tab through an SSH jump: the jump's host key is asked first, then the certificate; the status ends `via modern (:port)`; closing the tab closes the tunnel | `Rdp_through_an_ssh_session` |
@@ -134,14 +139,15 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 
 | Item | Test |
 |---|---|
-| Version 4 store: every field rule, the folders list (empty ones persist, unlisted/duplicate folders refused), v1, v2 and v3 migration with one backup each, an RDP round trip, SSH-only fields refused on RDP, create/move/delete folder in one write each, rename in one write, outside-change refusal, the 100 limit | `SavedSessionStoreTests`, `SessionValidationTests` |
+| Version 4 store: every field rule, the folders list (empty ones persist, unlisted/duplicate folders refused), v1, v2 and v3 migration with one backup each, an RDP round trip, SSH-only fields refused on RDP, create/move/delete folder in one write each, rename in one write, outside-change refusal, the 100 limit; a 1 MiB+ file and a `null` session are one-line errors; two stores saving at once leave one winner | `SavedSessionStoreTests`, `SessionValidationTests` |
+| A failed write leaves the old file and no temporary; two parallel writers leave one complete file; a lock held by another window gives up after its timeout with `another window is saving …`; a lock whose owner ended is taken over | `SafeFileTests` |
 | The drawer's rows and the filter come from the model: sessions without a folder first, folders by name with their counts, a filter over name, folder, host and user, collapsed folders opened by a match, drop targets | `SessionTreeTests` |
 | An RDP startup session connects in its own tab | `An_rdp_startup_session_connects_in_its_own_tab` |
 | Duplicating an RDP tab fills the form and asks for the password | `Duplicate_tab_of_an_rdp_tab` |
 | The xrdp fixture listens on 3390 | `LiveTests.The_xrdp_fixture_listens` |
 | Save a password and a key session, restart, edit one, delete the other (Cancel, then Delete) | **R** `Saved_sessions_round_trip_edit_and_delete` |
 | The drawer over a connected RDP tab opens and closes without the status size changing and never `resizing` | `Rdp_opens_a_saved_session_and_fits_the_tab` |
-| Version 1 and 2 files list in the drawer; an unreadable file shows its sentence and hides New Session/New Folder; the empty state says what to do | `Drawer_lists_version_1_and_2_files` |
+| Version 1 and 2 files list in the drawer; an unreadable file shows its sentence, hides New Session/New Folder, and Import… and Export… open with their own sentence and action off; the empty state says what to do | `Drawer_lists_version_1_and_2_files` |
 | Edit fills the form and Save writes it (folder kept); a bad port is refused and nothing is written; New Session takes the selected folder; an empty host and a taken name say so | `Edit_from_the_drawer_saves_through_the_form` |
 | The form's key field lists `default` and the `id_*` files (not `.pub`); a picked key is saved; password auth forgets it | `Connect_form_key_field_lists_default_and_keys` |
 | Duplicate at 100 sessions says `100 saved sessions is the limit` in the drawer's message line | `Drawer_row_menu_acts` |
@@ -180,7 +186,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | `Ctrl`+wheel zooms the font (a plain wheel does not) and the server gets the new grid | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | **R** `Cursor_blink_follows_the_windows_animation_setting` |
 | The window's minimum is 900 × 520 and the form and status line fit | `Minimum_window_fits_the_connect_row_and_status_line` |
-| Mode tracking (mouse, SGR, bracketed paste, alternate screen), mouse encodings, UTF-8 split across reads, the paste filter | `TerminalBridgeTests` |
+| Mode tracking (mouse, SGR, bracketed paste, alternate screen), mouse encodings, UTF-8 split across reads, the paste filter; a bounded parameter buffer and a colour fast path | `TerminalBridgeTests` (`A_long_parameter_run_is_bounded`, `A_colour_sequence_is_not_buffered`, `A_long_DECSET_is_dropped_whole`) |
 | Activity is signalled once per transition, for text printed on the normal screen only: a flood raises one event, alternate-screen redraws and the app's own text raise none, a chunk that switches screens counts only its normal-screen text, and a tab being watched raises nothing until it is left | `TerminalBridgeTests` (`Normal_screen_output_signals_activity_once`, `A_tab_being_watched_raises_nothing_until_it_is_left`, `Alternate_screen_output_is_not_activity`, `A_chunk_that_switches_screens_counts_only_text_on_the_normal_one`, `The_apps_own_text_is_not_activity`) |
 | A truncated title's scroll (with Windows' animation effects on or off), in a real window laid out like the pill: it survives its own layout change, lays the title out at its full drawn width, travels exactly the hidden part (Display text), and stops when the slot width changes | `TitleScrollerTests` |
 | Delivered output is not retained | `LiveTests.Delivered_output_is_not_retained_by_the_session` |

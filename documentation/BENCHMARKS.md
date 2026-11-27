@@ -256,10 +256,15 @@ A capture of the window taken mid-run showed it streaming the base64 file.
    for everyone here. The Pi 5 over the LAN is already faster (67–70 MB/s
    for `ssh.exe` → NUL) and would show client differences this machine
    cannot.
-2. **`VtModes` on colour-heavy output.** It still steps through every
-   character of a non-private CSI sequence (colours), which can never change
-   a mode. Jumping to the sequence's final byte would save part of its
-   ~0.3 s per 96 MB of dense colour.
+2. **`VtModes` on colour-heavy output (done 2026-11-27).** It used to step
+   through every character of a non-private CSI sequence (colours), which can
+   never change a mode; a non-private CSI now jumps to its final byte without
+   touching the parameter buffer, and a private sequence longer than
+   `MaxParameterLength` is dropped whole. A scratch probe feeding the same
+   105.5 M colour-sequence characters (`ESC[38;2;…mX`) through
+   `VtModes.Feed` fell from **400 ms to 306 ms**; the remaining cost is the
+   terminal control's own parse. The bound is what keeps a hostile digit run
+   from growing the app's memory.
 
 ## How the numbers were measured
 

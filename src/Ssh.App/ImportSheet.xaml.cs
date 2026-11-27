@@ -282,11 +282,13 @@ public partial class ImportSheet : UserControl
         ImportSessionsButton.Content = selected == 1 ? "Import 1 session" : $"Import {selected} sessions";
         AutomationProperties.SetName(ImportSessionsButton, ImportSessionsButton.Content.ToString()!);
         ImportSessionsButton.IsEnabled = !_readOnly && selected > 0 && folderValid && !limit;
-        ImportMessage.Text = limit
-            ? "100 saved sessions is the limit"
-            : folderValid
-                ? string.Empty
-                : "folder must be 0–40 characters and contain no control characters";
+        ImportMessage.Text = _readOnly
+            ? "saved sessions could not be read · fix sessions.json first"
+            : limit
+                ? "100 saved sessions is the limit"
+                : folderValid
+                    ? string.Empty
+                    : "folder must be 0–40 characters and contain no control characters";
     }
 
     private void ImportSessions_Click(object sender, RoutedEventArgs e)

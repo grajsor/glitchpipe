@@ -18,6 +18,7 @@ public partial class ExportSheet : UserControl
     private readonly System.Collections.ObjectModel.ObservableCollection<ExportRow> _exportRows = [];
     private readonly SavedSessionStore _store = new();
     private IReadOnlyList<SavedSession> _sessions = [];
+    private bool _readOnly;
 
     public ExportSheet()
     {
@@ -37,6 +38,16 @@ public partial class ExportSheet : UserControl
         Result = null;
         SavedSessionLoadResult loaded = _store.Load();
         _sessions = loaded.Sessions;
+        _readOnly = loaded.Error is not null;
+        if (_readOnly)
+        {
+            _exportRows.Clear();
+            ExportMessage.Text = "saved sessions could not be read · fix sessions.json first";
+            ExportSessionsButton.IsEnabled = false;
+            _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => ExportSessionsButton.Focus());
+            return;
+        }
+
         if (_sessions.Count == 0)
         {
             Result = "no saved sessions to export";
@@ -123,6 +134,13 @@ public partial class ExportSheet : UserControl
     {
         if (ExportSessionsButton is null)
         {
+            return;
+        }
+
+        if (_readOnly)
+        {
+            ExportSessionsButton.IsEnabled = false;
+            ExportMessage.Text = "saved sessions could not be read · fix sessions.json first";
             return;
         }
 

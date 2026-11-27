@@ -143,23 +143,11 @@ public static class SessionExchange
         return JsonSerializer.Serialize(file, SavedSessionStore.JsonOptions);
     }
 
-    /// <summary>Writes through a temporary file, so a failed write leaves no half file.</summary>
+    /// <summary>Writes through a unique temporary file, so a failed write leaves no half file.</summary>
     public static void WriteFile(string path, string text)
     {
         ArgumentNullException.ThrowIfNull(path);
-        string temp = path + ".tmp";
-        try
-        {
-            File.WriteAllText(temp, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            File.Move(temp, path, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temp))
-            {
-                File.Delete(temp);
-            }
-        }
+        SafeFile.WriteAllText(path, text);
     }
 
     public static SessionExchangeFile ReadFile(string path)
@@ -209,8 +197,13 @@ public static class SessionExchange
         }
 
         var candidates = new List<ImportCandidate>(file.Sessions.Count);
-        foreach (SavedSessionStore.SessionJson json in file.Sessions)
+        foreach (SavedSessionStore.SessionJson? json in file.Sessions)
         {
+            if (json is null)
+            {
+                throw new InvalidDataException("the export file has an invalid session");
+            }
+
             candidates.Add(SavedSessionStore.TryFromJson(json, SavedSessionStore.CurrentVersion, out SavedSession? session, out string? error)
                 ? new ImportCandidate(session!, [])
                 : new ImportCandidate(new SavedSession { Name = json.Name ?? string.Empty }, [], error ?? "not a valid session"));

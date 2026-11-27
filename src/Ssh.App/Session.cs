@@ -165,6 +165,8 @@ public sealed partial class Session : IAsyncDisposable
     private List<PrivateKeyFile>? _jumpKeys;
     private bool _disposing;
     private bool _disposed;
+    private bool _handlerFailed;
+    private bool _writerFailed;
     private string? _hostKeyReject;
     private string? _lastError;
     private CancellationTokenSource? _monitor;
@@ -669,6 +671,8 @@ public sealed partial class Session : IAsyncDisposable
         Rows = Math.Max(rows, 1);
         _hostKeyReject = null;
         _lastError = null;
+        _handlerFailed = false;
+        _writerFailed = false;
         ColorTermAdvertised = false;
 
         string knownHosts = ExpandPath(knownHostsPath);
@@ -701,6 +705,11 @@ public sealed partial class Session : IAsyncDisposable
                 user, host, port, connectHost, connectPort, auth, knownHosts, askHostKey, proxy, cancellationToken)
                 .ConfigureAwait(false);
         }
+        catch (OperationCanceledException)
+        {
+            DisposeJump();
+            throw;
+        }
         catch (SshConnectException ex) when (_jumpClient is not null)
         {
             DisposeJump();
@@ -710,13 +719,25 @@ public sealed partial class Session : IAsyncDisposable
                 : ex;
         }
 
-        // Off the UI thread: a remote forward waits for the server's answer.
-        await Task.Run(() => StartForwards(client), CancellationToken.None).ConfigureAwait(false);
-
         ShellStream shell;
         try
         {
+            // The connect token can expire between authentication and the
+            // shell; clean up the half-open connection instead of surviving it.
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Off the UI thread: a remote forward waits for the server's answer.
+            await Task.Run(() => StartForwards(client), cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             shell = OpenShell(client);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException)
+        {
+            DisposeKeys(keyFiles);
+            client.Dispose();
+            DisposeJump();
+            throw;
         }
         catch (Exception ex)
         {
@@ -786,7 +807,20 @@ public sealed partial class Session : IAsyncDisposable
             int count;
             while ((count = shell.Read(buffer, 0, buffer.Length)) > 0)
             {
-                DataReceived?.Invoke(buffer.AsSpan(0, count).ToArray());
+                try
+                {
+                    DataReceived?.Invoke(buffer.AsSpan(0, count).ToArray());
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+                {
+                    // The terminal side is the consumer; if it fails, the tab
+                    // must end visibly instead of staying "connected" while
+                    // this loop is gone. A handler failure is not a network
+                    // loss and must not be retried into.
+                    _handlerFailed = true;
+                    _lastError = $"terminal handler failed: {OneLine(ex.Message)}";
+                    break;
+                }
             }
         }
         catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or SshException or IOException or SocketException)
@@ -808,10 +842,11 @@ public sealed partial class Session : IAsyncDisposable
                 shell.Flush();
             }
         }
-        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or SshException or IOException or SocketException)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
             // Input can no longer reach the remote: the session is over even if
             // reads still work. Say why instead of ignoring keystrokes.
+            _writerFailed = true;
             _lastError ??= $"cannot send to the server: {OneLine(ex.Message)}";
             RaiseClosed(_lastError);
         }
@@ -832,11 +867,11 @@ public sealed partial class Session : IAsyncDisposable
         }
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_disposed)
         {
-            return ValueTask.CompletedTask;
+            return;
         }
 
         _disposed = true;
@@ -858,31 +893,37 @@ public sealed partial class Session : IAsyncDisposable
             _keyFiles = null;
         }
 
-        try
+        // The shell/client teardown can wait on the channel-close timeout, or
+        // on a socket that is gone but not reset. Never do that on the caller's
+        // thread (the UI thread, for a tab close or the window close).
+        await Task.Run(() =>
         {
-            shell?.Dispose();
-        }
-        catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
-        {
-            // Shutdown best effort: the connection is going away anyway.
-        }
+            try
+            {
+                shell?.Dispose();
+            }
+            catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
+            {
+                // Shutdown best effort: the connection is going away anyway.
+            }
 
-        try
-        {
-            client?.Dispose();
-        }
-        catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
-        {
-            // Shutdown best effort.
-        }
+            try
+            {
+                client?.Dispose();
+            }
+            catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
+            {
+                // Shutdown best effort.
+            }
 
-        DisposeJump();
+            DisposeJump();
+            DisposeKeys(keyFiles);
+        }).ConfigureAwait(false);
+
         _monitor?.Dispose();
         _monitor = null;
         _tunnelMonitor?.Dispose();
         _tunnelMonitor = null;
-        DisposeKeys(keyFiles);
-        return ValueTask.CompletedTask;
     }
 
     /// <summary>
@@ -1062,7 +1103,11 @@ public sealed partial class Session : IAsyncDisposable
         // Called on the reader, writer or monitor thread, never the UI's. After
         // an exit the server drops TCP at once, and SSH.NET raises the channel's
         // Closed on yet another thread: give it a moment before calling it a loss.
-        ConnectionLost = !_shellExited.Wait(TimeSpan.FromMilliseconds(500));
+        ConnectionLost = _handlerFailed
+            ? false
+            : _writerFailed
+                ? _client is not { IsConnected: true }
+                : !_shellExited.Wait(TimeSpan.FromMilliseconds(500));
         Closed?.Invoke(reason);
     }
 
@@ -1136,8 +1181,13 @@ public sealed partial class Session : IAsyncDisposable
             var tunnel = new ForwardedPortLocal("127.0.0.1", 0, host, (uint)port);
             tunnel.Exception += (_, _) => { };
             _jumpClient.AddForwardedPort(tunnel);
-            await Task.Run(tunnel.Start, CancellationToken.None).ConfigureAwait(false);
+            await Task.Run(tunnel.Start, cancellationToken).ConfigureAwait(false);
             return (int)tunnel.BoundPort;
+        }
+        catch (OperationCanceledException)
+        {
+            DisposeJump();
+            throw;
         }
         catch (SshConnectException ex)
         {
@@ -1205,7 +1255,7 @@ public sealed partial class Session : IAsyncDisposable
         else if (auth.Kind == AuthKind.Agent)
         {
             // The agent's pipe is I/O: off the caller's (UI) thread.
-            IPrivateKeySource agent = await Task.Run(SshAgent.Keys, cancellationToken).ConfigureAwait(false);
+            IPrivateKeySource agent = await Task.Run(() => SshAgent.Keys(), cancellationToken).ConfigureAwait(false);
             methods.Add(new PrivateKeyAuthenticationMethod(user, agent));
         }
         else if (auth.Kind == AuthKind.Kerberos)
@@ -1257,9 +1307,23 @@ public sealed partial class Session : IAsyncDisposable
         client.HostKeyReceived += (_, e) => VerifyHostKey(e, host, port, knownHosts, askHostKey);
         client.ErrorOccurred += (_, e) => _lastError = OneLine(e.Exception.Message);
 
+        Task connect = Task.Run(client.Connect, CancellationToken.None);
         try
         {
-            await Task.Run(client.Connect, cancellationToken).ConfigureAwait(false);
+            await connect.WaitAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            (kerberos as IDisposable)?.Dispose();
+            DisposeKeys(keyFiles);
+            client.Dispose();
+            _ = connect.ContinueWith(
+                task => { _ = task.Exception; },
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            throw;
         }
         catch (Exception ex)
         {

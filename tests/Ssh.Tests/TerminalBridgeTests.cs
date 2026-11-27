@@ -157,6 +157,45 @@ public sealed class TerminalBridgeTests
     }
 
     [TestMethod]
+    public void A_long_parameter_run_is_bounded()
+    {
+        var modes = new VtModes();
+        string digits = new('1', 64 * 1024);
+        modes.Feed("\u001b[");
+        for (int i = 0; i < 1024; i++)
+        {
+            modes.Feed(digits);
+            Assert.IsTrue(modes.ParameterLength <= VtModes.MaxParameterLength, $"chunk {i}");
+        }
+
+        Assert.IsFalse(modes.AlternateScreen);
+        modes.Feed("\u001b[?1049h");
+        Assert.IsTrue(modes.AlternateScreen, "the parser recovers after a dropped sequence");
+    }
+
+    [TestMethod]
+    public void A_colour_sequence_is_not_buffered()
+    {
+        var modes = new VtModes();
+        modes.Feed("\u001b[38;2;1;2;3");
+        Assert.AreEqual(0, modes.ParameterLength, "a non-private CSI can never be a mode");
+        modes.Feed("m");
+        Assert.AreEqual(0, modes.ParameterLength);
+        Assert.AreEqual(MouseTracking.None, modes.Mouse);
+        Assert.IsFalse(modes.BracketedPaste);
+        Assert.IsFalse(modes.SgrMouse);
+    }
+
+    [TestMethod]
+    public void A_long_DECSET_is_dropped_whole()
+    {
+        var modes = new VtModes();
+        modes.Feed("\u001b[?1049;" + new string('1', 2000) + "h");
+        Assert.IsFalse(modes.AlternateScreen, "a truncated DECSET is not a DECSET");
+        Assert.IsTrue(modes.ParameterLength <= VtModes.MaxParameterLength);
+    }
+
+    [TestMethod]
     public void Plain_text_between_sequences_is_skipped_without_losing_state()
     {
         // Text, C0 and C1 controls and an OSC title around the modes, split at

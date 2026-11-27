@@ -398,8 +398,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # build, run the unit/live tests, publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 55 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 69, with the 14 long-running core tests
+.\build.ps1 -Acceptance        # then the 58 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 74, with the 16 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
@@ -424,7 +424,7 @@ The fixture runs in WSL: four sshd instances (2222–2225), an xrdp server
 (3390) and a Kerberos realm. Its instances, keys and password, the test
 switches and how to run a single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 428 unit and live tests cover `known_hosts`, the allow-list as
+The 465 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
@@ -442,11 +442,11 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 69 acceptance tests (`TestCategory=Acceptance`, only with
+The 74 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The
-14 long-running core tests (host keys, every key type, colours, programs, a
+16 long-running core tests (host keys, every key type, colours, programs, a
 flood of output, five tabs, copy gestures, cursor blink, a dropped RDP
 connection and tunnel) are also
 `TestCategory=Regression` and run only with `-Full`. [ACCEPTANCE.md](ACCEPTANCE.md) maps every behaviour to its test and
@@ -519,7 +519,8 @@ and keeps what they would need internal. `external/sshnet/build.ps1` fetches
 upstream's 2026.0.1 tag by commit, applies `external/sshnet/fkshh.patch`
 (Kerberos: `IGssapiContext`, `GssapiWithMicAuthenticationMethod`, the RFC
 4462 messages; agent and X11 forwarding: `SshClient.ForwardAgent` and
-`ForwardX11`, and server-opened channels bound to a stream) and packs `SSH.NET 2026.0.1-fkshh.1` into `external/sshnet/packages`
+`ForwardX11`, and server-opened channels bound to a stream; a forwarding gate
+opens only on the request's success reply) and packs `SSH.NET 2026.0.1-fkshh.2` into `external/sshnet/packages`
 (gitignored), which `nuget.config` makes the only source for SSH.NET. A change
 to the patch needs a new version there and in `Ssh.App.csproj`, because NuGet
 caches packages by version. On Windows the tokens come from SSPI through

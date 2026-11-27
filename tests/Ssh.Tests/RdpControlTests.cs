@@ -51,6 +51,22 @@ public sealed class RdpControlTests
         });
     }
 
+    [TestMethod]
+    public void A_control_that_is_not_created_does_not_throw_from_resize_or_describe()
+    {
+        if (!RdpControl.IsAvailable)
+        {
+            Assert.Inconclusive("the Remote Desktop ActiveX control is not registered on this machine");
+        }
+
+        RunOnSta(() =>
+        {
+            using var control = new RdpControl();
+            Assert.IsFalse(control.TryUpdateDisplay(new RdpFit(800, 600, 100, 100)));
+            Assert.AreEqual("disconnected (reason 2055)", control.DescribeDisconnect(2055));
+        });
+    }
+
     private static void RunOnSta(Action test)
     {
         Exception? failure = null;

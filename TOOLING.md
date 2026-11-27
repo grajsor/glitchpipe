@@ -90,7 +90,8 @@ port is closed), then runs the acceptance tests against that exe: all of them
 in one `dotnet test` when `-NoTest` is given, otherwise in the foreground while
 the unit/live suite runs in the background (`TestCategory!=Acceptance` there;
 the live tests never stop the fixture). With `-Full`, after those overlapped
-runs, the two tests that stop and restart the fixture run in their own
+runs, the tests that stop and restart the fixture (the five-tab and lost
+connection tests, and the two reconnect-secret tests) run in their own
 `dotnet test` process, so the live tests never see the fixture down. The
 dependency report runs in the background from the start of the acceptance phase
 and is printed at the end. A table of phase wall times is printed last, also
@@ -110,8 +111,10 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   version (`Version`, shown as `v0.1` in the header).
 - **Packages:** `SSH.NET` comes only from `external/sshnet/packages`
   (`nuget.config` maps it there): upstream 2026.0.1, fetched by commit, with
-  `external/sshnet/fkshh.patch` (Kerberos, agent and X11 forwarding).
-  Changing the patch means a new package version in three places (the
+  `external/sshnet/fkshh.patch` (Kerberos, agent and X11 forwarding; fkshh.2
+  also gates a forwarded channel on the request's success reply, so a server
+  that refused forwarding cannot open one). Changing the patch means a new
+  package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
   NuGet caches by id and version. Everything else comes from nuget.org at an
   exact version: `CI.Microsoft.Terminal.Wpf` (the terminal control), MSTest.

@@ -24,6 +24,7 @@ public sealed class TcpRelay : IAsyncDisposable
     private int _accepted;
     private int _open;
     private bool _disposed;
+    private volatile bool _frozen;
 
     /// <summary>Listens on a free loopback port and relays to 127.0.0.1:<paramref name="upstreamPort"/>.</summary>
     public TcpRelay(int upstreamPort, bool holdUpstream = false)
@@ -82,6 +83,13 @@ public sealed class TcpRelay : IAsyncDisposable
 
     /// <summary>Lets a <c>holdUpstream</c> relay pass the server's bytes on.</summary>
     public void Release() => _released.TrySetResult();
+
+    /// <summary>
+    /// Stops copying in both directions while keeping every socket open: the
+    /// link goes silent without a reset, as a dead-but-not-closed connection
+    /// does.
+    /// </summary>
+    public void Freeze() => _frozen = true;
 
     public async ValueTask DisposeAsync()
     {
@@ -198,6 +206,25 @@ public sealed class TcpRelay : IAsyncDisposable
             byte[] buffer = new byte[16 * 1024];
             while (true)
             {
+                if (_frozen)
+                {
+                    try
+                    {
+                        await pair.Closed.Task.WaitAsync(TimeSpan.FromMilliseconds(50)).ConfigureAwait(false);
+                    }
+                    catch (TimeoutException)
+                    {
+                        // Keep the sockets open and copy nothing.
+                    }
+
+                    if (pair.Closed.Task.IsCompleted)
+                    {
+                        return;
+                    }
+
+                    continue;
+                }
+
                 int read = await source.ReadAsync(buffer).ConfigureAwait(false);
                 if (read == 0)
                 {

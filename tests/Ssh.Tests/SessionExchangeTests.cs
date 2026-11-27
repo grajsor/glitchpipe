@@ -196,6 +196,14 @@ public sealed class SessionExchangeTests
     }
 
     [TestMethod]
+    public void A_null_session_in_an_export_is_invalid_data()
+    {
+        const string text = """{"format":"shh-sessions","version":2,"sessions":[null]}""";
+
+        Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(text));
+    }
+
+    [TestMethod]
     public void The_written_file_is_complete_and_leaves_no_temp_file()
     {
         string directory = Path.Combine(Path.GetTempPath(), "shh-export-" + Guid.NewGuid().ToString("N"));

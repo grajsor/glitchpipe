@@ -474,11 +474,27 @@
 
         <!-- ======= status line ======= -->
         <Grid Grid.Row="1" Margin="0,4,0,0" MinHeight="24">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <TextBlock x:Name="StatusText"
+                       Grid.Column="0"
                        Style="{StaticResource Status}"
                        VerticalAlignment="Center"
                        Text="not connected"
                        automation:AutomationProperties.AutomationId="StatusLine" />
+            <Button x:Name="CancelConnectButton"
+                    Grid.Column="1"
+                    Content="Cancel"
+                    MinWidth="80"
+                    Padding="14,3"
+                    Margin="8,0,0,0"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed"
+                    automation:AutomationProperties.Name="Cancel connect"
+                    automation:AutomationProperties.AutomationId="CancelConnectButton"
+                    Click="CancelConnect_Click" />
         </Grid>
     </Grid>
 </UserControl>
