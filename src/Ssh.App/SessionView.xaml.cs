@@ -67,6 +67,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private uint _columns = 120;
     private uint _rows = 40;
     private SavedSession? _linkedSession;
+    private string _titleUser = string.Empty;
+    private string _titleHost = string.Empty;
+    private string _titleName = string.Empty;
     private string _terminalType = TerminalTypes.Default;
     private bool _openingSaved;
     private bool _usedSavedPassword;
@@ -670,6 +673,28 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         ShowDefaults();
         ApplyTerminalFont();
+        RefreshTitle();
+    }
+
+    /// <summary>
+    /// What the tab's title is made of once it connects: the user, the host and
+    /// the saved session's name (none for a target typed into the form).
+    /// </summary>
+    private void SetTitleParts(string user, string host)
+    {
+        _titleUser = user;
+        _titleHost = host;
+        _titleName = _linkedSession?.Name ?? string.Empty;
+        RefreshTitle();
+    }
+
+    /// <summary>The title in the settings' tab title mode (PLAN.md 5); a tab that never connected stays "new".</summary>
+    private void RefreshTitle()
+    {
+        if (_titleHost.Length > 0)
+        {
+            TabTitle = TabTitles.For(AppSettings.Current.TabTitle, _titleUser, _titleHost, _titleName);
+        }
     }
 
     private string FormFont() => FontCombo.SelectedItem is string family && family != DefaultFontItem ? family : string.Empty;
@@ -1357,7 +1382,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         PasswordField.Clear();
         _passphraseMode = false;
         ApplyAuthVisibility();
-        TabTitle = $"{session.User}@{session.Host}";
+        SetTitleParts(session.User, session.Host);
         ClearBadge();
         ShowMessage(string.Empty, "Dim");
         AddRecent(target);
@@ -1501,7 +1526,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ShowRdpSurface(view);
         previous?.Dispose();
         PasswordField.Clear();
-        TabTitle = $"{user}@{session.Host}";
+        SetTitleParts(user, session.Host);
 
         try
         {

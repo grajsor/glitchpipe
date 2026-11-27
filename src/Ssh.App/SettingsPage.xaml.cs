@@ -24,6 +24,9 @@ public partial class SettingsPage : UserControl
     {
         Fill(InterfaceFontCombo, AppSettings.Current.InterfaceFont);
         Fill(TerminalFontCombo, AppSettings.Current.TerminalFont);
+        TabTitleCombo.SelectedIndex = (int)AppSettings.Current.TabTitle;
+        Fill(TabFontCombo, AppSettings.Current.TabFont, InstalledFonts.All);
+        TabFontWidthCombo.SelectedIndex = (int)AppSettings.Current.TabFontWidth;
         TerminalFontSizeField.Text = AppSettings.Current.TerminalFontSize.ToString(CultureInfo.InvariantCulture);
         KeepAliveDefaultField.Text = AppSettings.Current.KeepAliveSeconds.ToString(CultureInfo.InvariantCulture);
         CompressionDefaultCombo.SelectedIndex = AppSettings.Current.Compression ? 1 : 0;
@@ -37,10 +40,12 @@ public partial class SettingsPage : UserControl
             () => InterfaceFontCombo.Focus());
     }
 
-    private static void Fill(ComboBox combo, string selected)
+    private static void Fill(ComboBox combo, string selected) => Fill(combo, selected, MonospaceFonts.All);
+
+    private static void Fill(ComboBox combo, string selected, IReadOnlyList<string> families)
     {
         combo.Items.Clear();
-        foreach (string family in MonospaceFonts.All)
+        foreach (string family in families)
         {
             combo.Items.Add(family);
         }
@@ -69,6 +74,9 @@ public partial class SettingsPage : UserControl
             WordDelimiters = WordDelimitersField.Text,
             RightClickPastes = RightClickPastesCheck.IsChecked == true,
             EditMultiLinePaste = EditMultiLinePasteCheck.IsChecked == true,
+            TabTitle = TabTitleCombo.SelectedIndex >= 0 ? (TabTitleMode)TabTitleCombo.SelectedIndex : TabTitleMode.Name,
+            TabFont = TabFontCombo.SelectedItem as string ?? AppSettings.DefaultTabFont,
+            TabFontWidth = TabFontWidthCombo.SelectedIndex >= 0 ? (TabFontWidth)TabFontWidthCombo.SelectedIndex : TabFontWidth.Condensed,
         };
         if (!AppSettings.TryValidate(settings, out string error))
         {
@@ -90,6 +98,7 @@ public partial class SettingsPage : UserControl
         }
 
         settings.ApplyInterfaceFont();
+        settings.ApplyTabFont();
         Saved?.Invoke();
         ShowMessage("saved", "Ok");
     }

@@ -39,6 +39,44 @@ public sealed class AppSettingsTests
     }
 
     [TestMethod]
+    public void Tab_title_and_tab_font_default_round_trip_and_are_checked()
+    {
+        var defaults = new AppSettings();
+        Assert.AreEqual(TabTitleMode.Name, defaults.TabTitle, "the session's name, as SecureCRT");
+        Assert.AreEqual("Bahnschrift", defaults.TabFont, "narrow and on every Windows 10/11");
+        Assert.AreEqual(TabFontWidth.Condensed, defaults.TabFontWidth);
+
+        string path = Path.Combine(Path.GetTempPath(), "ssh-settings-" + Guid.NewGuid().ToString("N") + ".json");
+        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
+        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
+        try
+        {
+            var chosen = new AppSettings { TabTitle = TabTitleMode.Host, TabFont = "Arial", TabFontWidth = TabFontWidth.SemiCondensed };
+            AppSettings.Save(chosen);
+            Assert.AreEqual(chosen, AppSettings.Load());
+            string json = File.ReadAllText(path);
+            StringAssert.Contains(json, "\"tabTitle\": \"host\"", "written as a word, not a number");
+            StringAssert.Contains(json, "\"tabFontWidth\": \"semiCondensed\"");
+
+            File.WriteAllText(path, """{ "tabTitle": "userAtName", "tabFont": "Consolas", "tabFontWidth": "normal" }""");
+            Assert.AreEqual(new AppSettings { TabTitle = TabTitleMode.UserAtName, TabFont = "Consolas", TabFontWidth = TabFontWidth.Normal }, AppSettings.Load());
+
+            File.WriteAllText(path, """{ "tabTitle": "everything" }""");
+            Assert.AreEqual(new AppSettings(), AppSettings.Load(), "an unknown title mode: the defaults");
+            File.WriteAllText(path, """{ "tabTitle": 7 }""");
+            Assert.AreEqual(new AppSettings(), AppSettings.Load(), "a number outside the modes: the defaults");
+            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { TabFont = "A, B" }, out string error));
+            Assert.AreEqual("font must be a font family name", error);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
+            File.Delete(path);
+            _ = AppSettings.Load();
+        }
+    }
+
+    [TestMethod]
     public void Recent_path_defaults_to_appdata_and_ssh_recent_moves_it()
     {
         string? before = Environment.GetEnvironmentVariable("SSH_RECENT");

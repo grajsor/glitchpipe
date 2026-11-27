@@ -1776,6 +1776,93 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(atEight > atDefault, $"8 pt has more columns than 10 pt: {atEight} vs {atDefault}");
     }
 
+    /// <summary>
+    /// The settings' tab title and tab font (PLAN.md 5, 7), on a tab opened from
+    /// the saved session <paramref name="name"/> (<paramref name="user"/> at
+    /// <paramref name="host"/>) and on one connected by
+    /// <paramref name="connectTyped"/> (no saved session). Shared with a probe
+    /// that runs it against another server.
+    /// </summary>
+    internal static async Task TabTitlesFollowTheSettingsAsync(
+        AppDriver app, string name, string user, string host, Func<Task> connectTyped)
+    {
+        TimeSpan wait = TimeSpan.FromSeconds(15);
+        string Active() => app.Pills()[^1].Current.Name;
+
+        async Task ChooseAsync(string title, string? font = null, string? width = null)
+        {
+            await app.OpenSettingsAsync();
+            app.SelectCombo("TabTitleCombo", title);
+            if (font is not null)
+            {
+                app.SelectCombo("TabFontCombo", font);
+            }
+
+            if (width is not null)
+            {
+                app.SelectCombo("TabFontWidthCombo", width);
+            }
+
+            app.Invoke("SaveSettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", wait, "the settings saved");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), wait, "the settings card closed");
+        }
+
+        // The default is the saved session's name.
+        await app.OpenSavedAsync(name);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), wait, $"{name} connected");
+        await AppDriver.WaitAsync(() => Active() == $"{name} tab", wait, $"the tab titled {name}");
+
+        // Each mode, applied to the open tab when saved.
+        await ChooseAsync("user@name");
+        await AppDriver.WaitAsync(() => Active() == $"{user}@{name} tab", wait, "user@name");
+        await ChooseAsync("host");
+        await AppDriver.WaitAsync(() => Active() == $"{host} tab", wait, "host");
+        await ChooseAsync("user@host");
+        await AppDriver.WaitAsync(() => Active() == $"{user}@{host} tab", wait, "user@host");
+
+        // The tab font is applied too: the same title is narrower condensed than normal.
+        double TitleWidth()
+        {
+            AutomationElement pill = app.Pills()[^1];
+            AutomationElement text = pill.FindFirst(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text),
+                new PropertyCondition(AutomationElement.NameProperty, $"{user}@{host}")))
+                ?? throw new InvalidOperationException("no title text in the pill");
+            return text.Current.BoundingRectangle.Width;
+        }
+
+        await ChooseAsync("user@host", "Bahnschrift", "normal");
+        double normal = TitleWidth();
+        await ChooseAsync("user@host", "Bahnschrift", "condensed");
+        double condensed = TitleWidth();
+        Assert.IsTrue(condensed < normal * 0.95, $"a condensed tab font is narrower: {condensed:0} against {normal:0} px");
+
+        // A tab with no saved session falls back to user@host in the name modes.
+        await ChooseAsync("name");
+        app.Invoke("NewTabButton");
+        await AppDriver.WaitAsync(() => app.IsShown("TargetField"), wait, "a new tab's form");
+        await connectTyped();
+        await AppDriver.WaitAsync(() => Active() == $"{user}@{host} tab", wait, "a typed connection titled user@host");
+    }
+
+    [TestMethod]
+    public async Task Tab_titles_and_the_tab_font_follow_the_settings()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "nas", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await TabTitlesFollowTheSettingsAsync(app, "nas", "sshtest", "127.0.0.1", () => app.ConnectAsync(Modern, keyPath: Out("client_ed25519")));
+    }
+
     [TestMethod]
     public async Task Startup_sessions_connect_in_their_own_tabs()
     {
@@ -1803,9 +1890,9 @@ public sealed partial class AcceptanceTests
             app = await StartAsync();
             await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "three startup tabs");
             await AppDriver.WaitAsync(
-                () => app.Pills().Count(pill => pill.Current.Name.StartsWith("sshtest@127.0.0.1", StringComparison.Ordinal)) == 2,
+                () => app.Pills().Count(pill => pill.Current.Name is "a-key tab" or "b-saved tab") == 2,
                 TimeSpan.FromSeconds(20),
-                "two tabs connected");
+                "two tabs connected, titled by their sessions' names (the default tab title)");
             Assert.AreEqual("new tab", app.Pills()[2].Current.Name, "the one without a saved password waits");
             ((InvokePattern)app.Pills()[2].GetCurrentPattern(InvokePattern.Pattern)).Invoke();
             await AppDriver.WaitAsync(() => app.Text("MessageLine") == "enter password", Short, "c-ask asks for its password");

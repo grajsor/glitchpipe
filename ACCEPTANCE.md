@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 53 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 67, with the 14 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 54 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 68, with the 14 long-running core tests
 ```
 
 The two tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
@@ -89,7 +89,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The drawer opens from the `>_ ssh` corner over the running session (its left edge, below the header, 300 DIP wide, as tall as the content area) and closes with Escape and with the corner; the terminal has the keyboard again; a new tab closes it; the session keeps its size and the server sees no WINCH | `Drawer_opens_over_a_session_without_resizing_it` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
-| Startup sessions open in their own tabs; one without a saved password waits in its tab | `Startup_sessions_connect_in_their_own_tabs` |
+| Startup sessions open in their own tabs, titled by their sessions' names; one without a saved password waits in its tab | `Startup_sessions_connect_in_their_own_tabs` |
+| The tab title follows the setting (name by default, user@name, host, user@host) on an open tab when saved; a typed connection shows user@host; a condensed tab font makes the title narrower | `Tab_titles_and_the_tab_font_follow_the_settings`, `TabTitlesTests` |
 | Every terminal type reaches `$TERM`; `COLORTERM=truecolor` is advertised | `LiveTests` |
 | A new default terminal size reaches a connected tab at once; a session's own size wins; the interface font is applied in place; a size of 99 is refused; `Ctrl`+wheel zooms | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | `Show Advanced`: a bad environment line is refused; zlib, keepalive, a local forward and X11 reach the server; the status line shows `zlib`, the forward, X11 and the refused variable; a Move to then Edit keeps all of it in the form | `Advanced_options_reach_the_server_and_are_kept` |
@@ -162,7 +163,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | SecureCRT sessions: every setting, folders, the global key, `.pub` and `${…}` paths, a missing key's fallback, auth order, session firewall as jump host, RDP sessions with their settings/port/notes, refusals and notes | `SecureCrtImportTests`, `Import_from_securecrt` |
 | Export and import through the dialogs: jump note, passphrase rules, a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved` | `Export_and_import_a_file_with_its_passwords` |
 | The import's 100 limit | `Import_limit_refuses_over_100` |
-| `settings.json` round-trips; a bad file means the defaults; font, size and keepalive limits; only monospace families | `AppSettingsTests` |
+| `settings.json` round-trips; a bad file means the defaults; font, size and keepalive limits; only monospace families; the tab title, tab font and width default, round-trip as words, and an unknown one means the defaults | `AppSettingsTests` |
 
 ## Terminal
 

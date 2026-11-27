@@ -250,6 +250,8 @@ connected tabs; Escape or a click outside the card drops unsaved changes.
 |---|---|---|
 | interface font | Cascadia Mono (installed monospace families only) | – |
 | terminal font, size | Cascadia Mono, 10 pt (6–36) | font, size |
+| tab title | `name`, the saved session's name (also `user@host`, `user@name`, `host`); a tab you connected by typing a host shows `user@host` | – |
+| tab font, width | Bahnschrift, condensed: narrow, so more of each title fits (any installed font; the width where the font has it) | – |
 | keepalive | 30 s (0 off, up to 3600) | keepalive |
 | compression | off | compression |
 | word delimiters | SecureCRT's: everything but letters, digits and `_` (**Default** puts them back); a space alone makes `pi5.lan:22/x-y` one word | – |
@@ -396,8 +398,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # build, run the unit/live tests, publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 53 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 67, with the 14 long-running core tests
+.\build.ps1 -Acceptance        # then the 54 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 68, with the 14 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
@@ -422,7 +424,7 @@ The fixture runs in WSL: four sshd instances (2222–2225), an xrdp server
 (3390) and a Kerberos realm. Its instances, keys and password, the test
 switches and how to run a single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 407 unit and live tests cover `known_hosts`, the allow-list as
+The 415 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
@@ -440,7 +442,7 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 67 acceptance tests (`TestCategory=Acceptance`, only with
+The 68 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The

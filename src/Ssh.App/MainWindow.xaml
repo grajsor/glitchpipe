@@ -133,6 +133,8 @@
                                             </Button.ContextMenu>
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="{Binding View.TabTitle}"
+                                                           FontFamily="{DynamicResource TabFont}"
+                                                           FontStretch="{DynamicResource TabFontStretch}"
                                                            MaxWidth="{Binding PillTitleWidth, RelativeSource={RelativeSource AncestorType=Window}}"
                                                            ToolTip="{Binding View.TabTitle}"
                                                            TextTrimming="CharacterEllipsis"

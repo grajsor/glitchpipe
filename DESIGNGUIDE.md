@@ -1339,6 +1339,7 @@ follows sections 1–13.
 | 6 | Busy line | The 2 px `Acc` sweep sits in the terminal card above the native terminal window (WPF cannot draw over the HWND) and is disabled when `SystemParameters.ClientAreaAnimation` is false; the terminal cursor is made steady with it. |
 | 7 | Terminal content | The terminal (the Windows Terminal control) is its own surface, painted `#000000`, and is never given a design token or a light theme. Messages fkshh writes into it (`[connection lost: …]`) are plain text in brackets. |
 | 8 | Font | The interface font may be another installed monospace family from the settings card (16.4); the terminal font is chosen separately, per connection or by default. |
+| 9 | Tab font | The tab pills' titles are the one place that is not monospace: a narrow proportional font (`tabFont`, Bahnschrift Condensed by default, from every installed family) fits more of a title in a shrinking pill. The rest of a pill (badge, ×) stays in the interface font. |
 
 ---
 
@@ -1490,11 +1491,14 @@ field's own focus border shows.
 ### 16.4 The settings card
 
 A card at the content area's top-left (its own popup, the size of its content), the settings
-table of 7.14: `interface font`, `terminal font` with `size`, `keepalive` with
+table of 7.14: `interface font`, `terminal font` with `size`, `tab title`
+(`user@host`, `user@name`, `name`, `host`), `tab font` with `width` (`normal`,
+`semi-condensed`, `condensed`), `keepalive` with
 a `Dim` `seconds, 0 off`, `compression`, then `COPY AND PASTE` with `word
 delimiters` and its `Default`, `right-click pastes` and `edit a paste with line
 breaks`; then `Save` and `Revert`, and the message line (`saved` in `Ok`, an
-error in `Bad`). The font lists offer only installed monospace families.
+error in `Bad`). The interface and terminal font lists offer only installed
+monospace families; the tab font list offers every installed family (15).
 Escape or a click outside closes it and drops the edits.
 
 ### 16.5 The header bar's questions

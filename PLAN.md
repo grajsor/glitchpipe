@@ -853,6 +853,8 @@ file was written.
 |---|---|---|
 | `interfaceFont` | Cascadia Mono | one installed monospace family; Theme.xaml's fallbacks stay behind it |
 | `terminalFont`, `terminalFontSize` | Cascadia Mono, 10 | a monospace family; 6–36 pt |
+| `tabTitle` | `name` | what a tab pill says: `userAtHost`, `userAtName`, `name` (the saved session's name, as SecureCRT) or `host`; a tab with no saved session (a target typed into the form) shows `user@host` in the name modes |
+| `tabFont`, `tabFontWidth` | Bahnschrift, `condensed` | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
@@ -861,7 +863,8 @@ file was written.
 
 `Save` validates, writes and applies at once: the interface font through the
 dynamic `Mono` resource, the terminal default to every tab without its own,
-copy and paste to every tab, the keepalive and compression defaults to the
+the tab title and tab font to every tab (`TabFont`, `TabFontStretch`), copy and
+paste to every tab, the keepalive and compression defaults to the
 next connection. Escape, a click outside the card, or the window moving,
 resizing, minimizing or losing activation closes it and drops unsaved edits,
 as leaving the page did. A missing or invalid file means the defaults.
@@ -917,7 +920,7 @@ as leaving the page did. A missing or invalid file means the defaults.
 
 ## 7. Tabs and questions
 
-- **Tab pills** show the target and a state word (`connecting`, `closed`,
+- **Tab pills** show the tab title (5: the saved session's name by default) and a state word (`connecting`, `closed`,
   `failed`); `+` adds a tab; × or middle-click closes one; the pill menu has
   `Close tab` and `Duplicate tab` (the same target, auth, key and terminal,
   connecting at once or asking for the password). `Ctrl+Shift+T/W`,

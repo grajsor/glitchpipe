@@ -12,7 +12,9 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        AppSettings.Load().ApplyInterfaceFont();
+        AppSettings settings = AppSettings.Load();
+        settings.ApplyInterfaceFont();
+        settings.ApplyTabFont();
 
         if (Environment.GetEnvironmentVariable("SSH_TRACE_BINDINGS") is { Length: > 0 } tracePath)
         {

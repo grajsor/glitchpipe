@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Windows;
 using System.Windows.Media;
 
@@ -12,6 +13,9 @@ namespace Ssh.App;
 public sealed record AppSettings
 {
     public const string DefaultFont = "Cascadia Mono";
+
+    /// <summary>The tab font's default: narrow (Condensed) and installed on every Windows 10/11.</summary>
+    public const string DefaultTabFont = "Bahnschrift";
     public const int DefaultFontSize = 10;
     public const int MinFontSize = 6;
     public const int MaxFontSize = 36;
@@ -27,6 +31,7 @@ public sealed record AppSettings
         PropertyNameCaseInsensitive = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
     /// <summary>The interface's monospace family (DESIGNGUIDE 4.1).</summary>
@@ -52,6 +57,18 @@ public sealed record AppSettings
 
     /// <summary>A paste with a line break opens the paste box to edit it first.</summary>
     public bool EditMultiLinePaste { get; init; } = true;
+
+    /// <summary>What a tab pill says: the saved session's name by default (<see cref="TabTitles"/>).</summary>
+    public TabTitleMode TabTitle { get; init; } = TabTitleMode.Name;
+
+    /// <summary>
+    /// The tab pills' title font: any installed family, not only monospace
+    /// (DESIGNGUIDE 15), so a narrow one fits more of each title.
+    /// </summary>
+    public string TabFont { get; init; } = DefaultTabFont;
+
+    /// <summary>The tab font's width, where the family has it (Bahnschrift does).</summary>
+    public TabFontWidth TabFontWidth { get; init; } = TabFontWidth.Condensed;
 
     public static AppSettings Current { get; private set; } = new();
 
@@ -102,7 +119,7 @@ public sealed record AppSettings
     public static bool TryValidate(AppSettings settings, out string error)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        if (!IsFontName(settings.InterfaceFont) || !IsFontName(settings.TerminalFont))
+        if (!IsFontName(settings.InterfaceFont) || !IsFontName(settings.TerminalFont) || !IsFontName(settings.TabFont))
         {
             error = "font must be a font family name";
             return false;
@@ -126,6 +143,12 @@ public sealed record AppSettings
             return false;
         }
 
+        if (!Enum.IsDefined(settings.TabTitle) || !Enum.IsDefined(settings.TabFontWidth))
+        {
+            error = "tab title and tab font width must be one of the listed choices";
+            return false;
+        }
+
         error = string.Empty;
         return true;
     }
@@ -141,6 +164,33 @@ public sealed record AppSettings
             app.Resources["Mono"] = new FontFamily($"{InterfaceFont}, Consolas, Courier New");
         }
     }
+
+    /// <summary>Puts <see cref="TabFont"/> and <see cref="TabFontWidth"/> into the <c>TabFont</c> and <c>TabFontStretch</c> resources the pills use.</summary>
+    public void ApplyTabFont()
+    {
+        if (Application.Current is { } app)
+        {
+            app.Resources["TabFont"] = new FontFamily($"{TabFont}, Segoe UI");
+            app.Resources["TabFontStretch"] = TabFontWidth switch
+            {
+                TabFontWidth.Condensed => FontStretches.Condensed,
+                TabFontWidth.SemiCondensed => FontStretches.SemiCondensed,
+                _ => FontStretches.Normal,
+            };
+        }
+    }
+}
+
+/// <summary>Every installed font family, for the tab font (any family, PLAN.md 5).</summary>
+public static class InstalledFonts
+{
+    private static readonly Lazy<IReadOnlyList<string>> Installed = new(() => Fonts.SystemFontFamilies
+        .Select(family => family.Source)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .Order(StringComparer.OrdinalIgnoreCase)
+        .ToArray());
+
+    public static IReadOnlyList<string> All => Installed.Value;
 }
 
 /// <summary>The installed font families whose glyphs all have one width.</summary>
