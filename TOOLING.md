@@ -72,13 +72,21 @@ and [README.md](README.md) is for people using the app.
 ```
 
 `build.ps1`, in order: makes the patched SSH.NET package if it is missing
-(`external/sshnet/build.ps1`), runs `dotnet test ssh.slnx -c Release` (with
-`SSH_ACCEPTANCE` cleared, so no windows open), publishes the single-file exe,
-checks the publish folder holds exactly one `.exe`, copies it to the
-repository root as `Ssh.App.exe` (gitignored), sets it to Medium integrity,
-prints its size, runs the acceptance tests against that exe when asked, and
-ends with the dependency report. After the first run a plain
-`dotnet build ssh.slnx -c Release` works too.
+(`external/sshnet/build.ps1`), builds the solution (`dotnet build ssh.slnx -c
+Release`), publishes the single-file exe, checks the publish folder holds
+exactly one `.exe`, copies it to the repository root as `Ssh.App.exe`
+(gitignored), sets it to Medium integrity and prints its size. With
+`-Acceptance` it next checks the fixture (a port probe; `up.sh` only when a
+port is closed), then runs the acceptance tests against that exe: all of them
+in one `dotnet test` when `-NoTest` is given, otherwise in the foreground while
+the unit/live suite runs in the background (`TestCategory!=Acceptance` there;
+the live tests never stop the fixture). With `-Full`, after those overlapped
+runs, the two tests that stop and restart the fixture run in their own
+`dotnet test` process, so the live tests never see the fixture down. The
+dependency report runs in the background from the start of the acceptance phase
+and is printed at the end. A table of phase wall times is printed last, also
+when a phase fails (`SSH_TRX` writes TRX files; see [Tests](#tests)). After the
+first run a plain `dotnet build ssh.slnx -c Release` works too.
 
 - **Settings that apply everywhere** are in `Directory.Build.props`: the target
   framework is named once (`SshTfm`, `net11.0-windows`), `TreatWarningsAsErrors`
@@ -213,10 +221,12 @@ The clipboard is snapshotted around the tests that use it.
 |---|---|
 | `SSH_ACCEPTANCE=1`, `SSH_ACCEPTANCE_EXE` | run the UI tests, against that exe |
 | `SSH_TEST_HOST` | replaces `127.0.0.1` for the fixture, if WSL's localhost forwarding is off |
+| `SSH_TRX` | `1` (or a directory) makes `build.ps1` write TRX for each test phase under `artifacts\faster-suite\trx` (or that directory); the phase table is printed after every run |
 | `SSH_RECONNECT_INTERVAL`, `SSH_RECONNECT_GIVEUP` | the SSH reconnect timing in seconds (15 and 300 otherwise) |
 | `SSH_RECENT` | the path of `recent.json`, the connect screen's recent targets (`%APPDATA%\ssh\recent.json` otherwise) |
 | `SSH_PUTTY_SESSIONS`, `SSH_SECURECRT_CONFIG` | where the PuTTY and SecureCRT imports read from |
 | `SSH_FIXTURE_DIRECT=1` | a test host that cannot start WSL: the fixture is started beforehand, and only the scripts that report state work, over the fixture's SSH port; `rdp_end.sh` and `ssh_kill.sh` need real `wsl.exe` |
+| `SSH_FIXTURE_UP=1` | build.ps1 sets it once it has checked the fixture, so the acceptance class does not run `up.sh` again |
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
 
 A run that is killed skips that cleanup: remove the leftovers with

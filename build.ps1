@@ -53,12 +53,9 @@ Invoke-Phase 'ssh.net' {
 }
 
 if (-not $NoTest) {
-    Invoke-Phase 'unit/live' {
-        # Acceptance tests run after publishing, against the exe that ships.
-        Remove-Item Env:SSH_ACCEPTANCE -ErrorAction SilentlyContinue
-        $trx = @(Get-TrxArgs 'unit-live')
-        dotnet test ssh.slnx -c Release @trx
-        if ($LASTEXITCODE -ne 0) { throw "dotnet test failed ($LASTEXITCODE)" }
+    Invoke-Phase 'build' {
+        dotnet build ssh.slnx -c Release
+        if ($LASTEXITCODE -ne 0) { throw "dotnet build failed ($LASTEXITCODE)" }
     }
 }
 
@@ -83,30 +80,10 @@ Invoke-Phase 'publish' {
     Write-Host ("built {0} ({1:N0} bytes, {2:N1} MiB)" -f $script:target, $size, ($size / 1MB))
 }
 
-if ($Acceptance) {
-    Invoke-Phase 'acceptance' {
-        $env:SSH_ACCEPTANCE = '1'
-        $env:SSH_ACCEPTANCE_EXE = $script:target
-        try {
-            # The long-running core tests (host keys, key types, pixels, flood, five
-            # tabs, ...) are TestCategory=Regression and run only with -Full.
-            $filter = if ($Full) { 'TestCategory=Acceptance' } else { 'TestCategory=Acceptance&TestCategory!=Regression' }
-            $trx = @(Get-TrxArgs 'acceptance')
-            # The unit/live phase above built this project; on -NoTest it did not.
-            [string[]]$noBuild = if ($NoTest) { @() } else { @('--no-build') }
-            dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release @noBuild --filter $filter @trx
-            if ($LASTEXITCODE -ne 0) { throw "acceptance tests failed ($LASTEXITCODE)" }
-        }
-        finally {
-            Remove-Item Env:SSH_ACCEPTANCE, Env:SSH_ACCEPTANCE_EXE -ErrorAction SilentlyContinue
-        }
-    }
-}
-
 # What has moved since the pins were chosen: a newer SDK, a newer WindowsDesktop
 # (WPF) runtime pack, outdated packages, a stable BenchmarkDotNet, or a change in
 # dotnet/wpf#11842. Information only: a report never fails the build. It runs
-# while the acceptance tests do, so its network probes are off the critical path.
+# while the tests do, so its network probes are off the critical path.
 if (-not $NoUpdateCheck) {
     $script:updateJob = Start-Job -ScriptBlock {
         param($script)
@@ -114,6 +91,101 @@ if (-not $NoUpdateCheck) {
     } -ArgumentList (Join-Path $PSScriptRoot 'check-updates.ps1')
 }
 
+if ($Acceptance) {
+    $env:SSH_ACCEPTANCE = '1'
+    $env:SSH_ACCEPTANCE_EXE = $script:target
+    try {
+        # The long-running core tests (host keys, key types, pixels, flood, five
+        # tabs, ...) are TestCategory=Regression and run only with -Full.
+        $filter = if ($Full) { 'TestCategory=Acceptance' } else { 'TestCategory=Acceptance&TestCategory!=Regression' }
+        # These two stop and restart the fixture; they run after the overlap, when
+        # no live test is connecting. Both are Regression, so not in the default run.
+        $restartFilter = 'Name=Five_tabs_and_a_server_going_away|Name=A_lost_connection_retries_then_waits_for_r'
+
+        if ($NoTest) {
+            # Nothing to overlap: one process runs the acceptance tests as before.
+            Invoke-Phase 'acceptance' {
+                $trx = @(Get-TrxArgs 'acceptance')
+                dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --filter $filter @trx
+                if ($LASTEXITCODE -ne 0) { throw "acceptance tests failed ($LASTEXITCODE)" }
+            }
+        }
+        else {
+            # The unit/live tests do not stop the fixture and need no window, so
+            # they run while the UI tests do; only these two are held back. The
+            # fixture must be up before both processes start: the live tests do
+            # not start it themselves, and starting it here also proves it is up.
+            Invoke-Phase 'fixture' {
+                # up.sh is idempotent but takes about 2 s; when every port already
+                # answers there is nothing to start, and the tests connect anyway.
+                $open = $true
+                foreach ($port in 2222, 2223, 2224, 2225, 3390) {
+                    try {
+                        $probe = [System.Net.Sockets.TcpClient]::new()
+                        $probe.Connect('127.0.0.1', $port)
+                        $probe.Dispose()
+                    }
+                    catch {
+                        $open = $false
+                        break
+                    }
+                }
+
+                if (-not $open) {
+                    $fixture = & wsl.exe -e bash tests/sshd/up.sh 2>&1
+                    if (($fixture -join "`n") -notmatch 'fixture is up') {
+                        throw "the fixture did not start: $($fixture -join ' ')"
+                    }
+                }
+
+                # The acceptance class would otherwise run up.sh once more.
+                $env:SSH_FIXTURE_UP = '1'
+            }
+
+            $overlapFilter = if ($Full) {
+                "$filter&Name!=Five_tabs_and_a_server_going_away&Name!=A_lost_connection_retries_then_waits_for_r"
+            } else {
+                $filter
+            }
+
+            Invoke-Phase 'tests (overlap)' {
+                $consoleDir = Join-Path $PSScriptRoot 'artifacts\faster-suite'
+                New-Item -ItemType Directory -Force $consoleDir | Out-Null
+                $unitOut = Join-Path $consoleDir 'unit-live.console.log'
+                $unitErr = Join-Path $consoleDir 'unit-live.console.err'
+                $unitTrx = @(Get-TrxArgs 'unit-live')
+                $unitArgs = @('test', 'ssh.slnx', '-c', 'Release', '--no-build', '--filter', 'TestCategory!=Acceptance') + $unitTrx
+                $unit = Start-Process dotnet -ArgumentList $unitArgs -WorkingDirectory $PSScriptRoot `
+                    -NoNewWindow -PassThru -RedirectStandardOutput $unitOut -RedirectStandardError $unitErr
+
+                $trx = @(Get-TrxArgs 'acceptance')
+                dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter $overlapFilter @trx
+                $acceptanceCode = $LASTEXITCODE
+
+                $unit.WaitForExit()
+                Get-Content $unitOut -Tail 3 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+                Get-Content $unitErr -Tail 6 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+                if ($unit.ExitCode -ne 0) { throw "unit/live tests failed ($($unit.ExitCode))" }
+                if ($acceptanceCode -ne 0) { throw "acceptance tests failed ($acceptanceCode)" }
+            }
+
+            if ($Full) {
+                Invoke-Phase 'fixture tests' {
+                    $trx = @(Get-TrxArgs 'fixture-tests')
+                    dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter $restartFilter @trx
+                    if ($LASTEXITCODE -ne 0) { throw "the fixture tests failed ($LASTEXITCODE)" }
+                }
+            }
+        }
+    }
+    finally {
+        Remove-Item Env:SSH_ACCEPTANCE, Env:SSH_ACCEPTANCE_EXE -ErrorAction SilentlyContinue
+    }
+}
+
+# What has moved since the pins were chosen: a newer SDK, a newer WindowsDesktop
+# (WPF) runtime pack, outdated packages, a stable BenchmarkDotNet, or a change in
+# dotnet/wpf#11842. Information only: a report never fails the build.
 if ($script:updateJob) {
     Invoke-Phase 'update check' {
         try {
