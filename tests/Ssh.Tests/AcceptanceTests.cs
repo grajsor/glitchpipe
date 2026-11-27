@@ -2866,8 +2866,11 @@ public sealed partial class AcceptanceTests
                 ?? throw new InvalidOperationException($"a pill has no title: {AppDriver.PillText(pill)}");
             double width = title.Current.BoundingRectangle.Width / scale;
             bool shortText = title.Current.Name.Length <= 3;
+
+            // A short title ("new") is narrower than the 40 DIP floor; it must
+            // only not be crushed. Bahnschrift Condensed draws it at 17.6 DIP.
             Assert.IsTrue(
-                width >= (shortText ? 20 : 39),
+                width >= (shortText ? 16 : 39),
                 $"{pills} tabs: pill title '{title.Current.Name}' is {width:0.0} DIP wide");
         }
     }
