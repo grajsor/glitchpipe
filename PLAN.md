@@ -457,6 +457,13 @@ instead of stretched: a resize sets the remote resolution.
   — fails the tab before the password is set:
   `the RDP control is not the system's (…) · not connecting`. System32 is
   writable by administrators only; no runtime signature check is needed.
+- **Risks on screen:** with clipboard sharing on, the status line says
+  `clipboard shared`; the first such connection per window state shows in the
+  header `clipboard shared with <host> · the remote desktop can read what you
+  copy`, action `OK`, remembered as `rdpClipboardNoticed` in `window.json`.
+  An RDP connection through an SSH tunnel says `certificate not verified` in
+  `Warn`: the control checks the certificate against `127.0.0.1`, not the
+  remote name.
 - **Saved fields:** name, folder, host, port (default 3389), user (`empty`
   always asks; `DOMAIN\user` and `user@domain` are typed as is), startup,
   `jump`, and `rdp`:

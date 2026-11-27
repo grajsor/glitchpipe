@@ -4068,6 +4068,56 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task An_rdp_session_says_the_clipboard_is_shared_and_warns_once()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        await using AppDriver app = await StartAsync();
+
+        await OpenSavedSessionAsync(app, "xrdp");
+        try
+        {
+            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException)
+        {
+        }
+
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("clipboard shared", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the clipboard is named in the status");
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the clipboard notice");
+        StringAssert.Contains(app.Text("ConfirmText"), "clipboard shared with");
+        app.ConfirmYes();
+
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "a fresh tab");
+
+        await OpenSavedSessionAsync(app, "xrdp");
+        try
+        {
+            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException)
+        {
+        }
+
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("clipboard shared", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the second connection");
+        await Task.Delay(500);
+        Assert.IsFalse(app.IsShown("ConfirmText"), "the clipboard notice is shown once");
+    }
+
+    [TestMethod]
     public async Task Rdp_opens_a_saved_session_and_fits_the_tab()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
@@ -4098,6 +4148,7 @@ public sealed partial class AcceptanceTests
         // The drawer opens and closes over the connected desktop: the remote
         // display keeps its size and the tab never says it is resizing.
         string rdpStatus = app.Text("StatusLine");
+        Assert.IsFalse(rdpStatus.Contains("certificate not verified", StringComparison.Ordinal), "a direct RDP connection is not tunnel-warned");
         await app.ShowDrawerAsync();
         await Task.Delay(500);
         await app.HideDrawerAsync();
@@ -4613,6 +4664,7 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(30),
             "the rdp tunnel connection");
 
+        StringAssert.Contains(app.Text("StatusLine"), "certificate not verified", "the tunnel certificate is named");
         Match match = Regex.Match(app.Text("StatusLine"), @" · via modern \(:(\d+)\)");
         Assert.IsTrue(match.Success, app.Text("StatusLine"));
         int tunnelPort = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
@@ -4927,6 +4979,7 @@ public sealed partial class AcceptanceTests
                   app.Text("StatusLine").Contains(" · via modern (:", StringComparison.Ordinal),
             TimeSpan.FromSeconds(30),
             "the rdp tunnel connection");
+        StringAssert.Contains(app.Text("StatusLine"), "certificate not verified", "the tunnel certificate is named");
         Match match = Regex.Match(app.Text("StatusLine"), @" · via modern \(:(\d+)\)");
         Assert.IsTrue(match.Success, app.Text("StatusLine"));
         int tunnelPort = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);

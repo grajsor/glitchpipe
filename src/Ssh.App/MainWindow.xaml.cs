@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     private bool _openingOverlay;
     private string _announcedQuestion = string.Empty;
     private string _crashNoticed = string.Empty;
+    private bool _rdpClipboardNoticed;
 
     /// <summary>
     /// Every pill title's width, set from <see cref="TabStripLayout.TitleWidth"/>
@@ -590,6 +591,33 @@ public partial class MainWindow : Window
 
     // -------------------------------------------------- settings, import, export
 
+    /// <summary>The first RDP connect with clipboard sharing says what that means.</summary>
+    public void NoticeRdpClipboard(string host)
+    {
+        WindowPlacement? saved = WindowPlacement.Load();
+        _rdpClipboardNoticed = saved?.RdpClipboardNoticed ?? _rdpClipboardNoticed;
+        if (_rdpClipboardNoticed)
+        {
+            return;
+        }
+
+        _rdpClipboardNoticed = true;
+        try
+        {
+            WindowPlacement placement = WindowPlacement.Load() ?? WindowPlacement.FromWindow(this);
+            WindowPlacement.Save(placement with { RdpClipboardNoticed = true });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The notice is not worth failing the connect for.
+        }
+
+        Ask(
+            $"clipboard shared with {host} · the remote desktop can read what you copy",
+            "OK",
+            () => { });
+    }
+
     private void ShowCrashNotice()
     {
         string? report = CrashReport.Newest();
@@ -600,6 +628,7 @@ public partial class MainWindow : Window
 
         WindowPlacement? placement = WindowPlacement.Load();
         _crashNoticed = placement?.CrashNoticed ?? string.Empty;
+        _rdpClipboardNoticed = placement?.RdpClipboardNoticed ?? false;
         string name = Path.GetFileName(report);
         if (string.Equals(name, _crashNoticed, StringComparison.Ordinal))
         {
@@ -947,7 +976,11 @@ public partial class MainWindow : Window
 
         try
         {
-            WindowPlacement.Save(WindowPlacement.FromWindow(this) with { CrashNoticed = _crashNoticed });
+            WindowPlacement.Save(WindowPlacement.FromWindow(this) with
+            {
+                CrashNoticed = _crashNoticed,
+                RdpClipboardNoticed = _rdpClipboardNoticed,
+            });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -96,6 +96,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private Action<string>? _rdpTunnelLost;
     private string _rdpJumpName = string.Empty;
     private string _rdpVia = string.Empty;
+    private bool _rdpClipboard;
     private TerminalControl? _terminal;
     private HwndHost? _terminalHost;
     private IntPtr _terminalHwnd;
@@ -1759,6 +1760,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         _rdpVia = via;
+        _rdpClipboard = session.Rdp.Clipboard;
 
         var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default);
         if (RdpControl.RdpServerProblem() is { } controlProblem)
@@ -1813,7 +1815,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ConnectButton.IsEnabled = true;
             StopBusy();
             ClearBadge();
-            SetStatus(_rdpVia.Length > 0 ? $"{text} · via {_rdpVia}" : text, DimBrush);
+            string status = text;
+            if (_rdpClipboard)
+            {
+                status += " · clipboard shared";
+            }
+
+            if (_rdpVia.Length > 0)
+            {
+                status += " · certificate not verified";
+            }
+
+            SetStatus(
+                _rdpVia.Length > 0 ? $"{status} · via {_rdpVia}" : status,
+                _rdpVia.Length > 0 ? WarnBrush : DimBrush);
+            if (_rdpClipboard && Window.GetWindow(this) is MainWindow window)
+            {
+                window.NoticeRdpClipboard(TargetField.Text.Trim());
+            }
+
             return;
         }
 
