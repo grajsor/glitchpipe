@@ -980,8 +980,15 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Minimum_window_fits_the_connect_row_and_status_line()
     {
-        (AppDriver app, Term _) = await ConnectedAsync();
-        await using (app)
+        await using AppDriver app = await StartAsync();
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("EnvironmentField"), Short, "the advanced options");
+        app.SetValue("EnvironmentField", "FKSHH_NOT_ACCEPTED=1");
+        using var taken = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        taken.Start();
+        int takenPort = ((System.Net.IPEndPoint)taken.LocalEndpoint).Port;
+        app.SetValue("ForwardsField", $"L {takenPort}:127.0.0.1:2222");
+        _ = await app.ConnectAsync(Modern, password: Password);
         {
             // UI Automation works in physical pixels; the window minimum is in DIPs.
             double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
@@ -1009,8 +1016,14 @@ public sealed partial class AcceptanceTests
 
             Inside("StatusLine");
             string status = app.Text("StatusLine");
+            string help = app.Get("StatusLine").Current.HelpText;
             Note($"status at 900 px: {status}");
             Assert.IsTrue(status.Length > 80, "the long status line is still the full text (ellipsized on screen)");
+            StringAssert.StartsWith(status, "connected · env not accepted", "the refused variable is visible first");
+            Assert.IsTrue(status.IndexOf("fwd failed", StringComparison.Ordinal) is >= 0 and < 120, "the failed forward is in the first 120 characters");
+            Assert.IsTrue(status.Contains('…'), "the visible fingerprint is shortened");
+            StringAssert.Matches(help, new System.Text.RegularExpressions.Regex("SHA256:[A-Za-z0-9+/=]{40,}"), "the whole fingerprint is in HelpText");
+            Assert.IsTrue(help.Length > status.Length, "the whole line is in HelpText");
 
             await app.ExitAsync();
             await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the connect row after exit");
@@ -1789,7 +1802,8 @@ public sealed partial class AcceptanceTests
         using var x = new FakeXServer();
         app.SetValue("X11Field", $"127.0.0.1:{x.Number}");
         string status = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
-        StringAssert.EndsWith(status, $" · zlib · fwd L {forward} · env not accepted: FKSHH_NOT_ACCEPTED");
+        StringAssert.Contains(status, " · env not accepted: FKSHH_NOT_ACCEPTED");
+        StringAssert.Contains(status, $" · zlib · fwd L {forward}");
         StringAssert.Contains(status, $" · X11 to 127.0.0.1:{x.Number}");
         using (var client = new System.Net.Sockets.TcpClient())
         {

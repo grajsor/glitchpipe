@@ -948,9 +948,12 @@ as leaving the page did. A missing or invalid file means the defaults.
   It is a popup, so it can sit over the native terminal.
 - **Mouse** is reported to programs that ask (tmux, vim, htop), SGR or
   legacy encoding.
-- **Status line:** the negotiated key exchange, cipher, host-key algorithm,
-  fingerprint, terminal type and grid size, then `zlib`, forwards and refused
-  variables when there are any.
+- **Status line:** `connected`, then any warnings first (`env not accepted`,
+  `fwd failed`, agent/X11 refused, an exposed forward), then the key exchange,
+  cipher, host-key algorithm with a **short** fingerprint, terminal type and
+  grid size, then `zlib`, active forwards and the `via jump`/`via proxy`
+  wording. The whole line, including the full fingerprint, is the `ToolTip`
+  and UI Automation `HelpText`; the visible line stays one row.
 - **Output path:** the session's reader thread feeds the control directly,
   which parses synchronously: that is the backpressure. No timer, queue or UI
   hop. SSH.NET's receive thread is paused above 1 MiB unread, so a slow
