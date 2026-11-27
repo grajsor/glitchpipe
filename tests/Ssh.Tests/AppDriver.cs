@@ -927,6 +927,8 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public bool HasExited => _process.HasExited;
 
+    public int ExitCode => _process.ExitCode;
+
     // ----------------------------------------------------------- terminal
 
     private static readonly PropertyCondition TerminalCondition = new(AutomationElement.ClassNameProperty, "WPFTermControl");

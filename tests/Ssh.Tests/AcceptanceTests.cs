@@ -1015,6 +1015,44 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_crash_writes_a_report_and_the_next_start_says_so()
+    {
+        string crashDirectory = Path.Combine(_directory, "crash");
+        var crashEnv = new Dictionary<string, string>
+        {
+            ["SSH_TEST_CRASH"] = "ui",
+            ["SSH_CRASH_DIR"] = crashDirectory,
+        };
+        await using (AppDriver app = await StartAsync(crashEnv))
+        {
+            await AppDriver.WaitAsync(() => app.HasExited, TimeSpan.FromSeconds(10), "the crash to end the app");
+            Assert.AreEqual(3, app.ExitCode, "the fatal exit code");
+        }
+
+        string[] reports = Directory.GetFiles(crashDirectory, "crash-*.txt");
+        Assert.AreEqual(1, reports.Length, "one report");
+        string reportText = File.ReadAllText(reports[0]);
+        StringAssert.Contains(reportText, "InvalidOperationException");
+        Assert.IsFalse(reportText.Contains(Password, StringComparison.Ordinal), "no password in the report");
+
+        var noticeEnv = new Dictionary<string, string> { ["SSH_CRASH_DIR"] = crashDirectory };
+        await using (AppDriver app = await StartAsync(noticeEnv))
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the crash notice");
+            string notice = app.Text("ConfirmText");
+            StringAssert.Contains(notice, "the last session ended with an error · report in");
+            Assert.IsTrue(notice.Contains(reports[0], StringComparison.Ordinal));
+            app.ConfirmCancel();
+        }
+
+        await using (AppDriver app = await StartAsync(noticeEnv))
+        {
+            await Task.Delay(1000);
+            Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is noticed only once");
+        }
+    }
+
+    [TestMethod]
     public async Task Settings_import_and_export_open_on_first_use()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), """

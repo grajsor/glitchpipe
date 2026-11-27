@@ -104,6 +104,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | `Show Advanced`: a bad environment line is refused; zlib, keepalive, a local forward and X11 reach the server; the status line shows `zlib`, the forward, X11 and the refused variable; a Move to then Edit keeps all of it in the form | `Advanced_options_reach_the_server_and_are_kept` |
 | A forward bound beyond the default is shown with its bind; the form warns `exposed beyond this machine` for a non-loopback bind, and the status lists it; a loopback alias is shown without the warning | `Forwards_beyond_loopback_are_shown_and_warned`, `PortForwardTests` |
 | The import sheet opens before scanning; an oversized SecureCRT file is skipped with one note | `SecureCRT_skips_an_oversized_file`; sheet-first timing manual/next round |
+| A fatal crash writes one report and exits 3; the next start shows the notice once; no password is in the report | `A_crash_writes_a_report_and_the_next_start_says_so`, `CrashReportTests` |
 | An export with more than 1,000,000 PBKDF2 iterations is refused before deriving; exactly 1,000,000 still decrypts | `An_iteration_count_over_the_ceiling_is_refused_before_deriving`, `The_ceiling_itself_still_decrypts` |
 | Compression negotiates `zlib@openssh.com` and 200 000 lines arrive intact; off unless asked | `LiveTests.Compression_negotiates_zlib_and_output_survives` |
 | Environment variables are sent after `COLORTERM`; refused names are reported | `LiveTests.Environment_is_sent_and_refusals_are_named` |

@@ -8,7 +8,7 @@ namespace Ssh.App;
 /// The window's normal bounds and maximized state, in <c>window.json</c> (state,
 /// not a setting). The test seam is <c>SSH_WINDOW</c>.
 /// </summary>
-public sealed record WindowPlacement(double Left, double Top, double Width, double Height, bool Maximized)
+public sealed record WindowPlacement(double Left, double Top, double Width, double Height, bool Maximized, string? CrashNoticed = null)
 {
     public const double DefaultWidth = 1280;
     public const double DefaultHeight = 840;

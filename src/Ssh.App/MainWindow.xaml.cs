@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -30,6 +31,7 @@ public partial class MainWindow : Window
     private bool _closeConfirmed;
     private bool _openingOverlay;
     private string _announcedQuestion = string.Empty;
+    private string _crashNoticed = string.Empty;
 
     /// <summary>
     /// Every pill title's width, set from <see cref="TabStripLayout.TitleWidth"/>
@@ -46,7 +48,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = this;
         _ = new TabStripDrag(TabStrip, MoveTab);
-        TabStrip.LayoutUpdated += (_, _) => UpdateStripLayout();
+        TabStrip.SizeChanged += (_, _) => RequestStripLayout();
         _drawerContent = new SessionDrawer();
         _drawer = new Overlay(this, ContentArea, _drawerContent, OverlayKind.Drawer)
         {
@@ -62,7 +64,11 @@ public partial class MainWindow : Window
         _drawerContent.ImportRequested += OpenImport;
         _drawerContent.ExportRequested += OpenExport;
 
-        Loaded += async (_, _) => await OpenStartupTabsAsync();
+        Loaded += async (_, _) =>
+        {
+            ShowCrashNotice();
+            await OpenStartupTabsAsync();
+        };
     }
 
     // ---------------------------------------------------------------- drawer
@@ -187,6 +193,23 @@ public partial class MainWindow : Window
     /// <see cref="TabStripLayout.MinTitle"/>, then the strip scrolls and
     /// <c>+</c> stays pinned at its right end (PLAN.md 7).
     /// </summary>
+    private bool _stripLayoutPending;
+
+    private void RequestStripLayout()
+    {
+        if (_stripLayoutPending)
+        {
+            return;
+        }
+
+        _stripLayoutPending = true;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            _stripLayoutPending = false;
+            UpdateStripLayout();
+        });
+    }
+
     private void UpdateStripLayout()
     {
         double available = StripArea.ActualWidth;
@@ -353,7 +376,15 @@ public partial class MainWindow : Window
         Tabs.Add(view);
         TabInfos.Add(new TabInfo(view));
         TabHostsGrid.Children.Add(view);
+        view.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SessionView.TabTitle))
+            {
+                RequestStripLayout();
+            }
+        };
         SelectTab(view);
+        RequestStripLayout();
 
         if (launcher)
         {
@@ -408,6 +439,7 @@ public partial class MainWindow : Window
 
         Tabs.Move(from, to);
         TabInfos.Move(from, to);
+        RequestStripLayout();
     }
 
     /// <summary>
@@ -439,6 +471,7 @@ public partial class MainWindow : Window
         TabInfos.Remove(TabInfos.First(info => ReferenceEquals(info.View, view)));
         TabHostsGrid.Children.Remove(view);
         view.DisposeSession();
+        RequestStripLayout();
 
         if (Tabs.Count == 0)
         {
@@ -557,6 +590,48 @@ public partial class MainWindow : Window
 
     // -------------------------------------------------- settings, import, export
 
+    private void ShowCrashNotice()
+    {
+        string? report = CrashReport.Newest();
+        if (report is null)
+        {
+            return;
+        }
+
+        WindowPlacement? placement = WindowPlacement.Load();
+        _crashNoticed = placement?.CrashNoticed ?? string.Empty;
+        string name = Path.GetFileName(report);
+        if (string.Equals(name, _crashNoticed, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _crashNoticed = name;
+        try
+        {
+            WindowPlacement.Save((placement ?? WindowPlacement.FromWindow(this)) with { CrashNoticed = name });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A notice is not worth failing the start for.
+        }
+
+        Ask(
+            $"the last session ended with an error · report in {report}",
+            "Open Folder",
+            () =>
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{report}\"") { UseShellExecute = true });
+                }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    // Explorer not available; the path is in the line.
+                }
+            });
+    }
+
     private void EnsureSettings()
     {
         if (_settingsCard is not null)
@@ -574,6 +649,8 @@ public partial class MainWindow : Window
             {
                 tab.SettingsChanged();
             }
+
+            RequestStripLayout();
         };
         _settingsContent = content;
         _settingsCard = card;
@@ -870,7 +947,7 @@ public partial class MainWindow : Window
 
         try
         {
-            WindowPlacement.Save(WindowPlacement.FromWindow(this));
+            WindowPlacement.Save(WindowPlacement.FromWindow(this) with { CrashNoticed = _crashNoticed });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
