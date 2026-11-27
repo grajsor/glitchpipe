@@ -394,15 +394,17 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ### Build
 
 ```powershell
-.\build.ps1                    # dotnet test, then publish .\Ssh.App.exe into this folder
+.\build.ps1                    # build, publish .\Ssh.App.exe into this folder, then test
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -Acceptance        # then the 53 non-Regression UI acceptance tests (opens windows)
 .\build.ps1 -Acceptance -Full  # all 67, with the 14 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
-then tests, publishes the single-file exe and copies it to the repository root
-as `Ssh.App.exe` (gitignored). After that, a plain
+builds the solution, publishes the single-file exe and copies it to the
+repository root as `Ssh.App.exe` (gitignored). It then runs the tests; with
+`-Acceptance` the unit/live suite runs behind the UI tests, and the two tests
+that stop the fixture run last in their own process. After that, a plain
 `dotnet build ssh.slnx -c Release` works too. The build has no warnings:
 warnings are errors. What each step does, publishing by hand and the
 dependency report are in [TOOLING.md](TOOLING.md).

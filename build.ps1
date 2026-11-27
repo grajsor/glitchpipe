@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
 # build.ps1 - test, publish, and put Ssh.App.exe in this folder.
 #
-#   .\build.ps1              # dotnet test (live tests need the WSL fixture), then publish
+#   .\build.ps1              # build, publish .\Ssh.App.exe, then run the tests
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 #   .\build.ps1 -Acceptance        # then the 53 non-Regression UI acceptance tests (opens windows)
