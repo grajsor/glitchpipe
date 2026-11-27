@@ -1,8 +1,25 @@
 diff --git a/src/Renci.SshNet/Channels/ChannelSession.cs b/src/Renci.SshNet/Channels/ChannelSession.cs
-index 47442d7..176a165 100644
+index 47442d7..d38611d 100644
 --- a/src/Renci.SshNet/Channels/ChannelSession.cs
 +++ b/src/Renci.SshNet/Channels/ChannelSession.cs
-@@ -139,6 +139,20 @@ public bool SendPseudoTerminalRequest(string environmentVariable, uint columns,
+@@ -1,4 +1,4 @@
+-﻿using System;
++using System;
+ using System.Collections.Generic;
+ using System.Globalization;
+ using System.Threading;
+@@ -37,6 +37,10 @@ internal sealed class ChannelSession : ClientChannel, IChannelSession
+ 
+         private bool _channelRequestSuccess;
+ 
++        // The gate a forwarding request will open when its success reply is
++        // handled; cleared by OnSuccess/OnFailure or when the send throws.
++        private string _pendingForwardingGate;
++
+         /// <summary>
+         /// Initializes a new instance of the <see cref="ChannelSession"/> class.
+         /// </summary>
+@@ -139,6 +143,28 @@ public bool SendPseudoTerminalRequest(string environmentVariable, uint columns,
              return _channelRequestSuccess;
          }
  
@@ -14,22 +31,76 @@ index 47442d7..176a165 100644
 +        /// </returns>
 +        public bool SendAgentForwardingRequest()
 +        {
-+            _ = _channelRequestResponse.Reset();
-+            SendMessage(new ChannelRequestMessage(RemoteChannelNumber, new AgentForwardingRequestInfo()));
-+            WaitOnHandle(_channelRequestResponse);
-+            return _channelRequestSuccess;
++            _pendingForwardingGate = Messages.Connection.AgentChannelOpenInfo.Name;
++            try
++            {
++                _ = _channelRequestResponse.Reset();
++                SendMessage(new ChannelRequestMessage(RemoteChannelNumber, new AgentForwardingRequestInfo()));
++                WaitOnHandle(_channelRequestResponse);
++                return _channelRequestSuccess;
++            }
++            finally
++            {
++                _pendingForwardingGate = null;
++            }
 +        }
 +
          /// <summary>
          /// Sends the X11 forwarding request.
          /// </summary>
+@@ -151,10 +177,18 @@ public bool SendPseudoTerminalRequest(string environmentVariable, uint columns,
+         /// </returns>
+         public bool SendX11ForwardingRequest(bool isSingleConnection, string protocol, byte[] cookie, uint screenNumber)
+         {
+-            _ = _channelRequestResponse.Reset();
+-            SendMessage(new ChannelRequestMessage(RemoteChannelNumber, new X11ForwardingRequestInfo(isSingleConnection, protocol, cookie, screenNumber)));
+-            WaitOnHandle(_channelRequestResponse);
+-            return _channelRequestSuccess;
++            _pendingForwardingGate = Messages.Connection.X11ChannelOpenInfo.Name;
++            try
++            {
++                _ = _channelRequestResponse.Reset();
++                SendMessage(new ChannelRequestMessage(RemoteChannelNumber, new X11ForwardingRequestInfo(isSingleConnection, protocol, cookie, screenNumber)));
++                WaitOnHandle(_channelRequestResponse);
++                return _channelRequestSuccess;
++            }
++            finally
++            {
++                _pendingForwardingGate = null;
++            }
+         }
+ 
+         /// <summary>
+@@ -301,6 +335,14 @@ protected override void OnSuccess()
+         {
+             base.OnSuccess();
+ 
++            // Open on the receive path, before the waiting caller is released
++            // and before any later channel-open message is handled.
++            if (_pendingForwardingGate is { } gateName)
++            {
++                ForwardingGates.Open(Session, gateName);
++                _pendingForwardingGate = null;
++            }
++
+             _channelRequestSuccess = true;
+             _ = _channelRequestResponse?.Set();
+         }
+@@ -312,6 +354,7 @@ protected override void OnFailure()
+         {
+             base.OnFailure();
+ 
++            _pendingForwardingGate = null;
+             _channelRequestSuccess = false;
+             _ = _channelRequestResponse?.Set();
+         }
 diff --git a/src/Renci.SshNet/Channels/ChannelStreamForwarding.cs b/src/Renci.SshNet/Channels/ChannelStreamForwarding.cs
 new file mode 100644
-index 0000000..38a10a9
+index 0000000..f6d6e93
 --- /dev/null
 +++ b/src/Renci.SshNet/Channels/ChannelStreamForwarding.cs
-@@ -0,0 +1,106 @@
-+﻿using System;
+@@ -0,0 +1,116 @@
++using System;
 +using System.IO;
 +using System.Net.Sockets;
 +
@@ -71,6 +142,16 @@ index 0000000..38a10a9
 +        public override ChannelTypes ChannelType
 +        {
 +            get { return _channelType; }
++        }
++
++        /// <summary>
++        /// Refuses a channel the server opened before the forwarding request was
++        /// accepted, without touching the local agent or X server.
++        /// </summary>
++        /// <param name="reasonCode">An SSH_OPEN_* reason code.</param>
++        public void Refuse(uint reasonCode)
++        {
++            SendMessage(new ChannelOpenFailureMessage(RemoteChannelNumber, "forwarding was not accepted", reasonCode, "en"));
 +        }
 +
 +        /// <summary>
@@ -152,6 +233,68 @@ index cd5e0ed..0d4abf8 100644
 +        AuthAgent
      }
  }
+diff --git a/src/Renci.SshNet/ForwardingGate.cs b/src/Renci.SshNet/ForwardingGate.cs
+new file mode 100644
+index 0000000..3c7b4d2
+--- /dev/null
++++ b/src/Renci.SshNet/ForwardingGate.cs
+@@ -0,0 +1,24 @@
++using System.Threading;
++
++namespace Renci.SshNet
++{
++    /// <summary>
++    /// One server-opened forwarding channel type's permission. It starts closed:
++    /// a channel that arrives before the server accepted the forwarding request
++    /// is refused, and the success reply opens it on the receive path.
++    /// </summary>
++    internal sealed class ForwardingGate
++    {
++        private int _open;
++
++        public bool IsOpen
++        {
++            get { return Volatile.Read(ref _open) != 0; }
++        }
++
++        public void Open()
++        {
++            Volatile.Write(ref _open, 1);
++        }
++    }
++}
+diff --git a/src/Renci.SshNet/ForwardingGates.cs b/src/Renci.SshNet/ForwardingGates.cs
+new file mode 100644
+index 0000000..26dd928
+--- /dev/null
++++ b/src/Renci.SshNet/ForwardingGates.cs
+@@ -0,0 +1,26 @@
++using System.Collections.Concurrent;
++using System.Runtime.CompilerServices;
++
++namespace Renci.SshNet
++{
++    internal static class ForwardingGates
++    {
++        private static readonly ConditionalWeakTable<ISession, ConcurrentDictionary<string, ForwardingGate>> Gates = new();
++
++        public static ForwardingGate Register(ISession session, string channelName)
++        {
++            var gates = Gates.GetOrCreateValue(session);
++            var gate = new ForwardingGate();
++            gates[channelName] = gate;
++            return gate;
++        }
++
++        public static void Open(ISession session, string channelName)
++        {
++            if (Gates.TryGetValue(session, out var gates) && gates.TryGetValue(channelName, out var gate))
++            {
++                gate.Open();
++            }
++        }
++    }
++}
 diff --git a/src/Renci.SshNet/GssapiWithMicAuthenticationMethod.cs b/src/Renci.SshNet/GssapiWithMicAuthenticationMethod.cs
 new file mode 100644
 index 0000000..2a50427
@@ -920,10 +1063,24 @@ index ac548b2..458715b 100644
          /// Creates a "forwarded-tcpip" SSH channel.
          /// </summary>
 diff --git a/src/Renci.SshNet/SshClient.cs b/src/Renci.SshNet/SshClient.cs
-index 331ccaf..d3633e1 100644
+index 331ccaf..9e55845 100644
 --- a/src/Renci.SshNet/SshClient.cs
 +++ b/src/Renci.SshNet/SshClient.cs
-@@ -148,6 +148,61 @@ protected override void OnDisconnecting()
+@@ -1,4 +1,4 @@
+-﻿#nullable enable
++#nullable enable
+ using System;
+ using System.Collections.Generic;
+ using System.IO;
+@@ -6,6 +6,7 @@
+ using System.Text;
+ 
+ using Renci.SshNet.Common;
++using Renci.SshNet.Messages.Connection;
+ 
+ namespace Renci.SshNet
+ {
+@@ -148,6 +149,72 @@ protected override void OnDisconnecting()
              }
          }
  
@@ -962,6 +1119,10 @@ index 331ccaf..d3633e1 100644
 +
 +            var session = Session ?? throw new SshConnectionException("Client not connected.");
 +
++            // The gate starts closed; the request's success reply opens it on the
++            // receive path. A channel that arrives before that is refused.
++            var gate = ForwardingGates.Register(session, channelName);
++
 +            // Inbound channel opens are otherwise accepted only once a remote forward asked for them.
 +            session.RegisterMessage("SSH_MSG_CHANNEL_OPEN");
 +            session.ChannelOpenReceived += (sender, e) =>
@@ -976,7 +1137,14 @@ index 331ccaf..d3633e1 100644
 +                {
 +                    using (var channel = session.CreateChannelStreamForwarding(channelType, message.LocalChannelNumber, message.InitialWindowSize, message.MaximumPacketSize))
 +                    {
-+                        channel.Bind(open);
++                        if (gate.IsOpen)
++                        {
++                            channel.Bind(open);
++                        }
++                        else
++                        {
++                            channel.Refuse(ChannelOpenFailureMessage.AdministrativelyProhibited);
++                        }
 +                    }
 +                });
 +            };
@@ -1003,14 +1171,14 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/version.json b/version.json
-index 47fd8a1..1c56e32 100644
+index 47fd8a1..7b723ce 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.1",
++  "version": "2026.0.1-fkshh.2",
    "assemblyVersion": {
      "precision": "revision"
    },

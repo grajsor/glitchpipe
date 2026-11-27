@@ -122,7 +122,8 @@ commit, with `external/sshnet/fkshh.patch` (Kerberos: `IGssapiContext`,
 `GssapiWithMicAuthenticationMethod`, messages 60–66; agent and X11
 forwarding: `SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent-req@openssh.com` request, and server-opened
-`auth-agent@openssh.com` and `x11` channels bound to a stream), as package `SSH.NET 2026.0.1-fkshh.1`,
+`auth-agent@openssh.com` and `x11` channels bound to a stream; a successful
+forwarding request opens the gate before any later message), as package `SSH.NET 2026.0.1-fkshh.2`,
 the only source for SSH.NET (`nuget.config`). The patch is written to be
 offered upstream; what upstream takes leaves it.
 
@@ -364,7 +365,9 @@ that server can too while the session lasts. Keys never leave the agent.
   channel only.
 - The status line says `agent forwarded`, in `Warn`, while it is on, and
   `agent forwarding refused` when the server said no (`AllowAgentForwarding
-  no`).
+  no`). A channel that arrives before the success reply is refused with
+  `SSH_OPEN_ADMINISTRATIVELY_PROHIBITED` and never reaches the agent, so the
+  refusal is true in effect as well as in the status line.
 - `forwardAgent` in `sessions.json`; per session, with no settings-page
   default, so it is always a choice for that server.
 
@@ -383,7 +386,9 @@ server on this PC (VcXsrv, X410), reached at TCP port 6000 + the number, as
 - The local X server must accept local clients without its own cookie
   (VcXsrv with access control off, X410 as installed).
 - The status line says `X11 to localhost:0`, in `Warn`, or `X11 forwarding
-  refused` (`X11Forwarding no`).
+  refused` (`X11Forwarding no`). A channel that arrives before the success
+  reply is refused administratively and never reaches the X server; the
+  one-time cookie alone is not the gate.
 - `x11` in `sessions.json`; per session.
 
 ### 3.12 Kerberos delegation

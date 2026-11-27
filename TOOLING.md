@@ -111,8 +111,10 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   version (`Version`, shown as `v0.1` in the header).
 - **Packages:** `SSH.NET` comes only from `external/sshnet/packages`
   (`nuget.config` maps it there): upstream 2026.0.1, fetched by commit, with
-  `external/sshnet/fkshh.patch` (Kerberos, agent and X11 forwarding).
-  Changing the patch means a new package version in three places (the
+  `external/sshnet/fkshh.patch` (Kerberos, agent and X11 forwarding; fkshh.2
+  also gates a forwarded channel on the request's success reply, so a server
+  that refused forwarding cannot open one). Changing the patch means a new
+  package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
   NuGet caches by id and version. Everything else comes from nuget.org at an
   exact version: `CI.Microsoft.Terminal.Wpf` (the terminal control), MSTest.
