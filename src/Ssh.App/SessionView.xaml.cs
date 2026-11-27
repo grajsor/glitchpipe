@@ -1761,6 +1761,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _rdpVia = via;
 
         var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default);
+        if (RdpControl.RdpServerProblem() is { } controlProblem)
+        {
+            ShowConnectScreen();
+            ShowMessage(controlProblem, "Bad");
+            return false;
+        }
+
         var view = new RdpView();
         view.StatusChanged += OnRdpStatus;
         view.Ended += OnRdpEnded;

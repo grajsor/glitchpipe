@@ -450,6 +450,13 @@ instead of stretched: a resize sets the remote resolution.
   directly would skip the marshalling where such bugs live (a `ref bool` that
   meant "stop").
 
+- **Only the system control:** the ProgID is resolved through the merged
+  `HKCR` view COM uses, and the CLSID's `InprocServer32` path, expanded and
+  normalised, must equal `%SystemRoot%\System32\mstscax.dll`
+  (case-insensitive). Anything else — a per-user `HKCU` hijack, a network path
+  — fails the tab before the password is set:
+  `the RDP control is not the system's (…) · not connecting`. System32 is
+  writable by administrators only; no runtime signature check is needed.
 - **Saved fields:** name, folder, host, port (default 3389), user (`empty`
   always asks; `DOMAIN\user` and `user@domain` are typed as is), startup,
   `jump`, and `rdp`:
@@ -1178,6 +1185,7 @@ seam that fails on purpose one second after the window appears.
 | A proxy password leaks through the URL or the file | the URL takes no password; it is typed or in Credential Manager |
 | A jump host's tunnel gets trusted in place of the target | the target's host key is checked under the target's own name |
 | An RDP tab keeps the app alive after close | the tunnel and control are disposed before the tab is removed, on tab and window close; only a disposal from inside an RDP event is deferred |
+| A per-user registry entry substitutes a different RDP control | its InprocServer32 must be the system mstscax.dll; otherwise the tab refuses before the password |
 | A forwarded agent signs for whoever is root on the server | off by default, per session only, and shown in `Warn` in the status line while on |
 | Anyone on the server reaches the local X server through the forwarding | only connections with the session's one-time cookie get through; off by default and shown in `Warn` |
 | A delegated Kerberos ticket is used by whoever is root on the server | off by default, per session, and shown in `Warn` |
