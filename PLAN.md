@@ -1020,6 +1020,11 @@ as leaving the page did. A missing or invalid file means the defaults.
   first match). Otherwise the form's host field has the focus, as before. Tabs
   made for a purpose do not open it: Open in New Tab, Edit or New Session into
   a new tab, Duplicate tab, startup sessions.
+- **Screen readers:** the status line and the header question are polite live
+  regions (`AutomationProperties.LiveSetting`); one helper raises
+  `LiveRegionChanged` when a tab enters `asks`, `failed`, `closed` or
+  `retrying`, and when a question appears, only for a changed announcement.
+  Never per output chunk; there is no setting to turn it off this round.
 - **Questions are asked in the app:** deleting a saved session, closing a
   connected tab and closing the window with connected tabs ask in the
   **header bar**, over the tab pills, at its right end by the caption

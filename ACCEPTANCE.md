@@ -161,6 +161,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A new tab is a launcher: it opens the drawer with the filter focused when there are saved sessions; typing narrows the tree and Enter opens the first match in that tab; Escape, a click on the form or New Session leaves the host field focused and empty; Enter on no match does nothing; with no saved sessions a new tab has no drawer | `A_new_tab_opens_the_drawer_as_a_launcher` |
 | Folders: an empty one is created and survives a restart; an existing name selects that folder; a 41-character name is refused; Move to moves a session; rename (F2 and the menu, typed and Enter, as a keyboard does) and merge; Delete Folder ungroups without a question and loses no session or saved password; a collapsed folder stays collapsed when the drawer closes and opens | `Drawer_folders_create_move_rename_and_ungroup` |
 | Every control in the drawer, the settings card and both sheets has an accessible name; Up/Down/Left/Right/Enter/F2/Delete work in the tree; the drawer fits at 900 × 520 | `Drawer_keyboard_and_names` |
+| The status line and header question are polite live regions; the WPF peer reads `Polite`, and state changes/questions raise one announcement | `AccessibilityTests.LiveSetting_polite_is_read_by_the_wpf_peer`; manual NVDA item |
 | `~/.ssh/config` is parsed like OpenSSH (agrees with `ssh -G`); `Match exec` never runs | `SshConfigTests` |
 | The import preview: notes, refusals, duplicates, one write, the config untouched | `Import_from_ssh_config` |
 | An import clash: same connection is `already saved` (also as its `name (2)` copy), another is renamed `name (2)`, jump hosts follow | `SessionImportTests`, `Import_from_ssh_config` |
@@ -283,6 +284,11 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **The activity dot's look at 100 % and 150 %:** 6 px, an `Ok` ring while quiet, a filled `Acc` dot for new output, 6 px before the title and 6 px from it; it is legible against both a quiet and the active pill.
 - [ ] **A truncated tab title's hover scroll:** after 0.7 s it runs left at 60 px/s to the end, pauses 1 s, runs back, pauses, and repeats while the pointer stays; leaving the pill or pressing or dragging it stops at once and restores the `…`; a title that fits never moves; after a tab is dragged to a new place its title still scrolls; it scrolls the same with Windows' animation effects off (as in a Remote Desktop session), and the pill has no tooltip.
 - [ ] **A screen reader** reads the folder, row and field names.
+- [ ] **NVDA announcements:** an asking tab, a lost connection and the header
+      question are each announced once; a flood in the terminal does not
+      announce per chunk. (The managed UI Automation client on this .NET
+      throws for the `LiveSetting` property itself; the XAML sets `Polite` and
+      the WPF peer test covers the mapping.)
 - [ ] **Window chrome:** snap (`Win+Left/Right`), the system menu
       (`Alt+Space`), `Alt+F4` with connected tabs asks.
 - [ ] **Reduced motion, the other state:** flip Windows' animation effects and

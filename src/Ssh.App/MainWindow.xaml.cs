@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -26,6 +27,7 @@ public partial class MainWindow : Window
     private Action? _onConfirm;
     private bool _closeConfirmed;
     private bool _openingOverlay;
+    private string _announcedQuestion = string.Empty;
 
     /// <summary>
     /// Every pill title's width, set from <see cref="TabStripLayout.TitleWidth"/>
@@ -459,9 +461,21 @@ public partial class MainWindow : Window
     {
         _onConfirm = onYes;
         ConfirmText.Text = question;
+        AutomationProperties.SetHelpText(ConfirmText, question);
         ConfirmYesButton.Content = yes;
         ConfirmBar.Visibility = Visibility.Visible;
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => ConfirmCancelButton.Focus());
+        bool announce = question != _announcedQuestion;
+        _announcedQuestion = question;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (announce)
+            {
+                AutomationPeer? peer = UIElementAutomationPeer.FromElement(ConfirmText) ?? UIElementAutomationPeer.CreatePeerForElement(ConfirmText);
+                peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+            }
+
+            ConfirmCancelButton.Focus();
+        });
     }
 
     private void ConfirmYes_Click(object sender, RoutedEventArgs e)
@@ -480,6 +494,7 @@ public partial class MainWindow : Window
     private void HideConfirm()
     {
         _onConfirm = null;
+        _announcedQuestion = string.Empty;
         ConfirmBar.Visibility = Visibility.Collapsed;
     }
 

@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
@@ -43,6 +44,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool _hasActivity;
     private bool _isActive;
     private string _stateWord = string.Empty;
+    private string _announcedState = string.Empty;
     private bool _connected;
     private enum TypedSecretKind
     {
@@ -2926,6 +2928,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         HasBadge = true;
         _stateWord = text is "asks" or "retrying" or "closed" or "failed" ? text : string.Empty;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
+        AnnounceState(_stateWord);
     }
 
     private void ClearBadge()
@@ -2933,7 +2936,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         BadgeText = string.Empty;
         HasBadge = false;
         _stateWord = string.Empty;
+        _announcedState = string.Empty;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
+    }
+
+    /// <summary>A state transition is announced once; never per output chunk.</summary>
+    private void AnnounceState(string word)
+    {
+        if (word == _announcedState || word is not ("asks" or "failed" or "closed" or "retrying"))
+        {
+            return;
+        }
+
+        _announcedState = word;
+        AutomationPeer? peer = UIElementAutomationPeer.FromElement(StatusText) ?? UIElementAutomationPeer.CreatePeerForElement(StatusText);
+        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private void StartBusy()

@@ -2293,6 +2293,10 @@ public sealed partial class AcceptanceTests
             // Closing the window asks in the header with the count; Cancel keeps it.
             app.Close();
             Assert.AreEqual("1 session open · close it?", await app.WaitConfirmAsync());
+            // The managed UIAutomationClient on this .NET throws for property
+            // 30135 (see MAINTENANCE-2-RESULT.md); the XAML sets Polite and the
+            // manual NVDA item covers it. The accessible text is still asserted.
+            StringAssert.Contains(app.Get("ConfirmText").Current.HelpText, "close", "the question is readable");
             AssertQuestionSitsByTheCaptionButtons(app);
             app.ConfirmCancel();
             await Task.Delay(300);

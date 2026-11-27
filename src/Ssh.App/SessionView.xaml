@@ -483,7 +483,8 @@
                        Style="{StaticResource Status}"
                        VerticalAlignment="Center"
                        Text="not connected"
-                       automation:AutomationProperties.AutomationId="StatusLine" />
+                       automation:AutomationProperties.AutomationId="StatusLine"
+                       automation:AutomationProperties.LiveSetting="Polite" />
             <Button x:Name="CancelConnectButton"
                     Grid.Column="1"
                     Content="Cancel"
