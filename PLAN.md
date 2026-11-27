@@ -955,7 +955,11 @@ as leaving the page did. A missing or invalid file means the defaults.
   (their state word is enough). The pill's `ItemStatus` carries it too, as
   `off · new output` beside the active tab's `on` and a quiet tab's `off`.
   The signal is raised once per transition by the terminal bridge's reader
-  thread (6), so a flood in a background tab only queues one UI dispatch.
+  thread (6), so a flood in a background tab only queues one UI dispatch, and
+  the active tab marks its output seen as it arrives, so a flood in the tab
+  being watched raises nothing at all. Which programs take the alternate
+  screen is theirs to decide: htop does, while procps `top` redraws the normal
+  screen, so a background `top` lights the dot.
 - **A new tab is a launcher:** a tab made by `+`, `Ctrl+Shift+T`, the app
   starting without startup sessions, or the last tab closing opens the drawer
   (4.2) with its filter focused when `sessions.json` reads and has at least one

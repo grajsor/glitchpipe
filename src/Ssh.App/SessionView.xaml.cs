@@ -172,12 +172,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 {
                     PasteBox.IsOpen = false;
                 }
-                else
-                {
-                    // You are looking at the tab now: old output is not news.
-                    HasActivity = false;
-                    _bridge.ClearActivity();
-                }
+
+                // Watched, its output is seen as it arrives and raises nothing;
+                // left, the next output lights it (PLAN.md 6 "Output path").
+                ResetActivity();
 
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
             }
@@ -1022,8 +1020,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _disposed = true;
         StopReconnect();
         _connected = false;
-        HasActivity = false;
-        _bridge.ClearActivity();
+        ResetActivity();
         _bridge.Session = null;
         if (_mouseFilter is not null)
         {
@@ -1411,8 +1408,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _bridge.Session = session;
         _connected = true;
         _connecting = false;
-        HasActivity = false;
-        _bridge.ClearActivity();
+        ResetActivity();
         RefreshActivityDot();
         StopBusy();
         ConnectButton.IsEnabled = true;
@@ -1595,8 +1591,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             _connected = true;
             _connecting = false;
-            HasActivity = false;
-            _bridge.ClearActivity();
+            ResetActivity();
             RefreshActivityDot();
             ConnectButton.IsEnabled = true;
             StopBusy();
@@ -1637,8 +1632,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         _connected = false;
         _connecting = false;
-        HasActivity = false;
-        _bridge.ClearActivity();
+        ResetActivity();
         RefreshActivityDot();
         ConnectButton.IsEnabled = true;
         StopBusy();
@@ -2505,9 +2499,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     // ------------------------------------------------------------------- state
 
     /// <summary>
-    /// The session's reader thread says normal-screen output arrived. Only the
-    /// first chunk after a clear reaches here; the tab queues one UI item for
-    /// it and an active tab just clears the flag (PLAN.md 6 "Output path").
+    /// The session's reader thread says normal-screen output arrived in a tab
+    /// that was not being watched. Only the first chunk after the tab was left
+    /// reaches here, and it queues one UI item (PLAN.md 6 "Output path").
     /// </summary>
     private void OnActivityArrived()
     {
@@ -2516,10 +2510,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        // Reading the flag on the reader thread too keeps output that arrived
-        // while the tab was active from lighting it after a switch away: a
-        // queued event for an active tab only clears the bridge.
-        bool wasActive = IsActive;
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
         {
             if (_disposed)
@@ -2527,15 +2517,35 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return;
             }
 
-            if (wasActive || IsActive)
+            // Raised just before the tab became active: it is seen now, and
+            // stays seen (no further events) while it is watched.
+            if (IsActive)
             {
-                _bridge.ClearActivity();
+                _bridge.MarkActivitySeen();
             }
             else
             {
                 HasActivity = true;
             }
         });
+    }
+
+    /// <summary>
+    /// No news on the tab. An active tab marks its output seen, so a flood in
+    /// the tab being watched raises nothing; any other tab is cleared, so its
+    /// next normal-screen output lights it.
+    /// </summary>
+    private void ResetActivity()
+    {
+        HasActivity = false;
+        if (IsActive)
+        {
+            _bridge.MarkActivitySeen();
+        }
+        else
+        {
+            _bridge.ClearActivity();
+        }
     }
 
     /// <summary>The dot follows connecting, disconnecting and the RDP surface.</summary>
@@ -2560,8 +2570,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _session = null;
             _bridge.Session = null;
             _connected = false;
-            HasActivity = false;
-            _bridge.ClearActivity();
+            ResetActivity();
             RefreshActivityDot();
             if (session is not null)
             {

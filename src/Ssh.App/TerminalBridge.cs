@@ -564,8 +564,15 @@ public sealed class TerminalBridge : ITerminalConnection
         }
     }
 
-    /// <summary>The tab has seen the activity: new normal-screen output raises the event again.</summary>
+    /// <summary>The tab was left: the next normal-screen output raises the event again.</summary>
     public void ClearActivity() => Interlocked.Exchange(ref _activity, 0);
+
+    /// <summary>
+    /// The tab is being watched: its output is seen as it arrives, so nothing is
+    /// raised (no UI round-trip, not even one at a time) until
+    /// <see cref="ClearActivity"/> when the tab is left.
+    /// </summary>
+    public void MarkActivitySeen() => Interlocked.Exchange(ref _activity, 1);
 
     /// <summary>Text for the terminal that did not come from the remote.</summary>
     public void Show(string text)

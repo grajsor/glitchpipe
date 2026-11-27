@@ -251,6 +251,32 @@ public sealed class TerminalBridgeTests
         Assert.AreEqual(2, events, "after clearing, the next output signals once more");
     }
 
+    /// <summary>
+    /// The active tab marks its output seen, so a flood in the tab being
+    /// watched (the usual case) raises nothing at all: no UI round-trip per
+    /// chunk, not even one at a time. Switching away clears it.
+    /// </summary>
+    [TestMethod]
+    public void A_tab_being_watched_raises_nothing_until_it_is_left()
+    {
+        var bridge = new TerminalBridge();
+        int events = 0;
+        bridge.ActivityArrived += () => events++;
+        byte[] chunk = "x\n"u8.ToArray();
+
+        bridge.MarkActivitySeen();
+        for (int i = 0; i < 10_000; i++)
+        {
+            bridge.Output(chunk);
+        }
+
+        Assert.AreEqual(0, events, "output in the watched tab raises nothing");
+
+        bridge.ClearActivity();
+        bridge.Output(chunk);
+        Assert.AreEqual(1, events, "after the tab is left, the next output signals once");
+    }
+
     [TestMethod]
     public void Alternate_screen_output_is_not_activity()
     {

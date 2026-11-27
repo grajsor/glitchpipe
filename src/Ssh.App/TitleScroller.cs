@@ -180,7 +180,21 @@ public static class TitleScroller
             _title.ToolTip = _title.Text;
         }
 
-        private void OnUnloaded(object sender, RoutedEventArgs e) => Detach();
+        /// <summary>
+        /// Unloaded (a drag reorder can move a pill out of the tree and back):
+        /// let go of everything, the state marker included, and attach again
+        /// when the title is loaded once more. Detaching only this scroller
+        /// left the marker set, so the title never scrolled again.
+        /// </summary>
+        private void OnUnloaded(object sender, RoutedEventArgs e)
+        {
+            TitleScroller.Detach(_title);
+            if (GetEnabled(_title))
+            {
+                _title.Loaded -= OnLoaded;
+                _title.Loaded += OnLoaded;
+            }
+        }
 
         private void OnEnter(object sender, System.Windows.Input.MouseEventArgs e)
         {
