@@ -134,7 +134,7 @@ public sealed class KnownHosts
                 bool revoked = false;
                 if (line[0] == '@')
                 {
-                    int space = line.IndexOf(' ', StringComparison.Ordinal);
+                    int space = line.IndexOfAny([' ', '\t']);
                     if (space < 0)
                     {
                         continue;

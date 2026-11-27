@@ -162,6 +162,54 @@ public sealed class KnownHostsTests
     }
 
     [TestMethod]
+    public void Tab_separated_revoked_marker_rejects_the_matching_key()
+    {
+        byte[] blob = Blob(6, 6, 7);
+        var hosts = new KnownHosts(Write($"@revoked\texample.com ssh-ed25519 {Convert.ToBase64String(blob)}\n"));
+
+        Assert.AreEqual(KnownHostsState.Revoked, hosts.Check("example.com", 22, "ssh-ed25519", blob).State);
+    }
+
+    [TestMethod]
+    public void Tab_separated_revoked_marker_beats_an_earlier_known_entry()
+    {
+        byte[] blob = Blob(6, 6, 8);
+        string file =
+            $"example.com ssh-ed25519 {Convert.ToBase64String(blob)}\n" +
+            $"@revoked\texample.com ssh-ed25519 {Convert.ToBase64String(blob)}\n";
+        var hosts = new KnownHosts(Write(file));
+
+        Assert.AreEqual(KnownHostsState.Revoked, hosts.Check("example.com", 22, "ssh-ed25519", blob).State);
+    }
+
+    [TestMethod]
+    public void Revoked_marker_accepts_a_run_of_whitespace()
+    {
+        byte[] blob = Blob(6, 6, 9);
+        var hosts = new KnownHosts(Write($"@revoked\t \texample.com ssh-ed25519 {Convert.ToBase64String(blob)}\n"));
+
+        Assert.AreEqual(KnownHostsState.Revoked, hosts.Check("example.com", 22, "ssh-ed25519", blob).State);
+    }
+
+    [TestMethod]
+    public void A_line_that_only_starts_with_revoked_is_not_a_marker()
+    {
+        byte[] blob = Blob(7, 7, 1);
+        var hosts = new KnownHosts(Write($"@revokedx example.com ssh-ed25519 {Convert.ToBase64String(blob)}\n"));
+
+        Assert.AreEqual(KnownHostsState.Unknown, hosts.Check("example.com", 22, "ssh-ed25519", blob).State);
+    }
+
+    [TestMethod]
+    public void Tab_separated_cert_authority_marker_is_ignored()
+    {
+        byte[] blob = Blob(7, 7, 2);
+        var hosts = new KnownHosts(Write($"@cert-authority\texample.com ssh-ed25519 {Convert.ToBase64String(blob)}\n"));
+
+        Assert.AreEqual(KnownHostsState.Unknown, hosts.Check("example.com", 22, "ssh-ed25519", blob).State);
+    }
+
+    [TestMethod]
     public void Cert_authority_marker_is_ignored()
     {
         byte[] blob = Blob(7, 7, 7);

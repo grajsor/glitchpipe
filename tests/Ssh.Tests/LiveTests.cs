@@ -1405,6 +1405,34 @@ public sealed class LiveTests
     }
 
     [TestMethod]
+    public async Task A_tab_separated_revoked_key_fails_hard()
+    {
+        string path = NewKnownHostsPath();
+        (Session first, _) = await OpenShellAsync(ModernPort, PasswordAuth(), path, _ => true);
+        await first.DisposeAsync();
+
+        string line = File.ReadAllLines(path)
+            .First(candidate => candidate.StartsWith($"[{TestHost}]:{ModernPort} ", StringComparison.Ordinal));
+        File.AppendAllText(path, $"@revoked\t{line}\n");
+
+        bool asked = false;
+        SshConnectException? error = await ConnectFailureAsync(
+            ModernPort,
+            PasswordAuth(),
+            path,
+            _ =>
+            {
+                asked = true;
+                return true;
+            });
+
+        Assert.IsNotNull(error);
+        StringAssert.Contains(error.Message, "host key for");
+        StringAssert.Contains(error.Message, "is revoked");
+        Assert.IsFalse(asked, "a revoked key is a hard failure, never a prompt");
+    }
+
+    [TestMethod]
     public async Task Changed_host_key_fails_without_a_prompt()
     {
         byte[] other = new byte[32];
