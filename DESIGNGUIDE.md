@@ -1465,8 +1465,13 @@ field's own focus border shows.
   Escape cancels). Both are ordinary text fields (7.2), one row tall.
 - **The drag:** a session row dragged past Windows' drag distance becomes a
   ghost under the pointer — the row's name in a `RowSel` box with a `BtnLine`
-  border (`DrawerDragGhost`) — and the folder header the drop would target gets
-  the `RowSel` background. The gesture moves nothing until the drop.
+  border (`DrawerDragGhost`). A `⤒ no folder` bar (`DrawerNoFolderBar`: `Input`
+  fill, `BtnLine` border, 5 px radius) covers the filter while the drag lasts.
+  Exactly one target is lit `RowSel`: the folder header the drop would move the
+  session to, or the bar when the drop would take it out of its folder; rows
+  lose their hover and selection colours meanwhile, so nothing else can be
+  read as a target. Near the tree's top or bottom edge (24 px) the tree
+  scrolls. The gesture moves nothing until the drop.
 - **Import… and Export…** close the drawer and open a **sheet** over the whole
   content area: `Panel`, a 1 px `Line` border, 16 px padding. Not
   light-dismissed — only `Cancel`, Escape outside a field, or finishing closes
@@ -1494,9 +1499,10 @@ Escape or a click outside closes it and drops the edits.
 ### 16.5 The header bar's questions
 
 Closing a connected tab and closing the window with connected tabs replace the
-tab pills with one line: the question in `Warn` (`close this session?`,
-`2 sessions open · close all?`), the action (`Close`, `Close All`) and
-`Cancel`, the default (Escape too). Deleting a saved session is asked in the
+tab pills with one line, right-aligned against the caption buttons (10 px
+from Minimize), so the window's × and its answer are close together: the
+question in `Warn` (`close this session?`, `2 sessions open · close all?`), the
+action (`Close`, `Close All`) and `Cancel`, the default (Escape too). Deleting a saved session is asked in the
 drawer's own message line (16.3). Never over the terminal: WPF cannot draw on
 the native window, and the terminal never resizes for a question.
 

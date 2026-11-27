@@ -1888,6 +1888,7 @@ public sealed partial class AcceptanceTests
             // Closing the window asks in the header with the count; Cancel keeps it.
             app.Close();
             Assert.AreEqual("1 session open · close it?", await app.WaitConfirmAsync());
+            AssertQuestionSitsByTheCaptionButtons(app);
             app.ConfirmCancel();
             await Task.Delay(300);
             Assert.IsFalse(app.HasExited);
@@ -2134,6 +2135,62 @@ public sealed partial class AcceptanceTests
             await app.DragAsync(app.DrawerSessionRow("pi")!, 0, 0);
             Assert.AreEqual("home", SessionFolder(app, "pi"), "a drag released where it started moves nothing");
 
+            // Out of a folder: the "no folder" bar shows over the filter during
+            // a drag, and letting go on it takes the session out. Letting go on
+            // the empty space below the rows moves nothing (it used to mean no
+            // folder, a thin strip that was hard to hit and showed nothing).
+            async Task DragPiToAsync(Func<Rect> target, Func<Task>? whileDragging = null)
+            {
+                bool started = false;
+                for (int attempt = 1; attempt <= 3 && !started; attempt++)
+                {
+                    app.BringToFront();
+                    await Task.Delay(150);
+                    Rect from = app.DrawerSessionRow("pi")!.Current.BoundingRectangle;
+                    Rect to = target();
+                    await app.DragAsync(
+                        app.DrawerSessionRow("pi")!,
+                        (to.X + (to.Width / 2)) - (from.X + (from.Width / 2)),
+                        (to.Y + (to.Height / 2)) - (from.Y + (from.Height / 2)),
+                        whileHeld: async () =>
+                        {
+                            try
+                            {
+                                await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, TimeSpan.FromSeconds(2), "the drag ghost");
+                                started = true;
+                            }
+                            catch (TimeoutException)
+                            {
+                                Note($"the drawer drag of pi: the posted press did not reach the app (attempt {attempt} of 3)");
+                                return;
+                            }
+
+                            if (whileDragging is not null)
+                            {
+                                await whileDragging();
+                            }
+                        });
+                }
+
+                Assert.IsTrue(started, "the drawer drag of pi never started");
+            }
+
+            Rect tree = app.Get("DrawerTree").Current.BoundingRectangle;
+            await DragPiToAsync(() => new Rect(tree.X + (tree.Width / 2) - 1, tree.Bottom - 12, 2, 2));
+            await Task.Delay(300);
+            Assert.AreEqual("home", SessionFolder(app, "pi"), "letting go below the rows moves nothing");
+            Assert.IsFalse(app.IsShown("DrawerNoFolderBar"), "the bar is gone after the drag");
+
+            await DragPiToAsync(
+                () => app.Get("DrawerFilter").Current.BoundingRectangle,
+                whileDragging: () =>
+                {
+                    Assert.IsTrue(app.IsShown("DrawerNoFolderBar"), "the no-folder bar shows during a drag");
+                    return Task.CompletedTask;
+                });
+            await AppDriver.WaitAsync(() => SessionFolder(app, "pi") == string.Empty, Short, "pi out of home through the bar");
+            await app.MoveSavedToAsync("pi", "home"); // back, for the steps below
+
             // Rename lab to spare with F2, then spare onto home from the menu: merged.
             AutomationElement lab = app.DrawerFolderRow("lab")
                 ?? throw new InvalidOperationException("lab is not in the drawer");
@@ -2249,6 +2306,22 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(10),
             $"{from} renamed to {to} in the file");
         Assert.IsTrue(app.IsShown("SessionDrawer"), "the drawer stays open after a rename");
+    }
+
+    /// <summary>
+    /// The header's question sits at its right end, by the caption buttons:
+    /// after a click on the window's ×, its answer is a short move away, not
+    /// across the whole header. Cancel ends within 48 DIP of Minimize.
+    /// </summary>
+    internal static void AssertQuestionSitsByTheCaptionButtons(AppDriver app)
+    {
+        double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+        Rect cancel = app.Get("ConfirmCancelButton").Current.BoundingRectangle;
+        Rect yes = app.Get("ConfirmYesButton").Current.BoundingRectangle;
+        Rect minimize = app.Get("MinimizeButton").Current.BoundingRectangle;
+        double gap = (minimize.Left - cancel.Right) / scale;
+        Assert.IsTrue(gap >= 0 && gap <= 48, $"the question's Cancel ends {gap:0} DIP left of Minimize, not right by the caption buttons");
+        Assert.IsTrue(yes.Right <= cancel.Left, "the action comes before Cancel");
     }
 
     internal static string[] FileFolders(AppDriver app)

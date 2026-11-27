@@ -676,13 +676,17 @@ windows of their own, and a click there used to close the drawer or the card
 - **Move to** in a session's row menu lists `no folder` and every folder by
   name, the session's own disabled; the move is one write.
 - **Dragging:** a session row pressed and moved past Windows' drag distance
-  follows the pointer as a ghost (the row's name in a `RowSel` box); the
-  folder header the drop would target is highlighted `RowSel`. Dropping it on
-  a folder header or on a row inside a folder moves it there; dropping it on a
-  top-level row or on the empty space below the tree moves it to no folder;
-  dropping it where it started, outside the tree (the filter, the footer, the
-  terminal), Escape, or losing the mouse does nothing. One
-  write per move. A collapsed folder under a drag opens after 0.7 s. The
+  follows the pointer as a ghost (the row's name in a `RowSel` box), and a
+  `⤒ no folder` bar shows over the filter. Exactly one thing lights up
+  (`RowSel`), what a drop there would do: the folder header a row or header
+  means, or the bar. Dropping it on a folder header or on a row inside a
+  folder moves it there; dropping it on the bar or on a session without a
+  folder takes it out of its folder; dropping it anywhere else (the empty
+  space below the rows, the footer, the terminal), where it started, Escape,
+  or losing the mouse does nothing. Sessions show no hover or selection
+  colour during a drag. Held near the tree's top or bottom edge, the drag
+  scrolls the tree. One write per move. A collapsed folder under a drag opens
+  after 0.7 s. The
   gesture is the app's own (preview mouse events and mouse capture, as the tab
   strip's), not OLE drag and drop.
 - **The keyboard:** Up/Down move through rows and headers, Left/Right collapse
@@ -941,8 +945,10 @@ as leaving the page did. A missing or invalid file means the defaults.
   a new tab, Duplicate tab, startup sessions.
 - **Questions are asked in the app:** deleting a saved session, closing a
   connected tab and closing the window with connected tabs ask in the
-  **header bar**, over the tab pills: the question in `Warn`, an action
-  (`Delete`, `Close`, `Close All`) and `Cancel`, the default (Escape too).
+  **header bar**, over the tab pills, at its right end by the caption
+  buttons (so the answer to the window's × is a short move away): the
+  question in `Warn`, an action (`Delete`, `Close`, `Close All`) and
+  `Cancel`, the default (Escape too).
   Not over the terminal: WPF cannot draw on the native window, and the
   terminal never resizes for a question.
 - **The one exception** is the unknown host-key prompt: a native dialog with
