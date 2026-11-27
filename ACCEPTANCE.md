@@ -103,6 +103,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A new default terminal size reaches a connected tab at once; a session's own size wins; the interface font is applied in place; a size of 99 is refused; `Ctrl`+wheel zooms | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | `Show Advanced`: a bad environment line is refused; zlib, keepalive, a local forward and X11 reach the server; the status line shows `zlib`, the forward, X11 and the refused variable; a Move to then Edit keeps all of it in the form | `Advanced_options_reach_the_server_and_are_kept` |
 | A forward bound beyond the default is shown with its bind; the form warns `exposed beyond this machine` for a non-loopback bind, and the status lists it; a loopback alias is shown without the warning | `Forwards_beyond_loopback_are_shown_and_warned`, `PortForwardTests` |
+| The import sheet opens before scanning; an oversized SecureCRT file is skipped with one note | `SecureCRT_skips_an_oversized_file`; sheet-first timing manual/next round |
 | Compression negotiates `zlib@openssh.com` and 200 000 lines arrive intact; off unless asked | `LiveTests.Compression_negotiates_zlib_and_output_survives` |
 | Environment variables are sent after `COLORTERM`; refused names are reported | `LiveTests.Environment_is_sent_and_refusals_are_named` |
 | Local and SOCKS5 forwards reach the server side; a remote forward brings a connection back; a taken port is named and the session stays | `LiveTests` (`Local_and_dynamic_…`, `A_remote_forward_…`, `A_forward_that_cannot_listen_…`) |

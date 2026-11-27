@@ -787,6 +787,13 @@ Every source is only read, never written, and nothing in it is executed.
   `key path is on a network share · not checked here`, and a device path is
   `key path not supported: …`.
 
+The sheet opens before it scans. Its message line says `reading ssh config…`,
+`reading PuTTY…` or `reading SecureCRT…` while the read and plan run off the
+UI thread, and the import action stays off; Cancel or Escape drops the late
+result. SecureCRT enumeration skips inaccessible folders and reparse points,
+stops at 16 levels, and skips files over 1 MiB with one
+`some SecureCRT files could not be read · skipped` note.
+
 #### `~/.ssh/config`
 
 `%USERPROFILE%\.ssh\config`:
