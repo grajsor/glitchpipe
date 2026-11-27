@@ -412,6 +412,10 @@ server on this PC (VcXsrv, X410), reached at TCP port 6000 + the number, as
   that cookie: only then is the local X server dialled, with the cookie
   stripped, so it sees an ordinary local client. Anything else closes the
   channel without reaching the X server.
+- At most **16** open X11 channels per session. The 17th factory call gets a
+  stream that ends at once, closing that channel without touching the
+  display; a slot is released when the channel stream is disposed. The status
+  line is unchanged; the first refusal is traced, not shown.
 - The local X server must accept local clients without its own cookie
   (VcXsrv with access control off, X410 as installed).
 - The status line says `X11 to localhost:0`, in `Warn`, or `X11 forwarding
