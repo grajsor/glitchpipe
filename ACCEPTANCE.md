@@ -15,7 +15,7 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # tests, publish, then the 53 non-Regression acceptance tests
+.\build.ps1 -Acceptance               # build, publish, then the 53 non-Regression acceptance tests
 .\build.ps1 -Acceptance -Full         # all 67, with the 14 long-running core tests
 ```
 

@@ -157,7 +157,7 @@ self-contained.
 |---|---|---|
 | Unit and live | `dotnet test ssh.slnx -c Release` | live tests: the WSL fixture, else Inconclusive |
 | One class or test | `dotnet test ssh.slnx -c Release --no-build --filter "FullyQualifiedName~<Name>"` | |
-| Acceptance (UI) | `.\build.ps1 -Acceptance [-Full]` | the fixture, a connected unlocked desktop |
+| Acceptance (UI) | `.\build.ps1 -Acceptance [-Full]` | the fixture, a connected desktop (locked is fine: the two posted-drag tests skip) |
 | One UI test | see below | the same |
 | Windows host | see [Windows host tests](#windows-host-tests) | a Windows RDP host |
 | Smoke | `pwsh -File smoke.ps1 -Exe .\Ssh.App.exe` | the published exe |
@@ -173,10 +173,10 @@ dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter "Nam
 
 The UI tests drive the real exe through UI Automation and messages posted to
 its own windows, never the keyboard or mouse; but their windows take focus,
-so keep hands off while they run, and run them on a connected, unlocked
-desktop (a disconnected one fails the native-dialog tests). Tests only see
-public types: there is no `InternalsVisibleTo`, so a type a test needs is
-public.
+so keep hands off while they run, and run them on a connected desktop. A
+locked one is fine — the two posted-drag tests skip (ACCEPTANCE.md) — while a
+disconnected one fails the native-dialog tests. Tests only see public types:
+there is no `InternalsVisibleTo`, so a type a test needs is public.
 
 ### The fixture
 
