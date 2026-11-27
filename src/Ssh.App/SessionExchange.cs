@@ -40,6 +40,11 @@ public sealed class SessionSecrets
     public IReadOnlyDictionary<string, string> Decrypt(string passphrase)
     {
         ArgumentNullException.ThrowIfNull(passphrase);
+        if (Iterations > SessionExchange.MaxIterations)
+        {
+            throw new InvalidDataException("the export's passphrase settings are not supported");
+        }
+
         byte[] key = SessionExchange.DeriveKey(passphrase, Salt, Iterations);
         byte[] plain = new byte[Data.Length];
         try
@@ -92,7 +97,7 @@ public static class SessionExchange
 
     /// <summary>Bounds for a file's iteration count: below is too weak to trust, above is a stall.</summary>
     public const int MinIterations = 100_000;
-    public const int MaxIterations = 10_000_000;
+    public const int MaxIterations = 1_000_000;
 
     /// <summary>An export file larger than this is not read.</summary>
     public const long MaxFileBytes = 4 * 1024 * 1024;

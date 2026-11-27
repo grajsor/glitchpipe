@@ -834,7 +834,10 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   `{"passwords":{"<credential target>":"…"}}` (session targets and
   `proxy:…` targets), with the key from PBKDF2-SHA256 of the passphrase,
   600,000 iterations and a 16-byte salt; a file's count must be
-  100,000–10,000,000. Nothing outside `secrets` says which sessions have one.
+  100,000–1,000,000. A higher count is refused as damaged before any
+  derivation: a future stronger format needs a new file `version`, never a
+  silent higher count. The export and import key work runs off the UI thread;
+  the sheet says `encrypting…` while it does. Nothing outside `secrets` says which sessions have one.
 - **Importing passwords:** a file with `secrets` shows `import saved
   passwords` (ticked) and a passphrase box. The passphrase is checked before
   anything is written: a wrong one (or a damaged file) imports nothing and

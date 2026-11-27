@@ -185,7 +185,7 @@ public partial class ExportSheet : UserControl
             : "the file has no passwords: password sessions ask for theirs on the first connect";
     }
 
-    private void ExportSessions_Click(object sender, RoutedEventArgs e)
+    private async void ExportSessions_Click(object sender, RoutedEventArgs e)
     {
         List<SavedSession> sessions = _exportRows.Where(row => row.Selected).Select(row => row.Session).ToList();
         if (sessions.Count == 0)
@@ -236,16 +236,22 @@ public partial class ExportSheet : UserControl
             return;
         }
 
+        ExportMessage.Text = "encrypting…";
+        UpdateExportState();
         try
         {
-            string text = SessionExchange.Write(sessions, passwords, include ? ExportPassphraseField.Password : null, DateTimeOffset.Now);
+            string passphrase = include ? ExportPassphraseField.Password : null!;
+            string text = await Task.Run(() => SessionExchange.Write(sessions, passwords, include ? passphrase : null, DateTimeOffset.Now));
             SessionExchange.WriteFile(dialog.FileName, text);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             ExportMessage.Text = ex.Message;
+            UpdateExportState();
             return;
         }
+
+        UpdateExportState();
 
         ClearExportPassphrase();
         string withPasswords = passwords is null ? string.Empty : $" with {passwords.Count} saved password(s)";
