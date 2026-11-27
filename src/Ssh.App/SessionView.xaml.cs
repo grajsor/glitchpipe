@@ -1448,6 +1448,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         var session = new Session();
         session.DataReceived += _bridge.Output;
         session.Closed += OnSessionClosed;
+        session.Backlog.Full += () => _bridge.Show("\r\n[input backlog full · some input was not sent]\r\n");
 
         try
         {

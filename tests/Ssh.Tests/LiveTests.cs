@@ -1227,6 +1227,38 @@ public sealed class LiveTests
     }
 
     [TestMethod]
+    public async Task A_server_that_stops_reading_bounds_the_input()
+    {
+        await using var relay = new TcpRelay(ModernPort);
+        (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), NewKnownHostsPath(), _ => true);
+        await using (session)
+        {
+            relay.Freeze();
+            int raised = 0;
+            session.Backlog.Full += () => Interlocked.Increment(ref raised);
+            long before = Process.GetCurrentProcess().PrivateMemorySize64;
+            byte[] chunk = new byte[64 * 1024];
+            var watch = Stopwatch.StartNew();
+            int refused = 0;
+            for (int i = 0; i < 1024; i++)
+            {
+                if (!session.Write(chunk, takeOwnership: true))
+                {
+                    refused++;
+                }
+            }
+
+            watch.Stop();
+            long growth = Process.GetCurrentProcess().PrivateMemorySize64 - before;
+
+            Assert.IsTrue(refused > 0, "the queue refuses once it is full");
+            Assert.AreEqual(1, raised, "the full message is raised once");
+            Assert.IsTrue(growth < 32 * 1024 * 1024, $"private bytes grew by {growth / (1024 * 1024)} MiB");
+            Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(2), $"writing took {watch.Elapsed}");
+        }
+    }
+
+    [TestMethod]
     public async Task Disposing_a_session_on_a_dead_socket_returns_at_once()
     {
         await using var relay = new TcpRelay(ModernPort);

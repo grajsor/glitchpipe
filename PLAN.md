@@ -971,6 +971,11 @@ as leaving the page did. A missing or invalid file means the defaults.
   which parses synchronously: that is the backpressure. No timer, queue or UI
   hop. SSH.NET's receive thread is paused above 1 MiB unread, so a slow
   terminal slows the server instead of filling memory.
+- **Input path:** writes queue in memory with an 8 MiB budget. A write over it
+  is refused, not queued, and the terminal says once
+  `[input backlog full · some input was not sent]`; the message returns after
+  the backlog drains below half. `TerminalBridge.Send` hands its already
+  encoded array over without a second copy. The UI thread never waits.
 - **Mode parser bound:** the app tracks mouse and paste modes itself. A CSI
   that cannot be a DECSET/DECRST (no `?` at entry, or an intermediate) is
   skipped to its final byte without being buffered, and a private sequence's

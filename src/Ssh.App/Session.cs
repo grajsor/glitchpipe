@@ -250,6 +250,9 @@ public sealed partial class Session : IAsyncDisposable
     /// <summary>Active forwards whose bind is not loopback: the status line must say so.</summary>
     public IReadOnlyList<string> ExposedForwards { get; private set; } = [];
 
+    /// <summary>The input queue's 8 MiB budget; a write over it is refused, not queued.</summary>
+    public InputBacklog Backlog { get; } = new(8 * 1024 * 1024);
+
     /// <summary>The server accepted agent forwarding (asked for with <see cref="ConnectOptions.ForwardAgent"/>).</summary>
     public bool AgentForwarded { get; private set; }
 
@@ -789,12 +792,38 @@ public sealed partial class Session : IAsyncDisposable
     /// Queues bytes for the remote. Never blocks: a large paste or a full
     /// remote window must not stall the caller (the UI thread).
     /// </summary>
-    public void Write(ReadOnlySpan<byte> data)
+    public bool Write(ReadOnlySpan<byte> data)
     {
-        if (_shell is not null && !data.IsEmpty)
+        if (_shell is null || data.IsEmpty)
         {
-            _ = _outgoing.Writer.TryWrite(data.ToArray());
+            return false;
         }
+
+        return Write(data.ToArray(), takeOwnership: true);
+    }
+
+    /// <summary>Hands an already-encoded array to the queue; ownership avoids a copy.</summary>
+    public bool Write(byte[] data, bool takeOwnership = false)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        if (_shell is null || data.Length == 0)
+        {
+            return false;
+        }
+
+        if (!Backlog.TryReserve(data.Length))
+        {
+            return false;
+        }
+
+        byte[] queued = takeOwnership ? data : data.ToArray();
+        if (!_outgoing.Writer.TryWrite(queued))
+        {
+            Backlog.Release(queued.Length);
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -840,9 +869,16 @@ public sealed partial class Session : IAsyncDisposable
         {
             await foreach (byte[] data in _outgoing.Reader.ReadAllAsync().ConfigureAwait(false))
             {
-                shell.Write(data, 0, data.Length);
-                // Write only fills ShellStream's buffer; Flush sends it.
-                shell.Flush();
+                try
+                {
+                    shell.Write(data, 0, data.Length);
+                    // Write only fills ShellStream's buffer; Flush sends it.
+                    shell.Flush();
+                }
+                finally
+                {
+                    Backlog.Release(data.Length);
+                }
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
@@ -898,8 +934,10 @@ public sealed partial class Session : IAsyncDisposable
 
         // The shell/client teardown can wait on the channel-close timeout, or
         // on a socket that is gone but not reset. Never do that on the caller's
-        // thread (the UI thread, for a tab close or the window close).
-        await Task.Run(() =>
+        // thread (the UI thread, for a tab close or the window close). A write
+        // loop blocked in Socket.Send can hold a ShellStream lock, so the
+        // cleanup is bounded too; process exit finishes an abandoned one.
+        Task cleanup = Task.Run(() =>
         {
             try
             {
@@ -921,7 +959,20 @@ public sealed partial class Session : IAsyncDisposable
 
             DisposeJump();
             DisposeKeys(keyFiles);
-        }).ConfigureAwait(false);
+        });
+
+        try
+        {
+            await cleanup.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            _ = cleanup.ContinueWith(
+                task => { _ = task.Exception; },
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
 
         _monitor?.Dispose();
         _monitor = null;
