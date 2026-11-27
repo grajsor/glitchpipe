@@ -1427,8 +1427,11 @@ saved sessions are the drawer's (16.3).
 `>_ ssh` or `Ctrl+Shift+O` slides the saved sessions out of the left edge of the
 content area, over the session: a popup 300 px wide and as tall as the content
 area, `Panel`, with a 1 px `Line` on its right edge. It slides in over 150 ms,
-ease-out (at once with Windows' animations off) and puts the keyboard in its
-filter.
+ease-out, and back out over 150 ms, ease-in (both at once with Windows'
+animations off; out at once when the window moves, resizes, minimizes or is
+left), and puts the keyboard in its filter. A folder's rename field is slim
+(the row's 28 px, 2 px inset), its text exactly where the name was; only the
+field's own focus border shows.
 
 ```
 ┌ saved sessions ────────────┐

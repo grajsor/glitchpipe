@@ -109,7 +109,7 @@
                                             <Trigger Property="IsSelected" Value="True">
                                                 <Setter TargetName="Row" Property="Background" Value="{StaticResource RowSel}" />
                                             </Trigger>
-                                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
                                                 <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Acc}" />
                                             </Trigger>
                                         </ControlTemplate.Triggers>
@@ -165,9 +165,14 @@
                                                    Foreground="{StaticResource Fg}"
                                                    TextTrimming="CharacterEllipsis"
                                                    VerticalAlignment="Center" />
+                                        <!-- Slim, so it fits the 28 px row: the name keeps its place
+                                             (border 1 + padding 4 = the -5 margin) and only the
+                                             field's own focus border shows, not the row's too. -->
                                         <TextBox x:Name="FolderRenameField"
                                                  Visibility="Collapsed"
-                                                 Margin="0,2"
+                                                 Margin="-5,2,0,2"
+                                                 Padding="4,0"
+                                                 VerticalContentAlignment="Center"
                                                  PreviewKeyDown="FolderRenameField_PreviewKeyDown"
                                                  LostKeyboardFocus="FolderRenameField_LostKeyboardFocus"
                                                  automation:AutomationProperties.Name="Folder name"

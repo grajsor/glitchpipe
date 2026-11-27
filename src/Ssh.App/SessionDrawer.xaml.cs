@@ -197,7 +197,10 @@ public partial class SessionDrawer : UserControl
 
     private void DrawerTree_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (DrawerTree.SelectedItem is not SessionTreeRow row)
+        // A folder's rename field lives inside its row, so its keys tunnel
+        // through here first: Enter, the arrows and F2 belong to the field.
+        // Taking them toggled the folder instead and the rename never saved.
+        if (e.OriginalSource is TextBox || DrawerTree.SelectedItem is not SessionTreeRow row)
         {
             return;
         }

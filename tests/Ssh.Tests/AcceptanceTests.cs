@@ -1224,7 +1224,7 @@ public sealed partial class AcceptanceTests
         // Open connects in the active new tab.
         await app.OpenSavedAsync("a");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the session to connect");
-        Assert.IsFalse(app.IsShown("SessionDrawer"), "Open closes the drawer");
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "Open closes the drawer");
 
         // Open in New Tab always adds a tab.
         await app.OpenSavedInNewTabAsync("a");
@@ -2144,16 +2144,11 @@ public sealed partial class AcceptanceTests
             AutomationElement field = app.DrawerFolderRenameField("lab")
                 ?? throw new InvalidOperationException("lab has no rename field");
             Assert.IsFalse(field.Current.IsOffscreen, "F2 opens the rename field in the row");
-            ((ValuePattern)field.GetCurrentPattern(ValuePattern.Pattern)).SetValue("spare");
-            await app.TypeIntoFocusAsync(string.Empty, enter: true);
+            await TypeFolderNameAsync(app, "spare");
             await AppDriver.WaitAsync(() => app.DrawerFolderRow("spare") is not null, Short, "the renamed folder");
             CollectionAssert.Contains(FileFolders(app), "spare");
 
-            await app.DrawerFolderMenuAsync("spare", "Rename");
-            AutomationElement merge = app.DrawerFolderRenameField("spare")
-                ?? throw new InvalidOperationException("spare has no rename field");
-            ((ValuePattern)merge.GetCurrentPattern(ValuePattern.Pattern)).SetValue("home");
-            await app.TypeIntoFocusAsync(string.Empty, enter: true);
+            await RenameFolderFromItsMenuAsync(app, "spare", "home");
             await AppDriver.WaitAsync(() => app.DrawerFolderRow("spare") is null, Short, "the merged folder");
             StringAssert.EndsWith(AppDriver.RowText(app.DrawerFolderRow("home")!), "home 4", "the merged folder's count");
             string[] merged = ["home", "work"];
@@ -2181,7 +2176,7 @@ public sealed partial class AcceptanceTests
                 () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
                 Short,
                 "nas connects with its saved password, never asked");
-            Assert.IsFalse(app.IsShown("SessionDrawer"), "Open closes the drawer");
+            await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "Open closes the drawer");
 
             // Collapse and expand with the chevron; the state survives closing and reopening.
             await app.MoveSavedToAsync("pi", "work");
@@ -2232,7 +2227,31 @@ public sealed partial class AcceptanceTests
         return document.RootElement.GetProperty("sessions").GetArrayLength();
     }
 
-    private static string[] FileFolders(AppDriver app)
+    /// <summary>
+    /// Types a folder name into the open rename field and presses Enter, as a
+    /// keyboard does (posted characters, no UI Automation value): the field
+    /// opens with its text selected, so typing replaces it. Setting the value
+    /// through UI Automation once hid that the tree took Enter from the field.
+    /// </summary>
+    private static Task TypeFolderNameAsync(AppDriver app, string name) => app.TypeIntoFocusAsync(name, enter: true);
+
+    /// <summary>Rename from the folder's menu, typed; waits until the file has the new name.</summary>
+    internal static async Task RenameFolderFromItsMenuAsync(AppDriver app, string from, string to)
+    {
+        await app.DrawerFolderMenuAsync(from, "Rename");
+        await AppDriver.WaitAsync(
+            () => app.DrawerFolderRenameField(from) is { } field && !field.Current.IsOffscreen && field.Current.HasKeyboardFocus,
+            TimeSpan.FromSeconds(10),
+            $"{from}'s rename field with the focus");
+        await TypeFolderNameAsync(app, to);
+        await AppDriver.WaitAsync(
+            () => FileFolders(app).Contains(to, StringComparer.OrdinalIgnoreCase) && !FileFolders(app).Contains(from, StringComparer.Ordinal),
+            TimeSpan.FromSeconds(10),
+            $"{from} renamed to {to} in the file");
+        Assert.IsTrue(app.IsShown("SessionDrawer"), "the drawer stays open after a rename");
+    }
+
+    internal static string[] FileFolders(AppDriver app)
     {
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
         return [.. document.RootElement.GetProperty("folders").EnumerateArray().Select(folder => folder.GetString() ?? string.Empty)];
@@ -4221,7 +4240,7 @@ public sealed partial class AcceptanceTests
             await app.OpenSavedAsync("term");
             await AcceptHostKeyAsync(app);
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the opened tab");
-            Assert.IsFalse(app.IsShown("SessionDrawer"), "the drawer closes");
+            await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closes");
             Term page = await app.ActiveTerminalAsync();
             await page.RunAsync("echo term-$TERM");
             await page.WaitForAsync("term-xterm");

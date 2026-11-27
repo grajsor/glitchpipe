@@ -40,6 +40,7 @@ public sealed class Overlay
     private IntPtr _popupHandle;
     private bool _open;
     private bool _hiddenWhileMinimized;
+    private int _generation;
     private double _nudge;
 
     public Overlay(Window window, FrameworkElement area, FrameworkElement content, OverlayKind kind)
@@ -103,6 +104,7 @@ public sealed class Overlay
         }
 
         _open = true;
+        _generation++; // a slide-out still running hides nothing now
         _content.LayoutUpdated += OnPopupLayout;
         Place();
         _popup.IsOpen = true;
@@ -129,7 +131,17 @@ public sealed class Overlay
         }
     }
 
-    public void Close()
+    /// <summary>
+    /// Closes the overlay. A drawer slides out the way it came, over 150 ms
+    /// (at once with Windows' animations off); it is closed from the first
+    /// moment, only still visible while it slides.
+    /// </summary>
+    public void Close() => Close(slide: true);
+
+    /// <summary>The window moved, resized, minimized or lost activation: gone at once, no slide over another app.</summary>
+    private void CloseNow() => Close(slide: false);
+
+    private void Close(bool slide)
     {
         if (!_open)
         {
@@ -139,9 +151,32 @@ public sealed class Overlay
         _open = false;
         _hiddenWhileMinimized = false;
         _content.LayoutUpdated -= OnPopupLayout;
-        _popup.IsOpen = false;
         _popupHandle = IntPtr.Zero;
-        _content.RenderTransform = Transform.Identity;
+        int generation = ++_generation;
+        if (slide && _kind == OverlayKind.Drawer && SystemParameters.ClientAreaAnimation && _popup.IsOpen)
+        {
+            var slideOut = new TranslateTransform(0, 0);
+            _content.RenderTransform = slideOut;
+            var animation = new DoubleAnimation(-_content.Width, SlideDuration)
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn },
+            };
+            animation.Completed += (_, _) =>
+            {
+                if (generation == _generation)
+                {
+                    _popup.IsOpen = false;
+                    _content.RenderTransform = Transform.Identity;
+                }
+            };
+            slideOut.BeginAnimation(TranslateTransform.XProperty, animation);
+        }
+        else
+        {
+            _popup.IsOpen = false;
+            _content.RenderTransform = Transform.Identity;
+        }
+
         _window.LocationChanged -= OnWindowMoved;
         _window.SizeChanged -= OnWindowResized;
         _window.StateChanged -= OnWindowStateChanged;
@@ -276,7 +311,7 @@ public sealed class Overlay
             return;
         }
 
-        Close();
+        CloseNow();
     }
 
     private void OnWindowResized(object sender, SizeChangedEventArgs e)
@@ -287,7 +322,7 @@ public sealed class Overlay
             return;
         }
 
-        Close();
+        CloseNow();
     }
 
     private void OnWindowStateChanged(object? sender, EventArgs e)
@@ -311,14 +346,14 @@ public sealed class Overlay
             return;
         }
 
-        Close();
+        CloseNow();
     }
 
     private void OnWindowDeactivated(object? sender, EventArgs e)
     {
         if (_kind != OverlayKind.Sheet)
         {
-            Close();
+            CloseNow();
         }
     }
 
