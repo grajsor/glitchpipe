@@ -315,15 +315,31 @@ public partial class MainWindow : Window
             return;
         }
 
+        var starts = new List<Task>();
         foreach (SavedSession session in startup)
         {
             if (AddTab() is { } view)
             {
-                await view.OpenSavedSessionAsync(session);
+                SavedSession started = session;
+                starts.Add(StartupTabAsync(view, started));
             }
         }
 
         SelectTab(Tabs[0]);
+        await Task.WhenAll(starts);
+
+        static async Task StartupTabAsync(SessionView view, SavedSession session)
+        {
+            try
+            {
+                await view.OpenSavedSessionAsync(session);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+            {
+                // The tab's own connect path reports the failure; one bad
+                // startup session must not become an unobserved task.
+            }
+        }
     }
 
     public ObservableCollection<SessionView> Tabs { get; } = [];

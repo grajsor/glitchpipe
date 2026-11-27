@@ -990,6 +990,31 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Startup_does_not_wait_for_an_unreachable_host()
+    {
+        await using var slow = new TcpRelay(2222, holdUpstream: true);
+        string hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ')[..2] is [string type, string blob] ? $"[127.0.0.1]:2222 {type} {blob}\n" : throw new InvalidOperationException();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), hostKey);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            sessions = new object[]
+            {
+                new { name = "a-slow", folder = "", host = "127.0.0.1", port = slow.Port, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "b-fast", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "both startup tabs are created");
+        AppDriver.Click(app.Pills()[1]);
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(10),
+            "the reachable tab connects while the first is held");
+    }
+
+    [TestMethod]
     public async Task Settings_import_and_export_open_on_first_use()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
