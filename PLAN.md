@@ -684,8 +684,9 @@ windows of their own, and a click there used to close the drawer or the card
   folder takes it out of its folder; dropping it anywhere else (the empty
   space below the rows, the footer, the terminal), where it started, Escape,
   or losing the mouse does nothing. Sessions show no hover or selection
-  colour during a drag. Held near the tree's top or bottom edge, the drag
-  scrolls the tree. One write per move. A collapsed folder under a drag opens
+  colour during a drag. Held within 40 px of the tree's top or bottom edge,
+  the drag scrolls the tree a row at a time, faster the closer to the edge
+  (a row every 150 ms at the zone's inner edge, every 40 ms at the edge). One write per move. A collapsed folder under a drag opens
   after 0.7 s. The
   gesture is the app's own (preview mouse events and mouse capture, as the tab
   strip's), not OLE drag and drop.

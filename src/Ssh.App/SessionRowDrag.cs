@@ -18,9 +18,12 @@ public sealed class SessionRowDrag
 {
     private static readonly TimeSpan ExpandDelay = TimeSpan.FromMilliseconds(700);
 
-    /// <summary>How close to the tree's top or bottom edge a drag scrolls it, and how fast.</summary>
-    private const double ScrollZone = 24;
-    private const double ScrollStep = 6;
+    /// <summary>How close to the tree's top or bottom edge a drag scrolls it.</summary>
+    private const double ScrollZone = 40;
+
+    /// <summary>A row every 150 ms at the zone's inner edge, every 40 ms against the tree's edge.</summary>
+    private static readonly TimeSpan SlowestScroll = TimeSpan.FromMilliseconds(150);
+    private static readonly TimeSpan FastestScroll = TimeSpan.FromMilliseconds(40);
 
     private readonly ListBox _tree;
     private readonly Panel _layer;
@@ -46,7 +49,7 @@ public sealed class SessionRowDrag
     {
         ArgumentNullException.ThrowIfNull(noFolderBar);
         _noFolderBar = noFolderBar;
-        _scrollTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(40) };
+        _scrollTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = SlowestScroll };
         _scrollTimer.Tick += OnScrollTick;
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(layer);
@@ -132,10 +135,15 @@ public sealed class SessionRowDrag
         Follow(e.GetPosition(_layer));
         _lastPoint = point;
         _lastBarPoint = e.GetPosition(_noFolderBar);
-        _scrollDirection = point.X < 0 || point.X >= _tree.ActualWidth ? 0
-            : point.Y >= 0 && point.Y < ScrollZone ? -1
-            : point.Y >= _tree.ActualHeight - ScrollZone && point.Y < _tree.ActualHeight ? 1
-            : 0;
+        (int direction, TimeSpan interval) = point.X < 0 || point.X >= _tree.ActualWidth
+            ? (0, SlowestScroll)
+            : AutoScroll(point.Y, _tree.ActualHeight);
+        _scrollDirection = direction;
+        if (direction != 0 && _scrollTimer.Interval != interval)
+        {
+            _scrollTimer.Interval = interval;
+        }
+
         Aim(_lastPoint, _lastBarPoint);
     }
 
@@ -247,8 +255,45 @@ public sealed class SessionRowDrag
             return;
         }
 
-        viewer.ScrollToVerticalOffset(viewer.VerticalOffset + (_scrollDirection * ScrollStep));
+        // One row per tick: the list scrolls by items, not pixels, so an
+        // offset step of 6 was six rows at a time and jumped to the end.
+        if (_scrollDirection < 0)
+        {
+            viewer.LineUp();
+        }
+        else
+        {
+            viewer.LineDown();
+        }
+
         Aim(_lastPoint, _lastBarPoint);
+    }
+
+    /// <summary>
+    /// Whether a drag held at <paramref name="y"/> (DIP from the list's top) in a
+    /// list <paramref name="height"/> tall scrolls it, which way, and how often a
+    /// row: within 40 DIP of the top or bottom edge, faster the deeper in (150 ms
+    /// at the zone's inner edge, 40 ms against the list's edge); outside the
+    /// list, or between the zones, not at all.
+    /// </summary>
+    public static (int Direction, TimeSpan Interval) AutoScroll(double y, double height)
+    {
+        if (y < 0 || y >= height)
+        {
+            return (0, SlowestScroll);
+        }
+
+        (int direction, double distance) = y <= ScrollZone ? (-1, y)
+            : height - y <= ScrollZone ? (1, height - y)
+            : (0, ScrollZone);
+        if (direction == 0)
+        {
+            return (0, SlowestScroll);
+        }
+
+        double depth = (ScrollZone - distance) / ScrollZone; // 0 at the inner edge, 1 at the list's edge
+        double ms = SlowestScroll.TotalMilliseconds - (depth * (SlowestScroll.TotalMilliseconds - FastestScroll.TotalMilliseconds));
+        return (direction, TimeSpan.FromMilliseconds(ms));
     }
 
     private static ScrollViewer? FindScrollViewer(DependencyObject root)

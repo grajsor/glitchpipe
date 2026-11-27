@@ -1470,8 +1470,9 @@ field's own focus border shows.
   Exactly one target is lit `RowSel`: the folder header the drop would move the
   session to, or the bar when the drop would take it out of its folder; rows
   lose their hover and selection colours meanwhile, so nothing else can be
-  read as a target. Near the tree's top or bottom edge (24 px) the tree
-  scrolls. The gesture moves nothing until the drop.
+  read as a target. Within 40 px of the tree's top or bottom edge the tree
+  scrolls a row at a time, from a row every 150 ms at the zone's inner edge
+  to every 40 ms against the edge. The gesture moves nothing until the drop.
 - **Import… and Export…** close the drawer and open a **sheet** over the whole
   content area: `Panel`, a 1 px `Line` border, 16 px padding. Not
   light-dismissed — only `Cancel`, Escape outside a field, or finishing closes
