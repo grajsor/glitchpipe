@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 55 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 69, with the 14 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 57 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 73, with the 16 long-running core tests
 ```
 
 The two tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
@@ -79,7 +79,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Item | Test |
 |---|---|
 | The form fills from a session, New empties it, `user@host:port` splits; Save and Save & Connect with a saved password; rename, key and startup in one Save | `Connect_screen_saves_and_connects` |
-| A connect can be cancelled from the status line (`connect cancelled`, the form back), and closing a connecting tab leaves no connection behind | `Connecting_can_be_cancelled` |
+| A connect can be cancelled from the status line (`connect cancelled`, the form back), a black-hole `Session.ConnectAsync` is cancelled, and closing a connecting tab leaves no connection behind | `Connecting_can_be_cancelled`, `LiveTests.A_connect_to_a_black_hole_can_be_cancelled` |
 | Closing tabs on frozen sockets stays responsive (each close under 1 s) and the window exits within 3 s; `DisposeAsync` yields before the network teardown | `Closing_tabs_on_dead_connections_stays_responsive`, `LiveTests.Disposing_a_session_on_a_dead_socket_returns_at_once` |
 | The drawer lists folders and their counts, sessions without a folder first and `⚡` for a startup session; Open connects with the session's terminal type | `Drawer_lists_folders_and_opens_with_terminal` |
 | The row menu: Open, Open in New Tab (always a tab), Edit (fills a new tab, does not connect), Duplicate (`NAME (2)`, selected), Delete asked in the drawer's message line with Cancel the default and Escape keeping it | `Drawer_row_menu_acts` |
@@ -117,6 +117,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | RDP from the form: the protocol shows the RDP settings and hides the SSH fields, port 22 becomes 3389 only while it is the default, an empty user asks `login as`, the password is asked and saved under `rdp:user@host:port`, never the SSH target; an unsaved form never uses the stored credential | `Rdp_form_asks_and_an_unsaved_form_keeps_its_credential` |
 | An RDP connection to a closed port shows the control's description with a `failed` pill, returns to the connect screen and re-enables Connect | `Rdp_a_refused_connection_says_why` |
 | RDP clipboard/printers/audio/keys round-trip through the form | `Rdp_settings_are_saved_from_the_form` |
+| A resize or disconnect description asked of an RDP control that was never created returns its fallback instead of throwing | `RdpControlTests.A_control_that_is_not_created_does_not_throw_from_resize_or_describe` |
 | An RDP tab fits the tab: the status size is even, at least 200 and matches the remote display; a resize changes both; it shows no activity dot; closing it, the only tab, asks and leaves a fresh tab, the app up | `Rdp_opens_a_saved_session_and_fits_the_tab` |
 | A window resized while an RDP tab is still connecting (the certificate question is up) is fitted once the desktop connects, in place, and the remote display matches | `Rdp_a_resize_while_connecting_is_fitted_once_connected` |
 | An RDP tab through an SSH jump: the jump's host key is asked first, then the certificate; the status ends `via modern (:port)`; closing the tab closes the tunnel | `Rdp_through_an_ssh_session` |

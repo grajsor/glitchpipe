@@ -1642,6 +1642,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    [TestCategory("Regression")] // stops the fixture: only with build.ps1 -Full
     public async Task Reconnect_asks_for_the_passphrase()
     {
         await using AppDriver app = await StartAsync();
@@ -1674,6 +1675,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    [TestCategory("Regression")] // stops the fixture: only with build.ps1 -Full
     public async Task Reconnect_asks_for_the_proxy_password()
     {
         using var proxy = new HttpConnectProxy("px", "proxy-pw");

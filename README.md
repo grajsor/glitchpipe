@@ -398,8 +398,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # build, run the unit/live tests, publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 55 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 69, with the 14 long-running core tests
+.\build.ps1 -Acceptance        # then the 57 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 73, with the 16 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
@@ -442,11 +442,11 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 69 acceptance tests (`TestCategory=Acceptance`, only with
+The 73 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The
-14 long-running core tests (host keys, every key type, colours, programs, a
+16 long-running core tests (host keys, every key type, colours, programs, a
 flood of output, five tabs, copy gestures, cursor blink, a dropped RDP
 connection and tunnel) are also
 `TestCategory=Regression` and run only with `-Full`. [ACCEPTANCE.md](ACCEPTANCE.md) maps every behaviour to its test and

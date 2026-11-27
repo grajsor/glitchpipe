@@ -4,8 +4,8 @@
 #   .\build.ps1              # build, the unit/live tests, then publish .\Ssh.App.exe
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-#   .\build.ps1 -Acceptance        # then the 55 non-Regression UI acceptance tests (opens windows)
-#   .\build.ps1 -Acceptance -Full  # all 69, with the 14 long-running core tests
+#   .\build.ps1 -Acceptance        # then the 57 non-Regression UI acceptance tests (opens windows)
+#   .\build.ps1 -Acceptance -Full  # all 73, with the 16 long-running core tests
 #
 # The exe is self-contained single-file win-x64 (see TOOLING.md "Publish" for why
 # IncludeAllContentForSelfExtract is required on .NET 11 WPF).
@@ -161,9 +161,9 @@ if ($Acceptance) {
             }
 
             $overlapFilter = if ($Full) {
-                "$filter&Name!=Five_tabs_and_a_server_going_away&Name!=A_lost_connection_retries_then_waits_for_r"
+                "$filter&Name!=Five_tabs_and_a_server_going_away&Name!=A_lost_connection_retries_then_waits_for_r&Name!=Reconnect_asks_for_the_passphrase&Name!=Reconnect_asks_for_the_proxy_password"
             } else {
-                $filter
+                "$filter&Name!=Reconnect_asks_for_the_passphrase&Name!=Reconnect_asks_for_the_proxy_password"
             }
 
             Invoke-Phase 'tests (overlap)' {
