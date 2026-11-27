@@ -990,6 +990,33 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Settings_import_and_export_open_on_first_use()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 4, "sessions": [
+              { "name": "one", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+                "auth": "password", "terminal": "xterm-256color" } ] }
+            """);
+        await using (AppDriver app = await StartAsync())
+        {
+            await app.OpenSettingsAsync();
+            Assert.IsTrue(app.IsShown("SettingsCard"), "settings opens from a fresh start");
+        }
+
+        await using (AppDriver app = await StartAsync())
+        {
+            await app.OpenImportAsync();
+            Assert.IsTrue(app.IsShown("ImportSheet"), "import opens from a fresh start");
+        }
+
+        await using (AppDriver app = await StartAsync())
+        {
+            await app.OpenExportAsync();
+            Assert.IsTrue(app.IsShown("ExportSheet"), "export opens from a fresh start");
+        }
+    }
+
+    [TestMethod]
     public async Task The_window_comes_back_where_it_was()
     {
         File.WriteAllText(Path.Combine(_directory, "window.json"), """{"Left":100,"Top":100,"Width":1000,"Height":600,"Maximized":false}""");

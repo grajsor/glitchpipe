@@ -125,10 +125,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ApplyAuthVisibility(); // AuthCombo's first SelectionChanged runs before the rows below it exist
         ApplyProtocolVisibility();
         FontCombo.Items.Add(DefaultFontItem);
-        foreach (string family in MonospaceFonts.All)
+        if (!string.Equals(AppSettings.Current.TerminalFont, DefaultFontItem, StringComparison.Ordinal))
         {
-            FontCombo.Items.Add(family);
+            FontCombo.Items.Add(AppSettings.Current.TerminalFont);
         }
+
+        FontCombo.DropDownOpened += (_, _) => FillFonts();
 
         _bridge.Resized += OnTerminalResized;
         _bridge.InputWithoutSession += OnInputWithoutSession;
@@ -478,7 +480,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// </summary>
     private void LoadSavedSessions()
     {
-        SavedSessionLoadResult result = _savedStore.Load();
+        SavedSessionLoadResult result = _savedStore.LoadIfChanged();
         _savedSessions.Clear();
         foreach (SavedSession session in result.Sessions
                      .OrderBy(session => session.Folder.Length == 0 ? 0 : 1)
@@ -768,6 +770,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     /// <summary>What "default" means here, from the settings.</summary>
+    private bool _fontsFilled;
+
+    /// <summary>The full monospace list is filled on first use, not for every new tab.</summary>
+    private void FillFonts()
+    {
+        if (_fontsFilled)
+        {
+            return;
+        }
+
+        _fontsFilled = true;
+        object? selected = FontCombo.SelectedItem;
+        foreach (string family in MonospaceFonts.All)
+        {
+            if (!FontCombo.Items.Contains(family))
+            {
+                FontCombo.Items.Add(family);
+            }
+        }
+
+        if (selected is not null)
+        {
+            FontCombo.SelectedItem = selected;
+        }
+    }
+
     private void ShowDefaults()
     {
         CompressionDefaultItem.Content = $"default ({(AppSettings.Current.Compression ? "zlib" : "off")})";
@@ -780,6 +808,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public void SettingsChanged()
     {
         ShowDefaults();
+        if (!FontCombo.Items.Contains(AppSettings.Current.TerminalFont))
+        {
+            FontCombo.Items.Add(AppSettings.Current.TerminalFont);
+        }
+
         ApplyTerminalFont();
         RefreshTitle();
     }

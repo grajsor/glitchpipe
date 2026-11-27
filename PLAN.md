@@ -924,6 +924,12 @@ default on the primary work area, and a size below 900 × 520 is raised to it.
 A missing or bad file means the default; `--size` still wins. The test seam is
 `SSH_WINDOW`.
 
+The settings card, import sheet and export sheet are created on first open;
+the drawer stays eager. A new tab's font field carries the default and the
+current family only; the installed monospace list fills on the dropdown's
+first open. The form's saved-session read uses a stamp cache
+(`SavedSessionStore.LoadIfChanged`) and rereads only when the file changes.
+
 `Save` validates, writes and applies at once: the interface font through the
 dynamic `Mono` resource, the terminal default to every tab without its own,
 the tab title and tab font to every tab (`TabFont`, `TabFontStretch`), copy and

@@ -605,6 +605,8 @@ public sealed class SavedSessionStore
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
+    private SavedSessionLoadResult? _cachedResult;
+    private FileStamp? _cachedStamp;
     private FileStamp? _loaded;
     private int _loadedVersion;
     private string? _loadError;
@@ -639,6 +641,20 @@ public sealed class SavedSessionStore
 
     /// <summary>Where the one backup of a file loaded at <paramref name="version"/> goes.</summary>
     public string BackupPathFor(int version) => Path.Combine(Path.GetDirectoryName(FilePath)!, $"sessions.v{version}.json");
+
+    /// <summary>The cached result while the file's stamp is unchanged; a load otherwise.</summary>
+    public SavedSessionLoadResult LoadIfChanged()
+    {
+        FileStamp stamp = Stamp();
+        if (_cachedResult is not null && stamp == _cachedStamp)
+        {
+            return _cachedResult;
+        }
+
+        _cachedResult = Load();
+        _cachedStamp = Stamp();
+        return _cachedResult;
+    }
 
     public SavedSessionLoadResult Load()
     {

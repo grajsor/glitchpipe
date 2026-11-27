@@ -809,4 +809,26 @@ public sealed class SavedSessionStoreTests
 
         CollectionAssert.AreEquivalent(SessionProperties, propertyNames);
     }
+
+    [TestMethod]
+    public void LoadIfChanged_reuses_an_unchanged_file_and_rereads_a_changed_one()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "sessions-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, """{ "version": 4, "sessions": [] }""");
+            var store = new SavedSessionStore(path);
+            SavedSessionLoadResult first = store.LoadIfChanged();
+            Assert.AreSame(first, store.LoadIfChanged(), "an unchanged stamp returns the cached result");
+
+            File.WriteAllText(path, """{ "version": 4, "sessions": [ { "name": "x", "host": "h" } ] }""");
+            SavedSessionLoadResult changed = store.LoadIfChanged();
+            Assert.AreNotSame(first, changed, "a changed file is read again");
+            Assert.AreEqual(1, changed.Sessions.Count);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

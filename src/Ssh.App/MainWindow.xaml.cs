@@ -18,12 +18,12 @@ public partial class MainWindow : Window
 
     private readonly Overlay _drawer;
     private readonly SessionDrawer _drawerContent;
-    private readonly Overlay _settingsCard;
-    private readonly SettingsPage _settingsContent;
-    private readonly Overlay _importSheet;
-    private readonly ImportSheet _importContent;
-    private readonly Overlay _exportSheet;
-    private readonly ExportSheet _exportContent;
+    private Overlay? _settingsCard;
+    private SettingsPage? _settingsContent;
+    private Overlay? _importSheet;
+    private ImportSheet? _importContent;
+    private Overlay? _exportSheet;
+    private ExportSheet? _exportContent;
     private SessionView? _active;
     private Action? _onConfirm;
     private Action? _onCancel;
@@ -62,27 +62,6 @@ public partial class MainWindow : Window
         _drawerContent.ImportRequested += OpenImport;
         _drawerContent.ExportRequested += OpenExport;
 
-        _settingsContent = new SettingsPage();
-        _settingsCard = new Overlay(this, ContentArea, _settingsContent, OverlayKind.Card) { Shortcuts = HandleAppKey };
-        _settingsCard.Closed += OnOverlayClosed;
-        _settingsContent.CloseRequested += () => _settingsCard.Close();
-        _settingsContent.Saved += () =>
-        {
-            foreach (SessionView tab in Tabs)
-            {
-                tab.SettingsChanged();
-            }
-        };
-
-        _importContent = new ImportSheet();
-        _importSheet = new Overlay(this, ContentArea, _importContent, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
-        _importSheet.Closed += OnOverlayClosed;
-        _importContent.Done += () => FinishSheet(_importSheet, _importContent.Result);
-
-        _exportContent = new ExportSheet();
-        _exportSheet = new Overlay(this, ContentArea, _exportContent, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
-        _exportSheet.Closed += OnOverlayClosed;
-        _exportContent.Done += () => FinishSheet(_exportSheet, _exportContent.Result);
         Loaded += async (_, _) => await OpenStartupTabsAsync();
     }
 
@@ -99,7 +78,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _settingsCard.Close();
+        _settingsCard?.Close();
         _drawerContent.Reload();
         _drawer.Open();
         SetDrawerOpen(true);
@@ -375,7 +354,7 @@ public partial class MainWindow : Window
     private void SelectTab(SessionView view)
     {
         CloseDrawer();
-        _settingsCard.Close();
+        _settingsCard?.Close();
         foreach (SessionView tab in Tabs)
         {
             tab.IsActive = ReferenceEquals(tab, view);
@@ -562,14 +541,67 @@ public partial class MainWindow : Window
 
     // -------------------------------------------------- settings, import, export
 
+    private void EnsureSettings()
+    {
+        if (_settingsCard is not null)
+        {
+            return;
+        }
+
+        var content = new SettingsPage();
+        var card = new Overlay(this, ContentArea, content, OverlayKind.Card) { Shortcuts = HandleAppKey };
+        card.Closed += OnOverlayClosed;
+        content.CloseRequested += () => card.Close();
+        content.Saved += () =>
+        {
+            foreach (SessionView tab in Tabs)
+            {
+                tab.SettingsChanged();
+            }
+        };
+        _settingsContent = content;
+        _settingsCard = card;
+    }
+
+    private void EnsureImport()
+    {
+        if (_importSheet is not null)
+        {
+            return;
+        }
+
+        var content = new ImportSheet();
+        var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
+        sheet.Closed += OnOverlayClosed;
+        content.Done += () => FinishSheet(sheet, content.Result);
+        _importContent = content;
+        _importSheet = sheet;
+    }
+
+    private void EnsureExport()
+    {
+        if (_exportSheet is not null)
+        {
+            return;
+        }
+
+        var content = new ExportSheet();
+        var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
+        sheet.Closed += OnOverlayClosed;
+        content.Done += () => FinishSheet(sheet, content.Result);
+        _exportContent = content;
+        _exportSheet = sheet;
+    }
+
     private void OpenSettings()
     {
         _openingOverlay = true;
         try
         {
             CloseDrawer();
-            _settingsCard.Open();
-            _settingsContent.Open();
+            EnsureSettings();
+            _settingsCard!.Open();
+            _settingsContent!.Open();
         }
         finally
         {
@@ -583,8 +615,9 @@ public partial class MainWindow : Window
         try
         {
             CloseDrawer();
-            _importContent.Start();
-            _importSheet.Open();
+            EnsureImport();
+            _importContent!.Start();
+            _importSheet!.Open();
         }
         finally
         {
@@ -598,8 +631,9 @@ public partial class MainWindow : Window
         try
         {
             CloseDrawer();
-            _exportContent.Start();
-            _exportSheet.Open();
+            EnsureExport();
+            _exportContent!.Start();
+            _exportSheet!.Open();
         }
         finally
         {
@@ -802,7 +836,7 @@ public partial class MainWindow : Window
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         CloseDrawer();
-        _settingsCard.Close();
+        _settingsCard?.Close();
         int connected = Tabs.Count(tab => tab.IsConnected);
         if (connected > 0 && !_closeConfirmed)
         {
