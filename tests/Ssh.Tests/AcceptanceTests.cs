@@ -2214,6 +2214,11 @@ public sealed partial class AcceptanceTests
         }
 
         app = await StartAsync();
+        // Disposing the first instance deleted this test's credentials (the
+        // driver deletes everything under its SSH_CREDENTIAL_PREFIX); save the
+        // password again, so the folder actions below start with it and the
+        // final connect shows they did not lose it.
+        app.SavePassword("sshtest@127.0.0.1:2222", Password);
         try
         {
             await app.ShowDrawerAsync();
