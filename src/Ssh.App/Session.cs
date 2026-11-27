@@ -165,6 +165,8 @@ public sealed partial class Session : IAsyncDisposable
     private List<PrivateKeyFile>? _jumpKeys;
     private bool _disposing;
     private bool _disposed;
+    private bool _handlerFailed;
+    private bool _writerFailed;
     private string? _hostKeyReject;
     private string? _lastError;
     private CancellationTokenSource? _monitor;
@@ -669,6 +671,8 @@ public sealed partial class Session : IAsyncDisposable
         Rows = Math.Max(rows, 1);
         _hostKeyReject = null;
         _lastError = null;
+        _handlerFailed = false;
+        _writerFailed = false;
         ColorTermAdvertised = false;
 
         string knownHosts = ExpandPath(knownHostsPath);
@@ -786,7 +790,20 @@ public sealed partial class Session : IAsyncDisposable
             int count;
             while ((count = shell.Read(buffer, 0, buffer.Length)) > 0)
             {
-                DataReceived?.Invoke(buffer.AsSpan(0, count).ToArray());
+                try
+                {
+                    DataReceived?.Invoke(buffer.AsSpan(0, count).ToArray());
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+                {
+                    // The terminal side is the consumer; if it fails, the tab
+                    // must end visibly instead of staying "connected" while
+                    // this loop is gone. A handler failure is not a network
+                    // loss and must not be retried into.
+                    _handlerFailed = true;
+                    _lastError = $"terminal handler failed: {OneLine(ex.Message)}";
+                    break;
+                }
             }
         }
         catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or SshException or IOException or SocketException)
@@ -808,10 +825,11 @@ public sealed partial class Session : IAsyncDisposable
                 shell.Flush();
             }
         }
-        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or SshException or IOException or SocketException)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
             // Input can no longer reach the remote: the session is over even if
             // reads still work. Say why instead of ignoring keystrokes.
+            _writerFailed = true;
             _lastError ??= $"cannot send to the server: {OneLine(ex.Message)}";
             RaiseClosed(_lastError);
         }
@@ -1062,7 +1080,11 @@ public sealed partial class Session : IAsyncDisposable
         // Called on the reader, writer or monitor thread, never the UI's. After
         // an exit the server drops TCP at once, and SSH.NET raises the channel's
         // Closed on yet another thread: give it a moment before calling it a loss.
-        ConnectionLost = !_shellExited.Wait(TimeSpan.FromMilliseconds(500));
+        ConnectionLost = _handlerFailed
+            ? false
+            : _writerFailed
+                ? _client is not { IsConnected: true }
+                : !_shellExited.Wait(TimeSpan.FromMilliseconds(500));
         Closed?.Invoke(reason);
     }
 

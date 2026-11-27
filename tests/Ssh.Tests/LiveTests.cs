@@ -1179,6 +1179,23 @@ public sealed class LiveTests
     }
 
     [TestMethod]
+    public async Task A_terminal_handler_failure_ends_the_session()
+    {
+        (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+        await using (session)
+        {
+            var closed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            session.Closed += reason => closed.TrySetResult(reason);
+            session.DataReceived += _ => throw new ArgumentException("boom");
+            await WriteAsync(session, "echo handler-$((50+2))\r");
+
+            string reason = await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            StringAssert.StartsWith(reason, "terminal handler failed: boom");
+            Assert.IsFalse(session.ConnectionLost, "a handler failure is not a network loss");
+        }
+    }
+
+    [TestMethod]
     public async Task A_refused_port_is_retryable_and_a_wrong_password_is_not()
     {
         SshConnectException? down = await ConnectFailureAsync(2299, PasswordAuth());

@@ -277,6 +277,12 @@ new tab opens.
   a cut connection. A refusal (auth, host key, algorithms) stops at once and
   shows the connect screen with the reason; a changed host key is never
   retried into.
+- **A terminal or writer failure ends the tab:** if a `DataReceived` handler
+  or the write loop throws, the tab ends `failed` with
+  `terminal handler failed: …` or `cannot send to the server: …` and shows
+  the connect screen. A handler failure is not a network loss and is not
+  retried automatically; a writer failure is retried only if the connection
+  itself is gone.
 - **Typed secrets are not kept:** a session that needed a typed password or
   passphrase says `press r to reconnect`, and `r` opens the connect screen
   with `enter the password to reconnect`. Key, Kerberos and saved-password

@@ -2584,9 +2584,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return;
             }
 
-            SetBadge("closed", DimBrush);
+            bool localFailure = reason.StartsWith("terminal handler failed:", StringComparison.Ordinal) ||
+                reason.StartsWith("cannot send to the server:", StringComparison.Ordinal);
+            SetBadge(localFailure ? "failed" : "closed", localFailure ? BadBrush : DimBrush);
             StatusText.Text = $"disconnected · {reason}";
-            StatusText.Foreground = reason.Contains("closed", StringComparison.OrdinalIgnoreCase)
+            StatusText.Foreground = !localFailure && reason.Contains("closed", StringComparison.OrdinalIgnoreCase)
                 ? DimBrush
                 : BadBrush;
             ShowConnectScreen();
