@@ -1015,6 +1015,29 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Agent_forwarding_is_scoped_unless_every_key_is_chosen()
+    {
+        await using AppDriver app = await StartAsync();
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardAgentCheck"), Short, "the advanced options");
+        Assert.IsFalse(app.Get("AgentAllKeysCheck").Current.IsEnabled, "the every-key choice needs forwarding first");
+
+        Toggle(app, "ForwardAgentCheck");
+        await AppDriver.WaitAsync(() => app.Get("AgentAllKeysCheck").Current.IsEnabled, Short, "the every-key choice enabled");
+        Toggle(app, "AgentAllKeysCheck");
+
+        app.SetValue("TargetField", "127.0.0.1");
+        app.SetValue("PortField", "2222");
+        app.SetValue("UserField", "sshtest");
+        app.SetValue("FormName", "agent-all");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(
+            () => File.Exists(app.SessionsPath) && File.ReadAllText(app.SessionsPath).Contains("\"forwardAllAgentKeys\": true", StringComparison.Ordinal),
+            Short,
+            "the every-key choice saved");
+    }
+
+    [TestMethod]
     public async Task A_crash_writes_a_report_and_the_next_start_says_so()
     {
         string crashDirectory = Path.Combine(_directory, "crash");

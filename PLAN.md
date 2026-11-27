@@ -372,20 +372,33 @@ target, never the tunnel's `127.0.0.1` port.
 
 `forward agent` under `Show Advanced`, off by default. It lends the server
 the local SSH agent (2.3) for the session, as `ssh -A`: programs there (an
-`ssh` to the next host, `git`) ask the agent to sign, and anyone with root on
-that server can too while the session lasts. Keys never leave the agent.
+`ssh` to the next host, `git`) ask the agent to sign. Keys never leave the
+agent.
 
+- **Scoped by default:** the server sees only the public key that completed
+  this session's authentication, and only while the local agent holds it.
+  Password, keyboard-interactive and Kerberos sessions have no session key,
+  so the forwarded agent is empty. `every key in the agent` (below the
+  `forward agent` checkbox, enabled with it) restores full forwarding; root
+  on the server can then sign with every key you hold while the session
+  lasts, so it is a deliberate per-session choice.
+- `ScopedAgentStream` parses the server's `auth-agent@openssh.com` channel:
+  `REQUEST_IDENTITIES` is answered with only the allowed blob, a `SIGN_REQUEST`
+  for it is forwarded and answered unchanged, and every other request — or
+  another blob — gets `SSH_AGENT_FAILURE` without reaching the local agent.
+  A frame over 256 KiB ends the channel; malformed or split frames never
+  forward a request.
 - The `auth-agent-req@openssh.com` request goes before the shell; each
-  `auth-agent@openssh.com` channel the server then opens gets its own
-  connection to the agent's pipe. A pipe that cannot be opened refuses that
-  channel only.
-- The status line says `agent forwarded`, in `Warn`, while it is on, and
-  `agent forwarding refused` when the server said no (`AllowAgentForwarding
-  no`). A channel that arrives before the success reply is refused with
-  `SSH_OPEN_ADMINISTRATIVELY_PROHIBITED` and never reaches the agent, so the
-  refusal is true in effect as well as in the status line.
-- `forwardAgent` in `sessions.json`; per session, with no settings-page
-  default, so it is always a choice for that server.
+  `auth-agent@openssh.com` channel gets its own stream. A pipe that cannot be
+  opened refuses that channel only.
+- The status line says `agent forwarded · 1 key` or `agent forwarded · no key`
+  (neutral), and `agent forwarded · every key` in `Warn`; `agent forwarding
+  refused` is unchanged (`AllowAgentForwarding no`). A channel that arrives
+  before the success reply is refused with
+  `SSH_OPEN_ADMINISTRATIVELY_PROHIBITED` and never reaches the agent.
+- `forwardAgent` and `forwardAllAgentKeys` in `sessions.json`; per session,
+  with no settings-page default. The second is written only when true, so an
+  old file loads scoped and round-trips unchanged.
 
 ### 3.11 X11 forwarding
 

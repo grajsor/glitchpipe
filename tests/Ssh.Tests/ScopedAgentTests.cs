@@ -1,0 +1,225 @@
+using System.Buffers.Binary;
+using System.IO;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Ssh.App;
+
+namespace Ssh.Tests;
+
+[TestClass]
+public sealed class ScopedAgentTests
+{
+    private static readonly byte[] One = [1, 1, 1];
+    private static readonly byte[] Two = [2, 2, 2];
+
+    private static byte[] Frame(byte[] body)
+    {
+        var frame = new byte[4 + body.Length];
+        BinaryPrimitives.WriteUInt32BigEndian(frame, (uint)body.Length);
+        body.CopyTo(frame, 4);
+        return frame;
+    }
+
+    private static byte[] Message(byte number, params byte[][] strings)
+    {
+        using var body = new MemoryStream();
+        body.WriteByte(number);
+        if (strings.Length > 0)
+        {
+            WriteUInt32(body, (uint)strings.Length / 2);
+            foreach (byte[] value in strings)
+            {
+                WriteString(body, value);
+            }
+        }
+
+        return Frame(body.ToArray());
+    }
+
+    private static byte[] IdentitiesResponse(params byte[][] blobsAndComments)
+    {
+        using var body = new MemoryStream();
+        body.WriteByte(12);
+        WriteUInt32(body, (uint)(blobsAndComments.Length / 2));
+        foreach (byte[] value in blobsAndComments)
+        {
+            WriteString(body, value);
+        }
+
+        return body.ToArray();
+    }
+
+    private static byte[] SignRequest(byte[] blob, byte[] data = null!)
+    {
+        using var body = new MemoryStream();
+        body.WriteByte(13);
+        WriteString(body, blob);
+        WriteString(body, data ?? [9, 9]);
+        WriteUInt32(body, 0);
+        return Frame(body.ToArray());
+    }
+
+    private static void WriteUInt32(Stream stream, uint value)
+    {
+        Span<byte> buffer = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(buffer, value);
+        stream.Write(buffer);
+    }
+
+    private static void WriteString(Stream stream, byte[] value)
+    {
+        WriteUInt32(stream, (uint)value.Length);
+        stream.Write(value);
+    }
+
+    private static byte[] ReadAnswer(ScopedAgentStream stream, int max = 4096)
+    {
+        byte[] buffer = new byte[max];
+        int count = stream.Read(buffer, 0, buffer.Length);
+        if (count < 4)
+        {
+            return [];
+        }
+
+        int length = (int)BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(0, 4));
+        return buffer.AsSpan(4, length).ToArray();
+    }
+
+    [TestMethod]
+    public void Identities_are_filtered_to_the_allowed_blob()
+    {
+        int calls = 0;
+        var stream = new ScopedAgentStream(
+            [One],
+            _ =>
+            {
+                calls++;
+                return Task.FromResult(IdentitiesResponse(One, [7], Two, [8]));
+            });
+
+        stream.Write(Message(11));
+        byte[] answer = ReadAnswer(stream);
+
+        Assert.AreEqual(1, calls);
+        Assert.AreEqual(12, answer[0]);
+        Assert.AreEqual(1u, BinaryPrimitives.ReadUInt32BigEndian(answer.AsSpan(1, 4)));
+        Assert.IsTrue(answer.AsSpan(5).ToArray().AsSpan(4, 3).SequenceEqual(One));
+    }
+
+    [TestMethod]
+    public void A_sign_for_the_allowed_blob_is_forwarded_unchanged()
+    {
+        byte[] answer = [14, 5, 5];
+        int calls = 0;
+        var stream = new ScopedAgentStream(
+            [One],
+            request =>
+            {
+                calls++;
+                Assert.AreEqual(13, request[0]);
+                return Task.FromResult(answer);
+            });
+
+        stream.Write(SignRequest(One));
+        Assert.AreSequenceEqual(answer, ReadAnswer(stream));
+        Assert.AreEqual(1, calls);
+    }
+
+    [TestMethod]
+    public void A_sign_for_another_blob_never_reaches_the_agent()
+    {
+        int calls = 0;
+        var stream = new ScopedAgentStream(
+            [One],
+            _ =>
+            {
+                calls++;
+                return Task.FromResult<byte[]>([14]);
+            });
+
+        stream.Write(SignRequest(Two));
+        Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(stream));
+        Assert.AreEqual(0, calls);
+    }
+
+    [TestMethod]
+    [DataRow(17)]
+    [DataRow(18)]
+    [DataRow(19)]
+    [DataRow(22)]
+    [DataRow(23)]
+    [DataRow(25)]
+    [DataRow(27)]
+    [DataRow(200)]
+    public void Other_agent_requests_are_refused_without_forwarding(int message)
+    {
+        int calls = 0;
+        var stream = new ScopedAgentStream(
+            [One],
+            _ =>
+            {
+                calls++;
+                return Task.FromResult<byte[]>([14]);
+            });
+
+        stream.Write(Frame([(byte)message]));
+        Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(stream));
+        Assert.AreEqual(0, calls);
+    }
+
+    [TestMethod]
+    public void A_length_over_the_cap_ends_the_stream()
+    {
+        var stream = new ScopedAgentStream([One], _ => Task.FromResult<byte[]>([14]));
+        byte[] header = new byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(header, 256 * 1024 + 1);
+        stream.Write(header);
+        Assert.AreEqual(0, stream.Read(new byte[16], 0, 16));
+    }
+
+    [TestMethod]
+    public void A_frame_split_over_three_writes_is_one_answer()
+    {
+        var stream = new ScopedAgentStream([One], _ => Task.FromResult(IdentitiesResponse(One, [])));
+        byte[] frame = Message(11);
+        stream.Write(frame.AsSpan(0, 2));
+        stream.Write(frame.AsSpan(2, 3));
+        stream.Write(frame.AsSpan(5));
+        Assert.AreEqual(12, ReadAnswer(stream)[0]);
+    }
+
+    [TestMethod]
+    public void Two_frames_in_one_write_are_answered_in_order()
+    {
+        var stream = new ScopedAgentStream(
+            [One],
+            request => Task.FromResult(request[0] == 11 ? IdentitiesResponse(One, []) : new byte[] { 14, 1 }));
+        stream.Write([.. Message(11), .. SignRequest(One)]);
+
+        Assert.AreEqual(12, ReadAnswer(stream)[0]);
+        Assert.AreEqual(14, ReadAnswer(stream)[0]);
+    }
+
+    [TestMethod]
+    public void An_empty_allowed_set_lists_no_keys_without_asking_the_agent()
+    {
+        int calls = 0;
+        var stream = new ScopedAgentStream([], _ =>
+        {
+            calls++;
+            return Task.FromResult<byte[]>([14]);
+        });
+        stream.Write(Message(11));
+        byte[] answer = ReadAnswer(stream);
+        Assert.AreEqual(12, answer[0]);
+        Assert.AreEqual(0u, BinaryPrimitives.ReadUInt32BigEndian(answer.AsSpan(1, 4)));
+        Assert.AreEqual(0, calls);
+    }
+
+    [TestMethod]
+    public void An_agent_error_becomes_failure()
+    {
+        var stream = new ScopedAgentStream([One], _ => throw new IOException("agent gone"));
+        stream.Write(SignRequest(One));
+        Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(stream));
+    }
+}

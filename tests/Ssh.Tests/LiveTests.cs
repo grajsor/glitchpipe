@@ -190,7 +190,8 @@ public sealed class LiveTests
         AuthRequest auth,
         string? knownHosts = null,
         Func<HostKeyQuestion, bool>? ask = null,
-        string terminal = TerminalTypes.Default)
+        string terminal = TerminalTypes.Default,
+        ConnectOptions? options = null)
     {
         var session = new Session();
         var output = new ShellCapture();
@@ -204,7 +205,8 @@ public sealed class LiveTests
                 40,
                 knownHosts ?? NewKnownHostsPath(),
                 ask ?? (_ => true),
-                terminal: terminal);
+                terminal: terminal,
+                options: options);
             return (session, output);
         }
         catch
@@ -1038,12 +1040,62 @@ public sealed class LiveTests
     // Agent forwarding (PLAN.md 3.10): the server reaches TestAgent through the session.
 
     [TestMethod]
+    public async Task A_scoped_agent_offers_only_the_sessions_key()
+    {
+        using var agent = new TestAgent(
+            new Renci.SshNet.PrivateKeyFile(KeyPath("client_ed25519")),
+            new Renci.SshNet.PrivateKeyFile(KeyPath("client_rsa3072")));
+        await WithAgentPipeAsync(agent.PipePath, async () =>
+        {
+            (Session session, ShellCapture output) = await OpenShellAsync(
+                ModernPort,
+                AgentAuth(),
+                options: new ConnectOptions { ForwardAgent = true });
+            await using (session)
+            {
+                Assert.IsTrue(session.AgentForwarded);
+                Assert.IsNotNull(session.AuthenticatedKeyBlob);
+                await WriteAsync(session, "ssh-add -L; echo listed-$((1+1)); ssh-add -D; echo removed-$((2+2))\r");
+                Assert.IsTrue(await output.WaitForAsync("removed-4", TimeSpan.FromSeconds(15)), output.Text);
+                string listed = output.Text;
+                Assert.AreEqual(1, listed.Split('\n').Count(line => line.Contains("ssh-ed25519", StringComparison.Ordinal) || line.Contains("ssh-rsa", StringComparison.Ordinal)), "one forwarded identity");
+                StringAssert.Contains(listed, "Failed to remove all identities");
+                return true;
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task A_key_file_login_scoped_offers_nothing_the_agent_lacks()
+    {
+        using var agent = new TestAgent(new Renci.SshNet.PrivateKeyFile(KeyPath("client_rsa3072")));
+        await WithAgentPipeAsync(agent.PipePath, async () =>
+        {
+            (Session session, ShellCapture output) = await OpenShellAsync(
+                ModernPort,
+                KeyAuth("client_ed25519"),
+                options: new ConnectOptions { ForwardAgent = true });
+            await using (session)
+            {
+                Assert.IsTrue(session.AgentForwarded);
+                await WriteAsync(session, "ssh-add -L; echo none-$((3+3))\r");
+                Assert.IsTrue(await output.WaitForAsync("none-6", TimeSpan.FromSeconds(10)), output.Text);
+                StringAssert.Contains(output.Text, "The agent has no identities");
+                return true;
+            }
+        });
+    }
+
+    [TestMethod]
     public async Task A_forwarded_agent_signs_for_the_server()
     {
         using var agent = new TestAgent(new Renci.SshNet.PrivateKeyFile(KeyPath("client_rsa3072")));
         string text = await WithAgentPipeAsync(agent.PipePath, async () =>
         {
-            (Session session, ShellCapture output) = await OpenWithOptionsAsync(new ConnectOptions { ForwardAgent = true });
+            // Full forwarding on purpose: the session logs in with a key file
+            // and the hop uses a different key the agent holds.
+            (Session session, ShellCapture output) = await OpenWithOptionsAsync(
+                new ConnectOptions { ForwardAgent = true, ForwardAllAgentKeys = true });
             await using (session)
             {
                 Assert.IsTrue(session.AgentForwarded);

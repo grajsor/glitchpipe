@@ -338,7 +338,15 @@
                                                   Margin="128,8,0,0"
                                                   Content="forward agent"
                                                   ToolTip="lends this server your SSH agent: anyone with root there can sign with your keys while you are connected"
+                                                  Checked="ForwardAgent_Changed"
+                                                  Unchecked="ForwardAgent_Changed"
                                                   automation:AutomationProperties.AutomationId="ForwardAgentCheck" />
+                                        <CheckBox x:Name="AgentAllKeysCheck"
+                                                  Margin="290,8,0,0"
+                                                  Content="every key in the agent"
+                                                  IsEnabled="False"
+                                                  ToolTip="off: the server sees only the key this session logged in with; on: every key your agent holds"
+                                                  automation:AutomationProperties.AutomationId="AgentAllKeysCheck" />
                                         <CheckBox x:Name="DelegateKerberosCheck"
                                                   Margin="128,6,0,0"
                                                   Content="delegate kerberos ticket"

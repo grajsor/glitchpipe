@@ -557,6 +557,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ProxyPasswordField.Clear();
         ShowJumpChoices(session.Name, session.Jump);
         ForwardAgentCheck.IsChecked = session.ForwardAgent;
+        AgentAllKeysCheck.IsChecked = session.ForwardAllAgentKeys;
+        AgentAllKeysCheck.IsEnabled = session.ForwardAgent;
         X11Field.Text = session.X11;
         DelegateKerberosCheck.IsChecked = session.DelegateKerberos;
         ShowAdvanced(session.Protocol == SessionProtocol.Rdp ||
@@ -707,6 +709,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             Proxy = rdp ? string.Empty : ProxyField.Text,
             Jump = FormJump(),
             ForwardAgent = !rdp && ForwardAgentCheck.IsChecked == true,
+            ForwardAllAgentKeys = !rdp && ForwardAgentCheck.IsChecked == true && AgentAllKeysCheck.IsChecked == true,
             X11 = rdp ? string.Empty : X11Field.Text,
             DelegateKerberos = !rdp && DelegateKerberosCheck.IsChecked == true,
         }.Normalized();
@@ -1277,6 +1280,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             Forwards = ForwardsField.Text,
             Proxy = ProxyField.Text,
             ForwardAgent = ForwardAgentCheck.IsChecked == true,
+            ForwardAllAgentKeys = ForwardAgentCheck.IsChecked == true && AgentAllKeysCheck.IsChecked == true,
             X11 = X11Field.Text,
         };
         if (advanced.KeepAlive is < 0 or > AppSettings.MaxKeepAlive)
@@ -2956,10 +2960,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             (session.RefusedEnvironment.Count > 0 ? $" · env not accepted: {string.Join(", ", session.RefusedEnvironment)}" : string.Empty) +
             (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +
             (session.ExposedForwards.Count > 0 ? $" · exposed beyond this machine: {string.Join(", ", session.ExposedForwards)}" : string.Empty) +
+            (session.AgentForwarded && session.AgentForwardedAllKeys ? " · agent forwarded · every key" : string.Empty) +
             (_forwardAgentAsked && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
             (_x11Asked is not null && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty);
         string details =
-            (session.AgentForwarded ? " · agent forwarded" : string.Empty) +
+            (session.AgentForwarded && !session.AgentForwardedAllKeys
+                ? session.AgentForwardedHasKey ? " · agent forwarded · 1 key" : " · agent forwarded · no key"
+                : string.Empty) +
             (session.X11Forwarded ? $" · X11 to {_x11Asked}" : string.Empty) +
             (_delegationAsked ? " · kerberos ticket delegated" : string.Empty) +
             (session.JumpDisplay.Length > 0 ? $" · via jump {session.JumpDisplay}" : string.Empty) +
@@ -2984,6 +2991,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         fingerprint.Length <= 12
             ? fingerprint
             : string.Concat(fingerprint.AsSpan(0, 11), "…", fingerprint.AsSpan(fingerprint.Length - 3));
+
+    private void ForwardAgent_Changed(object sender, RoutedEventArgs e)
+    {
+        if (AgentAllKeysCheck is null)
+        {
+            return;
+        }
+
+        bool on = ForwardAgentCheck.IsChecked == true;
+        AgentAllKeysCheck.IsEnabled = on;
+        if (!on)
+        {
+            AgentAllKeysCheck.IsChecked = false;
+        }
+    }
 
     private void ForwardsField_TextChanged(object sender, TextChangedEventArgs e) => UpdateForwardsExposure();
 

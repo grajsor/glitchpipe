@@ -811,6 +811,29 @@ public sealed class SavedSessionStoreTests
     }
 
     [TestMethod]
+    public void Forward_all_agent_keys_defaults_off_and_writes_only_when_true()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "ssh-forward-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, """{ "version": 4, "sessions": [ { "name": "a", "host": "h", "forwardAgent": true } ] }""");
+            var store = new SavedSessionStore(path);
+            SavedSession scoped = store.Load().Sessions.Single();
+            Assert.IsTrue(scoped.ForwardAgent);
+            Assert.IsFalse(scoped.ForwardAllAgentKeys, "forwardAgent alone is scoped");
+
+            store.Save([scoped with { ForwardAllAgentKeys = true }]);
+            SavedSession all = store.Load().Sessions.Single();
+            Assert.IsTrue(all.ForwardAllAgentKeys);
+            Assert.IsFalse(File.ReadAllText(path).Contains("\"forwardAllAgentKeys\": false", StringComparison.Ordinal));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [TestMethod]
     public void LoadIfChanged_reuses_an_unchanged_file_and_rereads_a_changed_one()
     {
         string path = Path.Combine(Path.GetTempPath(), "sessions-" + Guid.NewGuid().ToString("N") + ".json");

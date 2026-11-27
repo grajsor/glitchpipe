@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Renci.SshNet;
 using Renci.SshNet.Common;
+using Renci.SshNet.Security;
 
 namespace Ssh.App;
 
@@ -68,6 +69,9 @@ public sealed record ConnectOptions
 
     /// <summary>Lend the server the local SSH agent (PLAN.md 3.10); off unless asked for.</summary>
     public bool ForwardAgent { get; init; }
+
+    /// <summary>Offer every agent key; otherwise only the session's authenticated key.</summary>
+    public bool ForwardAllAgentKeys { get; init; }
 
     /// <summary>Forward the server's X11 programs to this X server (PLAN.md 3.11); null is off.</summary>
     public X11Display? X11 { get; init; }
@@ -258,6 +262,13 @@ public sealed partial class Session : IAsyncDisposable
 
     /// <summary>The server accepted agent forwarding (asked for with <see cref="ConnectOptions.ForwardAgent"/>).</summary>
     public bool AgentForwarded { get; private set; }
+
+    /// <summary>The authenticated public key blob; null for password, keyboard-interactive and Kerberos.</summary>
+    public byte[]? AuthenticatedKeyBlob { get; private set; }
+
+    public bool AgentForwardedAllKeys { get; private set; }
+
+    public bool AgentForwardedHasKey { get; private set; }
 
     /// <summary>The server accepted X11 forwarding (asked for with <see cref="ConnectOptions.X11"/>).</summary>
     public bool X11Forwarded { get; private set; }
@@ -1288,7 +1299,9 @@ public sealed partial class Session : IAsyncDisposable
             try
             {
                 keyFiles.AddRange(string.IsNullOrWhiteSpace(auth.KeyPath) ? LoadDefaultKeys(auth) : LoadExplicitKey(auth));
-                methods.Add(new PrivateKeyAuthenticationMethod(user, keyFiles.Select(AllowList.OnlyAllowed).ToArray()));
+                methods.Add(new PrivateKeyAuthenticationMethod(
+                    user,
+                    keyFiles.Select(key => new RecordingKeySource(AllowList.OnlyAllowed(key), this)).ToArray()));
             }
             catch (SshConnectException ex) when (ex.KeyPath is { Length: > 0 } && string.IsNullOrEmpty(auth.Passphrase))
             {
@@ -1306,14 +1319,14 @@ public sealed partial class Session : IAsyncDisposable
                 }
 
                 auth.KeyPaths = [.. encrypted.Select(path => $"{DisplayKey(path)} (in the agent)")];
-                methods.Add(new PrivateKeyAuthenticationMethod(user, agent));
+                methods.Add(new PrivateKeyAuthenticationMethod(user, new RecordingKeySource(agent, this)));
             }
         }
         else if (auth.Kind == AuthKind.Agent)
         {
             // The agent's pipe is I/O: off the caller's (UI) thread.
             IPrivateKeySource agent = await Task.Run(() => SshAgent.Keys(), cancellationToken).ConfigureAwait(false);
-            methods.Add(new PrivateKeyAuthenticationMethod(user, agent));
+            methods.Add(new PrivateKeyAuthenticationMethod(user, new RecordingKeySource(agent, this)));
         }
         else if (auth.Kind == AuthKind.Kerberos)
         {
@@ -1793,9 +1806,26 @@ public sealed partial class Session : IAsyncDisposable
             // Agent forwarding (PLAN.md 3.10): the server's agent channels get
             // fresh connections to the local agent's pipe; asked before the shell.
             AgentForwarded = false;
+            AgentForwardedAllKeys = false;
+            AgentForwardedHasKey = false;
             if (_options.ForwardAgent)
             {
-                client.ForwardAgent(SshAgent.OpenPipe);
+                if (_options.ForwardAllAgentKeys)
+                {
+                    client.ForwardAgent(SshAgent.OpenPipe);
+                    AgentForwardedAllKeys = true;
+                }
+                else
+                {
+                    byte[]? key = AuthenticatedKeyBlob;
+                    bool held = key is not null && SshAgent.KeysFor([key]) is not null;
+                    byte[][] allowed = held ? [key!] : [];
+                    AgentForwardedHasKey = held;
+                    client.ForwardAgent(() => new ScopedAgentStream(
+                        allowed,
+                        request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60))));
+                }
+
                 AgentForwarded = InvokeChannel(channelType, channel, "SendAgentForwardingRequest") is true;
             }
 
@@ -1845,5 +1875,40 @@ public sealed partial class Session : IAsyncDisposable
             ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
             throw;
         }
+    }
+
+    /// <summary>Records the public key whose signature completed authentication.</summary>
+    private sealed class RecordingKeySource : IPrivateKeySource
+    {
+        public RecordingKeySource(IPrivateKeySource inner, Session session)
+        {
+            HostKeyAlgorithms = [.. inner.HostKeyAlgorithms.Select(algorithm => new RecordingAlgorithm(algorithm, session))];
+        }
+
+        public IReadOnlyCollection<HostAlgorithm> HostKeyAlgorithms { get; }
+    }
+
+    private sealed class RecordingAlgorithm : HostAlgorithm
+    {
+        private readonly HostAlgorithm _inner;
+        private readonly Session _session;
+
+        public RecordingAlgorithm(HostAlgorithm inner, Session session)
+            : base(inner.Name)
+        {
+            _inner = inner;
+            _session = session;
+        }
+
+        public override byte[] Data => _inner.Data;
+
+        public override byte[] Sign(byte[] data)
+        {
+            byte[] signature = _inner.Sign(data);
+            _session.AuthenticatedKeyBlob = (byte[])_inner.Data.Clone();
+            return signature;
+        }
+
+        public override bool VerifySignature(byte[] data, byte[] signature) => _inner.VerifySignature(data, signature);
     }
 }
