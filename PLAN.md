@@ -1009,12 +1009,18 @@ as leaving the page did. A missing or invalid file means the defaults.
   makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back
   to the tab's size. As in Windows Terminal: per tab, never saved, kept over
   a reconnect, and a program that takes the mouse gets `Ctrl`+wheel instead.
-- **Copy,** as SecureCRT with copy on select: a double-click, `Shift`+click
-  or `Shift`+double-click copies the word under the pointer, split at
-  `wordDelimiters` (5); a drag copies what it selected (`Shift`+drag when the
-  program takes the mouse); `Ctrl+Shift+C` copies the selection. The control
-  only hands out its selection, so a word is found by selecting the row with
-  posted messages and reading it back.
+- **Copy,** as SecureCRT with copy on select: the control's own selection is
+  used, with the app's `wordDelimiters` set on every new terminal and on every
+  open one when the setting changes. A double-click (with or without Shift)
+  leaves the word visually selected; a double-click drag extends it word by
+  word; a third click selects the line. A single Shift+click sends the
+  control two click pairs. The release of a double-click or drag copies
+  through `FkshhGetSelection`, which does **not** clear the selection, so it
+  stays on screen; `Ctrl+Shift+C` does the same. A plain double-click with
+  mouse reporting on still goes to the program; Shift+double-click selects.
+  `PickWord`, its posted row drag and the app's `WordPicker` use are gone;
+  the control's word rules, not the app's, now decide what a delimiter run
+  selects.
 - **Paste:** `Shift`+right-click (a plain right-click too with
   `rightClickPastes`), `Ctrl+Shift+V` or `Shift+Insert`, filtered (2.4) and
   bracketed when the program asked for it. A paste over 1 MiB or 100,000

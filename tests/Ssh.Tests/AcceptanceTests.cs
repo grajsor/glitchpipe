@@ -926,6 +926,41 @@ public sealed partial class AcceptanceTests
         });
 
     [TestMethod]
+    public async Task A_double_click_leaves_the_word_selected()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("clear; printf 'alpha%s beta-gamma delta\\n' ''");
+            await page.WaitForAsync("alpha beta-gamma delta");
+            (double x, double y) = page.CellCenter("beta-gamma", 5);
+            string copied = await CopiedByAsync(() => page.DoubleClickAsync(x, y), "double-click");
+            Assert.AreEqual("gamma", copied);
+            Assert.AreEqual("gamma", page.SelectionText(), "the word stays selected after copy");
+            await Task.Delay(250);
+            Assert.AreEqual("gamma", page.SelectionText(), "and it is still selected a moment later");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_double_click_drag_extends_word_by_word()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("clear; printf 'alpha%s beta-gamma delta\\n' ''");
+            await page.WaitForAsync("alpha beta-gamma delta");
+            (double fromX, double fromY) = page.CellCenter("beta-gamma", 0);
+            (double toX, double toY) = page.CellCenter("delta", 2);
+            string copied = await CopiedByAsync(
+                () => page.DoubleClickAndDragAsync(fromX, fromY, toX, toY),
+                "double-click drag");
+            Assert.AreEqual("beta-gamma delta", copied);
+            Assert.AreEqual("beta-gamma delta", page.SelectionText());
+        }
+    }
+
+    [TestMethod]
     [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Double_click_and_shift_gestures_copy_the_selection()
     {

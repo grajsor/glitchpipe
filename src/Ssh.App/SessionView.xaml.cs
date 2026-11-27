@@ -106,11 +106,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private int _buttonsDown;
     private (int Column, int Row) _lastMotionCell = (-1, -1);
     private bool _selectionGesture;
-    // PickWord's own posted messages, in order: only these are passed to the
-    // control untouched. A real click that arrives meanwhile (a quick
-    // double-click's release) is still handled as one.
+    // Generated Shift+click messages: only these pass through untouched.
     private readonly Queue<(int Message, IntPtr WParam, IntPtr LParam)> _pickMessages = new();
-    private bool _swallowUp;
     private DispatcherTimer? _singleShiftClick;
     private bool _stripShift;
     private int _gestureClicks;
@@ -815,6 +812,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (!FontCombo.Items.Contains(AppSettings.Current.TerminalFont))
         {
             FontCombo.Items.Add(AppSettings.Current.TerminalFont);
+        }
+
+        if (_terminal is not null)
+        {
+            string delimiters = AppSettings.Current.WordDelimiters.Contains(' ')
+                ? AppSettings.Current.WordDelimiters
+                : AppSettings.Current.WordDelimiters + " ";
+            _ = TerminalNative.SetWordDelimiters(_terminal, delimiters);
         }
 
         ApplyTerminalFont();
@@ -2057,6 +2062,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
 
         _terminal = terminal;
+        string delimiters = AppSettings.Current.WordDelimiters.Contains(' ')
+            ? AppSettings.Current.WordDelimiters
+            : AppSettings.Current.WordDelimiters + " ";
+        if (!TerminalNative.SetWordDelimiters(terminal, delimiters))
+        {
+            throw new InvalidOperationException("the terminal refused the word delimiters");
+        }
+
         _terminalHost = FindHwndHost(terminal);
         _terminalHwnd = _terminalHost?.Handle ?? IntPtr.Zero;
         _columns = (uint)Math.Max(terminal.Columns, 1);
@@ -2151,38 +2164,24 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     // ------------------------------------------------------- copy and paste
 
     /// <summary>
-    /// Copies the word at <paramref name="point"/> (terminal client pixels),
-    /// split at the settings' word delimiters. The control only hands out
-    /// its selection, so the row is selected with posted messages and read back
-    /// (reading clears the selection again).
+    /// A single Shift+click needs two presses: the control's first click starts
+    /// a selection, the second expands it to the word. The posted messages are
+    /// let through the filter untouched and then the selection is read without
+    /// clearing it.
     /// </summary>
-    private void PickWord(IntPtr point)
+    private void DoubleClickAt(IntPtr point)
     {
-        if (_terminalHwnd == IntPtr.Zero || _terminal is null)
+        if (_terminalHwnd == IntPtr.Zero)
         {
             return;
         }
 
-        _ = GetClientRect(_terminalHwnd, out NativeRect client);
-        int width = Math.Max(client.Right - client.Left, 1);
-        int x = (short)((long)point & 0xFFFF);
-        int y = (short)(((long)point >> 16) & 0xFFFF);
-        int column = Math.Clamp(x * (int)Math.Max(_columns, 1) / width, 0, (int)Math.Max(_columns, 1) - 1);
-
-        // With mouse reporting on, the control selects only with Shift.
         int keys = MkLButton | (_bridge.Modes.Mouse != MouseTracking.None ? MkShift : 0);
-        IntPtr left = (IntPtr)((y << 16) | 1);
-        IntPtr right = (IntPtr)((y << 16) | (width - 2));
-        _pickMessages.Clear();
-        PostPick(WmLButtonDown, (IntPtr)keys, left);
-        PostPick(WmMouseMove, (IntPtr)keys, right);
-        PostPick(WmLButtonUp, (IntPtr)(keys & ~MkLButton), right);
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
-        {
-            _pickMessages.Clear();
-            string row = (_terminal?.GetSelectedText() ?? string.Empty).TrimEnd('\r', '\n');
-            CopyText(WordPicker.At(row, column, AppSettings.Current.WordDelimiters));
-        });
+        PostPick(WmLButtonDown, (IntPtr)keys, point);
+        PostPick(WmLButtonUp, (IntPtr)(keys & ~MkLButton), point);
+        PostPick(WmLButtonDown, (IntPtr)keys, point);
+        PostPick(WmLButtonUp, (IntPtr)(keys & ~MkLButton), point);
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, CopySelection);
     }
 
     private void PostPick(int message, IntPtr wParam, IntPtr lParam)
@@ -2191,8 +2190,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _ = PostMessage(_terminalHwnd, message, wParam, lParam);
     }
 
-    /// <summary>Copies the selection (the control clears it as it hands it over).</summary>
-    private void CopySelection() => CopyText(_terminal?.GetSelectedText());
+    /// <summary>Reads the on-screen selection without clearing it.</summary>
+    private void CopySelection()
+    {
+        if (_terminal is not null)
+        {
+            CopyText(TerminalNative.GetSelection(_terminal));
+        }
+    }
 
     private static void CopyText(string? text)
     {
@@ -2425,7 +2430,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (_pickMessages.TryPeek(out var pick) && msg.message == pick.Message && msg.wParam == pick.WParam && msg.lParam == pick.LParam)
         {
             _ = _pickMessages.Dequeue();
-            return; // PickWord's own drag across the row
+            return; // a generated click pair, let through
         }
 
         // The paste box stays open until Paste, Cancel, Escape, a click in the
@@ -2438,11 +2443,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         int keys = (int)((long)msg.wParam & 0xFFFF);
         bool shift = (keys & MkShift) != 0;
         MouseTracking tracking = _bridge.Modes.Mouse;
-        if (tracking != MouseTracking.None && _session is not null && !shift && !_selectionGesture && !_swallowUp)
+        if (tracking != MouseTracking.None && _session is not null && !shift && !_selectionGesture)
         {
             handled = true;
             ReportMouse(msg, keys, tracking);
             return;
+        }
+
+        bool doubleClick = msg.message == WmLButtonDblClk;
+        if (doubleClick)
+        {
+            // The control counts its own clicks on WM_LBUTTONDOWN, not on the
+            // WM_LBUTTONDBLCLK the system would send.
+            msg.message = WmLButtonDown;
         }
 
         switch (msg.message)
@@ -2468,18 +2481,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
                 return;
 
-            case WmLButtonDown or WmLButtonDblClk:
+            case WmLButtonDown:
                 _singleShiftClick?.Stop(); // a second click: not a single Shift+click after all
-                _gestureClicks = CountClicks(msg);
+                _gestureClicks = CountClicks(msg, doubleClick);
                 _gestureStart = msg.lParam;
                 if (_gestureClicks >= 2)
                 {
-                    // Double-click, with or without Shift: the word, split at the
-                    // settings' delimiters rather than the control's own.
-                    handled = true;
-                    _swallowUp = true;
-                    _selectionGesture = false;
-                    PickWord(msg.lParam);
+                    // The control selects the word and its drag snaps word by
+                    // word; let both presses through.
+                    _selectionGesture = true;
+                    _stripShift = tracking == MouseTracking.None;
+                    StripShift(ref msg, keys);
                     return;
                 }
 
@@ -2506,14 +2518,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return;
 
             case WmLButtonUp:
-                if (_swallowUp)
-                {
-                    handled = true; // the double-click's release; the control never saw its press
-                    _swallowUp = false;
-                    return;
-                }
-
-                bool dragged = Distance(msg.lParam, _gestureStart) > 3;
                 bool shiftGesture = _selectionGesture;
                 if (_selectionGesture)
                 {
@@ -2522,12 +2526,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 }
 
                 IntPtr point = msg.lParam;
-                if (dragged)
-                {
-                    // Copy on select, once the control has finished the selection.
-                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, CopySelection);
-                }
-                else if (shiftGesture)
+                _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, CopySelection);
+                if (shiftGesture && Distance(point, _gestureStart) <= 3)
                 {
                     // A single Shift+click picks the word, once it is clear no
                     // second click (a Shift+double-click) follows.
@@ -2539,7 +2539,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                         (timer, _) =>
                         {
                             ((DispatcherTimer)timer!).Stop();
-                            PickWord(point);
+                            DoubleClickAt(point);
                         },
                         Dispatcher);
                 }
@@ -2563,9 +2563,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
     }
 
-    private int CountClicks(MSG msg)
+    private int CountClicks(MSG msg, bool doubleClick)
     {
-        int clicks = msg.message == WmLButtonDblClk ||
+        int clicks = doubleClick ||
             (unchecked(msg.time - _lastDownTime) <= GetDoubleClickTime() && Distance(msg.lParam, _lastDownPoint) <= 4)
             ? _gestureClicks + 1
             : 1;

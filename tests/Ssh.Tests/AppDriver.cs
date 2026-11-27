@@ -1376,6 +1376,27 @@ internal sealed class Term
             .Split('\n')
             .Select(line => line.TrimEnd()));
 
+    /// <summary>The selection the control is showing, read without clearing it.</summary>
+    public string SelectionText()
+    {
+        try
+        {
+            return string.Join(
+                '\n',
+                Pattern.GetSelection()
+                    .Select(range => range.GetText(-1).TrimEnd('\r', '\n'))
+                    .Where(text => text.Length > 0));
+        }
+        catch (InvalidOperationException)
+        {
+            return string.Empty;
+        }
+        catch (ElementNotAvailableException)
+        {
+            return string.Empty;
+        }
+    }
+
     public Task<bool> ContainsAsync(string marker) => Task.FromResult(Text().Contains(marker, StringComparison.Ordinal));
 
     public async Task WaitForAsync(string marker, TimeSpan? timeout = null)
@@ -1470,6 +1491,18 @@ internal sealed class Term
         }
 
         await MouseAsync(WmLButtonUp, x, y, keys);
+    }
+
+    public async Task DoubleClickAndDragAsync(double x, double y, double toX, double toY, bool shift = false)
+    {
+        int keys = shift ? MkShift : 0;
+        await MouseAsync(WmMouseMove, x, y, keys);
+        await MouseAsync(WmLButtonDown, x, y, keys | MkLButton);
+        await MouseAsync(WmLButtonUp, x, y, keys);
+        await MouseAsync(WmLButtonDown, x, y, keys | MkLButton);
+        await MouseAsync(WmMouseMove, (x + toX) / 2, (y + toY) / 2, keys | MkLButton);
+        await MouseAsync(WmMouseMove, toX, toY, keys | MkLButton);
+        await MouseAsync(WmLButtonUp, toX, toY, keys);
     }
 
     public async Task ShiftDragAsync(double fromX, double fromY, double toX, double toY)
