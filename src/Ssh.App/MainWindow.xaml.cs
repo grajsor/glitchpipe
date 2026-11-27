@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -18,18 +19,20 @@ public partial class MainWindow : Window
 
     private readonly Overlay _drawer;
     private readonly SessionDrawer _drawerContent;
-    private readonly Overlay _settingsCard;
-    private readonly SettingsPage _settingsContent;
-    private readonly Overlay _importSheet;
-    private readonly ImportSheet _importContent;
-    private readonly Overlay _exportSheet;
-    private readonly ExportSheet _exportContent;
+    private Overlay? _settingsCard;
+    private SettingsPage? _settingsContent;
+    private Overlay? _importSheet;
+    private ImportSheet? _importContent;
+    private Overlay? _exportSheet;
+    private ExportSheet? _exportContent;
     private SessionView? _active;
     private Action? _onConfirm;
     private Action? _onCancel;
     private bool _closeConfirmed;
     private bool _openingOverlay;
     private string _announcedQuestion = string.Empty;
+    private string _crashNoticed = string.Empty;
+    private bool _rdpClipboardNoticed;
 
     /// <summary>
     /// Every pill title's width, set from <see cref="TabStripLayout.TitleWidth"/>
@@ -46,7 +49,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = this;
         _ = new TabStripDrag(TabStrip, MoveTab);
-        TabStrip.LayoutUpdated += (_, _) => UpdateStripLayout();
+        TabStrip.SizeChanged += (_, _) => RequestStripLayout();
+        StripArea.SizeChanged += (_, _) => RequestStripLayout();
         _drawerContent = new SessionDrawer();
         _drawer = new Overlay(this, ContentArea, _drawerContent, OverlayKind.Drawer)
         {
@@ -62,28 +66,11 @@ public partial class MainWindow : Window
         _drawerContent.ImportRequested += OpenImport;
         _drawerContent.ExportRequested += OpenExport;
 
-        _settingsContent = new SettingsPage();
-        _settingsCard = new Overlay(this, ContentArea, _settingsContent, OverlayKind.Card) { Shortcuts = HandleAppKey };
-        _settingsCard.Closed += OnOverlayClosed;
-        _settingsContent.CloseRequested += () => _settingsCard.Close();
-        _settingsContent.Saved += () =>
+        Loaded += async (_, _) =>
         {
-            foreach (SessionView tab in Tabs)
-            {
-                tab.SettingsChanged();
-            }
+            ShowCrashNotice();
+            await OpenStartupTabsAsync();
         };
-
-        _importContent = new ImportSheet();
-        _importSheet = new Overlay(this, ContentArea, _importContent, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
-        _importSheet.Closed += OnOverlayClosed;
-        _importContent.Done += () => FinishSheet(_importSheet, _importContent.Result);
-
-        _exportContent = new ExportSheet();
-        _exportSheet = new Overlay(this, ContentArea, _exportContent, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
-        _exportSheet.Closed += OnOverlayClosed;
-        _exportContent.Done += () => FinishSheet(_exportSheet, _exportContent.Result);
-        Loaded += async (_, _) => await OpenStartupTabsAsync();
     }
 
     // ---------------------------------------------------------------- drawer
@@ -99,7 +86,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _settingsCard.Close();
+        _settingsCard?.Close();
         _drawerContent.Reload();
         _drawer.Open();
         SetDrawerOpen(true);
@@ -208,11 +195,29 @@ public partial class MainWindow : Window
     /// <see cref="TabStripLayout.MinTitle"/>, then the strip scrolls and
     /// <c>+</c> stays pinned at its right end (PLAN.md 7).
     /// </summary>
+    private bool _stripLayoutPending;
+
+    private void RequestStripLayout()
+    {
+        if (_stripLayoutPending)
+        {
+            return;
+        }
+
+        _stripLayoutPending = true;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            _stripLayoutPending = false;
+            UpdateStripLayout();
+        });
+    }
+
     private void UpdateStripLayout()
     {
         double available = StripArea.ActualWidth;
         if (available <= 0)
         {
+            RequestStripLayout();
             return;
         }
 
@@ -237,7 +242,8 @@ public partial class MainWindow : Window
                 container.ActualWidth <= 0 ||
                 title.ActualWidth <= 0)
             {
-                return; // not laid out yet: the next pass has the widths
+                RequestStripLayout(); // not laid out yet: try again after this pass
+                return;
             }
 
             // While a title scrolls it is arranged at its natural width
@@ -336,15 +342,31 @@ public partial class MainWindow : Window
             return;
         }
 
+        var starts = new List<Task>();
         foreach (SavedSession session in startup)
         {
             if (AddTab() is { } view)
             {
-                await view.OpenSavedSessionAsync(session);
+                SavedSession started = session;
+                starts.Add(StartupTabAsync(view, started));
             }
         }
 
         SelectTab(Tabs[0]);
+        await Task.WhenAll(starts);
+
+        static async Task StartupTabAsync(SessionView view, SavedSession session)
+        {
+            try
+            {
+                await view.OpenSavedSessionAsync(session);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+            {
+                // The tab's own connect path reports the failure; one bad
+                // startup session must not become an unobserved task.
+            }
+        }
     }
 
     public ObservableCollection<SessionView> Tabs { get; } = [];
@@ -358,7 +380,15 @@ public partial class MainWindow : Window
         Tabs.Add(view);
         TabInfos.Add(new TabInfo(view));
         TabHostsGrid.Children.Add(view);
+        view.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SessionView.TabTitle))
+            {
+                RequestStripLayout();
+            }
+        };
         SelectTab(view);
+        RequestStripLayout();
 
         if (launcher)
         {
@@ -375,7 +405,7 @@ public partial class MainWindow : Window
     private void SelectTab(SessionView view)
     {
         CloseDrawer();
-        _settingsCard.Close();
+        _settingsCard?.Close();
         foreach (SessionView tab in Tabs)
         {
             tab.IsActive = ReferenceEquals(tab, view);
@@ -413,6 +443,7 @@ public partial class MainWindow : Window
 
         Tabs.Move(from, to);
         TabInfos.Move(from, to);
+        RequestStripLayout();
     }
 
     /// <summary>
@@ -444,6 +475,7 @@ public partial class MainWindow : Window
         TabInfos.Remove(TabInfos.First(info => ReferenceEquals(info.View, view)));
         TabHostsGrid.Children.Remove(view);
         view.DisposeSession();
+        RequestStripLayout();
 
         if (Tabs.Count == 0)
         {
@@ -562,14 +594,139 @@ public partial class MainWindow : Window
 
     // -------------------------------------------------- settings, import, export
 
+    /// <summary>The first RDP connect with clipboard sharing says what that means.</summary>
+    public void NoticeRdpClipboard(string host)
+    {
+        WindowPlacement? saved = WindowPlacement.Load();
+        _rdpClipboardNoticed = saved?.RdpClipboardNoticed ?? _rdpClipboardNoticed;
+        if (_rdpClipboardNoticed)
+        {
+            return;
+        }
+
+        _rdpClipboardNoticed = true;
+        try
+        {
+            WindowPlacement placement = WindowPlacement.Load() ?? WindowPlacement.FromWindow(this);
+            WindowPlacement.Save(placement with { RdpClipboardNoticed = true });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The notice is not worth failing the connect for.
+        }
+
+        Ask(
+            $"clipboard shared with {host} · the remote desktop can read what you copy",
+            "OK",
+            () => { });
+    }
+
+    private void ShowCrashNotice()
+    {
+        string? report = CrashReport.Newest();
+        if (report is null)
+        {
+            return;
+        }
+
+        WindowPlacement? placement = WindowPlacement.Load();
+        _crashNoticed = placement?.CrashNoticed ?? string.Empty;
+        _rdpClipboardNoticed = placement?.RdpClipboardNoticed ?? false;
+        string name = Path.GetFileName(report);
+        if (string.Equals(name, _crashNoticed, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _crashNoticed = name;
+        try
+        {
+            WindowPlacement.Save((placement ?? WindowPlacement.FromWindow(this)) with { CrashNoticed = name });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A notice is not worth failing the start for.
+        }
+
+        Ask(
+            $"the last session ended with an error · report in {report}",
+            "Open Folder",
+            () =>
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{report}\"") { UseShellExecute = true });
+                }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    // Explorer not available; the path is in the line.
+                }
+            });
+    }
+
+    private void EnsureSettings()
+    {
+        if (_settingsCard is not null)
+        {
+            return;
+        }
+
+        var content = new SettingsPage();
+        var card = new Overlay(this, ContentArea, content, OverlayKind.Card) { Shortcuts = HandleAppKey };
+        card.Closed += OnOverlayClosed;
+        content.CloseRequested += () => card.Close();
+        content.Saved += () =>
+        {
+            foreach (SessionView tab in Tabs)
+            {
+                tab.SettingsChanged();
+            }
+
+            RequestStripLayout();
+        };
+        _settingsContent = content;
+        _settingsCard = card;
+    }
+
+    private void EnsureImport()
+    {
+        if (_importSheet is not null)
+        {
+            return;
+        }
+
+        var content = new ImportSheet();
+        var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
+        sheet.Closed += OnOverlayClosed;
+        content.Done += () => FinishSheet(sheet, content.Result);
+        _importContent = content;
+        _importSheet = sheet;
+    }
+
+    private void EnsureExport()
+    {
+        if (_exportSheet is not null)
+        {
+            return;
+        }
+
+        var content = new ExportSheet();
+        var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
+        sheet.Closed += OnOverlayClosed;
+        content.Done += () => FinishSheet(sheet, content.Result);
+        _exportContent = content;
+        _exportSheet = sheet;
+    }
+
     private void OpenSettings()
     {
         _openingOverlay = true;
         try
         {
             CloseDrawer();
-            _settingsCard.Open();
-            _settingsContent.Open();
+            EnsureSettings();
+            _settingsCard!.Open();
+            _settingsContent!.Open();
         }
         finally
         {
@@ -583,8 +740,9 @@ public partial class MainWindow : Window
         try
         {
             CloseDrawer();
-            _importContent.Start();
-            _importSheet.Open();
+            EnsureImport();
+            _importContent!.Start();
+            _importSheet!.Open();
         }
         finally
         {
@@ -598,8 +756,9 @@ public partial class MainWindow : Window
         try
         {
             CloseDrawer();
-            _exportContent.Start();
-            _exportSheet.Open();
+            EnsureExport();
+            _exportContent!.Start();
+            _exportSheet!.Open();
         }
         finally
         {
@@ -747,6 +906,19 @@ public partial class MainWindow : Window
             return true;
         }
 
+        if (shift && e.Key is Key.PageUp or Key.PageDown && _active is not null)
+        {
+            int index = Tabs.IndexOf(_active);
+            int target = e.Key == Key.PageUp ? index - 1 : index + 1;
+            if (target >= 0 && target < Tabs.Count)
+            {
+                MoveTab(index, target);
+            }
+
+            e.Handled = true;
+            return true;
+        }
+
         return false;
     }
 
@@ -802,7 +974,7 @@ public partial class MainWindow : Window
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         CloseDrawer();
-        _settingsCard.Close();
+        _settingsCard?.Close();
         int connected = Tabs.Count(tab => tab.IsConnected);
         if (connected > 0 && !_closeConfirmed)
         {
@@ -820,7 +992,11 @@ public partial class MainWindow : Window
 
         try
         {
-            WindowPlacement.Save(WindowPlacement.FromWindow(this));
+            WindowPlacement.Save(WindowPlacement.FromWindow(this) with
+            {
+                CrashNoticed = _crashNoticed,
+                RdpClipboardNoticed = _rdpClipboardNoticed,
+            });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

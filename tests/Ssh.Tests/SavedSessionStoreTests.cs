@@ -809,4 +809,49 @@ public sealed class SavedSessionStoreTests
 
         CollectionAssert.AreEquivalent(SessionProperties, propertyNames);
     }
+
+    [TestMethod]
+    public void Forward_all_agent_keys_defaults_off_and_writes_only_when_true()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "ssh-forward-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, """{ "version": 4, "sessions": [ { "name": "a", "host": "h", "forwardAgent": true } ] }""");
+            var store = new SavedSessionStore(path);
+            SavedSession scoped = store.Load().Sessions.Single();
+            Assert.IsTrue(scoped.ForwardAgent);
+            Assert.IsFalse(scoped.ForwardAllAgentKeys, "forwardAgent alone is scoped");
+
+            store.Save([scoped with { ForwardAllAgentKeys = true }]);
+            SavedSession all = store.Load().Sessions.Single();
+            Assert.IsTrue(all.ForwardAllAgentKeys);
+            Assert.IsFalse(File.ReadAllText(path).Contains("\"forwardAllAgentKeys\": false", StringComparison.Ordinal));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [TestMethod]
+    public void LoadIfChanged_reuses_an_unchanged_file_and_rereads_a_changed_one()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "sessions-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, """{ "version": 4, "sessions": [] }""");
+            var store = new SavedSessionStore(path);
+            SavedSessionLoadResult first = store.LoadIfChanged();
+            Assert.AreSame(first, store.LoadIfChanged(), "an unchanged stamp returns the cached result");
+
+            File.WriteAllText(path, """{ "version": 4, "sessions": [ { "name": "x", "host": "h" } ] }""");
+            SavedSessionLoadResult changed = store.LoadIfChanged();
+            Assert.AreNotSame(first, changed, "a changed file is read again");
+            Assert.AreEqual(1, changed.Sessions.Count);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

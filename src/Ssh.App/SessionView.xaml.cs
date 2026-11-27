@@ -96,6 +96,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private Action<string>? _rdpTunnelLost;
     private string _rdpJumpName = string.Empty;
     private string _rdpVia = string.Empty;
+    private bool _rdpClipboard;
     private TerminalControl? _terminal;
     private HwndHost? _terminalHost;
     private IntPtr _terminalHwnd;
@@ -125,10 +126,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ApplyAuthVisibility(); // AuthCombo's first SelectionChanged runs before the rows below it exist
         ApplyProtocolVisibility();
         FontCombo.Items.Add(DefaultFontItem);
-        foreach (string family in MonospaceFonts.All)
+        if (!string.Equals(AppSettings.Current.TerminalFont, DefaultFontItem, StringComparison.Ordinal))
         {
-            FontCombo.Items.Add(family);
+            FontCombo.Items.Add(AppSettings.Current.TerminalFont);
         }
+
+        FontCombo.DropDownOpened += (_, _) => FillFonts();
 
         _bridge.Resized += OnTerminalResized;
         _bridge.InputWithoutSession += OnInputWithoutSession;
@@ -478,7 +481,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// </summary>
     private void LoadSavedSessions()
     {
-        SavedSessionLoadResult result = _savedStore.Load();
+        SavedSessionLoadResult result = _savedStore.LoadIfChanged();
         _savedSessions.Clear();
         foreach (SavedSession session in result.Sessions
                      .OrderBy(session => session.Folder.Length == 0 ? 0 : 1)
@@ -555,6 +558,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ProxyPasswordField.Clear();
         ShowJumpChoices(session.Name, session.Jump);
         ForwardAgentCheck.IsChecked = session.ForwardAgent;
+        AgentAllKeysCheck.IsChecked = session.ForwardAllAgentKeys;
+        AgentAllKeysCheck.IsEnabled = session.ForwardAgent;
         X11Field.Text = session.X11;
         DelegateKerberosCheck.IsChecked = session.DelegateKerberos;
         ShowAdvanced(session.Protocol == SessionProtocol.Rdp ||
@@ -705,6 +710,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             Proxy = rdp ? string.Empty : ProxyField.Text,
             Jump = FormJump(),
             ForwardAgent = !rdp && ForwardAgentCheck.IsChecked == true,
+            ForwardAllAgentKeys = !rdp && ForwardAgentCheck.IsChecked == true && AgentAllKeysCheck.IsChecked == true,
             X11 = rdp ? string.Empty : X11Field.Text,
             DelegateKerberos = !rdp && DelegateKerberosCheck.IsChecked == true,
         }.Normalized();
@@ -768,6 +774,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     /// <summary>What "default" means here, from the settings.</summary>
+    private bool _fontsFilled;
+
+    /// <summary>The full monospace list is filled on first use, not for every new tab.</summary>
+    private void FillFonts()
+    {
+        if (_fontsFilled)
+        {
+            return;
+        }
+
+        _fontsFilled = true;
+        object? selected = FontCombo.SelectedItem;
+        foreach (string family in MonospaceFonts.All)
+        {
+            if (!FontCombo.Items.Contains(family))
+            {
+                FontCombo.Items.Add(family);
+            }
+        }
+
+        if (selected is not null)
+        {
+            FontCombo.SelectedItem = selected;
+        }
+    }
+
     private void ShowDefaults()
     {
         CompressionDefaultItem.Content = $"default ({(AppSettings.Current.Compression ? "zlib" : "off")})";
@@ -780,6 +812,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public void SettingsChanged()
     {
         ShowDefaults();
+        if (!FontCombo.Items.Contains(AppSettings.Current.TerminalFont))
+        {
+            FontCombo.Items.Add(AppSettings.Current.TerminalFont);
+        }
+
         ApplyTerminalFont();
         RefreshTitle();
     }
@@ -1125,17 +1162,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         Session? session = _session;
         _session = null;
 
+        // The tunnel goes first, then the control, before its host is removed.
+        DisposeRdpTunnel();
         RdpView? rdp = _rdpView;
         _rdpView = null;
         if (rdp is not null)
         {
             rdp.StatusChanged -= OnRdpStatus;
             rdp.Ended -= OnRdpEnded;
-            RdpHost.Content = null;
             rdp.Dispose();
+            RdpHost.Content = null;
         }
-
-        DisposeRdpTunnel();
 
         if (_terminal is not null)
         {
@@ -1244,6 +1281,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             Forwards = ForwardsField.Text,
             Proxy = ProxyField.Text,
             ForwardAgent = ForwardAgentCheck.IsChecked == true,
+            ForwardAllAgentKeys = ForwardAgentCheck.IsChecked == true && AgentAllKeysCheck.IsChecked == true,
             X11 = X11Field.Text,
         };
         if (advanced.KeepAlive is < 0 or > AppSettings.MaxKeepAlive)
@@ -1722,8 +1760,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         _rdpVia = via;
+        _rdpClipboard = session.Rdp.Clipboard;
 
         var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default);
+        if (RdpControl.RdpServerProblem() is { } controlProblem)
+        {
+            ShowConnectScreen();
+            ShowMessage(controlProblem, "Bad");
+            return false;
+        }
+
         var view = new RdpView();
         view.StatusChanged += OnRdpStatus;
         view.Ended += OnRdpEnded;
@@ -1769,7 +1815,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ConnectButton.IsEnabled = true;
             StopBusy();
             ClearBadge();
-            SetStatus(_rdpVia.Length > 0 ? $"{text} · via {_rdpVia}" : text, DimBrush);
+            string status = text;
+            if (_rdpClipboard)
+            {
+                status += " · clipboard shared";
+            }
+
+            if (_rdpVia.Length > 0)
+            {
+                status += " · certificate not verified";
+            }
+
+            SetStatus(
+                _rdpVia.Length > 0 ? $"{status} · via {_rdpVia}" : status,
+                _rdpVia.Length > 0 ? WarnBrush : DimBrush);
+            if (_rdpClipboard && Window.GetWindow(this) is MainWindow window)
+            {
+                window.NoticeRdpClipboard(TargetField.Text.Trim());
+            }
+
             return;
         }
 
@@ -1883,6 +1947,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         view.StatusChanged -= OnRdpStatus;
         view.Ended -= OnRdpEnded;
         RdpHost.Content = null;
+        // Only this event-path deferral stays: disposing inline would re-enter
+        // the RDP control from inside its own event.
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => view.Dispose());
     }
 
@@ -2065,7 +2131,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void FocusTerminal()
     {
-        if (_terminal is null)
+        if (_terminal is null || !IsActive)
         {
             return;
         }
@@ -2170,6 +2236,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         if (text.Length == 0)
         {
+            return;
+        }
+
+        string filtered = PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste);
+        if (PasteFilter.NeedsConfirmation(filtered))
+        {
+            (double mib, int lines) = PasteFilter.SizeOf(filtered);
+            string question = string.Create(
+                CultureInfo.InvariantCulture,
+                $"paste {mib:0.0} MiB ({lines:N0} lines) into this session?");
+            if (Window.GetWindow(this) is MainWindow window)
+            {
+                window.Ask(question, "Paste", () => _bridge.Send(filtered));
+            }
+            else
+            {
+                _bridge.Send(filtered);
+            }
+
             return;
         }
 
@@ -2921,10 +3006,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             (session.RefusedEnvironment.Count > 0 ? $" · env not accepted: {string.Join(", ", session.RefusedEnvironment)}" : string.Empty) +
             (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +
             (session.ExposedForwards.Count > 0 ? $" · exposed beyond this machine: {string.Join(", ", session.ExposedForwards)}" : string.Empty) +
+            (session.AgentForwarded && session.AgentForwardedAllKeys ? " · agent forwarded · every key" : string.Empty) +
             (_forwardAgentAsked && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
             (_x11Asked is not null && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty);
         string details =
-            (session.AgentForwarded ? " · agent forwarded" : string.Empty) +
+            (session.AgentForwarded && !session.AgentForwardedAllKeys
+                ? session.AgentForwardedHasKey ? " · agent forwarded · 1 key" : " · agent forwarded · no key"
+                : string.Empty) +
             (session.X11Forwarded ? $" · X11 to {_x11Asked}" : string.Empty) +
             (_delegationAsked ? " · kerberos ticket delegated" : string.Empty) +
             (session.JumpDisplay.Length > 0 ? $" · via jump {session.JumpDisplay}" : string.Empty) +
@@ -2949,6 +3037,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         fingerprint.Length <= 12
             ? fingerprint
             : string.Concat(fingerprint.AsSpan(0, 11), "…", fingerprint.AsSpan(fingerprint.Length - 3));
+
+    private void ForwardAgent_Changed(object sender, RoutedEventArgs e)
+    {
+        if (AgentAllKeysCheck is null)
+        {
+            return;
+        }
+
+        bool on = ForwardAgentCheck.IsChecked == true;
+        AgentAllKeysCheck.IsEnabled = on;
+        if (!on)
+        {
+            AgentAllKeysCheck.IsChecked = false;
+        }
+    }
 
     private void ForwardsField_TextChanged(object sender, TextChangedEventArgs e) => UpdateForwardsExposure();
 

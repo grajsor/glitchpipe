@@ -21,6 +21,25 @@ Every test runs each transfer three times and keeps the median. The whole
 suite ran three times, in three sessions; each figure below is the median of
 those three session medians. Single sessions moved by up to ±5 %.
 
+## Output allocation (2026-11-27)
+
+Machine: the same WSL machine and fixture as above, 125 % DPI. The measured
+path is `TerminalBridge.Output`, 16 MiB in 64 KiB chunks, with
+`GC.GetTotalAllocatedBytes(precise: true)` around the loop (unit test
+`Output_allocates_about_one_string_per_chunk`).
+
+| | Allocated per received MB |
+|---|---|
+| Before the change (byte[] copy + `char[]` + string) | **4.00×** |
+| After the change (borrowed span, pooled `char[]`, one string) | **2.02×** |
+
+The test's budget is 2.5×; the noise between runs was under 0.02×. The
+`Terminal_this_app` benchmark also counts allocated bytes, but `GC` there sees
+the **test** process while the app is a separate `Ssh.App.exe`; its
+`0.2 MB for 96 MB` figure is therefore not an app allocation measurement and
+is not used as evidence for this change. A future in-app counter would be
+needed for that.
+
 ## PuTTY and SecureCRT (2026-11-20)
 
 All four clients, measured in one sitting with the same harness (server-timed

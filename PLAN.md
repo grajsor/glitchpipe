@@ -284,10 +284,12 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 ### 3.6 Connect at startup
 
 `connect at startup` is a session field. When the app starts, each such
-session opens in its own tab, in folder and name order, and connects. A tab
-that needs the user (no saved password, a passphrase, an unknown host key,
-`login as`) asks in that tab and waits; the others carry on. With none, one
-new tab opens.
+session opens in its own tab, in folder and name order, and connects; the tabs
+are created first and their connections start concurrently, so a slow host
+does not hold the others. A tab that needs the user (no saved password, a
+passphrase, an unknown host key, `login as`) asks in that tab and waits; the
+others carry on. An unknown host key is still a modal message box, so those
+questions come one at a time. With none, one new tab opens.
 
 ### 3.7 When the connection drops
 
@@ -370,20 +372,33 @@ target, never the tunnel's `127.0.0.1` port.
 
 `forward agent` under `Show Advanced`, off by default. It lends the server
 the local SSH agent (2.3) for the session, as `ssh -A`: programs there (an
-`ssh` to the next host, `git`) ask the agent to sign, and anyone with root on
-that server can too while the session lasts. Keys never leave the agent.
+`ssh` to the next host, `git`) ask the agent to sign. Keys never leave the
+agent.
 
+- **Scoped by default:** the server sees only the public key that completed
+  this session's authentication, and only while the local agent holds it.
+  Password, keyboard-interactive and Kerberos sessions have no session key,
+  so the forwarded agent is empty. `every key in the agent` (below the
+  `forward agent` checkbox, enabled with it) restores full forwarding; root
+  on the server can then sign with every key you hold while the session
+  lasts, so it is a deliberate per-session choice.
+- `ScopedAgentStream` parses the server's `auth-agent@openssh.com` channel:
+  `REQUEST_IDENTITIES` is answered with only the allowed blob, a `SIGN_REQUEST`
+  for it is forwarded and answered unchanged, and every other request — or
+  another blob — gets `SSH_AGENT_FAILURE` without reaching the local agent.
+  A frame over 256 KiB ends the channel; malformed or split frames never
+  forward a request.
 - The `auth-agent-req@openssh.com` request goes before the shell; each
-  `auth-agent@openssh.com` channel the server then opens gets its own
-  connection to the agent's pipe. A pipe that cannot be opened refuses that
-  channel only.
-- The status line says `agent forwarded`, in `Warn`, while it is on, and
-  `agent forwarding refused` when the server said no (`AllowAgentForwarding
-  no`). A channel that arrives before the success reply is refused with
-  `SSH_OPEN_ADMINISTRATIVELY_PROHIBITED` and never reaches the agent, so the
-  refusal is true in effect as well as in the status line.
-- `forwardAgent` in `sessions.json`; per session, with no settings-page
-  default, so it is always a choice for that server.
+  `auth-agent@openssh.com` channel gets its own stream. A pipe that cannot be
+  opened refuses that channel only.
+- The status line says `agent forwarded · 1 key` or `agent forwarded · no key`
+  (neutral), and `agent forwarded · every key` in `Warn`; `agent forwarding
+  refused` is unchanged (`AllowAgentForwarding no`). A channel that arrives
+  before the success reply is refused with
+  `SSH_OPEN_ADMINISTRATIVELY_PROHIBITED` and never reaches the agent.
+- `forwardAgent` and `forwardAllAgentKeys` in `sessions.json`; per session,
+  with no settings-page default. The second is written only when true, so an
+  old file loads scoped and round-trips unchanged.
 
 ### 3.11 X11 forwarding
 
@@ -397,6 +412,10 @@ server on this PC (VcXsrv, X410), reached at TCP port 6000 + the number, as
   that cookie: only then is the local X server dialled, with the cookie
   stripped, so it sees an ordinary local client. Anything else closes the
   channel without reaching the X server.
+- At most **16** open X11 channels per session. The 17th factory call gets a
+  stream that ends at once, closing that channel without touching the
+  display; a slot is released when the channel stream is disposed. The status
+  line is unchanged; the first refusal is traced, not shown.
 - The local X server must accept local clients without its own cookie
   (VcXsrv with access control off, X410 as installed).
 - The status line says `X11 to localhost:0`, in `Warn`, or `X11 forwarding
@@ -435,6 +454,20 @@ instead of stretched: a resize sets the remote resolution.
   directly would skip the marshalling where such bugs live (a `ref bool` that
   meant "stop").
 
+- **Only the system control:** the ProgID is resolved through the merged
+  `HKCR` view COM uses, and the CLSID's `InprocServer32` path, expanded and
+  normalised, must equal `%SystemRoot%\System32\mstscax.dll`
+  (case-insensitive). Anything else — a per-user `HKCU` hijack, a network path
+  — fails the tab before the password is set:
+  `the RDP control is not the system's (…) · not connecting`. System32 is
+  writable by administrators only; no runtime signature check is needed.
+- **Risks on screen:** with clipboard sharing on, the status line says
+  `clipboard shared`; the first such connection per window state shows in the
+  header `clipboard shared with <host> · the remote desktop can read what you
+  copy`, action `OK`, remembered as `rdpClipboardNoticed` in `window.json`.
+  An RDP connection through an SSH tunnel says `certificate not verified` in
+  `Warn`: the control checks the certificate against `127.0.0.1`, not the
+  remote name.
 - **Saved fields:** name, folder, host, port (default 3389), user (`empty`
   always asks; `DOMAIN\user` and `user@domain` are typed as is), startup,
   `jump`, and `rdp`:
@@ -785,6 +818,13 @@ Every source is only read, never written, and nothing in it is executed.
   `key path is on a network share · not checked here`, and a device path is
   `key path not supported: …`.
 
+The sheet opens before it scans. Its message line says `reading ssh config…`,
+`reading PuTTY…` or `reading SecureCRT…` while the read and plan run off the
+UI thread, and the import action stays off; Cancel or Escape drops the late
+result. SecureCRT enumeration skips inaccessible folders and reparse points,
+stops at 16 levels, and skips files over 1 MiB with one
+`some SecureCRT files could not be read · skipped` note.
+
 #### `~/.ssh/config`
 
 `%USERPROFILE%\.ssh\config`:
@@ -825,7 +865,10 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   `{"passwords":{"<credential target>":"…"}}` (session targets and
   `proxy:…` targets), with the key from PBKDF2-SHA256 of the passphrase,
   600,000 iterations and a 16-byte salt; a file's count must be
-  100,000–10,000,000. Nothing outside `secrets` says which sessions have one.
+  100,000–1,000,000. A higher count is refused as damaged before any
+  derivation: a future stronger format needs a new file `version`, never a
+  silent higher count. The export and import key work runs off the UI thread;
+  the sheet says `encrypting…` while it does. Nothing outside `secrets` says which sessions have one.
 - **Importing passwords:** a file with `secrets` shows `import saved
   passwords` (ticked) and a passphrase box. The passphrase is checked before
   anything is written: a wrong one (or a damaged file) imports nothing and
@@ -924,6 +967,12 @@ default on the primary work area, and a size below 900 × 520 is raised to it.
 A missing or bad file means the default; `--size` still wins. The test seam is
 `SSH_WINDOW`.
 
+The settings card, import sheet and export sheet are created on first open;
+the drawer stays eager. A new tab's font field carries the default and the
+current family only; the installed monospace list fills on the dropdown's
+first open. The form's saved-session read uses a stamp cache
+(`SavedSessionStore.LoadIfChanged`) and rereads only when the file changes.
+
 `Save` validates, writes and applies at once: the interface font through the
 dynamic `Mono` resource, the terminal default to every tab without its own,
 the tab title and tab font to every tab (`TabFont`, `TabFontStretch`), copy and
@@ -966,7 +1015,9 @@ as leaving the page did. A missing or invalid file means the defaults.
   posted messages and reading it back.
 - **Paste:** `Shift`+right-click (a plain right-click too with
   `rightClickPastes`), `Ctrl+Shift+V` or `Shift+Insert`, filtered (2.4) and
-  bracketed when the program asked for it. Text with a line break first opens
+  bracketed when the program asked for it. A paste over 1 MiB or 100,000
+  lines asks first in the header: `paste 2.3 MiB (41,000 lines) into this
+  session?`, action `Paste`, Cancel focused. Text with a line break first opens
   the **paste box** (unless `editMultiLinePaste` is off): a popup with the
   text to edit, `paste N lines`, `Paste` (`Ctrl+Enter`) and `Cancel`; Escape,
   a click in the terminal, another tab or the window losing focus cancel it.
@@ -982,7 +1033,10 @@ as leaving the page did. A missing or invalid file means the defaults.
 - **Output path:** the session's reader thread feeds the control directly,
   which parses synchronously: that is the backpressure. No timer, queue or UI
   hop. SSH.NET's receive thread is paused above 1 MiB unread, so a slow
-  terminal slows the server instead of filling memory.
+  terminal slows the server instead of filling memory. The reader owns one
+  64 KiB buffer and lends a `ReadOnlySpan<byte>` to the handler for the call;
+  no handler keeps it. `TerminalBridge.Output` rents one `char[]`, decodes and
+  builds exactly one string per chunk; it never copies the byte array.
 - **Input path:** writes queue in memory with an 8 MiB budget. A write over it
   is refused, not queued, and the terminal says once
   `[input backlog full · some input was not sent]`; the message returns after
@@ -1003,7 +1057,8 @@ as leaving the page did. A missing or invalid file means the defaults.
   is only for a truly empty tab. `+` adds a tab; × or middle-click closes one; the pill menu has
   `Close tab` and `Duplicate tab` (the same target, auth, key and terminal,
   connecting at once or asking for the password). `Ctrl+Shift+T/W`,
-  `Ctrl+Tab`, `Ctrl+Shift+Tab`, and `Alt+1` … `Alt+9` for the tab at that
+  `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the
+  active tab one place, and `Alt+1` … `Alt+9` for the tab at that
   place, as SecureCRT (always the app's, so the remote never sees Esc+digit
   from them). Closing the last tab leaves a fresh one (the connect form,
   as `+` gives), asking first when it is connected; only the window's own
@@ -1066,6 +1121,12 @@ as leaving the page did. A missing or invalid file means the defaults.
 - **The one exception** is the unknown host-key prompt: a native dialog with
   **No** as the default. It is a security decision and must not be missed.
 
+The tab strip relayouts on add, remove, move, resize, a title change and a
+tab-font setting, coalesced to one loaded-priority pass; it does not use
+`LayoutUpdated`. `known_hosts` keeps one parsed snapshot keyed by existence,
+length and last-write time, and `Append` drops it. The drawer's filter waits
+150 ms; Enter or Down applies the pending filter at once.
+
 ## 8. Look
 
 DESIGNGUIDE.md sections 1–14 are the design system; section 15 lists this
@@ -1108,6 +1169,28 @@ stay only for what only the window shows:
 - **Performance** changes are measured against Windows Terminal + `ssh.exe`
   (`documentation/BENCHMARKS.md`); fkshh uses less CPU and must stay so.
 
+## When the app fails
+
+An unhandled UI, AppDomain or observed-task exception writes
+`%LOCALAPPDATA%\ssh\crash-<UTC stamp>.txt`: app version, OS, UTC time, exception
+type, message and stack (inner exceptions included), **nothing else** — no
+session options, environment, command line or window text. A fatal exception
+then exits with code 3, with no dialog because the UI may be broken. An
+unobserved task is reported but does not end the app.
+
+The next start shows once, in the header bar,
+`the last session ended with an error · report in <path>` with action
+`Open Folder`; the report name is remembered in `window.json` as
+`crashNoticed`. Escape dismisses it. `SSH_TEST_CRASH=ui|task|thread` is a test
+seam that fails on purpose one second after the window appears.
+
+The `SSH_*` test variables (`SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
+`SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CRASH_DIR`,
+`SSH_CREDENTIAL_PREFIX`, `SSH_AUTH_SOCK`, `SSH_SECURECRT_CONFIG`,
+`SSH_PUTTY_SESSIONS`, `SSH_BENCH*`, `SSH_TEST_CRASH`, `SSH_TRACE_BINDINGS`)
+are same-user test seams: the app trusts them like its own files, and
+same-user code can already read or replace those files. There is no code gate.
+
 ## 10. Risks
 
 | Risk | Answer |
@@ -1122,6 +1205,8 @@ stay only for what only the window shows:
 | A forward opens a port to the network by accident | 127.0.0.1 unless an address is typed; any other bind is shown in the status line and the form, and turns the status `Warn` |
 | A proxy password leaks through the URL or the file | the URL takes no password; it is typed or in Credential Manager |
 | A jump host's tunnel gets trusted in place of the target | the target's host key is checked under the target's own name |
+| An RDP tab keeps the app alive after close | the tunnel and control are disposed before the tab is removed, on tab and window close; only a disposal from inside an RDP event is deferred |
+| A per-user registry entry substitutes a different RDP control | its InprocServer32 must be the system mstscax.dll; otherwise the tab refuses before the password |
 | A forwarded agent signs for whoever is root on the server | off by default, per session only, and shown in `Warn` in the status line while on |
 | Anyone on the server reaches the local X server through the forwarding | only connections with the session's one-time cookie get through; off by default and shown in `Warn` |
 | A delegated Kerberos ticket is used by whoever is root on the server | off by default, per session, and shown in `Warn` |

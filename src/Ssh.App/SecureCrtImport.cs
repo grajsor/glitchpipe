@@ -55,12 +55,27 @@ public static class SecureCrtImport
             File.Exists,
             Session.DefaultKeyFiles().Count > 0);
         var candidates = new List<ImportCandidate>();
-        foreach (string file in Directory.EnumerateFiles(sessions, "*.ini", SearchOption.AllDirectories)
+        var notes = new List<string> { $"from {config}" };
+        bool skipped = false;
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            MaxRecursionDepth = 16,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+        };
+        foreach (string file in Directory.EnumerateFiles(sessions, "*.ini", options)
                      .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
         {
             string relative = Path.GetRelativePath(sessions, file);
             if (IsNotASession(relative))
             {
+                continue;
+            }
+
+            if (new FileInfo(file).Length > 1024 * 1024)
+            {
+                skipped = true;
                 continue;
             }
 
@@ -71,6 +86,7 @@ public static class SecureCrtImport
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                skipped = true;
                 candidates.Add(new ImportCandidate(new SavedSession { Name = Path.GetFileNameWithoutExtension(file) }, [], $"could not read: {ex.Message}"));
                 continue;
             }
@@ -78,7 +94,12 @@ public static class SecureCrtImport
             candidates.Add(Parse(relative, text, context));
         }
 
-        return new ImportResult(candidates, [$"from {config}"]);
+        if (skipped)
+        {
+            notes.Add("some SecureCRT files could not be read · skipped");
+        }
+
+        return new ImportResult(candidates, notes);
     }
 
     /// <summary>Folder data and SecureCRT's own default sessions (<c>Default.ini</c>, <c>Default_RDP.ini</c>…).</summary>

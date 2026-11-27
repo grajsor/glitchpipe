@@ -53,4 +53,19 @@ public static class PasteFilter
         string filtered = Filter(text);
         return bracketedPaste ? $"\u001b[200~{filtered}\u001b[201~" : filtered;
     }
+
+    /// <summary>Over 1 MiB or 100,000 lines asks before it is sent.</summary>
+    public static bool NeedsConfirmation(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return Encoding.UTF8.GetByteCount(text) > 1024 * 1024 || LineCount(text) >= 100_000;
+    }
+
+    public static (double MiB, int Lines) SizeOf(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return (Encoding.UTF8.GetByteCount(text) / (1024.0 * 1024.0), LineCount(text));
+    }
+
+    private static int LineCount(string text) => text.AsSpan().Count('\n') + 1;
 }

@@ -47,19 +47,25 @@ public partial class ImportSheet : UserControl
     public string? Result { get; private set; }
 
     /// <summary>The drawer opened the sheet: a fresh preview against the file as it is now.</summary>
+    private int _generation;
+    private bool _scanning;
+    private string _scanMessage = string.Empty;
+
     public void Start()
     {
         Result = null;
-        SavedSessionLoadResult loaded = _store.Load();
-        _sessions = loaded.Sessions;
-        _readOnly = loaded.Error is not null;
+        _generation++;
+        _sessions = [];
+        _readOnly = false;
         _importPath = null;
         _importSource = ImportSource.SshConfig;
         _choosingSource = true;
         ImportSourceCombo.SelectedIndex = SessionImport.Sources.ToList().IndexOf(_importSource);
         _choosingSource = false;
-        ImportMessage.Text = string.Empty;
         ImportFolderField.Text = SessionImport.DefaultFolder(_importSource);
+        _scanning = true;
+        _scanMessage = "reading ssh config…";
+        UpdateImportState();
         RefreshImport();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => ImportFolderField.Focus());
     }
@@ -83,6 +89,8 @@ public partial class ImportSheet : UserControl
 
     private void Cancel()
     {
+        _generation++;
+        _scanning = false;
         _importSecrets = null;
         ImportPassphraseField.Clear();
         Result = null;
@@ -131,6 +139,11 @@ public partial class ImportSheet : UserControl
     /// <summary>Reads the chosen source again and plans its rows against the saved sessions.</summary>
     private void RefreshImport()
     {
+        _ = RefreshImportAsync(++_generation);
+    }
+
+    private async Task RefreshImportAsync(int generation)
+    {
         _importRows.Clear();
         _importSecrets = null;
         ImportPasswordsRow.Visibility = Visibility.Collapsed;
@@ -142,30 +155,51 @@ public partial class ImportSheet : UserControl
         ImportPathText.Text = canBrowse ? _importPath ?? string.Empty : string.Empty;
         if (needsPath && _importPath is null)
         {
+            _scanning = false;
             ImportGlobalNotes.Text = "choose a file with Browse…";
             UpdateImportState();
             return;
         }
 
-        ImportResult result;
-        try
+        ImportSource source = _importSource;
+        string? path = _importPath;
+        _scanning = true;
+        _scanMessage = $"reading {SessionImport.SourceName(source)}…";
+        UpdateImportState();
+        (SavedSessionLoadResult Loaded, ImportResult Result, IReadOnlyList<PlannedImport> Plan) work = await Task.Run(() =>
         {
-            result = SessionImport.Load(_importSource, _importPath);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            SavedSessionLoadResult loaded = _store.Load();
+            ImportResult result;
+            try
+            {
+                result = SessionImport.Load(source, path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                result = new ImportResult([], [ex.Message]);
+            }
+
+            IReadOnlyList<PlannedImport> plan = SessionImport.Plan(loaded.Sessions.ToList(), result.Candidates);
+            return (loaded, result, plan);
+        });
+
+        if (generation != _generation)
         {
-            result = new ImportResult([], [ex.Message]);
+            return;
         }
 
-        foreach (PlannedImport planned in SessionImport.Plan(_sessions.ToList(), result.Candidates))
+        _sessions = work.Loaded.Sessions;
+        _readOnly = work.Loaded.Error is not null;
+        foreach (PlannedImport planned in work.Plan)
         {
             var row = new ImportRow(planned);
             row.PropertyChanged += (_, _) => UpdateImportState();
             _importRows.Add(row);
         }
 
-        ImportGlobalNotes.Text = string.Join(" · ", result.Notes);
-        _importSecrets = result.Secrets;
+        _scanning = false;
+        ImportGlobalNotes.Text = string.Join(" · ", work.Result.Notes);
+        _importSecrets = work.Result.Secrets;
         ImportPasswordsRow.Visibility = _importSecrets is null ? Visibility.Collapsed : Visibility.Visible;
         UpdateImportState();
     }
@@ -281,14 +315,16 @@ public partial class ImportSheet : UserControl
         bool limit = _sessions.Count + selected > SavedSessionStore.MaxSessions;
         ImportSessionsButton.Content = selected == 1 ? "Import 1 session" : $"Import {selected} sessions";
         AutomationProperties.SetName(ImportSessionsButton, ImportSessionsButton.Content.ToString()!);
-        ImportSessionsButton.IsEnabled = !_readOnly && selected > 0 && folderValid && !limit;
-        ImportMessage.Text = _readOnly
-            ? "saved sessions could not be read · fix sessions.json first"
-            : limit
-                ? "100 saved sessions is the limit"
-                : folderValid
-                    ? string.Empty
-                    : "folder must be 0–40 characters and contain no control characters";
+        ImportSessionsButton.IsEnabled = !_scanning && !_readOnly && selected > 0 && folderValid && !limit;
+        ImportMessage.Text = _scanning
+            ? _scanMessage
+            : _readOnly
+                ? "saved sessions could not be read · fix sessions.json first"
+                : limit
+                    ? "100 saved sessions is the limit"
+                    : folderValid
+                        ? string.Empty
+                        : "folder must be 0–40 characters and contain no control characters";
     }
 
     private void ImportSessions_Click(object sender, RoutedEventArgs e)

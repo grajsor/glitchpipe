@@ -159,6 +159,26 @@ public sealed class SessionExchangeTests
     }
 
     [TestMethod]
+    public void An_iteration_count_over_the_ceiling_is_refused_before_deriving()
+    {
+        string text = SessionExchange.Write(
+            [Full()], new Dictionary<string, string> { ["a@b"] = "pw" }, "correct horse", When, 10_000_000);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(text));
+        watch.Stop();
+        Assert.IsTrue(watch.ElapsedMilliseconds < 50, $"refusing took {watch.ElapsedMilliseconds} ms");
+    }
+
+    [TestMethod]
+    public void The_ceiling_itself_still_decrypts()
+    {
+        string text = SessionExchange.Write(
+            [Full()], new Dictionary<string, string> { ["a@b"] = "pw" }, "correct horse", When, SessionExchange.MaxIterations);
+        SessionSecrets secrets = SessionExchange.Read(text).Secrets!;
+        Assert.AreEqual("pw", secrets.Decrypt("correct horse")["a@b"]);
+    }
+
+    [TestMethod]
     public void A_short_passphrase_is_refused_on_export()
     {
         Assert.ThrowsExactly<ArgumentException>(() =>
