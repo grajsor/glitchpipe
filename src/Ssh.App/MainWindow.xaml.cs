@@ -4,6 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 
 namespace Ssh.App;
@@ -13,28 +14,284 @@ public partial class MainWindow : Window
     private const string MaximizeGlyphData = "M1,1 L9,1 L9,9 L1,9 Z";
     private const string RestoreGlyphData = "M3,1 L9,1 L9,7 M1,3 L7,3 L7,9 L1,9 Z";
 
+    private readonly Overlay _drawer;
+    private readonly SessionDrawer _drawerContent;
+    private readonly Overlay _settingsCard;
+    private readonly SettingsPage _settingsContent;
+    private readonly Overlay _importSheet;
+    private readonly ImportSheet _importContent;
+    private readonly Overlay _exportSheet;
+    private readonly ExportSheet _exportContent;
     private SessionView? _active;
     private Action? _onConfirm;
     private bool _closeConfirmed;
-    private bool _sessionsOpen;
-    private bool _settingsOpen;
+    private bool _openingOverlay;
+
+    /// <summary>
+    /// Every pill title's width, set from <see cref="TabStripLayout.TitleWidth"/>
+    /// whenever the strip's width or the pills change (PLAN.md 7).
+    /// </summary>
+    public static readonly DependencyProperty PillTitleWidthProperty = DependencyProperty.Register(
+        nameof(PillTitleWidth),
+        typeof(double),
+        typeof(MainWindow),
+        new PropertyMetadata(TabStripLayout.MaxTitle));
 
     public MainWindow()
     {
         InitializeComponent();
         DataContext = this;
         _ = new TabStripDrag(TabStrip, MoveTab);
-        SessionsPage.CloseRequested += () => CloseSessionsPage();
-        SessionsPage.OpenRequested += OpenSavedSession;
-        SettingsPage.CloseRequested += () => SelectTab(_active is not null && Tabs.Contains(_active) ? _active : Tabs[^1]);
-        SettingsPage.Saved += () =>
+        TabStrip.LayoutUpdated += (_, _) => UpdateStripLayout();
+        _drawerContent = new SessionDrawer();
+        _drawer = new Overlay(this, ContentArea, _drawerContent, OverlayKind.Drawer)
+        {
+            Shortcuts = HandleAppKey,
+            KeepOpenOn = IsInsideDrawerButton,
+        };
+        _drawer.Closed += OnDrawerClosed;
+        _drawerContent.OpenRequested += OpenSaved;
+        _drawerContent.OpenInNewTabRequested += OpenSavedInNewTab;
+        _drawerContent.EditRequested += EditSaved;
+        _drawerContent.NewSessionRequested += NewSessionHere;
+        _drawerContent.SettingsRequested += OpenSettings;
+        _drawerContent.ImportRequested += OpenImport;
+        _drawerContent.ExportRequested += OpenExport;
+
+        _settingsContent = new SettingsPage();
+        _settingsCard = new Overlay(this, ContentArea, _settingsContent, OverlayKind.Card) { Shortcuts = HandleAppKey };
+        _settingsCard.Closed += OnOverlayClosed;
+        _settingsContent.CloseRequested += () => _settingsCard.Close();
+        _settingsContent.Saved += () =>
         {
             foreach (SessionView tab in Tabs)
             {
                 tab.SettingsChanged();
             }
         };
+
+        _importContent = new ImportSheet();
+        _importSheet = new Overlay(this, ContentArea, _importContent, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
+        _importSheet.Closed += OnOverlayClosed;
+        _importContent.Done += () => FinishSheet(_importSheet, _importContent.Result);
+
+        _exportContent = new ExportSheet();
+        _exportSheet = new Overlay(this, ContentArea, _exportContent, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
+        _exportSheet.Closed += OnOverlayClosed;
+        _exportContent.Done += () => FinishSheet(_exportSheet, _exportContent.Result);
         Loaded += async (_, _) => await OpenStartupTabsAsync();
+    }
+
+    // ---------------------------------------------------------------- drawer
+
+    private void DrawerButton_Click(object sender, RoutedEventArgs e) => ToggleDrawer();
+
+    /// <summary>The drawer's button and <c>Ctrl+Shift+O</c> toggle it (PLAN.md 4.2).</summary>
+    private void ToggleDrawer()
+    {
+        if (_drawer.IsOpen)
+        {
+            _drawer.Close();
+            return;
+        }
+
+        _settingsCard.Close();
+        _drawerContent.Reload();
+        _drawer.Open();
+        SetDrawerOpen(true);
+        _drawerContent.FocusFilter();
+    }
+
+    /// <summary>
+    /// A new tab made by `+`, `Ctrl+Shift+T`, app start or closing the last tab
+    /// opens the drawer as a launcher when there are saved sessions (PLAN.md 7);
+    /// otherwise the form's host field has the focus.
+    /// </summary>
+    private void OpenDrawerLauncher(SessionView view)
+    {
+        _drawerContent.Reload();
+        if (!_drawerContent.HasSessions)
+        {
+            // Deferred: a tab never shown before has not been laid out yet.
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, view.FocusTarget);
+            return;
+        }
+
+        _drawer.Open();
+        SetDrawerOpen(true);
+        _drawerContent.FocusFilter();
+    }
+
+    private void OpenSaved(SavedSession session)
+    {
+        CloseDrawer();
+        OpenSavedSession(session);
+    }
+
+    private void OpenSavedInNewTab(SavedSession session)
+    {
+        CloseDrawer();
+        OpenInNewTab(session);
+    }
+
+    /// <summary>Edit fills the active tab when it is a new one, else a new tab; it does not connect.</summary>
+    private void EditSaved(SavedSession session)
+    {
+        CloseDrawer();
+        SessionView? view = _active is { IsNewTab: true } ? _active : AddTab();
+        view?.EditSavedSession(session);
+    }
+
+    /// <summary>New Session fills the active tab when it is a new one, else a new tab, in the drawer's folder.</summary>
+    private void NewSessionHere(string folder)
+    {
+        CloseDrawer();
+        SessionView? view = _active is { IsNewTab: true } ? _active : AddTab();
+        view?.StartNewSession(folder);
+    }
+
+    /// <summary>Closing drawer never changes a session; the keyboard goes back to the tab.</summary>
+    private void OnDrawerClosed()
+    {
+        SetDrawerOpen(false);
+        if (!_openingOverlay && WindowState != WindowState.Minimized && IsActive)
+        {
+            _active?.RefreshFocus();
+        }
+    }
+
+    private void CloseDrawer()
+    {
+        if (_drawer.IsOpen)
+        {
+            _drawer.Close();
+        }
+    }
+
+    private void SetDrawerOpen(bool open)
+    {
+        DrawerButton.Tag = open ? "on" : "off";
+        AutomationProperties.SetItemStatus(DrawerButton, open ? "on" : "off");
+    }
+
+    /// <summary>A press on the drawer's button toggles the drawer itself rather than light-dismissing it.</summary>
+    private bool IsInsideDrawerButton(DependencyObject source)
+    {
+        DependencyObject? current = source;
+        while (current is not null)
+        {
+            if (ReferenceEquals(current, DrawerButton))
+            {
+                return true;
+            }
+
+            current = current is Visual or Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+
+        return false;
+    }
+
+    public double PillTitleWidth
+    {
+        get => (double)GetValue(PillTitleWidthProperty);
+        private set => SetValue(PillTitleWidthProperty, value);
+    }
+
+    /// <summary>
+    /// Sizes the pill titles to the strip: they shrink evenly down to
+    /// <see cref="TabStripLayout.MinTitle"/>, then the strip scrolls and
+    /// <c>+</c> stays pinned at its right end (PLAN.md 7).
+    /// </summary>
+    private void UpdateStripLayout()
+    {
+        double available = StripArea.ActualWidth;
+        if (available <= 0)
+        {
+            return;
+        }
+
+
+        double plus = NewTabButton.ActualWidth + NewTabButton.Margin.Left + NewTabButton.Margin.Right;
+        if (plus <= 0)
+        {
+            plus = NewTabButton.DesiredSize.Width;
+        }
+
+        double forPills = Math.Max(0, available - plus);
+        if (Math.Abs(TabStripScroller.MaxWidth - forPills) > 0.5)
+        {
+            TabStripScroller.MaxWidth = forPills;
+        }
+
+        var chrome = new List<double>(TabInfos.Count);
+        foreach (TabInfo info in TabInfos)
+        {
+            if (TabStrip.ItemContainerGenerator.ContainerFromItem(info) is not FrameworkElement container ||
+                FirstText(container) is not { } title ||
+                container.ActualWidth <= 0 ||
+                title.ActualWidth <= 0)
+            {
+                return; // not laid out yet: the next pass has the widths
+            }
+
+            chrome.Add(Math.Max(0, container.ActualWidth - title.ActualWidth));
+        }
+
+        double width = TabStripLayout.TitleWidth(forPills, chrome);
+        if (Math.Abs(PillTitleWidth - width) > 0.01)
+        {
+            PillTitleWidth = width;
+        }
+    }
+
+    /// <summary>The first text in a pill: its title (the badge's text comes after it).</summary>
+    private static TextBlock? FirstText(DependencyObject parent)
+    {
+        if (parent is TextBlock text)
+        {
+            return text;
+        }
+
+        int count = VisualTreeHelper.GetChildrenCount(parent);
+        for (int child = 0; child < count; child++)
+        {
+            if (FirstText(VisualTreeHelper.GetChild(parent, child)) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private void TabStripScroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is ScrollViewer scroller && e.Delta != 0 && scroller.ScrollableWidth > 0)
+        {
+            scroller.ScrollToHorizontalOffset(
+                Math.Clamp(scroller.HorizontalOffset - e.Delta, 0, scroller.ScrollableWidth));
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>Scrolls the active tab's pill into view (PLAN.md 7: the wheel and a selection scroll).</summary>
+    private void BringPillIntoView(SessionView view)
+    {
+        TabInfo? info = TabInfos.FirstOrDefault(candidate => ReferenceEquals(candidate.View, view));
+        if (info is null)
+        {
+            return;
+        }
+
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (TabStrip.ItemContainerGenerator.ContainerFromItem(info) is FrameworkElement container)
+            {
+                container.BringIntoView();
+            }
+        });
     }
 
     /// <summary>
@@ -51,7 +308,7 @@ public partial class MainWindow : Window
             .ThenBy(session => session.Name, StringComparer.OrdinalIgnoreCase)];
         if (startup.Count == 0)
         {
-            AddTab(focusTarget: true);
+            AddTab(focusTarget: true, launcher: true);
             return;
         }
 
@@ -70,23 +327,20 @@ public partial class MainWindow : Window
 
     public ObservableCollection<TabInfo> TabInfos { get; } = [];
 
-    /// <summary>Null when the sessions page has unsaved edits the user kept.</summary>
-    private SessionView? AddTab(bool focusTarget = false)
+    private SessionView? AddTab(bool focusTarget = false, bool launcher = false)
     {
-        if (_sessionsOpen && !CloseSessionsPage(() => AddTab(focusTarget)))
-        {
-            return null;
-        }
-
+        CloseDrawer();
         var view = new SessionView();
         Tabs.Add(view);
         TabInfos.Add(new TabInfo(view));
         TabHostsGrid.Children.Add(view);
-        view.EditSessionRequested += OpenSessionsForEdit;
-        view.OpenInNewTabRequested += OpenInNewTab;
         SelectTab(view);
 
-        if (focusTarget)
+        if (launcher)
+        {
+            OpenDrawerLauncher(view);
+        }
+        else if (focusTarget)
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Input, view.FocusTarget);
         }
@@ -96,12 +350,8 @@ public partial class MainWindow : Window
 
     private void SelectTab(SessionView view)
     {
-        if (_sessionsOpen && !CloseSessionsPage(() => SelectTab(view)))
-        {
-            return;
-        }
-
-        HideSettingsPage();
+        CloseDrawer();
+        _settingsCard.Close();
         foreach (SessionView tab in Tabs)
         {
             tab.IsActive = ReferenceEquals(tab, view);
@@ -110,6 +360,7 @@ public partial class MainWindow : Window
 
         _active = view;
         view.RefreshFocus();
+        BringPillIntoView(view);
     }
 
     private void CycleTab(int delta)
@@ -158,6 +409,7 @@ public partial class MainWindow : Window
 
     private void RemoveTab(SessionView view)
     {
+        CloseDrawer();
         int index = Tabs.IndexOf(view);
         if (index < 0)
         {
@@ -171,7 +423,7 @@ public partial class MainWindow : Window
 
         if (Tabs.Count == 0)
         {
-            AddTab(focusTarget: true);
+            AddTab(focusTarget: true, launcher: true);
             return;
         }
 
@@ -202,10 +454,7 @@ public partial class MainWindow : Window
     private void ConfirmCancel_Click(object sender, RoutedEventArgs e)
     {
         HideConfirm();
-        if (!_sessionsOpen)
-        {
-            _active?.RefreshFocus();
-        }
+        _active?.RefreshFocus();
     }
 
     private void HideConfirm()
@@ -243,29 +492,10 @@ public partial class MainWindow : Window
         }
     }
 
-    private void NewTab_Click(object sender, RoutedEventArgs e) => AddTab(focusTarget: true);
-
-    // ------------------------------------------------------------- sessions page
-
-    private void SessionsButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_sessionsOpen)
-        {
-            _ = CloseSessionsPage();
-        }
-        else
-        {
-            OpenSessionsPage();
-        }
-    }
+    private void NewTab_Click(object sender, RoutedEventArgs e) => AddTab(focusTarget: true, launcher: true);
 
     private async void OpenSavedSession(SavedSession session)
     {
-        if (_sessionsOpen && !CloseSessionsPage(() => OpenSavedSession(session)))
-        {
-            return;
-        }
-
         if ((_active is { IsNewTab: true } ? _active : AddTab()) is not { } view)
         {
             return;
@@ -283,122 +513,86 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OpenSessionsForEdit(SavedSession session)
+    // -------------------------------------------------- settings, import, export
+
+    private void OpenSettings()
     {
-        if (!_sessionsOpen)
+        _openingOverlay = true;
+        try
         {
-            OpenSessionsPage();
+            CloseDrawer();
+            _settingsCard.Open();
+            _settingsContent.Open();
         }
-
-        SessionsPage.SelectSession(session.Name);
-    }
-
-    // ------------------------------------------------------------- settings page
-
-    private void SettingsButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_settingsOpen)
+        finally
         {
-            SelectTab(_active is not null && Tabs.Contains(_active) ? _active : Tabs[^1]);
-        }
-        else
-        {
-            OpenSettingsPage();
+            _openingOverlay = false;
         }
     }
 
-    private void OpenSettingsPage()
+    private void OpenImport()
     {
-        if (_sessionsOpen && !CloseSessionsPage(OpenSettingsPage))
+        _openingOverlay = true;
+        try
         {
-            return;
+            CloseDrawer();
+            _importContent.Start();
+            _importSheet.Open();
         }
-
-        _settingsOpen = true;
-        SettingsPage.Visibility = Visibility.Visible;
-        TabHostsGrid.Visibility = Visibility.Collapsed;
-        foreach (SessionView tab in Tabs)
+        finally
         {
-            tab.IsActive = false;
-            tab.Visibility = Visibility.Collapsed;
+            _openingOverlay = false;
         }
-
-        SettingsButton.Tag = "on";
-        AutomationProperties.SetItemStatus(SettingsButton, "on");
-        SettingsPage.Open();
     }
 
-    /// <summary>Unsaved changes on the page are dropped; Save is the only way in.</summary>
-    private void HideSettingsPage()
+    private void OpenExport()
     {
-        if (!_settingsOpen)
+        _openingOverlay = true;
+        try
         {
-            return;
+            CloseDrawer();
+            _exportContent.Start();
+            _exportSheet.Open();
         }
-
-        _settingsOpen = false;
-        SettingsPage.Visibility = Visibility.Collapsed;
-        TabHostsGrid.Visibility = Visibility.Visible;
-        SettingsButton.Tag = "off";
-        AutomationProperties.SetItemStatus(SettingsButton, "off");
+        finally
+        {
+            _openingOverlay = false;
+        }
     }
 
-    private void OpenSessionsPage()
+    /// <summary>A sheet closed: back to its place in the drawer, with what it did.</summary>
+    private void FinishSheet(Overlay sheet, string? result)
     {
-        HideSettingsPage();
-        _sessionsOpen = true;
-        SessionsPage.Visibility = Visibility.Visible;
-        TabHostsGrid.Visibility = Visibility.Collapsed;
-        foreach (SessionView tab in Tabs)
+        // The drawer takes the keyboard from here: the tab's terminal must not
+        // grab it in between, or the drawer would be open but unresponsive.
+        _openingOverlay = true;
+        try
         {
-            tab.IsActive = false;
-            tab.Visibility = Visibility.Collapsed;
-        }
-
-        SessionsButton.Tag = "on";
-        AutomationProperties.SetItemStatus(SessionsButton, "on");
-        SessionsPage.Open();
-    }
-
-    /// <summary>
-    /// False while the page asks about unsaved changes; its Save or Discard
-    /// Changes then closes it and runs <paramref name="then"/>.
-    /// </summary>
-    private bool CloseSessionsPage(Action? then = null)
-    {
-        if (!_sessionsOpen)
-        {
-            return true;
-        }
-
-        if (!SessionsPage.TryLeave(() =>
+            sheet.Close();
+            _drawerContent.Reload();
+            if (result is { Length: > 0 })
             {
-                if (CloseSessionsPage())
-                {
-                    then?.Invoke();
-                }
-            }))
-        {
-            return false;
-        }
+                _drawerContent.ShowStatus(result);
+            }
 
-        _sessionsOpen = false;
-        SessionsPage.Visibility = Visibility.Collapsed;
-        TabHostsGrid.Visibility = Visibility.Visible;
-        SessionsButton.Tag = "off";
-        AutomationProperties.SetItemStatus(SessionsButton, "off");
-        if (_active is not null && Tabs.Contains(_active))
-        {
-            SelectTab(_active);
+            _drawer.Open();
+            SetDrawerOpen(true);
+            _drawerContent.FocusFilter();
         }
-        else if (Tabs.Count > 0)
+        finally
         {
-            SelectTab(Tabs[^1]);
+            _openingOverlay = false;
         }
-
-        return true;
     }
 
+    /// <summary>The keyboard goes back to the tab when a card or sheet closes.</summary>
+    private void OnOverlayClosed()
+    {
+        if (!_openingOverlay && WindowState != WindowState.Minimized && IsActive)
+        {
+            _active?.RefreshFocus();
+        }
+    }
     private static SessionView? ViewFromMenu(object sender)
     {
         if (sender is not MenuItem item)
@@ -441,13 +635,20 @@ public partial class MainWindow : Window
 
     // ------------------------------------------------------------- keyboard
 
-    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e) => HandleAppKey(e);
+
+    /// <summary>
+    /// The app's own keys (PLAN.md 6, 7); false when the key belongs to whatever
+    /// has the focus. The drawer's popup calls this too, so the shortcuts keep
+    /// working while it holds the keyboard.
+    /// </summary>
+    private bool HandleAppKey(KeyEventArgs e)
     {
         if (e.Key == Key.Escape && ConfirmBar.Visibility == Visibility.Visible)
         {
             e.Handled = true;
-            ConfirmCancel_Click(sender, e);
-            return;
+            ConfirmCancel_Click(this, e);
+            return true;
         }
 
         // Alt+1…9 picks that tab, as SecureCRT; the keys are the app's even
@@ -461,31 +662,45 @@ public partial class MainWindow : Window
             }
 
             e.Handled = true;
-            return;
+            return true;
         }
 
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         if (!ctrl)
         {
-            return;
+            return false;
         }
 
         if (e.Key == Key.Tab)
         {
             CycleTab(shift ? -1 : 1);
             e.Handled = true;
+            return true;
         }
-        else if (shift && e.Key == Key.T)
+
+        if (shift && e.Key == Key.T)
         {
-            AddTab(focusTarget: true);
+            AddTab(focusTarget: true, launcher: true);
             e.Handled = true;
+            return true;
         }
-        else if (shift && e.Key == Key.W && _active is not null)
+
+        if (shift && e.Key == Key.W && _active is not null)
         {
             CloseTab(_active);
             e.Handled = true;
+            return true;
         }
+
+        if (shift && e.Key == Key.O)
+        {
+            ToggleDrawer();
+            e.Handled = true;
+            return true;
+        }
+
+        return false;
     }
 
     // -------------------------------------------------------------- caption
@@ -539,12 +754,8 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (_sessionsOpen && !SessionsPage.TryLeave(Close))
-        {
-            e.Cancel = true;
-            return;
-        }
-
+        CloseDrawer();
+        _settingsCard.Close();
         int connected = Tabs.Count(tab => tab.IsConnected);
         if (connected > 0 && !_closeConfirmed)
         {

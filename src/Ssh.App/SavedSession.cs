@@ -104,16 +104,16 @@ public sealed record SavedSession
     /// <summary>mstsc's default port; the record's <see cref="Port"/> default stays SSH's 22.</summary>
     public const int DefaultRdpPort = 3389;
 
-    /// <summary>Terminal font family; empty means the settings page's default.</summary>
+    /// <summary>Terminal font family; empty means the settings' default.</summary>
     public string Font { get; init; } = string.Empty;
 
-    /// <summary>Terminal font size in points; 0 means the settings page's default.</summary>
+    /// <summary>Terminal font size in points; 0 means the settings' default.</summary>
     public int FontSize { get; init; }
 
-    /// <summary>Seconds between keepalives, 0 off; null means the settings page's.</summary>
+    /// <summary>Seconds between keepalives, 0 off; null means the settings'.</summary>
     public int? KeepAlive { get; init; }
 
-    /// <summary>zlib on or off; null means the settings page's.</summary>
+    /// <summary>zlib on or off; null means the settings'.</summary>
     public bool? Compression { get; init; }
 
     /// <summary><c>NAME=value</c> lines, sent as <c>env</c> requests (PLAN.md 3.4).</summary>
@@ -575,17 +575,23 @@ public sealed record SavedSessionLoadResult(
     IReadOnlyList<SavedSession> Sessions,
     string? Error,
     bool FileExists,
-    int Version = 0);
+    int Version = 0)
+{
+    /// <summary>Every folder in the file, empty ones included, sorted ignoring case.</summary>
+    public IReadOnlyList<string> Folders { get; init; } = [];
+}
 
 /// <summary>
 /// Reads and writes <c>%APPDATA%\ssh\sessions.json</c>. The file is metadata
-/// only; <see cref="Ssh.App.SavedSession"/> has no secret fields. Version 1 and
-/// 2 files are read and upgraded on the first save, keeping one
-/// <c>sessions.v1.json</c> / <c>sessions.v2.json</c> backup.
+/// only; <see cref="Ssh.App.SavedSession"/> has no secret fields. Version 4
+/// keeps a <c>folders</c> list of its own, so empty folders persist. Versions
+/// 1, 2 and 3 are read and upgraded on the first save, keeping one
+/// <c>sessions.v1.json</c> / <c>sessions.v2.json</c> / <c>sessions.v3.json</c>
+/// backup.
 /// </summary>
 public sealed class SavedSessionStore
 {
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
     public const int MaxSessions = 100;
 
     internal static readonly JsonSerializerOptions JsonOptions = new()
@@ -598,6 +604,9 @@ public sealed class SavedSessionStore
 
     private FileStamp? _loaded;
     private int _loadedVersion;
+    private string? _loadError;
+    private IReadOnlyList<string> _folders = [];
+    private IReadOnlyList<SavedSession> _sessions = [];
 
     public SavedSessionStore(string? filePath = null)
     {
@@ -605,6 +614,9 @@ public sealed class SavedSessionStore
     }
 
     public string FilePath { get; }
+
+    /// <summary>Every folder as of the last <see cref="Load"/> or write, empty ones included.</summary>
+    public IReadOnlyList<string> Folders => _folders;
 
     public static string DefaultPath
     {
@@ -629,8 +641,7 @@ public sealed class SavedSessionStore
     {
         if (!File.Exists(FilePath))
         {
-            _loaded = new FileStamp(false, 0, default);
-            _loadedVersion = 0;
+            ResetState(new FileStamp(false, 0, default), error: null);
             return new SavedSessionLoadResult([], null, FileExists: false);
         }
 
@@ -641,8 +652,9 @@ public sealed class SavedSessionStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _loaded = Stamp();
-            return new SavedSessionLoadResult([], $"could not read {FileName}: {ex.Message}", FileExists: true);
+            string message = $"could not read {FileName}: {ex.Message}";
+            ResetState(Stamp(), message);
+            return new SavedSessionLoadResult([], message, FileExists: true);
         }
 
         _loaded = Stamp();
@@ -653,36 +665,66 @@ public sealed class SavedSessionStore
         }
         catch (JsonException)
         {
-            _loadedVersion = 0;
-            return new SavedSessionLoadResult([], $"{FileName} is not valid saved-session JSON", FileExists: true, _loadedVersion);
+            string message = $"{FileName} is not valid saved-session JSON";
+            ResetState(_loaded, message);
+            return new SavedSessionLoadResult([], message, FileExists: true, _loadedVersion);
         }
 
-        if (file is null || file.Version is not (1 or 2 or 3) || file.Sessions is null)
+        if (file is null || file.Version is not (1 or 2 or 3 or 4) || file.Sessions is null)
         {
-            _loadedVersion = 0;
-            return new SavedSessionLoadResult([], $"{FileName} has an unsupported version", FileExists: true, _loadedVersion);
+            string message = $"{FileName} has an unsupported version";
+            ResetState(_loaded, message);
+            return new SavedSessionLoadResult([], message, FileExists: true, _loadedVersion);
         }
 
         _loadedVersion = file.Version;
+
+        IReadOnlyList<string>? declared = null;
+        if (file.Version == 4)
+        {
+            if (!TryReadFolders(file.Folders, out IReadOnlyList<string> folders, out string? folderError))
+            {
+                string message = $"{FileName}: {folderError}";
+                ResetState(_loaded, message);
+                return new SavedSessionLoadResult([], message, FileExists: true, file.Version);
+            }
+
+            declared = folders;
+        }
+
         var sessions = new List<SavedSession>(file.Sessions.Count);
         foreach (SessionJson session in file.Sessions)
         {
             if (!TryFromJson(session, file.Version, out SavedSession? converted, out string? reason))
             {
-                _loadedVersion = 0;
-                return new SavedSessionLoadResult([], $"{FileName}: {reason}", FileExists: true, file.Version);
+                string message = $"{FileName}: {reason}";
+                ResetState(_loaded, message);
+                return new SavedSessionLoadResult([], message, FileExists: true, file.Version);
             }
 
             sessions.Add(converted!);
         }
 
-        if (!TryPrepare(sessions, out IReadOnlyList<SavedSession> prepared, out string? error))
+        if (!TryPrepare(sessions, declared, strictFolders: declared is not null, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> known, out string? error))
         {
-            _loadedVersion = 0;
-            return new SavedSessionLoadResult([], $"{FileName}: {error}", FileExists: true, file.Version);
+            string message = $"{FileName}: {error}";
+            ResetState(_loaded, message);
+            return new SavedSessionLoadResult([], message, FileExists: true, file.Version);
         }
 
-        return new SavedSessionLoadResult(prepared, null, FileExists: true, file.Version);
+        _loadError = null;
+        _folders = known;
+        _sessions = prepared;
+        return new SavedSessionLoadResult(prepared, null, FileExists: true, file.Version) { Folders = known };
+    }
+
+    private void ResetState(FileStamp? stamp, string? error)
+    {
+        _loaded = stamp;
+        _loadedVersion = 0;
+        _loadError = error;
+        _folders = [];
+        _sessions = [];
     }
 
     public void Save(IReadOnlyList<SavedSession> sessions)
@@ -694,25 +736,109 @@ public sealed class SavedSessionStore
             throw new InvalidOperationException($"at most {MaxSessions} saved sessions are supported");
         }
 
-        if (!TryPrepare(sessions, out IReadOnlyList<SavedSession> prepared, out string? error))
+        if (!TryPrepare(sessions, _folders, strictFolders: false, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> folders, out string? error))
         {
             throw new InvalidOperationException(error);
         }
 
-        if (_loadedVersion is 1 or 2 && File.Exists(FilePath) && !File.Exists(BackupPathFor(_loadedVersion)))
+        Commit(prepared, folders);
+    }
+
+    /// <summary>
+    /// Adds an empty folder, which persists with no session in it. A folder that
+    /// already exists (ignoring case) returns its spelling without writing.
+    /// </summary>
+    public string CreateFolder(string name)
+    {
+        if (!TryValidateFolder(name, out string error))
         {
-            File.Copy(FilePath, BackupPathFor(_loadedVersion));
+            throw new InvalidOperationException(error);
         }
 
-        Write(prepared);
-        _loadedVersion = CurrentVersion;
-        _loaded = Stamp();
+        EnsureLoaded();
+        string wanted = name.Trim();
+        if (FindFolder(wanted) is { } existing)
+        {
+            return existing;
+        }
+
+        var folders = SortFolders([.. _folders, wanted]);
+        Commit(_sessions, folders);
+        return wanted;
+    }
+
+    /// <summary>
+    /// Removes a folder, moving its sessions to the top level, in one write. No
+    /// session and no saved password is touched.
+    /// </summary>
+    public IReadOnlyList<SavedSession> DeleteFolder(IReadOnlyList<SavedSession> sessions, string folder)
+    {
+        ArgumentNullException.ThrowIfNull(sessions);
+        EnsureLoaded();
+        string? existing = FindFolder(folder) ?? FindSessionFolder(sessions, folder);
+        if (existing is null)
+        {
+            throw new InvalidOperationException($"folder '{folder.Trim()}' does not exist");
+        }
+
+        var updated = sessions
+            .Select(session => string.Equals(session.Folder, existing, StringComparison.OrdinalIgnoreCase)
+                ? session with { Folder = string.Empty }
+                : session)
+            .ToList();
+        var folders = SortFolders(_folders.Where(known => !string.Equals(known, existing, StringComparison.OrdinalIgnoreCase)));
+        if (!TryPrepare(updated, folders, strictFolders: false, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> known, out string? error))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        Commit(prepared, known);
+        return prepared;
+    }
+
+    /// <summary>
+    /// Moves a session to <paramref name="folder"/> in one write: empty is the
+    /// top level, else an existing folder (its spelling is kept). A session
+    /// already there is returned unchanged and nothing is written.
+    /// </summary>
+    public IReadOnlyList<SavedSession> MoveToFolder(IReadOnlyList<SavedSession> sessions, string name, string folder)
+    {
+        ArgumentNullException.ThrowIfNull(sessions);
+        EnsureLoaded();
+        int index = IndexOfSession(sessions, name);
+        if (index < 0)
+        {
+            throw new InvalidOperationException($"session '{name.Trim()}' does not exist");
+        }
+
+        string target = string.Empty;
+        if (folder.Trim().Length > 0)
+        {
+            target = FindFolder(folder) ?? FindSessionFolder(sessions, folder)
+                ?? throw new InvalidOperationException($"folder '{folder.Trim()}' does not exist");
+        }
+
+        if (string.Equals(sessions[index].Folder, target, StringComparison.OrdinalIgnoreCase))
+        {
+            return sessions;
+        }
+
+        var updated = sessions
+            .Select((session, at) => at == index ? session with { Folder = target } : session)
+            .ToList();
+        if (!TryPrepare(updated, _folders, strictFolders: false, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> folders, out string? error))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        Commit(prepared, folders);
+        return prepared;
     }
 
     /// <summary>
     /// Rewrites every session in <paramref name="oldFolder"/> to one folder name,
-    /// in a single write. Merging into an existing folder keeps that folder's
-    /// first spelling.
+    /// or renames an empty folder, in a single write. Merging into an existing
+    /// folder keeps that folder's first spelling.
     /// </summary>
     public IReadOnlyList<SavedSession> RenameFolder(
         IReadOnlyList<SavedSession> sessions,
@@ -731,30 +857,155 @@ public sealed class SavedSessionStore
             throw new InvalidOperationException("folder must be 1–40 characters");
         }
 
+        EnsureLoaded();
         string old = oldFolder.Trim();
         List<SavedSession> matches = sessions
             .Where(session => string.Equals(session.Folder, old, StringComparison.OrdinalIgnoreCase))
             .ToList();
-        if (matches.Count == 0)
+        if (FindFolder(old) is null && matches.Count == 0)
         {
             throw new InvalidOperationException($"folder '{oldFolder}' does not exist");
         }
 
-        SavedSession? existing = sessions.FirstOrDefault(session =>
+        string? merged = FindFolder(wanted);
+        if (merged is not null && string.Equals(merged, old, StringComparison.OrdinalIgnoreCase))
+        {
+            merged = null;
+        }
+
+        merged ??= sessions.FirstOrDefault(session =>
             !matches.Contains(session) &&
-            string.Equals(session.Folder, wanted, StringComparison.OrdinalIgnoreCase));
-        string target = existing is null ? wanted : existing.Folder;
+            string.Equals(session.Folder, wanted, StringComparison.OrdinalIgnoreCase))?.Folder;
+        string target = merged ?? wanted;
         var updated = sessions
-            .Select(session => matches.Contains(session) ? session with { Folder = target } : session)
+            .Select(session => string.Equals(session.Folder, old, StringComparison.OrdinalIgnoreCase)
+                ? session with { Folder = target }
+                : session)
             .ToList();
-        Save(updated);
-        return updated;
+        var folders = SortFolders(_folders
+            .Where(known => !string.Equals(known, old, StringComparison.OrdinalIgnoreCase))
+            .Append(target));
+        if (!TryPrepare(updated, folders, strictFolders: false, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> known, out string? renamedError))
+        {
+            throw new InvalidOperationException(renamedError);
+        }
+
+        Commit(prepared, known);
+        return prepared;
     }
 
-    private void Write(IReadOnlyList<SavedSession> sessions)
+    private void Commit(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders)
+    {
+        EnsureUnchanged();
+        BackupOnce();
+        Write(sessions, folders);
+        _folders = folders;
+        _sessions = sessions;
+        _loadError = null;
+        _loadedVersion = CurrentVersion;
+        _loaded = Stamp();
+    }
+
+    private void EnsureLoaded()
+    {
+        if (_loaded is null)
+        {
+            SavedSessionLoadResult loaded = Load();
+            if (loaded.Error is { } error)
+            {
+                throw new InvalidOperationException(error);
+            }
+
+            return;
+        }
+
+        if (_loadError is { } loadError)
+        {
+            throw new InvalidOperationException(loadError);
+        }
+    }
+
+    private void BackupOnce()
+    {
+        if (_loadedVersion is 1 or 2 or 3 &&
+            File.Exists(FilePath) &&
+            !File.Exists(BackupPathFor(_loadedVersion)))
+        {
+            File.Copy(FilePath, BackupPathFor(_loadedVersion));
+        }
+    }
+
+    private string? FindFolder(string name)
+    {
+        string trimmed = name.Trim();
+        return _folders.FirstOrDefault(folder => string.Equals(folder, trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? FindSessionFolder(IReadOnlyList<SavedSession> sessions, string name)
+    {
+        string trimmed = name.Trim();
+        return sessions
+            .FirstOrDefault(session => session.Folder.Length > 0 &&
+                string.Equals(session.Folder, trimmed, StringComparison.OrdinalIgnoreCase))?.Folder;
+    }
+
+    private static int IndexOfSession(IReadOnlyList<SavedSession> sessions, string name)
+    {
+        string trimmed = name.Trim();
+        for (int index = 0; index < sessions.Count; index++)
+        {
+            if (string.Equals(sessions[index].Name.Trim(), trimmed, StringComparison.OrdinalIgnoreCase))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool TryReadFolders(List<string>? raw, out IReadOnlyList<string> folders, out string? error)
+    {
+        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<string>();
+        foreach (string? value in raw ?? [])
+        {
+            string trimmed = (value ?? string.Empty).Trim();
+            if (trimmed.Length is 0 or > 40 || trimmed.Any(char.IsControl))
+            {
+                folders = [];
+                error = $"folder '{FolderDisplay(trimmed)}' must be 1–40 characters and contain no control characters";
+                return false;
+            }
+
+            if (!seen.TryAdd(trimmed, trimmed))
+            {
+                folders = [];
+                error = $"folder '{trimmed}' is listed twice";
+                return false;
+            }
+
+            list.Add(trimmed);
+        }
+
+        folders = SortFolders(list);
+        error = null;
+        return true;
+    }
+
+    private static IReadOnlyList<string> SortFolders(IEnumerable<string> folders) =>
+        [.. folders.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(folder => folder, StringComparer.OrdinalIgnoreCase)];
+
+    private static string FolderDisplay(string folder) => folder.Length > 40 ? folder[..40] + "…" : folder;
+
+    private void Write(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders)
     {
         string json = JsonSerializer.Serialize(
-            new SessionFile { Version = CurrentVersion, Sessions = sessions.Select(ToJson).ToList() },
+            new SessionFile
+            {
+                Version = CurrentVersion,
+                Folders = [.. folders],
+                Sessions = sessions.Select(ToJson).ToList(),
+            },
             JsonOptions);
         string directory = Path.GetDirectoryName(FilePath)!;
         Directory.CreateDirectory(directory);
@@ -873,18 +1124,30 @@ public sealed class SavedSessionStore
 
     private static bool TryPrepare(
         IReadOnlyList<SavedSession> sessions,
+        IReadOnlyList<string>? knownFolders,
+        bool strictFolders,
         out IReadOnlyList<SavedSession> prepared,
+        out IReadOnlyList<string> folders,
         out string? error)
     {
         var result = new List<SavedSession>(sessions.Count);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var folders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var folderNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (knownFolders is not null)
+        {
+            foreach (string known in knownFolders)
+            {
+                folderNames.TryAdd(known, known);
+            }
+        }
+
         foreach (SavedSession session in sessions)
         {
             SavedSession normalized = session.Normalized();
             if (!TryValidate(normalized, sessions, out string reason))
             {
                 prepared = [];
+                folders = [];
                 error = reason;
                 return false;
             }
@@ -892,19 +1155,28 @@ public sealed class SavedSessionStore
             if (!names.Add(normalized.Name))
             {
                 prepared = [];
+                folders = [];
                 error = $"duplicate session name '{normalized.Name}'";
                 return false;
             }
 
             if (normalized.Folder.Length > 0)
             {
-                if (!folders.TryGetValue(normalized.Folder, out string? spelling))
+                if (folderNames.TryGetValue(normalized.Folder, out string? spelling))
                 {
-                    spelling = normalized.Folder;
-                    folders.Add(spelling, spelling);
+                    normalized = normalized with { Folder = spelling };
                 }
-
-                normalized = normalized with { Folder = spelling };
+                else if (strictFolders)
+                {
+                    prepared = [];
+                    folders = [];
+                    error = $"session '{normalized.Name}' names folder '{normalized.Folder}', which is not in folders";
+                    return false;
+                }
+                else
+                {
+                    folderNames.Add(normalized.Folder, normalized.Folder);
+                }
             }
 
             result.Add(normalized);
@@ -913,11 +1185,13 @@ public sealed class SavedSessionStore
         if (result.Count > MaxSessions)
         {
             prepared = [];
+            folders = [];
             error = $"more than {MaxSessions} sessions";
             return false;
         }
 
         prepared = result;
+        folders = SortFolders(folderNames.Values);
         error = null;
         return true;
     }
@@ -982,6 +1256,8 @@ public sealed class SavedSessionStore
     private sealed class SessionFile
     {
         public int Version { get; init; }
+
+        public List<string>? Folders { get; init; }
 
         public List<SessionJson>? Sessions { get; init; }
     }

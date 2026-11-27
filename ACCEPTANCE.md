@@ -15,9 +15,15 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # tests, publish, then the 50 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 64, with the 14 long-running core tests
+.\build.ps1 -Acceptance               # tests, publish, then the 53 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 67, with the 14 long-running core tests
 ```
+
+The two tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
+`Drawer_drags_sessions_between_folders`) are skipped (Inconclusive, with the
+reason) when the posted drag never starts: posted mouse input does not reach a
+locked desktop, and often missed the development machine's too. Once a drag
+starts, it is checked in full. The drags are on the "By hand" list either way.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -63,7 +69,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | X11 displays parse; the gate passes only the session's cookie, in either byte order, and strips it | `X11Tests` |
 | A refused key switches to password and asks, like ssh(1) | `A_refused_key_asks_for_the_password_like_ssh` |
 | A saved password connects without asking; a refused one says `the server refused the saved password` and waits | `Saved_password_connects_and_a_refused_one_asks` |
-| The Sessions page edits an RDP session and moves a saved password with the target, forgetting it for key auth | `Sessions_page_edits_rdp_and_moves_a_password` |
+| Edit in the drawer fills the form; an RDP session keeps its `rdp` block and moves its saved password to the new `rdp:` target with its host; an SSH session moves its password with its port; key auth forgets it | `Editing_an_rdp_session_keeps_its_settings_and_moves_its_password` |
 | Kerberos logs in with `gssapi-with-mic` and sshd checks the MIC; a principal not allowed for the user is refused; a context error reaches the message; a server without Kerberos says so | `LiveTests.Kerberos_…` (MIT GSS-API in WSL) |
 | The form offers `kerberos`, with neither key nor password; against the fixture SSPI's own failure reaches the message line; `delegate kerberos ticket` is saved | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | A delegated ticket reaches the server (`klist` there shows sshtest's `krbtgt`); without delegation the server has none | `LiveTests.Kerberos_delegation_gives_the_server_a_ticket_only_when_asked` (MIT GSS-API in WSL) |
@@ -73,18 +79,20 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Item | Test |
 |---|---|
 | The form fills from a session, New empties it, `user@host:port` splits; Save and Save & Connect with a saved password; rename, key and startup in one Save | `Connect_screen_saves_and_connects` |
-| The list groups by folder and connects with the session's terminal type | `Connect_screen_lists_folders_and_connects_with_terminal` |
-| The row menu: Connect, Connect in New Tab, Duplicate, Delete (Cancel default), Show in Sessions | `Console_list_menu_acts` |
+| The drawer lists folders and their counts, sessions without a folder first and `⚡` for a startup session; Open connects with the session's terminal type | `Drawer_lists_folders_and_opens_with_terminal` |
+| The row menu: Open, Open in New Tab (always a tab), Edit (fills a new tab, does not connect), Duplicate (`NAME (2)`, selected), Delete asked in the drawer's message line with Cancel the default and Escape keeping it | `Drawer_row_menu_acts` |
 | Save by typing a name into the form | `Save_by_typing_a_name_works` |
-| A connected tab is all terminal: nothing takes the keyboard, so a Tab key press reaches the shell (bash completes `ech`) and the focus stays in the terminal; the arrow keys, Home, End, Page Up and Page Down reach it (`ESC [ A` …, `ESC O A` in application cursor mode, Up recalls the last command) and the focus stays | `Connected_tab_is_all_terminal_and_tab_completes` |
+| A connected tab is all terminal: nothing takes the keyboard, so a Tab key press reaches the shell (bash completes `ech`) and the focus stays in the terminal; the arrow keys, Home, End, Page Up and Page Down reach it (`ESC [ A` …, `ESC O A` in application cursor mode, Up recalls the last command) and the focus stays; the window's close question sits at the header's right end, by the caption buttons | `Connected_tab_is_all_terminal_and_tab_completes` |
 | Closing the last tab leaves a fresh tab with an empty form and the host field focused; the app does not quit | `Closing_the_last_tab_leaves_a_fresh_tab` |
 | Dragging a pill reorders the tabs and the window's own order (closing picks the new neighbour); past the end it lands first or last; a drag does not select; a press on × that moves reorders nothing; a click and then a hover along the strip drags nothing; a tab closed while a pill is held ends the drag with nothing moved and the app up | `Tab_pills_reorder_by_dragging` |
+| Many tabs: the pill titles shrink evenly down to 40 DIP and the strip then scrolls, keeping the active pill in view; `+` stays on screen inside the window and left of the caption buttons at 12 and 13 tabs, at 1278 × 800 and at 900 × 520 | `Many_tabs_keep_the_new_tab_button_reachable` |
+| The drawer opens from the `>_ ssh` corner over the running session (its left edge, below the header, 300 DIP wide, as tall as the content area) and closes with Escape and with the corner; the terminal has the keyboard again; a new tab closes it; the session keeps its size and the server sees no WINCH | `Drawer_opens_over_a_session_without_resizing_it` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
 | Startup sessions open in their own tabs; one without a saved password waits in its tab | `Startup_sessions_connect_in_their_own_tabs` |
 | Every terminal type reaches `$TERM`; `COLORTERM=truecolor` is advertised | `LiveTests` |
 | A new default terminal size reaches a connected tab at once; a session's own size wins; the interface font is applied in place; a size of 99 is refused; `Ctrl`+wheel zooms | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
-| `Show Advanced`: a bad environment line is refused; zlib, keepalive, a local forward and X11 reach the server; the status line shows `zlib`, the forward, X11 and the refused variable; the Sessions page editor keeps all of it | `Advanced_options_reach_the_server_and_are_kept` |
+| `Show Advanced`: a bad environment line is refused; zlib, keepalive, a local forward and X11 reach the server; the status line shows `zlib`, the forward, X11 and the refused variable; a Move to then Edit keeps all of it in the form | `Advanced_options_reach_the_server_and_are_kept` |
 | Compression negotiates `zlib@openssh.com` and 200 000 lines arrive intact; off unless asked | `LiveTests.Compression_negotiates_zlib_and_output_survives` |
 | Environment variables are sent after `COLORTERM`; refused names are reported | `LiveTests.Environment_is_sent_and_refusals_are_named` |
 | Local and SOCKS5 forwards reach the server side; a remote forward brings a connection back; a taken port is named and the session stays | `LiveTests` (`Local_and_dynamic_…`, `A_remote_forward_…`, `A_forward_that_cannot_listen_…`) |
@@ -120,25 +128,31 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A local forward through a jump host carries the target's banner and closes with the session; a normal close never raises `TunnelLost` | `LiveTests.A_tunnel_forwards_a_local_port_through_a_jump_host` |
 | A tunnel's jump connection dropping raises `TunnelLost` exactly once with a non-empty one-line reason, and the tunnel's local port closes after disposal | `LiveTests.A_dropped_jump_connection_reports_the_tunnel_lost` |
 
-## Saved sessions and the Sessions page
+## Saved sessions and the drawer
 
 | Item | Test |
 |---|---|
-| Version 3 store: every field rule, folders, v1 and v2 migration with one backup each, an RDP round trip, SSH-only fields refused on RDP, rename in one write, outside-change refusal, the 100 limit | `SavedSessionStoreTests`, `SessionValidationTests` |
-| The Sessions page edits an RDP session (protocol hides the key and terminal rows, port default, the `rdp` block kept) | `Sessions_page_edits_rdp_and_moves_a_password` |
+| Version 4 store: every field rule, the folders list (empty ones persist, unlisted/duplicate folders refused), v1, v2 and v3 migration with one backup each, an RDP round trip, SSH-only fields refused on RDP, create/move/delete folder in one write each, rename in one write, outside-change refusal, the 100 limit | `SavedSessionStoreTests`, `SessionValidationTests` |
+| The drawer's rows and the filter come from the model: sessions without a folder first, folders by name with their counts, a filter over name, folder, host and user, collapsed folders opened by a match, drop targets | `SessionTreeTests` |
 | An RDP startup session connects in its own tab | `An_rdp_startup_session_connects_in_its_own_tab` |
 | Duplicating an RDP tab fills the form and asks for the password | `Duplicate_tab_of_an_rdp_tab` |
 | The xrdp fixture listens on 3390 | `LiveTests.The_xrdp_fixture_listens` |
 | Save a password and a key session, restart, edit one, delete the other (Cancel, then Delete) | **R** `Saved_sessions_round_trip_edit_and_delete` |
-| `Sessions` opens and leaves the page; terminals keep running behind it | `Sessions_button_opens_the_page_and_tabs_keep_running` |
-| The table lists version 1 and 2 files; errors; the empty state; narrow columns | `Host_table_lists_version_1_and_2_files` |
-| Create, edit, revert, validate; the unsaved-changes bar | `Host_editor_creates_edits_and_validates` |
-| The key field lists `default` and the `id_*` files with the resolved note | `Host_editor_key_field_lists_default_and_keys` |
-| Delete asks (Cancel default); Duplicate; the 100 limit | `Delete_and_duplicate_ask_and_act` |
+| The drawer over a connected RDP tab opens and closes without the status size changing and never `resizing` | `Rdp_opens_a_saved_session_and_fits_the_tab` |
+| Version 1 and 2 files list in the drawer; an unreadable file shows its sentence and hides New Session/New Folder; the empty state says what to do | `Drawer_lists_version_1_and_2_files` |
+| Edit fills the form and Save writes it (folder kept); a bad port is refused and nothing is written; New Session takes the selected folder; an empty host and a taken name say so | `Edit_from_the_drawer_saves_through_the_form` |
+| The form's key field lists `default` and the `id_*` files (not `.pub`); a picked key is saved; password auth forgets it | `Connect_form_key_field_lists_default_and_keys` |
+| Duplicate at 100 sessions says `100 saved sessions is the limit` in the drawer's message line | `Drawer_row_menu_acts` |
+| A click in the drawer's row menu or in the settings card's drop-down keeps the drawer or the card open (they are popup windows of their own) | `Clicks_in_the_drawers_menus_and_the_cards_drop_downs_keep_them_open` |
+| A drag let go anywhere but a row or the no-folder bar (the empty space below the rows, the footer, the terminal) moves nothing; the bar, or a session without a folder, takes it out of its folder | `SessionTreeTests.Letting_go_outside_the_tree_moves_nothing`, `SessionTreeTests.The_no_folder_bar_takes_a_session_out_of_its_folder`, `Drawer_drags_sessions_between_folders` |
+| A drag held within 40 DIP of the drawer list's top or bottom edge scrolls it a row at a time, faster deeper in (150 ms to 40 ms a row); not between the zones or off the list | `SessionRowDragTests` |
+| Dragging in the drawer: a row onto a header moves it; released where it started or below the rows, nothing moves; onto the no-folder bar (shown only during a drag), it leaves its folder. Skipped when the posted drag never starts (a locked desktop) | `Drawer_drags_sessions_between_folders` |
 | Open uses the session's key, terminal and tab rules; a password is still asked; reconnect keeps the terminal type | `Opening_a_session_connects_with_its_settings` |
-| Folders group, collapse, move, rename and merge | `Folders_group_collapse_and_rename` |
-| The filter matches words over name, folder, host and user; folders open; the selection is kept | `Filter_narrows_the_table` |
-| Names, groups, table structure; it fits at 900 × 520 | `Host_editor_keyboard_and_names` |
+| Folders in the drawer: create, collapse, move, rename, merge, ungroup | `Drawer_folders_create_move_rename_and_ungroup` |
+| The drawer's filter matches words over name, folder, host and user; a folder without matches hides, a collapsed one with a match opens, clearing restores the collapse state; `no session matches “zzz”` | `Drawer_filter_narrows_the_tree` |
+| A new tab is a launcher: it opens the drawer with the filter focused when there are saved sessions; typing narrows the tree and Enter opens the first match in that tab; Escape, a click on the form or New Session leaves the host field focused and empty; Enter on no match does nothing; with no saved sessions a new tab has no drawer | `A_new_tab_opens_the_drawer_as_a_launcher` |
+| Folders: an empty one is created and survives a restart; an existing name selects that folder; a 41-character name is refused; Move to moves a session; rename (F2 and the menu, typed and Enter, as a keyboard does) and merge; Delete Folder ungroups without a question and loses no session or saved password; a collapsed folder stays collapsed when the drawer closes and opens | `Drawer_folders_create_move_rename_and_ungroup` |
+| Every control in the drawer, the settings card and both sheets has an accessible name; Up/Down/Left/Right/Enter/F2/Delete work in the tree; the drawer fits at 900 × 520 | `Drawer_keyboard_and_names` |
 | `~/.ssh/config` is parsed like OpenSSH (agrees with `ssh -G`); `Match exec` never runs | `SshConfigTests` |
 | The import preview: notes, refusals, duplicates, one write, the config untouched | `Import_from_ssh_config` |
 | An import clash: same connection is `already saved` (also as its `name (2)` copy), another is renamed `name (2)`, jump hosts follow | `SessionImportTests`, `Import_from_ssh_config` |
@@ -231,6 +245,9 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **Zoom keys while the terminal has focus:** `Ctrl` with numpad `+`/`-`
       and with the main-row plus/minus grow and shrink the font a point at a
       time (the shell sees nothing); `Ctrl+0` goes back to the tab's size.
+- [ ] **The drawer's drag by hand:** a session row dragged with the mouse follows as a ghost, the `⤒ no folder` bar covers the filter, exactly one target lights up (the folder header, or the bar over a session without a folder or the bar itself) and no session row shows a hover colour, holding near the list's top or bottom edge scrolls it smoothly, a row at a time, faster nearer the edge, a collapsed folder opens after about 0.7 s, and Escape or losing the mouse mid-drag puts everything back; a real drag is smooth.
+- [ ] **The drawer's motion and light dismiss:** a click outside the drawer (the terminal, the form, a tab pill) closes it and the click still acts; moving, resizing, minimizing or Alt+Tab away from the window closes it at once; the slide in and out is smooth, and instant with Windows' animation effects off; renaming a folder from its menu looks like one slim field where the name was, and Enter saves it; `Ctrl+Shift+O` from a connected terminal opens and closes it; a double-click on `>_ ssh` does not maximize the window.
+- [ ] **A wheel over the tab strip:** with more tabs than fit (their titles at 40 DIP), the wheel scrolls the strip sideways with no scroll bar drawn; selecting a tab (a click, `Ctrl+Tab`, `Alt+1`) scrolls its pill into view; a drag still reorders while the strip is scrolled and does not scroll it by itself.
 - [ ] **The mouse on tabs:** middle-click a pill, its menu (`Close tab`,
       `Duplicate tab`); a connected tab asks first. A drag reorders the tabs:
       the pill follows the pointer and the others slide aside; with Windows'
@@ -245,12 +262,14 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **The paste box by keyboard:** `Ctrl+Shift+V` with two lines on the
       clipboard opens it at the top left; Enter adds a line, `Ctrl+Enter`
       pastes, Escape cancels.
-- [ ] **Keyboard only:** Tab order through the form and the Sessions page
-      (filter, actions, table, editor, buttons), Enter connects, focus goes
-      into the terminal and back to the host field after `exit`; `Ctrl+F` on
-      the Sessions page.
+- [ ] **Keyboard only:** Tab order through the form and the drawer (filter,
+      tree, footer buttons), the settings card and both sheets, Enter
+      connects, focus goes into the terminal and back to the host field after
+      `exit`; `Ctrl+F` in the drawer focuses its filter, `Ctrl+Shift+O` opens
+      it from a terminal, and a real keystroke typed into the open drawer
+      reaches it rather than the shell.
 - [ ] **150 % DPI** and moving between monitors with different scaling: text
-      and 1 px borders stay crisp, fonts from the settings page included.
+      and 1 px borders stay crisp, fonts from the settings card included.
 - [ ] **A screen reader** reads the folder, row and field names.
 - [ ] **Window chrome:** snap (`Win+Left/Right`), the system menu
       (`Alt+Space`), `Alt+F4` with connected tabs asks.
@@ -318,4 +337,4 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **RDP through SSH against a real host:** the certificate warning names
       the tunnel; the tunnel closes with the tab (`netstat -ano | findstr`).
 - [ ] **The look** against DESIGNGUIDE.md: header, pills and badges, the
-      connect screen, the Sessions and Settings pages, the busy line.
+      connect screen, the drawer, the settings card and the sheets, the busy line.

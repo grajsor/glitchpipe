@@ -1,6 +1,10 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Ssh.Tests;
@@ -56,10 +60,10 @@ public sealed class Screenshots
         try
         {
             app.Resize(1440, 860);
-            await AppDriver.WaitAsync(() => app.FindListItem("pi5") is not null, TimeSpan.FromSeconds(10), "the saved sessions");
 
-            // The connect screen with a session picked and marked to connect at startup.
-            ((SelectionItemPattern)app.FindListItem("nas")!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            // The connect screen is the form alone, at full width, the drawer closed.
+            await app.HideDrawerAsync();
+            await app.EditSavedAsync("nas");
             await AppDriver.WaitAsync(() => app.Value("UserField") == "admin", TimeSpan.FromSeconds(10), "the form");
             ((TogglePattern)app.Get("StartupCheck").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
             app.Invoke("SaveSessionButton");
@@ -67,18 +71,18 @@ public sealed class Screenshots
             await Task.Delay(500);
             Shot(app, Path.Combine(images, "connect-screen.png"));
 
-            app.InvokeButton("Sessions");
-            await AppDriver.WaitAsync(() => app.IsShown("FilterField"), TimeSpan.FromSeconds(10), "the Sessions page");
-            app.SelectDataItem("pi5");
-            await Task.Delay(400);
-            Shot(app, Path.Combine(images, "sessions-page.png"));
-            app.InvokeButton("Sessions");
-
-            await AppDriver.WaitAsync(() => app.FindListItem("test server") is not null, TimeSpan.FromSeconds(10), "the list");
-            ((SelectionItemPattern)app.FindListItem("test server")!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            // The drawer over a connected tab: the drawer is a popup window of
+            // its own, so it is captured and drawn over the main window's shot.
+            await app.EditSavedAsync("test server");
             await AppDriver.WaitAsync(() => app.Value("PortField") == "2222", TimeSpan.FromSeconds(10), "the test server in the form");
             app.SetValue("PasswordField", password);
             StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+            await app.ShowDrawerAsync();
+            await Task.Delay(600);
+            Shot(app, Path.Combine(images, "drawer.png"), withPopup: true);
+
+            // The connected terminal, drawer closed and the shell itself typed into.
+            await app.HideDrawerAsync();
             Term page = await app.ActiveTerminalAsync();
             await page.RunAsync("htop");
             await Task.Delay(2500);
@@ -91,6 +95,92 @@ public sealed class Screenshots
         }
     }
 
-    private static void Shot(AppDriver app, string path) =>
-        TerminalPixels.Capture(new IntPtr(app.Window.Current.NativeWindowHandle), 0, 0, 1, 1).Save(path);
+    /// <summary>
+    /// The main window's pixels, and with <paramref name="withPopup"/> the
+    /// drawer popup drawn over them where it sits on screen (a popup is a
+    /// separate window, which a capture of the window alone cannot show).
+    /// </summary>
+    private static void Shot(AppDriver app, string path, bool withPopup = false)
+    {
+        IntPtr window = new(app.Window.Current.NativeWindowHandle);
+        TerminalPixels background = TerminalPixels.Capture(window, 0, 0, 1, 1);
+        var visual = new DrawingVisual();
+        using (DrawingContext drawing = visual.RenderOpen())
+        {
+            drawing.DrawRectangle(Brushes.Black, null, new Rect(0, 0, background.Width, background.Height));
+            drawing.DrawImage(background.Image, new Rect(0, 0, background.Width, background.Height));
+            if (withPopup && PopupWindow(app) is { } popup && popup != IntPtr.Zero)
+            {
+                TerminalPixels front = TerminalPixels.Capture(popup, 0, 0, 1, 1);
+                Point origin = Offset(window, popup);
+                drawing.DrawImage(front.Image, new Rect(origin.X, origin.Y, front.Width, front.Height));
+            }
+        }
+
+        var bitmap = new RenderTargetBitmap(background.Width, background.Height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using FileStream file = File.Create(path);
+        encoder.Save(file);
+    }
+
+    /// <summary>
+    /// The drawer's popup window: a WPF popup is a top-level window of its own
+    /// with WPF's own window class, so it is found as the app's visible
+    /// top-level window that is not the main one.
+    /// </summary>
+    private static IntPtr PopupWindow(AppDriver app)
+    {
+        var main = new IntPtr(app.Window.Current.NativeWindowHandle);
+        var process = (uint)app.Window.Current.ProcessId;
+        IntPtr found = IntPtr.Zero;
+        _ = EnumWindows(
+            (window, state) =>
+            {
+                _ = GetWindowThreadProcessId(window, out uint owner);
+                if (owner == process && window != main && IsWindowVisible(window))
+                {
+                    found = window;
+                    return false;
+                }
+
+                return true;
+            },
+            IntPtr.Zero);
+        return found;
+    }
+
+    private static Point Offset(IntPtr background, IntPtr popup)
+    {
+        var origin = new NativePoint();
+        _ = ClientToScreen(background, ref origin);
+        var front = new NativePoint();
+        _ = ClientToScreen(popup, ref front);
+        return new Point(front.X - origin.X, front.Y - origin.Y);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ClientToScreen(IntPtr hwnd, ref NativePoint point);
+
+    private delegate bool EnumWindowProc(IntPtr window, IntPtr parameter);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumWindows(EnumWindowProc callback, IntPtr parameter);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr window);
 }

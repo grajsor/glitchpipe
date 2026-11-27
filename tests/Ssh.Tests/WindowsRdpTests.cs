@@ -412,11 +412,7 @@ public sealed class WindowsRdpTests
         var all = new Dictionary<string, string>(env ?? new Dictionary<string, string>()) { ["SSH_RDP_TRACE"] = _trace };
         AppDriver app = await AppDriver.StartAsync(Exe, _directory, all);
         Log($"started: {host}:{port} as {user}");
-        await AppDriver.WaitAsync(() => app.FindListItem("win") is not null, TimeSpan.FromSeconds(15), "the saved session");
-        AutomationElement row = app.FindListItem("win")!;
-        ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
-        await Task.Delay(250);
-        app.Invoke("ConnectButton");
+        await app.OpenSavedAsync("win");
         return app;
     }
 

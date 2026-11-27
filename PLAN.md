@@ -17,7 +17,9 @@ password, keyboard-interactive and Kerberos authentication; saved sessions in fo
 Credential Manager; import from `~/.ssh/config`; sessions that connect at
 startup; reconnect after a lost connection; per-connection keepalive,
 compression, environment variables, port forwarding, a proxy, a jump host,
-agent and X11 forwarding, Kerberos delegation and terminal font; a settings page for the defaults and the interface font.
+agent and X11 forwarding, Kerberos delegation and terminal font; the session
+drawer with its folders; a settings popup for the defaults and the interface
+font.
 
 **Not in the app:** host certificates
 (`@cert-authority`), SFTP, `Match` blocks, a light theme. Adding anything is a change
@@ -138,16 +140,10 @@ offered upstream; what upstream takes leaves it.
 ### 3.1 The connect screen
 
 A tab that is not connected shows the connect screen in place of the
-terminal:
+terminal: the connection form alone, at full width. The saved sessions are the
+drawer's (4.2), not the form's.
 
-- **Left:** a filter box, the saved sessions under folder headers (sessions
-  without a folder first), `New`, `Duplicate`, `Delete`. A session that
-  connects at startup shows `⚡`. Double-click or Enter connects. The row menu
-  (right-click, Menu key, `Shift+F10`): `Connect`, `Connect in New Tab`,
-  `Duplicate` (`NAME (2)`, sharing the target's saved password), `Delete`
-  (asks; forgets the saved password when no other session uses that target),
-  `Show in Sessions`. `F2` focuses the name; `Delete` asks.
-- **Right:** every option of the connection, in sections, one label column:
+- **The form:** every option of the connection, in sections, one label column:
   `CONNECTION` (host and port, user, `if empty`), `AUTHENTICATION` (method,
   password with `save password`, key with `Browse…`), `TERMINAL` (type, font
   and size), `SAVED SESSION` (name, folder, `connect at startup`); then `Show
@@ -155,7 +151,8 @@ terminal:
   `Save`, `Save & Connect`, and the message line. Rows that do not apply to
   the method are hidden.
 
-Selecting a session fills the form; `New` empties it. The host field also
+The drawer's **Edit** fills the form without connecting; **New Session**
+empties it, in the folder the drawer had selected (4.2). The host field also
 takes `user@host[:port]` and the recent targets (`recent.json`); leaving it,
 or connecting, splits that into host, user and port.
 
@@ -165,10 +162,10 @@ or connecting, splits that into host, user and port.
   `authentication failed: the server refused the saved password` and waits for
   a typed one.
 - **Save** writes the form as that session (renaming it if the name changed)
-  or, after `New`, as a new one. `save password` ticked with a typed password
-  saves it; unticked forgets it; ticked and empty keeps it. A changed target
-  moves a saved password, and switching away from password auth forgets it
-  (unless another session uses that target).
+  or, after New Session, as a new one. `save password` ticked with a typed
+  password saves it; unticked forgets it; ticked and empty keeps it. A changed
+  target moves a saved password, and switching away from password auth forgets
+  it (unless another session uses that target).
 - **Save & Connect** saves, then connects with what was typed.
 - A connected tab is terminal and status line only. Tab and Shift+Tab go to
   the server (completion; HT and `ESC [ Z`), never to the window's focus
@@ -539,12 +536,13 @@ instead of stretched: a resize sets the remote resolution.
 
 ### 4.1 `sessions.json`
 
-`%APPDATA%\ssh\sessions.json`, version 3. It holds what was typed, never a
+`%APPDATA%\ssh\sessions.json`, version 4. It holds what was typed, never a
 secret.
 
 ```json
 {
-  "version": 3,
+  "version": 4,
+  "folders": ["empty-one", "home", "work"],
   "sessions": [
     {
       "name": "nas", "folder": "home", "host": "nas.lan", "port": 22,
@@ -566,8 +564,9 @@ secret.
 
 | Field | Rule |
 |---|---|
+| `folders` | every folder, empty ones included, 1–40 characters each without control characters, unique ignoring case, first spelling kept; sorted ignoring case |
 | `name` | trimmed, 1–60 characters, no control characters, unique ignoring case; display only, never a path |
-| `folder` | trimmed, 0–40 characters, no control characters; empty is no folder. Folders compare ignoring case; the first spelling saved is kept |
+| `folder` | trimmed, 0–40 characters, no control characters; empty is no folder. Empty or one of `folders`; folders compare ignoring case and the first spelling saved is kept |
 | `host` | 1–253 characters, what `Session.ParseTarget` accepts; IPv6 without brackets |
 | `port` | 1–65535, default 22 |
 | `user` | 0–64 characters; no whitespace, `@`, `:` or control characters. Empty: `askUser` decides (3.2) |
@@ -591,54 +590,133 @@ secret.
 
 - Version 1 files (`target`, `auth`, `keyPath`) are read: the target is
   split, folder empty, terminal `xterm-256color`. Version 2 files are read as
-  before, all `ssh`. Nothing is written on load; the first save copies the file
-  to `sessions.v1.json` / `sessions.v2.json`, once, then writes version 3.
+  before, all `ssh`, and both take their folders from their sessions. Version
+  3 files are read as before and also take their folders from their sessions.
+  Nothing is written on load; the first save copies the file to
+  `sessions.v1.json` / `sessions.v2.json` / `sessions.v3.json`, once, then
+  writes version 4 with the folders it found.
 - An RDP session's SSH-only fields (terminal, key path, fonts, keepalive,
   compression, environment, forwards, proxy, X11, agent and Kerberos
   delegation) must be empty or default; the file is refused, not silently
   changed. A jump host must be an `ssh` session, for either protocol.
+- A session's `folder` must be empty or listed in `folders`, and no folder may
+  be listed twice; a file where either breaks is refused like a malformed one.
 - A malformed file or an unknown version shows one `Bad` sentence and saving
   stays off until it is fixed; the file is never overwritten.
 - Writes are atomic (temporary file, then replace), only on an explicit
   action. Every write first checks that the file is unchanged since it was
   loaded; if not: `sessions.json changed outside this window · reload to see
   it`.
-- At most 100 sessions. A folder exists while a session is in it; renaming a
-  folder rewrites its sessions in one write, merging into an existing folder.
+- At most 100 sessions. A folder exists once it is created and stays when its
+  last session leaves it, so empty folders persist. Each of these is one
+  write: creating a folder, renaming a folder (merging into an existing one
+  and rewriting its sessions), moving a session to a folder or to no folder,
+  and deleting a folder. Deleting a folder moves its sessions to the top
+  level; it never deletes a session or a saved password.
 
-### 4.2 The Sessions page
+### 4.2 The drawer
 
-`Sessions` in the header opens a page over the tabs; terminals keep running
-behind it, hidden (the native window cannot draw over the page).
+The `>_ ssh v0.1` corner is a button (`Saved sessions`). It slides the saved
+sessions out over the content area, from the left: 300 px wide and as tall as
+the content area, a popup (a window of its own) so it can sit over the native
+terminal and the remote desktop without resizing either. It slides in over
+150 ms, ease-out, and slides back out the same way when it closes from inside
+the app (a click outside, Escape, the corner, opening a session); it appears
+and goes at once with Windows' animations off, and goes at once when the
+window moves, resizes, minimizes or loses activation. Opening it
+focuses the filter. `Ctrl+Shift+O` toggles it too, from a terminal included; a
+double-click on the corner does not maximize the window.
 
-- **Table:** name, host, port, user, auth, key, terminal, grouped under
-  folder headers with a count and a chevron (folderless sessions first, no
-  header). Collapse state lives only in this window. Below 1100 px the key
-  and terminal columns hide.
-- **Filter:** `Ctrl+F` while the page has focus; case-insensitive words, each
-  matching name, folder, host or user; folders without matches hide and
-  collapsed ones with matches open while filtering; `3 of 12 sessions`. A
-  filtered-out selection stays in the editor.
-- **Editor:** name, folder (an editable list of the folders), host, port,
-  user and `if empty`, protocol (`ssh`/`rdp`; `rdp` hides the key and terminal
-  rows and defaults the port to 3389), auth, key, terminal. It keeps every
-  field it has no control for (fonts, advanced options, startup, and an RDP
-  session's `rdp` block). `New Session` starts in the selected folder.
-  `Rename folder` (or `F2` on a header) renames in place.
-- **Actions:** `New Session`, `Duplicate`, `Delete` (asks), `Revert`, `Save`
-  (the default button), `Open` (in the active new tab, else a new tab).
-- **Unsaved edits** ask in the page, not in a system dialog: `unsaved changes
-  to nas` with `Save`, `Discard Changes` and `Keep Editing` (the default,
-  Escape too), before switching rows, New, Duplicate, a rename, an import,
-  leaving the page or closing the window.
-- **Validation** is one `Bad` sentence above the editor; the field in error
-  gets the focus border.
-- Leaving the page: `Sessions` again, a tab pill, `+`, or Escape outside a
-  field.
+It closes with the corner's button, Escape, a click outside it (the window or
+the terminal), opening a session or starting an edit or New Session, a tab
+selection or a new or closed tab, Settings, Import… or Export… opening, and the
+window moving, resizing, minimizing or losing activation. None of these changes
+a session: no SSH window-change, no RDP resize. A click in its own row or folder
+menu, or in the settings card's drop-downs, is not outside: those are popup
+windows of their own, and a click there used to close the drawer or the card
+(fixed 2026-11-27).
+
+- **The tree:** the saved sessions under folder headers, sessions without a
+  folder first, then folders by name; a folder header has a chevron, its name
+  and the sessions' count; `⚡` marks a session that connects at startup. Rows
+  are 28 px, `RowHover`, the selected row `RowSel`; collapse state lives only
+  in this window. Empty: `no saved sessions yet · New Session or Import…`.
+- **The filter:** case-insensitive words, each matching name, folder, host or
+  user, as before. A folder without matches hides and a collapsed folder with
+  one opens while filtering; clearing the filter restores the collapse state.
+  The first session of the result is kept selected. `Ctrl+F` focuses the filter.
+- **A session row:** Enter or a double-click opens it. Right-click, the Menu key
+  or `Shift+F10` give `Open`, `Open in New Tab`, `Edit`, `Duplicate`,
+  `Delete`; `F2` edits and `Delete` deletes. From the filter, Enter opens the
+  first session of the result (nothing when there is none) and Down moves the
+  keyboard into the tree.
+  - **Open** connects in the active tab when it is a new one, else in a new
+    tab, with the session's own settings.
+  - **Open in New Tab** always adds a tab.
+  - **Edit** fills the form of the active tab when it is a new one, else of a
+    new tab, without connecting, and focuses the name field; the form's `Save`
+    (3.1) writes every field it holds.
+  - **Duplicate** saves `NAME (2)`, sharing the target's saved password, and
+    selects it.
+  - **Delete** asks in the drawer's message line: `delete nas?` with `Delete`
+    and `Cancel`, Cancel the default (Escape too). It forgets the saved
+    password when no other session uses that target.
+- **A folder header:** a click (or Enter) toggles it; right-click gives
+  `Rename` (`F2` too) and `Delete Folder`. `Rename` turns the name into a field
+  in the row: Enter saves, Escape cancels; a name that exists merges into that
+  folder, as before. `Delete Folder` moves its sessions to no folder and
+  removes the folder, in one write, without a question; the message line says
+  `work removed · 5 sessions moved to the top level` (`1 session` and
+  `no sessions` for one and none).
+- **New Folder** adds a name field at the top of the tree: Enter creates the
+  folder (empty, and it persists), Escape cancels. A name that exists
+  (ignoring case) selects that folder instead; a name that breaks the folder
+  rules (1–40 characters, no control characters) says so in the message line
+  and keeps the field.
+- **Move to** in a session's row menu lists `no folder` and every folder by
+  name, the session's own disabled; the move is one write.
+- **Dragging:** a session row pressed and moved past Windows' drag distance
+  follows the pointer as a ghost (the row's name in a `RowSel` box), and a
+  `⤒ no folder` bar shows over the filter. Exactly one thing lights up
+  (`RowSel`), what a drop there would do: the folder header a row or header
+  means, or the bar. Dropping it on a folder header or on a row inside a
+  folder moves it there; dropping it on the bar or on a session without a
+  folder takes it out of its folder; dropping it anywhere else (the empty
+  space below the rows, the footer, the terminal), where it started, Escape,
+  or losing the mouse does nothing. Sessions show no hover or selection
+  colour during a drag. Held within 40 px of the tree's top or bottom edge,
+  the drag scrolls the tree a row at a time, faster the closer to the edge
+  (a row every 150 ms at the zone's inner edge, every 40 ms at the edge). One write per move. A collapsed folder under a drag opens
+  after 0.7 s. The
+  gesture is the app's own (preview mouse events and mouse capture, as the tab
+  strip's), not OLE drag and drop.
+- **The keyboard:** Up/Down move through rows and headers, Left/Right collapse
+  and expand a folder, F2 renames a folder, Tab reaches the footer's buttons.
+- **Questions** are asked in the drawer's message line, never in the header bar
+  (a click there would close the drawer). **Errors:** a `sessions.json` that
+  cannot be read shows its one `Bad` sentence in the drawer and turns off
+  everything that writes.
+- **New Session** fills the active tab's form (or a new tab's) with no session
+  but the selected folder, closes the drawer and focuses the host field.
+
+- **The footer:** `New Session` on the left, `New Folder` beside it; on the
+  right `Import…`, `Export…` (off when there are no sessions) and `⚙` for the
+  settings. Each closes the drawer and opens its own popup.
+
+The drawer is the one place for saved sessions; there is no Sessions page, and
+the header's right cluster holds only the caption buttons. The settings card
+and the import/export sheets are 4.2's siblings: 5, 4.3 and 4.4.
 
 ### 4.3 Import
 
-`Import…` opens one panel with a source picker (`IMPORT FROM [source ▾]`).
+`Import…` in the drawer closes it and opens a **sheet** over the content area
+with a source picker (`IMPORT FROM [source ▾]`). A sheet is not
+light-dismissed: only `Cancel`, Escape outside a field, or the import closes
+it, so a stray click never loses the preview. It follows the window when it
+moves or resizes and hides while the window is minimized. After it closes, a
+finished import reloads the drawer and says `imported N session(s)` in its
+message line; a cancelled one just reopens the drawer.
+
 Every source is only read, never written, and nothing in it is executed.
 
 - **Clashes:** a name already saved with the same host, port, user, auth and
@@ -755,17 +833,21 @@ else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
 
 ### 4.4 Export
 
-`Export…` lists every saved session with a checkbox, all ticked; notes say
-`has saved password` and, when a ticked session's jump host is unticked,
-`jump host bastion not exported`. `include saved passwords` (off) shows the
-passphrase boxes. `Export N sessions…` opens a Save dialog
+`Export…` in the drawer closes it and opens a **sheet** like the import's over
+the content area; it lists every saved session with a checkbox, all ticked.
+Notes say `has saved password` and, when a ticked session's jump host is
+unticked, `jump host bastion not exported`. `include saved passwords` (off)
+shows the passphrase boxes. `Export N sessions…` opens a Save dialog
 (`shh-sessions-YYYY-MM-DD.json`); the file is written through a temporary
-file, and the passphrase boxes are cleared afterwards.
+file, and the passphrase boxes are cleared afterwards. The sheet is never
+light-dismissed, follows the window and hides with it minimized; closing it
+reloads the drawer, which says `exported N session(s) … to <file>` when the
+file was written.
 
 ## 5. Settings
 
-`Settings` in the header opens a page over the tabs, written to
-`%APPDATA%\ssh\settings.json`:
+`⚙` in the drawer closes it and opens a **card** at the content area's top-left
+(a popup, like the drawer), written to `%APPDATA%\ssh\settings.json`:
 
 | Setting | Default | Rule |
 |---|---|---|
@@ -780,9 +862,9 @@ file, and the passphrase boxes are cleared afterwards.
 `Save` validates, writes and applies at once: the interface font through the
 dynamic `Mono` resource, the terminal default to every tab without its own,
 copy and paste to every tab, the keepalive and compression defaults to the
-next connection. Leaving the
-page without saving drops the edits. A missing or invalid file means the
-defaults.
+next connection. Escape, a click outside the card, or the window moving,
+resizing, minimizing or losing activation closes it and drops unsaved edits,
+as leaving the page did. A missing or invalid file means the defaults.
 
 ## 6. Terminal
 
@@ -803,8 +885,9 @@ defaults.
   Colours 16–255 are the xterm cube and grey ramp; 24-bit colour passes
   through exactly.
 - **Keys:** every key goes to the remote, `Esc`, `Ctrl+C` and `Alt+…`
-  included, except the app's own: copy and paste below, the tab keys (7) and
-  zoom.
+  included, except the app's own: copy and paste below, the tab keys (7), zoom
+  and `Ctrl+Shift+O`, which opens and closes the drawer (4.2) from a terminal
+  too.
 - **Zoom:** `Ctrl` with plus or minus (numpad or main row) or `Ctrl`+wheel
   makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back
   to the tab's size. As in Windows Terminal: per tab, never saved, kept over
@@ -849,10 +932,24 @@ defaults.
   drag does not select the tab; a press that moves less than Windows' drag
   distance is a click; losing the mouse mid-drag, or a tab opening or closing
   meanwhile (`Ctrl+Shift+T/W`), puts everything back. The order is not saved.
+  Pills shrink before the strip clips: a title is at most 120 px and shrinks
+  evenly with the space available, down to 40 px. Below that the strip scrolls
+  sideways — the wheel over it, the selected tab's pill brought into view, no
+  scroll bar drawn — so `+` stays reachable at the strip's right end however
+  many tabs are open. A trimmed title keeps the full name as its tooltip.
+- **A new tab is a launcher:** a tab made by `+`, `Ctrl+Shift+T`, the app
+  starting without startup sessions, or the last tab closing opens the drawer
+  (4.2) with its filter focused when `sessions.json` reads and has at least one
+  session; the form is behind it, and typing narrows the tree (Enter opens the
+  first match). Otherwise the form's host field has the focus, as before. Tabs
+  made for a purpose do not open it: Open in New Tab, Edit or New Session into
+  a new tab, Duplicate tab, startup sessions.
 - **Questions are asked in the app:** deleting a saved session, closing a
   connected tab and closing the window with connected tabs ask in the
-  **header bar**, over the tab pills: the question in `Warn`, an action
-  (`Delete`, `Close`, `Close All`) and `Cancel`, the default (Escape too).
+  **header bar**, over the tab pills, at its right end by the caption
+  buttons (so the answer to the window's × is a short move away): the
+  question in `Warn`, an action (`Delete`, `Close`, `Close All`) and
+  `Cancel`, the default (Escape too).
   Not over the terminal: WPF cannot draw on the native window, and the
   terminal never resizes for a question.
 - **The one exception** is the unknown host-key prompt: a native dialog with
@@ -864,8 +961,8 @@ DESIGNGUIDE.md sections 1–14 are the design system; section 15 lists this
 app's departures and section 16 its screens. In short: dark only, monospace
 throughout, lowercase labels and Title Case actions, inline messages (no
 toasts), every colour a named token in `Theme.xaml`. The header's right
-cluster holds `Settings` and `Sessions` before the caption buttons. The
-window works from 900 × 520.
+cluster is the caption buttons alone; `Settings` and the saved sessions are
+the drawer's. The window works from 900 × 520.
 
 ## 9. Tests
 

@@ -1,0 +1,826 @@
+using System.ComponentModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace Ssh.App;
+
+/// <summary>
+/// The saved sessions that slide out of the header's <c>&gt;_ ssh</c> corner
+/// (PLAN.md 4.2, DESIGNGUIDE 16.3): the folder tree, its filter, the drawer's
+/// own message line and questions, and the folder actions on the saved sessions.
+/// </summary>
+public partial class SessionDrawer : UserControl
+{
+    private readonly SavedSessionStore _store = new();
+    private readonly HashSet<string> _collapsed = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SessionRowDrag _drag;
+    private IReadOnlyList<SavedSession> _sessions = [];
+    private IReadOnlyList<SessionTreeRow> _rows = [];
+    private string? _error;
+    private bool _loading;
+    private Action? _confirmed;
+    private string _renamingFolder = string.Empty;
+    private TextBox? _renameField;
+    private TextBlock? _renameName;
+
+    public SessionDrawer()
+    {
+        InitializeComponent();
+        _drag = new SessionRowDrag(DrawerTree, DrawerGhostLayer, DrawerNoFolderBar, MoveSession, ExpandFolder);
+    }
+
+    /// <summary>Open, Open in New Tab and Edit were asked for a session row.</summary>
+    public event Action<SavedSession>? OpenRequested;
+
+    public event Action<SavedSession>? OpenInNewTabRequested;
+
+    public event Action<SavedSession>? EditRequested;
+
+    /// <summary>New Session was asked for, with the selected folder or <c>""</c>.</summary>
+    public event Action<string>? NewSessionRequested;
+
+    /// <summary>The footer's own actions: the settings card and the two sheets.</summary>
+    public event Action? SettingsRequested;
+
+    public event Action? ImportRequested;
+
+    public event Action? ExportRequested;
+
+    /// <summary>The store reads and has at least one session (the launcher rule, PLAN.md 7).</summary>
+    public bool HasSessions => _error is null && _sessions.Count > 0;
+
+    /// <summary>Reads the store and shows it; the first session is kept selected.</summary>
+    public void Reload()
+    {
+        _drag.Cancel();
+        CancelRename();
+        CancelQuestion();
+        SavedSessionLoadResult result = _store.Load();
+        _sessions = result.Sessions;
+        _error = result.Error;
+        ShowRows(selectFirst: true);
+        Visibility shown = _error is null ? Visibility.Visible : Visibility.Collapsed;
+        DrawerNewSession.Visibility = shown;
+        DrawerNewFolder.Visibility = shown;
+        DrawerImport.Visibility = Visibility.Visible;
+        DrawerExport.Visibility = Visibility.Visible;
+        DrawerSettings.Visibility = Visibility.Visible;
+        DrawerExport.IsEnabled = _sessions.Count > 0;
+        if (_error is not null)
+        {
+            SetMessage($"saved sessions could not be read · {_error}", "Bad");
+        }
+    }
+
+    /// <summary>A sheet or an action left a line for the drawer's message line.</summary>
+    public void ShowStatus(string message) => SetMessage(message, "Dim");
+
+    /// <summary>Puts the keyboard in the filter, so a new tab works as a launcher.</summary>
+    public void FocusFilter() =>
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            DrawerFilter.Focus();
+            DrawerFilter.SelectAll();
+        });
+
+    private string SelectedFolder => DrawerTree.SelectedItem is SessionTreeRow row ? row.Folder : string.Empty;
+
+    private void ShowRows(bool selectFirst)
+    {
+        _renamingFolder = string.Empty;
+        _renameField = null;
+        _renameName = null;
+        (SessionTreeRowKind Kind, string Folder, string Name)? before = DrawerTree.SelectedItem is SessionTreeRow current
+            ? (current.Kind, current.Folder, current.Session?.Name ?? string.Empty)
+            : null;
+        string filter = DrawerFilter.Text;
+        _rows = SessionTree.Build(_sessions, _store.Folders, filter, _collapsed);
+        _loading = true;
+        DrawerTree.ItemsSource = _rows;
+        _loading = false;
+
+        SessionTreeRow? selected = selectFirst ? null : FindSelected(before);
+        selected ??= _rows.FirstOrDefault(row => row.Kind == SessionTreeRowKind.Session);
+        DrawerTree.SelectedItem = selected;
+        if (selected is not null)
+        {
+            DrawerTree.ScrollIntoView(selected);
+        }
+
+        bool empty = _rows.Count == 0 && _error is null;
+        DrawerEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        if (empty)
+        {
+            DrawerEmpty.Text = filter.Trim().Length == 0 && _sessions.Count == 0
+                ? "no saved sessions yet · New Session or Import…"
+                : $"no session matches “{filter.Trim()}”";
+        }
+
+        if (_error is null)
+        {
+            SetMessage(string.Empty, "Dim");
+        }
+    }
+
+    private SessionTreeRow? FindSelected((SessionTreeRowKind Kind, string Folder, string Name)? before) =>
+        before is not { } want
+            ? null
+            : _rows.FirstOrDefault(row => row.Kind == want.Kind &&
+                string.Equals(row.Folder, want.Folder, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(row.Session?.Name ?? string.Empty, want.Name, StringComparison.OrdinalIgnoreCase));
+
+    // ------------------------------------------------------------- keyboard
+
+    private void Drawer_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && DrawerQuestion.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            CancelQuestion();
+            return;
+        }
+
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            FocusFilter();
+        }
+    }
+
+    private void DrawerFilter_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            if (SessionTree.FirstSession(_rows) is { } session)
+            {
+                OpenRequested?.Invoke(session);
+            }
+        }
+        else if (e.Key == Key.Down)
+        {
+            e.Handled = true;
+            MoveIntoTree();
+        }
+        else if (e.Key == Key.Escape && DrawerQuestion.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            CancelQuestion();
+        }
+    }
+
+    private void MoveIntoTree()
+    {
+        SessionTreeRow? first = _rows.FirstOrDefault(row => row.Kind == SessionTreeRowKind.Session) ?? (_rows.Count > 0 ? _rows[0] : null);
+        if (first is null)
+        {
+            return;
+        }
+
+        DrawerTree.SelectedItem = first;
+        DrawerTree.ScrollIntoView(first);
+        if (DrawerTree.ItemContainerGenerator.ContainerFromItem(first) is ListBoxItem item)
+        {
+            item.Focus();
+        }
+        else
+        {
+            DrawerTree.Focus();
+        }
+    }
+
+    private void DrawerTree_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        // A folder's rename field lives inside its row, so its keys tunnel
+        // through here first: Enter, the arrows and F2 belong to the field.
+        // Taking them toggled the folder instead and the rename never saved.
+        if (e.OriginalSource is TextBox || DrawerTree.SelectedItem is not SessionTreeRow row)
+        {
+            return;
+        }
+
+        bool folder = row.Kind == SessionTreeRowKind.Folder;
+        switch (e.Key)
+        {
+            case Key.Enter:
+                e.Handled = true;
+                if (folder)
+                {
+                    SetCollapsed(row.Folder, !_collapsed.Contains(row.Folder));
+                }
+                else if (row.Session is { } session)
+                {
+                    OpenRequested?.Invoke(session);
+                }
+
+                break;
+            case Key.Right when folder:
+                e.Handled = true;
+                SetCollapsed(row.Folder, false);
+                break;
+            case Key.Left when folder:
+                e.Handled = true;
+                SetCollapsed(row.Folder, true);
+                break;
+            case Key.Delete when !folder && row.Session is { } doomed:
+                e.Handled = true;
+                AskDelete(doomed);
+                break;
+            case Key.F2 when folder:
+                e.Handled = true;
+                StartRename(row.Folder);
+                break;
+            case Key.F2 when row.Session is { } toEdit:
+                e.Handled = true;
+                EditRequested?.Invoke(toEdit);
+                break;
+        }
+    }
+
+    private void DrawerTree_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (ItemsControl.ContainerFromElement(DrawerTree, e.OriginalSource as DependencyObject) is ListBoxItem
+            {
+                DataContext: SessionTreeRow { Kind: SessionTreeRowKind.Session, Session: { } session },
+            })
+        {
+            OpenRequested?.Invoke(session);
+        }
+    }
+
+    private void DrawerTree_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        DependencyObject? source = e.OriginalSource as DependencyObject;
+        if (source is null || FindAncestor<ToggleButton>(source) is not null)
+        {
+            return;
+        }
+
+        if (ItemsControl.ContainerFromElement(DrawerTree, source) is ListBoxItem { DataContext: SessionTreeRow row } &&
+            row.Kind == SessionTreeRowKind.Folder)
+        {
+            SetCollapsed(row.Folder, !_collapsed.Contains(row.Folder));
+        }
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? current)
+        where T : DependencyObject
+    {
+        while (current is not null)
+        {
+            if (current is T match)
+            {
+                return match;
+            }
+
+            current = current is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A folder's chevron was toggled, by a click or by UI Automation's
+    /// TogglePattern (which raises no Click). The rebuilding list sets
+    /// IsChecked from the row too; only a state that differs from the drawer's
+    /// own collapse state acts, so a rebuild never loops.
+    /// </summary>
+    // -------------------------------------------------------------- folders
+
+    private void DrawerNewFolder_Click(object sender, RoutedEventArgs e)
+    {
+        CancelRename();
+        DrawerNewFolderField.Text = string.Empty;
+        DrawerNewFolderField.Visibility = Visibility.Visible;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => DrawerNewFolderField.Focus());
+    }
+
+    private void DrawerNewFolderField_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            CreateFolder();
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            HideNewFolderField();
+        }
+    }
+
+    private void DrawerNewFolderField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (DrawerNewFolderField.Visibility == Visibility.Visible)
+        {
+            HideNewFolderField();
+        }
+    }
+
+    private void HideNewFolderField()
+    {
+        DrawerNewFolderField.Visibility = Visibility.Collapsed;
+        DrawerNewFolderField.Text = string.Empty;
+    }
+
+    /// <summary>Enter in the new-folder field: an empty folder, which persists; an existing name selects it.</summary>
+    private void CreateFolder()
+    {
+        string name = DrawerNewFolderField.Text.Trim();
+        if (name.Length == 0)
+        {
+            HideNewFolderField();
+            return;
+        }
+
+        string created;
+        try
+        {
+            created = _store.CreateFolder(name);
+        }
+        catch (InvalidOperationException ex)
+        {
+            SetMessage(ex.Message, "Bad");
+            return; // the field keeps the bad name
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
+            return;
+        }
+
+        HideNewFolderField();
+        Reload();
+        SelectFolder(created);
+    }
+
+    private void FolderRename_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { Kind: SessionTreeRowKind.Folder } row)
+        {
+            StartRename(row.Folder);
+        }
+    }
+
+    /// <summary>F2 on a folder header, or Rename in its menu: the name becomes a field in place.</summary>
+    private void StartRename(string folder)
+    {
+        CancelRename();
+        SessionTreeRow? row = _rows.FirstOrDefault(item => item.Kind == SessionTreeRowKind.Folder &&
+            string.Equals(item.Folder, folder, StringComparison.OrdinalIgnoreCase));
+        if (row is null || DrawerTree.ItemContainerGenerator.ContainerFromItem(row) is not ListBoxItem item)
+        {
+            return;
+        }
+
+        TextBox? field = FindVisual<TextBox>(item, box => AutomationProperties.GetAutomationId(box) == "DrawerFolderRenameField");
+        if (field is null)
+        {
+            return;
+        }
+
+        _renamingFolder = row.Folder;
+        _renameField = field;
+        _renameName = FindVisual<TextBlock>(item, text => text.Name == "FolderName");
+        if (_renameName is not null)
+        {
+            _renameName.Visibility = Visibility.Collapsed;
+        }
+
+        field.Text = row.Folder;
+        field.Visibility = Visibility.Visible;
+        DrawerTree.SelectedItem = row;
+        DrawerTree.ScrollIntoView(row);
+        field.Focus();
+        field.SelectAll();
+    }
+
+    private void FolderRenameField_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            CommitRename();
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CancelRename();
+            DrawerTree.Focus();
+        }
+    }
+
+    private void FolderRenameField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => CancelRename();
+
+    private void CommitRename()
+    {
+        string old = _renamingFolder;
+        string name = _renameField?.Text.Trim() ?? string.Empty;
+        if (old.Length == 0)
+        {
+            return;
+        }
+
+        if (name.Length == 0 || string.Equals(name, old, StringComparison.Ordinal))
+        {
+            CancelRename();
+            return;
+        }
+
+        try
+        {
+            IReadOnlyList<SavedSession> updated = _store.RenameFolder(_sessions, old, name);
+            string target = updated
+                .Select(session => session.Folder)
+                .FirstOrDefault(folder => folder.Length > 0 && string.Equals(folder, name, StringComparison.OrdinalIgnoreCase))
+                ?? name;
+            Reload();
+            SelectFolder(target);
+            SetMessage($"renamed {old} to {target}", "Dim");
+        }
+        catch (InvalidOperationException ex)
+        {
+            SetMessage(ex.Message, "Bad"); // the field keeps the bad name
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
+        }
+    }
+
+    private void CancelRename()
+    {
+        if (_renamingFolder.Length == 0)
+        {
+            return;
+        }
+
+        _renamingFolder = string.Empty;
+        if (_renameName is not null)
+        {
+            _renameName.Visibility = Visibility.Visible;
+        }
+
+        if (_renameField is not null)
+        {
+            _renameField.Visibility = Visibility.Collapsed;
+        }
+
+        _renameField = null;
+        _renameName = null;
+    }
+
+    private void FolderDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { Kind: SessionTreeRowKind.Folder } row)
+        {
+            RemoveFolder(row.Folder);
+        }
+    }
+
+    /// <summary>Delete Folder: its sessions move to the top level, in one write; no question is asked.</summary>
+    private void RemoveFolder(string folder)
+    {
+        int moved = _sessions.Count(session => string.Equals(session.Folder, folder, StringComparison.OrdinalIgnoreCase));
+        try
+        {
+            _ = _store.DeleteFolder(_sessions, folder);
+        }
+        catch (InvalidOperationException ex)
+        {
+            SetMessage(ex.Message, "Bad");
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
+            return;
+        }
+
+        Reload();
+        string sessions = moved switch { 0 => "no sessions", 1 => "1 session", _ => $"{moved} sessions" };
+        SetMessage($"{folder} removed · {sessions} moved to the top level", "Dim");
+    }
+
+    private void SelectFolder(string folder)
+    {
+        SessionTreeRow? row = _rows.FirstOrDefault(item => item.Kind == SessionTreeRowKind.Folder &&
+            string.Equals(item.Folder, folder, StringComparison.OrdinalIgnoreCase));
+        if (row is not null)
+        {
+            DrawerTree.SelectedItem = row;
+            DrawerTree.ScrollIntoView(row);
+        }
+    }
+
+    /// <summary>The drag opened a collapsed folder under the pointer.</summary>
+    private void ExpandFolder(string folder)
+    {
+        _ = _collapsed.Remove(folder);
+        ShowRows(selectFirst: false);
+    }
+
+    /// <summary>Move to, the keyboard path for a drag: one write, and the row follows the session.</summary>
+    private void MoveSession(SavedSession session, string folder)
+    {
+        IReadOnlyList<SavedSession> updated;
+        try
+        {
+            updated = _store.MoveToFolder(_sessions, session.Name, folder);
+        }
+        catch (InvalidOperationException ex)
+        {
+            SetMessage(ex.Message, "Bad");
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
+            return;
+        }
+
+        if (ReferenceEquals(updated, _sessions))
+        {
+            return; // already there: nothing was written
+        }
+
+        Reload();
+        SelectSession(session.Name);
+        SetMessage(folder.Length == 0 ? $"{session.Name} moved to no folder" : $"{session.Name} moved to {folder}", "Dim");
+    }
+
+    /// <summary>Move to's submenu: no folder, then every folder by name; the session's own is disabled.</summary>
+    private void RowMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu { PlacementTarget: FrameworkElement { DataContext: SessionTreeRow { Session: { } session } } } menu)
+        {
+            return;
+        }
+
+        MenuItem? moveTo = menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "Move to");
+        if (moveTo is null)
+        {
+            return;
+        }
+
+        moveTo.Items.Clear();
+        AddMoveItem(moveTo, "no folder", session, string.Empty);
+        foreach (string folder in _store.Folders)
+        {
+            AddMoveItem(moveTo, folder, session, folder);
+        }
+    }
+
+    private void AddMoveItem(MenuItem moveTo, string header, SavedSession session, string folder)
+    {
+        var item = new MenuItem
+        {
+            Header = header,
+            IsEnabled = !string.Equals(session.Folder, folder, StringComparison.OrdinalIgnoreCase),
+        };
+        item.Click += (_, _) => MoveSession(session, folder);
+        _ = moveTo.Items.Add(item);
+    }
+
+    private static T? FindVisual<T>(DependencyObject root, Func<T, bool> match)
+        where T : DependencyObject
+    {
+        if (root is T found && match(found))
+        {
+            return found;
+        }
+
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int child = 0; child < count; child++)
+        {
+            if (FindVisual(VisualTreeHelper.GetChild(root, child), match) is { } nested)
+            {
+                return nested;
+            }
+        }
+
+        return null;
+    }
+    private void FolderToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton { Tag: string folder } toggle)
+        {
+            bool collapsed = toggle.IsChecked != true;
+            if (collapsed != _collapsed.Contains(folder))
+            {
+                SetCollapsed(folder, collapsed);
+            }
+        }
+    }
+
+    private void SetCollapsed(string folder, bool collapsed)
+    {
+        if (collapsed)
+        {
+            _ = _collapsed.Add(folder);
+        }
+        else
+        {
+            _ = _collapsed.Remove(folder);
+        }
+
+        ShowRows(selectFirst: false);
+    }
+
+    // -------------------------------------------------------------- actions
+
+    private void DrawerFilter_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        CancelQuestion();
+        ShowRows(selectFirst: true);
+    }
+
+    private void DrawerNewSession_Click(object sender, RoutedEventArgs e) => NewSessionRequested?.Invoke(SelectedFolder);
+
+    private void DrawerImport_Click(object sender, RoutedEventArgs e) => ImportRequested?.Invoke();
+
+    private void DrawerExport_Click(object sender, RoutedEventArgs e) => ExportRequested?.Invoke();
+
+    private void DrawerSettings_Click(object sender, RoutedEventArgs e) => SettingsRequested?.Invoke();
+
+    private static SessionTreeRow? RowOf(object sender) => (sender as FrameworkElement)?.DataContext as SessionTreeRow;
+
+    private void RowOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { Session: { } session })
+        {
+            OpenRequested?.Invoke(session);
+        }
+    }
+
+    private void RowOpenInNewTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { Session: { } session })
+        {
+            OpenInNewTabRequested?.Invoke(session);
+        }
+    }
+
+    private void RowEdit_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { Session: { } session })
+        {
+            EditRequested?.Invoke(session);
+        }
+    }
+
+    private void RowDuplicate_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { Session: { } session })
+        {
+            Duplicate(session);
+        }
+    }
+
+    private void RowDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { Session: { } session })
+        {
+            AskDelete(session);
+        }
+    }
+
+    private void Duplicate(SavedSession session)
+    {
+        if (_sessions.Count >= SavedSessionStore.MaxSessions)
+        {
+            SetMessage("100 saved sessions is the limit", "Bad");
+            return;
+        }
+
+        string name = SavedSession.UniqueName(
+            session.Name,
+            candidate => _sessions.Any(item => string.Equals(item.Name, candidate, StringComparison.OrdinalIgnoreCase)));
+        SavedSession copy = session with { Name = name, Startup = false };
+        if (!Write([.. _sessions, copy]))
+        {
+            return;
+        }
+
+        Reload();
+        SelectSession(name);
+        SetMessage($"duplicated as {name}", "Dim");
+    }
+
+    private void AskDelete(SavedSession session) =>
+        Ask($"delete {session.Name}?", "Delete", () => Delete(session));
+
+    private void Delete(SavedSession session)
+    {
+        List<SavedSession> remaining =
+            [.. _sessions.Where(item => !string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase))];
+        if (!Write(remaining))
+        {
+            return;
+        }
+
+        try
+        {
+            if (session.Auth == SavedSessionAuth.Password)
+            {
+                SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(session), remaining);
+            }
+
+            SavedPasswords.ForgetUnusedProxy(session, remaining);
+        }
+        catch (Win32Exception ex)
+        {
+            Reload();
+            SetMessage(ex.Message, "Warn");
+            return;
+        }
+
+        Reload();
+        SetMessage($"deleted {session.Name}", "Dim");
+    }
+
+    /// <summary>One write of the whole list; false shows why in the message line.</summary>
+    private bool Write(IReadOnlyList<SavedSession> sessions)
+    {
+        try
+        {
+            _store.Save(sessions);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
+            return false;
+        }
+    }
+
+    private void SelectSession(string name)
+    {
+        SessionTreeRow? row = _rows.FirstOrDefault(item =>
+            item.Kind == SessionTreeRowKind.Session &&
+            string.Equals(item.Session?.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (row is not null)
+        {
+            DrawerTree.SelectedItem = row;
+            DrawerTree.ScrollIntoView(row);
+        }
+    }
+
+    // ------------------------------------------------- message and questions
+
+    private void SetMessage(string text, string tone)
+    {
+        if (DrawerQuestion.Visibility == Visibility.Visible)
+        {
+            return; // a question keeps the line until it is answered or cancelled
+        }
+
+        DrawerMessage.Text = text;
+        DrawerMessage.Foreground = (Brush)FindResource(tone);
+    }
+
+    private void Ask(string question, string yes, Action onYes)
+    {
+        _confirmed = onYes;
+        DrawerMessage.Text = question;
+        DrawerMessage.Foreground = (Brush)FindResource("Warn");
+        DrawerQuestionYes.Content = yes;
+        DrawerQuestion.Visibility = Visibility.Visible;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => DrawerQuestionCancel.Focus());
+    }
+
+    private void DrawerQuestionYes_Click(object sender, RoutedEventArgs e)
+    {
+        Action? onYes = _confirmed;
+        CancelQuestion();
+        onYes?.Invoke();
+    }
+
+    private void DrawerQuestionCancel_Click(object sender, RoutedEventArgs e) => CancelQuestion();
+
+    private void CancelQuestion()
+    {
+        if (DrawerQuestion.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        _confirmed = null;
+        DrawerQuestion.Visibility = Visibility.Collapsed;
+        DrawerMessage.Text = string.Empty;
+        DrawerMessage.Foreground = (Brush)FindResource("Dim");
+    }
+}

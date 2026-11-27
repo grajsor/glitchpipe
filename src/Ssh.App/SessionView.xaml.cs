@@ -27,6 +27,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private readonly ObservableCollection<SavedSession> _savedSessions = [];
     private readonly SavedSessionStore _savedStore = new();
     private bool _savedReadOnly;
+    private string _savedError = string.Empty;
 
     // Output goes from the session straight into the native control; it parses
     // synchronously on the session's reader thread, which is the backpressure.
@@ -69,8 +70,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private string _terminalType = TerminalTypes.Default;
     private bool _openingSaved;
     private bool _usedSavedPassword;
-    private bool _loadingList;
-    private readonly ListCollectionView _savedView;
 
     private Session? _session;
     private RdpView? _rdpView;
@@ -122,17 +121,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         TargetField.ItemsSource = _recent;
         TargetField.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, SplitTargetField);
         KeyPathField.ItemsSource = _keys;
-        _savedView = (ListCollectionView)CollectionViewSource.GetDefaultView(_savedSessions);
-        _savedView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SavedSession.Folder)));
-        SavedSessionsList.ItemsSource = _savedView;
-        ShowSavedSessions();
+        ShowConnectScreen();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
-
-    public event Action<SavedSession>? EditSessionRequested;
-
-    public event Action<SavedSession>? OpenInNewTabRequested;
 
     public string TabTitle
     {
@@ -352,7 +344,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     // ------------------------------------------------ connect screen (PLAN.md 3.1)
 
     /// <summary>The connect screen, whenever the tab is not connected.</summary>
-    private void ShowSavedSessions()
+    private void ShowConnectScreen()
     {
         if (IsConnected || _connecting)
         {
@@ -381,10 +373,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         RdpCard.UpdateLayout();
     }
 
+    /// <summary>
+    /// Reads the sessions for the form's folder list, the jump hosts and the
+    /// name checks; a file that cannot be read leaves Save off (PLAN.md 4.1),
+    /// and the drawer shows its sentence.
+    /// </summary>
     private void LoadSavedSessions()
     {
         SavedSessionLoadResult result = _savedStore.Load();
-        _loadingList = true;
         _savedSessions.Clear();
         foreach (SavedSession session in result.Sessions
                      .OrderBy(session => session.Folder.Length == 0 ? 0 : 1)
@@ -395,44 +391,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         _savedReadOnly = result.Error is not null;
-        SavedSessionsEmpty.Visibility = !_savedReadOnly && _savedSessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        SavedSessionsError.Text = result.Error is null ? string.Empty : $"saved sessions could not be read · {result.Error}";
-        SavedSessionsError.Visibility = _savedReadOnly ? Visibility.Visible : Visibility.Collapsed;
+        _savedError = result.Error ?? string.Empty;
 
         string folder = FormFolder.Text;
-        FormFolder.ItemsSource = _savedSessions.Select(session => session.Folder)
-            .Where(name => name.Length > 0)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        FormFolder.ItemsSource = result.Folders;
         FormFolder.Text = folder;
-
-        // The form's session stays selected (without refilling the form).
-        SavedSessionsList.SelectedItem = _linkedSession is { } linked
-            ? _savedSessions.FirstOrDefault(item => string.Equals(item.Name, linked.Name, StringComparison.OrdinalIgnoreCase))
-            : null;
-        _loadingList = false;
 
         SaveSessionButton.IsEnabled = !_savedReadOnly;
         SaveConnectButton.IsEnabled = !_savedReadOnly;
-        FormDuplicateButton.IsEnabled = !_savedReadOnly;
-        FormDeleteButton.IsEnabled = !_savedReadOnly;
         ShowJumpChoices(FormName.Text.Trim(), FormJump());
-    }
-
-    private void SessionFilter_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        string filter = SessionFilter.Text.Trim();
-        _savedView.Filter = filter.Length == 0
-            ? null
-            : item => item is SavedSession session && SavedSession.MatchesFilter(session, filter);
-    }
-
-    private void SavedSessionsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_loadingList && SavedSessionsList.SelectedItem is SavedSession session)
-        {
-            ApplySavedSession(session);
-        }
     }
 
     /// <summary>Fills the form from a saved session and links the tab to it.</summary>
@@ -495,34 +462,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void ClearForm()
     {
-        _loadingList = true;
-        SavedSessionsList.SelectedItem = null;
-        _loadingList = false;
         ApplySavedSession(new SavedSession());
         _linkedSession = null;
         ShowMessage(string.Empty, "Dim");
     }
 
-    private void FormNew_Click(object sender, RoutedEventArgs e)
+    /// <summary>The drawer's Edit: fills the form from a saved session, without connecting.</summary>
+    public void EditSavedSession(SavedSession session)
     {
+        ArgumentNullException.ThrowIfNull(session);
+        LoadSavedSessions();
+        ApplySavedSession(_savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase))
+            ?? session);
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            FormName.Focus();
+            FormName.SelectAll();
+        });
+    }
+
+    /// <summary>The drawer's New Session: an empty form, in that folder, host field first.</summary>
+    public void StartNewSession(string folder)
+    {
+        LoadSavedSessions();
         ClearForm();
-        TargetField.Focus();
-    }
-
-    private void FormDuplicate_Click(object sender, RoutedEventArgs e)
-    {
-        if (_linkedSession is { Name.Length: > 0 } session)
-        {
-            DuplicateSaved(session);
-        }
-    }
-
-    private void FormDelete_Click(object sender, RoutedEventArgs e)
-    {
-        if (_linkedSession is { Name.Length: > 0 } session)
-        {
-            DeleteSaved(session);
-        }
+        FormFolder.Text = folder;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => TargetField.Focus());
     }
 
     private void TargetField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => SplitTargetField();
@@ -691,7 +656,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         AdvancedButton.Content = show ? "Hide Advanced" : "Show Advanced";
     }
 
-    /// <summary>What "default" means here, from the settings page.</summary>
+    /// <summary>What "default" means here, from the settings.</summary>
     private void ShowDefaults()
     {
         CompressionDefaultItem.Content = $"default ({(AppSettings.Current.Compression ? "zlib" : "off")})";
@@ -700,7 +665,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             : "empty: off";
     }
 
-    /// <summary>The settings page saved: new defaults for the form and the terminal font.</summary>
+    /// <summary>The settings saved: new defaults for the form and the terminal font.</summary>
     public void SettingsChanged()
     {
         ShowDefaults();
@@ -715,7 +680,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int size) ? size : -1;
 
     /// <summary>
-    /// The tab's terminal font: its session's, else the settings page's
+    /// The tab's terminal font: its session's, else the settings'
     /// default. Called on connect and when the default changes.
     /// </summary>
     public void ApplyTerminalFont()
@@ -733,7 +698,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
     }
 
-    /// <summary>The session's font, else the settings page's, with the tab's zoom.</summary>
+    /// <summary>The session's font, else the settings', with the tab's zoom.</summary>
     private (string Family, int Size) TerminalFont()
     {
         int size = _fontSize > 0 ? _fontSize : AppSettings.Current.TerminalFontSize;
@@ -768,7 +733,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         if (_savedReadOnly)
         {
-            ShowMessage(SavedSessionsError.Text, "Bad");
+            ShowMessage($"saved sessions could not be read · {_savedError}", "Bad");
             return false;
         }
 
@@ -864,7 +829,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// <summary>
     /// The password half of Save: ticked with a typed password saves it,
     /// unticked forgets it, ticked and empty keeps it (and a changed target
-    /// takes it along, as on the Sessions page).
+    /// takes it along, as the drawer does).
     /// </summary>
     private void SaveFormPassword(SavedSession? original, SavedSession session, List<SavedSession> sessions)
     {
@@ -964,200 +929,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
     }
 
-    // ------------------------------------------- row menu (PLAN.md 3.1)
-
-    private static SavedSession? RowSession(object sender) => (sender as FrameworkElement)?.DataContext as SavedSession;
-
-    /// <summary>The row as the file has it now (the page or another tab may have changed it).</summary>
-    private SavedSession? Fresh(SavedSession row)
-    {
-        LoadSavedSessions();
-        return _savedSessions.FirstOrDefault(item => string.Equals(item.Name, row.Name, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private void RowConnect_Click(object sender, RoutedEventArgs e)
-    {
-        if (RowSession(sender) is { } session)
-        {
-            ConnectSaved(session);
-        }
-    }
-
-    private void ConnectSaved(SavedSession session)
-    {
-        _loadingList = true;
-        SavedSessionsList.SelectedItem = session;
-        _loadingList = false;
-        _ = OpenSavedSessionAsync(session);
-    }
-
-    private void RowConnectNewTab_Click(object sender, RoutedEventArgs e)
-    {
-        if (RowSession(sender) is { } session)
-        {
-            OpenInNewTabRequested?.Invoke(session);
-        }
-    }
-
-    private void RowShowInSessions_Click(object sender, RoutedEventArgs e)
-    {
-        if (RowSession(sender) is { } session)
-        {
-            EditSessionRequested?.Invoke(session);
-        }
-    }
-
-    private void RowDuplicate_Click(object sender, RoutedEventArgs e)
-    {
-        if (RowSession(sender) is { } session)
-        {
-            DuplicateSaved(session);
-        }
-    }
-
-    private void DuplicateSaved(SavedSession row)
-    {
-        if (_savedReadOnly || Fresh(row) is not { } session)
-        {
-            return;
-        }
-
-        if (_savedSessions.Count >= SavedSessionStore.MaxSessions)
-        {
-            ShowMessage("100 saved sessions is the limit", "Bad");
-            return;
-        }
-
-        SavedSession copy = session with { Name = UniqueName(session.Name), Startup = false };
-        if (WriteSaved([.. _savedSessions, copy]))
-        {
-            SelectSaved(copy.Name);
-            ShowMessage($"duplicated as {copy.Name}", "Dim");
-        }
-    }
-
-    private void RowDelete_Click(object sender, RoutedEventArgs e)
-    {
-        if (RowSession(sender) is { } session)
-        {
-            DeleteSaved(session);
-        }
-    }
-
-    private void DeleteSaved(SavedSession row)
-    {
-        if (!_savedReadOnly)
-        {
-            Ask($"delete saved session {row.Name}?", "Delete", () => DeleteSavedConfirmed(row));
-        }
-    }
-
-    private void DeleteSavedConfirmed(SavedSession row)
-    {
-        if (Fresh(row) is not { } session)
-        {
-            return;
-        }
-
-        var remaining = _savedSessions.Where(item => !ReferenceEquals(item, session)).ToList();
-        if (!WriteSaved(remaining))
-        {
-            return;
-        }
-
-        try
-        {
-            if (session.Auth == SavedSessionAuth.Password)
-            {
-                SavedPasswords.ForgetUnused(session.Target, remaining);
-            }
-
-            SavedPasswords.ForgetUnusedProxy(session, remaining);
-        }
-        catch (Win32Exception ex)
-        {
-            ShowSavedSessionsError(ex.Message);
-        }
-
-        if (_linkedSession is { } linked && string.Equals(linked.Name, session.Name, StringComparison.OrdinalIgnoreCase))
-        {
-            ClearForm();
-        }
-
-        ShowMessage($"deleted saved session {session.Name}", "Dim");
-    }
-
-    /// <summary>One write of the whole list, then the list reloads. False shows why.</summary>
-    private bool WriteSaved(List<SavedSession> sessions)
-    {
-        try
-        {
-            _savedStore.Save(sessions);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            ShowSavedSessionsError($"saved sessions could not be written · {ex.Message}");
-            return false;
-        }
-
-        LoadSavedSessions();
-        return true;
-    }
-
-    /// <summary>Selects a row and fills the form from it.</summary>
-    private void SelectSaved(string name)
-    {
-        SavedSession? row = _savedSessions.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
-        if (row is not null)
-        {
-            SavedSessionsList.SelectedItem = row;
-            SavedSessionsList.ScrollIntoView(row);
-            ApplySavedSession(row);
-        }
-    }
-
-    /// <summary>Asks in the window's header bar (no system dialog); Cancel is the default.</summary>
-    private void Ask(string question, string yes, Action onYes) =>
-        (Window.GetWindow(this) as MainWindow)?.Ask(question, yes, onYes);
-
-    private void SavedSessionsList_PreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (Keyboard.FocusedElement is Button || SavedSessionsList.SelectedItem is not SavedSession session)
-        {
-            return;
-        }
-
-        if (e.Key == Key.Enter)
-        {
-            e.Handled = true;
-            ConnectSaved(session);
-        }
-        else if (e.Key == Key.E)
-        {
-            e.Handled = true;
-            EditSessionRequested?.Invoke(session);
-        }
-        else if (e.Key == Key.F2)
-        {
-            e.Handled = true;
-            FormName.Focus();
-            FormName.SelectAll();
-        }
-        else if (e.Key == Key.Delete)
-        {
-            e.Handled = true;
-            DeleteSaved(session);
-        }
-    }
-
-    private void SavedSessionsList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject) is not null &&
-            SavedSessionsList.SelectedItem is SavedSession session)
-        {
-            ConnectSaved(session);
-        }
-    }
 
     private static string SuggestedName(string target)
     {
@@ -1189,34 +960,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         return candidate;
     }
-
-    private void ShowSavedSessionsError(string error)
-    {
-        if (IsConnected)
-        {
-            ShowMessage(error, "Bad"); // the connect screen is hidden behind the terminal
-            return;
-        }
-
-        ShowMessage(error, "Bad");
-    }
-
-    private static T? FindAncestor<T>(DependencyObject? current)
-        where T : DependencyObject
-    {
-        while (current is not null)
-        {
-            if (current is T match)
-            {
-                return match;
-            }
-
-            current = VisualTreeHelper.GetParent(current);
-        }
-
-        return null;
-    }
-
     public void DisposeSession()
     {
         _disposed = true;
@@ -1508,7 +1251,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             StopBusy();
             SetBadge("failed", BadBrush);
             ShowMessage($"terminal could not start: {ex.Message}", "Bad");
-            ShowSavedSessions();
+            ShowConnectScreen();
             return false;
         }
 
@@ -1550,7 +1293,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
             // The connect screen comes back first: the field asked for must be
             // shown before it can take the focus.
-            ShowSavedSessions();
+            ShowConnectScreen();
             if (auth.Kind == AuthKind.Key && ex.PasswordAllowed)
             {
                 // Like ssh(1): the key was refused, so ask for the password in place.
@@ -1601,7 +1344,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
             SetBadge("failed", BadBrush);
             ShowMessage(ex.Message, "Bad");
-            ShowSavedSessions();
+            ShowConnectScreen();
             return false;
         }
 
@@ -1642,7 +1385,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (user.Length == 0)
         {
             // RDP has no single sign-on here: an empty user is always asked.
-            ShowSavedSessions();
+            ShowConnectScreen();
             ShowMessage("login as: enter the user name", "Warn");
             AskIn(UserField);
             return false;
@@ -1657,7 +1400,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 : string.Empty;
         if (password.Length == 0)
         {
-            ShowSavedSessions();
+            ShowConnectScreen();
             ShowMessage("enter password", "Warn");
             AskIn(PasswordField);
             return false;
@@ -1671,14 +1414,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             LoadSavedSessions();
             if (_savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Jump, StringComparison.OrdinalIgnoreCase)) is not { } jumpSession)
             {
-                ShowSavedSessions();
+                ShowConnectScreen();
                 ShowMessage($"jump host {session.Jump} is not a saved session", "Bad");
                 return false;
             }
 
             if (!jumpSession.TryAsJump(out jump, out string jumpError) || jump is null)
             {
-                ShowSavedSessions();
+                ShowConnectScreen();
                 ShowMessage(jumpError, "Bad");
                 return false;
             }
@@ -1718,7 +1461,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 ClearBadge();
                 StatusText.Text = "not connected";
                 StatusText.Foreground = DimBrush;
-                ShowSavedSessions();
+                ShowConnectScreen();
                 ShowMessage(ex.Message, "Bad");
                 return false;
             }
@@ -1770,7 +1513,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ConnectButton.IsEnabled = true;
             SetBadge("failed", BadBrush);
             ShowMessage($"rdp could not start: {ex.Message}", "Bad");
-            ShowSavedSessions();
+            ShowConnectScreen();
             DisposeRdpTunnel();
             DisposeRdpView();
             return false;
@@ -1844,7 +1587,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         StatusText.Text = $"disconnected · {end.Message}";
         StatusText.Foreground = end.Failed ? BadBrush : DimBrush;
-        ShowSavedSessions();
+        ShowConnectScreen();
         DisposeRdpTunnel();
         DisposeRdpView();
         TargetField.Focus();
@@ -2004,7 +1747,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         // DESIGNGUIDE: Cascadia Mono at 13 px (10 pt) unless the session or
-        // the settings page say otherwise; colours are real ANSI.
+        // the settings say otherwise; colours are real ANSI.
         _appliedFont = TerminalFont();
         terminal.SetTheme(MakeTheme(), _appliedFont.Family, (short)_appliedFont.Size, Colors.Black);
         terminal.Connection = _bridge;
@@ -2107,7 +1850,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     /// <summary>
     /// Copies the word at <paramref name="point"/> (terminal client pixels),
-    /// split at the settings page's word delimiters. The control only hands out
+    /// split at the settings' word delimiters. The control only hands out
     /// its selection, so the row is selected with posted messages and read back
     /// (reading clears the selection again).
     /// </summary>
@@ -2728,7 +2471,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             StatusText.Foreground = reason.Contains("closed", StringComparison.OrdinalIgnoreCase)
                 ? DimBrush
                 : BadBrush;
-            ShowSavedSessions();
+            ShowConnectScreen();
             TargetField.Focus();
         });
     }
@@ -2803,7 +2546,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             StopReconnect();
             _bridge.Show($"[reconnect refused: {why}]\r\n");
             SetBadge("failed", BadBrush);
-            ShowSavedSessions();
+            ShowConnectScreen();
             ShowMessage(why, "Bad");
             return;
         }
@@ -2842,14 +2585,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 StopReconnect();
                 SetBadge("closed", DimBrush);
-                ShowSavedSessions();
+                ShowConnectScreen();
                 TargetField.Focus();
             }
             else if (text is "r" or "R" && _typedSecret)
             {
                 // The password was never kept: ask for it in the form.
                 StopReconnect();
-                ShowSavedSessions();
+                ShowConnectScreen();
                 ShowMessage("enter the password to reconnect", "Warn");
                 AskIn(PasswordField);
             }

@@ -1333,12 +1333,12 @@ follows sections 1–13.
 |---|---|---|
 | 1 | Terminal keys | Inside the terminal every key goes to the remote, including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`. Copy is at once, as SecureCRT: a double-click or `Shift`+click copies a word, a drag what it selected, `Ctrl+Shift+C` the selection; paste is `Shift`+right-click, `Ctrl+Shift+V` or `Shift+Insert`, bracketed when the remote asked for it, and a multi-line paste opens the paste box (16.6). |
 | 2 | Terminal colours | The ANSI palette from section 3.8, not design tokens; 256-colour and 24-bit escapes pass through unchanged. |
-| 3 | Tab pills | Header pills per 6.2 with a state word (`connecting`, `closed`, `failed`); names shrink with `…`; the trailing `+` is an action, not a view. Colour reinforces the word, never replaces it. A pill can be dragged to reorder; the others slide aside in 150 ms (none with reduced motion). |
+| 3 | Tab pills | Header pills per 6.2 with a state word (`connecting`, `closed`, `failed`); names shrink with `…`; the trailing `+` is an action, not a view. Colour reinforces the word, never replaces it. A pill title shrinks evenly with the strip from 120 px to 40 px; past that the strip scrolls sideways with no scroll bar (wheel and scroll-into-view only) and `+` stays visible. A pill can be dragged to reorder; the others slide aside in 150 ms (none with reduced motion). |
 | 4 | Questions | Asked in the header bar over the tab pills (16.5), never in a system dialog, with **Cancel** as the default. The one native dialog is the unknown host-key prompt, Yes/No with **No** as the default. Changed host keys never prompt. |
 | 5 | Status line | 11 px `Dim`; a disconnected reason is `Bad` when it is a failure and `Dim` for a normal close; `Warn` while a forward failed or a variable was refused. |
 | 6 | Busy line | The 2 px `Acc` sweep sits in the terminal card above the native terminal window (WPF cannot draw over the HWND) and is disabled when `SystemParameters.ClientAreaAnimation` is false; the terminal cursor is made steady with it. |
 | 7 | Terminal content | The terminal (the Windows Terminal control) is its own surface, painted `#000000`, and is never given a design token or a light theme. Messages fkshh writes into it (`[connection lost: …]`) are plain text in brackets. |
-| 8 | Font | The interface font may be another installed monospace family from the Settings page (4.1); the terminal font is chosen separately, per connection or by default. |
+| 8 | Font | The interface font may be another installed monospace family from the settings card (16.4); the terminal font is chosen separately, per connection or by default. |
 
 ---
 
@@ -1354,39 +1354,47 @@ follows sections 1–13.
 
 `Settings` and `Sessions` are header pills (6.2) in the fixed right cluster,
 before the caption buttons; the one whose page is shown is the active pill,
-and then no tab pill is. Tab pills clip first when the window is narrow. At
+and then no tab pill is. The `>_ ssh v0.1` corner is the drawer's button:
+`RowHover` on hover and the pill border (`BtnLine`) while the drawer is open;
+a double-click on it does not maximize the window. Tab pills shrink before
+they clip: every title is at most 120 px and shrinks evenly with the strip
+down to 40 px, then the strip scrolls sideways (the wheel over it, the
+selected pill brought into view, no scroll bar drawn) and `+` stays pinned
+after the visible pills. A trimmed title's full name is its tooltip. At
 900 × 520 everything fits.
+
+```
+│ [▣] ssh  [bmr@nas ×] [pi · closed ×] [new ×] [+] │
+```
 
 ### 16.2 The connect screen
 
-A tab that is not connected shows the connect screen in place of the terminal:
-a 290 px list column, 8 px gap, and the form.
+A tab that is not connected shows the connection form alone, at full width; the
+saved sessions are the drawer's (16.3).
 
 ```
-┌ saved sessions ───────────┐  new connection
-│ [ filter               ]  │  CONNECTION
-│ scratch                   │  host        [ nas.lan                  ▾]  port [ 22 ]
-│ ▾ home                    │  user        [ bmr                         ]
-│   nas                  ⚡  │  if empty    [ Windows user (bmr) ▾]
-│   pi                      │  AUTHENTICATION
-│ ▸ work                    │  method      [ key ▾ ]
-│                           │  key         [ default                ▾] [Browse…]
-│                           │  TERMINAL
-│                           │  type        [ xterm-256color ▾]
-│                           │  font        [ default ▾      ]  size [   ]
-│                           │  SAVED SESSION
-│                           │  name        [ nas                         ]
-│                           │  folder      [ home                       ▾]
-│ [New] [Duplicate] [Delete]│              [x] connect at startup
-└───────────────────────────┘  [Show Advanced]
-                               [ Connect ] [Save] [Save & Connect]
-                               message line
+┌─ card ────────────────────────────────────────────────────────────────────┐
+│ new connection                                                            │
+│ CONNECTION                                                                │
+│ protocol    [ ssh ▾ ]                                                     │
+│ host        [ nas.lan                     ▾ ]  port  [ 22 ]               │
+│ user        [ bmr                            ]                            │
+│ if empty    [ Windows user (bmr) ▾ ]                                      │
+│ AUTHENTICATION                                                            │
+│ method      [ key ▾ ]                                                     │
+│ key         [ default                 ▾ ] [Browse…]                       │
+│ TERMINAL                                                                  │
+│ type        [ xterm-256color ▾ ]                                          │
+│ font        [ default ▾ ]                    size  [   ]                  │
+│ SAVED SESSION                                                             │
+│ name        [ nas                            ]                            │
+│ folder      [ home                         ▾ ]  [x] connect at startup    │
+│ [Show Advanced]                                                           │
+│ [ Connect ] [Save] [Save & Connect]                                       │
+│ message line                                                              │
+└───────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **The list** is a card: section label `saved sessions`, the filter (7.3),
-  folder headers with a chevron, rows of 28 px (`RowHover`, `RowSel`), `⚡`
-  for a startup session. Empty: `no saved sessions yet · fill in the form and
-  press Save`. The row menu is 7.12.
 - **The form** is sections under H2 eyebrows (`SectionHeading`: 12 px `Dim`,
   uppercase, 18 px above / 8 px below), one row per field, every label in one
   128 px column (`FormLabel`), values flexible up to 720 px. Only two rows
@@ -1414,71 +1422,90 @@ a 290 px list column, 8 px gap, and the form.
 - **The message line** under the buttons is 7.9: one sentence, `Bad` for an
   error, `Warn` for a question (`login as: enter the user name`).
 
-### 16.3 The Sessions page
+### 16.3 The drawer
+
+`>_ ssh` or `Ctrl+Shift+O` slides the saved sessions out of the left edge of the
+content area, over the session: a popup 300 px wide and as tall as the content
+area, `Panel`, with a 1 px `Line` on its right edge. It slides in over 150 ms,
+ease-out, and back out over 150 ms, ease-in (both at once with Windows'
+animations off; out at once when the window moves, resizes, minimizes or is
+left), and puts the keyboard in its filter. A folder's rename field is slim
+(the row's 28 px, 2 px inset), its text exactly where the name was; only the
+field's own focus border shows.
 
 ```
-│ [ filter            ] [New Session]                   [Import…] [Export…]  │ action row
-│ ┌ card ───────────────────────────────────────────────────────────────────┐  │
-│ │ name       host            port  user   auth   key             terminal │  │ 26 px header strip
-│ │ scratch    10.0.0.9          22  root   pass…  —               xterm    │  │ no folder: first, no header
-│ │ ▾ home  2                                                               │  │ folder header row
-│ │   nas      nas.lan           22  bmr    key    default         xterm-256color │
-│ │ ▸ work  5                                                               │  │ collapsed
-│ └─────────────────────────────────────────────────────────────────────────┘  │
-│ 8 sessions                                                                   │ count line, Dim
-│ SESSION                                                                      │ H2 eyebrow
-│ ┌ card ───────────────────────────────────────────────────────────────────┐  │
-│ │ name       [ nas                         ]                               │  │
-│ │ folder     [ home                      ▾ ]                               │  │
-│ │ host       [ nas.lan                     ]   port [ 22    ]              │  │
-│ │ user       [ bmr          ]   if empty [ Windows user ▾ ]                │  │
-│ │ auth       [ key ▾ ]                                                     │  │
-│ │ key        [ default                   ▾ ] [Browse…]                     │  │
-│ │            tries ~/.ssh/id_ed25519                                       │  │ Dim note
-│ │ terminal   [ xterm-256color ▾ ]                                          │  │
-│ └─────────────────────────────────────────────────────────────────────────┘  │
-│ message line                      [Delete] [Duplicate] [Revert] [Save] [Open] │
+┌ saved sessions ────────────┐
+│ [ filter               ]   │
+│ scratch                    │  sessions without a folder first
+│ ▾ home                  2  │  folder header: chevron, name, count
+│   nas                   ⚡  │  ⚡ connects at startup
+│   pi                       │
+│ ▸ work                  5  │
+│ ▾ empty-one             0  │  an empty folder persists
+│                            │
+│ message line               │  Bad for errors, Warn for questions
+│ [New Session] [New Folder] │
+│ [Import…] [Export…]     ⚙  │  ⚙ = Settings
+└────────────────────────────┘
 ```
 
-- **Table:** 7.7 with 28 px rows. Widths: name 1.2*, host 2*, port 60
-  (right-aligned), user 120, auth 92 (a neutral badge), key 160, terminal
-  130. Below 1100 px the key and terminal columns hide. An empty user shows
-  as `name (windows)` or `ask`.
-- **Folder header rows:** 28 px, `Bg`, name in `Fg`, count in 11 px `Dim`, an
-  8 × 4 chevron in `Dim` (`Fg` on hover); sessions in a folder indent 16 px.
-- **Buttons:** `Delete` is neutral with `Bad` text only on hover, never filled
-  red; `Save` is the default button.
-- **Unsaved changes** ask in a bar over the button row: `unsaved changes to
-  nas` with `Save`, `Discard Changes` and `Keep Editing` (the default).
-- **Import** replaces the table and editor with `IMPORT FROM [source ▾]`
-  (and `Browse…` for a file source), a card of the same table rules with a
-  32 px checkbox column, folder and auth columns and a flexible notes column
-  (`Warn` for what is left behind, `Bad` for refusals), then a folder field,
-  `Cancel` and `Import N sessions`. A file with passwords adds a row:
-  `[x] import saved passwords  passphrase [••••]`.
-- **Export** replaces them the same way: `EXPORT`, a card with a checkbox per
-  session (all ticked) and a notes column, `[ ] include saved passwords` (which
-  shows `passphrase [••••]  again [••••]`), a `Dim` line saying what the file
-  holds, then the message, `Cancel` and `Export N sessions…`.
-- **Empty states:** `no saved sessions yet · New Session or Import…`;
-  `no session matches “xyz”`.
+- **Rows** are 28 px, `RowHover` on hover, the selected row `RowSel`; sessions
+  in a folder indent 16 px under their header. The label is an H2 eyebrow
+  (`SectionHeading`); the filter is 7.3.
+- **The message line** is 7.9 under the tree; a question puts its action button
+  and `Cancel` to its right, `Cancel` the default (Escape too).
+- **The footer:** `New Session` on the left; the drawer's own actions on the
+  right (`New Folder`, `Import…`, `Export…`, `⚙` for Settings).
+- **The row menu** is 7.12, opened by right-click, the Menu key or
+  `Shift+F10`; the drawer asks its questions in the message line, never in a
+  system dialog. A session's `Move to` is a submenu of `no folder` and the
+  folders; a folder's menu is `Rename` and `Delete Folder`.
+- **In place:** `New Folder` opens a name field at the top of the tree; a
+  folder's `Rename`/`F2` turns its name into a field in the row (Enter saves,
+  Escape cancels). Both are ordinary text fields (7.2), one row tall.
+- **The drag:** a session row dragged past Windows' drag distance becomes a
+  ghost under the pointer — the row's name in a `RowSel` box with a `BtnLine`
+  border (`DrawerDragGhost`). A `⤒ no folder` bar (`DrawerNoFolderBar`: `Input`
+  fill, `BtnLine` border, 5 px radius) covers the filter while the drag lasts.
+  Exactly one target is lit `RowSel`: the folder header the drop would move the
+  session to, or the bar when the drop would take it out of its folder; rows
+  lose their hover and selection colours meanwhile, so nothing else can be
+  read as a target. Within 40 px of the tree's top or bottom edge the tree
+  scrolls a row at a time, from a row every 150 ms at the zone's inner edge
+  to every 40 ms against the edge. The gesture moves nothing until the drop.
+- **Import… and Export…** close the drawer and open a **sheet** over the whole
+  content area: `Panel`, a 1 px `Line` border, 16 px padding. Not
+  light-dismissed — only `Cancel`, Escape outside a field, or finishing closes
+  it — and it follows the window when it moves or resizes. `Import` shows
+  `IMPORT FROM [source ▾]` (and `Browse…` for a file source), a card of the
+  table rules (7.7) with a 32 px checkbox column, folder and auth columns and
+  a flexible notes column (`Warn` for what is left behind, `Bad` for
+  refusals), then a folder field, `Cancel` and `Import N sessions`; a file
+  with passwords adds `[x] import saved passwords  passphrase [••••]`.
+  `Export` shows `EXPORT`, a card with a checkbox per session (all ticked) and
+  a notes column, `[ ] include saved passwords` (which shows
+  `passphrase [••••]  again [••••]`), a `Dim` line saying what the file holds,
+  then the message, `Cancel` and `Export N sessions…`.
 
-### 16.4 The Settings page
+### 16.4 The settings card
 
-A single card on the left, the settings table of 7.14: `interface font`,
-`terminal font` with `size`, `keepalive` with a `Dim` `seconds, 0 off`, and
-`compression`; then `Save` and `Revert`, and the message line (`saved` in
-`Ok`, an error in `Bad`). The font lists offer only installed monospace
-families.
+A card at the content area's top-left (its own popup, the size of its content), the settings
+table of 7.14: `interface font`, `terminal font` with `size`, `keepalive` with
+a `Dim` `seconds, 0 off`, `compression`, then `COPY AND PASTE` with `word
+delimiters` and its `Default`, `right-click pastes` and `edit a paste with line
+breaks`; then `Save` and `Revert`, and the message line (`saved` in `Ok`, an
+error in `Bad`). The font lists offer only installed monospace families.
+Escape or a click outside closes it and drops the edits.
 
 ### 16.5 The header bar's questions
 
-Deleting a session, closing a connected tab and closing the window with
-connected tabs replace the tab pills with one line: the question in `Warn`
-(`delete saved session nas?`, `close this session?`, `2 sessions open · close
-all?`), the action (`Delete`, `Close`, `Close All`) and `Cancel`, the default
-(Escape too). Never over the terminal: WPF cannot draw on the native window,
-and the terminal never resizes for a question.
+Closing a connected tab and closing the window with connected tabs replace the
+tab pills with one line, right-aligned against the caption buttons (10 px
+from Minimize), so the window's × and its answer are close together: the
+question in `Warn` (`close this session?`, `2 sessions open · close all?`), the
+action (`Close`, `Close All`) and `Cancel`, the default (Escape too). Deleting a saved session is asked in the
+drawer's own message line (16.3). Never over the terminal: WPF cannot draw on
+the native window, and the terminal never resizes for a question.
 
 ### 16.6 The paste box
 

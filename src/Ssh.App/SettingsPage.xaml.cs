@@ -6,7 +6,7 @@ using System.Windows.Input;
 
 namespace Ssh.App;
 
-/// <summary>The settings page (PLAN.md 5): fonts, the defaults sessions use, copy and paste.</summary>
+/// <summary>The settings card (PLAN.md 5): fonts, the defaults sessions use, copy and paste.</summary>
 public partial class SettingsPage : UserControl
 {
     public SettingsPage()
@@ -31,7 +31,10 @@ public partial class SettingsPage : UserControl
         RightClickPastesCheck.IsChecked = AppSettings.Current.RightClickPastes;
         EditMultiLinePasteCheck.IsChecked = AppSettings.Current.EditMultiLinePaste;
         ShowMessage(string.Empty, "Dim");
-        InterfaceFontCombo.Focus();
+        // Deferred: the card's popup is not laid out yet when it opens.
+        _ = Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.Input,
+            () => InterfaceFontCombo.Focus());
     }
 
     private static void Fill(ComboBox combo, string selected)

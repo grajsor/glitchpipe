@@ -77,6 +77,9 @@ public sealed class SavedSessionStoreTests
 
     private void Write(string json) => File.WriteAllText(_path, json);
 
+    private static void AssertFolders(IReadOnlyList<string> folders, params string[] expected) =>
+        CollectionAssert.AreEqual(expected, folders.ToArray());
+
     private SavedSessionStore Store => new(_path);
 
     [TestMethod]
@@ -104,7 +107,7 @@ public sealed class SavedSessionStoreTests
     };
 
     [TestMethod]
-    public void A_version_2_file_is_ssh_and_saves_as_version_3_with_a_backup()
+    public void A_version_2_file_is_ssh_and_saves_as_version_4_with_a_backup()
     {
         const string version2 = """
             {
@@ -124,7 +127,7 @@ public sealed class SavedSessionStoreTests
 
         store.Save(loaded.Sessions);
         string saved = File.ReadAllText(_path);
-        StringAssert.Contains(saved, "\"version\": 3");
+        StringAssert.Contains(saved, "\"version\": 4");
         StringAssert.Contains(saved, "\"protocol\": \"ssh\"");
         Assert.IsFalse(saved.Contains("\"rdp\"", StringComparison.Ordinal), "an ssh session has no rdp block");
         string backupPath = Path.Combine(_directory, "sessions.v2.json");
@@ -270,7 +273,7 @@ public sealed class SavedSessionStoreTests
         SavedSessionLoadResult loaded = store.Load();
 
         Assert.IsNull(loaded.Error);
-        Assert.AreEqual(3, loaded.Version);
+        Assert.AreEqual(4, loaded.Version);
         CollectionAssert.AreEqual(sessions, loaded.Sessions.ToArray());
         Assert.AreEqual("bmr@nas.lan", loaded.Sessions[0].Target);
         Assert.AreEqual("root@pi:2200", loaded.Sessions[1].Target);
@@ -317,6 +320,244 @@ public sealed class SavedSessionStoreTests
         Assert.IsNull(loaded.Error);
         Assert.AreEqual("Home", loaded.Sessions[0].Folder);
         Assert.AreEqual("Home", loaded.Sessions[1].Folder);
+    }
+
+    [TestMethod]
+    public void A_version_3_file_gets_its_folders_from_its_sessions()
+    {
+        const string version3 = """
+            {
+              "version": 3,
+              "sessions": [
+                { "name": "nas", "folder": "home", "host": "nas.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
+                { "name": "dc", "folder": "Work", "host": "dc.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
+                { "name": "scratch", "folder": "", "host": "10.0.0.9", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" }
+              ]
+            }
+            """;
+        Write(version3);
+
+        SavedSessionLoadResult loaded = Store.Load();
+
+        Assert.IsNull(loaded.Error);
+        Assert.AreEqual(3, loaded.Version);
+        AssertFolders(loaded.Folders, "home", "Work");
+        Assert.AreEqual(string.Empty, loaded.Sessions.Single(session => session.Name == "scratch").Folder);
+    }
+
+    [TestMethod]
+    public void The_first_write_backs_up_version_3_once()
+    {
+        const string version3 = """
+            {
+              "version": 3,
+              "sessions": [
+                { "name": "nas", "folder": "home", "host": "nas.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
+                { "name": "dc", "folder": "Work", "host": "dc.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" }
+              ]
+            }
+            """;
+        Write(version3);
+        byte[] original = File.ReadAllBytes(_path);
+        var store = Store;
+        SavedSessionLoadResult loaded = store.Load();
+
+        store.Save(loaded.Sessions);
+
+        string backupPath = Path.Combine(_directory, "sessions.v3.json");
+        CollectionAssert.AreEqual(original, File.ReadAllBytes(backupPath), "the original bytes are kept");
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(_path));
+        Assert.AreEqual(4, document.RootElement.GetProperty("version").GetInt32());
+        AssertFolders(
+            [.. document.RootElement.GetProperty("folders").EnumerateArray().Select(folder => folder.GetString() ?? string.Empty)],
+            "home",
+            "Work");
+        DateTime backupStamp = File.GetLastWriteTimeUtc(backupPath);
+
+        store.Save(loaded.Sessions);
+
+        CollectionAssert.AreEqual(original, File.ReadAllBytes(backupPath), "the backup is written once");
+        Assert.AreEqual(backupStamp, File.GetLastWriteTimeUtc(backupPath), "a second save leaves the backup untouched");
+    }
+
+    [TestMethod]
+    public void An_empty_folder_persists()
+    {
+        var store = Store;
+
+        Assert.AreEqual("empty", store.CreateFolder("empty"));
+
+        SavedSessionLoadResult loaded = new SavedSessionStore(_path).Load();
+        Assert.IsNull(loaded.Error);
+        AssertFolders(loaded.Folders, "empty");
+        Assert.AreEqual(0, loaded.Sessions.Count);
+    }
+
+    [TestMethod]
+    public void Creating_an_existing_folder_returns_its_spelling_without_writing()
+    {
+        var store = Store;
+        store.Save([Session(folder: "home")]);
+        store.Load();
+        byte[] before = File.ReadAllBytes(_path);
+        DateTime stamp = File.GetLastWriteTimeUtc(_path);
+        Thread.Sleep(20);
+
+        Assert.AreEqual("home", store.CreateFolder("HOME"));
+
+        CollectionAssert.AreEqual(before, File.ReadAllBytes(_path));
+        Assert.AreEqual(stamp, File.GetLastWriteTimeUtc(_path), "no write");
+    }
+
+    [TestMethod]
+    public void Deleting_a_folder_moves_its_sessions_to_the_top_level()
+    {
+        var store = Store;
+        SavedSession nas = Session(name: "nas", folder: "home");
+        SavedSession pi = Session(name: "pi", folder: "home", host: "pi.lan");
+        SavedSession dc = Session(name: "dc", folder: "work", host: "dc.lan");
+        store.Save([nas, pi, dc]);
+        SavedSessionLoadResult loaded = store.Load();
+
+        IReadOnlyList<SavedSession> updated = store.DeleteFolder(loaded.Sessions, "Home");
+
+        Assert.AreEqual(3, updated.Count, "no session is lost");
+        Assert.AreEqual(nas with { Folder = string.Empty }, updated.Single(session => session.Name == "nas"));
+        Assert.AreEqual(pi with { Folder = string.Empty }, updated.Single(session => session.Name == "pi"));
+        Assert.AreEqual(dc, updated.Single(session => session.Name == "dc"), "another folder is untouched");
+        AssertFolders(store.Folders, "work");
+
+        SavedSessionLoadResult after = store.Load();
+        Assert.IsNull(after.Error);
+        Assert.AreEqual(3, after.Sessions.Count);
+        AssertFolders(after.Folders, "work");
+    }
+
+    [TestMethod]
+    public void Deleting_an_unknown_folder_is_refused()
+    {
+        var store = Store;
+        store.Save([Session(folder: "home")]);
+        SavedSessionLoadResult loaded = store.Load();
+        byte[] before = File.ReadAllBytes(_path);
+        DateTime stamp = File.GetLastWriteTimeUtc(_path);
+        Thread.Sleep(20);
+
+        InvalidOperationException refused = Assert.ThrowsExactly<InvalidOperationException>(
+            () => store.DeleteFolder(loaded.Sessions, "nope"));
+
+        StringAssert.Contains(refused.Message, "folder 'nope' does not exist");
+        CollectionAssert.AreEqual(before, File.ReadAllBytes(_path));
+        Assert.AreEqual(stamp, File.GetLastWriteTimeUtc(_path), "the file is untouched");
+    }
+
+    [TestMethod]
+    public void Moving_a_session_takes_the_folders_spelling()
+    {
+        var store = Store;
+        SavedSession nas = Session(name: "nas");
+        SavedSession dc = Session(name: "dc", folder: "Work", host: "dc.lan");
+        store.Save([nas, dc]);
+        SavedSessionLoadResult loaded = store.Load();
+
+        IReadOnlyList<SavedSession> updated = store.MoveToFolder(loaded.Sessions, "nas", "work");
+
+        Assert.AreEqual("Work", updated.Single(session => session.Name == "nas").Folder);
+        Assert.AreEqual(dc, updated.Single(session => session.Name == "dc"), "others are unchanged");
+        SavedSessionLoadResult after = store.Load();
+        Assert.AreEqual("Work", after.Sessions.Single(session => session.Name == "nas").Folder);
+        AssertFolders(after.Folders, "Work");
+    }
+
+    [TestMethod]
+    public void Moving_to_no_folder_and_to_the_same_folder()
+    {
+        var store = Store;
+        store.Save([Session(name: "nas", folder: "Work"), Session(name: "dc", folder: "Work", host: "dc.lan")]);
+        SavedSessionLoadResult loaded = store.Load();
+
+        IReadOnlyList<SavedSession> moved = store.MoveToFolder(loaded.Sessions, "nas", string.Empty);
+        Assert.AreEqual(string.Empty, moved.Single(session => session.Name == "nas").Folder);
+        Assert.AreEqual("Work", moved.Single(session => session.Name == "dc").Folder, "others stay");
+        AssertFolders(store.Folders, "Work");
+
+        IReadOnlyList<SavedSession> again = store.MoveToFolder(moved, "nas", string.Empty);
+        Assert.AreSame(moved, again, "a session already there writes nothing");
+    }
+
+    [TestMethod]
+    public void Moving_to_an_unknown_folder_or_session_is_refused()
+    {
+        var store = Store;
+        store.Save([Session(name: "nas", folder: "home"), Session(name: "dc", folder: "work", host: "dc.lan")]);
+        SavedSessionLoadResult loaded = store.Load();
+
+        InvalidOperationException folder = Assert.ThrowsExactly<InvalidOperationException>(
+            () => store.MoveToFolder(loaded.Sessions, "nas", "nope"));
+        StringAssert.Contains(folder.Message, "folder 'nope' does not exist");
+
+        InvalidOperationException session = Assert.ThrowsExactly<InvalidOperationException>(
+            () => store.MoveToFolder(loaded.Sessions, "nope", "home"));
+        StringAssert.Contains(session.Message, "session 'nope' does not exist");
+    }
+
+    [TestMethod]
+    public void Renaming_an_empty_folder()
+    {
+        var store = Store;
+        store.Save([Session()]);
+        store.CreateFolder("empty");
+        SavedSessionLoadResult loaded = store.Load();
+
+        store.RenameFolder(loaded.Sessions, "empty", "spare");
+
+        SavedSessionLoadResult after = store.Load();
+        Assert.IsNull(after.Error);
+        AssertFolders(after.Folders, "spare");
+    }
+
+    [TestMethod]
+    public void A_session_in_a_folder_not_listed_is_refused()
+    {
+        const string version4 = """
+            {
+              "version": 4,
+              "folders": [],
+              "sessions": [
+                { "name": "nas", "folder": "home", "host": "nas.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" }
+              ]
+            }
+            """;
+        Write(version4);
+
+        SavedSessionLoadResult loaded = Store.Load();
+
+        Assert.AreEqual("sessions.json: session 'nas' names folder 'home', which is not in folders", loaded.Error);
+        Assert.AreEqual(0, loaded.Sessions.Count);
+        Assert.AreEqual(version4, File.ReadAllText(_path), "a bad file is reported, not changed");
+    }
+
+    [TestMethod]
+    public void A_folder_listed_twice_is_refused()
+    {
+        Write("""{ "version": 4, "folders": ["home", "Home"], "sessions": [] }""");
+
+        SavedSessionLoadResult loaded = Store.Load();
+
+        Assert.AreEqual("sessions.json: folder 'Home' is listed twice", loaded.Error);
+    }
+
+    [TestMethod]
+    public void Import_style_save_adds_new_folders()
+    {
+        var store = Store;
+        store.Save([Session(name: "nas")]);
+        store.Load();
+
+        store.Save([Session(name: "nas"), Session(name: "db", folder: "lab", host: "db.lan")]);
+
+        AssertFolders(store.Folders, "lab");
+        AssertFolders(new SavedSessionStore(_path).Load().Folders, "lab");
     }
 
     [TestMethod]
@@ -413,7 +654,7 @@ public sealed class SavedSessionStoreTests
 
         store.Save(loaded.Sessions);
         Assert.AreEqual(version1, File.ReadAllText(store.BackupPath));
-        Assert.IsTrue(File.ReadAllText(_path).Contains("\"version\": 3", StringComparison.Ordinal));
+        Assert.IsTrue(File.ReadAllText(_path).Contains("\"version\": 4", StringComparison.Ordinal));
 
         string backup = File.ReadAllText(store.BackupPath);
         store.Save([loaded.Sessions[0]]);
@@ -486,17 +727,18 @@ public sealed class SavedSessionStoreTests
         Assert.IsNull(after.Error);
         Assert.AreEqual(3, after.Sessions.Count(session => session.Folder == "work"));
         Assert.AreEqual(1, after.Sessions.Count(session => session.Folder.Length == 0));
+        AssertFolders(after.Folders, "work");
     }
 
     [TestMethod]
-    public void Save_is_atomic_and_writes_version_3()
+    public void Save_is_atomic_and_writes_version_4()
     {
         var store = Store;
         store.Save([Session()]);
 
         Assert.IsTrue(File.Exists(_path));
         Assert.IsFalse(File.Exists(_path + ".tmp"));
-        Assert.IsTrue(File.ReadAllText(_path).Contains("\"version\": 3", StringComparison.Ordinal));
+        Assert.IsTrue(File.ReadAllText(_path).Contains("\"version\": 4", StringComparison.Ordinal));
     }
 
     [TestMethod]

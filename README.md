@@ -206,7 +206,7 @@ along as the jump host.
 
 ### RDP sessions
 
-Set **protocol** to `rdp` in the connect form or the Sessions page: the tab
+Set **protocol** to `rdp` in the connect form: the tab
 then opens Windows' own Remote Desktop control instead of the terminal. Host,
 port (3389 by default), user (`DOMAIN\user` and `user@domain` work as typed;
 an empty user asks) and password work as for SSH, and the password is kept in
@@ -242,9 +242,9 @@ the tunnel port closes. The status line shows `via bastion (:50123)`. Only an
 
 ### Settings
 
-**Settings** (top right, next to Sessions) sets what every session uses when it
-says `default`, and the look of the interface. **Save** applies it at once,
-also to connected tabs; leaving the page without saving drops the changes.
+**Settings** (the drawer's `⚙`) sets what every session uses when it says
+`default`, and the look of the interface. **Save** applies it at once, also to
+connected tabs; Escape or a click outside the card drops unsaved changes.
 
 | Setting | Default | Per connection |
 |---|---|---|
@@ -287,15 +287,23 @@ domain under that name: if a short name fails with
 ticket goes to the server only if you tick **delegate kerberos ticket**, and
 GSSAPI key exchange is not used, so the host key is still checked first.
 
-### The Sessions page
+### Saved sessions
 
-**Sessions** (top right) manages everything at once: the sessions in a table
-by folder, folders you can collapse and rename (`F2`), a filter (`Ctrl+F`;
-every word must match the name, folder, host or user), an editor with
-**Save**, **Revert**, **Duplicate**, **Delete** and **Open**, a
-`protocol` choice (`ssh` or `rdp`), and **Import…**. Unsaved edits ask in the
-page before you leave
-them. Terminals and remote desktops keep running behind the page.
+**`>_ ssh`** (top left), or `Ctrl+Shift+O`, slides out the saved sessions over
+whatever you are doing, terminal or remote desktop, without resizing it. They
+are grouped by folder under a filter (`Ctrl+F`; every word must match the name,
+folder, host or user). Double-click or Enter opens a session (in the current
+new tab, else a new tab); right-click one, or press the Menu key, for **Open**,
+**Open in New Tab**, **Edit**, **Duplicate**, **Move to** and **Delete**;
+`F2` edits and `Delete` deletes. **Edit** fills the connect form without
+connecting, and its **Save** writes the session with every field.
+
+Folders: **New Folder** creates one (empty folders stay), a folder's chevron
+collapses it, its menu (or `F2`) renames it, and **Delete Folder** moves its
+sessions back to the top level — it never deletes a session or its saved
+password. Drag a session onto a folder header to move it there, or use
+**Move to**. A new tab opens the drawer as a launcher when there are saved
+sessions: type to filter, Enter opens the first match.
 
 **Import…** reads sessions from another source without changing it:
 `~/.ssh/config`, an shh export file, PuTTY's saved sessions or SecureCRT's
@@ -317,7 +325,7 @@ single-alias `ProxyJump`), with a note for what it leaves behind
 blocks are skipped, never run, and your config is only read. Pick the hosts
 and a folder, and they are imported in one go.
 
-![The Sessions page](documentation/images/sessions-page.png)
+![The drawer](documentation/images/drawer.png)
 
 ### In the terminal
 
@@ -388,8 +396,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # dotnet test, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 50 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 64, with the 14 long-running core tests
+.\build.ps1 -Acceptance        # then the 53 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 67, with the 14 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
@@ -411,7 +419,7 @@ The fixture runs in WSL: four sshd instances (2222–2225), an xrdp server
 (3390) and a Kerberos realm. Its instances, keys and password, the test
 switches and how to run a single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 362 unit and live tests cover `known_hosts`, the allow-list as
+The 407 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
@@ -429,7 +437,7 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 64 acceptance tests (`TestCategory=Acceptance`, only with
+The 67 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The

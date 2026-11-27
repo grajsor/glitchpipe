@@ -7,18 +7,6 @@
              FontSize="13"
              Background="Transparent"
              PreviewKeyDown="SessionView_PreviewKeyDown">
-    <UserControl.Resources>
-        <!-- The saved-session row menu (PLAN.md 3.1). -->
-        <ContextMenu x:Key="SavedRowMenu" x:Shared="False">
-            <MenuItem Header="Connect" Click="RowConnect_Click" />
-            <MenuItem Header="Connect in New Tab" Click="RowConnectNewTab_Click" />
-            <Separator />
-            <MenuItem Header="Duplicate" Click="RowDuplicate_Click" />
-            <MenuItem Header="Delete" InputGestureText="Del" Click="RowDelete_Click" />
-            <Separator />
-            <MenuItem Header="Show in Sessions" Click="RowShowInSessions_Click" />
-        </ContextMenu>
-    </UserControl.Resources>
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
@@ -27,164 +15,9 @@
 
         <!-- ================= connect screen: every option, before connecting (PLAN.md 3.1) ================= -->
         <Grid x:Name="ConnectScreen" Grid.Row="0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="290" />
-                <ColumnDefinition Width="8" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-
-            <!-- Saved sessions, grouped by folder. -->
-            <Border Grid.Column="0" Style="{StaticResource Card}" Padding="8">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <TextBlock Text="saved sessions"
-                               FontSize="12"
-                               Foreground="{StaticResource Dim}"
-                               Margin="2,0,0,6" />
-                    <TextBox x:Name="SessionFilter"
-                             Grid.Row="1"
-                             TextChanged="SessionFilter_TextChanged"
-                             ToolTip="filter by name, folder, host or user"
-                             automation:AutomationProperties.Name="Filter sessions"
-                             automation:AutomationProperties.AutomationId="SessionFilter" />
-
-                    <Grid Grid.Row="2" Margin="0,6,0,6">
-                        <ListBox x:Name="SavedSessionsList"
-                                 BorderThickness="0"
-                                 Background="Transparent"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                 SelectionChanged="SavedSessionsList_SelectionChanged"
-                                 PreviewKeyDown="SavedSessionsList_PreviewKeyDown"
-                                 MouseDoubleClick="SavedSessionsList_MouseDoubleClick"
-                                 automation:AutomationProperties.Name="Saved sessions"
-                                 automation:AutomationProperties.AutomationId="SavedSessionsList">
-                            <ListBox.GroupStyle>
-                                <GroupStyle>
-                                    <GroupStyle.HeaderTemplate>
-                                        <DataTemplate>
-                                            <TextBlock x:Name="Folder"
-                                                       Text="{Binding Name, StringFormat=▾ {0}}"
-                                                       FontSize="12"
-                                                       Foreground="{StaticResource Dim}"
-                                                       Margin="4,8,0,2" />
-                                            <DataTemplate.Triggers>
-                                                <DataTrigger Binding="{Binding Name}" Value="">
-                                                    <Setter TargetName="Folder" Property="Visibility" Value="Collapsed" />
-                                                </DataTrigger>
-                                            </DataTemplate.Triggers>
-                                        </DataTemplate>
-                                    </GroupStyle.HeaderTemplate>
-                                </GroupStyle>
-                            </ListBox.GroupStyle>
-                            <ListBox.ItemContainerStyle>
-                                <Style TargetType="ListBoxItem">
-                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                    <Setter Property="Padding" Value="0" />
-                                    <Setter Property="Background" Value="Transparent" />
-                                    <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
-                                    <Setter Property="ContextMenu" Value="{StaticResource SavedRowMenu}" />
-                                    <Setter Property="Template">
-                                        <Setter.Value>
-                                            <ControlTemplate TargetType="ListBoxItem">
-                                                <Border x:Name="Row"
-                                                        Background="{TemplateBinding Background}"
-                                                        BorderBrush="Transparent"
-                                                        BorderThickness="1"
-                                                        CornerRadius="4">
-                                                    <ContentPresenter />
-                                                </Border>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="Row" Property="Background" Value="{StaticResource RowHover}" />
-                                                    </Trigger>
-                                                    <Trigger Property="IsSelected" Value="True">
-                                                        <Setter TargetName="Row" Property="Background" Value="{StaticResource RowSel}" />
-                                                    </Trigger>
-                                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                                        <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Acc}" />
-                                                    </Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Setter.Value>
-                                    </Setter>
-                                </Style>
-                            </ListBox.ItemContainerStyle>
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid Margin="14,4,6,4">
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{Binding Name}"
-                                                   Foreground="{StaticResource Fg}"
-                                                   TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Grid.Column="1"
-                                                   Text="{Binding StartupMark}"
-                                                   Foreground="{StaticResource Warn}"
-                                                   ToolTip="connects at startup" />
-                                        <TextBlock Grid.Row="1"
-                                                   Grid.ColumnSpan="2"
-                                                   Text="{Binding Target}"
-                                                   Foreground="{StaticResource Dim}"
-                                                   FontSize="11"
-                                                   TextTrimming="CharacterEllipsis" />
-                                    </Grid>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-
-                        <TextBlock x:Name="SavedSessionsEmpty"
-                                   Style="{StaticResource EmptyState}"
-                                   Text="no saved sessions yet · fill in the form and press Save"
-                                   Margin="4,4,0,0"
-                                   TextWrapping="Wrap"
-                                   automation:AutomationProperties.AutomationId="SavedSessionsEmpty" />
-                        <TextBlock x:Name="SavedSessionsError"
-                                   Style="{StaticResource Message}"
-                                   Foreground="{StaticResource Bad}"
-                                   VerticalAlignment="Bottom"
-                                   TextWrapping="Wrap"
-                                   Visibility="Collapsed"
-                                   automation:AutomationProperties.AutomationId="SavedSessionsError" />
-                    </Grid>
-
-                    <StackPanel Grid.Row="3" Orientation="Horizontal">
-                        <Button x:Name="FormNewButton"
-                                Content="New"
-                                Style="{StaticResource Button.Small}"
-                                Click="FormNew_Click"
-                                automation:AutomationProperties.Name="New connection"
-                                automation:AutomationProperties.AutomationId="FormNewButton" />
-                        <Button x:Name="FormDuplicateButton"
-                                Content="Duplicate"
-                                Style="{StaticResource Button.Small}"
-                                Margin="6,0,0,0"
-                                Click="FormDuplicate_Click"
-                                automation:AutomationProperties.AutomationId="FormDuplicateButton" />
-                        <Button x:Name="FormDeleteButton"
-                                Content="Delete"
-                                Style="{StaticResource Button.Small}"
-                                Margin="6,0,0,0"
-                                Click="FormDelete_Click"
-                                automation:AutomationProperties.AutomationId="FormDeleteButton" />
-                    </StackPanel>
-                </Grid>
-            </Border>
 
             <!-- The connection, every option visible, in sections (DESIGNGUIDE 16.2). -->
-            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="16,12,16,12">
+            <Border Style="{StaticResource Card}" Padding="16,12,16,12">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" />
@@ -325,7 +158,7 @@
                                 <DockPanel x:Name="FontRow" Margin="0,3">
                                     <TextBlock Text="font" Style="{StaticResource FormLabel}" />
                                     <StackPanel Orientation="Horizontal">
-                                        <!-- default (the settings page's), or a monospace family (PLAN.md 3.3). -->
+                                        <!-- default (the settings'), or a monospace family (PLAN.md 3.3). -->
                                         <ComboBox x:Name="FontCombo"
                                                   Width="200"
                                                   SelectedIndex="0"
@@ -412,7 +245,7 @@
                                           ToolTip="opens in its own tab and connects when fkshh starts"
                                           automation:AutomationProperties.AutomationId="StartupCheck" />
 
-                                <!-- PLAN.md 3.4: per-connection options; empty or "default" uses the settings page. -->
+                                <!-- PLAN.md 3.4: per-connection options; empty or "default" uses the settings. -->
                                 <Button x:Name="AdvancedButton"
                                         Content="Show Advanced"
                                         Margin="0,18,0,0"

@@ -45,7 +45,7 @@ public sealed class AuthRequest
     public bool DelegateKerberos { get; init; }
 }
 
-/// <summary>Per-connection options (PLAN.md 3.4, 3.5), already resolved against the settings page.</summary>
+/// <summary>Per-connection options (PLAN.md 3.4, 3.5), already resolved against the settings.</summary>
 public sealed record ConnectOptions
 {
     /// <summary>Zero turns keepalives off.</summary>
