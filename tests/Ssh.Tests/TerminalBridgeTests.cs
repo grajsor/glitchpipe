@@ -233,6 +233,75 @@ public sealed class TerminalBridgeTests
     }
 
     [TestMethod]
+    public void Normal_screen_output_signals_activity_once()
+    {
+        var bridge = new TerminalBridge();
+        int events = 0;
+        bridge.ActivityArrived += () => events++;
+        byte[] chunk = "x\n"u8.ToArray();
+        for (int i = 0; i < 10_000; i++)
+        {
+            bridge.Output(chunk);
+        }
+
+        Assert.AreEqual(1, events, "a flood after the first chunk raises nothing more");
+
+        bridge.ClearActivity();
+        bridge.Output(chunk);
+        Assert.AreEqual(2, events, "after clearing, the next output signals once more");
+    }
+
+    [TestMethod]
+    public void Alternate_screen_output_is_not_activity()
+    {
+        var bridge = new TerminalBridge();
+        int events = 0;
+        bridge.ActivityArrived += () => events++;
+        bridge.Output("\u001b[?1049h"u8.ToArray());
+        for (int i = 0; i < 50; i++)
+        {
+            bridge.Output("top redraw\n"u8.ToArray());
+        }
+
+        Assert.AreEqual(0, events, "a full-screen program's redraws do not count");
+        bridge.Output("\u001b[?1049l"u8.ToArray());
+        Assert.AreEqual(0, events, "leaving the alternate screen is not text");
+        bridge.Output("done\n"u8.ToArray());
+        Assert.AreEqual(1, events, "the normal screen's text does");
+    }
+
+    [TestMethod]
+    public void A_chunk_that_switches_screens_counts_only_text_on_the_normal_one()
+    {
+        var bridge = new TerminalBridge();
+        int events = 0;
+        bridge.ActivityArrived += () => events++;
+        bridge.Output("\u001b[?1049h"u8.ToArray());
+
+        bridge.Output("\u001b[?1049lprompt$ "u8.ToArray());
+        Assert.AreEqual(1, events, "the prompt after leaving the alternate screen counts");
+
+        bridge.ClearActivity();
+        bridge.Output("text\u001b[?1049h"u8.ToArray());
+        Assert.AreEqual(2, events, "text printed before entering the alternate screen counts");
+
+        bridge.ClearActivity();
+        bridge.Output("vim text\u001b[?1049l"u8.ToArray());
+        Assert.AreEqual(2, events, "text printed while on the alternate screen does not");
+    }
+
+    [TestMethod]
+    public void The_apps_own_text_is_not_activity()
+    {
+        var bridge = new TerminalBridge();
+        int events = 0;
+        bridge.ActivityArrived += () => events++;
+        bridge.Show("[connection lost]");
+
+        Assert.AreEqual(0, events);
+    }
+
+    [TestMethod]
     public void Terminal_binaries_are_signed_by_microsoft()
     {
         // The NuGet package is a third-party repackage: what we ship must still
