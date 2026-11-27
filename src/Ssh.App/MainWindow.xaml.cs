@@ -236,7 +236,10 @@ public partial class MainWindow : Window
                 return; // not laid out yet: the next pass has the widths
             }
 
-            chrome.Add(Math.Max(0, container.ActualWidth - title.ActualWidth));
+            // While a title scrolls it is arranged at its natural width
+            // inside the clipping box; the pill's chrome is what the box
+            // (not the overflowing text) leaves of the pill.
+            chrome.Add(Math.Max(0, container.ActualWidth - TitleBoxWidth(title)));
         }
 
         double width = TabStripLayout.TitleWidth(forPills, chrome);
@@ -264,6 +267,23 @@ public partial class MainWindow : Window
         }
 
         return null;
+    }
+
+    /// <summary>The clipping box around a pill's title: the width the title may use.</summary>
+    private static double TitleBoxWidth(TextBlock title)
+    {
+        DependencyObject? current = VisualTreeHelper.GetParent(title);
+        while (current is not null)
+        {
+            if (current is FrameworkElement { ClipToBounds: true } box)
+            {
+                return box.ActualWidth;
+            }
+
+            current = VisualTreeHelper.GetParent(current);
+        }
+
+        return title.ActualWidth;
     }
 
     private void TabStripScroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)

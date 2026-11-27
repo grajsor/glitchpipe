@@ -139,14 +139,17 @@
                                                       MaxWidth="{Binding PillTitleWidth, RelativeSource={RelativeSource AncestorType=Window}}"
                                                       ClipToBounds="True"
                                                       VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding View.TabTitle}"
-                                                               FontFamily="{DynamicResource TabFont}"
-                                                               FontStretch="{DynamicResource TabFontStretch}"
-                                                               MaxWidth="{Binding PillTitleWidth, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                               ToolTip="{Binding View.TabTitle}"
-                                                               TextTrimming="CharacterEllipsis"
-                                                               VerticalAlignment="Center"
-                                                               automation:AutomationProperties.AutomationId="TabTitleText" />
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding View.TabTitle}"
+                                                                   FontFamily="{DynamicResource TabFont}"
+                                                                   FontStretch="{DynamicResource TabFontStretch}"
+                                                                   MaxWidth="{Binding PillTitleWidth, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                   ToolTip="{Binding View.TabTitle}"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   VerticalAlignment="Center"
+                                                                   local:TitleScroller.Enabled="True"
+                                                                   automation:AutomationProperties.AutomationId="TabTitleText" />
+                                                    </StackPanel>
                                                 </Grid>
                                                 <Border Style="{StaticResource Badge}"
                                                         Visibility="{Binding View.HasBadge, Converter={StaticResource BoolToVis}}">

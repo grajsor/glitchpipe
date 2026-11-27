@@ -939,7 +939,12 @@ as leaving the page did. A missing or invalid file means the defaults.
   evenly with the space available, down to 40 px. Below that the strip scrolls
   sideways — the wheel over it, the selected tab's pill brought into view, no
   scroll bar drawn — so `+` stays reachable at the strip's right end however
-  many tabs are open. A trimmed title keeps the full name as its tooltip.
+  many tabs are open. A truncated title scrolls on hover: after 0.7 s it moves
+  left at 60 px/s until its end shows, pauses 1 s, returns at 60 px/s and
+  pauses again while the pointer stays; leaving the pill or pressing it stops
+  the scroll at once and restores the `…`. A title that fits never moves. With
+  Windows' animation effects off it never moves and the full name stays as its
+  tooltip; with them on the tooltip goes (the scroll shows the name).
 - **Activity dot:** a connected SSH tab has a 6 px dot before its title, 6 px
   from it. Quiet is a 1 px `Ok` ring; a tab that is not active and has received
   remote output on its **normal screen** shows a filled `Acc` dot. Output that

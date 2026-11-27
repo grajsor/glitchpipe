@@ -274,6 +274,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **150 % DPI** and moving between monitors with different scaling: text
       and 1 px borders stay crisp, fonts from the settings card included.
 - [ ] **The activity dot's look at 100 % and 150 %:** 6 px, an `Ok` ring while quiet, a filled `Acc` dot for new output, 6 px before the title and 6 px from it; it is legible against both a quiet and the active pill.
+- [ ] **A truncated tab title's hover scroll:** after 0.7 s it runs left at 60 px/s to the end, pauses 1 s, runs back, pauses, and repeats while the pointer stays; leaving the pill or pressing or dragging it stops at once and restores the `…`; a title that fits never moves; with Windows' animation effects off nothing moves and the tooltip shows the full name.
 - [ ] **A screen reader** reads the folder, row and field names.
 - [ ] **Window chrome:** snap (`Win+Left/Right`), the system menu
       (`Alt+Space`), `Alt+F4` with connected tabs asks.

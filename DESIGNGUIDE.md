@@ -897,7 +897,13 @@ Sorting:
 | Filter debounce | 60 ms |
 | Toast | do not use; inline messages and the Log |
 | Page transition | none; content swaps instantly |
-| Reduced motion | disable marquee and busy animation when the platform asks (not yet in the reference; section 14) |
+| Reduced motion | disable marquee and busy animation when the platform asks (the tab pills' long titles keep their tooltip; section 14) |
+
+In this application the long-name scroll runs on a truncated tab pill's title
+(16.1): the title is clipped to the pill's 40–120 px title width and moves as a
+translation, with no `…` while it moves. A title that fits never moves. The
+pointer resting on the pill starts it; leaving, pressing or dragging stops it;
+the pill's width or title changing stops it.
 
 Keyboard is a first-class input:
 
@@ -913,7 +919,6 @@ Keyboard is a first-class input:
   confirmation, with **No** as the default button.
 
 ### 8.1 Accessibility
-
 - **Contrast:** every text pair on `Bg` and `Panel` passes WCAG AA. Three
   pairs on a selected row (`RowSel`) do not, and several control outlines are
   below 3:1 — see section 3.5. Re-check any new pair before shipping.
@@ -1333,7 +1338,7 @@ follows sections 1–13.
 |---|---|---|
 | 1 | Terminal keys | Inside the terminal every key goes to the remote, including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`. Copy is at once, as SecureCRT: a double-click or `Shift`+click copies a word, a drag what it selected, `Ctrl+Shift+C` the selection; paste is `Shift`+right-click, `Ctrl+Shift+V` or `Shift+Insert`, bracketed when the remote asked for it, and a multi-line paste opens the paste box (16.6). |
 | 2 | Terminal colours | The ANSI palette from section 3.8, not design tokens; 256-colour and 24-bit escapes pass through unchanged. |
-| 3 | Tab pills | Header pills per 6.2 with a state word (`connecting`, `closed`, `failed`); names shrink with `…`; the trailing `+` is an action, not a view. Colour reinforces the word, never replaces it. A pill title shrinks evenly with the strip from 120 px to 40 px; past that the strip scrolls sideways with no scroll bar (wheel and scroll-into-view only) and `+` stays visible. A pill can be dragged to reorder; the others slide aside in 150 ms (none with reduced motion). A connected SSH tab has a 6 px dot 6 px before its title: a 1 px `Ok` ring while quiet, a filled `Acc` dot when the tab is not active and remote output reached its normal screen. The ring and the fill say the state without depending on hue. |
+| 3 | Tab pills | Header pills per 6.2 with a state word (`connecting`, `closed`, `failed`); names shrink with `…`; the trailing `+` is an action, not a view. Colour reinforces the word, never replaces it. A pill title shrinks evenly with the strip from 120 px to 40 px and a truncated one scrolls on hover (8); past the 40 px floor the strip scrolls sideways with no scroll bar (wheel and scroll-into-view only) and `+` stays visible. A pill can be dragged to reorder; the others slide aside in 150 ms (none with reduced motion). A connected SSH tab has a 6 px dot 6 px before its title: a 1 px `Ok` ring while quiet, a filled `Acc` dot when the tab is not active and remote output reached its normal screen. The ring and the fill say the state without depending on hue. |
 | 4 | Questions | Asked in the header bar over the tab pills (16.5), never in a system dialog, with **Cancel** as the default. The one native dialog is the unknown host-key prompt, Yes/No with **No** as the default. Changed host keys never prompt. |
 | 5 | Status line | 11 px `Dim`; a disconnected reason is `Bad` when it is a failure and `Dim` for a normal close; `Warn` while a forward failed or a variable was refused. |
 | 6 | Busy line | The 2 px `Acc` sweep sits in the terminal card above the native terminal window (WPF cannot draw over the HWND) and is disabled when `SystemParameters.ClientAreaAnimation` is false; the terminal cursor is made steady with it. |
@@ -1361,10 +1366,14 @@ a double-click on it does not maximize the window. Tab pills shrink before
 they clip: every title is at most 120 px and shrinks evenly with the strip
 down to 40 px, then the strip scrolls sideways (the wheel over it, the
 selected pill brought into view, no scroll bar drawn) and `+` stays pinned
-after the visible pills. A trimmed title's full name is its tooltip. A
-connected SSH tab shows a 6 px dot before its title, 6 px from it: a 1 px
-`Ok` ring while quiet, and a filled `Acc` dot while the tab is not active and
-the remote has printed on its normal screen. Text the app writes itself and a
+after the visible pills. A truncated title scrolls back and forth on hover
+(8): 0.7 s delay, 60 px/s, a 1 s pause at each end, stopping at once when the
+pointer leaves or the pill is pressed; it has no `…` while it moves, and a
+title that fits never moves. With Windows' animation effects off nothing moves
+and the full name is the pill's tooltip; with them on there is no tooltip. A
+connected SSH tab shows a 6 px dot before its title, 6 px from it: a 1 px `Ok`
+ring while quiet, and a filled `Acc` dot while the tab is not active and the
+remote has printed on its normal screen. Text the app writes itself and a
 full-screen program's redraws do not count; the tab being active clears it. At
 900 × 520 everything fits.
 
