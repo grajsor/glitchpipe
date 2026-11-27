@@ -690,9 +690,16 @@ public sealed partial class AcceptanceTests
         try
         {
             await AppDriver.WaitAsync(
-                () => app.Pills().Take(5).All(p => AppDriver.PillText(p).EndsWith("closed", StringComparison.Ordinal)),
+                () => app.Pills().Take(5).All(p =>
+                {
+                    string text = AppDriver.PillText(p);
+                    return text.EndsWith("closed", StringComparison.Ordinal) ||
+                        text.EndsWith("retrying", StringComparison.Ordinal);
+                }),
                 TimeSpan.FromSeconds(30),
-                "every connected tab to show closed");
+                "every connected tab to say closed or retrying");
+            StringAssert.EndsWith(AppDriver.PillText(app.Pills()[0]), "closed", "a typed password waits for r");
+            StringAssert.EndsWith(AppDriver.PillText(app.Pills()[1]), "retrying", "a key tab retries on its own");
             AppDriver.Click(app.Pills()[0]);
             StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · ");
             // Tab 1 was in vim (alternate screen) when the server went away: the
@@ -717,7 +724,12 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value);
         app.SetValue("PasswordField", Password);
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
-        Assert.IsTrue(app.Pills().Skip(1).Take(4).All(p => AppDriver.PillText(p).EndsWith("closed", StringComparison.Ordinal)));
+        Assert.IsTrue(app.Pills().Skip(1).Take(4).All(p =>
+        {
+            string text = AppDriver.PillText(p);
+            return text.EndsWith("closed", StringComparison.Ordinal) ||
+                text.EndsWith("retrying", StringComparison.Ordinal);
+        }), "the other tabs stay closed, or keep retrying on their own");
 
         // Closing the window asks once with the count; No keeps it.
         app.Close();
