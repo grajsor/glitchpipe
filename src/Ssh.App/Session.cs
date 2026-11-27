@@ -133,6 +133,8 @@ public sealed class SshConnectException : Exception
     public bool Retryable { get; init; }
 }
 
+public delegate void SessionDataHandler(ReadOnlySpan<byte> data);
+
 /// <summary>
 /// One SSH connection and interactive shell, with no UI dependency. The
 /// allow-list is applied, the host key is checked against
@@ -181,7 +183,8 @@ public sealed partial class Session : IAsyncDisposable
     /// Raised on the session's reader thread, in order. A slow handler slows
     /// the remote down instead of buffering without limit.
     /// </summary>
-    public event Action<byte[]>? DataReceived;
+    /// <summary>The span is valid only during the call; keep a copy if you need it.</summary>
+    public event SessionDataHandler? DataReceived;
 
     public event Action<string>? Closed;
 
@@ -841,7 +844,7 @@ public sealed partial class Session : IAsyncDisposable
             {
                 try
                 {
-                    DataReceived?.Invoke(buffer.AsSpan(0, count).ToArray());
+                    DataReceived?.Invoke(buffer.AsSpan(0, count));
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
                 {

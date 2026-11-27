@@ -982,7 +982,10 @@ as leaving the page did. A missing or invalid file means the defaults.
 - **Output path:** the session's reader thread feeds the control directly,
   which parses synchronously: that is the backpressure. No timer, queue or UI
   hop. SSH.NET's receive thread is paused above 1 MiB unread, so a slow
-  terminal slows the server instead of filling memory.
+  terminal slows the server instead of filling memory. The reader owns one
+  64 KiB buffer and lends a `ReadOnlySpan<byte>` to the handler for the call;
+  no handler keeps it. `TerminalBridge.Output` rents one `char[]`, decodes and
+  builds exactly one string per chunk; it never copies the byte array.
 - **Input path:** writes queue in memory with an 8 MiB budget. A write over it
   is refused, not queued, and the terminal says once
   `[input backlog full · some input was not sent]`; the message returns after

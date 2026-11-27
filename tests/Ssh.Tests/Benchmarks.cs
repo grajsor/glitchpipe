@@ -922,8 +922,13 @@ public sealed class Benchmarks
             for (int i = 0; i < Runs; i++)
             {
                 string label = $"app-{file}-{i}";
+                long allocBefore = GC.GetTotalAllocatedBytes(precise: true);
                 await page.RunAsync(Remote(label, file));
                 runs.Add(await MeasureAsync(label, Clients, _ => "Ssh.App (SSH + native terminal)"));
+                long allocated = GC.GetTotalAllocatedBytes(precise: true) - allocBefore;
+                TestContext.WriteLine(
+                    $"app {file}: allocated {allocated / (1024.0 * 1024):0.0} MB for {FileMb(file)} MB " +
+                    $"({allocated / (double)(FileMb(file) * 1024 * 1024):0.00}×)");
                 await Task.Delay(2500);
                 await page.RunAsync("clear");
             }

@@ -194,7 +194,7 @@ public sealed class LiveTests
     {
         var session = new Session();
         var output = new ShellCapture();
-        session.DataReceived += output.Append;
+        session.DataReceived += data => output.Append(data.ToArray());
         try
         {
             await session.ConnectAsync(
@@ -494,7 +494,7 @@ public sealed class LiveTests
     {
         var session = new Session();
         var output = new ShellCapture();
-        session.DataReceived += output.Append;
+        session.DataReceived += data => output.Append(data.ToArray());
         try
         {
             await session.ConnectAsync(
@@ -663,7 +663,7 @@ public sealed class LiveTests
         Assert.IsTrue(ProxySetting.TryParse(proxy, out ProxySetting? setting, out string error), error);
         var session = new Session();
         var output = new ShellCapture();
-        session.DataReceived += output.Append;
+        session.DataReceived += data => output.Append(data.ToArray());
         AuthRequest auth = KeyAuth("client_ed25519");
         auth.ProxyPassword = proxyPassword;
         try
@@ -765,7 +765,7 @@ public sealed class LiveTests
         var asked = new List<string>();
         var session = new Session();
         var output = new ShellCapture();
-        session.DataReceived += output.Append;
+        session.DataReceived += data => output.Append(data.ToArray());
         await using (session)
         {
             await session.ConnectAsync(
