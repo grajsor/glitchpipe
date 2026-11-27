@@ -1038,10 +1038,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         Session? session = _session;
         _session = null;
-        if (session is not null)
-        {
-            _ = DisposeSessionAsync(session);
-        }
 
         RdpView? rdp = _rdpView;
         _rdpView = null;
@@ -1063,6 +1059,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _terminalHwnd = IntPtr.Zero;
             TerminalHost.Content = null;
             host?.Dispose();
+        }
+
+        // The UI side is detached; the network teardown may block on the
+        // channel-close timeout, so it runs on the thread pool and the tab (or
+        // the window) does not wait for it.
+        if (session is not null)
+        {
+            _ = DisposeSessionAsync(session);
         }
     }
 

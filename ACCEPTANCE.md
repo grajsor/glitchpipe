@@ -80,6 +80,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 |---|---|
 | The form fills from a session, New empties it, `user@host:port` splits; Save and Save & Connect with a saved password; rename, key and startup in one Save | `Connect_screen_saves_and_connects` |
 | A connect can be cancelled from the status line (`connect cancelled`, the form back), and closing a connecting tab leaves no connection behind | `Connecting_can_be_cancelled` |
+| Closing tabs on frozen sockets stays responsive (each close under 1 s) and the window exits within 3 s; `DisposeAsync` yields before the network teardown | `Closing_tabs_on_dead_connections_stays_responsive`, `LiveTests.Disposing_a_session_on_a_dead_socket_returns_at_once` |
 | The drawer lists folders and their counts, sessions without a folder first and `⚡` for a startup session; Open connects with the session's terminal type | `Drawer_lists_folders_and_opens_with_terminal` |
 | The row menu: Open, Open in New Tab (always a tab), Edit (fills a new tab, does not connect), Duplicate (`NAME (2)`, selected), Delete asked in the drawer's message line with Cancel the default and Escape keeping it | `Drawer_row_menu_acts` |
 | Save by typing a name into the form | `Save_by_typing_a_name_works` |

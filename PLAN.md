@@ -176,6 +176,10 @@ or connecting, splits that into host, user and port.
   the form with `connect cancelled`. A host-key question already on screen is
   answered, not cancelled. Closing the tab or the window does the same; a
   connection that succeeds after the cancel is disposed before any UI uses it.
+- **Closing does not wait:** a tab or the window detaches the terminal and
+  the event handlers first, then the network teardown runs on the thread pool.
+  A frozen socket cannot hold the UI for the channel-close timeout; the
+  window exits without waiting for the last teardown.
 - A connected tab is terminal and status line only. Tab and Shift+Tab go to
   the server (completion; HT and `ESC [ Z`), never to the window's focus
   navigation. So do the arrow keys, Home, End, Page Up and Page Down, plain

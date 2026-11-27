@@ -1227,6 +1227,22 @@ public sealed class LiveTests
     }
 
     [TestMethod]
+    public async Task Disposing_a_session_on_a_dead_socket_returns_at_once()
+    {
+        await using var relay = new TcpRelay(ModernPort);
+        (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), NewKnownHostsPath(), _ => true);
+        relay.Freeze();
+
+        var watch = Stopwatch.StartNew();
+        ValueTask disposing = session.DisposeAsync();
+        watch.Stop();
+
+        Assert.IsTrue(watch.Elapsed < TimeSpan.FromMilliseconds(200), $"dispose blocked the caller for {watch.Elapsed}");
+        Assert.IsFalse(disposing.IsCompleted, "disposal must yield before the network teardown");
+        await disposing.AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [TestMethod]
     public async Task A_refused_port_is_retryable_and_a_wrong_password_is_not()
     {
         SshConnectException? down = await ConnectFailureAsync(2299, PasswordAuth());

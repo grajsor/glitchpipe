@@ -1600,6 +1600,48 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Closing_tabs_on_dead_connections_stays_responsive()
+    {
+        await using var relay = new TcpRelay(2222);
+        await using AppDriver app = await StartAsync();
+
+        for (int i = 0; i < 3; i++)
+        {
+            if (i > 0)
+            {
+                app.Invoke("NewTabButton");
+                await AppDriver.WaitAsync(() => app.Pills().Length == i + 1, Short, $"tab {i + 1}");
+            }
+
+            await app.ConnectAsync($"sshtest@127.0.0.1:{relay.Port}", password: Password);
+        }
+
+        relay.Freeze();
+
+        // Two connected tabs close one after another; the frozen sockets must
+        // not hold the UI thread while their teardown waits.
+        for (int remaining = 2; remaining >= 1; remaining--)
+        {
+            AppDriver.Click(app.CloseTabButtons()[^1]);
+            Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+            var watch = Stopwatch.StartNew();
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.Pills().Length == remaining, TimeSpan.FromSeconds(1), "the tab to close");
+            watch.Stop();
+            Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(1), $"closing took {watch.Elapsed}");
+        }
+
+        // The last connected tab goes with the window; the exit is bounded too.
+        app.Close();
+        Assert.AreEqual("1 session open · close it?", await app.WaitConfirmAsync());
+        var exit = Stopwatch.StartNew();
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.HasExited, TimeSpan.FromSeconds(3), "the app to exit");
+        exit.Stop();
+        Assert.IsTrue(exit.Elapsed < TimeSpan.FromSeconds(3), $"exit took {exit.Elapsed}");
+    }
+
+    [TestMethod]
     public async Task Advanced_options_reach_the_server_and_are_kept()
     {
         await using AppDriver app = await StartAsync();

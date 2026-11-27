@@ -867,11 +867,11 @@ public sealed partial class Session : IAsyncDisposable
         }
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_disposed)
         {
-            return ValueTask.CompletedTask;
+            return;
         }
 
         _disposed = true;
@@ -893,31 +893,37 @@ public sealed partial class Session : IAsyncDisposable
             _keyFiles = null;
         }
 
-        try
+        // The shell/client teardown can wait on the channel-close timeout, or
+        // on a socket that is gone but not reset. Never do that on the caller's
+        // thread (the UI thread, for a tab close or the window close).
+        await Task.Run(() =>
         {
-            shell?.Dispose();
-        }
-        catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
-        {
-            // Shutdown best effort: the connection is going away anyway.
-        }
+            try
+            {
+                shell?.Dispose();
+            }
+            catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
+            {
+                // Shutdown best effort: the connection is going away anyway.
+            }
 
-        try
-        {
-            client?.Dispose();
-        }
-        catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
-        {
-            // Shutdown best effort.
-        }
+            try
+            {
+                client?.Dispose();
+            }
+            catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
+            {
+                // Shutdown best effort.
+            }
 
-        DisposeJump();
+            DisposeJump();
+            DisposeKeys(keyFiles);
+        }).ConfigureAwait(false);
+
         _monitor?.Dispose();
         _monitor = null;
         _tunnelMonitor?.Dispose();
         _tunnelMonitor = null;
-        DisposeKeys(keyFiles);
-        return ValueTask.CompletedTask;
     }
 
     /// <summary>
