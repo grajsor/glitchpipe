@@ -246,6 +246,44 @@
         </Setter>
     </Style>
 
+    <!-- 16.1: the dot on a connected SSH tab. Quiet is an Ok ring, new output a
+         filled Acc dot, so the state is not colour alone (DESIGNGUIDE 1). -->
+    <DrawingImage x:Key="TabActivityQuiet">
+        <DrawingImage.Drawing>
+            <GeometryDrawing Brush="Transparent">
+                <GeometryDrawing.Pen>
+                    <Pen Brush="{StaticResource Ok}" Thickness="1" />
+                </GeometryDrawing.Pen>
+                <GeometryDrawing.Geometry>
+                    <EllipseGeometry Center="3,3" RadiusX="2.5" RadiusY="2.5" />
+                </GeometryDrawing.Geometry>
+            </GeometryDrawing>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="TabActivityNew">
+        <DrawingImage.Drawing>
+            <GeometryDrawing Brush="{StaticResource Acc}">
+                <GeometryDrawing.Geometry>
+                    <EllipseGeometry Center="3,3" RadiusX="3" RadiusY="3" />
+                </GeometryDrawing.Geometry>
+            </GeometryDrawing>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <Style x:Key="TabActivityDot" TargetType="Image">
+        <Setter Property="Width" Value="6" />
+        <Setter Property="Height" Value="6" />
+        <Setter Property="Margin" Value="0,0,6,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Source" Value="{StaticResource TabActivityQuiet}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding View.HasActivity}" Value="True">
+                <Setter Property="Source" Value="{StaticResource TabActivityNew}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
     <!-- The x inside a tab pill: closes that tab. 18 px, inside the pill's hit area. -->
     <Style x:Key="TabClose" TargetType="Button">
         <Setter Property="Width" Value="18" />

@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 54 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 68, with the 14 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 55 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 69, with the 14 long-running core tests
 ```
 
 The two tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
@@ -86,6 +86,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Closing the last tab leaves a fresh tab with an empty form and the host field focused; the app does not quit | `Closing_the_last_tab_leaves_a_fresh_tab` |
 | Dragging a pill reorders the tabs and the window's own order (closing picks the new neighbour); past the end it lands first or last; a drag does not select; a press on × that moves reorders nothing; a click and then a hover along the strip drags nothing; a tab closed while a pill is held ends the drag with nothing moved and the app up | `Tab_pills_reorder_by_dragging` |
 | Many tabs: the pill titles shrink evenly down to 40 DIP and the strip then scrolls, keeping the active pill in view; `+` stays on screen inside the window and left of the caption buttons at 12 and 13 tabs, at 1278 × 800 and at 900 × 520 | `Many_tabs_keep_the_new_tab_button_reachable` |
+| A background SSH tab that prints on its normal screen marks its pill `off · new output` and shows a dot; the active tab stays `on` and is `off` when it is not the marked one; activating the marked tab clears it; a full-screen program's alternate-screen redraws do not mark it; a new tab has no dot | `A_background_tab_shows_new_output` |
 | The drawer opens from the `>_ ssh` corner over the running session (its left edge, below the header, 300 DIP wide, as tall as the content area) and closes with Escape and with the corner; the terminal has the keyboard again; a new tab closes it; the session keeps its size and the server sees no WINCH | `Drawer_opens_over_a_session_without_resizing_it` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
@@ -113,7 +114,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | RDP from the form: the protocol shows the RDP settings and hides the SSH fields, port 22 becomes 3389 only while it is the default, an empty user asks `login as`, the password is asked and saved under `rdp:user@host:port`, never the SSH target; an unsaved form never uses the stored credential | `Rdp_form_asks_and_an_unsaved_form_keeps_its_credential` |
 | An RDP connection to a closed port shows the control's description with a `failed` pill, returns to the connect screen and re-enables Connect | `Rdp_a_refused_connection_says_why` |
 | RDP clipboard/printers/audio/keys round-trip through the form | `Rdp_settings_are_saved_from_the_form` |
-| An RDP tab fits the tab: the status size is even, at least 200 and matches the remote display; a resize changes both; closing it, the only tab, asks and leaves a fresh tab, the app up | `Rdp_opens_a_saved_session_and_fits_the_tab` |
+| An RDP tab fits the tab: the status size is even, at least 200 and matches the remote display; a resize changes both; it shows no activity dot; closing it, the only tab, asks and leaves a fresh tab, the app up | `Rdp_opens_a_saved_session_and_fits_the_tab` |
 | A window resized while an RDP tab is still connecting (the certificate question is up) is fitted once the desktop connects, in place, and the remote display matches | `Rdp_a_resize_while_connecting_is_fitted_once_connected` |
 | An RDP tab through an SSH jump: the jump's host key is asked first, then the certificate; the status ends `via modern (:port)`; closing the tab closes the tunnel | `Rdp_through_an_ssh_session` |
 | An RDP jump that is not an SSH session is refused; a password jump with no saved password is named | `An_rdp_jump_must_be_a_saved_ssh_session_with_a_password` |
@@ -180,6 +181,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | **R** `Cursor_blink_follows_the_windows_animation_setting` |
 | The window's minimum is 900 × 520 and the form and status line fit | `Minimum_window_fits_the_connect_row_and_status_line` |
 | Mode tracking (mouse, SGR, bracketed paste, alternate screen), mouse encodings, UTF-8 split across reads, the paste filter | `TerminalBridgeTests` |
+| Activity is signalled once per transition, for text printed on the normal screen only: a flood raises one event, alternate-screen redraws and the app's own text raise none, a chunk that switches screens counts only its normal-screen text, and a tab being watched raises nothing until it is left | `TerminalBridgeTests` (`Normal_screen_output_signals_activity_once`, `A_tab_being_watched_raises_nothing_until_it_is_left`, `Alternate_screen_output_is_not_activity`, `A_chunk_that_switches_screens_counts_only_text_on_the_normal_one`, `The_apps_own_text_is_not_activity`) |
+| A truncated title's scroll, in a real window laid out like the pill: it survives its own layout change, lays the title out at its full drawn width, travels exactly the hidden part (Display text), and stops when the slot width changes | `TitleScrollerTests` |
 | Delivered output is not retained | `LiveTests.Delivered_output_is_not_retained_by_the_session` |
 
 `smoke.ps1` checks the published exe's window, accessible names and empty
@@ -271,6 +274,8 @@ keep your own `known_hosts` untouched, start the exe with
       reaches it rather than the shell.
 - [ ] **150 % DPI** and moving between monitors with different scaling: text
       and 1 px borders stay crisp, fonts from the settings card included.
+- [ ] **The activity dot's look at 100 % and 150 %:** 6 px, an `Ok` ring while quiet, a filled `Acc` dot for new output, 6 px before the title and 6 px from it; it is legible against both a quiet and the active pill.
+- [ ] **A truncated tab title's hover scroll:** after 0.7 s it runs left at 60 px/s to the end, pauses 1 s, runs back, pauses, and repeats while the pointer stays; leaving the pill or pressing or dragging it stops at once and restores the `…`; a title that fits never moves; after a tab is dragged to a new place its title still scrolls; with Windows' animation effects off nothing moves and the tooltip shows the full name.
 - [ ] **A screen reader** reads the folder, row and field names.
 - [ ] **Window chrome:** snap (`Win+Left/Right`), the system menu
       (`Alt+Space`), `Alt+F4` with connected tabs asks.

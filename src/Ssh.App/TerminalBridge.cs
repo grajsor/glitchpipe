@@ -82,6 +82,16 @@ public sealed class VtModes
     /// <summary>On the alternate screen (47, 1047, 1049): vim, less, top.</summary>
     public bool AlternateScreen { get; private set; }
 
+    /// <summary>
+    /// Whether the last feed printed text while the normal screen was active.
+    /// <see cref="ResetPrintedOnNormalScreen"/> starts the check for a chunk;
+    /// it stays set across a switch to the alternate screen within that chunk.
+    /// </summary>
+    public bool PrintedOnNormalScreen { get; private set; }
+
+    /// <summary>Starts a new output chunk's check for normal-screen text.</summary>
+    public void ResetPrintedOnNormalScreen() => PrintedOnNormalScreen = false;
+
     public void Feed(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -96,6 +106,12 @@ public sealed class VtModes
                 if (_state == State.Ground)
                 {
                     int escape = rest.IndexOf('\u001b');
+                    ReadOnlySpan<char> plain = escape < 0 ? rest : rest[..escape];
+                    if (!AlternateScreen && PrintsSomething(plain))
+                    {
+                        PrintedOnNormalScreen = true;
+                    }
+
                     if (escape < 0)
                     {
                         return;
@@ -108,6 +124,20 @@ public sealed class VtModes
                 rest = rest[1..];
             }
         }
+    }
+
+    /// <summary>Whether a run of Ground text has a character the terminal prints.</summary>
+    private static bool PrintsSomething(ReadOnlySpan<char> text)
+    {
+        foreach (char c in text)
+        {
+            if (c >= ' ' && c != '\u007f' && (c < '\u0080' || c > '\u009f'))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void Step(char c)
@@ -493,8 +523,16 @@ public sealed class TerminalBridge : ITerminalConnection
     private readonly Lock _gate = new();
     private long _echoSent;
     private char _echoKey;
+    private int _activity;
 
     public event EventHandler<TerminalOutputEventArgs>? TerminalOutput;
+
+    /// <summary>
+    /// The remote printed text on the normal screen, raised once until
+    /// <see cref="ClearActivity"/> resets it. Raised on the session's reader
+    /// thread, so the tab only queues UI work once per transition.
+    /// </summary>
+    public event Action? ActivityArrived;
 
     /// <summary>The control's grid changed: columns, rows.</summary>
     public event Action<uint, uint>? Resized;
@@ -518,8 +556,23 @@ public sealed class TerminalBridge : ITerminalConnection
             text = new string(chars, 0, count);
         }
 
+        Modes.ResetPrintedOnNormalScreen();
         Show(text);
+        if (Modes.PrintedOnNormalScreen && Interlocked.Exchange(ref _activity, 1) == 0)
+        {
+            ActivityArrived?.Invoke();
+        }
     }
+
+    /// <summary>The tab was left: the next normal-screen output raises the event again.</summary>
+    public void ClearActivity() => Interlocked.Exchange(ref _activity, 0);
+
+    /// <summary>
+    /// The tab is being watched: its output is seen as it arrives, so nothing is
+    /// raised (no UI round-trip, not even one at a time) until
+    /// <see cref="ClearActivity"/> when the tab is left.
+    /// </summary>
+    public void MarkActivitySeen() => Interlocked.Exchange(ref _activity, 1);
 
     /// <summary>Text for the terminal that did not come from the remote.</summary>
     public void Show(string text)

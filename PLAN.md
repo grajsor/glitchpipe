@@ -939,7 +939,27 @@ as leaving the page did. A missing or invalid file means the defaults.
   evenly with the space available, down to 40 px. Below that the strip scrolls
   sideways — the wheel over it, the selected tab's pill brought into view, no
   scroll bar drawn — so `+` stays reachable at the strip's right end however
-  many tabs are open. A trimmed title keeps the full name as its tooltip.
+  many tabs are open. A truncated title scrolls on hover: after 0.7 s it moves
+  left at 60 px/s until its end shows, pauses 1 s, returns at 60 px/s and
+  pauses again while the pointer stays; leaving the pill or pressing it stops
+  the scroll at once and restores the `…`. A title that fits never moves. With
+  Windows' animation effects off it never moves and the full name stays as its
+  tooltip; with them on the tooltip goes (the scroll shows the name).
+- **Activity dot:** a connected SSH tab has a 6 px dot before its title, 6 px
+  from it. Quiet is a 1 px `Ok` ring; a tab that is not active and has received
+  remote output on its **normal screen** shows a filled `Acc` dot. Output that
+  only reaches the alternate screen (vim, less, htop, tmux) does not count, and
+  neither does text the app writes itself (`[connection lost …]`). The active
+  tab never lights, because you are looking at it; making a tab active clears
+  its dot. A new, connecting, closed or failed tab, and an RDP tab, have no dot
+  (their state word is enough). The pill's `ItemStatus` carries it too, as
+  `off · new output` beside the active tab's `on` and a quiet tab's `off`.
+  The signal is raised once per transition by the terminal bridge's reader
+  thread (6), so a flood in a background tab only queues one UI dispatch, and
+  the active tab marks its output seen as it arrives, so a flood in the tab
+  being watched raises nothing at all. Which programs take the alternate
+  screen is theirs to decide: htop does, while procps `top` redraws the normal
+  screen, so a background `top` lights the dot.
 - **A new tab is a launcher:** a tab made by `+`, `Ctrl+Shift+T`, the app
   starting without startup sessions, or the last tab closing opens the drawer
   (4.2) with its filter focused when `sessions.json` reads and has at least one
