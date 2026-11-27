@@ -297,6 +297,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// <see cref="RefreshFocus"/> may be about to move focus to the target,
     /// and WPF cannot focus a control that is not shown.
     /// </summary>
+    /// <summary>A network key is opened only when the user says so; Cancel is the default.</summary>
+    private Task<bool> AskNetworkKeyAsync(string path)
+    {
+        if (Window.GetWindow(this) is not MainWindow window)
+        {
+            return Task.FromResult(false);
+        }
+
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.Ask(
+            $"the key is on a network share ({path}) · open it?",
+            "Open",
+            () => answer.TrySetResult(true),
+            () => answer.TrySetResult(false));
+        return answer.Task;
+    }
+
     private void AskIn(Control field)
     {
         _askedField = field;
@@ -1365,6 +1382,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 Kind = AuthKind.Key,
                 KeyPath = keyPath,
             };
+        }
+
+        if (auth.Kind == AuthKind.Key && auth.KeyPath.Length > 0)
+        {
+            PathKind kind = PathKinds.Of(auth.KeyPath);
+            if (kind == PathKind.Device)
+            {
+                ShowConnectScreen();
+                ShowMessage($"key path not supported: {auth.KeyPath}", "Bad");
+                KeyPathField.Focus();
+                return false;
+            }
+
+            if (kind == PathKind.Network && !await AskNetworkKeyAsync(auth.KeyPath))
+            {
+                ShowConnectScreen();
+                ShowMessage("connect cancelled", "Dim");
+                return false;
+            }
         }
 
         _connectCancel?.Cancel();

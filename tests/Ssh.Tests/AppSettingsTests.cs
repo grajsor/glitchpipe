@@ -9,6 +9,15 @@ namespace Ssh.Tests;
 public sealed class AppSettingsTests
 {
     [TestMethod]
+    [DataRow(@"C:\x\font.ttf")]
+    [DataRow("file:///x")]
+    [DataRow(@"\\server\font.ttf")]
+    public void A_font_must_be_a_family_name(string font) => Assert.IsFalse(AppSettings.IsFontName(font), font);
+
+    [TestMethod]
+    public void A_font_family_name_is_fine() => Assert.IsTrue(AppSettings.IsFontName("Cascadia Mono"));
+
+    [TestMethod]
     public void Settings_round_trip_and_a_bad_file_means_the_defaults()
     {
         string path = Path.Combine(Path.GetTempPath(), "ssh-settings-" + Guid.NewGuid().ToString("N") + ".json");

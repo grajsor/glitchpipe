@@ -151,7 +151,12 @@ public sealed record AppSettings
     }
 
     public static bool IsFontName(string name) =>
-        name.Trim().Length is > 0 and <= 100 && !name.Any(char.IsControl) && !name.Contains(',', StringComparison.Ordinal);
+        name.Trim().Length is > 0 and <= 100 &&
+        !name.Any(char.IsControl) &&
+        !name.Contains(',', StringComparison.Ordinal) &&
+        !name.Contains('\\', StringComparison.Ordinal) &&
+        !name.Contains('/', StringComparison.Ordinal) &&
+        !name.Contains(':', StringComparison.Ordinal);
 
     /// <summary>Puts <see cref="InterfaceFont"/> into the app's <c>Mono</c> resource, with Theme.xaml's fallbacks.</summary>
     public void ApplyInterfaceFont()

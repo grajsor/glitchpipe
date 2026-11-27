@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private readonly ExportSheet _exportContent;
     private SessionView? _active;
     private Action? _onConfirm;
+    private Action? _onCancel;
     private bool _closeConfirmed;
     private bool _openingOverlay;
     private string _announcedQuestion = string.Empty;
@@ -457,9 +458,12 @@ public partial class MainWindow : Window
     /// <paramref name="onYes"/> runs only for the action button; Cancel (the
     /// default, and Escape) drops it. A new question replaces a pending one.
     /// </summary>
-    public void Ask(string question, string yes, Action onYes)
+    public void Ask(string question, string yes, Action onYes, Action? onCancel = null)
     {
+        Action? replaced = _onCancel;
         _onConfirm = onYes;
+        _onCancel = onCancel;
+        replaced?.Invoke();
         ConfirmText.Text = question;
         AutomationProperties.SetHelpText(ConfirmText, question);
         ConfirmYesButton.Content = yes;
@@ -481,19 +485,26 @@ public partial class MainWindow : Window
     private void ConfirmYes_Click(object sender, RoutedEventArgs e)
     {
         Action? onYes = _onConfirm;
+        _onConfirm = null;
+        _onCancel = null;
         HideConfirm();
         onYes?.Invoke();
     }
 
     private void ConfirmCancel_Click(object sender, RoutedEventArgs e)
     {
+        Action? onCancel = _onCancel;
+        _onConfirm = null;
+        _onCancel = null;
         HideConfirm();
+        onCancel?.Invoke();
         _active?.RefreshFocus();
     }
 
     private void HideConfirm()
     {
         _onConfirm = null;
+        _onCancel = null;
         _announcedQuestion = string.Empty;
         ConfirmBar.Visibility = Visibility.Collapsed;
     }

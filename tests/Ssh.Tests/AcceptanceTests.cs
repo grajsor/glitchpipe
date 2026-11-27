@@ -1772,6 +1772,26 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_network_key_path_asks_before_opening()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 4, "folders": [], "sessions": [
+              { "name": "net", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": "\\\\127.0.0.1\\nope\\key", "terminal": "xterm-256color" } ] }
+            """);
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("net");
+
+        string question = await app.WaitConfirmAsync();
+        Assert.AreEqual(@"the key is on a network share (\\127.0.0.1\nope\key) · open it?", question);
+        await app.WaitFocusAsync("ConfirmCancelButton", "Cancel is the default");
+        app.ConfirmCancel();
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form back");
+        Assert.AreEqual("connect cancelled", app.Text("MessageLine"));
+        Assert.IsNull(app.Dialog(), "no system dialog");
+    }
+
+    [TestMethod]
     public async Task Forwards_beyond_loopback_are_shown_and_warned()
     {
         await using AppDriver app = await StartAsync();

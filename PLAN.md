@@ -67,7 +67,12 @@ The form's authentication `method` is one of:
   passphrase is never asked (the match is by public key: the `.pub` beside
   the file, else the key file's clear header; only that key is offered, not
   the agent's others; no agent costs no wait). Otherwise an encrypted key asks for
-  its passphrase in place, naming the file. A certificate is found as OpenSSH
+  its passphrase in place, naming the file. A key path on a network share
+  (`\\server\…`, `//server/…`) asks in the header bar first:
+  `the key is on a network share (…) · open it?`, Cancel the default; a
+  device path (`\\?\`, `\\.\`) is refused with
+  `key path not supported: …`; a local or `~/` path is unchanged. A
+  certificate is found as OpenSSH
   finds it, `<key>-cert.pub` beside the key, and offered before the plain
   key; one that certifies another key says `… -cert.pub does not certify …`.
 - **agent:** the keys an SSH agent holds; the agent signs and no key leaves
@@ -771,7 +776,10 @@ Every source is only read, never written, and nothing in it is executed.
 - **Folder field:** the folder for sessions that come without one; a session
   that brings its folder keeps it.
 - **Notes:** a key file that does not exist on this machine is noted (`key not
-  found here`) and can still be imported.
+  found here`) and can still be imported. A network key path is never opened
+  or checked by the preview: it is noted
+  `key path is on a network share · not checked here`, and a device path is
+  `key path not supported: …`.
 
 #### `~/.ssh/config`
 
@@ -897,7 +905,7 @@ file was written.
 | `interfaceFont` | Cascadia Mono | one installed monospace family; Theme.xaml's fallbacks stay behind it |
 | `terminalFont`, `terminalFontSize` | Cascadia Mono, 10 | a monospace family; 6–36 pt |
 | `tabTitle` | `name` | what a tab pill says: `userAtHost`, `userAtName`, `name` (the saved session's name, as SecureCRT) or `host`; a tab with no saved session (a target typed into the form) shows `user@host` in the name modes |
-| `tabFont`, `tabFontWidth` | Bahnschrift, `condensed` | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it |
+| `tabFont`, `tabFontWidth` | Bahnschrift, `condensed` | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it. A font is a family name: `\`, `/` and `:` (and URI schemes) are refused as `font must be a font family name` |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
