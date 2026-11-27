@@ -748,6 +748,73 @@ public sealed partial class AcceptanceTests
         throw new TimeoutException("the expected tab did not become active");
     }
 
+    /// <summary>The activity dot inside a pill is in the UI Automation tree and visible.</summary>
+    private static bool HasActivityDot(AutomationElement pill)
+    {
+        AutomationElement? dot = pill.FindFirst(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "TabActivityDot"));
+        return dot is { Current.IsOffscreen: false };
+    }
+
+    [TestMethod]
+    public async Task A_background_tab_shows_new_output()
+    {
+        (AppDriver app, Term first) = await ConnectedAsync();
+        await using (app)
+        {
+            app.Invoke("NewTabButton");
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 2 && app.Text("StatusLine") == "not connected",
+                Short,
+                "a new active tab");
+            StringAssert.StartsWith(await app.ConnectAsync(Modern, password: Password), "connected");
+            Term second = await app.ActiveTerminalAsync();
+
+            // A prints after a delay while B is the active tab.
+            AppDriver.Click(app.Pills()[0]);
+            await WaitActiveAsync(app, first);
+            await first.RunAsync("PS1='$ '; sleep 3; echo done-42");
+            await first.WaitForAsync("sleep 3; echo done-42");
+            AppDriver.Click(app.Pills()[1]);
+            await WaitActiveAsync(app, second);
+
+            await AppDriver.WaitAsync(
+                () => app.Pills()[0].Current.ItemStatus == "off · new output",
+                TimeSpan.FromSeconds(10),
+                "the background tab's new output");
+            Assert.AreEqual("on", app.Pills()[1].Current.ItemStatus, "the active tab is on");
+            Assert.IsTrue(HasActivityDot(app.Pills()[0]), "the background tab shows its dot");
+
+            // Looking at it clears the mark.
+            AppDriver.Click(app.Pills()[0]);
+            await WaitActiveAsync(app, first);
+            await AppDriver.WaitAsync(
+                () => app.Pills()[0].Current.ItemStatus == "on",
+                Short,
+                "the mark to clear on activation");
+            Assert.AreEqual("off", app.Pills()[1].Current.ItemStatus, "B is only off, not new output");
+
+            // A full-screen program redraws the alternate screen; that is not
+            // output to read on the normal screen, however long it runs. htop
+            // (unlike this top) really holds the alternate screen.
+            await first.RunAsync("htop -d 5");
+            await first.WaitForAsync("Tasks");
+            AppDriver.Click(app.Pills()[1]);
+            await WaitActiveAsync(app, second);
+            await Task.Delay(TimeSpan.FromSeconds(6));
+            Assert.AreEqual("off", app.Pills()[0].Current.ItemStatus, "htop's redraws are not activity");
+
+            // A tab that is not a connected SSH session has no dot.
+            app.Invoke("NewTabButton");
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 3 && app.Text("StatusLine") == "not connected",
+                Short,
+                "a fresh tab");
+            Assert.IsFalse(HasActivityDot(app.Pills()[2]), "a new tab has no dot");
+        }
+    }
+
     /// <summary>
     /// WPF's Clipboard is STA-only. The test host can be MTA, so every touch
     /// goes through a short-lived STA thread.
@@ -3503,6 +3570,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(0, Height % 2, "the height is even");
         Assert.IsTrue(Width >= 200 && Height >= 200, $"{Width}×{Height} is clamped to at least 200×200");
         Assert.AreEqual($"{Width}x{Height}", Fixture("rdp_size.sh").Trim(), "the remote desktop has the tab's size");
+        Assert.IsFalse(HasActivityDot(app.Pills()[0]), "an RDP tab has no activity dot");
 
         app.Resize(1100, 800);
         (int NewWidth, int NewHeight) = await WaitForRdpSizeAsync(app, (Width, Height), TimeSpan.FromSeconds(15));

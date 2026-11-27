@@ -37,6 +37,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private string _badgeText = string.Empty;
     private Brush _badgeBrush = Brushes.Gray;
     private bool _hasBadge;
+    private bool _hasActivity;
     private bool _isActive;
     private bool _connected;
     private bool _connecting;
@@ -116,6 +117,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         _bridge.Resized += OnTerminalResized;
         _bridge.InputWithoutSession += OnInputWithoutSession;
+        _bridge.ActivityArrived += OnActivityArrived;
 
         LoadRecent();
         LoadKeys();
@@ -164,14 +166,44 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         get => _isActive;
         set
         {
-            if (Set(ref _isActive, value) && !value)
+            if (Set(ref _isActive, value))
             {
-                PasteBox.IsOpen = false;
+                if (!value)
+                {
+                    PasteBox.IsOpen = false;
+                }
+                else
+                {
+                    // You are looking at the tab now: old output is not news.
+                    HasActivity = false;
+                    _bridge.ClearActivity();
+                }
+
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
             }
         }
     }
 
     public bool IsConnected => _connected;
+
+    /// <summary>New normal-screen output arrived while this tab was not active.</summary>
+    public bool HasActivity
+    {
+        get => _hasActivity;
+        private set
+        {
+            if (Set(ref _hasActivity, value))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
+            }
+        }
+    }
+
+    /// <summary>The dot is for a connected SSH tab; RDP and every other state show their word.</summary>
+    public bool ShowsActivityDot => _connected && _rdpView is null;
+
+    /// <summary>The pill's UI Automation status (PLAN.md 7).</summary>
+    public string PillStatus => IsActive ? "on" : HasActivity ? "off · new output" : "off";
 
     public bool IsNewTab => !_connected && !_connecting &&
         string.IsNullOrWhiteSpace(TargetField.Text) && _linkedSession is null;
@@ -990,6 +1022,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _disposed = true;
         StopReconnect();
         _connected = false;
+        HasActivity = false;
+        _bridge.ClearActivity();
         _bridge.Session = null;
         if (_mouseFilter is not null)
         {
@@ -1377,6 +1411,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _bridge.Session = session;
         _connected = true;
         _connecting = false;
+        HasActivity = false;
+        _bridge.ClearActivity();
+        RefreshActivityDot();
         StopBusy();
         ConnectButton.IsEnabled = true;
         PasswordField.Clear();
@@ -1558,6 +1595,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             _connected = true;
             _connecting = false;
+            HasActivity = false;
+            _bridge.ClearActivity();
+            RefreshActivityDot();
             ConnectButton.IsEnabled = true;
             StopBusy();
             ClearBadge();
@@ -1597,6 +1637,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         _connected = false;
         _connecting = false;
+        HasActivity = false;
+        _bridge.ClearActivity();
+        RefreshActivityDot();
         ConnectButton.IsEnabled = true;
         StopBusy();
         if (end.Failed)
@@ -2461,6 +2504,44 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     // ------------------------------------------------------------------- state
 
+    /// <summary>
+    /// The session's reader thread says normal-screen output arrived. Only the
+    /// first chunk after a clear reaches here; the tab queues one UI item for
+    /// it and an active tab just clears the flag (PLAN.md 6 "Output path").
+    /// </summary>
+    private void OnActivityArrived()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        // Reading the flag on the reader thread too keeps output that arrived
+        // while the tab was active from lighting it after a switch away: a
+        // queued event for an active tab only clears the bridge.
+        bool wasActive = IsActive;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (wasActive || IsActive)
+            {
+                _bridge.ClearActivity();
+            }
+            else
+            {
+                HasActivity = true;
+            }
+        });
+    }
+
+    /// <summary>The dot follows connecting, disconnecting and the RDP surface.</summary>
+    private void RefreshActivityDot() =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsActivityDot)));
+
     private void OnSessionClosed(string reason)
     {
         if (_disposed)
@@ -2479,6 +2560,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _session = null;
             _bridge.Session = null;
             _connected = false;
+            HasActivity = false;
+            _bridge.ClearActivity();
+            RefreshActivityDot();
             if (session is not null)
             {
                 _ = DisposeSessionAsync(session);
