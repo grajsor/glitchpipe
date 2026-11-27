@@ -191,6 +191,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | `Ctrl`+wheel zooms the font (a plain wheel does not) and the server gets the new grid | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | **R** `Cursor_blink_follows_the_windows_animation_setting` |
 | The window's minimum is 900 × 520 and the form and status line fit; warnings come first, the visible fingerprint is short, and the full line with the full fingerprint is in `HelpText` | `Minimum_window_fits_the_connect_row_and_status_line` |
+| The window opens at its saved `window.json` bounds, writes a resize on close, and the second start uses it; an off-screen or tiny rectangle falls back/clamps | `The_window_comes_back_where_it_was`, `WindowPlacementTests` |
 | Mode tracking (mouse, SGR, bracketed paste, alternate screen), mouse encodings, UTF-8 split across reads, the paste filter; a bounded parameter buffer and a colour fast path | `TerminalBridgeTests` (`A_long_parameter_run_is_bounded`, `A_colour_sequence_is_not_buffered`, `A_long_DECSET_is_dropped_whole`) |
 | Activity is signalled once per transition, for text printed on the normal screen only: a flood raises one event, alternate-screen redraws and the app's own text raise none, a chunk that switches screens counts only its normal-screen text, and a tab being watched raises nothing until it is left | `TerminalBridgeTests` (`Normal_screen_output_signals_activity_once`, `A_tab_being_watched_raises_nothing_until_it_is_left`, `Alternate_screen_output_is_not_activity`, `A_chunk_that_switches_screens_counts_only_text_on_the_normal_one`, `The_apps_own_text_is_not_activity`) |
 | A truncated title's scroll (with Windows' animation effects on or off), in a real window laid out like the pill: it survives its own layout change, lays the title out at its full drawn width, travels exactly the hidden part (Display text), and stops when the slot width changes | `TitleScrollerTests` |
@@ -288,6 +289,10 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **The activity dot's look at 100 % and 150 %:** 6 px, an `Ok` ring while quiet, a filled `Acc` dot for new output, 6 px before the title and 6 px from it; it is legible against both a quiet and the active pill.
 - [ ] **A truncated tab title's hover scroll:** after 0.7 s it runs left at 60 px/s to the end, pauses 1 s, runs back, pauses, and repeats while the pointer stays; leaving the pill or pressing or dragging it stops at once and restores the `…`; a title that fits never moves; after a tab is dragged to a new place its title still scrolls; it scrolls the same with Windows' animation effects off (as in a Remote Desktop session), and the pill has no tooltip.
 - [ ] **A screen reader** reads the folder, row and field names.
+- [ ] **Window placement:** at 150 % DPI and on a second monitor, move and
+      maximize the window, close and restart; it comes back there. Unplug the
+      monitor while it is away and restart: the window is visible on the
+      remaining screen.
 - [ ] **NVDA announcements:** an asking tab, a lost connection and the header
       question are each announced once; a flood in the terminal does not
       announce per chunk. (The managed UI Automation client on this .NET

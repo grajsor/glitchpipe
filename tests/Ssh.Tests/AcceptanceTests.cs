@@ -978,6 +978,42 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task The_window_comes_back_where_it_was()
+    {
+        File.WriteAllText(Path.Combine(_directory, "window.json"), """{"Left":100,"Top":100,"Width":1000,"Height":600,"Maximized":false}""");
+        await using (AppDriver app = await StartAsync())
+        {
+            double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+            Rect bounds = app.Window.Current.BoundingRectangle;
+            Assert.AreEqual(100 * scale, bounds.Left, 2, "the saved left");
+            Assert.AreEqual(100 * scale, bounds.Top, 2, "the saved top");
+            Assert.AreEqual(1000 * scale, bounds.Width, 2, "the saved width");
+            Assert.AreEqual(600 * scale, bounds.Height, 2, "the saved height");
+
+            app.Resize(1100, 650);
+            await AppDriver.WaitAsync(
+                () => Math.Abs(app.Window.Current.BoundingRectangle.Width - (1100 * scale)) <= 2,
+                Short,
+                "the resized window");
+            app.Close();
+            await AppDriver.WaitAsync(() => app.HasExited, Short, "the window to close");
+        }
+
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(Path.Combine(_directory, "window.json"))))
+        {
+            Assert.AreEqual(1100, document.RootElement.GetProperty("Width").GetDouble(), 2);
+            Assert.AreEqual(650, document.RootElement.GetProperty("Height").GetDouble(), 2);
+        }
+
+        await using (AppDriver app = await StartAsync())
+        {
+            double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+            Assert.AreEqual(1100 * scale, app.Window.Current.BoundingRectangle.Width, 2, "the second start uses the saved size");
+            Assert.AreEqual(650 * scale, app.Window.Current.BoundingRectangle.Height, 2, "the second start uses the saved height");
+        }
+    }
+
+    [TestMethod]
     public async Task Minimum_window_fits_the_connect_row_and_status_line()
     {
         await using AppDriver app = await StartAsync();

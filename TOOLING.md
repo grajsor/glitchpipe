@@ -232,7 +232,7 @@ xrdp desktop's size), `rdp_end.sh` (ends sshtest's X session like a log-off),
 
 Each test gets its own folder, and the app is pointed at it, so nothing of
 yours is read or written: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
-`SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_CREDENTIAL_PREFIX` (Credential
+`SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CREDENTIAL_PREFIX` (Credential
 Manager entries are stored as `ssh-test-<folder>:` and deleted when the test's app
 is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent` pipe, or none).
 The clipboard is snapshotted around the tests that use it.

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
@@ -815,6 +816,15 @@ public partial class MainWindow : Window
                     Close();
                 });
             return;
+        }
+
+        try
+        {
+            WindowPlacement.Save(WindowPlacement.FromWindow(this));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A window position is a convenience; closing must not fail on it.
         }
 
         foreach (SessionView tab in Tabs.ToArray())

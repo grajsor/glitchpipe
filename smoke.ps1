@@ -67,6 +67,24 @@ if (-not (Test-Path -LiteralPath $Exe)) {
 $Exe = (Resolve-Path -LiteralPath $Exe).Path
 Write-Host "smoke: $Exe"
 
+# Isolate the smoke run from the user's saved sessions, keys and window state.
+$profileDir = Join-Path ([IO.Path]::GetTempPath()) ('ssh-smoke-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
+$isolated = @{
+    SSH_SESSIONS  = Join-Path $profileDir 'sessions.json'
+    SSH_SETTINGS  = Join-Path $profileDir 'settings.json'
+    SSH_RECENT    = Join-Path $profileDir 'recent.json'
+    SSH_KNOWN_HOSTS = Join-Path $profileDir 'known_hosts'
+    SSH_KEY_DIR   = Join-Path $profileDir 'keys'
+    SSH_CONFIG    = Join-Path $profileDir 'config'
+    SSH_WINDOW    = Join-Path $profileDir 'window.json'
+}
+$before = @{}
+foreach ($name in $isolated.Keys) {
+    $before[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+    [Environment]::SetEnvironmentVariable($name, $isolated[$name], 'Process')
+}
+
 $process = Start-Process -FilePath $Exe -PassThru
 try {
     $window = $null
@@ -151,6 +169,12 @@ finally {
     if (-not $process.HasExited) {
         Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
     }
+
+    foreach ($name in $isolated.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $before[$name], 'Process')
+    }
+
+    Remove-Item -LiteralPath $profileDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host ''

@@ -912,6 +912,14 @@ file was written.
 | `rightClickPastes` | false | a plain right-click pastes too (`Shift`+right-click always does) |
 | `editMultiLinePaste` | true | a paste with a line break opens the paste box first |
 
+The window's normal bounds and maximized state live in
+`%APPDATA%\ssh\window.json`, not in `settings.json`: they are state, not a
+choice. They are written on close through `SafeFile` and read at start; a
+rectangle mostly off every monitor falls back to the centred 1280 × 840
+default on the primary work area, and a size below 900 × 520 is raised to it.
+A missing or bad file means the default; `--size` still wins. The test seam is
+`SSH_WINDOW`.
+
 `Save` validates, writes and applies at once: the interface font through the
 dynamic `Mono` resource, the terminal default to every tab without its own,
 the tab title and tab font to every tab (`TabFont`, `TabFontStretch`), copy and
