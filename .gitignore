@@ -5,3 +5,5 @@ tests/sshd/out/
 *.user
 /Ssh.App.exe
 external/sshnet/packages/
+# The terminal control is built once and committed (external/terminal/build.ps1).
+!external/terminal/bin/

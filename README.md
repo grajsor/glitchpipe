@@ -366,8 +366,9 @@ question about a server's unknown host key.
   log or a message, and password boxes are cleared after use.
 - **Paste** is filtered like Windows Terminal, so pasted text cannot carry an
   escape sequence.
-- **The terminal's native binaries** are signed by Microsoft; a test checks it
-  on every run.
+- **The terminal control** is built here from Microsoft's source at a pinned
+  release (`external/terminal`); a test checks on every run that the app ships
+  exactly that build.
 
 The full set of decisions is in [PLAN.md](PLAN.md).
 
@@ -462,11 +463,15 @@ isolation and switches").
 **The terminal is the Windows Terminal control.**
 - **What it is:** Microsoft.Terminal.Wpf, the WPF control from the Windows
   Terminal codebase, with its native VT parser and renderer.
-- **Where it comes from:** `CI.Microsoft.Terminal.Wpf` 1.25.260303002 on
-  nuget.org. That package is a third-party repackage of Microsoft's CI build;
-  the binaries inside are Authenticode-signed by Microsoft Corporation, and
-  `TerminalBridgeTests.Terminal_binaries_are_signed_by_microsoft` checks that
-  on every test run.
+- **Where it comes from:** built from microsoft/terminal at the stable
+  release `v1.25.3131.0` with a small patch (`external/terminal/fkshh.patch`:
+  a settable history size, the word delimiters, scroll-to-bottom on typing,
+  and reading the selection without clearing it). Both DLLs, the managed
+  wrapper and the native control, are committed in `external/terminal/bin`
+  with their SHA-256 sums, so a normal build needs no C++ tools and no
+  package; `TerminalBridgeTests.Terminal_binaries_are_our_own_build` checks
+  the shipped files against the sums and that the patch's exports are there.
+  `check-updates.ps1` says when Microsoft releases a newer version.
 - **Why:** it is Windows Terminal's own parser and renderer in one process,
   and it uses less CPU and memory than Windows Terminal + ssh.exe
   (documentation/BENCHMARKS.md).

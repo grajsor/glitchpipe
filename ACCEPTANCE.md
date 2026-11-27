@@ -49,7 +49,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A new key type for a known host is announced as such, **No** default, nothing appended | **R** `A_new_key_type_for_a_known_host_is_announced_with_no_as_default` |
 | Key types known_hosts holds are negotiated first; `@revoked` wins (including a tab-separated marker); hashed and wildcard lines match; two parallel first connects write one line | `LiveTests` (`A_tab_separated_revoked_key_fails_hard`), `KnownHostsTests` (`Parallel_appends_write_one_line`) |
 | Only allow-listed algorithms are offered; compression only when asked; user keys never sign with SHA-1 | `AllowListTests`, `LiveTests.An_rsa_key_never_offers_sha1` |
-| The terminal binaries are signed by Microsoft | `TerminalBridgeTests.Terminal_binaries_are_signed_by_microsoft` |
+| The terminal binaries the app ships are exactly the committed build of microsoft/terminal (`external/terminal/bin/SHA256SUMS`), and the patch's four exports are there | `TerminalBridgeTests.Terminal_binaries_are_our_own_build` |
 | No password, passphrase or key material in `sessions.json` | `SavedSessionStoreTests.Serialized_file_has_no_secret_fields`, `Opening_a_session_connects_with_its_settings` |
 
 ## Authentication

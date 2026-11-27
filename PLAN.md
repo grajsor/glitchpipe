@@ -145,8 +145,9 @@ offered upstream; what upstream takes leaves it.
 - A paste is filtered like Windows Terminal: every C0/C1 control and DEL
   except tab, CR and LF is removed and LF becomes CR, so pasted text cannot
   carry an escape or a bracketed-paste marker.
-- The terminal's native binaries are Authenticode-signed by Microsoft; a test
-  checks it on every run.
+- The terminal control is built from Microsoft's source at a pinned release
+  with `external/terminal/fkshh.patch` and committed with its SHA-256 sums; a
+  test checks on every run that the shipped files are exactly that build.
 
 ## 3. Connecting
 

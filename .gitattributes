@@ -1,3 +1,7 @@
 * text=auto eol=lf
 tests/sshd/*.conf text eol=lf
 tests/sshd/*.sh text eol=lf
+# Microsoft's terminal source has CRLF lines; the patch must keep them byte for byte.
+external/terminal/fkshh.patch -text
+# The committed terminal control (external/terminal/build.ps1).
+external/terminal/bin/*.dll binary

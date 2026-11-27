@@ -3,8 +3,10 @@
 #
 # Read-only: it restores the solution (into obj/) and queries the network, and
 # writes nothing else. Reports a newer .NET SDK, a newer WindowsDesktop (WPF)
-# runtime pack, outdated NuGet packages, a stable BenchmarkDotNet, and the state
-# of dotnet/wpf#11842 (why IncludeAllContentForSelfExtract is needed).
+# runtime pack, outdated NuGet packages, a newer stable microsoft/terminal
+# release than the one external/terminal is built from, a stable
+# BenchmarkDotNet, and the state of dotnet/wpf#11842 (why
+# IncludeAllContentForSelfExtract is needed).
 #
 #   .\check-updates.ps1
 #   .\check-updates.ps1 -Quiet   # only updates, or one line saying there are none
@@ -156,21 +158,46 @@ try {
         Unknown 'no solution file to list packages for'
     } else {
         $raw = (& dotnet list $sln[0].FullName package --outdated 2>&1) -join "`n"
-        # SSH.NET comes from external/sshnet/packages, whose fkshh version always
-        # sorts below upstream's plain x.y.z on nuget.org. Not an update.
+        # SSH.NET and CI.Microsoft.Terminal.Wpf come from external/*/packages,
+        # whose fkshh versions sort below what nuget.org has. Not updates: the
+        # terminal control's own check is below.
         $rows = @(($raw -split "`r?`n") | Where-Object {
-            $_ -match '^\s*>\s' -and $_ -notmatch '>\s+SSH\.NET\s'
+            $_ -match '^\s*>\s' -and $_ -notmatch '>\s+(SSH\.NET|CI\.Microsoft\.Terminal\.Wpf)\s'
         })
         if ($rows.Count) {
             $rows | ForEach-Object { Note $_.Trim() }
             Want 'update the NuGet packages listed above (pin exact versions; keep the build warning-free)'
         } else {
-            Ok 'no package updates (SSH.NET is the local fkshh build and is ignored)'
+            Ok 'no package updates (SSH.NET and the terminal control are local fkshh builds and are ignored)'
         }
     }
 }
 catch {
     Unknown "could not list packages (run .\build.ps1 once so obj/ exists): $($_.Exception.Message)"
+}
+
+# --- The terminal control (external/terminal) --------------------------------
+# Built here from a pinned microsoft/terminal release and committed; rebuilt
+# only when Microsoft ships a newer stable release.
+Heading 'Terminal control (microsoft/terminal)'
+try {
+    $script = Join-Path $root 'external\terminal\build.ps1'
+    $m = [regex]::Match((Get-Content $script -Raw), "\`$Tag\s*=\s*'v([0-9.]+)'")
+    if (-not $m.Success) { throw "no `$Tag in $script" }
+    $pinned = [version]$m.Groups[1].Value
+    Note "pinned v$pinned (external/terminal/build.ps1)"
+    # releases/latest is the newest release that is neither a draft nor a prerelease.
+    $latest = Get-Json 'https://api.github.com/repos/microsoft/terminal/releases/latest'
+    $latestVersion = [version]($latest.tag_name -replace '^v', '')
+    Note "latest stable $($latest.tag_name), published $(([datetime]$latest.published_at).ToString('yyyy-MM-dd'))"
+    if ($latestVersion -gt $pinned) {
+        Want "microsoft/terminal $($latest.tag_name) is out: set `$Tag/`$Commit and a new `$Version in external\terminal\build.ps1 (and Ssh.App.csproj), run it (Visual Studio C++ UWP tools and SDK 10.0.26100; see TOOLING.md), check fkshh.patch still applies and the suite passes, then commit the new package"
+    } else {
+        Ok "v$pinned is the latest stable release"
+    }
+}
+catch {
+    Unknown "could not check the terminal control: $($_.Exception.Message)"
 }
 
 # --- BenchmarkDotNet --------------------------------------------------------

@@ -1,0 +1,162 @@
+diff --git a/src/cascadia/TerminalControl/HwndTerminal.cpp b/src/cascadia/TerminalControl/HwndTerminal.cpp
+index 2b32d77..2585def 100644
+--- a/src/cascadia/TerminalControl/HwndTerminal.cpp
++++ b/src/cascadia/TerminalControl/HwndTerminal.cpp
+@@ -39,6 +39,10 @@ HWND HwndTerminal::TsfDataProvider::GetHwnd()
+     return _terminal->GetHwnd();
+ }
+ 
++// fkshh: the history size for the next terminal; upstream's literal was 9001.
++static std::atomic<int> fkshhHistorySize{ 9001 };
++static constexpr int FkshhMaxHistory = 1'000'000;
++
+ RECT HwndTerminal::TsfDataProvider::GetViewport()
+ {
+     const auto hwnd = GetHwnd();
+@@ -303,7 +307,7 @@ HRESULT HwndTerminal::Initialize()
+ 
+     _renderEngine = std::move(engine);
+ 
+-    _terminal->Create({ 80, 25 }, 9001, *_renderer);
++    _terminal->Create({ 80, 25 }, fkshhHistorySize.load(), *_renderer);
+     _terminal->SetWriteInputCallback([=](std::wstring_view input) noexcept { _WriteTextToConnection(input); });
+     _terminal->SetCopyToClipboardCallback([=](wil::zwstring_view text) noexcept { _CopyTextToSystemClipboard(text, {}, {}); });
+     _renderer->EnablePainting();
+@@ -729,6 +733,78 @@ catch (...)
+     return false;
+ }
+ 
++HRESULT _stdcall FkshhSetHistorySize(int lines)
++{
++    if (lines < 1 || lines > FkshhMaxHistory)
++    {
++        return E_INVALIDARG;
++    }
++
++    fkshhHistorySize.store(lines);
++    return S_OK;
++}
++
++HRESULT _stdcall FkshhSetWordDelimiters(void* terminal, LPCWSTR delimiters)
++try
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal || !publicTerminal->_terminal || !delimiters)
++    {
++        return E_INVALIDARG;
++    }
++
++    const auto lock = publicTerminal->_terminal->LockForWriting();
++    publicTerminal->_terminal->FkshhSetWordDelimiters(delimiters);
++    return S_OK;
++}
++CATCH_RETURN()
++
++HRESULT _stdcall FkshhSetSnapOnInput(void* terminal, bool snap)
++try
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal || !publicTerminal->_terminal)
++    {
++        return E_INVALIDARG;
++    }
++
++    const auto lock = publicTerminal->_terminal->LockForWriting();
++    publicTerminal->_terminal->FkshhSetSnapOnInput(snap);
++    return S_OK;
++}
++CATCH_RETURN()
++
++// fkshh: TerminalGetSelection without clearing the selection; null when there is none.
++const wchar_t* _stdcall FkshhGetSelection(void* terminal)
++try
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal || !publicTerminal->_terminal)
++    {
++        return nullptr;
++    }
++
++    std::wstring selectedText;
++    {
++        const auto lock = publicTerminal->_terminal->LockForWriting();
++        if (!publicTerminal->_terminal->IsSelectionActive())
++        {
++            return nullptr;
++        }
++
++        auto bufferData = publicTerminal->_terminal->RetrieveSelectedTextFromBuffer(false);
++        selectedText = std::move(bufferData.plainText);
++    }
++
++    auto returnText = wil::make_cotaskmem_string_nothrow(selectedText.c_str());
++    return returnText.release();
++}
++catch (...)
++{
++    LOG_CAUGHT_EXCEPTION();
++    return nullptr;
++}
++
+ // Returns the selected text in the terminal.
+ const wchar_t* _stdcall TerminalGetSelection(void* terminal)
+ try
+diff --git a/src/cascadia/TerminalControl/HwndTerminal.hpp b/src/cascadia/TerminalControl/HwndTerminal.hpp
+index 68ffc73..a661e05 100644
+--- a/src/cascadia/TerminalControl/HwndTerminal.hpp
++++ b/src/cascadia/TerminalControl/HwndTerminal.hpp
+@@ -58,6 +58,14 @@ __declspec(dllexport) void _stdcall TerminalRegisterWriteCallback(void* terminal
+ __declspec(dllexport) void _stdcall TerminalSendKeyEvent(void* terminal, WORD vkey, WORD scanCode, WORD flags, bool keyDown);
+ __declspec(dllexport) void _stdcall TerminalSendCharEvent(void* terminal, wchar_t ch, WORD flags, WORD scanCode);
+ __declspec(dllexport) void _stdcall TerminalSetFocused(void* terminal, bool focused);
++
++// fkshh: the history size for terminals created after the call (process-wide),
++// the word delimiters and snap-on-input of one terminal, and the selection
++// read without clearing it.
++__declspec(dllexport) HRESULT _stdcall FkshhSetHistorySize(int lines);
++__declspec(dllexport) HRESULT _stdcall FkshhSetWordDelimiters(void* terminal, LPCWSTR delimiters);
++__declspec(dllexport) HRESULT _stdcall FkshhSetSnapOnInput(void* terminal, bool snap);
++__declspec(dllexport) const wchar_t* _stdcall FkshhGetSelection(void* terminal);
+ };
+ 
+ struct HwndTerminal : ::Microsoft::Console::Types::IControlAccessibilityInfo
+@@ -135,6 +143,9 @@ private:
+     friend void _stdcall TerminalSendCharEvent(void* terminal, wchar_t ch, WORD scanCode, WORD flags);
+     friend void _stdcall TerminalSetTheme(void* terminal, TerminalTheme theme, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
+     friend void _stdcall TerminalSetFocused(void* terminal, bool focused);
++    friend HRESULT _stdcall FkshhSetWordDelimiters(void* terminal, LPCWSTR delimiters);
++    friend HRESULT _stdcall FkshhSetSnapOnInput(void* terminal, bool snap);
++    friend const wchar_t* _stdcall FkshhGetSelection(void* terminal);
+ 
+     void _UpdateFont(int newDpi);
+     void _WriteTextToConnection(const std::wstring_view text) noexcept;
+diff --git a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def b/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
+index 60ce76f..4b0289f 100644
+--- a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
++++ b/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
+@@ -21,3 +21,9 @@ EXPORTS
+   TerminalTriggerResize
+   TerminalTriggerResizeWithDimension
+   TerminalUserScroll
++
++  ; fkshh
++  FkshhGetSelection
++  FkshhSetHistorySize
++  FkshhSetSnapOnInput
++  FkshhSetWordDelimiters
+diff --git a/src/cascadia/TerminalCore/Terminal.hpp b/src/cascadia/TerminalCore/Terminal.hpp
+index f333054..474e67c 100644
+--- a/src/cascadia/TerminalCore/Terminal.hpp
++++ b/src/cascadia/TerminalCore/Terminal.hpp
+@@ -216,6 +216,11 @@ public:
+     bool IsSelectionActive() const noexcept override;
+     bool IsBlockSelection() const noexcept override;
+     void ClearSelection() override;
++
++    // fkshh: what Windows Terminal sets from its settings (UpdateSettings),
++    // which the WPF control never calls. The caller holds the write lock.
++    void FkshhSetWordDelimiters(std::wstring_view delimiters) { _wordDelimiters = delimiters; }
++    void FkshhSetSnapOnInput(bool snap) noexcept { _snapOnInput = snap; }
+     void SelectNewRegion(const til::point coordStart, const til::point coordEnd) override;
+     til::point GetSelectionAnchor() const noexcept override;
+     til::point GetSelectionEnd() const noexcept override;

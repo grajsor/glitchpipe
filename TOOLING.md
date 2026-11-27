@@ -117,7 +117,25 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
   NuGet caches by id and version. Everything else comes from nuget.org at an
-  exact version: `CI.Microsoft.Terminal.Wpf` (the terminal control), MSTest.
+  exact version (MSTest), except the terminal control below.
+- **The terminal control** (`external/terminal`) is not a package. Both DLLs,
+  the managed `Microsoft.Terminal.Wpf.dll` and the native
+  `Microsoft.Terminal.Control.dll`, are built from microsoft/terminal at a
+  pinned stable release with `fkshh.patch` and **committed** in
+  `external/terminal/bin` with `SHA256SUMS`; `external/terminal/terminal.props`
+  references them from `Ssh.App` and `Ssh.Tests`. A normal build never builds
+  them. To move to a new release (`check-updates.ps1` reports one), set `$Tag`
+  and `$Commit` in `external/terminal/build.ps1`, run it, check that the patch
+  still applies, run the whole suite, and commit `bin/`. The script takes about
+  three minutes from scratch and needs Visual Studio 2026 with the C++ desktop
+  tools, **C++ Universal Windows Platform tools**
+  (`Microsoft.VisualStudio.ComponentGroup.UWP.VC`) and **Windows SDK
+  10.0.26100**, plus access to GitHub, Microsoft's package feed
+  (`pkgs.dev.azure.com/shine-oss`) and nuget.org. What it works around: it
+  restores with the terminal repo's own `NuGet.Config` only (this repository's
+  `packageSourceMapping` would otherwise apply), builds the proxy project first
+  (it generates `ITerminalHandoff.h`), and sets `_CL_=/WX-` because a newer
+  compiler than Microsoft's warns on a few upstream lines.
 - **COM interop** with the Remote Desktop control is declared by hand (no
   `COMReference`, `tlbimp` or `aximp`); its values are read from the type
   library, see [Reading the RDP control's type library](#reading-the-rdp-controls-type-library).
@@ -155,10 +173,12 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 
 `check-updates.ps1` reports what has moved since the pins were chosen: a newer
 .NET SDK, a newer WindowsDesktop (WPF) runtime pack on nuget.org, outdated NuGet
-packages, and the state of dotnet/wpf#11842. It reads `SshTfm` and the
-installed SDK, restores into `obj/`, and changes nothing else. SSH.NET is left
-out of the package list on purpose: the local `fkshh` build always sorts below
-upstream's plain `x.y.z`, so it would look outdated on every run. (It also
+packages, a newer stable microsoft/terminal release than the one
+`external/terminal/build.ps1` pins, and the state of dotnet/wpf#11842. It
+reads `SshTfm` and the installed SDK, restores into `obj/`, and changes
+nothing else. SSH.NET is left out of the package list on purpose: the local
+`fkshh` build always sorts below upstream's plain `x.y.z`, so it would look
+outdated on every run. (It also
 looks for a BenchmarkDotNet pin, which this repository does not have; that
 part only prints a note.)
 
