@@ -23,6 +23,13 @@ and [README.md](README.md) is for people using the app.
   menu, keyboard or UI Automation path the tests can drive, and put the
   gesture itself in ACCEPTANCE.md's "By hand" list (found 2026-11-27, when
   the session-drawer run retried its two drag tests over and over).
+  The gate also needs the session to accept **window activation**. If every
+  `HasKeyboardFocus` assertion and focus wait fails, `GetForegroundWindow`
+  returns 0, and a freshly started app cannot activate either, the remote
+  client has stopped delivering input: reconnect the RDP session (smoke and
+  the unit/live suites still pass; `AttachThreadInput` plus
+  `SetForegroundWindow` did not restore it). Seen on 2026-11-27 after a long
+  run of gates.
 - **The development machine** builds, runs the unit tests and drives LAN hosts,
   but cannot start the WSL fixture, so live and acceptance tests are skipped
   there (Inconclusive, not failed). Its outbound firewall blocks by default;
@@ -173,10 +180,12 @@ dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter "Nam
 
 The UI tests drive the real exe through UI Automation and messages posted to
 its own windows, never the keyboard or mouse; but their windows take focus,
-so keep hands off while they run, and run them on a connected desktop. A
-locked one is fine — the two posted-drag tests skip (ACCEPTANCE.md) — while a
-disconnected one fails the native-dialog tests. Tests only see public types:
-there is no `InternalsVisibleTo`, so a type a test needs is public.
+so keep hands off while they run, and run them on a connected desktop that can
+activate windows. A locked one can be fine — the two posted-drag tests skip
+(ACCEPTANCE.md) — but if no window can take the foreground, the focus
+assertions fail; see [Machines](#machines). A disconnected one fails the
+native-dialog tests. Tests only see public types: there is no
+`InternalsVisibleTo`, so a type a test needs is public.
 
 ### The fixture
 
