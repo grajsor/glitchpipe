@@ -42,6 +42,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool _hasBadge;
     private bool _hasActivity;
     private bool _isActive;
+    private string _stateWord = string.Empty;
     private bool _connected;
     private enum TypedSecretKind
     {
@@ -212,8 +213,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// <summary>The dot is for a connected SSH tab; RDP and every other state show their word.</summary>
     public bool ShowsActivityDot => _connected && _rdpView is null;
 
-    /// <summary>The pill's UI Automation status (PLAN.md 7).</summary>
-    public string PillStatus => IsActive ? "on" : HasActivity ? "off · new output" : "off";
+    /// <summary>The pill's UI Automation status (PLAN.md 7): on/off, a state word, then new output.</summary>
+    public string PillStatus
+    {
+        get
+        {
+            string status = IsActive ? "on" : "off";
+            if (_stateWord.Length > 0)
+            {
+                status += $" · {_stateWord}";
+            }
+
+            if (!IsActive && HasActivity)
+            {
+                status += " · new output";
+            }
+
+            return status;
+        }
+    }
 
     public bool IsNewTab => !_connected && !_connecting &&
         string.IsNullOrWhiteSpace(TargetField.Text) && _linkedSession is null;
@@ -280,6 +298,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void AskIn(Control field)
     {
         _askedField = field;
+        SetBadge("asks", WarnBrush);
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             if (_disposed || !IsActive || IsConnected || _connecting || !ReferenceEquals(_askedField, field))
@@ -455,6 +474,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _askedField = null;
         PasswordField.Clear();
         _linkedSession = session;
+        _titleUser = SavedSession.EffectiveUserOf(session.User, session.AskUser);
+        _titleHost = session.Host;
+        _titleName = session.Name;
+        if (_titleHost.Length > 0)
+        {
+            RefreshTitle();
+        }
+        else
+        {
+            TabTitle = "new";
+        }
+
         ProtocolCombo.SelectedIndex = (int)session.Protocol;
         RdpClipboardCheck.IsChecked = session.Rdp.Clipboard;
         RdpDrivesCheck.IsChecked = session.Rdp.Drives;
@@ -2703,7 +2734,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _awaitingReconnect = true;
         _lostAt = DateTime.UtcNow;
         _retryAttempt = 0;
-        SetBadge("closed", BadBrush);
+        SetBadge(
+            _typedSecret != TypedSecretKind.None ? "closed" : "retrying",
+            _typedSecret != TypedSecretKind.None ? BadBrush : AccBrush);
         if (_typedSecret != TypedSecretKind.None)
         {
             _bridge.Show($"\r\n[connection lost: {reason} · press r to reconnect]\r\n");
@@ -2762,6 +2795,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (DateTime.UtcNow - _lostAt >= RetryGiveUp)
         {
             _bridge.Show($"[could not reconnect for {Describe(RetryGiveUp)}: {why} · press r to retry]\r\n");
+            SetBadge("closed", BadBrush);
             StatusText.Text = $"disconnected · {why} · press r to reconnect";
             StatusText.Foreground = BadBrush;
             return; // waits for r
@@ -2884,12 +2918,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         BadgeText = text;
         BadgeBrush = brush;
         HasBadge = true;
+        _stateWord = text is "asks" or "retrying" or "closed" or "failed" ? text : string.Empty;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
     }
 
     private void ClearBadge()
     {
         BadgeText = string.Empty;
         HasBadge = false;
+        _stateWord = string.Empty;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
     }
 
     private void StartBusy()

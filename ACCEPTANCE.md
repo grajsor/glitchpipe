@@ -93,7 +93,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The drawer opens from the `>_ ssh` corner over the running session (its left edge, below the header, 300 DIP wide, as tall as the content area) and closes with Escape and with the corner; the terminal has the keyboard again; a new tab closes it; the session keeps its size and the server sees no WINCH | `Drawer_opens_over_a_session_without_resizing_it` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
-| Startup sessions open in their own tabs, titled by their sessions' names; one without a saved password waits in its tab | `Startup_sessions_connect_in_their_own_tabs` |
+| Startup sessions open in their own tabs, titled by their sessions' names before they connect; one without a saved password waits with the `asks` state word | `Startup_sessions_connect_in_their_own_tabs` |
 | The tab title follows the setting (name by default, user@name, host, user@host) on an open tab when saved; a typed connection shows user@host; a condensed tab font makes the title narrower | `Tab_titles_and_the_tab_font_follow_the_settings`, `TabTitlesTests` |
 | Every terminal type reaches `$TERM`; `COLORTERM=truecolor` is advertised | `LiveTests` |
 | A new default terminal size reaches a connected tab at once; a session's own size wins; the interface font is applied in place; a size of 99 is refused; `Ctrl`+wheel zooms | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
@@ -111,7 +111,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The form lists every other saved session as a jump host; connecting asks once per host key and shows `via jump hop`; `jump` is saved | `A_jump_host_is_another_saved_session` |
 | `ProxyJump` with one alias is imported as the jump host; chains, `user@host:port` and `none` are not | `SshConfigTests.Only_a_single_alias_proxy_jump_is_imported` |
 | A proxy password stays while a session uses that proxy and is forgotten after | `SavedPasswordsTests.A_proxy_password_stays_while_a_session_uses_that_proxy` |
-| A cut connection keeps the scrollback, says so and reconnects; with the server gone it gives up after the limit and `r` reconnects; `exit` shows the connect screen | `A_lost_connection_retries_then_waits_for_r` |
+| A cut connection keeps the scrollback, says so and reconnects; the pill says `retrying` while it tries and `closed` after the limit, then `r` reconnects; `exit` shows the connect screen | `A_lost_connection_retries_then_waits_for_r` |
 | A cut connection is a loss and `exit` is not; a terminal handler failure ends the tab and is not retried; an unreachable server is retryable and a refused password is not | `LiveTests` (`Closed_says_whether_…`, `A_terminal_handler_failure_ends_the_session`, `A_refused_port_is_retryable_…`) |
 | A password session waits for `r`, which asks for the password; the others stay closed | **R** `Five_tabs_and_a_server_going_away` |
 | A lost session with a typed passphrase asks for the passphrase in a visible, focused field; a typed proxy password opens Advanced and asks for the proxy password | `Reconnect_asks_for_the_passphrase`, `Reconnect_asks_for_the_proxy_password` |

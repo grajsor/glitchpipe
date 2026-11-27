@@ -1339,7 +1339,7 @@ follows sections 1–13.
 |---|---|---|
 | 1 | Terminal keys | Inside the terminal every key goes to the remote, including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`. Copy is at once, as SecureCRT: a double-click or `Shift`+click copies a word, a drag what it selected, `Ctrl+Shift+C` the selection; paste is `Shift`+right-click, `Ctrl+Shift+V` or `Shift+Insert`, bracketed when the remote asked for it, and a multi-line paste opens the paste box (16.6). |
 | 2 | Terminal colours | The ANSI palette from section 3.8, not design tokens; 256-colour and 24-bit escapes pass through unchanged. |
-| 3 | Tab pills | Header pills per 6.2 with a state word (`connecting`, `closed`, `failed`); names shrink with `…`; the trailing `+` is an action, not a view. Colour reinforces the word, never replaces it. A pill title shrinks evenly with the strip from 120 px to 40 px and a truncated one scrolls on hover (8); past the 40 px floor the strip scrolls sideways with no scroll bar (wheel and scroll-into-view only) and `+` stays visible. A pill can be dragged to reorder; the others slide aside in 150 ms (none with reduced motion). A connected SSH tab has a 6 px dot 6 px before its title: a 1 px `Ok` ring while quiet, a filled `Acc` dot when the tab is not active and remote output reached its normal screen. The ring and the fill say the state without depending on hue. |
+| 3 | Tab pills | Header pills per 6.2 with a state word (`connecting`, `asks`, `retrying`, `closed`, `failed`); a tab linked to a saved session shows its name before it connects, and `new` is only for an empty tab; names shrink with `…`; the trailing `+` is an action, not a view. Colour reinforces the word, never replaces it. A pill title shrinks evenly with the strip from 120 px to 40 px and a truncated one scrolls on hover (8); past the 40 px floor the strip scrolls sideways with no scroll bar (wheel and scroll-into-view only) and `+` stays visible. A pill can be dragged to reorder; the others slide aside in 150 ms (none with reduced motion). A connected SSH tab has a 6 px dot 6 px before its title: a 1 px `Ok` ring while quiet, a filled `Acc` dot when the tab is not active and remote output reached its normal screen. The ring and the fill say the state without depending on hue. |
 | 4 | Questions | Asked in the header bar over the tab pills (16.5), never in a system dialog, with **Cancel** as the default. The one native dialog is the unknown host-key prompt, Yes/No with **No** as the default. Changed host keys never prompt. |
 | 5 | Status line | 11 px `Dim`; a disconnected reason is `Bad` when it is a failure and `Dim` for a normal close; `Warn` while a forward failed or a variable was refused. |
 | 6 | Busy line | The 2 px `Acc` sweep sits in the terminal card above the native terminal window (WPF cannot draw over the HWND) and is disabled when `SystemParameters.ClientAreaAnimation` is false; the terminal cursor is made steady with it. |
@@ -1375,8 +1375,10 @@ off (8: it is the user's own motion), and the pill has no tooltip. A
 connected SSH tab shows a 6 px dot before its title, 6 px from it: a 1 px `Ok`
 ring while quiet, and a filled `Acc` dot while the tab is not active and the
 remote has printed on its normal screen. Text the app writes itself and a
-full-screen program's redraws do not count; the tab being active clears it. At
-900 × 520 everything fits.
+full-screen program's redraws do not count; the tab being active clears it.
+A linked tab's name is there before it connects; `asks` (a field is waiting)
+and `retrying` (the reconnect timer) join `connecting`, `closed` and `failed`
+in the state word. At 900 × 520 everything fits.
 
 ```
 │ [▣] ssh  [bmr@nas ×] [pi · closed ×] [new ×] [+] │

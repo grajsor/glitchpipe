@@ -1533,6 +1533,10 @@ public sealed partial class AcceptanceTests
         await term.RunAsync("kill -9 $PPID");
         await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
         StringAssert.Contains(term.Text(), "reconnecting every 1 s · r retries now");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[0].Current.ItemStatus.Contains("retrying", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(5),
+            "the tab says retrying while the timer runs");
         await term.WaitForAsync("[reconnected after 1 attempt]", TimeSpan.FromSeconds(15));
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected again");
         StringAssert.Contains(term.Text(), "before-2", "the scrollback stays");
@@ -1543,6 +1547,7 @@ public sealed partial class AcceptanceTests
         {
             await term.WaitForAsync("[could not reconnect for 2 s: ", TimeSpan.FromSeconds(30));
             StringAssert.Contains(app.Text("StatusLine"), "press r to reconnect");
+            StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "closed", "the given-up tab says closed");
             Assert.IsFalse(app.IsShown("ConnectButton"), "the terminal stays, not the connect screen");
         }
         finally
@@ -2154,13 +2159,18 @@ public sealed partial class AcceptanceTests
                 () => app.Pills().Count(pill => pill.Current.Name is "a-key tab" or "b-saved tab") == 2,
                 TimeSpan.FromSeconds(20),
                 "two tabs connected, titled by their sessions' names (the default tab title)");
-            Assert.AreEqual("new tab", app.Pills()[2].Current.Name, "the one without a saved password waits");
+            Assert.AreEqual("c-ask tab", app.Pills()[2].Current.Name, "the asking session is titled by its name before it connects");
+            StringAssert.Contains(app.Pills()[2].Current.ItemStatus, "asks", "the asking tab says asks");
             ((InvokePattern)app.Pills()[2].GetCurrentPattern(InvokePattern.Pattern)).Invoke();
             await AppDriver.WaitAsync(() => app.Text("MessageLine") == "enter password", Short, "c-ask asks for its password");
             await app.WaitFocusAsync("PasswordField", "the background tab's password box has the focus when shown");
             Assert.AreEqual("2223", app.Value("PortField"));
             app.SetValue("PasswordField", Password);
             StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+            await AppDriver.WaitAsync(
+                () => !app.Pills()[2].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
+                Short,
+                "the asking state is cleared once connected");
         }
         finally
         {

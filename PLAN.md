@@ -964,8 +964,10 @@ as leaving the page did. A missing or invalid file means the defaults.
 
 ## 7. Tabs and questions
 
-- **Tab pills** show the tab title (5: the saved session's name by default) and a state word (`connecting`, `closed`,
-  `failed`); `+` adds a tab; × or middle-click closes one; the pill menu has
+- **Tab pills** show the tab title (5: the saved session's name by default)
+  and a state word (`connecting`, `asks`, `retrying`, `closed`, `failed`); a
+  tab linked to a saved session shows its name before it connects, and `new`
+  is only for a truly empty tab. `+` adds a tab; × or middle-click closes one; the pill menu has
   `Close tab` and `Duplicate tab` (the same target, auth, key and terminal,
   connecting at once or asking for the password). `Ctrl+Shift+T/W`,
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, and `Alt+1` … `Alt+9` for the tab at that
@@ -999,8 +1001,9 @@ as leaving the page did. A missing or invalid file means the defaults.
   neither does text the app writes itself (`[connection lost …]`). The active
   tab never lights, because you are looking at it; making a tab active clears
   its dot. A new, connecting, closed or failed tab, and an RDP tab, have no dot
-  (their state word is enough). The pill's `ItemStatus` carries it too, as
-  `off · new output` beside the active tab's `on` and a quiet tab's `off`.
+  (their state word is enough). The pill's `ItemStatus` carries the state word
+  and the dot: `on`, `off`, `off · new output`, `off · asks`,
+  `on · retrying`, `off · asks · new output`.
   The signal is raised once per transition by the terminal bridge's reader
   thread (6), so a flood in a background tab only queues one UI dispatch, and
   the active tab marks its output seen as it arrives, so a flood in the tab
