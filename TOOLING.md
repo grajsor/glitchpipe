@@ -264,6 +264,17 @@ long direct drop takes most of it, and the jump-host drop now ends within
 a release. Each test writes `test.log` (every status change) and
 `rdp-trace.txt` under `SSH_WINRDP_OUT`.
 
+**Where the RDP host is, through a jump.** The RDP host is always
+`SSH_WINRDP_HOST`: on this LAN the Windows 11 VM, `192.0.2.1:3389`. The
+jump host (the Pi, `SIGNER_HOST` from the WSL machine) is only ever an SSH
+server on port 22; it runs no RDP server and no port forward. The port in a
+status line's `via <jump> (:<port>)` is the app's own tunnel listener on
+`127.0.0.1` of the machine running the app, a random free port that lives only
+as long as the tab: never pair it with the jump host's address (an agent once
+waited hours on `SIGNER_HOST:60043`, which does not exist). The fixture's
+RDP-through-jump tests are local to the WSL machine instead: the jump is the
+fixture's sshd (`127.0.0.1:2222`), the host its xrdp (`127.0.0.1:3390`).
+
 ### Smoke test
 
 `pwsh -File smoke.ps1 -Exe .\Ssh.App.exe` starts the exe, finds the window
