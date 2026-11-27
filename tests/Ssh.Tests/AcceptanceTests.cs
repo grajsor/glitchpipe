@@ -1808,6 +1808,28 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_failed_connect_puts_the_keyboard_on_connect()
+    {
+        await using AppDriver app = await StartAsync();
+        app.SetValue("TargetField", "127.0.0.1");
+        app.SetValue("PortField", "1");
+        app.SelectAuth("key");
+        await app.PickKeyAsync(Out("client_ed25519"));
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine").Contains("connection refused", StringComparison.Ordinal),
+            Short,
+            "the refusal");
+        await app.WaitFocusAsync("ConnectButton", "the retry action has the keyboard");
+
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine").Contains("connection refused", StringComparison.Ordinal),
+            Short,
+            "the retry action tries again");
+    }
+
+    [TestMethod]
     public async Task A_network_key_path_asks_before_opening()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), """

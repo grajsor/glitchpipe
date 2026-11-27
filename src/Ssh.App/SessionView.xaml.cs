@@ -314,6 +314,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         return answer.Task;
     }
 
+    /// <summary>The waiting field keeps the keyboard; otherwise Connect gets it.</summary>
+    private void AfterFailure()
+    {
+        if (_askedField is { } field && FocusAsked(field))
+        {
+            return;
+        }
+
+        _ = ConnectButton.Focus();
+    }
+
     private void AskIn(Control field)
     {
         _askedField = field;
@@ -1428,6 +1439,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             SetBadge("failed", BadBrush);
             ShowMessage($"terminal could not start: {ex.Message}", "Bad");
             ShowConnectScreen();
+            AfterFailure();
             return false;
         }
 
@@ -1471,6 +1483,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 {
                     ShowConnectScreen();
                     ShowMessage("connect cancelled", "Dim");
+                    AfterFailure();
                 }
 
                 return false;
@@ -1489,6 +1502,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ClearBadge();
             SetStatus("not connected", DimBrush);
             ShowMessage("connect cancelled", "Dim");
+            AfterFailure();
             return false;
         }
         catch (SshConnectException ex)
@@ -1538,6 +1552,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 SetStatus("not connected", DimBrush);
             }
 
+            AfterFailure();
             return false;
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException)
@@ -1553,6 +1568,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             SetBadge("failed", BadBrush);
             ShowMessage(ex.Message, "Bad");
             ShowConnectScreen();
+            AfterFailure();
             return false;
         }
 
@@ -1801,7 +1817,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ShowConnectScreen();
         DisposeRdpTunnel();
         DisposeRdpView();
-        TargetField.Focus();
+        AfterFailure();
     }
 
     /// <summary>
@@ -2740,7 +2756,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 $"disconnected · {reason}",
                 !localFailure && reason.Contains("closed", StringComparison.OrdinalIgnoreCase) ? DimBrush : BadBrush);
             ShowConnectScreen();
-            TargetField.Focus();
+            AfterFailure();
         });
     }
 
@@ -2853,7 +2869,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 StopReconnect();
                 SetBadge("closed", DimBrush);
                 ShowConnectScreen();
-                TargetField.Focus();
+                AfterFailure();
             }
             else if (text is "r" or "R" && _typedSecret != TypedSecretKind.None)
             {

@@ -180,6 +180,10 @@ or connecting, splits that into host, user and port.
   target moves a saved password, and switching away from password auth forgets
   it (unless another session uses that target).
 - **Save & Connect** saves, then connects with what was typed.
+- **After a failure:** when the form comes back, a field that is waiting for
+  an answer keeps the keyboard; otherwise `Connect` has it, so Enter tries
+  again. The same applies to an unexpected RDP end and to giving up a
+  reconnect. A filled target box is not focused by a failure.
 - **Cancel while connecting:** the status line shows `Cancel` while a connect
   runs; it cancels the attempt (TCP, SSH, agent, shell or jump) and returns
   the form with `connect cancelled`. A host-key question already on screen is
