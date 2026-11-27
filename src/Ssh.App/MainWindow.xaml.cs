@@ -50,6 +50,7 @@ public partial class MainWindow : Window
         DataContext = this;
         _ = new TabStripDrag(TabStrip, MoveTab);
         TabStrip.SizeChanged += (_, _) => RequestStripLayout();
+        StripArea.SizeChanged += (_, _) => RequestStripLayout();
         _drawerContent = new SessionDrawer();
         _drawer = new Overlay(this, ContentArea, _drawerContent, OverlayKind.Drawer)
         {
@@ -216,6 +217,7 @@ public partial class MainWindow : Window
         double available = StripArea.ActualWidth;
         if (available <= 0)
         {
+            RequestStripLayout();
             return;
         }
 
@@ -240,7 +242,8 @@ public partial class MainWindow : Window
                 container.ActualWidth <= 0 ||
                 title.ActualWidth <= 0)
             {
-                return; // not laid out yet: the next pass has the widths
+                RequestStripLayout(); // not laid out yet: try again after this pass
+                return;
             }
 
             // While a title scrolls it is arranged at its natural width

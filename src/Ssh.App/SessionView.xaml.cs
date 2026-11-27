@@ -2131,7 +2131,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void FocusTerminal()
     {
-        if (_terminal is null)
+        if (_terminal is null || !IsActive)
         {
             return;
         }

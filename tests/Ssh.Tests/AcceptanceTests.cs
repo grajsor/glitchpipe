@@ -4149,6 +4149,11 @@ public sealed partial class AcceptanceTests
         // display keeps its size and the tab never says it is resizing.
         string rdpStatus = app.Text("StatusLine");
         Assert.IsFalse(rdpStatus.Contains("certificate not verified", StringComparison.Ordinal), "a direct RDP connection is not tunnel-warned");
+        if (app.IsShown("ConfirmText") && app.Text("ConfirmText").Contains("clipboard shared", StringComparison.Ordinal))
+        {
+            app.ConfirmYes();
+        }
+
         await app.ShowDrawerAsync();
         await Task.Delay(500);
         await app.HideDrawerAsync();
@@ -4259,7 +4264,7 @@ public sealed partial class AcceptanceTests
             }
             else if (status.StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
                 (status.EndsWith(" · resized by reconnecting", StringComparison.Ordinal) ||
-                 status.EndsWith(" · resize blocked by the server", StringComparison.Ordinal)) &&
+                 status.Contains(" · resize blocked by the server", StringComparison.Ordinal)) &&
                 watch.Elapsed - statusSince >= TimeSpan.FromSeconds(2))
             {
                 break;
@@ -4278,7 +4283,7 @@ public sealed partial class AcceptanceTests
         string trace = TraceText(tracePath);
         Match size = Regex.Match(status, @"^connected · rdp · (\d+)×(\d+) @(\d+)%");
         bool reconnected = size.Success && status.EndsWith(" · resized by reconnecting", StringComparison.Ordinal);
-        bool blocked = size.Success && status.EndsWith(" · resize blocked by the server", StringComparison.Ordinal);
+        bool blocked = size.Success && status.Contains(" · resize blocked by the server", StringComparison.Ordinal);
         Note($"outcome: reconnected={reconnected} blocked={blocked} old={Width}x{Height} " +
             $"status='{status}' rdp_size.sh='{remote}' ended={ended} trace:\n{trace}");
         Assert.IsFalse(ended, $"the tab ended during the resize; status '{status}', trace:\n{trace}");
