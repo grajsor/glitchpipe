@@ -903,6 +903,19 @@ public partial class MainWindow : Window
             return true;
         }
 
+        if (shift && e.Key is Key.PageUp or Key.PageDown && _active is not null)
+        {
+            int index = Tabs.IndexOf(_active);
+            int target = e.Key == Key.PageUp ? index - 1 : index + 1;
+            if (target >= 0 && target < Tabs.Count)
+            {
+                MoveTab(index, target);
+            }
+
+            e.Handled = true;
+            return true;
+        }
+
         return false;
     }
 

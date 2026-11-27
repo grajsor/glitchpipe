@@ -1015,7 +1015,9 @@ as leaving the page did. A missing or invalid file means the defaults.
   posted messages and reading it back.
 - **Paste:** `Shift`+right-click (a plain right-click too with
   `rightClickPastes`), `Ctrl+Shift+V` or `Shift+Insert`, filtered (2.4) and
-  bracketed when the program asked for it. Text with a line break first opens
+  bracketed when the program asked for it. A paste over 1 MiB or 100,000
+  lines asks first in the header: `paste 2.3 MiB (41,000 lines) into this
+  session?`, action `Paste`, Cancel focused. Text with a line break first opens
   the **paste box** (unless `editMultiLinePaste` is off): a popup with the
   text to edit, `paste N lines`, `Paste` (`Ctrl+Enter`) and `Cancel`; Escape,
   a click in the terminal, another tab or the window losing focus cancel it.
@@ -1055,7 +1057,8 @@ as leaving the page did. A missing or invalid file means the defaults.
   is only for a truly empty tab. `+` adds a tab; × or middle-click closes one; the pill menu has
   `Close tab` and `Duplicate tab` (the same target, auth, key and terminal,
   connecting at once or asking for the password). `Ctrl+Shift+T/W`,
-  `Ctrl+Tab`, `Ctrl+Shift+Tab`, and `Alt+1` … `Alt+9` for the tab at that
+  `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the
+  active tab one place, and `Alt+1` … `Alt+9` for the tab at that
   place, as SecureCRT (always the app's, so the remote never sees Esc+digit
   from them). Closing the last tab leaves a fresh one (the connect form,
   as `+` gives), asking first when it is connected; only the window's own

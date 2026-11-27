@@ -2239,6 +2239,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
+        string filtered = PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste);
+        if (PasteFilter.NeedsConfirmation(filtered))
+        {
+            (double mib, int lines) = PasteFilter.SizeOf(filtered);
+            string question = string.Create(
+                CultureInfo.InvariantCulture,
+                $"paste {mib:0.0} MiB ({lines:N0} lines) into this session?");
+            if (Window.GetWindow(this) is MainWindow window)
+            {
+                window.Ask(question, "Paste", () => _bridge.Send(filtered));
+            }
+            else
+            {
+                _bridge.Send(filtered);
+            }
+
+            return;
+        }
+
         if (AppSettings.Current.EditMultiLinePaste && text.AsSpan().IndexOfAny('\r', '\n') >= 0)
         {
             ShowPasteBox(text, point);
