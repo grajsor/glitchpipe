@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using Ssh.App;
 using System.Net.Sockets;
@@ -1193,6 +1194,36 @@ public sealed class LiveTests
             StringAssert.StartsWith(reason, "terminal handler failed: boom");
             Assert.IsFalse(session.ConnectionLost, "a handler failure is not a network loss");
         }
+    }
+
+    [TestMethod]
+    public async Task A_connect_to_a_black_hole_can_be_cancelled()
+    {
+        await using var relay = new TcpRelay(ModernPort, holdUpstream: true);
+        await using var session = new Session();
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        var watch = Stopwatch.StartNew();
+
+        try
+        {
+            await session.ConnectAsync(
+                $"{PasswordUser}@127.0.0.1:{relay.Port}",
+                KeyAuth("client_ed25519"),
+                120,
+                40,
+                NewKnownHostsPath(),
+                _ => true,
+                cancellationToken: cancel.Token);
+            Assert.Fail("the connect completed instead of being cancelled");
+        }
+        catch (OperationCanceledException)
+        {
+            // The awaited connect is cancelled; the worker's own cancellation
+            // surfaces as TaskCanceledException, which is one.
+        }
+
+        Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(2), $"cancel took {watch.Elapsed}");
+        Assert.IsFalse(session.IsConnected);
     }
 
     [TestMethod]

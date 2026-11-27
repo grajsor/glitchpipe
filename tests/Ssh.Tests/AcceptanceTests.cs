@@ -1560,6 +1560,46 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Connecting_can_be_cancelled()
+    {
+        await using var relay = new TcpRelay(2222, holdUpstream: true);
+        await using AppDriver app = await StartAsync();
+
+        void FillConnectForm()
+        {
+            app.SetValue("TargetField", "127.0.0.1");
+            app.SetValue("UserField", "sshtest");
+            app.SetValue("PortField", relay.Port.ToString(CultureInfo.InvariantCulture));
+            app.SelectAuth("password");
+            app.SetValue("PasswordField", Password);
+            app.Invoke("ConnectButton");
+        }
+
+        FillConnectForm();
+        await AppDriver.WaitAsync(() => app.IsShown("CancelConnectButton"), Short, "Cancel while connecting");
+        await AppDriver.WaitAsync(() => relay.Accepted == 1, Short, "the relay connection");
+        Assert.IsFalse(app.IsShown("ConnectButton"), "the form is hidden while connecting");
+
+        app.Invoke("CancelConnectButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine") == "connect cancelled", Short, "the cancel message");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton") && app.Get("ConnectButton").Current.IsEnabled, Short, "the connect form back");
+        Assert.IsFalse(app.IsShown("CancelConnectButton"), "Cancel is gone after the attempt");
+
+        // A second attempt on a second tab is cancelled by closing the tab:
+        // it goes at once and the app stays up.
+        app.Invoke("NewTabButton");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a second tab");
+        FillConnectForm();
+        await AppDriver.WaitAsync(() => app.IsShown("CancelConnectButton"), Short, "the second attempt");
+        await AppDriver.WaitAsync(() => relay.Accepted == 2, Short, "the second relay connection");
+        AppDriver.Click(app.CloseTabButtons()[1]);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the connecting tab closed");
+        Assert.IsNull(app.Dialog(), "closing a connecting tab does not ask");
+        Assert.IsFalse(app.HasExited, "the app is still up");
+        await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(10), "the app closed its relay pair");
+    }
+
+    [TestMethod]
     public async Task Advanced_options_reach_the_server_and_are_kept()
     {
         await using AppDriver app = await StartAsync();

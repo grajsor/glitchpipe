@@ -705,6 +705,11 @@ public sealed partial class Session : IAsyncDisposable
                 user, host, port, connectHost, connectPort, auth, knownHosts, askHostKey, proxy, cancellationToken)
                 .ConfigureAwait(false);
         }
+        catch (OperationCanceledException)
+        {
+            DisposeJump();
+            throw;
+        }
         catch (SshConnectException ex) when (_jumpClient is not null)
         {
             DisposeJump();
@@ -714,13 +719,25 @@ public sealed partial class Session : IAsyncDisposable
                 : ex;
         }
 
-        // Off the UI thread: a remote forward waits for the server's answer.
-        await Task.Run(() => StartForwards(client), CancellationToken.None).ConfigureAwait(false);
-
         ShellStream shell;
         try
         {
+            // The connect token can expire between authentication and the
+            // shell; clean up the half-open connection instead of surviving it.
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Off the UI thread: a remote forward waits for the server's answer.
+            await Task.Run(() => StartForwards(client), cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             shell = OpenShell(client);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException)
+        {
+            DisposeKeys(keyFiles);
+            client.Dispose();
+            DisposeJump();
+            throw;
         }
         catch (Exception ex)
         {
@@ -1158,8 +1175,13 @@ public sealed partial class Session : IAsyncDisposable
             var tunnel = new ForwardedPortLocal("127.0.0.1", 0, host, (uint)port);
             tunnel.Exception += (_, _) => { };
             _jumpClient.AddForwardedPort(tunnel);
-            await Task.Run(tunnel.Start, CancellationToken.None).ConfigureAwait(false);
+            await Task.Run(tunnel.Start, cancellationToken).ConfigureAwait(false);
             return (int)tunnel.BoundPort;
+        }
+        catch (OperationCanceledException)
+        {
+            DisposeJump();
+            throw;
         }
         catch (SshConnectException ex)
         {
@@ -1227,7 +1249,7 @@ public sealed partial class Session : IAsyncDisposable
         else if (auth.Kind == AuthKind.Agent)
         {
             // The agent's pipe is I/O: off the caller's (UI) thread.
-            IPrivateKeySource agent = await Task.Run(SshAgent.Keys, cancellationToken).ConfigureAwait(false);
+            IPrivateKeySource agent = await Task.Run(() => SshAgent.Keys(), cancellationToken).ConfigureAwait(false);
             methods.Add(new PrivateKeyAuthenticationMethod(user, agent));
         }
         else if (auth.Kind == AuthKind.Kerberos)
@@ -1279,9 +1301,23 @@ public sealed partial class Session : IAsyncDisposable
         client.HostKeyReceived += (_, e) => VerifyHostKey(e, host, port, knownHosts, askHostKey);
         client.ErrorOccurred += (_, e) => _lastError = OneLine(e.Exception.Message);
 
+        Task connect = Task.Run(client.Connect, CancellationToken.None);
         try
         {
-            await Task.Run(client.Connect, cancellationToken).ConfigureAwait(false);
+            await connect.WaitAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            (kerberos as IDisposable)?.Dispose();
+            DisposeKeys(keyFiles);
+            client.Dispose();
+            _ = connect.ContinueWith(
+                task => { _ = task.Exception; },
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            throw;
         }
         catch (Exception ex)
         {

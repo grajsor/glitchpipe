@@ -47,12 +47,13 @@ public static class SshAgent
     }
 
     /// <summary>The agent's keys as SSH.NET signs with them, allow-listed. Blocks on the pipe: not on the UI thread.</summary>
-    public static IPrivateKeySource Keys()
+    /// <param name="timeout">How long the agent may take to answer; the app's default is 5 s.</param>
+    public static IPrivateKeySource Keys(TimeSpan? timeout = null)
     {
         byte[] answer;
         try
         {
-            answer = Exchange([RequestIdentities]);
+            answer = ExchangeAsync([RequestIdentities], timeout ?? TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException)
         {
@@ -160,7 +161,7 @@ public static class SshAgent
         WriteBytes(request, blob);
         WriteBytes(request, data);
         WriteUInt32(request, flags);
-        byte[] answer = Exchange(request.ToArray());
+        byte[] answer = ExchangeAsync(request.ToArray(), TimeSpan.FromSeconds(60)).GetAwaiter().GetResult();
         if (answer.Length < 5 || answer[0] != SignResponse)
         {
             // Locked, a confirmation refused, or the key is gone.
@@ -203,16 +204,17 @@ public static class SshAgent
     }
 
     /// <summary>One request, one answer, on a fresh connection.</summary>
-    private static byte[] Exchange(byte[] message)
+    private static async Task<byte[]> ExchangeAsync(byte[] message, TimeSpan timeout)
     {
-        using var pipe = new NamedPipeClientStream(".", PipeName(), PipeDirection.InOut);
+        using var pipe = new NamedPipeClientStream(".", PipeName(), PipeDirection.InOut, PipeOptions.Asynchronous);
         pipe.Connect(TimeoutMilliseconds);
         byte[] length = new byte[4];
         BinaryPrimitives.WriteUInt32BigEndian(length, (uint)message.Length);
-        pipe.Write(length);
-        pipe.Write(message);
-        pipe.Flush();
-        pipe.ReadExactly(length);
+        await WriteOrTimeoutAsync(pipe, length, timeout).ConfigureAwait(false);
+        await WriteOrTimeoutAsync(pipe, message, timeout).ConfigureAwait(false);
+        await FlushOrTimeoutAsync(pipe, timeout).ConfigureAwait(false);
+
+        await ReadOrTimeoutAsync(pipe.ReadExactlyAsync(length).AsTask(), timeout).ConfigureAwait(false);
         uint size = BinaryPrimitives.ReadUInt32BigEndian(length);
         if (size > 256 * 1024)
         {
@@ -220,8 +222,67 @@ public static class SshAgent
         }
 
         byte[] answer = new byte[size];
-        pipe.ReadExactly(answer);
+        await ReadOrTimeoutAsync(pipe.ReadExactlyAsync(answer).AsTask(), timeout).ConfigureAwait(false);
         return answer;
+    }
+
+    /// <summary>Waits for a pipe read; on expiry the pipe is disposed by the caller, which unblocks the read.</summary>
+    private static async Task ReadOrTimeoutAsync(Task read, TimeSpan timeout)
+    {
+        try
+        {
+            await read.WaitAsync(timeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            _ = read.ContinueWith(
+                task => { _ = task.Exception; },
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            throw new SshConnectException($"the SSH agent did not answer within {timeout.TotalSeconds:0} s");
+        }
+    }
+
+    /// <summary>
+    /// Writes one request part with a deadline. A wedged agent that accepts the
+    /// pipe but never reads would otherwise block the write before any read
+    /// timeout could help; on expiry the caller's disposal closes the pipe.
+    /// </summary>
+    private static async Task WriteOrTimeoutAsync(Stream stream, byte[] data, TimeSpan timeout)
+    {
+        Task write = stream.WriteAsync(data).AsTask();
+        try
+        {
+            await write.WaitAsync(timeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            _ = write.ContinueWith(
+                task => { _ = task.Exception; },
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            throw new SshConnectException($"the SSH agent did not answer within {timeout.TotalSeconds:0} s");
+        }
+    }
+
+    private static async Task FlushOrTimeoutAsync(Stream stream, TimeSpan timeout)
+    {
+        Task flush = stream.FlushAsync();
+        try
+        {
+            await flush.WaitAsync(timeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            _ = flush.ContinueWith(
+                task => { _ = task.Exception; },
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            throw new SshConnectException($"the SSH agent did not answer within {timeout.TotalSeconds:0} s");
+        }
     }
 
     private static void WriteBytes(Stream stream, byte[] value)

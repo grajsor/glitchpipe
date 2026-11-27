@@ -76,7 +76,11 @@ The form's authentication `method` is one of:
   SSH_AUTH_SOCK`, `the SSH agent has no keys · add one with ssh-add`,
   `authentication failed: the server refused every key in the agent`, `the
   SSH agent did not sign · …`. The agent's pipe is only ever read off the UI
-  thread. The agent is not trusted further than that: a signature of another
+  thread, and it cannot block a connect forever: listing keys has a 5 s
+  deadline and a signature 60 s (a Pageant confirmation may be waiting), after
+  which the pipe is closed and the message is
+  `the SSH agent did not answer within N s`. The agent is not trusted further
+  than that: a signature of another
   kind than asked (`ssh-rsa` for `rsa-sha2-512`) is refused, a malformed
   answer is a message, and `SSH_AUTH_SOCK` must be `\\.\pipe\` and a plain
   name.
@@ -167,6 +171,11 @@ or connecting, splits that into host, user and port.
   target moves a saved password, and switching away from password auth forgets
   it (unless another session uses that target).
 - **Save & Connect** saves, then connects with what was typed.
+- **Cancel while connecting:** the status line shows `Cancel` while a connect
+  runs; it cancels the attempt (TCP, SSH, agent, shell or jump) and returns
+  the form with `connect cancelled`. A host-key question already on screen is
+  answered, not cancelled. Closing the tab or the window does the same; a
+  connection that succeeds after the cancel is disposed before any UI uses it.
 - A connected tab is terminal and status line only. Tab and Shift+Tab go to
   the server (completion; HT and `ESC [ Z`), never to the window's focus
   navigation. So do the arrow keys, Home, End, Page Up and Page Down, plain

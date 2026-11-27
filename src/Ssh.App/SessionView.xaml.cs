@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.ComponentModel;
 using System.IO;
@@ -20,6 +21,8 @@ using Microsoft.Terminal.Wpf;
 namespace Ssh.App;
 
 /// <summary>One tab: connect row, message line, terminal card and status line.</summary>
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
+    Justification = "SessionView is disposed through DisposeSession by its owning tab.")]
 public partial class SessionView : UserControl, INotifyPropertyChanged
 {
     private readonly ObservableCollection<string> _recent = [];
@@ -41,6 +44,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool _isActive;
     private bool _connected;
     private bool _connecting;
+    private CancellationTokenSource? _connectCancel;
     private bool _passphraseMode;
     private bool _disposed;
 
@@ -1018,6 +1022,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public void DisposeSession()
     {
         _disposed = true;
+        _connectCancel?.Cancel();
+        _connectCancel?.Dispose();
+        _connectCancel = null;
+        CancelConnectButton.Visibility = Visibility.Collapsed;
         StopReconnect();
         _connected = false;
         ResetActivity();
@@ -1078,6 +1086,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             _ = await ConnectAsync();
         }
+    }
+
+    private void CancelConnect_Click(object sender, RoutedEventArgs e)
+    {
+        if (_connecting)
+        {
+            _connectCancel?.Cancel();
+        }
+    }
+
+    /// <summary>One place for the connecting state: Cancel replaces Connect while a connect runs.</summary>
+    private void SetConnecting(bool connecting)
+    {
+        _connecting = connecting;
+        ConnectButton.IsEnabled = !connecting;
+        CancelConnectButton.Visibility = connecting ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async Task<bool> ConnectAsync(bool retrying = false)
@@ -1285,10 +1309,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             };
         }
 
+        _connectCancel?.Cancel();
+        _connectCancel?.Dispose();
+        _connectCancel = new CancellationTokenSource();
+        CancellationToken cancellationToken = _connectCancel.Token;
+
         ShowTerminalSurface();
-        _connecting = true;
+        SetConnecting(true);
         _askedField = null;
-        ConnectButton.IsEnabled = false;
         SetBadge("connecting", AccBrush);
         ShowMessage(string.Empty, "Dim");
         StatusText.Text = $"connecting to {target}";
@@ -1302,12 +1330,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or COMException or TimeoutException)
         {
-            _connecting = false;
-            ConnectButton.IsEnabled = true;
+            SetConnecting(false);
             StopBusy();
             SetBadge("failed", BadBrush);
             ShowMessage($"terminal could not start: {ex.Message}", "Bad");
             ShowConnectScreen();
+            return false;
+        }
+
+        if (_disposed || cancellationToken.IsCancellationRequested)
+        {
+            SetConnecting(false);
+            if (!_disposed)
+            {
+                ShowConnectScreen();
+                ShowMessage("connect cancelled", "Dim");
+            }
+
             return false;
         }
 
@@ -1327,20 +1366,43 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 KnownHostsPath,
                 AskHostKey,
                 terminal: _terminalType,
-                options: options);
+                options: options,
+                cancellationToken: cancellationToken);
 
-            if (_disposed)
+            if (_disposed || cancellationToken.IsCancellationRequested)
             {
                 await session.DisposeAsync();
+                SetConnecting(false);
+                if (!_disposed)
+                {
+                    ShowConnectScreen();
+                    ShowMessage("connect cancelled", "Dim");
+                }
+
                 return false;
             }
+        }
+        catch (OperationCanceledException)
+        {
+            await session.DisposeAsync();
+            SetConnecting(false);
+            if (_disposed)
+            {
+                return false;
+            }
+
+            ShowConnectScreen();
+            ClearBadge();
+            StatusText.Text = "not connected";
+            StatusText.Foreground = DimBrush;
+            ShowMessage("connect cancelled", "Dim");
+            return false;
         }
         catch (SshConnectException ex)
         {
             await session.DisposeAsync();
-            _connecting = false;
+            SetConnecting(false);
             StopBusy();
-            ConnectButton.IsEnabled = true;
             if (retrying)
             {
                 _retryFailure = ex;
@@ -1387,12 +1449,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
             return false;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException or OperationCanceledException)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException)
         {
             await session.DisposeAsync();
-            _connecting = false;
+            SetConnecting(false);
             StopBusy();
-            ConnectButton.IsEnabled = true;
             if (retrying)
             {
                 _retryFailure = new SshConnectException(ex.Message, ex) { Retryable = true };
@@ -1407,11 +1468,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _session = session;
         _bridge.Session = session;
         _connected = true;
-        _connecting = false;
+        SetConnecting(false);
         ResetActivity();
         RefreshActivityDot();
         StopBusy();
-        ConnectButton.IsEnabled = true;
         PasswordField.Clear();
         _passphraseMode = false;
         ApplyAuthVisibility();
@@ -2929,6 +2989,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private async void SessionView_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (_connecting && e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            _connectCancel?.Cancel();
+            return;
+        }
+
         // WPF sees keys before the native terminal does; these two are ours.
         if (IsConnected && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key is Key.C or Key.V)
         {
