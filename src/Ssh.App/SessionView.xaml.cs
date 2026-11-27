@@ -328,7 +328,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void AskIn(Control field)
     {
         _askedField = field;
-        SetBadge("asks", WarnBrush);
+        if (_stateWord.Length == 0)
+        {
+            SetBadge("asks", WarnBrush);
+        }
+
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             if (_disposed || !IsActive || IsConnected || _connecting || !ReferenceEquals(_askedField, field))
@@ -1523,7 +1527,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 // Like ssh(1): the key was refused, so ask for the password in place.
                 AuthCombo.SelectedIndex = 1;
-                ClearBadge();
+                SetBadge("failed", BadBrush);
                 ShowMessage($"{ex.Message} · enter the password", "Warn");
                 SetStatus("not connected", DimBrush);
                 AskIn(PasswordField);
@@ -1533,7 +1537,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 _keyPath = encryptedKey;
                 EnterPassphraseMode();
                 ShowMessage(ex.Message, "Warn");
-                ClearBadge();
+                SetBadge("failed", BadBrush);
             }
             else
             {
