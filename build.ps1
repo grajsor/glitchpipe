@@ -25,6 +25,7 @@ Set-Location $PSScriptRoot
 $timings = [System.Collections.Generic.List[object]]::new()
 $total = [System.Diagnostics.Stopwatch]::StartNew()
 $script:target = $null
+$script:updateJob = $null
 
 function Invoke-Phase {
     param([string]$Name, [scriptblock]$Body)
@@ -45,6 +46,7 @@ function Get-TrxArgs {
     return @('--results-directory', $runDir, '--logger', "trx;LogFileName=$Label.trx")
 }
 
+try {
 Invoke-Phase 'ssh.net' {
     # SSH.NET with the Kerberos patch, built once into external/sshnet/packages.
     & (Join-Path $PSScriptRoot 'external\sshnet\build.ps1')
@@ -90,7 +92,9 @@ if ($Acceptance) {
             # tabs, ...) are TestCategory=Regression and run only with -Full.
             $filter = if ($Full) { 'TestCategory=Acceptance' } else { 'TestCategory=Acceptance&TestCategory!=Regression' }
             $trx = @(Get-TrxArgs 'acceptance')
-            dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --filter $filter @trx
+            # The unit/live phase above built this project; on -NoTest it did not.
+            [string[]]$noBuild = if ($NoTest) { @() } else { @('--no-build') }
+            dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release @noBuild --filter $filter @trx
             if ($LASTEXITCODE -ne 0) { throw "acceptance tests failed ($LASTEXITCODE)" }
         }
         finally {
@@ -101,24 +105,51 @@ if ($Acceptance) {
 
 # What has moved since the pins were chosen: a newer SDK, a newer WindowsDesktop
 # (WPF) runtime pack, outdated packages, a stable BenchmarkDotNet, or a change in
-# dotnet/wpf#11842. Information only: a report never fails the build.
+# dotnet/wpf#11842. Information only: a report never fails the build. It runs
+# while the acceptance tests do, so its network probes are off the critical path.
 if (-not $NoUpdateCheck) {
+    $script:updateJob = Start-Job -ScriptBlock {
+        param($script)
+        & $script -Quiet
+    } -ArgumentList (Join-Path $PSScriptRoot 'check-updates.ps1')
+}
+
+if ($script:updateJob) {
     Invoke-Phase 'update check' {
         try {
-            & (Join-Path $PSScriptRoot 'check-updates.ps1') -Quiet | ForEach-Object { Write-Host $_ }
+            Receive-Job -Job $script:updateJob -Wait -AutoRemoveJob | ForEach-Object { Write-Host $_ }
         }
         catch {
             Write-Warning "update check failed: $($_.Exception.Message)"
         }
+        finally {
+            $script:updateJob = $null
+        }
     }
 }
 
-$total.Stop()
-$sum = ($timings | Measure-Object -Property Seconds -Sum).Sum
-Write-Host ''
-Write-Host 'phase timings:'
-foreach ($entry in $timings) {
-    Write-Host ("  {0,-14} {1,7:N1} s" -f $entry.Phase, $entry.Seconds)
 }
-Write-Host ("  {0,-14} {1,7:N1} s" -f 'overhead', ($total.Elapsed.TotalSeconds - $sum))
-Write-Host ("  {0,-14} {1,7:N1} s" -f 'total', $total.Elapsed.TotalSeconds)
+finally {
+    # A failed phase still reports where the time went, and leaves no job behind.
+    if ($script:updateJob) {
+        try {
+            Receive-Job -Job $script:updateJob -Wait | ForEach-Object { Write-Host $_ }
+        }
+        catch {
+            Write-Warning "update check failed: $($_.Exception.Message)"
+        }
+
+        Remove-Job -Job $script:updateJob -Force -ErrorAction SilentlyContinue
+        $script:updateJob = $null
+    }
+
+    $total.Stop()
+    $sum = ($timings | Measure-Object -Property Seconds -Sum).Sum
+    Write-Host ''
+    Write-Host 'phase timings:'
+    foreach ($entry in $timings) {
+        Write-Host ("  {0,-14} {1,7:N1} s" -f $entry.Phase, $entry.Seconds)
+    }
+    Write-Host ("  {0,-14} {1,7:N1} s" -f 'overhead', ($total.Elapsed.TotalSeconds - $sum))
+    Write-Host ("  {0,-14} {1,7:N1} s" -f 'total', $total.Elapsed.TotalSeconds)
+}
