@@ -1164,6 +1164,7 @@ seam that fails on purpose one second after the window appears.
 | A forward opens a port to the network by accident | 127.0.0.1 unless an address is typed; any other bind is shown in the status line and the form, and turns the status `Warn` |
 | A proxy password leaks through the URL or the file | the URL takes no password; it is typed or in Credential Manager |
 | A jump host's tunnel gets trusted in place of the target | the target's host key is checked under the target's own name |
+| An RDP tab keeps the app alive after close | the tunnel and control are disposed before the tab is removed, on tab and window close; only a disposal from inside an RDP event is deferred |
 | A forwarded agent signs for whoever is root on the server | off by default, per session only, and shown in `Warn` in the status line while on |
 | Anyone on the server reaches the local X server through the forwarding | only connections with the session's one-time cookie get through; off by default and shown in `Warn` |
 | A delegated Kerberos ticket is used by whoever is root on the server | off by default, per session, and shown in `Warn` |

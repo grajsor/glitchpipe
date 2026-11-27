@@ -1158,17 +1158,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         Session? session = _session;
         _session = null;
 
+        // The tunnel goes first, then the control, before its host is removed.
+        DisposeRdpTunnel();
         RdpView? rdp = _rdpView;
         _rdpView = null;
         if (rdp is not null)
         {
             rdp.StatusChanged -= OnRdpStatus;
             rdp.Ended -= OnRdpEnded;
-            RdpHost.Content = null;
             rdp.Dispose();
+            RdpHost.Content = null;
         }
-
-        DisposeRdpTunnel();
 
         if (_terminal is not null)
         {
@@ -1916,6 +1916,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         view.StatusChanged -= OnRdpStatus;
         view.Ended -= OnRdpEnded;
         RdpHost.Content = null;
+        // Only this event-path deferral stays: disposing inline would re-enter
+        // the RDP control from inside its own event.
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => view.Dispose());
     }
 

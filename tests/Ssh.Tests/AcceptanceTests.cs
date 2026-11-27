@@ -3999,6 +3999,52 @@ public sealed partial class AcceptanceTests
 
 
     [TestMethod]
+    public async Task Closing_the_window_with_an_rdp_tab_exits_promptly()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        for (int attempt = 1; attempt <= 3; attempt++)
+        {
+            // AppDriver's dispose removes its prefix's credentials, so each
+            // iteration starts with its own saved RDP password.
+            AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+            await using AppDriver app = await StartAsync();
+            Assert.IsNotNull(app.SavedPassword("rdp:sshtest@127.0.0.1:3390"), "the RDP password was saved for this app");
+            await OpenSavedSessionAsync(app, "xrdp");
+            try
+            {
+                await app.AnswerRdpCertificateAsync(Short);
+            }
+            catch (TimeoutException)
+            {
+                // The control may already trust this fixture's certificate.
+            }
+
+            try
+            {
+                await AppDriver.WaitAsync(
+                    () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                    TimeSpan.FromSeconds(30),
+                    "the RDP session to connect");
+            }
+            catch (TimeoutException)
+            {
+                throw new AssertFailedException($"RDP did not connect; status '{app.Text("StatusLine")}', message '{app.Text("MessageLine")}'");
+            }
+            app.Close();
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the close question");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(
+                () => app.HasExited,
+                TimeSpan.FromSeconds(3),
+                $"the RDP window to close (attempt {attempt})");
+        }
+    }
+
+    [TestMethod]
     public async Task Rdp_opens_a_saved_session_and_fits_the_tab()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
