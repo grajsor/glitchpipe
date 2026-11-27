@@ -46,7 +46,11 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>Host-key prompts ConnectAsync answered with Yes.</summary>
     public int HostKeyPrompts { get; private set; }
 
-    public static async Task<AppDriver> StartAsync(string exe, string directory, IDictionary<string, string>? env = null)
+    public static async Task<AppDriver> StartAsync(
+        string exe,
+        string directory,
+        IDictionary<string, string>? env = null,
+        bool clipboardNoticed = true)
     {
         var info = new ProcessStartInfo(exe) { UseShellExecute = false };
         info.Environment["SSH_KNOWN_HOSTS"] = Path.Combine(directory, "known_hosts");
@@ -61,6 +65,20 @@ internal sealed class AppDriver : IAsyncDisposable
         info.Environment["SSH_RECENT"] = Path.Combine(directory, "recent.json");
         info.Environment["SSH_CREDENTIAL_PREFIX"] = PrefixFor(directory);
         Directory.CreateDirectory(Path.Combine(directory, "keys"));
+        string windowPath = Path.Combine(directory, "window.json");
+        if (!File.Exists(windowPath))
+        {
+            Rect work = SystemParameters.WorkArea;
+            var placement = new Ssh.App.WindowPlacement(
+                work.Left + Math.Max(0, (work.Width - 1280) / 2),
+                work.Top + Math.Max(0, (work.Height - 840) / 2),
+                1280,
+                840,
+                Maximized: false,
+                RdpClipboardNoticed: clipboardNoticed);
+            File.WriteAllText(windowPath, System.Text.Json.JsonSerializer.Serialize(placement));
+        }
+
         foreach (KeyValuePair<string, string> pair in env ?? new Dictionary<string, string>())
         {
             info.Environment[pair.Key] = pair.Value;

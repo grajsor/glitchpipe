@@ -279,7 +279,8 @@ public sealed partial class AcceptanceTests
         return command.Result.Trim();
     }
 
-    private Task<AppDriver> StartAsync(IDictionary<string, string>? env = null) => AppDriver.StartAsync(Exe, _directory, env);
+    private Task<AppDriver> StartAsync(IDictionary<string, string>? env = null, bool clipboardNoticed = true) =>
+        AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed);
 
     private void Note(string text) => TestContext.WriteLine(text);
 
@@ -1065,7 +1066,9 @@ public sealed partial class AcceptanceTests
             string notice = app.Text("ConfirmText");
             StringAssert.Contains(notice, "the last session ended with an error · report in");
             Assert.IsTrue(notice.Contains(reports[0], StringComparison.Ordinal));
-            app.ConfirmCancel();
+            Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "a notice has one action");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Escape dismisses the crash notice");
         }
 
         await using (AppDriver app = await StartAsync(noticeEnv))
@@ -4076,7 +4079,7 @@ public sealed partial class AcceptanceTests
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
         AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
-        await using AppDriver app = await StartAsync();
+        await using AppDriver app = await StartAsync(clipboardNoticed: false);
 
         await OpenSavedSessionAsync(app, "xrdp");
         try
@@ -4093,7 +4096,9 @@ public sealed partial class AcceptanceTests
             "the clipboard is named in the status");
         await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the clipboard notice");
         StringAssert.Contains(app.Text("ConfirmText"), "clipboard shared with");
-        app.ConfirmYes();
+        Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "a notice has one action");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Escape dismisses the notice");
 
         AppDriver.Click(app.CloseTabButtons()[0]);
         Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
@@ -4115,6 +4120,34 @@ public sealed partial class AcceptanceTests
             "the second connection");
         await Task.Delay(500);
         Assert.IsFalse(app.IsShown("ConfirmText"), "the clipboard notice is shown once");
+    }
+
+    [TestMethod]
+    public async Task An_rdp_test_profile_starts_with_the_clipboard_noticed()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        await using AppDriver app = await StartAsync();
+
+        await OpenSavedSessionAsync(app, "xrdp");
+        try
+        {
+            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException)
+        {
+        }
+
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("clipboard shared", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the RDP session connects");
+        await Task.Delay(2000);
+        Assert.IsFalse(app.IsShown("ConfirmText"), "the default test profile has already noticed the clipboard");
     }
 
     [TestMethod]
