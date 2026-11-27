@@ -25,6 +25,58 @@ public sealed class SafeFileTests
         }
     }
 
+    /// <summary>
+    /// Another instance that hangs while holding a file's lock must not freeze
+    /// this one: the wait gives up with a one-line IOException the callers
+    /// already show.
+    /// </summary>
+    [TestMethod]
+    public void A_lock_held_elsewhere_times_out_with_a_message()
+    {
+        string path = Path.Combine(_directory, "sessions.json");
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var holder = new Thread(() =>
+        {
+            using (SafeFile.Lock(path))
+            {
+                held.Set();
+                release.Wait();
+            }
+        });
+        holder.Start();
+        held.Wait();
+        try
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            IOException error = Assert.ThrowsExactly<IOException>(() => SafeFile.Lock(path, TimeSpan.FromMilliseconds(200)).Dispose());
+            Assert.IsTrue(watch.ElapsedMilliseconds < 2000, "it gave up, it did not wait forever");
+            StringAssert.Contains(error.Message, "another window is saving sessions.json");
+        }
+        finally
+        {
+            release.Set();
+            holder.Join();
+        }
+    }
+
+    /// <summary>A lock whose owner died without releasing it is taken over, not a failure.</summary>
+    [TestMethod]
+    public void An_abandoned_lock_is_taken_over()
+    {
+        string path = Path.Combine(_directory, "settings.json");
+        var owner = new Thread(() => _ = SafeFile.Lock(path)); // never disposed: the thread ends owning it
+        owner.Start();
+        owner.Join();
+
+        using (SafeFile.Lock(path, TimeSpan.FromSeconds(2)))
+        {
+        }
+
+        SafeFile.WriteAllText(path, "{}");
+        Assert.AreEqual("{}", File.ReadAllText(path));
+    }
+
     [TestMethod]
     public void A_failed_write_leaves_the_old_file_and_no_temp()
     {

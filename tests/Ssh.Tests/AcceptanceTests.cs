@@ -1599,6 +1599,40 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(10), "the app closed its relay pair");
     }
 
+    /// <summary>
+    /// Closing a tab while the server is still flooding it: the session's
+    /// reader kept feeding a terminal whose window was already gone (the
+    /// network teardown runs in the background), and the app died (seen
+    /// 2026-11-27, against the Pi, on the first close).
+    /// </summary>
+    [TestMethod]
+    public async Task Closing_a_flooding_tab_keeps_the_app_up()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            for (int round = 1; round <= 3; round++)
+            {
+                if (round > 1)
+                {
+                    app.Invoke("NewTabButton");
+                    await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a new tab");
+                    _ = await app.ConnectAsync(Modern, password: Password);
+                    page = await app.ActiveTerminalAsync();
+                }
+
+                await page.RunAsync("cat /dev/urandom | base64");
+                await Task.Delay(1500);
+                AppDriver.Click(app.CloseTabButtons()[^1]);
+                Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+                app.ConfirmYes();
+                await Task.Delay(3000);
+                Assert.IsFalse(app.HasExited, $"the app ended when a flooding tab was closed (round {round})");
+                await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the closed tab gone");
+            }
+        }
+    }
+
     [TestMethod]
     public async Task Closing_tabs_on_dead_connections_stays_responsive()
     {

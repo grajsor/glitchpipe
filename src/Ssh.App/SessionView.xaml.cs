@@ -1030,6 +1030,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public void DisposeSession()
     {
         _disposed = true;
+
+        // First, before anything is destroyed: the session's reader thread
+        // stops delivering here. The network teardown below runs in the
+        // background and a session that is still receiving (a tab closed
+        // mid-flood) kept feeding a terminal whose window was gone, which
+        // ended the app.
+        if (_session is { } live)
+        {
+            live.DataReceived -= _bridge.Output;
+            live.Closed -= OnSessionClosed;
+        }
+
         _connectCancel?.Cancel();
         _connectCancel?.Dispose();
         _connectCancel = null;

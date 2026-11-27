@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 57 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 73, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 58 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 74, with the 16 long-running core tests
 ```
 
 The two tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
@@ -81,6 +81,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The form fills from a session, New empties it, `user@host:port` splits; Save and Save & Connect with a saved password; rename, key and startup in one Save | `Connect_screen_saves_and_connects` |
 | A connect can be cancelled from the status line (`connect cancelled`, the form back), a black-hole `Session.ConnectAsync` is cancelled, and closing a connecting tab leaves no connection behind | `Connecting_can_be_cancelled`, `LiveTests.A_connect_to_a_black_hole_can_be_cancelled` |
 | Closing tabs on frozen sockets stays responsive (each close under 1 s) and the window exits within 3 s; `DisposeAsync` yields before the network teardown | `Closing_tabs_on_dead_connections_stays_responsive`, `LiveTests.Disposing_a_session_on_a_dead_socket_returns_at_once` |
+| Closing a tab while the server floods it keeps the app up, three times over (the session's output is unhooked before the terminal goes) | `Closing_a_flooding_tab_keeps_the_app_up` |
 | The drawer lists folders and their counts, sessions without a folder first and `⚡` for a startup session; Open connects with the session's terminal type | `Drawer_lists_folders_and_opens_with_terminal` |
 | The row menu: Open, Open in New Tab (always a tab), Edit (fills a new tab, does not connect), Duplicate (`NAME (2)`, selected), Delete asked in the drawer's message line with Cancel the default and Escape keeping it | `Drawer_row_menu_acts` |
 | Save by typing a name into the form | `Save_by_typing_a_name_works` |
@@ -139,7 +140,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Item | Test |
 |---|---|
 | Version 4 store: every field rule, the folders list (empty ones persist, unlisted/duplicate folders refused), v1, v2 and v3 migration with one backup each, an RDP round trip, SSH-only fields refused on RDP, create/move/delete folder in one write each, rename in one write, outside-change refusal, the 100 limit; a 1 MiB+ file and a `null` session are one-line errors; two stores saving at once leave one winner | `SavedSessionStoreTests`, `SessionValidationTests` |
-| A failed write leaves the old file and no temporary; two parallel writers leave one complete file | `SafeFileTests` |
+| A failed write leaves the old file and no temporary; two parallel writers leave one complete file; a lock held by another window gives up after its timeout with `another window is saving …`; a lock whose owner ended is taken over | `SafeFileTests` |
 | The drawer's rows and the filter come from the model: sessions without a folder first, folders by name with their counts, a filter over name, folder, host and user, collapsed folders opened by a match, drop targets | `SessionTreeTests` |
 | An RDP startup session connects in its own tab | `An_rdp_startup_session_connects_in_its_own_tab` |
 | Duplicating an RDP tab fills the form and asks for the password | `Duplicate_tab_of_an_rdp_tab` |

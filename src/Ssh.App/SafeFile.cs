@@ -47,18 +47,40 @@ public static class SafeFile
         }
     }
 
+    /// <summary>How long a save waits for another window's save of the same file.</summary>
+    public static readonly TimeSpan DefaultLockTimeout = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// Serializes a check-then-write for one path across threads and app
-    /// instances. The mutex is per Windows session, as every writer is.
+    /// instances. The mutex is per Windows session, as every writer is. A save
+    /// never waits forever: past <paramref name="timeout"/> (5 s by default) it
+    /// gives up with an <see cref="IOException"/> the callers show as one line.
+    /// A lock whose owner ended without releasing it is taken over.
     /// </summary>
-    public static IDisposable Lock(string path)
+    public static IDisposable Lock(string path, TimeSpan? timeout = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         string mutexName = MutexName(path);
         var mutex = new Mutex(initiallyOwned: false, mutexName);
         try
         {
-            mutex.WaitOne();
+            bool acquired;
+            try
+            {
+                acquired = mutex.WaitOne(timeout ?? DefaultLockTimeout);
+            }
+            catch (AbandonedMutexException)
+            {
+                // The previous owner ended (a crashed window) without releasing
+                // it; Windows hands it to this waiter, which now owns it.
+                acquired = true;
+            }
+
+            if (!acquired)
+            {
+                throw new IOException($"another window is saving {Path.GetFileName(path)} · try again");
+            }
+
             return new Releaser(mutex);
         }
         catch
