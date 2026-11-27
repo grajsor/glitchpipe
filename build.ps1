@@ -118,7 +118,7 @@ if ($Acceptance) {
         $filter = if ($Full) { 'TestCategory=Acceptance' } else { 'TestCategory=Acceptance&TestCategory!=Regression' }
         # These two stop and restart the fixture; they run after the overlap, when
         # no live test is connecting. Both are Regression, so not in the default run.
-        $restartFilter = 'Name=Five_tabs_and_a_server_going_away|Name=A_lost_connection_retries_then_waits_for_r'
+        $restartFilter = 'Name=Five_tabs_and_a_server_going_away|Name=A_lost_connection_retries_then_waits_for_r|Name=Reconnect_asks_for_the_passphrase|Name=Reconnect_asks_for_the_proxy_password'
 
         if ($NoTest) {
             # Nothing to overlap: one process runs the acceptance tests as before.

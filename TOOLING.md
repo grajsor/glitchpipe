@@ -90,7 +90,8 @@ port is closed), then runs the acceptance tests against that exe: all of them
 in one `dotnet test` when `-NoTest` is given, otherwise in the foreground while
 the unit/live suite runs in the background (`TestCategory!=Acceptance` there;
 the live tests never stop the fixture). With `-Full`, after those overlapped
-runs, the two tests that stop and restart the fixture run in their own
+runs, the tests that stop and restart the fixture (the five-tab and lost
+connection tests, and the two reconnect-secret tests) run in their own
 `dotnet test` process, so the live tests never see the fixture down. The
 dependency report runs in the background from the start of the acceptance phase
 and is printed at the end. A table of phase wall times is printed last, also

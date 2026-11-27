@@ -299,10 +299,12 @@ new tab opens.
   the connect screen. A handler failure is not a network loss and is not
   retried automatically; a writer failure is retried only if the connection
   itself is gone.
-- **Typed secrets are not kept:** a session that needed a typed password or
-  passphrase says `press r to reconnect`, and `r` opens the connect screen
-  with `enter the password to reconnect`. Key, Kerberos and saved-password
-  sessions retry on their own.
+- **Typed secrets are not kept:** a session that needed a typed password,
+  passphrase or proxy password says `press r to reconnect`, and `r` opens the
+  connect screen asking for that secret: `enter the password to reconnect`,
+  `enter the key's passphrase to reconnect` (passphrase mode, field visible)
+  or `enter the proxy password to reconnect` (Advanced open). Key, Kerberos
+  and saved-password sessions retry on their own.
 
 ### 3.8 Proxy
 

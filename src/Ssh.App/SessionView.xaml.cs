@@ -43,6 +43,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool _hasActivity;
     private bool _isActive;
     private bool _connected;
+    private enum TypedSecretKind
+    {
+        None,
+        Password,
+        Passphrase,
+        ProxyPassword,
+    }
+
     private bool _connecting;
     private CancellationTokenSource? _connectCancel;
     private bool _passphraseMode;
@@ -61,7 +69,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private DateTime _lostAt;
     private int _retryAttempt;
     private bool _awaitingReconnect;
-    private bool _typedSecret;
+    private TypedSecretKind _typedSecret;
     private SshConnectException? _retryFailure;
     private string _font = string.Empty;
     private int _fontSize;
@@ -1485,8 +1493,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         AddRecent(target);
         UpdateConnectedStatus();
         FocusTerminal();
-        // Whether a lost connection can be retried without asking (PLAN.md 3.7).
-        _typedSecret = auth.Passphrase is not null || (auth.Kind == AuthKind.Password && !_usedSavedPassword) || typedProxyPassword;
+        // What a lost connection must ask for before it can retry (PLAN.md 3.7).
+        _typedSecret = auth.Passphrase is not null
+            ? TypedSecretKind.Passphrase
+            : auth.Kind == AuthKind.Password && !_usedSavedPassword
+                ? TypedSecretKind.Password
+                : typedProxyPassword ? TypedSecretKind.ProxyPassword : TypedSecretKind.None;
         ProxyPasswordField.Clear();
         return true;
     }
@@ -2680,7 +2692,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _lostAt = DateTime.UtcNow;
         _retryAttempt = 0;
         SetBadge("closed", BadBrush);
-        if (_typedSecret)
+        if (_typedSecret != TypedSecretKind.None)
         {
             _bridge.Show($"\r\n[connection lost: {reason} · press r to reconnect]\r\n");
             StatusText.Text = $"disconnected · {reason} · press r to reconnect";
@@ -2772,13 +2784,29 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 ShowConnectScreen();
                 TargetField.Focus();
             }
-            else if (text is "r" or "R" && _typedSecret)
+            else if (text is "r" or "R" && _typedSecret != TypedSecretKind.None)
             {
-                // The password was never kept: ask for it in the form.
+                // The secret was never kept: ask for the one the session used.
                 StopReconnect();
                 ShowConnectScreen();
-                ShowMessage("enter the password to reconnect", "Warn");
-                AskIn(PasswordField);
+                switch (_typedSecret)
+                {
+                    case TypedSecretKind.Passphrase:
+                        EnterPassphraseMode();
+                        ShowMessage("enter the key's passphrase to reconnect", "Warn");
+                        break;
+
+                    case TypedSecretKind.ProxyPassword:
+                        ShowAdvanced(true);
+                        ShowMessage("enter the proxy password to reconnect", "Warn");
+                        AskIn(ProxyPasswordField);
+                        break;
+
+                    default:
+                        ShowMessage("enter the password to reconnect", "Warn");
+                        AskIn(PasswordField);
+                        break;
+                }
             }
             else if (text is "r" or "R")
             {

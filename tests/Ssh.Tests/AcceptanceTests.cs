@@ -1642,6 +1642,82 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Reconnect_asks_for_the_passphrase()
+    {
+        await using AppDriver app = await StartAsync();
+        _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519_enc"), expectConnected: false);
+        StringAssert.StartsWith(app.Text("MessageLine"), "key is encrypted — enter passphrase for ");
+        app.SetValue("PasswordField", "fixture-passphrase");
+        StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+        Term term = await app.ActiveTerminalAsync();
+
+        StopFixture();
+        try
+        {
+            await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
+            await term.TypeAsync("r");
+            await AppDriver.WaitAsync(
+                () => app.Text("MessageLine") == "enter the key's passphrase to reconnect",
+                Short,
+                "the passphrase prompt");
+            Assert.IsTrue(app.IsShown("PasswordField"), "the passphrase field is visible");
+            await app.WaitFocusAsync("PasswordField", "the passphrase field has the focus");
+
+            app.SetValue("PasswordField", "fixture-passphrase");
+            StartFixture();
+            StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+        }
+        finally
+        {
+            StartFixture();
+        }
+    }
+
+    [TestMethod]
+    public async Task Reconnect_asks_for_the_proxy_password()
+    {
+        using var proxy = new HttpConnectProxy("px", "proxy-pw");
+        await using AppDriver app = await StartAsync();
+        app.SetValue("TargetField", Modern);
+        app.SelectAuth("key");
+        await app.PickKeyAsync(Out("client_ed25519"));
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ProxyField"), Short, "the advanced options");
+        app.SetValue("ProxyField", $"http://px@127.0.0.1:{proxy.Port}");
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine") == $"enter the password for proxy http 127.0.0.1:{proxy.Port}",
+            Short,
+            "the proxy password asked for");
+        app.SetValue("ProxyPasswordField", "proxy-pw");
+        app.Invoke("ConnectButton");
+        await AcceptHostKeyAsync(app);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected through the proxy");
+        Term term = await app.ActiveTerminalAsync();
+
+        StopFixture();
+        try
+        {
+            await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
+            await term.TypeAsync("r");
+            await AppDriver.WaitAsync(
+                () => app.Text("MessageLine") == "enter the proxy password to reconnect",
+                Short,
+                "the proxy password prompt");
+            Assert.IsTrue(app.IsShown("ProxyPasswordField"), "the proxy password field is visible");
+            await app.WaitFocusAsync("ProxyPasswordField", "the proxy password field has the focus");
+
+            app.SetValue("ProxyPasswordField", "proxy-pw");
+            StartFixture();
+            StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+        }
+        finally
+        {
+            StartFixture();
+        }
+    }
+
+    [TestMethod]
     public async Task Advanced_options_reach_the_server_and_are_kept()
     {
         await using AppDriver app = await StartAsync();
