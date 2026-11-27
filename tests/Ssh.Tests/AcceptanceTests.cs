@@ -141,6 +141,14 @@ public sealed partial class AcceptanceTests
                 return;
             }
 
+            // build.ps1 checked the fixture just before it started this run;
+            // every test after this one still connects to it.
+            if (Environment.GetEnvironmentVariable("SSH_FIXTURE_UP") == "1")
+            {
+                fixtureUp = true;
+                return;
+            }
+
             if (!Fixture("up.sh").Contains("fixture is up", StringComparison.Ordinal))
             {
                 Assert.Inconclusive("the WSL sshd fixture could not be started");
@@ -1442,8 +1450,8 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task A_lost_connection_retries_then_waits_for_r()
     {
-        // 15 s and 5 minutes in the app; 1 s and 4 s here.
-        var env = new Dictionary<string, string> { ["SSH_RECONNECT_INTERVAL"] = "1", ["SSH_RECONNECT_GIVEUP"] = "4" };
+        // 15 s and 5 minutes in the app; 1 s and 2 s here.
+        var env = new Dictionary<string, string> { ["SSH_RECONNECT_INTERVAL"] = "1", ["SSH_RECONNECT_GIVEUP"] = "2" };
         await using AppDriver app = await StartAsync(env);
         StringAssert.StartsWith(await app.ConnectAsync(Modern, keyPath: Out("client_ed25519")), "connected");
         Term term = await app.ActiveTerminalAsync();
@@ -1462,7 +1470,7 @@ public sealed partial class AcceptanceTests
         StopFixture();
         try
         {
-            await term.WaitForAsync("[could not reconnect for 4 s: ", TimeSpan.FromSeconds(30));
+            await term.WaitForAsync("[could not reconnect for 2 s: ", TimeSpan.FromSeconds(30));
             StringAssert.Contains(app.Text("StatusLine"), "press r to reconnect");
             Assert.IsFalse(app.IsShown("ConnectButton"), "the terminal stays, not the connect screen");
         }
@@ -3508,8 +3516,8 @@ public sealed partial class AcceptanceTests
         app.Resize(1100, 800);
 
         // The status and rdp_size.sh must agree once the status has stopped
-        // changing for 5 s: until then the reconnect may still be moving the
-        // remote desktop.
+        // changing for 2 s: until then the reconnect may still be moving the
+        // remote desktop. (5 s proved the same and cost 3 s a run.)
         string status = string.Empty;
         var watch = Stopwatch.StartNew();
         TimeSpan statusSince = TimeSpan.Zero;
@@ -3526,7 +3534,7 @@ public sealed partial class AcceptanceTests
             else if (status.StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
                 (status.EndsWith(" · resized by reconnecting", StringComparison.Ordinal) ||
                  status.EndsWith(" · resize blocked by the server", StringComparison.Ordinal)) &&
-                watch.Elapsed - statusSince >= TimeSpan.FromSeconds(5))
+                watch.Elapsed - statusSince >= TimeSpan.FromSeconds(2))
             {
                 break;
             }

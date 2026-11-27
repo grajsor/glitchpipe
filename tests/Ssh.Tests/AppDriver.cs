@@ -66,9 +66,21 @@ internal sealed class AppDriver : IAsyncDisposable
         }
 
         Process process = Process.Start(info) ?? throw new InvalidOperationException("app did not start");
-        for (int i = 0; i < 120 && process.MainWindowHandle == IntPtr.Zero && !process.HasExited; i++)
+        // The app answers its message queue before the first window is up; that
+        // is sooner than a 250 ms poll would notice, and the 50 ms poll then
+        // catches the window without adding a quarter second to every test.
+        try
         {
-            await Task.Delay(250);
+            _ = process.WaitForInputIdle(5_000);
+        }
+        catch (InvalidOperationException)
+        {
+            // No graphical interface (or already gone): the poll below decides.
+        }
+
+        for (int i = 0; i < 600 && process.MainWindowHandle == IntPtr.Zero && !process.HasExited; i++)
+        {
+            await Task.Delay(50);
             process.Refresh();
         }
 
