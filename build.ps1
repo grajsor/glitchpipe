@@ -20,47 +20,82 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
-# SSH.NET with the Kerberos patch, built once into external/sshnet/packages.
-& (Join-Path $PSScriptRoot 'external\sshnet\build.ps1')
+# Phase timings, printed at the end. SSH_TRX=1 writes the two dotnet test runs'
+# TRX files to artifacts\faster-suite\trx; SSH_TRX=<dir> writes them under <dir>.
+$timings = [System.Collections.Generic.List[object]]::new()
+$total = [System.Diagnostics.Stopwatch]::StartNew()
+$script:target = $null
 
-if (-not $NoTest) {
-    # Acceptance tests run after publishing, against the exe that ships.
-    Remove-Item Env:SSH_ACCEPTANCE -ErrorAction SilentlyContinue
-    dotnet test ssh.slnx -c Release
-    if ($LASTEXITCODE -ne 0) { throw "dotnet test failed ($LASTEXITCODE)" }
+function Invoke-Phase {
+    param([string]$Name, [scriptblock]$Body)
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    try { & $Body }
+    finally {
+        $watch.Stop()
+        $timings.Add([pscustomobject]@{ Phase = $Name; Seconds = $watch.Elapsed.TotalSeconds })
+    }
 }
 
-$publish = Join-Path $PSScriptRoot 'artifacts\publish'
-dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
-    -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
-    -p:DebugType=None -p:DebugSymbols=false -o $publish
-if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
+function Get-TrxArgs {
+    param([string]$Label)
+    if (-not $env:SSH_TRX) { return @() }
+    $dir = if ($env:SSH_TRX -eq '1') { Join-Path $PSScriptRoot 'artifacts\faster-suite\trx' } else { $env:SSH_TRX }
+    $runDir = Join-Path $dir $Label
+    New-Item -ItemType Directory -Force -Path $runDir | Out-Null
+    return @('--results-directory', $runDir, '--logger', "trx;LogFileName=$Label.trx")
+}
 
-$exes = @(Get-ChildItem $publish -Filter *.exe)
-if ($exes.Count -ne 1) { throw "expected exactly one exe in $publish, found $($exes.Count)" }
+Invoke-Phase 'ssh.net' {
+    # SSH.NET with the Kerberos patch, built once into external/sshnet/packages.
+    & (Join-Path $PSScriptRoot 'external\sshnet\build.ps1')
+}
 
-$target = Join-Path $PSScriptRoot 'Ssh.App.exe'
-Copy-Item $exes[0].FullName $target -Force
-# A Low-integrity label (sandboxed checkout) stops the single-file bundle from
-# extracting to %TEMP%; see TOOLING.md.
-icacls $target /setintegritylevel Medium | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "icacls could not set Medium integrity on $target ($LASTEXITCODE)" }
+if (-not $NoTest) {
+    Invoke-Phase 'unit/live' {
+        # Acceptance tests run after publishing, against the exe that ships.
+        Remove-Item Env:SSH_ACCEPTANCE -ErrorAction SilentlyContinue
+        $trx = @(Get-TrxArgs 'unit-live')
+        dotnet test ssh.slnx -c Release @trx
+        if ($LASTEXITCODE -ne 0) { throw "dotnet test failed ($LASTEXITCODE)" }
+    }
+}
 
-$size = (Get-Item $target).Length
-Write-Host ("built {0} ({1:N0} bytes, {2:N1} MiB)" -f $target, $size, ($size / 1MB))
+Invoke-Phase 'publish' {
+    $publish = Join-Path $PSScriptRoot 'artifacts\publish'
+    dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
+        -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
+        -p:DebugType=None -p:DebugSymbols=false -o $publish
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
+
+    $exes = @(Get-ChildItem $publish -Filter *.exe)
+    if ($exes.Count -ne 1) { throw "expected exactly one exe in $publish, found $($exes.Count)" }
+
+    $script:target = Join-Path $PSScriptRoot 'Ssh.App.exe'
+    Copy-Item $exes[0].FullName $script:target -Force
+    # A Low-integrity label (sandboxed checkout) stops the single-file bundle from
+    # extracting to %TEMP%; see TOOLING.md.
+    icacls $script:target /setintegritylevel Medium | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls could not set Medium integrity on $script:target ($LASTEXITCODE)" }
+
+    $size = (Get-Item $script:target).Length
+    Write-Host ("built {0} ({1:N0} bytes, {2:N1} MiB)" -f $script:target, $size, ($size / 1MB))
+}
 
 if ($Acceptance) {
-    $env:SSH_ACCEPTANCE = '1'
-    $env:SSH_ACCEPTANCE_EXE = $target
-    try {
-        # The long-running core tests (host keys, key types, pixels, flood, five
-        # tabs, ...) are TestCategory=Regression and run only with -Full.
-        $filter = if ($Full) { 'TestCategory=Acceptance' } else { 'TestCategory=Acceptance&TestCategory!=Regression' }
-        dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --filter $filter
-        if ($LASTEXITCODE -ne 0) { throw "acceptance tests failed ($LASTEXITCODE)" }
-    }
-    finally {
-        Remove-Item Env:SSH_ACCEPTANCE, Env:SSH_ACCEPTANCE_EXE -ErrorAction SilentlyContinue
+    Invoke-Phase 'acceptance' {
+        $env:SSH_ACCEPTANCE = '1'
+        $env:SSH_ACCEPTANCE_EXE = $script:target
+        try {
+            # The long-running core tests (host keys, key types, pixels, flood, five
+            # tabs, ...) are TestCategory=Regression and run only with -Full.
+            $filter = if ($Full) { 'TestCategory=Acceptance' } else { 'TestCategory=Acceptance&TestCategory!=Regression' }
+            $trx = @(Get-TrxArgs 'acceptance')
+            dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --filter $filter @trx
+            if ($LASTEXITCODE -ne 0) { throw "acceptance tests failed ($LASTEXITCODE)" }
+        }
+        finally {
+            Remove-Item Env:SSH_ACCEPTANCE, Env:SSH_ACCEPTANCE_EXE -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -68,10 +103,22 @@ if ($Acceptance) {
 # (WPF) runtime pack, outdated packages, a stable BenchmarkDotNet, or a change in
 # dotnet/wpf#11842. Information only: a report never fails the build.
 if (-not $NoUpdateCheck) {
-    try {
-        & (Join-Path $PSScriptRoot 'check-updates.ps1') -Quiet | ForEach-Object { Write-Host $_ }
-    }
-    catch {
-        Write-Warning "update check failed: $($_.Exception.Message)"
+    Invoke-Phase 'update check' {
+        try {
+            & (Join-Path $PSScriptRoot 'check-updates.ps1') -Quiet | ForEach-Object { Write-Host $_ }
+        }
+        catch {
+            Write-Warning "update check failed: $($_.Exception.Message)"
+        }
     }
 }
+
+$total.Stop()
+$sum = ($timings | Measure-Object -Property Seconds -Sum).Sum
+Write-Host ''
+Write-Host 'phase timings:'
+foreach ($entry in $timings) {
+    Write-Host ("  {0,-14} {1,7:N1} s" -f $entry.Phase, $entry.Seconds)
+}
+Write-Host ("  {0,-14} {1,7:N1} s" -f 'overhead', ($total.Elapsed.TotalSeconds - $sum))
+Write-Host ("  {0,-14} {1,7:N1} s" -f 'total', $total.Elapsed.TotalSeconds)
