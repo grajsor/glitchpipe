@@ -959,6 +959,7 @@ file was written.
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
 | `rightClickPastes` | false | a plain right-click pastes too (`Shift`+right-click always does) |
 | `editMultiLinePaste` | true | a paste with a line break opens the paste box first |
+| `scrollbackLines` | 10,000 | history lines for terminals created after saving; 1,000–100,000, open tabs keep theirs |
 
 The window's normal bounds and maximized state live in
 `%APPDATA%\ssh\window.json`, not in `settings.json`: they are state, not a

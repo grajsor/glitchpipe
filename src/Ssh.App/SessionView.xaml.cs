@@ -2024,6 +2024,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
+        if (!TerminalNative.SetHistorySize(AppSettings.Current.ScrollbackLines))
+        {
+            throw new InvalidOperationException($"the terminal refused a history of {AppSettings.Current.ScrollbackLines} lines");
+        }
+
         var terminal = new TerminalControl();
         TerminalHost.Content = terminal;
         TerminalHost.Visibility = Visibility.Visible;

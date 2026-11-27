@@ -30,6 +30,7 @@ public partial class SettingsPage : UserControl
         TerminalFontSizeField.Text = AppSettings.Current.TerminalFontSize.ToString(CultureInfo.InvariantCulture);
         KeepAliveDefaultField.Text = AppSettings.Current.KeepAliveSeconds.ToString(CultureInfo.InvariantCulture);
         CompressionDefaultCombo.SelectedIndex = AppSettings.Current.Compression ? 1 : 0;
+        ScrollbackLinesField.Text = AppSettings.Current.ScrollbackLines.ToString(CultureInfo.InvariantCulture);
         WordDelimitersField.Text = AppSettings.Current.WordDelimiters;
         RightClickPastesCheck.IsChecked = AppSettings.Current.RightClickPastes;
         EditMultiLinePasteCheck.IsChecked = AppSettings.Current.EditMultiLinePaste;
@@ -71,6 +72,9 @@ public partial class SettingsPage : UserControl
                 ? seconds
                 : -1,
             Compression = CompressionDefaultCombo.SelectedIndex == 1,
+            ScrollbackLines = int.TryParse(ScrollbackLinesField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int scrollback)
+                ? scrollback
+                : -1,
             WordDelimiters = WordDelimitersField.Text,
             RightClickPastes = RightClickPastesCheck.IsChecked == true,
             EditMultiLinePaste = EditMultiLinePasteCheck.IsChecked == true,
@@ -82,6 +86,7 @@ public partial class SettingsPage : UserControl
         {
             ShowMessage(error, "Bad");
             (error.StartsWith("keepalive", StringComparison.Ordinal) ? KeepAliveDefaultField
+                : error.StartsWith("scrollback", StringComparison.Ordinal) ? ScrollbackLinesField
                 : error.StartsWith("word", StringComparison.Ordinal) ? WordDelimitersField
                 : TerminalFontSizeField).Focus();
             return;

@@ -18,6 +18,39 @@ public sealed class AppSettingsTests
     public void A_font_family_name_is_fine() => Assert.IsTrue(AppSettings.IsFontName("Cascadia Mono"));
 
     [TestMethod]
+    public void Scrollback_defaults_to_ten_thousand_and_has_bounds()
+    {
+        Assert.AreEqual(10_000, new AppSettings().ScrollbackLines);
+        foreach (int value in new[] { 999, TerminalNative.MaxHistory + 1 })
+        {
+            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { ScrollbackLines = value }, out string error));
+            StringAssert.Contains(error, "scrollback must be");
+        }
+
+        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { ScrollbackLines = 50_000 }, out _));
+    }
+
+    [TestMethod]
+    public void Scrollback_round_trips_and_absent_means_ten_thousand()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "ssh-scroll-" + Guid.NewGuid().ToString("N") + ".json");
+        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
+        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
+        try
+        {
+            Assert.AreEqual(10_000, AppSettings.Load().ScrollbackLines, "absent");
+            File.WriteAllText(path, """{ "scrollbackLines": 50000 }""");
+            Assert.AreEqual(50_000, AppSettings.Load().ScrollbackLines);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
+            File.Delete(path);
+            _ = AppSettings.Load();
+        }
+    }
+
+    [TestMethod]
     public void Settings_round_trip_and_a_bad_file_means_the_defaults()
     {
         string path = Path.Combine(Path.GetTempPath(), "ssh-settings-" + Guid.NewGuid().ToString("N") + ".json");

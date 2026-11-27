@@ -21,6 +21,9 @@ public sealed record AppSettings
     public const int MaxFontSize = 36;
     public const int DefaultKeepAlive = 30;
     public const int MaxKeepAlive = 3600;
+    public const int DefaultScrollbackLines = 10_000;
+    public const int MinScrollbackLines = 1_000;
+    public const int MaxScrollbackLines = TerminalNative.MaxHistory;
 
     /// <summary>SecureCRT's: every printable ASCII character but letters, digits and <c>_</c>.</summary>
     public const string DefaultWordDelimiters = " !\"#$%&'()*+,-./:;<=>?@[\\]^`{|}~";
@@ -48,6 +51,9 @@ public sealed record AppSettings
 
     /// <summary>Compression for sessions that say default (PLAN.md 5: off).</summary>
     public bool Compression { get; init; }
+
+    /// <summary>History lines for terminals created after a change; open tabs keep theirs.</summary>
+    public int ScrollbackLines { get; init; } = DefaultScrollbackLines;
 
     /// <summary>What ends a word for double-click and Shift+click (whitespace always does).</summary>
     public string WordDelimiters { get; init; } = DefaultWordDelimiters;
@@ -131,6 +137,12 @@ public sealed record AppSettings
         if (settings.KeepAliveSeconds is < 0 or > MaxKeepAlive)
         {
             error = $"keepalive must be 0–{MaxKeepAlive} seconds";
+            return false;
+        }
+
+        if (settings.ScrollbackLines is < MinScrollbackLines or > MaxScrollbackLines)
+        {
+            error = $"scrollback must be {MinScrollbackLines:N0} to {MaxScrollbackLines:N0} lines";
             return false;
         }
 
