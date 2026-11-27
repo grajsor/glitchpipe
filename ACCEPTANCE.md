@@ -182,6 +182,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The window's minimum is 900 × 520 and the form and status line fit | `Minimum_window_fits_the_connect_row_and_status_line` |
 | Mode tracking (mouse, SGR, bracketed paste, alternate screen), mouse encodings, UTF-8 split across reads, the paste filter | `TerminalBridgeTests` |
 | Activity is signalled once per transition, for text printed on the normal screen only: a flood raises one event, alternate-screen redraws and the app's own text raise none, a chunk that switches screens counts only its normal-screen text, and a tab being watched raises nothing until it is left | `TerminalBridgeTests` (`Normal_screen_output_signals_activity_once`, `A_tab_being_watched_raises_nothing_until_it_is_left`, `Alternate_screen_output_is_not_activity`, `A_chunk_that_switches_screens_counts_only_text_on_the_normal_one`, `The_apps_own_text_is_not_activity`) |
+| A truncated title's scroll, in a real window laid out like the pill: it survives its own layout change, lays the title out at its full drawn width, travels exactly the hidden part (Display text), and stops when the slot width changes | `TitleScrollerTests` |
 | Delivered output is not retained | `LiveTests.Delivered_output_is_not_retained_by_the_session` |
 
 `smoke.ps1` checks the published exe's window, accessible names and empty

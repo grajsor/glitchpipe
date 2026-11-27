@@ -32,6 +32,26 @@ public static class TitleScroller
     private static readonly DependencyPropertyDescriptor TextDescriptor =
         DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock));
 
+    /// <summary>The slot: the clipping box's MaxWidth, the pill's title width (PLAN.md 7).</summary>
+    private static readonly DependencyPropertyDescriptor SlotDescriptor =
+        DependencyPropertyDescriptor.FromProperty(FrameworkElement.MaxWidthProperty, typeof(FrameworkElement));
+
+    /// <summary>
+    /// Starts <paramref name="title"/>'s scroll now, as the hover delay does
+    /// once it has passed (the timer also checks the pointer is still on the
+    /// pill). False when the title has no scroller, fits, or motion is off.
+    /// </summary>
+    public static bool Start(TextBlock title) =>
+        title?.GetValue(StateProperty) is Scroller scroller && scroller.StartScroll();
+
+    /// <summary>How far a scrolling <paramref name="title"/> travels (its hidden part, in DIP); 0 when it is not scrolling.</summary>
+    public static double Distance(TextBlock title) =>
+        title?.GetValue(StateProperty) is Scroller { Scrolling: true } scroller ? scroller.Overflow : 0;
+
+    /// <summary>Whether <paramref name="title"/> is scrolling.</summary>
+    public static bool IsScrolling(TextBlock title) =>
+        title?.GetValue(StateProperty) is Scroller { Scrolling: true };
+
     public static void SetEnabled(DependencyObject element, bool value) =>
         element.SetValue(EnabledProperty, value);
 
@@ -136,7 +156,6 @@ public static class TitleScroller
         private readonly TranslateTransform _shift = new();
         private readonly DispatcherTimer _hover;
         private readonly Stopwatch _since = new();
-        private Binding? _maxWidthBinding;
         private double _overflow;
         private bool _scrolling;
 
@@ -154,11 +173,10 @@ public static class TitleScroller
 
         public void Attach()
         {
-            _maxWidthBinding = BindingOperations.GetBinding(_title, FrameworkElement.MaxWidthProperty);
             _pill.MouseEnter += OnEnter;
             _pill.MouseLeave += OnLeave;
             _pill.PreviewMouseDown += OnPress;
-            _clip.SizeChanged += OnClipSizeChanged;
+            SlotDescriptor.AddValueChanged(_clip, OnSlotChanged);
             _title.Unloaded += OnUnloaded;
             TextDescriptor.AddValueChanged(_title, OnTextChanged);
             SystemParameters.StaticPropertyChanged += OnSystemParameterChanged;
@@ -172,7 +190,7 @@ public static class TitleScroller
             _pill.MouseEnter -= OnEnter;
             _pill.MouseLeave -= OnLeave;
             _pill.PreviewMouseDown -= OnPress;
-            _clip.SizeChanged -= OnClipSizeChanged;
+            SlotDescriptor.RemoveValueChanged(_clip, OnSlotChanged);
             _title.Unloaded -= OnUnloaded;
             TextDescriptor.RemoveValueChanged(_title, OnTextChanged);
             SystemParameters.StaticPropertyChanged -= OnSystemParameterChanged;
@@ -209,7 +227,13 @@ public static class TitleScroller
 
         private void OnPress(object sender, System.Windows.Input.MouseButtonEventArgs e) => Stop();
 
-        private void OnClipSizeChanged(object sender, SizeChangedEventArgs e) => Stop();
+        /// <summary>
+        /// The strip relaid out (a tab opened or closed, the window resized): the
+        /// slot changed, so the distance did. The box's own size is not watched:
+        /// starting a scroll widens a box whose trimmed title was narrower than
+        /// the slot, and that stopped the scroll it belonged to.
+        /// </summary>
+        private void OnSlotChanged(object? sender, EventArgs e) => Stop();
 
         private void OnTextChanged(object? sender, EventArgs e)
         {
@@ -243,30 +267,50 @@ public static class TitleScroller
             }
         }
 
+        public bool Scrolling => _scrolling;
+
+        public double Overflow => _overflow;
+
         private void Begin()
         {
             _hover.Stop();
-            if (_scrolling || !SystemParameters.ClientAreaAnimation || !_pill.IsMouseOver)
+            if (_pill.IsMouseOver)
             {
-                return;
+                _ = StartScroll();
+            }
+        }
+
+        public bool StartScroll()
+        {
+            if (_scrolling || !SystemParameters.ClientAreaAnimation)
+            {
+                return false;
             }
 
-            double overflow = NaturalWidth() - AvailableWidth();
+            // The title must be laid out wide enough to hold the rest of its
+            // text; the box clips what is beyond the pill. Its width binding
+            // comes from the pill's template, which ClearBinding cannot remove,
+            // so a local value (which wins over the template) lifts it, and
+            // Stop clears that value to give the template's binding back.
+            _title.TextTrimming = TextTrimming.None;
+            _title.MaxWidth = double.PositiveInfinity;
+
+            // Measured as WPF lays it out (Display text, layout rounding), not
+            // with FormattedText, which came out a few pixels short.
+            _title.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double overflow = _title.DesiredSize.Width - SlotWidth();
             if (overflow <= 0.5)
             {
-                return;
+                Pin();
+                return false;
             }
 
             _overflow = overflow;
             _scrolling = true;
-            _title.TextTrimming = TextTrimming.None;
-
-            // The title must be laid out wide enough to hold the rest of its
-            // text; the box clips what is beyond the pill. Restored on stop.
-            BindingOperations.ClearBinding(_title, FrameworkElement.MaxWidthProperty);
             _shift.X = 0;
             _since.Restart();
             CompositionTarget.Rendering += Render;
+            return true;
         }
 
         private void Render(object? sender, EventArgs e)
@@ -296,27 +340,22 @@ public static class TitleScroller
             _scrolling = false;
             CompositionTarget.Rendering -= Render;
             _shift.X = 0;
-            _title.TextTrimming = TextTrimming.CharacterEllipsis;
-            RestoreWidthBinding();
+            Pin();
         }
 
-        private void RestoreWidthBinding()
+        /// <summary>Back to the trimmed title in its slot (the template's width binding).</summary>
+        private void Pin()
         {
-            if (_maxWidthBinding is not null)
-            {
-                BindingOperations.SetBinding(_title, FrameworkElement.MaxWidthProperty, _maxWidthBinding);
-            }
-            else if (double.IsPositiveInfinity(_title.MaxWidth))
-            {
-                _title.MaxWidth = _clip.MaxWidth;
-            }
+            _title.ClearValue(FrameworkElement.MaxWidthProperty);
+            _title.TextTrimming = TextTrimming.CharacterEllipsis;
         }
 
-        private bool Overflows() => NaturalWidth() - AvailableWidth() > 0.5;
+        private bool Overflows() => NaturalWidth() - SlotWidth() > 0.5;
 
-        private double AvailableWidth() =>
-            double.IsFinite(_title.MaxWidth) && _title.MaxWidth > 0
-                ? _title.MaxWidth
+        /// <summary>The window the title scrolls through: the slot, else the box as it is.</summary>
+        private double SlotWidth() =>
+            double.IsFinite(_clip.MaxWidth) && _clip.MaxWidth > 0
+                ? _clip.MaxWidth
                 : _clip.ActualWidth;
 
         private double NaturalWidth()
@@ -333,6 +372,8 @@ public static class TitleScroller
                 typeface,
                 _title.FontSize,
                 Brushes.Black,
+                null,
+                TextOptions.GetTextFormattingMode(_title),
                 VisualTreeHelper.GetDpi(_title).PixelsPerDip);
             return text.WidthIncludingTrailingWhitespace;
         }
