@@ -1031,6 +1031,15 @@ as leaving the page did. A missing or invalid file means the defaults.
   grid size, then `zlib`, active forwards and the `via jump`/`via proxy`
   wording. The whole line, including the full fingerprint, is the `ToolTip`
   and UI Automation `HelpText`; the visible line stays one row.
+- **Our terminal build:** the app loads `external/terminal/bin`'s DLLs and
+  calls the patch's `FkshhSetHistorySize`, `FkshhSetWordDelimiters`,
+  `FkshhSetSnapOnInput` and `FkshhGetSelection` through `TerminalNative`, with
+  the terminal handle reached by reflection (`TerminalControl.termContainer`
+  → `terminal`, then the `hwnd` for tests). A missing export or member throws
+  `InvalidOperationException` rather than silently using the unpatched
+  control. `TerminalScrolled` is subscribed through its non-public add/remove
+  methods; `TerminalUserScroll` is the scroll-to P/Invoke. `MaxHistory` is
+  100,000 lines.
 - **Output path:** the session's reader thread feeds the control directly,
   which parses synchronously: that is the backpressure. No timer, queue or UI
   hop. SSH.NET's receive thread is paused above 1 MiB unread, so a slow
