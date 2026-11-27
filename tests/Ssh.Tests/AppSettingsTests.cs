@@ -58,6 +58,28 @@ public sealed class AppSettingsTests
     }
 
     [TestMethod]
+    public void Agent_forwarding_defaults_off_and_round_trips()
+    {
+        Assert.IsFalse(new AppSettings().AgentForwarding);
+        string path = Path.Combine(Path.GetTempPath(), "ssh-agent-" + Guid.NewGuid().ToString("N") + ".json");
+        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
+        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
+        try
+        {
+            File.WriteAllText(path, """{ "agentForwarding": true }""");
+            Assert.IsTrue(AppSettings.Load().AgentForwarding);
+            File.WriteAllText(path, """{ "terminalFont": "Consolas" }""");
+            Assert.IsFalse(AppSettings.Load().AgentForwarding, "an old settings file has it off");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
+            File.Delete(path);
+            _ = AppSettings.Load();
+        }
+    }
+
+    [TestMethod]
     public void Settings_round_trip_and_a_bad_file_means_the_defaults()
     {
         string path = Path.Combine(Path.GetTempPath(), "ssh-settings-" + Guid.NewGuid().ToString("N") + ".json");

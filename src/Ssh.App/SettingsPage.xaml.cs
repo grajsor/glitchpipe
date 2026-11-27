@@ -32,6 +32,7 @@ public partial class SettingsPage : UserControl
         CompressionDefaultCombo.SelectedIndex = AppSettings.Current.Compression ? 1 : 0;
         ScrollbackLinesField.Text = AppSettings.Current.ScrollbackLines.ToString(CultureInfo.InvariantCulture);
         ScrollToBottomOnInputCheck.IsChecked = AppSettings.Current.ScrollToBottomOnInput;
+        AgentForwardingCheck.IsChecked = AppSettings.Current.AgentForwarding;
         WordDelimitersField.Text = AppSettings.Current.WordDelimiters;
         RightClickPastesCheck.IsChecked = AppSettings.Current.RightClickPastes;
         EditMultiLinePasteCheck.IsChecked = AppSettings.Current.EditMultiLinePaste;
@@ -78,6 +79,7 @@ public partial class SettingsPage : UserControl
                 : -1,
             WordDelimiters = WordDelimitersField.Text,
             ScrollToBottomOnInput = ScrollToBottomOnInputCheck.IsChecked == true,
+            AgentForwarding = AgentForwardingCheck.IsChecked == true,
             RightClickPastes = RightClickPastesCheck.IsChecked == true,
             EditMultiLinePaste = EditMultiLinePasteCheck.IsChecked == true,
             TabTitle = TabTitleCombo.SelectedIndex >= 0 ? (TabTitleMode)TabTitleCombo.SelectedIndex : TabTitleMode.Name,

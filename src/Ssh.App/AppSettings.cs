@@ -61,6 +61,9 @@ public sealed record AppSettings
     /// <summary>A typed key or a paste jumps back to the bottom of the buffer.</summary>
     public bool ScrollToBottomOnInput { get; init; } = true;
 
+    /// <summary>The master switch for agent forwarding; off by default.</summary>
+    public bool AgentForwarding { get; init; }
+
     /// <summary>A plain right-click pastes too; otherwise only Shift+right-click does.</summary>
     public bool RightClickPastes { get; init; }
 

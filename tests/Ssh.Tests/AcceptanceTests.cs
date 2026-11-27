@@ -1067,6 +1067,45 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Agent_forwarding_needs_the_global_switch()
+    {
+        string hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ')[..2] is [string type, string blob]
+            ? $"[127.0.0.1]:2222 {type} {blob}\n"
+            : throw new InvalidOperationException();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), hostKey);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 4, "sessions": [
+              { "name": "agent-pw", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+                "auth": "password", "terminal": "xterm-256color", "forwardAgent": true } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "sshtest@127.0.0.1:2222", Password);
+
+        await using AppDriver app = await StartAsync();
+        await app.EditSavedAsync("agent-pw");
+        Assert.AreEqual(ToggleState.On, ToggleOf(app, "ForwardAgentCheck"));
+        Assert.IsFalse(app.Get("ForwardAgentCheck").Current.IsEnabled, "the global switch is off");
+        Assert.IsTrue(app.IsShown("AgentForwardingNote"), "the form says why");
+
+        await OpenSavedSessionAsync(app, "agent-pw");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("agent forwarding off in settings", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(20),
+            "the status warning");
+        Assert.IsFalse(app.Text("StatusLine").Contains("agent forwarded", StringComparison.Ordinal));
+
+        await app.OpenSettingsAsync();
+        Toggle(app, "AgentForwardingCheck");
+        app.Invoke("SaveSettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the settings save");
+        await app.EscapeAsync();
+        await app.OpenSavedInNewTabAsync("agent-pw");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("agent forwarded · no key", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(20),
+            "the switched-on session forwards");
+    }
+
+    [TestMethod]
     public async Task A_chord_reaches_the_app_without_os_input()
     {
         await using AppDriver app = await StartAsync();
@@ -1180,6 +1219,7 @@ public sealed partial class AcceptanceTests
     public async Task Agent_forwarding_is_scoped_unless_every_key_is_chosen()
     {
         await using AppDriver app = await StartAsync();
+        await EnableAgentForwardingAsync(app);
         app.Invoke("AdvancedButton");
         await AppDriver.WaitAsync(() => app.IsShown("ForwardAgentCheck"), Short, "the advanced options");
         Assert.IsFalse(app.Get("AgentAllKeysCheck").Current.IsEnabled, "the every-key choice needs forwarding first");
@@ -2329,6 +2369,7 @@ public sealed partial class AcceptanceTests
     {
         using var agent = new TestAgent(new Renci.SshNet.PrivateKeyFile(Out("client_ed25519")));
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_AUTH_SOCK"] = agent.PipePath });
+        await EnableAgentForwardingAsync(app);
         app.SetValue("TargetField", Modern);
         app.SelectAuth("agent");
         Assert.IsFalse(app.IsShown("KeyPathField"), "the agent has the keys");
@@ -5223,6 +5264,20 @@ public sealed partial class AcceptanceTests
 
     /// <summary>Opens a saved session the user's way: the drawer, the row menu, Open.</summary>
     private static Task OpenSavedSessionAsync(AppDriver app, string name) => app.OpenSavedAsync(name);
+
+    private static async Task EnableAgentForwardingAsync(AppDriver app)
+    {
+        await app.OpenSettingsAsync();
+        if (ToggleOf(app, "AgentForwardingCheck") != ToggleState.On)
+        {
+            Toggle(app, "AgentForwardingCheck");
+        }
+
+        app.Invoke("SaveSettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "agent forwarding saved");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closed");
+    }
 
     private static string TraceText(string path) => File.Exists(path) ? File.ReadAllText(path) : "(no trace file)";
 

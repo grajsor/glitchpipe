@@ -397,9 +397,16 @@ agent.
   refused` is unchanged (`AllowAgentForwarding no`). A channel that arrives
   before the success reply is refused with
   `SSH_OPEN_ADMINISTRATIVELY_PROHIBITED` and never reaches the agent.
-- `forwardAgent` and `forwardAllAgentKeys` in `sessions.json`; per session,
-  with no settings-page default. The second is written only when true, so an
-  old file loads scoped and round-trips unchanged.
+- **A global switch:** Settings' `Allow agent forwarding`, off by default, is
+  required before any session forwards. With it off the form's `forward agent`
+  and `every key in the agent` are disabled and keep their saved values, with
+  `agent forwarding is off in Settings`; a session whose own option is on
+  says `agent forwarding off in settings` in `Warn` and never asks the server.
+  The scope applies only when both the switch and the session option are on.
+- `forwardAgent` and `forwardAllAgentKeys` in `sessions.json`; per session.
+  The second is written only when true, so an old file loads scoped and
+  round-trips unchanged. Imports map a source's forwarding to the session
+  option and never set the global switch.
 
 ### 3.11 X11 forwarding
 

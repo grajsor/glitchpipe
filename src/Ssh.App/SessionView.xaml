@@ -347,6 +347,13 @@
                                                   IsEnabled="False"
                                                   ToolTip="off: the server sees only the key this session logged in with; on: every key your agent holds"
                                                   automation:AutomationProperties.AutomationId="AgentAllKeysCheck" />
+                                        <TextBlock x:Name="AgentForwardingNote"
+                                                   Margin="128,2,0,0"
+                                                   Foreground="{StaticResource Warn}"
+                                                   FontSize="11"
+                                                   Text="agent forwarding is off in Settings"
+                                                   Visibility="Collapsed"
+                                                   automation:AutomationProperties.AutomationId="AgentForwardingNote" />
                                         <CheckBox x:Name="DelegateKerberosCheck"
                                                   Margin="128,6,0,0"
                                                   Content="delegate kerberos ticket"

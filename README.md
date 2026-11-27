@@ -165,7 +165,7 @@ them shown. Empty (or `default`) uses the [Settings](#settings) page's value.
 | jump host | another saved session to go through first, like `ssh -J` (below) |
 | delegate kerberos ticket | for kerberos auth: gives the server a copy of your ticket, like `ssh -K`, so it can reach other Kerberos services as you; anyone with root there can too, so it is off unless you tick it |
 | X11 display | `localhost:0` shows the server's X11 programs on the X server on this PC (VcXsrv, X410), like `ssh -X`; empty is off (below) |
-| forward agent | lends the server your SSH agent, like `ssh -A`: an `ssh` or `git` there can use **only the key this session logged in with** by default. `every key in the agent` gives full forwarding; anyone with root on that server can then sign with every key you hold, so it is a deliberate choice. The status line says `agent forwarded · 1 key`, `· no key`, or `· every key` in `Warn` |
+| forward agent | lends the server your SSH agent, like `ssh -A`: an `ssh` or `git` there can use **only the key this session logged in with** by default. `every key in the agent` gives full forwarding; anyone with root on that server can then sign with every key you hold, so it is a deliberate choice. Settings' **Allow agent forwarding** must also be on (off by default); a session that asks while it is off says `agent forwarding off in settings`. The status line says `agent forwarded · 1 key`, `· no key`, or `· every key` in `Warn` |
 
 ```
 L 8080:intranet:80        local: 127.0.0.1:8080 here → intranet:80, reached from the server

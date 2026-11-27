@@ -97,6 +97,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private string _rdpJumpName = string.Empty;
     private string _rdpVia = string.Empty;
     private bool _rdpClipboard;
+    private bool _agentWanted;
     private TerminalControl? _terminal;
     private HwndHost? _terminalHost;
     private IntPtr _terminalHwnd;
@@ -148,6 +149,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         TargetField.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, SplitTargetField);
         KeyPathField.ItemsSource = _keys;
         ShowConnectScreen();
+        UpdateAgentForwardingState();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -562,7 +564,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ShowJumpChoices(session.Name, session.Jump);
         ForwardAgentCheck.IsChecked = session.ForwardAgent;
         AgentAllKeysCheck.IsChecked = session.ForwardAllAgentKeys;
-        AgentAllKeysCheck.IsEnabled = session.ForwardAgent;
+        UpdateAgentForwardingState();
         X11Field.Text = session.X11;
         DelegateKerberosCheck.IsChecked = session.DelegateKerberos;
         ShowAdvanced(session.Protocol == SessionProtocol.Rdp ||
@@ -829,6 +831,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _ = TerminalNative.SetSnapOnInput(_terminal, AppSettings.Current.ScrollToBottomOnInput);
         }
 
+        UpdateAgentForwardingState();
         ApplyTerminalFont();
         RefreshTitle();
     }
@@ -1296,8 +1299,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             Environment = EnvironmentField.Text,
             Forwards = ForwardsField.Text,
             Proxy = ProxyField.Text,
-            ForwardAgent = ForwardAgentCheck.IsChecked == true,
-            ForwardAllAgentKeys = ForwardAgentCheck.IsChecked == true && AgentAllKeysCheck.IsChecked == true,
+            ForwardAgent = AppSettings.Current.AgentForwarding && ForwardAgentCheck.IsChecked == true,
+            ForwardAllAgentKeys = AppSettings.Current.AgentForwarding && ForwardAgentCheck.IsChecked == true && AgentAllKeysCheck.IsChecked == true,
             X11 = X11Field.Text,
         };
         if (advanced.KeepAlive is < 0 or > AppSettings.MaxKeepAlive)
@@ -1379,6 +1382,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
         }
 
+        _agentWanted = ForwardAgentCheck.IsChecked == true;
         ConnectOptions options = advanced.OptionsWith(AppSettings.Current) with { Jump = jump };
         _forwardAgentAsked = options.ForwardAgent;
         _x11Asked = options.X11;
@@ -3105,6 +3109,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +
             (session.ExposedForwards.Count > 0 ? $" · exposed beyond this machine: {string.Join(", ", session.ExposedForwards)}" : string.Empty) +
             (session.AgentForwarded && session.AgentForwardedAllKeys ? " · agent forwarded · every key" : string.Empty) +
+            (_agentWanted && !AppSettings.Current.AgentForwarding ? " · agent forwarding off in settings" : string.Empty) +
             (_forwardAgentAsked && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
             (_x11Asked is not null && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty);
         string details =
@@ -3136,15 +3141,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ? fingerprint
             : string.Concat(fingerprint.AsSpan(0, 11), "…", fingerprint.AsSpan(fingerprint.Length - 3));
 
-    private void ForwardAgent_Changed(object sender, RoutedEventArgs e)
+    private void ForwardAgent_Changed(object sender, RoutedEventArgs e) => UpdateAgentForwardingState();
+
+    private void UpdateAgentForwardingState()
     {
-        if (AgentAllKeysCheck is null)
+        if (AgentAllKeysCheck is null || ForwardAgentCheck is null)
         {
             return;
         }
 
+        bool global = AppSettings.Current.AgentForwarding;
         bool on = ForwardAgentCheck.IsChecked == true;
-        AgentAllKeysCheck.IsEnabled = on;
+        ForwardAgentCheck.IsEnabled = global;
+        AgentAllKeysCheck.IsEnabled = global && on;
+        AgentForwardingNote.Visibility = global ? Visibility.Collapsed : Visibility.Visible;
         if (!on)
         {
             AgentAllKeysCheck.IsChecked = false;
