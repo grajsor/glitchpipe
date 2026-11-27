@@ -190,7 +190,7 @@ public sealed class RdpControl : AxHost
                 (uint)fit.Width, (uint)fit.Height, (uint)fit.Width, (uint)fit.Height, 0u, fit.DesktopScale, fit.DeviceScale);
             return true;
         }
-        catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
         {
             LastDisplayError = ex is COMException com ? com.HResult : 0;
             return false;
@@ -245,7 +245,7 @@ public sealed class RdpControl : AxHost
             dynamic ocx = Ocx();
             return (string)ocx.GetErrorDescription(reason, ToInt(ocx.ExtendedDisconnectReason));
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        catch (Exception ex) when (ex is COMException or InvalidCastException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
         {
             return $"disconnected (reason {reason})";
         }

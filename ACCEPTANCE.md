@@ -145,7 +145,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The xrdp fixture listens on 3390 | `LiveTests.The_xrdp_fixture_listens` |
 | Save a password and a key session, restart, edit one, delete the other (Cancel, then Delete) | **R** `Saved_sessions_round_trip_edit_and_delete` |
 | The drawer over a connected RDP tab opens and closes without the status size changing and never `resizing` | `Rdp_opens_a_saved_session_and_fits_the_tab` |
-| Version 1 and 2 files list in the drawer; an unreadable file shows its sentence and hides New Session/New Folder; the empty state says what to do | `Drawer_lists_version_1_and_2_files` |
+| Version 1 and 2 files list in the drawer; an unreadable file shows its sentence, hides New Session/New Folder, and Import… and Export… open with their own sentence and action off; the empty state says what to do | `Drawer_lists_version_1_and_2_files` |
 | Edit fills the form and Save writes it (folder kept); a bad port is refused and nothing is written; New Session takes the selected folder; an empty host and a taken name say so | `Edit_from_the_drawer_saves_through_the_form` |
 | The form's key field lists `default` and the `id_*` files (not `.pub`); a picked key is saved; password auth forgets it | `Connect_form_key_field_lists_default_and_keys` |
 | Duplicate at 100 sessions says `100 saved sessions is the limit` in the drawer's message line | `Drawer_row_menu_acts` |

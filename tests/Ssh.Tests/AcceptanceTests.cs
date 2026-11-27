@@ -3163,6 +3163,21 @@ public sealed partial class AcceptanceTests
                 "the read error");
             Assert.IsFalse(app.IsShown("DrawerNewSession"), "nothing writes");
             Assert.IsFalse(app.IsShown("DrawerNewFolder"));
+
+            // Both sheets open and say why they cannot do anything.
+            app.Invoke("DrawerImport");
+            await AppDriver.WaitAsync(() => app.IsShown("ImportSheet"), Short, "the import sheet");
+            Assert.AreEqual("saved sessions could not be read · fix sessions.json first", app.Text("ImportMessage"));
+            Assert.IsFalse(app.Get("ImportSessionsButton").Current.IsEnabled, "nothing can be imported");
+            app.Invoke("ImportCancelButton");
+            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer back");
+
+            app.Invoke("DrawerExport");
+            await AppDriver.WaitAsync(() => app.IsShown("ExportSheet"), Short, "the export sheet");
+            Assert.AreEqual("saved sessions could not be read · fix sessions.json first", app.Text("ExportMessage"));
+            Assert.IsFalse(app.Get("ExportSessionsButton").Current.IsEnabled, "nothing can be exported");
+            app.Invoke("ExportCancelButton");
+            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer back again");
         }
 
         // No file: the empty state says what to do.

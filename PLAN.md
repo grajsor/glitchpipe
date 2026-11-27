@@ -732,6 +732,9 @@ windows of their own, and a click there used to close the drawer or the card
 - **The footer:** `New Session` on the left, `New Folder` beside it; on the
   right `Import…`, `Export…` (off when there are no sessions) and `⚙` for the
   settings. Each closes the drawer and opens its own popup.
+- **An unreadable store:** `Import…` and `Export…` stay reachable, and each
+  sheet opens with `saved sessions could not be read · fix sessions.json
+  first` and its action off. Nothing is written and no session is offered.
 
 The drawer is the one place for saved sessions; there is no Sessions page, and
 the header's right cluster holds only the caption buttons. The settings card

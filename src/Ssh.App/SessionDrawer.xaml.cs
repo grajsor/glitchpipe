@@ -71,7 +71,7 @@ public partial class SessionDrawer : UserControl
         DrawerImport.Visibility = Visibility.Visible;
         DrawerExport.Visibility = Visibility.Visible;
         DrawerSettings.Visibility = Visibility.Visible;
-        DrawerExport.IsEnabled = _sessions.Count > 0;
+        DrawerExport.IsEnabled = _error is not null || _sessions.Count > 0;
         if (_error is not null)
         {
             SetMessage($"saved sessions could not be read · {_error}", "Bad");
