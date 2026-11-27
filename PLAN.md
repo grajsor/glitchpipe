@@ -67,7 +67,12 @@ The form's authentication `method` is one of:
   passphrase is never asked (the match is by public key: the `.pub` beside
   the file, else the key file's clear header; only that key is offered, not
   the agent's others; no agent costs no wait). Otherwise an encrypted key asks for
-  its passphrase in place, naming the file. A certificate is found as OpenSSH
+  its passphrase in place, naming the file. A key path on a network share
+  (`\\server\…`, `//server/…`) asks in the header bar first:
+  `the key is on a network share (…) · open it?`, Cancel the default; a
+  device path (`\\?\`, `\\.\`) is refused with
+  `key path not supported: …`; a local or `~/` path is unchanged. A
+  certificate is found as OpenSSH
   finds it, `<key>-cert.pub` beside the key, and offered before the plain
   key; one that certifies another key says `… -cert.pub does not certify …`.
 - **agent:** the keys an SSH agent holds; the agent signs and no key leaves
@@ -175,6 +180,10 @@ or connecting, splits that into host, user and port.
   target moves a saved password, and switching away from password auth forgets
   it (unless another session uses that target).
 - **Save & Connect** saves, then connects with what was typed.
+- **After a failure:** when the form comes back, a field that is waiting for
+  an answer keeps the keyboard; otherwise `Connect` has it, so Enter tries
+  again. The same applies to an unexpected RDP end and to giving up a
+  reconnect. A filled target box is not focused by a failure.
 - **Cancel while connecting:** the status line shows `Cancel` while a connect
   runs; it cancels the attempt (TCP, SSH, agent, shell or jump) and returns
   the form with `connect cancelled`. A host-key question already on screen is
@@ -259,7 +268,12 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 | `D [bind:]port` | dynamic: a SOCKS4/5 proxy on this machine |
 
 - Every forward listens on 127.0.0.1 (this machine's for `L` and `D`, the
-  server's for `R`) unless a bind address is typed.
+  server's for `R`) unless a bind address is typed. A bind other than the
+  default is kept in the display (`L 127.0.0.2:8080`, `L 0.0.0.0:8080`,
+  `D [::]:1080`); one outside loopback (127.0.0.0/8, `::1`, `localhost`) is
+  listed among the status line's warnings as
+  `exposed beyond this machine: …` and turns it `Warn`, and the form shows
+  `exposed beyond this machine: …` under the forwards field.
 - They start after login, off the UI thread, and again after a reconnect.
 - One that cannot listen (port taken, server refuses) is named in the status
   line (`fwd failed: L 8080 (…)`, `Warn`) and the session stays; active ones
@@ -766,7 +780,10 @@ Every source is only read, never written, and nothing in it is executed.
 - **Folder field:** the folder for sessions that come without one; a session
   that brings its folder keeps it.
 - **Notes:** a key file that does not exist on this machine is noted (`key not
-  found here`) and can still be imported.
+  found here`) and can still be imported. A network key path is never opened
+  or checked by the preview: it is noted
+  `key path is on a network share · not checked here`, and a device path is
+  `key path not supported: …`.
 
 #### `~/.ssh/config`
 
@@ -892,12 +909,20 @@ file was written.
 | `interfaceFont` | Cascadia Mono | one installed monospace family; Theme.xaml's fallbacks stay behind it |
 | `terminalFont`, `terminalFontSize` | Cascadia Mono, 10 | a monospace family; 6–36 pt |
 | `tabTitle` | `name` | what a tab pill says: `userAtHost`, `userAtName`, `name` (the saved session's name, as SecureCRT) or `host`; a tab with no saved session (a target typed into the form) shows `user@host` in the name modes |
-| `tabFont`, `tabFontWidth` | Bahnschrift, `condensed` | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it |
+| `tabFont`, `tabFontWidth` | Bahnschrift, `condensed` | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it. A font is a family name: `\`, `/` and `:` (and URI schemes) are refused as `font must be a font family name` |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
 | `rightClickPastes` | false | a plain right-click pastes too (`Shift`+right-click always does) |
 | `editMultiLinePaste` | true | a paste with a line break opens the paste box first |
+
+The window's normal bounds and maximized state live in
+`%APPDATA%\ssh\window.json`, not in `settings.json`: they are state, not a
+choice. They are written on close through `SafeFile` and read at start; a
+rectangle mostly off every monitor falls back to the centred 1280 × 840
+default on the primary work area, and a size below 900 × 520 is raised to it.
+A missing or bad file means the default; `--size` still wins. The test seam is
+`SSH_WINDOW`.
 
 `Save` validates, writes and applies at once: the interface font through the
 dynamic `Mono` resource, the terminal default to every tab without its own,
@@ -948,13 +973,21 @@ as leaving the page did. A missing or invalid file means the defaults.
   It is a popup, so it can sit over the native terminal.
 - **Mouse** is reported to programs that ask (tmux, vim, htop), SGR or
   legacy encoding.
-- **Status line:** the negotiated key exchange, cipher, host-key algorithm,
-  fingerprint, terminal type and grid size, then `zlib`, forwards and refused
-  variables when there are any.
+- **Status line:** `connected`, then any warnings first (`env not accepted`,
+  `fwd failed`, agent/X11 refused, an exposed forward), then the key exchange,
+  cipher, host-key algorithm with a **short** fingerprint, terminal type and
+  grid size, then `zlib`, active forwards and the `via jump`/`via proxy`
+  wording. The whole line, including the full fingerprint, is the `ToolTip`
+  and UI Automation `HelpText`; the visible line stays one row.
 - **Output path:** the session's reader thread feeds the control directly,
   which parses synchronously: that is the backpressure. No timer, queue or UI
   hop. SSH.NET's receive thread is paused above 1 MiB unread, so a slow
   terminal slows the server instead of filling memory.
+- **Input path:** writes queue in memory with an 8 MiB budget. A write over it
+  is refused, not queued, and the terminal says once
+  `[input backlog full · some input was not sent]`; the message returns after
+  the backlog drains below half. `TerminalBridge.Send` hands its already
+  encoded array over without a second copy. The UI thread never waits.
 - **Mode parser bound:** the app tracks mouse and paste modes itself. A CSI
   that cannot be a DECSET/DECRST (no `?` at entry, or an intermediate) is
   skipped to its final byte without being buffered, and a private sequence's
@@ -964,8 +997,10 @@ as leaving the page did. A missing or invalid file means the defaults.
 
 ## 7. Tabs and questions
 
-- **Tab pills** show the tab title (5: the saved session's name by default) and a state word (`connecting`, `closed`,
-  `failed`); `+` adds a tab; × or middle-click closes one; the pill menu has
+- **Tab pills** show the tab title (5: the saved session's name by default)
+  and a state word (`connecting`, `asks`, `retrying`, `closed`, `failed`); a
+  tab linked to a saved session shows its name before it connects, and `new`
+  is only for a truly empty tab. `+` adds a tab; × or middle-click closes one; the pill menu has
   `Close tab` and `Duplicate tab` (the same target, auth, key and terminal,
   connecting at once or asking for the password). `Ctrl+Shift+T/W`,
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, and `Alt+1` … `Alt+9` for the tab at that
@@ -999,8 +1034,9 @@ as leaving the page did. A missing or invalid file means the defaults.
   neither does text the app writes itself (`[connection lost …]`). The active
   tab never lights, because you are looking at it; making a tab active clears
   its dot. A new, connecting, closed or failed tab, and an RDP tab, have no dot
-  (their state word is enough). The pill's `ItemStatus` carries it too, as
-  `off · new output` beside the active tab's `on` and a quiet tab's `off`.
+  (their state word is enough). The pill's `ItemStatus` carries the state word
+  and the dot: `on`, `off`, `off · new output`, `off · asks`,
+  `on · retrying`, `off · asks · new output`.
   The signal is raised once per transition by the terminal bridge's reader
   thread (6), so a flood in a background tab only queues one UI dispatch, and
   the active tab marks its output seen as it arrives, so a flood in the tab
@@ -1014,6 +1050,11 @@ as leaving the page did. A missing or invalid file means the defaults.
   first match). Otherwise the form's host field has the focus, as before. Tabs
   made for a purpose do not open it: Open in New Tab, Edit or New Session into
   a new tab, Duplicate tab, startup sessions.
+- **Screen readers:** the status line and the header question are polite live
+  regions (`AutomationProperties.LiveSetting`); one helper raises
+  `LiveRegionChanged` when a tab enters `asks`, `failed`, `closed` or
+  `retrying`, and when a question appears, only for a changed announcement.
+  Never per output chunk; there is no setting to turn it off this round.
 - **Questions are asked in the app:** deleting a saved session, closing a
   connected tab and closing the window with connected tabs ask in the
   **header bar**, over the tab pills, at its right end by the caption
@@ -1078,7 +1119,7 @@ stay only for what only the window shows:
 | The config import disagrees with OpenSSH, or runs code | tests cross-check `ssh.exe -G`; the parser never starts a process |
 | The patched SSH.NET drifts from upstream | built from a fixed commit; an upgrade rebases the patch and reruns the Kerberos tests |
 | A reconnect loop retries into a changed host key or a wrong password | refusals are never retried |
-| A forward opens a port to the network by accident | 127.0.0.1 unless an address is typed |
+| A forward opens a port to the network by accident | 127.0.0.1 unless an address is typed; any other bind is shown in the status line and the form, and turns the status `Warn` |
 | A proxy password leaks through the URL or the file | the URL takes no password; it is typed or in Credential Manager |
 | A jump host's tunnel gets trusted in place of the target | the target's host key is checked under the target's own name |
 | A forwarded agent signs for whoever is root on the server | off by default, per session only, and shown in `Warn` in the status line while on |

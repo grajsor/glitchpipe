@@ -19,8 +19,23 @@ public sealed record PortForward(ForwardKind Kind, string BindHost, int BindPort
 {
     public const int MaxForwards = 32;
 
-    /// <summary>Short form for the status line: <c>L 8080</c>, <c>R 9000</c>, <c>D 1080</c>.</summary>
-    public string Display => $"{Kind.ToString()[0]} {BindPort}";
+    /// <summary>Short form for the status line; a non-default bind is kept: <c>L 0.0.0.0:8080</c>.</summary>
+    public string Display => $"{Kind.ToString()[0]} {BindPart()}{BindPort}";
+
+    /// <summary>True for 127.0.0.0/8, ::1 and localhost; everything else is exposed.</summary>
+    public static bool IsLoopback(string bindHost)
+    {
+        ArgumentNullException.ThrowIfNull(bindHost);
+        if (string.Equals(bindHost, "localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return System.Net.IPAddress.TryParse(bindHost, out System.Net.IPAddress? address) &&
+            System.Net.IPAddress.IsLoopback(address);
+    }
+
+    private string BindPart() => BindHost == "127.0.0.1" ? string.Empty : $"{Bracket(BindHost)}:";
 
     /// <summary>The line as it would be typed.</summary>
     public override string ToString() => Kind == ForwardKind.Dynamic

@@ -117,10 +117,14 @@ public static class SessionImport
     /// batch follow the rename. The folder is not compared: the same host
     /// imported into another folder is still the same session.
     /// </summary>
-    public static IReadOnlyList<PlannedImport> Plan(IReadOnlyList<SavedSession> existing, IReadOnlyList<ImportCandidate> candidates)
+    public static IReadOnlyList<PlannedImport> Plan(
+        IReadOnlyList<SavedSession> existing,
+        IReadOnlyList<ImportCandidate> candidates,
+        Func<string, bool>? keyExists = null)
     {
         ArgumentNullException.ThrowIfNull(existing);
         ArgumentNullException.ThrowIfNull(candidates);
+        Func<string, bool> exists = keyExists ?? KeyExists;
         var saved = existing.ToDictionary(session => session.Name, StringComparer.OrdinalIgnoreCase);
         var taken = new HashSet<string>(saved.Keys, StringComparer.OrdinalIgnoreCase);
         var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -184,9 +188,26 @@ public static class SessionImport
                 {
                     reason = error;
                 }
-                else if (session.Auth == SavedSessionAuth.Key && session.KeyPath.Length > 0 && !KeyExists(session.KeyPath))
+                else if (session.Auth == SavedSessionAuth.Key && session.KeyPath.Length > 0)
                 {
-                    notes.Add("key not found here");
+                    switch (PathKinds.Of(session.KeyPath))
+                    {
+                        case PathKind.Network:
+                            notes.Add("key path is on a network share · not checked here");
+                            break;
+
+                        case PathKind.Device:
+                            notes.Add($"key path not supported: {session.KeyPath}");
+                            break;
+
+                        default:
+                            if (!exists(session.KeyPath))
+                            {
+                                notes.Add("key not found here");
+                            }
+
+                            break;
+                    }
                 }
             }
 

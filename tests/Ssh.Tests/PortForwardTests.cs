@@ -43,6 +43,30 @@ public sealed class PortForwardTests
     }
 
     [TestMethod]
+    public void Display_names_a_bind_that_is_not_the_loopback_default()
+    {
+        Assert.AreEqual("L 8080", new PortForward(ForwardKind.Local, "127.0.0.1", 8080, "host", 80).Display);
+        Assert.AreEqual("L 127.0.0.2:8080", new PortForward(ForwardKind.Local, "127.0.0.2", 8080, "host", 80).Display);
+        Assert.AreEqual("L 0.0.0.0:8080", new PortForward(ForwardKind.Local, "0.0.0.0", 8080, "host", 80).Display);
+        Assert.AreEqual("R 0.0.0.0:9000", new PortForward(ForwardKind.Remote, "0.0.0.0", 9000, "host", 80).Display);
+        Assert.AreEqual("D [::]:1080", new PortForward(ForwardKind.Dynamic, "::", 1080).Display);
+    }
+
+    [TestMethod]
+    [DataRow("127.0.0.1")]
+    [DataRow("127.1.2.3")]
+    [DataRow("::1")]
+    [DataRow("localhost")]
+    public void Loopback_binds_are_recognised(string bind) => Assert.IsTrue(PortForward.IsLoopback(bind), bind);
+
+    [TestMethod]
+    [DataRow("0.0.0.0")]
+    [DataRow("::")]
+    [DataRow("192.168.0.8")]
+    [DataRow("192.0.2.1")]
+    public void Non_loopback_binds_are_recognised(string bind) => Assert.IsFalse(PortForward.IsLoopback(bind), bind);
+
+    [TestMethod]
     public void A_list_ignores_blank_lines_and_has_a_limit()
     {
         Assert.IsTrue(PortForward.TryParseAll("L 8080:a:80\r\n\n   \nD 1080\n", out IReadOnlyList<PortForward> forwards, out _));

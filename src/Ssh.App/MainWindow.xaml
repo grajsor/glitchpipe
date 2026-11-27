@@ -204,7 +204,8 @@
                         <TextBlock x:Name="ConfirmText"
                                    Foreground="{StaticResource Warn}"
                                    VerticalAlignment="Center"
-                                   automation:AutomationProperties.AutomationId="ConfirmText" />
+                                   automation:AutomationProperties.AutomationId="ConfirmText"
+                                   automation:AutomationProperties.LiveSetting="Polite" />
                         <Button x:Name="ConfirmYesButton"
                                 Style="{StaticResource Button.Small}"
                                 Margin="14,0,0,0"

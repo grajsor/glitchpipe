@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 58 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 74, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 62 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 78, with the 16 long-running core tests
 ```
 
 The two tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
@@ -61,6 +61,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | `default` offers the unencrypted `id_*` keys together, asks for the first encrypted one, names every refused key, and says when there are none | `LiveTests` (`Default_key_…`, `Refused_default_keys_are_all_named`) |
 | A certificate beside the key logs in a key that is not in authorized_keys (ed25519, and RSA with `rsa-sha2-512-cert-v01`); one for another principal is refused; one for another key is named | `LiveTests` (`A_certificate_next_to_the_key_logs_in`, `A_certificate_for_another_principal_is_refused`, `A_certificate_for_another_key_is_named`) |
 | Agent keys log in: ed25519, RSA signing with `rsa-sha2-512`, and a certificate the agent holds; no agent, an empty agent and refused keys each say so; a pipe that accepts but never answers says `the SSH agent did not answer within N s` | `LiveTests` (`Agent_keys_log_in_and_sign_with_sha2`, `No_agent_an_empty_one_and_refused_keys_say_so`), `AgentTimeoutTests.A_pipe_that_never_answers_times_out`, with `TestAgent` |
+| A network key path asks `the key is on a network share (…) · open it?` with Cancel the default before anything opens it; a device key path is refused; any mix of `\` and `/` in the leading separators counts, as Windows reads them | `A_network_key_path_asks_before_opening`, `PathKindTests` |
+| A font must be a family name: a path or URI is refused in settings and saved sessions; an imported network key path is noted and never probed | `AppSettingsTests`, `SessionValidationTests`, `SessionImportTests.A_network_key_path_is_not_probed` |
 | An agent is held to what was asked: a SHA-1 signature for a SHA-2 request is refused, a malformed answer is a message (never a crash), and `SSH_AUTH_SOCK` must be a plain pipe name | `LiveTests.An_agent_is_held_to_what_was_asked` |
 | A forwarded agent signs for the server: `ssh-add -l` there lists the agent's key, and an `ssh` there logs in with it (`rsa-sha2-512`) | `LiveTests.A_forwarded_agent_signs_for_the_server` |
 | Without forwarding the server has no agent; a server that refuses it is reported; nothing reaches the agent; a forwarding gate starts closed and opens only on acceptance | `LiveTests.Without_forwarding_the_server_has_no_agent_and_a_refusal_is_reported`, `ForwardingGateTests.A_forwarding_gate_starts_closed_and_opens` |
@@ -80,6 +82,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 |---|---|
 | The form fills from a session, New empties it, `user@host:port` splits; Save and Save & Connect with a saved password; rename, key and startup in one Save | `Connect_screen_saves_and_connects` |
 | A connect can be cancelled from the status line (`connect cancelled`, the form back), a black-hole `Session.ConnectAsync` is cancelled, and closing a connecting tab leaves no connection behind | `Connecting_can_be_cancelled`, `LiveTests.A_connect_to_a_black_hole_can_be_cancelled` |
+| After a refused connect the `Connect` action has the keyboard and retries; an asking field keeps the focus | `A_failed_connect_puts_the_keyboard_on_connect` |
 | Closing tabs on frozen sockets stays responsive (each close under 1 s) and the window exits within 3 s; `DisposeAsync` yields before the network teardown | `Closing_tabs_on_dead_connections_stays_responsive`, `LiveTests.Disposing_a_session_on_a_dead_socket_returns_at_once` |
 | Closing a tab while the server floods it keeps the app up, three times over (the session's output is unhooked before the terminal goes) | `Closing_a_flooding_tab_keeps_the_app_up` |
 | The drawer lists folders and their counts, sessions without a folder first and `⚡` for a startup session; Open connects with the session's terminal type | `Drawer_lists_folders_and_opens_with_terminal` |
@@ -93,11 +96,12 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The drawer opens from the `>_ ssh` corner over the running session (its left edge, below the header, 300 DIP wide, as tall as the content area) and closes with Escape and with the corner; the terminal has the keyboard again; a new tab closes it; the session keeps its size and the server sees no WINCH | `Drawer_opens_over_a_session_without_resizing_it` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
-| Startup sessions open in their own tabs, titled by their sessions' names; one without a saved password waits in its tab | `Startup_sessions_connect_in_their_own_tabs` |
+| Startup sessions open in their own tabs, titled by their sessions' names before they connect; one without a saved password waits with the `asks` state word | `Startup_sessions_connect_in_their_own_tabs` |
 | The tab title follows the setting (name by default, user@name, host, user@host) on an open tab when saved; a typed connection shows user@host; a condensed tab font makes the title narrower | `Tab_titles_and_the_tab_font_follow_the_settings`, `TabTitlesTests` |
 | Every terminal type reaches `$TERM`; `COLORTERM=truecolor` is advertised | `LiveTests` |
 | A new default terminal size reaches a connected tab at once; a session's own size wins; the interface font is applied in place; a size of 99 is refused; `Ctrl`+wheel zooms | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | `Show Advanced`: a bad environment line is refused; zlib, keepalive, a local forward and X11 reach the server; the status line shows `zlib`, the forward, X11 and the refused variable; a Move to then Edit keeps all of it in the form | `Advanced_options_reach_the_server_and_are_kept` |
+| A forward bound beyond the default is shown with its bind; the form warns `exposed beyond this machine` for a non-loopback bind, and the status lists it; a loopback alias is shown without the warning | `Forwards_beyond_loopback_are_shown_and_warned`, `PortForwardTests` |
 | Compression negotiates `zlib@openssh.com` and 200 000 lines arrive intact; off unless asked | `LiveTests.Compression_negotiates_zlib_and_output_survives` |
 | Environment variables are sent after `COLORTERM`; refused names are reported | `LiveTests.Environment_is_sent_and_refusals_are_named` |
 | Local and SOCKS5 forwards reach the server side; a remote forward brings a connection back; a taken port is named and the session stays | `LiveTests` (`Local_and_dynamic_…`, `A_remote_forward_…`, `A_forward_that_cannot_listen_…`) |
@@ -111,7 +115,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The form lists every other saved session as a jump host; connecting asks once per host key and shows `via jump hop`; `jump` is saved | `A_jump_host_is_another_saved_session` |
 | `ProxyJump` with one alias is imported as the jump host; chains, `user@host:port` and `none` are not | `SshConfigTests.Only_a_single_alias_proxy_jump_is_imported` |
 | A proxy password stays while a session uses that proxy and is forgotten after | `SavedPasswordsTests.A_proxy_password_stays_while_a_session_uses_that_proxy` |
-| A cut connection keeps the scrollback, says so and reconnects; with the server gone it gives up after the limit and `r` reconnects; `exit` shows the connect screen | `A_lost_connection_retries_then_waits_for_r` |
+| A cut connection keeps the scrollback, says so and reconnects; the pill says `retrying` while it tries and `closed` after the limit, then `r` reconnects; `exit` shows the connect screen | `A_lost_connection_retries_then_waits_for_r` |
 | A cut connection is a loss and `exit` is not; a terminal handler failure ends the tab and is not retried; an unreachable server is retryable and a refused password is not | `LiveTests` (`Closed_says_whether_…`, `A_terminal_handler_failure_ends_the_session`, `A_refused_port_is_retryable_…`) |
 | A password session waits for `r`, which asks for the password; the others stay closed | **R** `Five_tabs_and_a_server_going_away` |
 | A lost session with a typed passphrase asks for the passphrase in a visible, focused field; a typed proxy password opens Advanced and asks for the proxy password | `Reconnect_asks_for_the_passphrase`, `Reconnect_asks_for_the_proxy_password` |
@@ -161,6 +165,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A new tab is a launcher: it opens the drawer with the filter focused when there are saved sessions; typing narrows the tree and Enter opens the first match in that tab; Escape, a click on the form or New Session leaves the host field focused and empty; Enter on no match does nothing; with no saved sessions a new tab has no drawer | `A_new_tab_opens_the_drawer_as_a_launcher` |
 | Folders: an empty one is created and survives a restart; an existing name selects that folder; a 41-character name is refused; Move to moves a session; rename (F2 and the menu, typed and Enter, as a keyboard does) and merge; Delete Folder ungroups without a question and loses no session or saved password; a collapsed folder stays collapsed when the drawer closes and opens | `Drawer_folders_create_move_rename_and_ungroup` |
 | Every control in the drawer, the settings card and both sheets has an accessible name; Up/Down/Left/Right/Enter/F2/Delete work in the tree; the drawer fits at 900 × 520 | `Drawer_keyboard_and_names` |
+| The status line and header question are polite live regions; the WPF peer reads `Polite`, and state changes/questions raise one announcement | `AccessibilityTests.LiveSetting_polite_is_read_by_the_wpf_peer`; manual NVDA item |
 | `~/.ssh/config` is parsed like OpenSSH (agrees with `ssh -G`); `Match exec` never runs | `SshConfigTests` |
 | The import preview: notes, refusals, duplicates, one write, the config untouched | `Import_from_ssh_config` |
 | An import clash: same connection is `already saved` (also as its `name (2)` copy), another is renamed `name (2)`, jump hosts follow | `SessionImportTests`, `Import_from_ssh_config` |
@@ -179,13 +184,15 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The 16 ANSI colours are exact; the 256 cube and grey ramp; a 24-bit gradient without banding | **R** `Ansi_256_and_truecolor_render_exactly` (every cell compared from a window capture) |
 | vim gets `Esc`; less on 200 000 lines; htop and tmux; `Ctrl+C` interrupts; a multi-line paste (paste box) is bracketed; emoji and CJK take two cells; resize reaches `stty size`; `exit` leaves the scrollback readable | **R** `Programs_keys_paste_and_wide_characters` |
 | 50 MB stays responsive; nothing is dropped; endless output does not grow memory and `Ctrl+C` lands at once | **R** `A_flood_stays_bounded_and_ctrl_c_is_prompt` |
+| Input is bounded at 8 MiB: a server that stops reading returns promptly, refuses new writes, raises the full message once, and private bytes grow by under 32 MiB | `LiveTests.A_server_that_stops_reading_bounds_the_input`, `InputBacklogTests` |
 | Five tabs with `top`; a hidden tab keeps receiving output; vim survives switching; the server going away closes every tab readably; closing the window asks once with the count | **R** `Five_tabs_and_a_server_going_away` |
 | Double-click copies the word; a program that takes the mouse gets SGR reports | **R** `Double_click_and_shift_gestures_copy_the_selection` |
 | Copy and paste as SecureCRT: `Shift`+click, `Shift`+double-click and `Shift`+drag copy at once, split at the default delimiters (a quick double-click, its release already queued, does not swallow the next drag's release); a plain right-click does not paste, `Shift`+right-click does; a multi-line paste opens the paste box, edited text is sent bracketed, Cancel sends nothing; the three settings are saved and apply at once (a space-only delimiter, plain right-click paste, multi-line sent straight) | `Copy_and_paste_work_like_securecrt` |
 | Words end at the delimiters (whitespace always) | `TerminalBridgeTests.Words_split_at_the_delimiters` |
 | `Ctrl`+wheel zooms the font (a plain wheel does not) and the server gets the new grid | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | **R** `Cursor_blink_follows_the_windows_animation_setting` |
-| The window's minimum is 900 × 520 and the form and status line fit | `Minimum_window_fits_the_connect_row_and_status_line` |
+| The window's minimum is 900 × 520 and the form and status line fit; warnings come first, the visible fingerprint is short, and the full line with the full fingerprint is in `HelpText` | `Minimum_window_fits_the_connect_row_and_status_line` |
+| The window opens at its saved `window.json` bounds, writes a resize on close, and the second start uses it; an off-screen or tiny rectangle falls back/clamps | `The_window_comes_back_where_it_was`, `WindowPlacementTests` |
 | Mode tracking (mouse, SGR, bracketed paste, alternate screen), mouse encodings, UTF-8 split across reads, the paste filter; a bounded parameter buffer and a colour fast path | `TerminalBridgeTests` (`A_long_parameter_run_is_bounded`, `A_colour_sequence_is_not_buffered`, `A_long_DECSET_is_dropped_whole`) |
 | Activity is signalled once per transition, for text printed on the normal screen only: a flood raises one event, alternate-screen redraws and the app's own text raise none, a chunk that switches screens counts only its normal-screen text, and a tab being watched raises nothing until it is left | `TerminalBridgeTests` (`Normal_screen_output_signals_activity_once`, `A_tab_being_watched_raises_nothing_until_it_is_left`, `Alternate_screen_output_is_not_activity`, `A_chunk_that_switches_screens_counts_only_text_on_the_normal_one`, `The_apps_own_text_is_not_activity`) |
 | A truncated title's scroll (with Windows' animation effects on or off), in a real window laid out like the pill: it survives its own layout change, lays the title out at its full drawn width, travels exactly the hidden part (Display text), and stops when the slot width changes | `TitleScrollerTests` |
@@ -283,6 +290,15 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **The activity dot's look at 100 % and 150 %:** 6 px, an `Ok` ring while quiet, a filled `Acc` dot for new output, 6 px before the title and 6 px from it; it is legible against both a quiet and the active pill.
 - [ ] **A truncated tab title's hover scroll:** after 0.7 s it runs left at 60 px/s to the end, pauses 1 s, runs back, pauses, and repeats while the pointer stays; leaving the pill or pressing or dragging it stops at once and restores the `…`; a title that fits never moves; after a tab is dragged to a new place its title still scrolls; it scrolls the same with Windows' animation effects off (as in a Remote Desktop session), and the pill has no tooltip.
 - [ ] **A screen reader** reads the folder, row and field names.
+- [ ] **Window placement:** at 150 % DPI and on a second monitor, move and
+      maximize the window, close and restart; it comes back there. Unplug the
+      monitor while it is away and restart: the window is visible on the
+      remaining screen.
+- [ ] **NVDA announcements:** an asking tab, a lost connection and the header
+      question are each announced once; a flood in the terminal does not
+      announce per chunk. (The managed UI Automation client on this .NET
+      throws for the `LiveSetting` property itself; the XAML sets `Polite` and
+      the WPF peer test covers the mapping.)
 - [ ] **Window chrome:** snap (`Win+Left/Right`), the system menu
       (`Alt+Space`), `Alt+F4` with connected tabs asks.
 - [ ] **Reduced motion, the other state:** flip Windows' animation effects and

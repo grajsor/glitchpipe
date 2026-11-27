@@ -690,9 +690,16 @@ public sealed partial class AcceptanceTests
         try
         {
             await AppDriver.WaitAsync(
-                () => app.Pills().Take(5).All(p => AppDriver.PillText(p).EndsWith("closed", StringComparison.Ordinal)),
+                () => app.Pills().Take(5).All(p =>
+                {
+                    string text = AppDriver.PillText(p);
+                    return text.EndsWith("closed", StringComparison.Ordinal) ||
+                        text.EndsWith("retrying", StringComparison.Ordinal);
+                }),
                 TimeSpan.FromSeconds(30),
-                "every connected tab to show closed");
+                "every connected tab to say closed or retrying");
+            StringAssert.EndsWith(AppDriver.PillText(app.Pills()[0]), "closed", "a typed password waits for r");
+            StringAssert.EndsWith(AppDriver.PillText(app.Pills()[1]), "retrying", "a key tab retries on its own");
             AppDriver.Click(app.Pills()[0]);
             StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · ");
             // Tab 1 was in vim (alternate screen) when the server went away: the
@@ -717,7 +724,12 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value);
         app.SetValue("PasswordField", Password);
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
-        Assert.IsTrue(app.Pills().Skip(1).Take(4).All(p => AppDriver.PillText(p).EndsWith("closed", StringComparison.Ordinal)));
+        Assert.IsTrue(app.Pills().Skip(1).Take(4).All(p =>
+        {
+            string text = AppDriver.PillText(p);
+            return text.EndsWith("closed", StringComparison.Ordinal) ||
+                text.EndsWith("retrying", StringComparison.Ordinal);
+        }), "the other tabs stay closed, or keep retrying on their own");
 
         // Closing the window asks once with the count; No keeps it.
         app.Close();
@@ -978,10 +990,53 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task The_window_comes_back_where_it_was()
+    {
+        File.WriteAllText(Path.Combine(_directory, "window.json"), """{"Left":100,"Top":100,"Width":1000,"Height":600,"Maximized":false}""");
+        await using (AppDriver app = await StartAsync())
+        {
+            double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+            Rect bounds = app.Window.Current.BoundingRectangle;
+            Assert.AreEqual(100 * scale, bounds.Left, 2, "the saved left");
+            Assert.AreEqual(100 * scale, bounds.Top, 2, "the saved top");
+            Assert.AreEqual(1000 * scale, bounds.Width, 2, "the saved width");
+            Assert.AreEqual(600 * scale, bounds.Height, 2, "the saved height");
+
+            app.Resize(1100, 650);
+            await AppDriver.WaitAsync(
+                () => Math.Abs(app.Window.Current.BoundingRectangle.Width - (1100 * scale)) <= 2,
+                Short,
+                "the resized window");
+            app.Close();
+            await AppDriver.WaitAsync(() => app.HasExited, Short, "the window to close");
+        }
+
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(Path.Combine(_directory, "window.json"))))
+        {
+            Assert.AreEqual(1100, document.RootElement.GetProperty("Width").GetDouble(), 2);
+            Assert.AreEqual(650, document.RootElement.GetProperty("Height").GetDouble(), 2);
+        }
+
+        await using (AppDriver app = await StartAsync())
+        {
+            double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+            Assert.AreEqual(1100 * scale, app.Window.Current.BoundingRectangle.Width, 2, "the second start uses the saved size");
+            Assert.AreEqual(650 * scale, app.Window.Current.BoundingRectangle.Height, 2, "the second start uses the saved height");
+        }
+    }
+
+    [TestMethod]
     public async Task Minimum_window_fits_the_connect_row_and_status_line()
     {
-        (AppDriver app, Term _) = await ConnectedAsync();
-        await using (app)
+        await using AppDriver app = await StartAsync();
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("EnvironmentField"), Short, "the advanced options");
+        app.SetValue("EnvironmentField", "FKSHH_NOT_ACCEPTED=1");
+        using var taken = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        taken.Start();
+        int takenPort = ((System.Net.IPEndPoint)taken.LocalEndpoint).Port;
+        app.SetValue("ForwardsField", $"L {takenPort}:127.0.0.1:2222");
+        _ = await app.ConnectAsync(Modern, password: Password);
         {
             // UI Automation works in physical pixels; the window minimum is in DIPs.
             double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
@@ -1009,8 +1064,14 @@ public sealed partial class AcceptanceTests
 
             Inside("StatusLine");
             string status = app.Text("StatusLine");
+            string help = app.Get("StatusLine").Current.HelpText;
             Note($"status at 900 px: {status}");
             Assert.IsTrue(status.Length > 80, "the long status line is still the full text (ellipsized on screen)");
+            StringAssert.StartsWith(status, "connected · env not accepted", "the refused variable is visible first");
+            Assert.IsTrue(status.IndexOf("fwd failed", StringComparison.Ordinal) is >= 0 and < 120, "the failed forward is in the first 120 characters");
+            Assert.IsTrue(status.Contains('…'), "the visible fingerprint is shortened");
+            StringAssert.Matches(help, new System.Text.RegularExpressions.Regex("SHA256:[A-Za-z0-9+/=]{40,}"), "the whole fingerprint is in HelpText");
+            Assert.IsTrue(help.Length > status.Length, "the whole line is in HelpText");
 
             await app.ExitAsync();
             await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the connect row after exit");
@@ -1533,6 +1594,10 @@ public sealed partial class AcceptanceTests
         await term.RunAsync("kill -9 $PPID");
         await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
         StringAssert.Contains(term.Text(), "reconnecting every 1 s · r retries now");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[0].Current.ItemStatus.Contains("retrying", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(5),
+            "the tab says retrying while the timer runs");
         await term.WaitForAsync("[reconnected after 1 attempt]", TimeSpan.FromSeconds(15));
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected again");
         StringAssert.Contains(term.Text(), "before-2", "the scrollback stays");
@@ -1543,6 +1608,7 @@ public sealed partial class AcceptanceTests
         {
             await term.WaitForAsync("[could not reconnect for 2 s: ", TimeSpan.FromSeconds(30));
             StringAssert.Contains(app.Text("StatusLine"), "press r to reconnect");
+            StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "closed", "the given-up tab says closed");
             Assert.IsFalse(app.IsShown("ConnectButton"), "the terminal stays, not the connect screen");
         }
         finally
@@ -1754,6 +1820,75 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_failed_connect_puts_the_keyboard_on_connect()
+    {
+        await using AppDriver app = await StartAsync();
+        app.SetValue("TargetField", "127.0.0.1");
+        app.SetValue("PortField", "1");
+        app.SelectAuth("key");
+        await app.PickKeyAsync(Out("client_ed25519"));
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine").Contains("connection refused", StringComparison.Ordinal),
+            Short,
+            "the refusal");
+        await app.WaitFocusAsync("ConnectButton", "the retry action has the keyboard");
+
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine").Contains("connection refused", StringComparison.Ordinal),
+            Short,
+            "the retry action tries again");
+    }
+
+    [TestMethod]
+    public async Task A_network_key_path_asks_before_opening()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 4, "folders": [], "sessions": [
+              { "name": "net", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": "\\\\127.0.0.1\\nope\\key", "terminal": "xterm-256color" } ] }
+            """);
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("net");
+
+        string question = await app.WaitConfirmAsync();
+        Assert.AreEqual(@"the key is on a network share (\\127.0.0.1\nope\key) · open it?", question);
+        await app.WaitFocusAsync("ConfirmCancelButton", "Cancel is the default");
+        app.ConfirmCancel();
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form back");
+        Assert.AreEqual("connect cancelled", app.Text("MessageLine"));
+        Assert.IsNull(app.Dialog(), "no system dialog");
+    }
+
+    [TestMethod]
+    public async Task Forwards_beyond_loopback_are_shown_and_warned()
+    {
+        await using AppDriver app = await StartAsync();
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardsField"), Short, "the advanced options");
+
+        app.SetValue("ForwardsField", "L 0.0.0.0:12345:127.0.0.1:2222");
+        await AppDriver.WaitAsync(
+            () => app.IsShown("ForwardsExposure") &&
+                app.Text("ForwardsExposure") == "exposed beyond this machine: L 0.0.0.0:12345",
+            Short,
+            "the exposed forward note");
+
+        app.SetValue("ForwardsField", "L 127.0.0.2:12345:127.0.0.1:2222");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardsExposure"), Short, "the note for a loopback bind");
+
+        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Parse("127.0.0.2"), 0);
+        probe.Start();
+        int port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        app.SetValue("ForwardsField", $"L 127.0.0.2:{port}:127.0.0.1:2222");
+        string status = await app.ConnectAsync(Modern, password: Password);
+        StringAssert.Contains(status, $" · fwd L 127.0.0.2:{port}");
+        Assert.IsFalse(status.Contains("exposed beyond this machine", StringComparison.Ordinal), "a loopback bind is not exposed");
+    }
+
+    [TestMethod]
     public async Task Advanced_options_reach_the_server_and_are_kept()
     {
         await using AppDriver app = await StartAsync();
@@ -1784,7 +1919,8 @@ public sealed partial class AcceptanceTests
         using var x = new FakeXServer();
         app.SetValue("X11Field", $"127.0.0.1:{x.Number}");
         string status = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
-        StringAssert.EndsWith(status, $" · zlib · fwd L {forward} · env not accepted: FKSHH_NOT_ACCEPTED");
+        StringAssert.Contains(status, " · env not accepted: FKSHH_NOT_ACCEPTED");
+        StringAssert.Contains(status, $" · zlib · fwd L {forward}");
         StringAssert.Contains(status, $" · X11 to 127.0.0.1:{x.Number}");
         using (var client = new System.Net.Sockets.TcpClient())
         {
@@ -2154,13 +2290,18 @@ public sealed partial class AcceptanceTests
                 () => app.Pills().Count(pill => pill.Current.Name is "a-key tab" or "b-saved tab") == 2,
                 TimeSpan.FromSeconds(20),
                 "two tabs connected, titled by their sessions' names (the default tab title)");
-            Assert.AreEqual("new tab", app.Pills()[2].Current.Name, "the one without a saved password waits");
+            Assert.AreEqual("c-ask tab", app.Pills()[2].Current.Name, "the asking session is titled by its name before it connects");
+            StringAssert.Contains(app.Pills()[2].Current.ItemStatus, "asks", "the asking tab says asks");
             ((InvokePattern)app.Pills()[2].GetCurrentPattern(InvokePattern.Pattern)).Invoke();
             await AppDriver.WaitAsync(() => app.Text("MessageLine") == "enter password", Short, "c-ask asks for its password");
             await app.WaitFocusAsync("PasswordField", "the background tab's password box has the focus when shown");
             Assert.AreEqual("2223", app.Value("PortField"));
             app.SetValue("PasswordField", Password);
             StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+            await AppDriver.WaitAsync(
+                () => !app.Pills()[2].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
+                Short,
+                "the asking state is cleared once connected");
         }
         finally
         {
@@ -2269,6 +2410,10 @@ public sealed partial class AcceptanceTests
             // Closing the window asks in the header with the count; Cancel keeps it.
             app.Close();
             Assert.AreEqual("1 session open · close it?", await app.WaitConfirmAsync());
+            // The managed UIAutomationClient on this .NET throws for property
+            // 30135 (see MAINTENANCE-2-RESULT.md); the XAML sets Polite and the
+            // manual NVDA item covers it. The accessible text is still asserted.
+            StringAssert.Contains(app.Get("ConfirmText").Current.HelpText, "close", "the question is readable");
             AssertQuestionSitsByTheCaptionButtons(app);
             app.ConfirmCancel();
             await Task.Delay(300);

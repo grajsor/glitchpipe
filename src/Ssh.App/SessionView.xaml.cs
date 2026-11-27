@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
@@ -42,6 +43,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool _hasBadge;
     private bool _hasActivity;
     private bool _isActive;
+    private string _stateWord = string.Empty;
+    private string _announcedState = string.Empty;
     private bool _connected;
     private enum TypedSecretKind
     {
@@ -212,8 +215,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// <summary>The dot is for a connected SSH tab; RDP and every other state show their word.</summary>
     public bool ShowsActivityDot => _connected && _rdpView is null;
 
-    /// <summary>The pill's UI Automation status (PLAN.md 7).</summary>
-    public string PillStatus => IsActive ? "on" : HasActivity ? "off · new output" : "off";
+    /// <summary>The pill's UI Automation status (PLAN.md 7): on/off, a state word, then new output.</summary>
+    public string PillStatus
+    {
+        get
+        {
+            string status = IsActive ? "on" : "off";
+            if (_stateWord.Length > 0)
+            {
+                status += $" · {_stateWord}";
+            }
+
+            if (!IsActive && HasActivity)
+            {
+                status += " · new output";
+            }
+
+            return status;
+        }
+    }
 
     public bool IsNewTab => !_connected && !_connecting &&
         string.IsNullOrWhiteSpace(TargetField.Text) && _linkedSession is null;
@@ -277,9 +297,42 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// <see cref="RefreshFocus"/> may be about to move focus to the target,
     /// and WPF cannot focus a control that is not shown.
     /// </summary>
+    /// <summary>A network key is opened only when the user says so; Cancel is the default.</summary>
+    private Task<bool> AskNetworkKeyAsync(string path)
+    {
+        if (Window.GetWindow(this) is not MainWindow window)
+        {
+            return Task.FromResult(false);
+        }
+
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.Ask(
+            $"the key is on a network share ({path}) · open it?",
+            "Open",
+            () => answer.TrySetResult(true),
+            () => answer.TrySetResult(false));
+        return answer.Task;
+    }
+
+    /// <summary>The waiting field keeps the keyboard; otherwise Connect gets it.</summary>
+    private void AfterFailure()
+    {
+        if (_askedField is { } field && FocusAsked(field))
+        {
+            return;
+        }
+
+        _ = ConnectButton.Focus();
+    }
+
     private void AskIn(Control field)
     {
         _askedField = field;
+        if (_stateWord.Length == 0)
+        {
+            SetBadge("asks", WarnBrush);
+        }
+
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             if (_disposed || !IsActive || IsConnected || _connecting || !ReferenceEquals(_askedField, field))
@@ -455,6 +508,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _askedField = null;
         PasswordField.Clear();
         _linkedSession = session;
+        _titleUser = SavedSession.EffectiveUserOf(session.User, session.AskUser);
+        _titleHost = session.Host;
+        _titleName = session.Name;
+        if (_titleHost.Length > 0)
+        {
+            RefreshTitle();
+        }
+        else
+        {
+            TabTitle = "new";
+        }
+
         ProtocolCombo.SelectedIndex = (int)session.Protocol;
         RdpClipboardCheck.IsChecked = session.Rdp.Clipboard;
         RdpDrivesCheck.IsChecked = session.Rdp.Drives;
@@ -485,6 +550,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         CompressionCombo.SelectedIndex = session.Compression switch { null => 0, true => 1, false => 2 };
         EnvironmentField.Text = session.Environment;
         ForwardsField.Text = session.Forwards;
+        UpdateForwardsExposure();
         ProxyField.Text = session.Proxy;
         ProxyPasswordField.Clear();
         ShowJumpChoices(session.Name, session.Jump);
@@ -1333,6 +1399,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             };
         }
 
+        if (auth.Kind == AuthKind.Key && auth.KeyPath.Length > 0)
+        {
+            PathKind kind = PathKinds.Of(auth.KeyPath);
+            if (kind == PathKind.Device)
+            {
+                ShowConnectScreen();
+                ShowMessage($"key path not supported: {auth.KeyPath}", "Bad");
+                KeyPathField.Focus();
+                return false;
+            }
+
+            if (kind == PathKind.Network && !await AskNetworkKeyAsync(auth.KeyPath))
+            {
+                ShowConnectScreen();
+                ShowMessage("connect cancelled", "Dim");
+                return false;
+            }
+        }
+
         _connectCancel?.Cancel();
         _connectCancel?.Dispose();
         _connectCancel = new CancellationTokenSource();
@@ -1343,8 +1428,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _askedField = null;
         SetBadge("connecting", AccBrush);
         ShowMessage(string.Empty, "Dim");
-        StatusText.Text = $"connecting to {target}";
-        StatusText.Foreground = DimBrush;
+        SetStatus($"connecting to {target}", DimBrush);
         StartBusy();
 
         try
@@ -1359,6 +1443,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             SetBadge("failed", BadBrush);
             ShowMessage($"terminal could not start: {ex.Message}", "Bad");
             ShowConnectScreen();
+            AfterFailure();
             return false;
         }
 
@@ -1379,6 +1464,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         var session = new Session();
         session.DataReceived += _bridge.Output;
         session.Closed += OnSessionClosed;
+        session.Backlog.Full += () => _bridge.Show("\r\n[input backlog full · some input was not sent]\r\n");
 
         try
         {
@@ -1401,6 +1487,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 {
                     ShowConnectScreen();
                     ShowMessage("connect cancelled", "Dim");
+                    AfterFailure();
                 }
 
                 return false;
@@ -1417,9 +1504,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
             ShowConnectScreen();
             ClearBadge();
-            StatusText.Text = "not connected";
-            StatusText.Foreground = DimBrush;
+            SetStatus("not connected", DimBrush);
             ShowMessage("connect cancelled", "Dim");
+            AfterFailure();
             return false;
         }
         catch (SshConnectException ex)
@@ -1440,10 +1527,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 // Like ssh(1): the key was refused, so ask for the password in place.
                 AuthCombo.SelectedIndex = 1;
-                ClearBadge();
+                SetBadge("failed", BadBrush);
                 ShowMessage($"{ex.Message} · enter the password", "Warn");
-                StatusText.Text = "not connected";
-                StatusText.Foreground = DimBrush;
+                SetStatus("not connected", DimBrush);
                 AskIn(PasswordField);
             }
             else if (auth.Kind == AuthKind.Key && ex.KeyPath is { Length: > 0 } encryptedKey)
@@ -1451,7 +1537,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 _keyPath = encryptedKey;
                 EnterPassphraseMode();
                 ShowMessage(ex.Message, "Warn");
-                ClearBadge();
+                SetBadge("failed", BadBrush);
             }
             else
             {
@@ -1467,10 +1553,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                     AskIn(PasswordField);
                 }
 
-                StatusText.Text = "not connected";
-                StatusText.Foreground = DimBrush;
+                SetStatus("not connected", DimBrush);
             }
 
+            AfterFailure();
             return false;
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException)
@@ -1486,6 +1572,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             SetBadge("failed", BadBrush);
             ShowMessage(ex.Message, "Bad");
             ShowConnectScreen();
+            AfterFailure();
             return false;
         }
 
@@ -1581,10 +1668,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ConnectButton.IsEnabled = false;
         SetBadge("connecting", AccBrush);
         ShowMessage(string.Empty, "Dim");
-        StatusText.Text = jump is null
-            ? $"connecting to {session.Host}"
-            : $"connecting to {session.Host} via {session.Jump}";
-        StatusText.Foreground = DimBrush;
+        SetStatus(
+            jump is null ? $"connecting to {session.Host}" : $"connecting to {session.Host} via {session.Jump}",
+            DimBrush);
 
         string connectHost = session.Host;
         int connectPort = session.Port;
@@ -1605,8 +1691,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 _connecting = false;
                 ConnectButton.IsEnabled = true;
                 ClearBadge();
-                StatusText.Text = "not connected";
-                StatusText.Foreground = DimBrush;
+                SetStatus("not connected", DimBrush);
                 ShowConnectScreen();
                 ShowMessage(ex.Message, "Bad");
                 return false;
@@ -1684,21 +1769,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ConnectButton.IsEnabled = true;
             StopBusy();
             ClearBadge();
-            StatusText.Text = _rdpVia.Length > 0 ? $"{text} · via {_rdpVia}" : text;
-            StatusText.Foreground = DimBrush;
+            SetStatus(_rdpVia.Length > 0 ? $"{text} · via {_rdpVia}" : text, DimBrush);
             return;
         }
 
         if (text.StartsWith("reconnecting", StringComparison.Ordinal))
         {
             SetBadge("reconnecting", AccBrush);
-            StatusText.Text = text;
-            StatusText.Foreground = WarnBrush;
+            SetStatus(text, WarnBrush);
             return;
         }
 
-        StatusText.Text = text;
-        StatusText.Foreground = WarnBrush;
+        SetStatus(text, WarnBrush);
     }
 
     private void OnRdpEnded(RdpEnd end)
@@ -1735,12 +1817,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ShowMessage(end.Message, "Dim");
         }
 
-        StatusText.Text = $"disconnected · {end.Message}";
-        StatusText.Foreground = end.Failed ? BadBrush : DimBrush;
+        SetStatus($"disconnected · {end.Message}", end.Failed ? BadBrush : DimBrush);
         ShowConnectScreen();
         DisposeRdpTunnel();
         DisposeRdpView();
-        TargetField.Focus();
+        AfterFailure();
     }
 
     /// <summary>
@@ -2675,12 +2756,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             bool localFailure = reason.StartsWith("terminal handler failed:", StringComparison.Ordinal) ||
                 reason.StartsWith("cannot send to the server:", StringComparison.Ordinal);
             SetBadge(localFailure ? "failed" : "closed", localFailure ? BadBrush : DimBrush);
-            StatusText.Text = $"disconnected · {reason}";
-            StatusText.Foreground = !localFailure && reason.Contains("closed", StringComparison.OrdinalIgnoreCase)
-                ? DimBrush
-                : BadBrush;
+            SetStatus(
+                $"disconnected · {reason}",
+                !localFailure && reason.Contains("closed", StringComparison.OrdinalIgnoreCase) ? DimBrush : BadBrush);
             ShowConnectScreen();
-            TargetField.Focus();
+            AfterFailure();
         });
     }
 
@@ -2703,18 +2783,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _awaitingReconnect = true;
         _lostAt = DateTime.UtcNow;
         _retryAttempt = 0;
-        SetBadge("closed", BadBrush);
+        SetBadge(
+            _typedSecret != TypedSecretKind.None ? "closed" : "retrying",
+            _typedSecret != TypedSecretKind.None ? BadBrush : AccBrush);
         if (_typedSecret != TypedSecretKind.None)
         {
             _bridge.Show($"\r\n[connection lost: {reason} · press r to reconnect]\r\n");
-            StatusText.Text = $"disconnected · {reason} · press r to reconnect";
-            StatusText.Foreground = BadBrush;
+            SetStatus($"disconnected · {reason} · press r to reconnect", BadBrush);
             return;
         }
 
         _bridge.Show($"\r\n[connection lost: {reason} · reconnecting every {Describe(RetryInterval)} · r retries now]\r\n");
-        StatusText.Text = $"disconnected · {reason} · reconnecting in {Describe(RetryInterval)}";
-        StatusText.Foreground = BadBrush;
+        SetStatus($"disconnected · {reason} · reconnecting in {Describe(RetryInterval)}", BadBrush);
         ScheduleRetry();
     }
 
@@ -2739,7 +2819,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         _retryAttempt++;
         _retryFailure = null;
-        StatusText.Text = $"reconnecting · attempt {_retryAttempt}";
+        SetStatus($"reconnecting · attempt {_retryAttempt}", WarnBrush);
         if (await ConnectAsync(retrying: true))
         {
             _bridge.Show($"[reconnected after {_retryAttempt} {(_retryAttempt == 1 ? "attempt" : "attempts")}]\r\n");
@@ -2762,13 +2842,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (DateTime.UtcNow - _lostAt >= RetryGiveUp)
         {
             _bridge.Show($"[could not reconnect for {Describe(RetryGiveUp)}: {why} · press r to retry]\r\n");
-            StatusText.Text = $"disconnected · {why} · press r to reconnect";
-            StatusText.Foreground = BadBrush;
+            SetBadge("closed", BadBrush);
+            SetStatus($"disconnected · {why} · press r to reconnect", BadBrush);
             return; // waits for r
         }
 
-        StatusText.Text = $"disconnected · {why} · attempt {_retryAttempt} · next in {Describe(RetryInterval)}";
-        StatusText.Foreground = BadBrush;
+        SetStatus($"disconnected · {why} · attempt {_retryAttempt} · next in {Describe(RetryInterval)}", BadBrush);
         ScheduleRetry();
     }
 
@@ -2794,7 +2873,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 StopReconnect();
                 SetBadge("closed", DimBrush);
                 ShowConnectScreen();
-                TargetField.Focus();
+                AfterFailure();
             }
             else if (text is "r" or "R" && _typedSecret != TypedSecretKind.None)
             {
@@ -2838,23 +2917,68 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         string hostKey = string.IsNullOrEmpty(session.HostKeyAlgorithm) ? "host key" : session.HostKeyAlgorithm;
-        StatusText.Text =
-            $"connected · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
-            $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}" +
-            (session.AgentForwarded ? " · agent forwarded" : string.Empty) +
+        string warnings =
+            (session.RefusedEnvironment.Count > 0 ? $" · env not accepted: {string.Join(", ", session.RefusedEnvironment)}" : string.Empty) +
+            (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +
+            (session.ExposedForwards.Count > 0 ? $" · exposed beyond this machine: {string.Join(", ", session.ExposedForwards)}" : string.Empty) +
             (_forwardAgentAsked && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
+            (_x11Asked is not null && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty);
+        string details =
+            (session.AgentForwarded ? " · agent forwarded" : string.Empty) +
             (session.X11Forwarded ? $" · X11 to {_x11Asked}" : string.Empty) +
             (_delegationAsked ? " · kerberos ticket delegated" : string.Empty) +
-            (_x11Asked is not null && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty) +
             (session.JumpDisplay.Length > 0 ? $" · via jump {session.JumpDisplay}" : string.Empty) +
             (session.ProxyDisplay.Length > 0 ? $" · via {session.ProxyDisplay}" : string.Empty) +
             (session.CompressionAlgorithm == "zlib@openssh.com" ? " · zlib" : string.Empty) +
-            (session.ActiveForwards.Count > 0 ? $" · fwd {string.Join(", ", session.ActiveForwards)}" : string.Empty) +
-            (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +
-            (session.RefusedEnvironment.Count > 0 ? $" · env not accepted: {string.Join(", ", session.RefusedEnvironment)}" : string.Empty);
-        StatusText.Foreground = session.RefusedEnvironment.Count > 0 || session.FailedForwards.Count > 0 || _forwardAgentAsked || _x11Asked is not null || _delegationAsked
+            (session.ActiveForwards.Count > 0 ? $" · fwd {string.Join(", ", session.ActiveForwards)}" : string.Empty);
+
+        string visible =
+            $"connected{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
+            $"{hostKey} {ShortFingerprint(session.HostKeyFingerprint)} · {session.TerminalType} · {_columns}×{_rows}{details}";
+        string full =
+            $"connected{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
+            $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}{details}";
+        Brush brush = warnings.Length > 0 || _forwardAgentAsked || _x11Asked is not null || _delegationAsked
             ? WarnBrush
             : DimBrush;
+        SetStatus(visible, brush, full);
+    }
+
+    /// <summary>SHA256: plus four fingerprint characters, an ellipsis and the last three.</summary>
+    private static string ShortFingerprint(string fingerprint) =>
+        fingerprint.Length <= 12
+            ? fingerprint
+            : string.Concat(fingerprint.AsSpan(0, 11), "…", fingerprint.AsSpan(fingerprint.Length - 3));
+
+    private void ForwardsField_TextChanged(object sender, TextChangedEventArgs e) => UpdateForwardsExposure();
+
+    private void UpdateForwardsExposure()
+    {
+        if (ForwardsExposure is null)
+        {
+            return;
+        }
+
+        if (!PortForward.TryParseAll(ForwardsField.Text, out IReadOnlyList<PortForward> forwards, out _))
+        {
+            ForwardsExposure.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        string[] exposed = [.. forwards
+            .Where(forward => !PortForward.IsLoopback(forward.BindHost))
+            .Select(forward => forward.Display)];
+        ForwardsExposure.Text = exposed.Length == 0 ? string.Empty : $"exposed beyond this machine: {string.Join(", ", exposed)}";
+        ForwardsExposure.Visibility = exposed.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void SetStatus(string text, Brush brush, string? full = null)
+    {
+        StatusText.Text = text;
+        StatusText.Foreground = brush;
+        string help = full ?? text;
+        StatusText.ToolTip = help;
+        AutomationProperties.SetHelpText(StatusText, help);
     }
 
     private void ShowMessage(string text, string color)
@@ -2870,8 +2994,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             // The message line is hidden while connected; the status line
             // shows it until the next status update.
-            StatusText.Text = text;
-            StatusText.Foreground = brush;
+            SetStatus(text, brush);
             return;
         }
 
@@ -2884,12 +3007,31 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         BadgeText = text;
         BadgeBrush = brush;
         HasBadge = true;
+        _stateWord = text is "asks" or "retrying" or "closed" or "failed" ? text : string.Empty;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
+        AnnounceState(_stateWord);
     }
 
     private void ClearBadge()
     {
         BadgeText = string.Empty;
         HasBadge = false;
+        _stateWord = string.Empty;
+        _announcedState = string.Empty;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
+    }
+
+    /// <summary>A state transition is announced once; never per output chunk.</summary>
+    private void AnnounceState(string word)
+    {
+        if (word == _announcedState || word is not ("asks" or "failed" or "closed" or "retrying"))
+        {
+            return;
+        }
+
+        _announcedState = word;
+        AutomationPeer? peer = UIElementAutomationPeer.FromElement(StatusText) ?? UIElementAutomationPeer.CreatePeerForElement(StatusText);
+        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private void StartBusy()

@@ -14,6 +14,30 @@ public sealed class SessionImportTests
     private static ImportCandidate C(SavedSession session, string? refusal = null) => new(session, [], refusal);
 
     [TestMethod]
+    public void A_network_key_path_is_not_probed()
+    {
+        SavedSession session = S("net", host: "h.lan") with
+        {
+            Auth = SavedSessionAuth.Key,
+            KeyPath = @"\\server\share\key",
+        };
+        bool probed = false;
+
+        IReadOnlyList<PlannedImport> plan = SessionImport.Plan(
+            [],
+            [C(session)],
+            _ =>
+            {
+                probed = true;
+                return true;
+            });
+
+        PlannedImport row = plan.Single();
+        Assert.IsFalse(probed, "a network key path is never opened or checked");
+        CollectionAssert.Contains(row.Notes.ToList(), "key path is on a network share · not checked here");
+    }
+
+    [TestMethod]
     public void Same_name_and_connection_is_already_saved()
     {
         IReadOnlyList<PlannedImport> plan = SessionImport.Plan([S("web", folder: "mine")], [C(S("WEB", folder: "theirs"))]);

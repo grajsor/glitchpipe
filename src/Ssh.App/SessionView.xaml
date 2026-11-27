@@ -313,10 +313,18 @@
                                                      MinHeight="54"
                                                      AcceptsReturn="True"
                                                      VerticalScrollBarVisibility="Auto"
+                                                     TextChanged="ForwardsField_TextChanged"
                                                      ToolTip="one per line: L 8080:host:80 (local), R 9000:localhost:22 (remote), D 1080 (SOCKS); [bind:] first to listen elsewhere than 127.0.0.1"
                                                      automation:AutomationProperties.Name="Port forwards"
                                                      automation:AutomationProperties.AutomationId="ForwardsField" />
                                         </DockPanel>
+                                        <TextBlock x:Name="ForwardsExposure"
+                                                   Margin="0,0,0,4"
+                                                   Foreground="{StaticResource Warn}"
+                                                   FontSize="11"
+                                                   TextWrapping="Wrap"
+                                                   Visibility="Collapsed"
+                                                   automation:AutomationProperties.AutomationId="ForwardsExposure" />
                                         <DockPanel Margin="0,3">
                                             <TextBlock Text="X11 display" Style="{StaticResource FormLabel}" />
                                             <TextBox x:Name="X11Field"
@@ -483,7 +491,8 @@
                        Style="{StaticResource Status}"
                        VerticalAlignment="Center"
                        Text="not connected"
-                       automation:AutomationProperties.AutomationId="StatusLine" />
+                       automation:AutomationProperties.AutomationId="StatusLine"
+                       automation:AutomationProperties.LiveSetting="Polite" />
             <Button x:Name="CancelConnectButton"
                     Grid.Column="1"
                     Content="Cancel"

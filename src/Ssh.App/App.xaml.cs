@@ -54,9 +54,31 @@ public partial class App : Application
         {
             window.Width = s.Width;
             window.Height = s.Height;
+            PlaceOnPrimaryWorkArea(window);
+        }
+        else if (WindowPlacement.Load() is { } saved)
+        {
+            var virtualScreen = new Rect(
+                SystemParameters.VirtualScreenLeft,
+                SystemParameters.VirtualScreenTop,
+                SystemParameters.VirtualScreenWidth,
+                SystemParameters.VirtualScreenHeight);
+            WindowPlacement placement = WindowPlacement.Clamp(saved, virtualScreen, SystemParameters.WorkArea);
+            window.WindowStartupLocation = WindowStartupLocation.Manual;
+            window.Left = placement.Left;
+            window.Top = placement.Top;
+            window.Width = placement.Width;
+            window.Height = placement.Height;
+            if (placement.Maximized)
+            {
+                window.WindowState = WindowState.Maximized;
+            }
+        }
+        else
+        {
+            PlaceOnPrimaryWorkArea(window);
         }
 
-        PlaceOnPrimaryWorkArea(window);
         window.Show();
 
         // Diagnostic hook used by the phase checks: render the window to a PNG

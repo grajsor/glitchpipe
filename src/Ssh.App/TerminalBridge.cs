@@ -709,7 +709,7 @@ public sealed class TerminalBridge : ITerminalConnection
 
             if (Session is { } session)
             {
-                session.Write(Encoding.UTF8.GetBytes(text));
+                _ = session.Write(Encoding.UTF8.GetBytes(text), takeOwnership: true);
             }
             else
             {

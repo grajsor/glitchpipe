@@ -62,6 +62,18 @@ public sealed class SessionValidationTests
     }
 
     [TestMethod]
+    [DataRow(@"C:\x\font.ttf")]
+    [DataRow("file:///x")]
+    [DataRow(@"\\server\font.ttf")]
+    public void A_session_font_must_be_a_family_name(string font)
+    {
+        SavedSession session = new() { Name = "x", Host = "h.lan", User = "bmr", Font = font };
+
+        Assert.IsFalse(SavedSession.TryValidate(session, out string error), font);
+        StringAssert.Contains(error, "font must be a font family name");
+    }
+
+    [TestMethod]
     public void A_jump_host_must_be_an_ssh_session()
     {
         SavedSession rdpJump = Rdp() with { Name = "other" };
