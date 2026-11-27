@@ -7,6 +7,8 @@ namespace Ssh.Tests;
 [TestClass]
 public sealed class TerminalBridgeTests
 {
+    public TestContext TestContext { get; set; } = null!;
+
     [TestMethod]
     public void The_alternate_screen_is_tracked()
     {
@@ -113,8 +115,8 @@ public sealed class TerminalBridgeTests
         var shown = new List<string>();
         ((Microsoft.Terminal.Wpf.ITerminalConnection)bridge).TerminalOutput += (_, e) => shown.Add(e.Data);
         byte[] word = System.Text.Encoding.UTF8.GetBytes("漢\u001b[?2004h");
-        bridge.Output(word[..2]);
-        bridge.Output(word[2..]);
+        bridge.Output(word.AsSpan(..2));
+        bridge.Output(word.AsSpan(2..));
 
         Assert.AreEqual("漢\u001b[?2004h", string.Concat(shown));
         Assert.IsTrue(bridge.Modes.BracketedPaste);
@@ -268,6 +270,25 @@ public sealed class TerminalBridgeTests
 
         Assert.AreEqual("\u001b[200~x[201~[200~y\u001b[201~", payload);
         Assert.AreEqual(2, payload.Split('\u001b').Length - 1, "only the wrapper markers carry ESC");
+    }
+
+    [TestMethod]
+    public void Output_allocates_about_one_string_per_chunk()
+    {
+        var bridge = new TerminalBridge();
+        byte[] chunk = new byte[64 * 1024];
+        chunk.AsSpan().Fill((byte)'x');
+        long input = 16L * 1024 * 1024;
+        long before = GC.GetTotalAllocatedBytes(precise: true);
+        for (int i = 0; i < input / chunk.Length; i++)
+        {
+            bridge.Output(chunk);
+        }
+
+        long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        double ratio = allocated / (double)input;
+        TestContext.WriteLine($"allocated {allocated / (1024.0 * 1024):0.0} MB for {input / (1024 * 1024)} MB: {ratio:0.00}×");
+        Assert.IsTrue(ratio < 2.5, $"output allocated {ratio:0.00}× the input");
     }
 
     [TestMethod]

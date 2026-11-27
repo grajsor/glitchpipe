@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Threading;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -12,6 +13,26 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        DispatcherUnhandledException += (_, args) =>
+        {
+            _ = CrashReport.Write(args.Exception);
+            args.Handled = true;
+            Environment.Exit(3);
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception exception)
+            {
+                _ = CrashReport.Write(exception);
+            }
+
+            Environment.Exit(3);
+        };
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            _ = CrashReport.Write(args.Exception);
+            args.SetObserved();
+        };
         AppSettings settings = AppSettings.Load();
         settings.ApplyInterfaceFont();
         settings.ApplyTabFont();
@@ -80,6 +101,43 @@ public partial class App : Application
         }
 
         window.Show();
+
+        // Test seam: fail on purpose after the window is up (TOOLING.md).
+        if (Environment.GetEnvironmentVariable("SSH_TEST_CRASH") is { Length: > 0 } crashMode)
+        {
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                switch (crashMode)
+                {
+                    case "task":
+                        _ = Task.Run(() =>
+                        {
+                            try
+                            {
+                                throw new InvalidOperationException("test crash (task)");
+                            }
+                            catch (Exception ex)
+                            {
+                                _ = CrashReport.Write(ex);
+                            }
+                        });
+                        break;
+
+                    case "thread":
+                        new Thread(() => throw new InvalidOperationException("test crash (thread)"))
+                        {
+                            IsBackground = false,
+                        }.Start();
+                        break;
+
+                    default:
+                        throw new InvalidOperationException("test crash (ui)");
+                }
+            };
+            timer.Start();
+        }
 
         // Diagnostic hook used by the phase checks: render the window to a PNG
         // and exit. It never runs in normal use.

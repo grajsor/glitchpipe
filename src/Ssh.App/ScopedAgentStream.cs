@@ -1,0 +1,349 @@
+using System.Buffers.Binary;
+using System.IO;
+using System.Runtime.InteropServices;
+
+namespace Ssh.App;
+
+/// <summary>
+/// The server's agent channel, answered only for the key this session logged
+/// in with. Frames are untrusted: a bad length, a truncated or unknown frame,
+/// or a request for another key gets a failure, never a forwarded request.
+/// </summary>
+public sealed class ScopedAgentStream : Stream
+{
+    public const int MaxFrame = 256 * 1024;
+    private readonly byte[][] _allowed;
+    private readonly Func<byte[], Task<byte[]>> _exchange;
+    private readonly object _gate = new();
+    private readonly List<byte> _incoming = [];
+    private readonly List<byte[]> _outgoing = [];
+    private bool _ended;
+
+    // Set while a worker answers the queued frames; at most one runs, so the
+    // answers keep the order of the requests.
+    private bool _processing;
+
+    public ScopedAgentStream(IEnumerable<byte[]> allowed, Func<byte[], Task<byte[]>> exchange)
+    {
+        ArgumentNullException.ThrowIfNull(allowed);
+        _exchange = exchange ?? throw new ArgumentNullException(nameof(exchange));
+        _allowed = [.. allowed.Select(blob => blob.ToArray())];
+    }
+
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => true;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+    public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+    /// <summary>
+    /// Queues the server's bytes and returns at once. SSH.NET calls this from
+    /// the connection's receive thread; asking the agent there (which can take
+    /// up to its 60 s timeout) would freeze the whole session, so a worker
+    /// answers the frames off that thread.
+    /// </summary>
+    public override void Write(ReadOnlySpan<byte> buffer)
+    {
+        bool start = false;
+        lock (_gate)
+        {
+            if (_ended)
+            {
+                return;
+            }
+
+            foreach (byte value in buffer)
+            {
+                _incoming.Add(value);
+            }
+
+            if (!_processing)
+            {
+                _processing = true;
+                start = true;
+            }
+        }
+
+        if (start)
+        {
+            _ = Task.Run(ProcessFrames);
+        }
+    }
+
+    public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+        Write(buffer, offset, count);
+        return Task.CompletedTask;
+    }
+
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        Write(buffer.Span);
+        return ValueTask.CompletedTask;
+    }
+
+    public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+    public override int Read(Span<byte> buffer)
+    {
+        lock (_gate)
+        {
+            while (_outgoing.Count == 0 && !_ended)
+            {
+                _ = Monitor.Wait(_gate);
+            }
+
+            if (_outgoing.Count == 0)
+            {
+                return 0;
+            }
+
+            byte[] next = _outgoing[0];
+            int count = Math.Min(buffer.Length, next.Length);
+            next.AsSpan(0, count).CopyTo(buffer);
+            if (count == next.Length)
+            {
+                _outgoing.RemoveAt(0);
+            }
+            else
+            {
+                _outgoing[0] = next[count..];
+            }
+
+            return count;
+        }
+    }
+
+    public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            lock (_gate)
+            {
+                if (_outgoing.Count > 0 || _ended)
+                {
+                    return Read(buffer.AsSpan(offset, count));
+                }
+            }
+
+            await Task.Delay(5, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        while (true)
+        {
+            lock (_gate)
+            {
+                if (_outgoing.Count > 0 || _ended)
+                {
+                    return Read(buffer.Span);
+                }
+            }
+
+            await Task.Delay(5, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public override void Flush()
+    {
+    }
+
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+
+    protected override void Dispose(bool disposing)
+    {
+        lock (_gate)
+        {
+            _ended = true;
+            Monitor.PulseAll(_gate);
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private void ProcessFrames()
+    {
+        while (true)
+        {
+            byte[]? body;
+            lock (_gate)
+            {
+                if (_ended || _incoming.Count < 4)
+                {
+                    _processing = false;
+                    return;
+                }
+
+                uint length = BinaryPrimitives.ReadUInt32BigEndian(CollectionsMarshal.AsSpan(_incoming));
+                if (length > MaxFrame)
+                {
+                    _ended = true;
+                    _processing = false;
+                    _incoming.Clear();
+                    _outgoing.Clear();
+                    Monitor.PulseAll(_gate);
+                    return;
+                }
+
+                if (length == 0)
+                {
+                    _ended = true;
+                    _processing = false;
+                    _incoming.Clear();
+                    Monitor.PulseAll(_gate);
+                    return;
+                }
+
+                if (_incoming.Count < 4 + length)
+                {
+                    _processing = false;
+                    return;
+                }
+
+                body = _incoming.GetRange(4, (int)length).ToArray();
+                _incoming.RemoveRange(0, 4 + (int)length);
+            }
+
+            byte[] answer;
+            try
+            {
+                answer = Answer(body);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+            {
+                answer = [5];
+            }
+
+            lock (_gate)
+            {
+                if (!_ended)
+                {
+                    _outgoing.Add(FrameAnswer(answer));
+                    Monitor.PulseAll(_gate);
+                }
+            }
+        }
+    }
+
+    private byte[] Answer(byte[] body)
+    {
+        if (body.Length == 1 && body[0] == 11)
+        {
+            return Identities();
+        }
+
+        if (body.Length > 1 && body[0] == 13)
+        {
+            return Sign(body);
+        }
+
+        return [5];
+    }
+
+    private byte[] Identities()
+    {
+        if (_allowed.Length == 0)
+        {
+            return [12, 0, 0, 0, 0];
+        }
+
+        byte[] answer = _exchange([11]).GetAwaiter().GetResult();
+        if (answer.Length < 5 || answer[0] != 12)
+        {
+            return [5];
+        }
+
+        int position = 5;
+        uint count = BinaryPrimitives.ReadUInt32BigEndian(answer.AsSpan(1, 4));
+        var kept = new List<(byte[] Blob, byte[] Comment)>();
+        for (uint i = 0; i < count; i++)
+        {
+            if (!TryReadString(answer, ref position, out byte[]? blob) ||
+                !TryReadString(answer, ref position, out byte[]? comment))
+            {
+                return [5];
+            }
+
+            if (_allowed.Any(allowed => allowed.AsSpan().SequenceEqual(blob)))
+            {
+                kept.Add((blob, comment));
+            }
+        }
+
+        using var output = new MemoryStream();
+        output.WriteByte(12);
+        WriteUInt32(output, (uint)kept.Count);
+        foreach ((byte[] blob, byte[] comment) in kept)
+        {
+            WriteString(output, blob);
+            WriteString(output, comment);
+        }
+
+        return output.ToArray();
+    }
+
+    private byte[] Sign(byte[] body)
+    {
+        int position = 1;
+        if (!TryReadString(body, ref position, out byte[]? blob) ||
+            !TryReadString(body, ref position, out _) ||
+            position + 4 > body.Length)
+        {
+            return [5];
+        }
+
+        if (!_allowed.Any(allowed => allowed.AsSpan().SequenceEqual(blob)))
+        {
+            return [5];
+        }
+
+        byte[] answer = _exchange(body).GetAwaiter().GetResult();
+        return answer.Length > 0 ? answer : [5];
+    }
+
+    private static byte[] FrameAnswer(byte[] body)
+    {
+        var frame = new byte[4 + body.Length];
+        BinaryPrimitives.WriteUInt32BigEndian(frame, (uint)body.Length);
+        body.CopyTo(frame, 4);
+        return frame;
+    }
+
+    private static bool TryReadString(byte[] data, ref int position, out byte[] value)
+    {
+        value = [];
+        if (position + 4 > data.Length)
+        {
+            return false;
+        }
+
+        uint length = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(position, 4));
+        position += 4;
+        if (length > data.Length - position)
+        {
+            return false;
+        }
+
+        value = data.AsSpan(position, (int)length).ToArray();
+        position += (int)length;
+        return true;
+    }
+
+    private static void WriteUInt32(Stream stream, uint value)
+    {
+        Span<byte> buffer = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(buffer, value);
+        stream.Write(buffer);
+    }
+
+    private static void WriteString(Stream stream, byte[] value)
+    {
+        WriteUInt32(stream, (uint)value.Length);
+        stream.Write(value);
+    }
+}

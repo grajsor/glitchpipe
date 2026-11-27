@@ -650,16 +650,22 @@ public sealed class TerminalBridge : ITerminalConnection
     /// <summary>Keys typed while there is no session (the reconnect prompt's <c>r</c>).</summary>
     public event Action<string>? InputWithoutSession;
 
-    /// <summary>Bytes from the remote, on the session's reader thread.</summary>
-    public void Output(byte[] data)
+    /// <summary>Bytes from the remote, on the session's reader thread; the span is borrowed.</summary>
+    public void Output(ReadOnlySpan<byte> data)
     {
-        ArgumentNullException.ThrowIfNull(data);
         string text;
-        lock (_gate)
+        char[] chars = ArrayPool<char>.Shared.Rent(data.Length + 4);
+        try
         {
-            char[] chars = new char[data.Length + 4];
-            int count = _decoder.GetChars(data, 0, data.Length, chars, 0);
-            text = new string(chars, 0, count);
+            lock (_gate)
+            {
+                int count = _decoder.GetChars(data, chars, flush: false);
+                text = new string(chars, 0, count);
+            }
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(chars);
         }
 
         Modes.ResetPrintedOnNormalScreen();

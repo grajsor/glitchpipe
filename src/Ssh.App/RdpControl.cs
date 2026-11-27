@@ -80,6 +80,48 @@ public sealed class RdpControl : AxHost
     /// <summary>Whether the ProgID resolves to a registered CLSID on this machine.</summary>
     public static bool IsAvailable => ResolveClsid() is { Length: > 0 };
 
+    /// <summary>
+    /// The system's own mstscax.dll, through the merged HKCR view COM uses.
+    /// Null when it is the system file; otherwise the line a tab shows.
+    /// </summary>
+    public static string? RdpServerProblem() => RdpServerProblem(ReadInprocServer);
+
+    public static string? RdpServerProblem(Func<string, string?> readInprocServer)
+    {
+        ArgumentNullException.ThrowIfNull(readInprocServer);
+        string? clsid = ResolveClsid();
+        string? value = clsid is null ? null : readInprocServer(clsid);
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return "the RDP control is not the system's (missing) · not connecting";
+        }
+
+        string expanded = Environment.ExpandEnvironmentVariables(value.Trim().Trim('"'));
+        string actual;
+        try
+        {
+            actual = Path.GetFullPath(expanded);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return $"the RDP control is not the system's ({value}) · not connecting";
+        }
+
+        string expected = Path.GetFullPath(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            "System32",
+            "mstscax.dll"));
+        return string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : $"the RDP control is not the system's ({actual}) · not connecting";
+    }
+
+    private static string? ReadInprocServer(string clsid)
+    {
+        using RegistryKey? key = Registry.ClassesRoot.OpenSubKey($@"CLSID\{clsid}\InprocServer32");
+        return key?.GetValue(null) as string;
+    }
+
     /// <summary>The HRESULT of the last failed in-place resize, for the status line and tests.</summary>
     public int LastDisplayError { get; private set; }
 

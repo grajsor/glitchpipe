@@ -204,7 +204,7 @@ public static class SshAgent
     }
 
     /// <summary>One request, one answer, on a fresh connection.</summary>
-    private static async Task<byte[]> ExchangeAsync(byte[] message, TimeSpan timeout)
+    internal static async Task<byte[]> ExchangeAsync(byte[] message, TimeSpan timeout)
     {
         using var pipe = new NamedPipeClientStream(".", PipeName(), PipeDirection.InOut, PipeOptions.Asynchronous);
         pipe.Connect(TimeoutMilliseconds);

@@ -165,7 +165,7 @@ them shown. Empty (or `default`) uses the [Settings](#settings) page's value.
 | jump host | another saved session to go through first, like `ssh -J` (below) |
 | delegate kerberos ticket | for kerberos auth: gives the server a copy of your ticket, like `ssh -K`, so it can reach other Kerberos services as you; anyone with root there can too, so it is off unless you tick it |
 | X11 display | `localhost:0` shows the server's X11 programs on the X server on this PC (VcXsrv, X410), like `ssh -X`; empty is off (below) |
-| forward agent | lends the server your SSH agent, like `ssh -A`: an `ssh` or `git` there can use your keys. Anyone with root on that server can too while you are connected, so it is off unless you tick it, and the status line says `agent forwarded` |
+| forward agent | lends the server your SSH agent, like `ssh -A`: an `ssh` or `git` there can use **only the key this session logged in with** by default. `every key in the agent` gives full forwarding; anyone with root on that server can then sign with every key you hold, so it is a deliberate choice. The status line says `agent forwarded · 1 key`, `· no key`, or `· every key` in `Warn` |
 
 ```
 L 8080:intranet:80        local: 127.0.0.1:8080 here → intranet:80, reached from the server
@@ -399,8 +399,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # build, run the unit/live tests, publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 62 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 78, with the 16 long-running core tests
+.\build.ps1 -Acceptance        # then the 68 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 84, with the 16 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
@@ -425,7 +425,7 @@ The fixture runs in WSL: four sshd instances (2222–2225), an xrdp server
 (3390) and a Kerberos realm. Its instances, keys and password, the test
 switches and how to run a single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 504 unit and live tests cover `known_hosts`, the allow-list as
+The 537 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
@@ -443,7 +443,7 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 78 acceptance tests (`TestCategory=Acceptance`, only with
+The 84 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The

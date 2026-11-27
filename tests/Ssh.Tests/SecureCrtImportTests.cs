@@ -1,3 +1,4 @@
+using System.IO;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
 
@@ -221,6 +222,27 @@ public sealed class SecureCrtImportTests
         ImportCandidate deep = SecureCrtImport.Parse(@"aaaaaaaaaaaaaaaaaaaa\bbbbbbbbbbbbbbbbbbbb\prod\a.ini", "S:\"Hostname\"=a", Context(global: ""));
         Assert.AreEqual("prod", deep.Session.Folder);
         StringAssert.Contains(string.Join(" · ", deep.Notes), "is too long: prod");
+    }
+
+    [TestMethod]
+    public void SecureCRT_skips_an_oversized_file()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "crt-" + Guid.NewGuid().ToString("N"));
+        string sessions = Path.Combine(root, "Sessions");
+        Directory.CreateDirectory(sessions);
+        try
+        {
+            File.WriteAllText(Path.Combine(sessions, "good.ini"), "S:\"Hostname\"=good.lan\nS:\"Username\"=u");
+            File.WriteAllText(Path.Combine(sessions, "huge.ini"), new string('x', 1024 * 1024 + 1));
+            ImportResult result = SecureCrtImport.Load(root);
+            Assert.AreEqual(1, result.Candidates.Count, "the good file is kept");
+            Assert.AreEqual("good", result.Candidates[0].Session.Name);
+            StringAssert.Contains(string.Join(" · ", result.Notes), "some SecureCRT files could not be read · skipped");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [TestMethod]

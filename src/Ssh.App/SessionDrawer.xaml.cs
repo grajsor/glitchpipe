@@ -28,11 +28,17 @@ public partial class SessionDrawer : UserControl
     private string _renamingFolder = string.Empty;
     private TextBox? _renameField;
     private TextBlock? _renameName;
+    private readonly DispatcherTimer _filterTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
 
     public SessionDrawer()
     {
         InitializeComponent();
         _drag = new SessionRowDrag(DrawerTree, DrawerGhostLayer, DrawerNoFolderBar, MoveSession, ExpandFolder);
+        _filterTimer.Tick += (_, _) =>
+        {
+            _filterTimer.Stop();
+            ShowRows(selectFirst: true);
+        };
     }
 
     /// <summary>Open, Open in New Tab and Edit were asked for a session row.</summary>
@@ -158,6 +164,7 @@ public partial class SessionDrawer : UserControl
         if (e.Key == Key.Enter)
         {
             e.Handled = true;
+            FlushFilter();
             if (SessionTree.FirstSession(_rows) is { } session)
             {
                 OpenRequested?.Invoke(session);
@@ -166,6 +173,7 @@ public partial class SessionDrawer : UserControl
         else if (e.Key == Key.Down)
         {
             e.Handled = true;
+            FlushFilter();
             MoveIntoTree();
         }
         else if (e.Key == Key.Escape && DrawerQuestion.Visibility == Visibility.Visible)
@@ -645,6 +653,18 @@ public partial class SessionDrawer : UserControl
         }
 
         CancelQuestion();
+        _filterTimer.Stop();
+        _filterTimer.Start();
+    }
+
+    private void FlushFilter()
+    {
+        if (!_filterTimer.IsEnabled)
+        {
+            return;
+        }
+
+        _filterTimer.Stop();
         ShowRows(selectFirst: true);
     }
 

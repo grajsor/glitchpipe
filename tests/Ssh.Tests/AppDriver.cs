@@ -927,6 +927,8 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public bool HasExited => _process.HasExited;
 
+    public int ExitCode => _process.ExitCode;
+
     // ----------------------------------------------------------- terminal
 
     private static readonly PropertyCondition TerminalCondition = new(AutomationElement.ClassNameProperty, "WPFTermControl");
@@ -1074,12 +1076,25 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>The drawer is up: the saved sessions are reachable.</summary>
     public async Task ShowDrawerAsync()
     {
-        if (!IsShown("SessionDrawer"))
+        for (int attempt = 0; attempt < 4; attempt++)
         {
-            Invoke("DrawerButton");
+            if (!IsShown("SessionDrawer"))
+            {
+                Invoke("DrawerButton");
+            }
+
+            try
+            {
+                await WaitAsync(() => IsShown("SessionDrawer"), TimeSpan.FromSeconds(2), "the session drawer");
+                return;
+            }
+            catch (TimeoutException) when (attempt < 3)
+            {
+                await Task.Delay(200);
+            }
         }
 
-        await WaitAsync(() => IsShown("SessionDrawer"), TimeSpan.FromSeconds(10), "the session drawer");
+        throw new TimeoutException("the session drawer did not stay open");
     }
 
     /// <summary>Escape closes the drawer, as it does for the user.</summary>

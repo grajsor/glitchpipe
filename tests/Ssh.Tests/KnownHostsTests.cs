@@ -49,6 +49,33 @@ public sealed class KnownHostsTests
     }
 
     [TestMethod]
+    public void Repeated_checks_parse_the_file_once()
+    {
+        byte[] blob = Blob(1, 2, 3, 4);
+        string path = Write($"example.com ssh-ed25519 {Convert.ToBase64String(blob)}\n");
+        var hosts = new KnownHosts(path);
+        for (int i = 0; i < 100; i++)
+        {
+            Assert.AreEqual(KnownHostsState.Known, hosts.Check("example.com", 22, "ssh-ed25519", blob).State);
+        }
+
+        Assert.AreEqual(1, hosts.ParseCount, "the unchanged file is parsed once");
+    }
+
+    [TestMethod]
+    public void A_line_appended_elsewhere_is_seen_by_the_next_check()
+    {
+        byte[] blob = Blob(9, 8, 7);
+        string path = Write(string.Empty);
+        var writer = new KnownHosts(path);
+        var reader = new KnownHosts(path);
+        Assert.AreEqual(KnownHostsState.Unknown, reader.Check("new.example", 22, "ssh-ed25519", blob).State);
+
+        writer.Append("new.example", 22, "ssh-ed25519", blob);
+        Assert.AreEqual(KnownHostsState.Known, reader.Check("new.example", 22, "ssh-ed25519", blob).State);
+    }
+
+    [TestMethod]
     public void Plain_entry_does_not_match_other_host()
     {
         byte[] blob = Blob(1, 2, 3, 4);

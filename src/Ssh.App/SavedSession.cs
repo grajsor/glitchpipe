@@ -128,6 +128,9 @@ public sealed record SavedSession
     /// <summary>Lend the server the local SSH agent (PLAN.md 3.10).</summary>
     public bool ForwardAgent { get; init; }
 
+    /// <summary>Offer every agent key; otherwise only the session's authenticated key.</summary>
+    public bool ForwardAllAgentKeys { get; init; }
+
     /// <summary>Delegate the Kerberos ticket to the server, for kerberos auth (PLAN.md 3.12).</summary>
     public bool DelegateKerberos { get; init; }
 
@@ -153,6 +156,7 @@ public sealed record SavedSession
             Forwards = PortForward.TryParseAll(Forwards, out IReadOnlyList<PortForward> forwards, out _) ? forwards : [],
             Proxy = ParsedProxy,
             ForwardAgent = ForwardAgent,
+            ForwardAllAgentKeys = ForwardAllAgentKeys && ForwardAgent,
             X11 = X11Display.TryParse(X11, out X11Display? display, out _) ? display : null,
         };
     }
@@ -605,6 +609,8 @@ public sealed class SavedSessionStore
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
+    private SavedSessionLoadResult? _cachedResult;
+    private FileStamp? _cachedStamp;
     private FileStamp? _loaded;
     private int _loadedVersion;
     private string? _loadError;
@@ -639,6 +645,20 @@ public sealed class SavedSessionStore
 
     /// <summary>Where the one backup of a file loaded at <paramref name="version"/> goes.</summary>
     public string BackupPathFor(int version) => Path.Combine(Path.GetDirectoryName(FilePath)!, $"sessions.v{version}.json");
+
+    /// <summary>The cached result while the file's stamp is unchanged; a load otherwise.</summary>
+    public SavedSessionLoadResult LoadIfChanged()
+    {
+        FileStamp stamp = Stamp();
+        if (_cachedResult is not null && stamp == _cachedStamp)
+        {
+            return _cachedResult;
+        }
+
+        _cachedResult = Load();
+        _cachedStamp = Stamp();
+        return _cachedResult;
+    }
 
     public SavedSessionLoadResult Load()
     {
@@ -1122,6 +1142,7 @@ public sealed class SavedSessionStore
             Proxy = json.Proxy ?? string.Empty,
             Jump = json.Jump ?? string.Empty,
             ForwardAgent = json.ForwardAgent ?? false,
+            ForwardAllAgentKeys = json.ForwardAllAgentKeys ?? false,
             X11 = json.X11 ?? string.Empty,
             DelegateKerberos = json.DelegateKerberos ?? false,
         };
@@ -1251,6 +1272,7 @@ public sealed class SavedSessionStore
         Proxy = session.Proxy,
         Jump = session.Jump,
         ForwardAgent = session.ForwardAgent,
+        ForwardAllAgentKeys = session.ForwardAllAgentKeys ? true : null,
         X11 = session.X11,
         DelegateKerberos = session.DelegateKerberos,
     };
@@ -1310,6 +1332,9 @@ public sealed class SavedSessionStore
         public string? Jump { get; init; }
 
         public bool? ForwardAgent { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? ForwardAllAgentKeys { get; init; }
 
         public string? X11 { get; init; }
 

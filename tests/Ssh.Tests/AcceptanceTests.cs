@@ -990,6 +990,119 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Startup_does_not_wait_for_an_unreachable_host()
+    {
+        await using var slow = new TcpRelay(2222, holdUpstream: true);
+        string hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ')[..2] is [string type, string blob] ? $"[127.0.0.1]:2222 {type} {blob}\n" : throw new InvalidOperationException();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), hostKey);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            sessions = new object[]
+            {
+                new { name = "a-slow", folder = "", host = "127.0.0.1", port = slow.Port, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "b-fast", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "both startup tabs are created");
+        AppDriver.Click(app.Pills()[1]);
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(10),
+            "the reachable tab connects while the first is held");
+    }
+
+    [TestMethod]
+    public async Task Agent_forwarding_is_scoped_unless_every_key_is_chosen()
+    {
+        await using AppDriver app = await StartAsync();
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardAgentCheck"), Short, "the advanced options");
+        Assert.IsFalse(app.Get("AgentAllKeysCheck").Current.IsEnabled, "the every-key choice needs forwarding first");
+
+        Toggle(app, "ForwardAgentCheck");
+        await AppDriver.WaitAsync(() => app.Get("AgentAllKeysCheck").Current.IsEnabled, Short, "the every-key choice enabled");
+        Toggle(app, "AgentAllKeysCheck");
+
+        app.SetValue("TargetField", "127.0.0.1");
+        app.SetValue("PortField", "2222");
+        app.SetValue("UserField", "sshtest");
+        app.SetValue("FormName", "agent-all");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(
+            () => File.Exists(app.SessionsPath) && File.ReadAllText(app.SessionsPath).Contains("\"forwardAllAgentKeys\": true", StringComparison.Ordinal),
+            Short,
+            "the every-key choice saved");
+    }
+
+    [TestMethod]
+    public async Task A_crash_writes_a_report_and_the_next_start_says_so()
+    {
+        string crashDirectory = Path.Combine(_directory, "crash");
+        var crashEnv = new Dictionary<string, string>
+        {
+            ["SSH_TEST_CRASH"] = "ui",
+            ["SSH_CRASH_DIR"] = crashDirectory,
+        };
+        await using (AppDriver app = await StartAsync(crashEnv))
+        {
+            await AppDriver.WaitAsync(() => app.HasExited, TimeSpan.FromSeconds(10), "the crash to end the app");
+            Assert.AreEqual(3, app.ExitCode, "the fatal exit code");
+        }
+
+        string[] reports = Directory.GetFiles(crashDirectory, "crash-*.txt");
+        Assert.AreEqual(1, reports.Length, "one report");
+        string reportText = File.ReadAllText(reports[0]);
+        StringAssert.Contains(reportText, "InvalidOperationException");
+        Assert.IsFalse(reportText.Contains(Password, StringComparison.Ordinal), "no password in the report");
+
+        var noticeEnv = new Dictionary<string, string> { ["SSH_CRASH_DIR"] = crashDirectory };
+        await using (AppDriver app = await StartAsync(noticeEnv))
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the crash notice");
+            string notice = app.Text("ConfirmText");
+            StringAssert.Contains(notice, "the last session ended with an error · report in");
+            Assert.IsTrue(notice.Contains(reports[0], StringComparison.Ordinal));
+            app.ConfirmCancel();
+        }
+
+        await using (AppDriver app = await StartAsync(noticeEnv))
+        {
+            await Task.Delay(1000);
+            Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is noticed only once");
+        }
+    }
+
+    [TestMethod]
+    public async Task Settings_import_and_export_open_on_first_use()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 4, "sessions": [
+              { "name": "one", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+                "auth": "password", "terminal": "xterm-256color" } ] }
+            """);
+        await using (AppDriver app = await StartAsync())
+        {
+            await app.OpenSettingsAsync();
+            Assert.IsTrue(app.IsShown("SettingsCard"), "settings opens from a fresh start");
+        }
+
+        await using (AppDriver app = await StartAsync())
+        {
+            await app.OpenImportAsync();
+            Assert.IsTrue(app.IsShown("ImportSheet"), "import opens from a fresh start");
+        }
+
+        await using (AppDriver app = await StartAsync())
+        {
+            await app.OpenExportAsync();
+            Assert.IsTrue(app.IsShown("ExportSheet"), "export opens from a fresh start");
+        }
+    }
+
+    [TestMethod]
     public async Task The_window_comes_back_where_it_was()
     {
         File.WriteAllText(Path.Combine(_directory, "window.json"), """{"Left":100,"Top":100,"Width":1000,"Height":600,"Maximized":false}""");
@@ -3909,6 +4022,102 @@ public sealed partial class AcceptanceTests
 
 
     [TestMethod]
+    public async Task Closing_the_window_with_an_rdp_tab_exits_promptly()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        for (int attempt = 1; attempt <= 3; attempt++)
+        {
+            // AppDriver's dispose removes its prefix's credentials, so each
+            // iteration starts with its own saved RDP password.
+            AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+            await using AppDriver app = await StartAsync();
+            Assert.IsNotNull(app.SavedPassword("rdp:sshtest@127.0.0.1:3390"), "the RDP password was saved for this app");
+            await OpenSavedSessionAsync(app, "xrdp");
+            try
+            {
+                await app.AnswerRdpCertificateAsync(Short);
+            }
+            catch (TimeoutException)
+            {
+                // The control may already trust this fixture's certificate.
+            }
+
+            try
+            {
+                await AppDriver.WaitAsync(
+                    () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                    TimeSpan.FromSeconds(30),
+                    "the RDP session to connect");
+            }
+            catch (TimeoutException)
+            {
+                throw new AssertFailedException($"RDP did not connect; status '{app.Text("StatusLine")}', message '{app.Text("MessageLine")}'");
+            }
+            app.Close();
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the close question");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(
+                () => app.HasExited,
+                TimeSpan.FromSeconds(3),
+                $"the RDP window to close (attempt {attempt})");
+        }
+    }
+
+    [TestMethod]
+    public async Task An_rdp_session_says_the_clipboard_is_shared_and_warns_once()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        await using AppDriver app = await StartAsync();
+
+        await OpenSavedSessionAsync(app, "xrdp");
+        try
+        {
+            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException)
+        {
+        }
+
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("clipboard shared", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the clipboard is named in the status");
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the clipboard notice");
+        StringAssert.Contains(app.Text("ConfirmText"), "clipboard shared with");
+        app.ConfirmYes();
+
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "a fresh tab");
+
+        await OpenSavedSessionAsync(app, "xrdp");
+        try
+        {
+            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException)
+        {
+        }
+
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("clipboard shared", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the second connection");
+        await Task.Delay(500);
+        Assert.IsFalse(app.IsShown("ConfirmText"), "the clipboard notice is shown once");
+    }
+
+    [TestMethod]
     public async Task Rdp_opens_a_saved_session_and_fits_the_tab()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
@@ -3939,6 +4148,12 @@ public sealed partial class AcceptanceTests
         // The drawer opens and closes over the connected desktop: the remote
         // display keeps its size and the tab never says it is resizing.
         string rdpStatus = app.Text("StatusLine");
+        Assert.IsFalse(rdpStatus.Contains("certificate not verified", StringComparison.Ordinal), "a direct RDP connection is not tunnel-warned");
+        if (app.IsShown("ConfirmText") && app.Text("ConfirmText").Contains("clipboard shared", StringComparison.Ordinal))
+        {
+            app.ConfirmYes();
+        }
+
         await app.ShowDrawerAsync();
         await Task.Delay(500);
         await app.HideDrawerAsync();
@@ -4049,7 +4264,7 @@ public sealed partial class AcceptanceTests
             }
             else if (status.StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
                 (status.EndsWith(" · resized by reconnecting", StringComparison.Ordinal) ||
-                 status.EndsWith(" · resize blocked by the server", StringComparison.Ordinal)) &&
+                 status.Contains(" · resize blocked by the server", StringComparison.Ordinal)) &&
                 watch.Elapsed - statusSince >= TimeSpan.FromSeconds(2))
             {
                 break;
@@ -4068,7 +4283,7 @@ public sealed partial class AcceptanceTests
         string trace = TraceText(tracePath);
         Match size = Regex.Match(status, @"^connected · rdp · (\d+)×(\d+) @(\d+)%");
         bool reconnected = size.Success && status.EndsWith(" · resized by reconnecting", StringComparison.Ordinal);
-        bool blocked = size.Success && status.EndsWith(" · resize blocked by the server", StringComparison.Ordinal);
+        bool blocked = size.Success && status.Contains(" · resize blocked by the server", StringComparison.Ordinal);
         Note($"outcome: reconnected={reconnected} blocked={blocked} old={Width}x{Height} " +
             $"status='{status}' rdp_size.sh='{remote}' ended={ended} trace:\n{trace}");
         Assert.IsFalse(ended, $"the tab ended during the resize; status '{status}', trace:\n{trace}");
@@ -4454,6 +4669,7 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(30),
             "the rdp tunnel connection");
 
+        StringAssert.Contains(app.Text("StatusLine"), "certificate not verified", "the tunnel certificate is named");
         Match match = Regex.Match(app.Text("StatusLine"), @" · via modern \(:(\d+)\)");
         Assert.IsTrue(match.Success, app.Text("StatusLine"));
         int tunnelPort = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
@@ -4768,6 +4984,7 @@ public sealed partial class AcceptanceTests
                   app.Text("StatusLine").Contains(" · via modern (:", StringComparison.Ordinal),
             TimeSpan.FromSeconds(30),
             "the rdp tunnel connection");
+        StringAssert.Contains(app.Text("StatusLine"), "certificate not verified", "the tunnel certificate is named");
         Match match = Regex.Match(app.Text("StatusLine"), @" · via modern \(:(\d+)\)");
         Assert.IsTrue(match.Success, app.Text("StatusLine"));
         int tunnelPort = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
