@@ -215,6 +215,26 @@ public sealed class ScopedAgentTests
         Assert.AreEqual(0, calls);
     }
 
+    /// <summary>
+    /// SSH.NET hands the server's agent requests to this stream from the
+    /// connection's receive thread. Waiting there for the agent (a key that
+    /// asks for confirmation, a hardware key waiting for a touch, a wedged
+    /// agent) froze the whole session: terminal output, keepalives and every
+    /// other channel, for up to the 60 s agent timeout.
+    /// </summary>
+    [TestMethod]
+    public void A_slow_agent_does_not_hold_up_the_writer()
+    {
+        var agent = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var stream = new ScopedAgentStream([One], _ => agent.Task);
+        Task write = Task.Run(() => stream.Write(SignRequest(One)));
+        bool returned = write.Wait(TimeSpan.FromMilliseconds(500));
+
+        agent.SetResult([14, 7]); // let a stuck writer go either way
+        Assert.IsTrue(returned, "Write waited for the agent's answer");
+        Assert.AreSequenceEqual(new byte[] { 14, 7 }, ReadAnswer(stream));
+    }
+
     [TestMethod]
     public void An_agent_error_becomes_failure()
     {

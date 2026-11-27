@@ -19,6 +19,10 @@ public sealed class ScopedAgentStream : Stream
     private readonly List<byte[]> _outgoing = [];
     private bool _ended;
 
+    // Set while a worker answers the queued frames; at most one runs, so the
+    // answers keep the order of the requests.
+    private bool _processing;
+
     public ScopedAgentStream(IEnumerable<byte[]> allowed, Func<byte[], Task<byte[]>> exchange)
     {
         ArgumentNullException.ThrowIfNull(allowed);
@@ -34,8 +38,15 @@ public sealed class ScopedAgentStream : Stream
 
     public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
 
+    /// <summary>
+    /// Queues the server's bytes and returns at once. SSH.NET calls this from
+    /// the connection's receive thread; asking the agent there (which can take
+    /// up to its 60 s timeout) would freeze the whole session, so a worker
+    /// answers the frames off that thread.
+    /// </summary>
     public override void Write(ReadOnlySpan<byte> buffer)
     {
+        bool start = false;
         lock (_gate)
         {
             if (_ended)
@@ -47,9 +58,18 @@ public sealed class ScopedAgentStream : Stream
             {
                 _incoming.Add(value);
             }
+
+            if (!_processing)
+            {
+                _processing = true;
+                start = true;
+            }
         }
 
-        ProcessFrames();
+        if (start)
+        {
+            _ = Task.Run(ProcessFrames);
+        }
     }
 
     public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
@@ -155,6 +175,7 @@ public sealed class ScopedAgentStream : Stream
             {
                 if (_ended || _incoming.Count < 4)
                 {
+                    _processing = false;
                     return;
                 }
 
@@ -162,6 +183,7 @@ public sealed class ScopedAgentStream : Stream
                 if (length > MaxFrame)
                 {
                     _ended = true;
+                    _processing = false;
                     _incoming.Clear();
                     _outgoing.Clear();
                     Monitor.PulseAll(_gate);
@@ -171,6 +193,7 @@ public sealed class ScopedAgentStream : Stream
                 if (length == 0)
                 {
                     _ended = true;
+                    _processing = false;
                     _incoming.Clear();
                     Monitor.PulseAll(_gate);
                     return;
@@ -178,6 +201,7 @@ public sealed class ScopedAgentStream : Stream
 
                 if (_incoming.Count < 4 + length)
                 {
+                    _processing = false;
                     return;
                 }
 
