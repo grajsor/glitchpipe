@@ -179,9 +179,11 @@ public static class TitleScroller
             SlotDescriptor.AddValueChanged(_clip, OnSlotChanged);
             _title.Unloaded += OnUnloaded;
             TextDescriptor.AddValueChanged(_title, OnTextChanged);
-            SystemParameters.StaticPropertyChanged += OnSystemParameterChanged;
             _title.RenderTransform = _shift;
-            ApplyTooltip();
+
+            // The hover scroll shows the whole title, so the tooltip that
+            // repeated it goes (a local value over the template's binding).
+            _title.ToolTip = null;
         }
 
         public void Detach()
@@ -193,9 +195,8 @@ public static class TitleScroller
             SlotDescriptor.RemoveValueChanged(_clip, OnSlotChanged);
             _title.Unloaded -= OnUnloaded;
             TextDescriptor.RemoveValueChanged(_title, OnTextChanged);
-            SystemParameters.StaticPropertyChanged -= OnSystemParameterChanged;
             _title.RenderTransform = null;
-            _title.ToolTip = _title.Text;
+            _title.ClearValue(FrameworkElement.ToolTipProperty);
         }
 
         /// <summary>
@@ -214,10 +215,15 @@ public static class TitleScroller
             }
         }
 
+        /// <summary>
+        /// The pointer rests on the pill: after the delay a truncated title
+        /// scrolls. Whatever Windows' animation setting says: this motion only
+        /// runs while the user deliberately holds the pointer on a tab, and
+        /// Remote Desktop sessions often turn animations off (PLAN.md 7).
+        /// </summary>
         private void OnEnter(object sender, System.Windows.Input.MouseEventArgs e)
         {
-            ApplyTooltip();
-            if (SystemParameters.ClientAreaAnimation && !_scrolling && Overflows())
+            if (!_scrolling && Overflows())
             {
                 _hover.Start();
             }
@@ -235,37 +241,7 @@ public static class TitleScroller
         /// </summary>
         private void OnSlotChanged(object? sender, EventArgs e) => Stop();
 
-        private void OnTextChanged(object? sender, EventArgs e)
-        {
-            Stop();
-            ApplyTooltip();
-        }
-
-        private void OnSystemParameterChanged(object? sender, PropertyChangedEventArgs e)
-        {
-            if (string.IsNullOrEmpty(e.PropertyName) ||
-                e.PropertyName == nameof(SystemParameters.ClientAreaAnimation))
-            {
-                if (!_title.Dispatcher.CheckAccess())
-                {
-                    _ = _title.Dispatcher.BeginInvoke(
-                        () => OnSystemParameterChanged(sender, e));
-                    return;
-                }
-
-                if (!ReferenceEquals(_title.GetValue(StateProperty), this))
-                {
-                    return;
-                }
-
-                if (!SystemParameters.ClientAreaAnimation)
-                {
-                    Stop();
-                }
-
-                ApplyTooltip();
-            }
-        }
+        private void OnTextChanged(object? sender, EventArgs e) => Stop();
 
         public bool Scrolling => _scrolling;
 
@@ -282,7 +258,7 @@ public static class TitleScroller
 
         public bool StartScroll()
         {
-            if (_scrolling || !SystemParameters.ClientAreaAnimation)
+            if (_scrolling)
             {
                 return false;
             }
@@ -317,12 +293,6 @@ public static class TitleScroller
         {
             if (!_scrolling)
             {
-                return;
-            }
-
-            if (!SystemParameters.ClientAreaAnimation)
-            {
-                Stop();
                 return;
             }
 
@@ -376,13 +346,6 @@ public static class TitleScroller
                 TextOptions.GetTextFormattingMode(_title),
                 VisualTreeHelper.GetDpi(_title).PixelsPerDip);
             return text.WidthIncludingTrailingWhitespace;
-        }
-
-        private void ApplyTooltip()
-        {
-            // With motion the scroll shows the whole title; without it the
-            // tooltip is the only way to read the end (DESIGNGUIDE.md 8).
-            _title.ToolTip = SystemParameters.ClientAreaAnimation ? null : _title.Text;
         }
     }
 }

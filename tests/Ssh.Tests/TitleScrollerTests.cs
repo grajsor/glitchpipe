@@ -151,15 +151,13 @@ public sealed class TitleScrollerTests
         return null;
     }
 
-    private static void StartOrSkip(TextBlock title)
-    {
-        if (!SystemParameters.ClientAreaAnimation)
-        {
-            Assert.Inconclusive("Windows' animation effects are off: titles never scroll");
-        }
-
-        Assert.IsTrue(TitleScroller.Start(title), "a truncated title starts scrolling");
-    }
+    /// <summary>
+    /// Starts the scroll; with Windows' animation effects on or off alike (the
+    /// hover scroll is the user's own motion, PLAN.md 7), so these tests run
+    /// on the WSL machine too, where animations are off.
+    /// </summary>
+    private static void StartOrSkip(TextBlock title) =>
+        Assert.IsTrue(TitleScroller.Start(title), "a truncated title starts scrolling, whatever the animation setting");
 
     [TestMethod]
     public void The_scroll_survives_its_own_layout_change() => InWindow((window, title, _, _) =>

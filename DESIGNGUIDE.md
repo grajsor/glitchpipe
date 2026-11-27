@@ -897,7 +897,7 @@ Sorting:
 | Filter debounce | 60 ms |
 | Toast | do not use; inline messages and the Log |
 | Page transition | none; content swaps instantly |
-| Reduced motion | disable marquee and busy animation when the platform asks (the tab pills' long titles keep their tooltip; section 14) |
+| Reduced motion | disable the busy animation and every motion that starts by itself when the platform asks; a long name's hover scroll stays, because the user starts it by resting the pointer and it stops when they move away (Remote Desktop sessions often turn animations off; section 14) |
 
 In this application the long-name scroll runs on a truncated tab pill's title
 (16.1): the title is clipped to the pill's 40–120 px title width and moves as a
@@ -939,8 +939,9 @@ Keyboard is a first-class input:
   checkbox 14 px plus its full text label as the hit area.
 - **Type:** 13 px is the minimum for body text. Reserve 11 px for badges,
   metadata and version strings, never for a paragraph.
-- **Motion:** respect reduced-motion settings; stop the marquee and the busy
-  line when the platform asks. No flashing.
+- **Motion:** respect reduced-motion settings; stop the busy line and every
+  motion that starts by itself when the platform asks. A hover scroll the user
+  starts and stops stays. No flashing.
 - **Screen readers:** keep table semantics (header cells, row/cell roles),
   label inputs, and avoid replacing real controls with styled `div`s that have
   no role. (The reference disables the main table's automation peer for
@@ -1369,8 +1370,8 @@ selected pill brought into view, no scroll bar drawn) and `+` stays pinned
 after the visible pills. A truncated title scrolls back and forth on hover
 (8): 0.7 s delay, 60 px/s, a 1 s pause at each end, stopping at once when the
 pointer leaves or the pill is pressed; it has no `…` while it moves, and a
-title that fits never moves. With Windows' animation effects off nothing moves
-and the full name is the pill's tooltip; with them on there is no tooltip. A
+title that fits never moves. It scrolls with Windows' animation effects on or
+off (8: it is the user's own motion), and the pill has no tooltip. A
 connected SSH tab shows a 6 px dot before its title, 6 px from it: a 1 px `Ok`
 ring while quiet, and a filled `Acc` dot while the tab is not active and the
 remote has printed on its normal screen. Text the app writes itself and a
