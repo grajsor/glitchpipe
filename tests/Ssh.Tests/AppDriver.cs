@@ -925,6 +925,81 @@ internal sealed class AppDriver : IAsyncDisposable
     [DllImport("user32.dll")]
     private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
 
+    /// <summary>
+    /// Presses a chord without OS input: the test thread's keyboard state is
+    /// attached to the app UI thread and filled before the posted key. Always
+    /// clears and detaches, even when an assertion fails in between.
+    /// </summary>
+    public async Task ChordAsync(int virtualKey, bool ctrl = false, bool shift = false, bool alt = false)
+    {
+        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
+        uint appThread = GetWindowThreadProcessId(hwnd, out _);
+        uint testThread = GetCurrentThreadId();
+        bool attached = false;
+        try
+        {
+            if (appThread != testThread)
+            {
+                attached = AttachThreadInput(testThread, appThread, true);
+            }
+
+            byte[] state = new byte[256];
+            if (ctrl)
+            {
+                state[0x11] = 0x80;
+                state[0xA2] = 0x80;
+            }
+
+            if (shift)
+            {
+                state[0x10] = 0x80;
+                state[0xA0] = 0x80;
+            }
+
+            if (alt)
+            {
+                state[0x12] = 0x80;
+                state[0xA4] = 0x80;
+            }
+
+            _ = SetKeyboardState(state);
+            await Task.Delay(50);
+            // Post to the app's own window: WPF's PreviewKeyDown sees it even
+            // when the native terminal has the focus, and no OS key is sent.
+            IntPtr target = hwnd;
+            nint scan = (nint)MapVirtualKey((uint)virtualKey, 0);
+            nint down = (nint)(1 | (scan << 16));
+            nint up = (nint)(1 | (scan << 16) | 0xC0000000L);
+            _ = PostMessage(target, 0x100, virtualKey, down);
+            await Task.Delay(400);
+            _ = PostMessage(target, 0x101, virtualKey, up);
+            await Task.Delay(50);
+        }
+        finally
+        {
+            _ = SetKeyboardState(new byte[256]);
+            if (attached)
+            {
+                _ = AttachThreadInput(testThread, appThread, false);
+            }
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint attach, uint attachTo, bool attachFlag);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetKeyboardState(byte[] state);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetFocus();
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    private static extern uint MapVirtualKey(uint code, uint mapType);
+
     private const uint WmMouseMove = 0x200;
     private const uint WmLButtonDown = 0x201;
     private const uint WmLButtonUp = 0x202;

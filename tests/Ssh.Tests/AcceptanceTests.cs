@@ -991,6 +991,91 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_chord_reaches_the_app_without_os_input()
+    {
+        await using AppDriver app = await StartAsync();
+        Assert.AreEqual(1, app.Pills().Length, "one tab");
+
+        await app.ChordAsync(0x54, ctrl: true, shift: true); // Ctrl+Shift+T
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the chord opened a tab");
+
+        await app.ChordAsync(0x57, ctrl: true, shift: true); // Ctrl+Shift+W
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 1 || app.IsShown("ConfirmCancelButton"),
+            Short,
+            "the chord closed or asked to close the new tab");
+    }
+
+    [TestMethod]
+    public async Task Tabs_move_with_ctrl_shift_page_keys()
+    {
+        string hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ')[..2] is [string type, string blob]
+            ? $"[127.0.0.1]:2222 {type} {blob}\n"
+            : throw new InvalidOperationException();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), hostKey);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "b", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "c", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "three startup tabs");
+        await AppDriver.WaitAsync(
+            () => string.Join(",", app.PillNames()) == "a tab,b tab,c tab",
+            TimeSpan.FromSeconds(20),
+            "the three names");
+
+        AppDriver.Click(app.Pills()[0]);
+        await app.ChordAsync(0x22, ctrl: true, shift: true); // PageDown
+        await AppDriver.WaitAsync(
+            () => string.Join(",", app.PillNames()) == "b tab,a tab,c tab",
+            Short,
+            "the active tab moved one place");
+        Assert.AreEqual("on", app.Pills()[1].Current.ItemStatus, "the moved tab stays active");
+
+        AppDriver.Click(app.Pills()[1]);
+        app.Window.SetFocus();
+        await Task.Delay(100);
+        await app.ChordAsync(0x21, ctrl: true, shift: true); // PageUp
+        await Task.Delay(500);
+        TestContext.WriteLine($"after PageUp: {string.Join(",", app.PillNames())}, active status {string.Join(",", app.Pills().Select(p => p.Current.ItemStatus))}");
+        await AppDriver.WaitAsync(
+            () => string.Join(",", app.PillNames()) == "a tab,b tab,c tab",
+            Short,
+            "PageUp restores the order");
+
+        AppDriver.Click(app.Pills()[0]);
+        await app.ChordAsync(0x21, ctrl: true, shift: true);
+        await Task.Delay(200);
+        Assert.AreEqual("a tab,b tab,c tab", string.Join(",", app.PillNames()), "PageUp at the left end changes nothing");
+    }
+
+    [TestMethod]
+    public async Task A_huge_paste_asks_first()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            string before = page.Text();
+            SetClipboardText(new string('x', 2 * 1024 * 1024));
+            await app.ChordAsync(0x56, ctrl: true, shift: true); // Ctrl+Shift+V
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the huge-paste question");
+            StringAssert.StartsWith(app.Text("ConfirmText"), "paste 2.0 MiB (");
+            await app.WaitFocusAsync("ConfirmCancelButton", "Cancel is the default");
+            app.ConfirmCancel();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the question closes");
+            await Task.Delay(300);
+            Assert.AreEqual(before, page.Text(), "Cancel sends nothing");
+        }
+    }
+
+    [TestMethod]
     public async Task Startup_does_not_wait_for_an_unreachable_host()
     {
         await using var slow = new TcpRelay(2222, holdUpstream: true);

@@ -258,6 +258,13 @@ Manager entries are stored as `ssh-test-<folder>:` and deleted when the test's a
 is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent` pipe, or none).
 The clipboard is snapshotted around the tests that use it.
 
+Modifier chords (`Ctrl+Shift+T`, `Ctrl+Shift+V`, `Ctrl+Shift+PageUp/PageDown`)
+are pressed by `AppDriver.ChordAsync` without OS input: the test thread is
+attached to the app UI thread with `AttachThreadInput`, its keyboard state is
+set to the modifiers, the key is posted to the app's window, and the state and
+attachment are always cleared in `finally`. This works on the locked desktop;
+no `SendInput` or `keybd_event` is used.
+
 `SSH_TEST_CRASH=ui|task|thread` makes the app fail on purpose one second after
 the window appears (the crash-report tests). The `SSH_*` variables are
 same-user test seams: the app trusts them like its own files, and same-user
