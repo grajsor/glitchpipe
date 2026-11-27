@@ -59,6 +59,20 @@
                      automation:AutomationProperties.Name="Filter saved sessions"
                      automation:AutomationProperties.AutomationId="DrawerFilter" />
 
+            <!-- Over the filter while a session is dragged: letting go here takes it
+                 out of its folder. It lights up (RowSel) when a drop would do that. -->
+            <Border x:Name="DrawerNoFolderBar"
+                    Grid.Row="1"
+                    Margin="14,0,14,10"
+                    Style="{StaticResource DrawerNoFolderBar}"
+                    Visibility="Collapsed"
+                    automation:AutomationProperties.Name="No folder"
+                    automation:AutomationProperties.AutomationId="DrawerNoFolderBar">
+                <TextBlock Text="⤒ no folder"
+                           Foreground="{StaticResource Fg}"
+                           VerticalAlignment="Center" />
+            </Border>
+
             <Grid Grid.Row="2" Margin="6,0,6,6">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -112,6 +126,12 @@
                                             <Trigger Property="IsKeyboardFocused" Value="True">
                                                 <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Acc}" />
                                             </Trigger>
+                                            <!-- While a session is dragged, a row shows only what the
+                                                 drag set on it (its folder header lit as the target):
+                                                 no hover, no selection colour to mistake for a target. -->
+                                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="dragging">
+                                                <Setter TargetName="Row" Property="Background" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}" />
+                                            </DataTrigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </Setter.Value>

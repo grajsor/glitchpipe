@@ -32,7 +32,7 @@ public partial class SessionDrawer : UserControl
     public SessionDrawer()
     {
         InitializeComponent();
-        _drag = new SessionRowDrag(DrawerTree, DrawerGhostLayer, MoveSession, ExpandFolder);
+        _drag = new SessionRowDrag(DrawerTree, DrawerGhostLayer, DrawerNoFolderBar, MoveSession, ExpandFolder);
     }
 
     /// <summary>Open, Open in New Tab and Edit were asked for a session row.</summary>

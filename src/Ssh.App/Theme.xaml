@@ -168,6 +168,16 @@
     </Style>
 
     <!-- 16.4: the box that follows the pointer while a saved session is dragged. -->
+    <!-- The drawer's "no folder" drop target, shown over the filter during a drag. -->
+    <Style x:Key="DrawerNoFolderBar" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource Input}" />
+        <Setter Property="BorderBrush" Value="{StaticResource BtnLine}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="5" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="MinHeight" Value="27" />
+    </Style>
+
     <Style x:Key="DrawerDragGhost" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource RowSel}" />
         <Setter Property="BorderBrush" Value="{StaticResource BtnLine}" />

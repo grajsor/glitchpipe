@@ -1,5 +1,18 @@
 namespace Ssh.App;
 
+/// <summary>What a dragged session is over when it is let go.</summary>
+public enum DropArea
+{
+    /// <summary>Outside the drawer's tree: the footer, the terminal, another window.</summary>
+    Outside,
+
+    /// <summary>The tree: a row, or the empty space below the rows.</summary>
+    Tree,
+
+    /// <summary>The "no folder" bar shown during a drag.</summary>
+    NoFolderBar,
+}
+
 public enum SessionTreeRowKind
 {
     Folder,
@@ -82,14 +95,22 @@ public static class SessionTree
     }
 
     /// <summary>
-    /// Where a dragged session from <paramref name="from"/> goes when let go
-    /// over row <paramref name="index"/>: outside the tree (the filter, the
-    /// footer, the terminal) it stays where it was; inside, as
-    /// <see cref="DropFolder"/> says, the empty space below the rows meaning
-    /// no folder.
+    /// Where a dragged session from <paramref name="from"/> goes when let go:
+    /// on the "no folder" bar, out of its folder; on a row of the tree, that
+    /// row's folder (<see cref="DropFolder"/>); anywhere else, including the
+    /// empty space below the rows, it stays where it was, so a slip never
+    /// moves a session.
     /// </summary>
-    public static string DropTarget(IReadOnlyList<SessionTreeRow> rows, int index, bool insideTree, string from) =>
-        insideTree ? DropFolder(rows, index) : from;
+    public static string DropTarget(IReadOnlyList<SessionTreeRow> rows, int index, DropArea area, string from)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        return area switch
+        {
+            DropArea.NoFolderBar => string.Empty,
+            DropArea.Tree when index >= 0 && index < rows.Count => rows[index].Folder,
+            _ => from,
+        };
+    }
 
     public static SavedSession? FirstSession(IReadOnlyList<SessionTreeRow> rows)
     {

@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace Ssh.App;
 
@@ -17,10 +18,19 @@ public sealed class SessionRowDrag
 {
     private static readonly TimeSpan ExpandDelay = TimeSpan.FromMilliseconds(700);
 
+    /// <summary>How close to the tree's top or bottom edge a drag scrolls it, and how fast.</summary>
+    private const double ScrollZone = 24;
+    private const double ScrollStep = 6;
+
     private readonly ListBox _tree;
     private readonly Panel _layer;
     private readonly Action<SavedSession, string> _drop;
     private readonly Action<string> _expand;
+    private readonly FrameworkElement _noFolderBar;
+    private readonly DispatcherTimer _scrollTimer;
+    private Point _lastPoint;
+    private Point _lastBarPoint;
+    private int _scrollDirection;
     private Border? _ghost;
     private ListBoxItem? _highlighted;
     private SavedSession? _session;
@@ -31,8 +41,13 @@ public sealed class SessionRowDrag
     private bool _pressed;
     private bool _dragging;
 
-    public SessionRowDrag(ListBox tree, Panel layer, Action<SavedSession, string> drop, Action<string> expand)
+    /// <param name="noFolderBar">Shown while dragging (over the filter): letting go on it takes the session out of its folder.</param>
+    public SessionRowDrag(ListBox tree, Panel layer, FrameworkElement noFolderBar, Action<SavedSession, string> drop, Action<string> expand)
     {
+        ArgumentNullException.ThrowIfNull(noFolderBar);
+        _noFolderBar = noFolderBar;
+        _scrollTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(40) };
+        _scrollTimer.Tick += OnScrollTick;
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(layer);
         ArgumentNullException.ThrowIfNull(drop);
@@ -115,7 +130,13 @@ public sealed class SessionRowDrag
 
         e.Handled = true;
         Follow(e.GetPosition(_layer));
-        Aim(point);
+        _lastPoint = point;
+        _lastBarPoint = e.GetPosition(_noFolderBar);
+        _scrollDirection = point.X < 0 || point.X >= _tree.ActualWidth ? 0
+            : point.Y >= 0 && point.Y < ScrollZone ? -1
+            : point.Y >= _tree.ActualHeight - ScrollZone && point.Y < _tree.ActualHeight ? 1
+            : 0;
+        Aim(_lastPoint, _lastBarPoint);
     }
 
     private void BeginDrag()
@@ -135,6 +156,10 @@ public sealed class SessionRowDrag
             Child = text,
         };
         _layer.Children.Add(_ghost);
+        // Rows show only the drop target while dragging, not the hover colour.
+        _tree.Tag = DraggingTag;
+        _noFolderBar.Visibility = Visibility.Visible;
+        _scrollTimer.Start();
         _ = _tree.CaptureMouse();
     }
 
@@ -149,23 +174,37 @@ public sealed class SessionRowDrag
         Canvas.SetTop(_ghost, point.Y + 8);
     }
 
-    /// <summary>The folder under the pointer, highlighted; a collapsed one opens after the hover delay.</summary>
-    private void Aim(Point point)
+    /// <summary>The tree's <c>Tag</c> while a drag runs; the row template hides its hover colour on it.</summary>
+    public const string DraggingTag = "dragging";
+
+    /// <summary>
+    /// What a drop here would do, shown by lighting exactly one target: the
+    /// folder header a row or header means, or the "no folder" bar (on the bar,
+    /// or on a session without a folder). Nowhere else lights up, and a drop
+    /// there moves nothing. A collapsed folder opens after the hover delay.
+    /// </summary>
+    private void Aim(Point point, Point barPoint)
     {
         IReadOnlyList<SessionTreeRow> rows = Rows;
-        DependencyObject? hit = _tree.InputHitTest(point) as DependencyObject;
-        ListBoxItem? item = hit is null ? null : ItemsControl.ContainerFromElement(_tree, hit) as ListBoxItem;
-        int index = item is null ? -1 : _tree.ItemContainerGenerator.IndexFromContainer(item);
-        bool inside = point.X >= 0 && point.Y >= 0 && point.X < _tree.ActualWidth && point.Y < _tree.ActualHeight;
-        string folder = SessionTree.DropTarget(rows, index, inside, _session!.Folder);
-        if (folder != _target)
+        DropArea area = Contains(_noFolderBar, barPoint) ? DropArea.NoFolderBar
+            : Contains(_tree, point) ? DropArea.Tree
+            : DropArea.Outside;
+        int index = -1;
+        if (area == DropArea.Tree && _tree.InputHitTest(point) is DependencyObject hit &&
+            ItemsControl.ContainerFromElement(_tree, hit) is ListBoxItem item)
         {
-            _target = folder;
+            index = _tree.ItemContainerGenerator.IndexFromContainer(item);
         }
 
-        SessionTreeRow? header = rows.FirstOrDefault(row => row.Kind == SessionTreeRowKind.Folder &&
-            string.Equals(row.Folder, folder, StringComparison.OrdinalIgnoreCase));
-        Highlight(inside ? header : null);
+        string folder = SessionTree.DropTarget(rows, index, area, _session!.Folder);
+        _target = folder;
+        bool onTarget = area == DropArea.NoFolderBar || (area == DropArea.Tree && index >= 0);
+        SessionTreeRow? header = onTarget && folder.Length > 0
+            ? rows.FirstOrDefault(row => row.Kind == SessionTreeRowKind.Folder &&
+                string.Equals(row.Folder, folder, StringComparison.OrdinalIgnoreCase))
+            : null;
+        Highlight(header);
+        LightBar(onTarget && folder.Length == 0);
         if (header is { Expanded: false } && !string.Equals(folder, _session?.Folder, StringComparison.OrdinalIgnoreCase))
         {
             if (!string.Equals(folder, _hoverFolder, StringComparison.OrdinalIgnoreCase))
@@ -183,6 +222,52 @@ public sealed class SessionRowDrag
         {
             _hoverFolder = string.Empty;
         }
+    }
+
+    private static bool Contains(FrameworkElement element, Point point) =>
+        element.IsVisible && point.X >= 0 && point.Y >= 0 && point.X < element.ActualWidth && point.Y < element.ActualHeight;
+
+    private void LightBar(bool lit)
+    {
+        if (lit)
+        {
+            _noFolderBar.SetResourceReference(Border.BackgroundProperty, "RowSel");
+        }
+        else
+        {
+            _noFolderBar.ClearValue(Border.BackgroundProperty);
+        }
+    }
+
+    /// <summary>Near the tree's top or bottom edge a drag scrolls it, and aims again at what is now under the pointer.</summary>
+    private void OnScrollTick(object? sender, EventArgs e)
+    {
+        if (!_dragging || _scrollDirection == 0 || FindScrollViewer(_tree) is not { } viewer)
+        {
+            return;
+        }
+
+        viewer.ScrollToVerticalOffset(viewer.VerticalOffset + (_scrollDirection * ScrollStep));
+        Aim(_lastPoint, _lastBarPoint);
+    }
+
+    private static ScrollViewer? FindScrollViewer(DependencyObject root)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is ScrollViewer viewer)
+            {
+                return viewer;
+            }
+
+            if (FindScrollViewer(child) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     private void Highlight(SessionTreeRow? row)
@@ -270,6 +355,11 @@ public sealed class SessionRowDrag
     private void Finish()
     {
         _hoverFolder = string.Empty;
+        _scrollTimer.Stop();
+        _scrollDirection = 0;
+        _tree.ClearValue(FrameworkElement.TagProperty);
+        LightBar(false);
+        _noFolderBar.Visibility = Visibility.Collapsed;
         if (_highlighted is not null)
         {
             Drop(_highlighted);

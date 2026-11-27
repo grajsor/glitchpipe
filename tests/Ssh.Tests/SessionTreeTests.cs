@@ -90,10 +90,21 @@ public sealed class SessionTreeTests
     {
         IReadOnlyList<SessionTreeRow> rows = SessionTree.Build(Fixture(), Folders, string.Empty, new HashSet<string>());
 
-        Assert.AreEqual("home", SessionTree.DropTarget(rows, -1, insideTree: false, from: "home"), "the filter, the footer, the terminal");
-        Assert.AreEqual("home", SessionTree.DropTarget(rows, 5, insideTree: false, from: "home"), "outside wins over a stale row");
-        Assert.AreEqual(string.Empty, SessionTree.DropTarget(rows, -1, insideTree: true, from: "home"), "the empty space below the rows");
-        Assert.AreEqual("home", SessionTree.DropTarget(rows, 2, insideTree: true, from: "work"), "a folder header");
+        Assert.AreEqual("home", SessionTree.DropTarget(rows, -1, DropArea.Outside, from: "home"), "the footer, the terminal");
+        Assert.AreEqual("home", SessionTree.DropTarget(rows, 5, DropArea.Outside, from: "home"), "outside wins over a stale row");
+        Assert.AreEqual("home", SessionTree.DropTarget(rows, -1, DropArea.Tree, from: "home"), "the empty space below the rows: a slip there moves nothing");
+        Assert.AreEqual("home", SessionTree.DropTarget(rows, 2, DropArea.Tree, from: "work"), "a folder header");
+        Assert.AreEqual("home", SessionTree.DropTarget(rows, 4, DropArea.Tree, from: "work"), "a session inside a folder");
+        Assert.AreEqual(string.Empty, SessionTree.DropTarget(rows, 0, DropArea.Tree, from: "home"), "a session without a folder");
+    }
+
+    [TestMethod]
+    public void The_no_folder_bar_takes_a_session_out_of_its_folder()
+    {
+        IReadOnlyList<SessionTreeRow> rows = SessionTree.Build(Fixture(), Folders, string.Empty, new HashSet<string>());
+
+        Assert.AreEqual(string.Empty, SessionTree.DropTarget(rows, -1, DropArea.NoFolderBar, from: "home"));
+        Assert.AreEqual(string.Empty, SessionTree.DropTarget(rows, 2, DropArea.NoFolderBar, from: "home"), "the bar wins over the row under it");
     }
 
     [TestMethod]
