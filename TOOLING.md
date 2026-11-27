@@ -71,7 +71,7 @@ and [README.md](README.md) is for people using the app.
 ## Build
 
 ```powershell
-.\build.ps1                    # dotnet test, then publish .\Ssh.App.exe into this folder
+.\build.ps1                    # build, the unit/live tests, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 .\build.ps1 -Acceptance        # then the non-Regression UI acceptance tests (opens windows)
@@ -80,7 +80,9 @@ and [README.md](README.md) is for people using the app.
 
 `build.ps1`, in order: makes the patched SSH.NET package if it is missing
 (`external/sshnet/build.ps1`), builds the solution (`dotnet build ssh.slnx -c
-Release`), publishes the single-file exe, checks the publish folder holds
+Release`), runs the unit/live tests when `-Acceptance` is not given (before
+publishing, so a failing test stops the build before an exe is made),
+publishes the single-file exe, checks the publish folder holds
 exactly one `.exe`, copies it to the repository root as `Ssh.App.exe`
 (gitignored), sets it to Medium integrity and prints its size. With
 `-Acceptance` it next checks the fixture (a port probe; `up.sh` only when a
@@ -92,7 +94,13 @@ runs, the two tests that stop and restart the fixture run in their own
 `dotnet test` process, so the live tests never see the fixture down. The
 dependency report runs in the background from the start of the acceptance phase
 and is printed at the end. A table of phase wall times is printed last, also
-when a phase fails (`SSH_TRX` writes TRX files; see [Tests](#tests)). After the
+when a phase fails (`SSH_TRX` writes TRX files; see [Tests](#tests)). Every
+`dotnet test` it runs has a 10-minute hang limit (`--blame-hang-timeout`): a
+test that runs that long (none does) is ended with a mini dump of its test host
+and children under `artifacts	est-results\<run>\`, and the run fails naming
+it, instead of hanging the gate. `SSH_FIXTURE_UP`, its word to the acceptance
+tests that the fixture is up, is cleared when it ends, and a test run trusts it
+only until one of its tests stops the fixture. After the
 first run a plain `dotnet build ssh.slnx -c Release` works too.
 
 - **Settings that apply everywhere** are in `Directory.Build.props`: the target

@@ -31,6 +31,7 @@ public sealed partial class AcceptanceTests
 
     private static readonly object FixtureGate = new();
     private static bool fixtureUp;
+    private static bool fixtureStopped;
     private string _directory = string.Empty;
 
     public TestContext TestContext { get; set; } = null!;
@@ -142,8 +143,10 @@ public sealed partial class AcceptanceTests
             }
 
             // build.ps1 checked the fixture just before it started this run;
-            // every test after this one still connects to it.
-            if (Environment.GetEnvironmentVariable("SSH_FIXTURE_UP") == "1")
+            // every test after this one still connects to it. Not once a test
+            // in this run stopped it: a test that failed before starting it
+            // again leaves it down, and the next one must start it.
+            if (!fixtureStopped && Environment.GetEnvironmentVariable("SSH_FIXTURE_UP") == "1")
             {
                 fixtureUp = true;
                 return;
@@ -164,6 +167,7 @@ public sealed partial class AcceptanceTests
         lock (FixtureGate)
         {
             fixtureUp = false;
+            fixtureStopped = true;
             Note(Fixture("down.sh").Trim());
         }
     }

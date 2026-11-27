@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
 # build.ps1 - test, publish, and put Ssh.App.exe in this folder.
 #
-#   .\build.ps1              # build, publish .\Ssh.App.exe, then run the tests
+#   .\build.ps1              # build, the unit/live tests, then publish .\Ssh.App.exe
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 #   .\build.ps1 -Acceptance        # then the 53 non-Regression UI acceptance tests (opens windows)
@@ -37,13 +37,19 @@ function Invoke-Phase {
     }
 }
 
-function Get-TrxArgs {
+function Get-TestArgs {
     param([string]$Label)
-    if (-not $env:SSH_TRX) { return @() }
-    $dir = if ($env:SSH_TRX -eq '1') { Join-Path $PSScriptRoot 'artifacts\faster-suite\trx' } else { $env:SSH_TRX }
+    # Every dotnet test run gets a hang limit: a test that has run for 10
+    # minutes (none takes one) is ended with a mini dump of its test host and
+    # its children, and the run fails naming it, instead of hanging the gate.
+    $dir = if (-not $env:SSH_TRX) { Join-Path $PSScriptRoot 'artifacts\test-results' }
+        elseif ($env:SSH_TRX -eq '1') { Join-Path $PSScriptRoot 'artifacts\faster-suite\trx' }
+        else { $env:SSH_TRX }
     $runDir = Join-Path $dir $Label
     New-Item -ItemType Directory -Force -Path $runDir | Out-Null
-    return @('--results-directory', $runDir, '--logger', "trx;LogFileName=$Label.trx")
+    $testArgs = @('--results-directory', $runDir, '--blame-hang-timeout', '10m', '--blame-hang-dump-type', 'mini')
+    if ($env:SSH_TRX) { $testArgs += @('--logger', "trx;LogFileName=$Label.trx") }
+    return $testArgs
 }
 
 try {
@@ -56,6 +62,18 @@ if (-not $NoTest) {
     Invoke-Phase 'build' {
         dotnet build ssh.slnx -c Release
         if ($LASTEXITCODE -ne 0) { throw "dotnet build failed ($LASTEXITCODE)" }
+    }
+
+    # Without -Acceptance the unit/live tests run here, before publishing, so a
+    # failing test stops the build before an exe is made (with -Acceptance they
+    # run beside the UI tests below instead).
+    if (-not $Acceptance) {
+        Invoke-Phase 'unit/live' {
+            Remove-Item Env:SSH_ACCEPTANCE -ErrorAction SilentlyContinue
+            $testArgs = @(Get-TestArgs 'unit-live')
+            dotnet test ssh.slnx -c Release --no-build --filter 'TestCategory!=Acceptance' @testArgs
+            if ($LASTEXITCODE -ne 0) { throw "unit/live tests failed ($LASTEXITCODE)" }
+        }
     }
 }
 
@@ -105,7 +123,7 @@ if ($Acceptance) {
         if ($NoTest) {
             # Nothing to overlap: one process runs the acceptance tests as before.
             Invoke-Phase 'acceptance' {
-                $trx = @(Get-TrxArgs 'acceptance')
+                $trx = @(Get-TestArgs 'acceptance')
                 dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --filter $filter @trx
                 if ($LASTEXITCODE -ne 0) { throw "acceptance tests failed ($LASTEXITCODE)" }
             }
@@ -153,12 +171,12 @@ if ($Acceptance) {
                 New-Item -ItemType Directory -Force $consoleDir | Out-Null
                 $unitOut = Join-Path $consoleDir 'unit-live.console.log'
                 $unitErr = Join-Path $consoleDir 'unit-live.console.err'
-                $unitTrx = @(Get-TrxArgs 'unit-live')
+                $unitTrx = @(Get-TestArgs 'unit-live')
                 $unitArgs = @('test', 'ssh.slnx', '-c', 'Release', '--no-build', '--filter', 'TestCategory!=Acceptance') + $unitTrx
                 $unit = Start-Process dotnet -ArgumentList $unitArgs -WorkingDirectory $PSScriptRoot `
                     -NoNewWindow -PassThru -RedirectStandardOutput $unitOut -RedirectStandardError $unitErr
 
-                $trx = @(Get-TrxArgs 'acceptance')
+                $trx = @(Get-TestArgs 'acceptance')
                 dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter $overlapFilter @trx
                 $acceptanceCode = $LASTEXITCODE
 
@@ -171,7 +189,7 @@ if ($Acceptance) {
 
             if ($Full) {
                 Invoke-Phase 'fixture tests' {
-                    $trx = @(Get-TrxArgs 'fixture-tests')
+                    $trx = @(Get-TestArgs 'fixture-tests')
                     dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter $restartFilter @trx
                     if ($LASTEXITCODE -ne 0) { throw "the fixture tests failed ($LASTEXITCODE)" }
                 }
@@ -179,7 +197,9 @@ if ($Acceptance) {
         }
     }
     finally {
-        Remove-Item Env:SSH_ACCEPTANCE, Env:SSH_ACCEPTANCE_EXE -ErrorAction SilentlyContinue
+        # SSH_FIXTURE_UP is this run's word only; left set, it would tell a
+        # later test run in the same shell that the fixture is up.
+        Remove-Item Env:SSH_ACCEPTANCE, Env:SSH_ACCEPTANCE_EXE, Env:SSH_FIXTURE_UP -ErrorAction SilentlyContinue
     }
 }
 
