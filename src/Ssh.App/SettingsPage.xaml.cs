@@ -31,6 +31,7 @@ public partial class SettingsPage : UserControl
         KeepAliveDefaultField.Text = AppSettings.Current.KeepAliveSeconds.ToString(CultureInfo.InvariantCulture);
         CompressionDefaultCombo.SelectedIndex = AppSettings.Current.Compression ? 1 : 0;
         ScrollbackLinesField.Text = AppSettings.Current.ScrollbackLines.ToString(CultureInfo.InvariantCulture);
+        ScrollToBottomOnInputCheck.IsChecked = AppSettings.Current.ScrollToBottomOnInput;
         WordDelimitersField.Text = AppSettings.Current.WordDelimiters;
         RightClickPastesCheck.IsChecked = AppSettings.Current.RightClickPastes;
         EditMultiLinePasteCheck.IsChecked = AppSettings.Current.EditMultiLinePaste;
@@ -76,6 +77,7 @@ public partial class SettingsPage : UserControl
                 ? scrollback
                 : -1,
             WordDelimiters = WordDelimitersField.Text,
+            ScrollToBottomOnInput = ScrollToBottomOnInputCheck.IsChecked == true,
             RightClickPastes = RightClickPastesCheck.IsChecked == true,
             EditMultiLinePaste = EditMultiLinePasteCheck.IsChecked == true,
             TabTitle = TabTitleCombo.SelectedIndex >= 0 ? (TabTitleMode)TabTitleCombo.SelectedIndex : TabTitleMode.Name,

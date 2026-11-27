@@ -100,6 +100,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private TerminalControl? _terminal;
     private HwndHost? _terminalHost;
     private IntPtr _terminalHwnd;
+    private IDisposable? _scrollSubscription;
+    private IDisposable? _userScrollSubscription;
+    private int _viewTop;
+    private int _viewHeight;
+    private int _bufferSize;
+    private bool _wasScrolledBack;
     private ThreadMessageEventHandler? _mouseFilter;
 
     // Mouse state for the terminal window (UI thread only).
@@ -820,6 +826,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 ? AppSettings.Current.WordDelimiters
                 : AppSettings.Current.WordDelimiters + " ";
             _ = TerminalNative.SetWordDelimiters(_terminal, delimiters);
+            _ = TerminalNative.SetSnapOnInput(_terminal, AppSettings.Current.ScrollToBottomOnInput);
         }
 
         ApplyTerminalFont();
@@ -1179,6 +1186,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             RdpHost.Content = null;
         }
 
+        _scrollSubscription?.Dispose();
+        _scrollSubscription = null;
+        _userScrollSubscription?.Dispose();
+        _userScrollSubscription = null;
         if (_terminal is not null)
         {
             HwndHost? host = _terminalHost;
@@ -2035,6 +2046,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         var terminal = new TerminalControl();
+        AutomationProperties.SetAutomationId(terminal, "TerminalControl");
+        AutomationProperties.SetName(terminal, "Terminal");
         TerminalHost.Content = terminal;
         TerminalHost.Visibility = Visibility.Visible;
 
@@ -2062,6 +2075,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
 
         _terminal = terminal;
+        if (!TerminalNative.SetSnapOnInput(terminal, AppSettings.Current.ScrollToBottomOnInput))
+        {
+            throw new InvalidOperationException("the terminal refused the snap-on-input setting");
+        }
+
+        _scrollSubscription = TerminalNative.Scrolled(terminal, (top, height, size) =>
+        {
+            _viewTop = top;
+            _viewHeight = height;
+            _bufferSize = size;
+            bool scrolledBack = height > 0 && top + height < size;
+            if (scrolledBack != _wasScrolledBack)
+            {
+                _wasScrolledBack = scrolledBack;
+                _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, UpdateScrollHelp);
+            }
+        });
+        _userScrollSubscription = TerminalNative.UserScrolled(terminal, delta =>
+        {
+            // The wheel delta is enough for the seam: positive is up.
+            _viewTop = delta > 0 ? 0 : Math.Max(0, _bufferSize - _viewHeight);
+            _wasScrolledBack = _viewHeight > 0 && _viewTop + _viewHeight < _bufferSize;
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, UpdateScrollHelp);
+        });
         string delimiters = AppSettings.Current.WordDelimiters.Contains(' ')
             ? AppSettings.Current.WordDelimiters
             : AppSettings.Current.WordDelimiters + " ";
@@ -2258,11 +2295,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 $"paste {mib:0.0} MiB ({lines:N0} lines) into this session?");
             if (Window.GetWindow(this) is MainWindow window)
             {
-                window.Ask(question, "Paste", () => _bridge.Send(filtered));
+                window.Ask(question, "Paste", () => SendPasteText(filtered));
             }
             else
             {
-                _bridge.Send(filtered);
+                SendPasteText(filtered);
             }
 
             return;
@@ -2283,7 +2320,42 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// whole payload when the program asked for bracketed paste. With ESC
     /// gone, pasted text cannot forge an end-of-paste marker.
     /// </summary>
-    private void SendPaste(string text) => _bridge.Send(PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste));
+    private void SendPaste(string text)
+    {
+        ScrollToBottomIfNeeded();
+        _bridge.Send(PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste));
+    }
+
+    private void SendPasteText(string text)
+    {
+        ScrollToBottomIfNeeded();
+        _bridge.Send(text);
+    }
+
+    /// <summary>Pastes bypass the control's own snap, so jump before sending.</summary>
+    private void ScrollToBottomIfNeeded()
+    {
+        if (!AppSettings.Current.ScrollToBottomOnInput || _terminal is null || _viewHeight <= 0)
+        {
+            return;
+        }
+
+        if (_viewTop + _viewHeight < _bufferSize)
+        {
+            TerminalNative.ScrollTo(_terminal, _bufferSize - _viewHeight);
+        }
+
+        UpdateScrollHelp();
+    }
+
+    private void UpdateScrollHelp()
+    {
+        string text = _viewTop + _viewHeight < _bufferSize
+            ? $"terminal · scrolled back {_bufferSize - (_viewTop + _viewHeight)}"
+            : "terminal";
+        ScrollSeam.Text = text;
+        AutomationProperties.SetHelpText(ScrollSeam, text);
+    }
 
     private void ShowPasteBox(string text, IntPtr point)
     {
@@ -2385,8 +2457,24 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
+        if (msg.message == WmChar)
+        {
+            if (AppSettings.Current.ScrollToBottomOnInput)
+            {
+                _viewTop = Math.Max(0, _bufferSize - _viewHeight);
+            }
+
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, UpdateScrollHelp);
+        }
+
         if (msg.message is WmKeyDown or WmSysKeyDown)
         {
+            if (AppSettings.Current.ScrollToBottomOnInput)
+            {
+                _viewTop = Math.Max(0, _bufferSize - _viewHeight);
+            }
+
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, UpdateScrollHelp);
             // The native control also handles Shift+Insert and Ctrl+Shift+V;
             // send those through the filtered app paste instead.
             if (IsConnected && IsPasteShortcut((int)(long)msg.wParam))
@@ -2464,6 +2552,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             case WmMouseWheel when (keys & MkControl) != 0:
                 handled = true;
                 Zoom((short)(((long)msg.wParam >> 16) & 0xFFFF) > 0 ? 1 : -1);
+                return;
+
+            case WmMouseWheel:
+                _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, UpdateScrollHelp);
                 return;
 
             case WmRButtonDown or WmRButtonDblClk:
@@ -2668,6 +2760,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     private const int WmKeyDown = 0x100;
+    private const int WmChar = 0x102;
     private const int WmSysKeyDown = 0x104;
     private const int WmPaste = 0x302;
     private const int WmMouseMove = 0x200;

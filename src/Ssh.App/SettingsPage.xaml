@@ -30,6 +30,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <TextBlock Grid.ColumnSpan="2" Text="settings" Foreground="{StaticResource Bright}" Margin="0,0,0,10" />
@@ -164,7 +165,14 @@
                            Margin="0,3,0,0" />
             </StackPanel>
 
-            <StackPanel Grid.Row="13" Grid.Column="1" Orientation="Horizontal" Margin="0,14,0,0">
+            <CheckBox x:Name="ScrollToBottomOnInputCheck"
+                      Grid.Row="13"
+                      Grid.Column="1"
+                      Margin="0,8,0,0"
+                      Content="scroll to the bottom when I type or paste"
+                      automation:AutomationProperties.AutomationId="ScrollToBottomOnInputCheck" />
+
+            <StackPanel Grid.Row="14" Grid.Column="1" Orientation="Horizontal" Margin="0,14,0,0">
                 <Button x:Name="SaveSettingsButton"
                         Content="Save"
                         MinWidth="96"

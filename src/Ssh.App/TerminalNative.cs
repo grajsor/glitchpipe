@@ -73,6 +73,26 @@ public static class TerminalNative
         return new Subscription(() => _ = remove.Invoke(container, [callback]));
     }
 
+    public static IDisposable UserScrolled(TerminalControl control, Action<int> handler)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(handler);
+        object container = Container(control);
+        EventInfo evt = ContainerField.FieldType.GetEvent("UserScrolled", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("TerminalContainer.UserScrolled is missing");
+        var sink = new UserScrollSink(handler);
+        Delegate callback = Delegate.CreateDelegate(
+            evt.EventHandlerType!,
+            sink,
+            typeof(UserScrollSink).GetMethod(nameof(UserScrollSink.OnUserScrolled), BindingFlags.Instance | BindingFlags.Public)!);
+        MethodInfo add = evt.GetAddMethod(nonPublic: true)
+            ?? throw new InvalidOperationException("TerminalContainer.UserScrolled.add is missing");
+        MethodInfo remove = evt.GetRemoveMethod(nonPublic: true)
+            ?? throw new InvalidOperationException("TerminalContainer.UserScrolled.remove is missing");
+        _ = add.Invoke(container, [callback]);
+        return new Subscription(() => _ = remove.Invoke(container, [callback]));
+    }
+
     public static void ScrollTo(TerminalControl control, int viewTop)
     {
         ArgumentNullException.ThrowIfNull(control);
@@ -106,6 +126,11 @@ public static class TerminalNative
     {
         public void OnScrolled(object? sender, (int viewTop, int viewHeight, int bufferSize) value) =>
             handler(value.viewTop, value.viewHeight, value.bufferSize);
+    }
+
+    private sealed class UserScrollSink(Action<int> handler)
+    {
+        public void OnUserScrolled(object? sender, int delta) => handler(delta);
     }
 
     private sealed class Subscription(Action unsubscribe) : IDisposable

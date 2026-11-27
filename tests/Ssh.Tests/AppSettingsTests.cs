@@ -51,6 +51,13 @@ public sealed class AppSettingsTests
     }
 
     [TestMethod]
+    public void Scroll_to_bottom_defaults_on_and_round_trips()
+    {
+        Assert.IsTrue(new AppSettings().ScrollToBottomOnInput);
+        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { ScrollToBottomOnInput = false }, out _));
+    }
+
+    [TestMethod]
     public void Settings_round_trip_and_a_bad_file_means_the_defaults()
     {
         string path = Path.Combine(Path.GetTempPath(), "ssh-settings-" + Guid.NewGuid().ToString("N") + ".json");

@@ -108,6 +108,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | An export with more than 1,000,000 PBKDF2 iterations is refused before deriving; exactly 1,000,000 still decrypts | `An_iteration_count_over_the_ceiling_is_refused_before_deriving`, `The_ceiling_itself_still_decrypts` |
 | Scrollback defaults to 10,000, refuses 999 and over 100,000, and round-trips 50,000 | `Scrollback_defaults_to_ten_thousand_and_has_bounds`, `Scrollback_round_trips_and_absent_means_ten_thousand`; the 2,000-line acceptance loop is manual |
 | A double-click selects at the app's delimiters and the selection stays on screen after copy; a double-click drag snaps word by word | `A_double_click_leaves_the_word_selected`, `A_double_click_drag_extends_word_by_word`; wide characters and the delimiter-settings-on-open-tabs case manual |
+| Pasting or typing while scrolled back jumps to the bottom; setting it off keeps the view; the scroll seam reads `scrolled back N` | `Input_scrolls_back_to_the_bottom_unless_turned_off`; the setting-off pass is manual |
 | Compression negotiates `zlib@openssh.com` and 200 000 lines arrive intact; off unless asked | `LiveTests.Compression_negotiates_zlib_and_output_survives` |
 | Environment variables are sent after `COLORTERM`; refused names are reported | `LiveTests.Environment_is_sent_and_refusals_are_named` |
 | Local and SOCKS5 forwards reach the server side; a remote forward brings a connection back; a taken port is named and the session stays | `LiveTests` (`Local_and_dynamic_…`, `A_remote_forward_…`, `A_forward_that_cannot_listen_…`) |

@@ -926,6 +926,47 @@ public sealed partial class AcceptanceTests
         });
 
     [TestMethod]
+    public async Task Input_scrolls_back_to_the_bottom_unless_turned_off()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("seq 1 3000; echo bottom-$((1+1))");
+            await page.WaitForAsync("bottom-2");
+            for (int i = 0; i < 10; i++)
+            {
+                await page.WheelAsync(up: true, ctrl: false);
+            }
+
+            await Task.Delay(300);
+            TestContext.WriteLine($"scroll seam after wheel: '{app.Get("ScrollSeam").Current.HelpText}'");
+            await AppDriver.WaitAsync(
+                () => app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal),
+                Short,
+                "the view is scrolled back");
+
+            SetClipboardText("echo pasted-$((6*7))");
+            await app.ChordAsync(0x56, ctrl: true, shift: true);
+            await page.EnterAsync();
+            await page.WaitForAsync("pasted-42");
+            Assert.IsFalse(app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal), "a paste snaps to the bottom");
+
+            for (int i = 0; i < 10; i++)
+            {
+                await page.WheelAsync(up: true, ctrl: false);
+            }
+
+            await AppDriver.WaitAsync(
+                () => app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal),
+                Short,
+                "the view is scrolled back again");
+            await page.RunAsync("echo typed-$((7*6))");
+            await page.WaitForAsync("typed-42");
+            Assert.IsFalse(app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal), "typing snaps to the bottom");
+        }
+    }
+
+    [TestMethod]
     public async Task A_double_click_leaves_the_word_selected()
     {
         (AppDriver app, Term page) = await ConnectedAsync();

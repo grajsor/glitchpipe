@@ -960,6 +960,7 @@ file was written.
 | `rightClickPastes` | false | a plain right-click pastes too (`Shift`+right-click always does) |
 | `editMultiLinePaste` | true | a paste with a line break opens the paste box first |
 | `scrollbackLines` | 10,000 | history lines for terminals created after saving; 1,000–100,000, open tabs keep theirs |
+| `scrollToBottomOnInput` | true | a typed key or a paste jumps to the bottom; applies to every tab at once |
 
 The window's normal bounds and maximized state live in
 `%APPDATA%\ssh\window.json`, not in `settings.json`: they are state, not a
@@ -1023,7 +1024,10 @@ as leaving the page did. A missing or invalid file means the defaults.
   selects.
 - **Paste:** `Shift`+right-click (a plain right-click too with
   `rightClickPastes`), `Ctrl+Shift+V` or `Shift+Insert`, filtered (2.4) and
-  bracketed when the program asked for it. A paste over 1 MiB or 100,000
+  bracketed when the program asked for it. Before it is sent, the app jumps
+  to the bottom when `scrollToBottomOnInput` is on (the control's own snap
+  covers typed keys); the seam `TerminalHost`'s `HelpText` says
+  `terminal · scrolled back N` while the view is above the buffer end. A paste over 1 MiB or 100,000
   lines asks first in the header: `paste 2.3 MiB (41,000 lines) into this
   session?`, action `Paste`, Cancel focused. Text with a line break first opens
   the **paste box** (unless `editMultiLinePaste` is off): a popup with the

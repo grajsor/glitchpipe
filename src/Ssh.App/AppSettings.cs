@@ -58,6 +58,9 @@ public sealed record AppSettings
     /// <summary>What ends a word for double-click and Shift+click (whitespace always does).</summary>
     public string WordDelimiters { get; init; } = DefaultWordDelimiters;
 
+    /// <summary>A typed key or a paste jumps back to the bottom of the buffer.</summary>
+    public bool ScrollToBottomOnInput { get; init; } = true;
+
     /// <summary>A plain right-click pastes too; otherwise only Shift+right-click does.</summary>
     public bool RightClickPastes { get; init; }
 
