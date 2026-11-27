@@ -57,6 +57,7 @@ internal sealed class AppDriver : IAsyncDisposable
         info.Environment["SSH_AUTH_SOCK"] = $@"\\.\pipe\fkshh-no-agent-{Guid.NewGuid():N}";
         info.Environment["SSH_CONFIG"] = Path.Combine(directory, "config");
         info.Environment["SSH_KEY_DIR"] = Path.Combine(directory, "keys");
+        info.Environment["SSH_RECENT"] = Path.Combine(directory, "recent.json");
         info.Environment["SSH_CREDENTIAL_PREFIX"] = PrefixFor(directory);
         Directory.CreateDirectory(Path.Combine(directory, "keys"));
         foreach (KeyValuePair<string, string> pair in env ?? new Dictionary<string, string>())
@@ -768,12 +769,40 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     /// <summary>
-    /// True while the input desktop is locked (or otherwise not this
-    /// session's): Windows then refuses the cursor position, as the WSL
-    /// machine's locked remote session did (2026-11-27). Posted mouse input
-    /// does not reach the app on a locked desktop.
+    /// True while this terminal-services session is locked (or its input
+    /// desktop is otherwise not this session's): Windows then drops posted
+    /// mouse input, as the WSL machine's locked remote session does
+    /// (2026-11-27). <c>GetCursorPos</c> alone is not enough there: it still
+    /// answers in a locked session, so the session's own lock flag is asked
+    /// first and the cursor is the fallback.
     /// </summary>
-    public static bool DesktopIsLocked() => !GetCursorPos(out _);
+    public static bool DesktopIsLocked()
+    {
+        if (WTSQuerySessionInformation(IntPtr.Zero, -1, WTSSessionInfoEx, out IntPtr buffer, out _))
+        {
+            try
+            {
+                // WTSINFOEX_LEVEL1: level (4), session id (4), state (4), flags (4).
+                // WTS_SESSIONSTATE_LOCK is 0 (the enum is intentionally inverted).
+                return Marshal.ReadInt32(buffer, 12) == 0;
+            }
+            finally
+            {
+                WTSFreeMemory(buffer);
+            }
+        }
+
+        return !GetCursorPos(out _);
+    }
+
+    private const int WTSSessionInfoEx = 25;
+
+    [DllImport("wtsapi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WTSQuerySessionInformation(IntPtr server, int session, int infoClass, out IntPtr buffer, out int bytes);
+
+    [DllImport("wtsapi32.dll")]
+    private static extern void WTSFreeMemory(IntPtr pointer);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct CursorPoint

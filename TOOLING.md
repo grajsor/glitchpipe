@@ -204,17 +204,17 @@ xrdp desktop's size), `rdp_end.sh` (ends sshtest's X session like a log-off),
 
 Each test gets its own folder, and the app is pointed at it, so nothing of
 yours is read or written: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
-`SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_CREDENTIAL_PREFIX` (Credential Manager
-entries are stored as `ssh-test-<folder>:` and deleted when the test's app
+`SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_CREDENTIAL_PREFIX` (Credential
+Manager entries are stored as `ssh-test-<folder>:` and deleted when the test's app
 is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent` pipe, or none).
-`recent.json` is restored and the clipboard snapshotted around the tests that
-use it.
+The clipboard is snapshotted around the tests that use it.
 
 | Variable | Effect |
 |---|---|
 | `SSH_ACCEPTANCE=1`, `SSH_ACCEPTANCE_EXE` | run the UI tests, against that exe |
 | `SSH_TEST_HOST` | replaces `127.0.0.1` for the fixture, if WSL's localhost forwarding is off |
 | `SSH_RECONNECT_INTERVAL`, `SSH_RECONNECT_GIVEUP` | the SSH reconnect timing in seconds (15 and 300 otherwise) |
+| `SSH_RECENT` | the path of `recent.json`, the connect screen's recent targets (`%APPDATA%\ssh\recent.json` otherwise) |
 | `SSH_PUTTY_SESSIONS`, `SSH_SECURECRT_CONFIG` | where the PuTTY and SecureCRT imports read from |
 | `SSH_FIXTURE_DIRECT=1` | a test host that cannot start WSL: the fixture is started beforehand, and only the scripts that report state work, over the fixture's SSH port; `rdp_end.sh` and `ssh_kill.sh` need real `wsl.exe` |
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |

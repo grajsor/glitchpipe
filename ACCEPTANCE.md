@@ -27,12 +27,12 @@ starts, it is checked in full. The drags are on the "By hand" list either way.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
-`settings.json`, `~/.ssh/config`, key folder, Credential Manager prefix and
-SSH agent pipe (none, or a `TestAgent`), never yours;
-`%APPDATA%\ssh\recent.json` is restored, and the clipboard is snapshotted and
-put back in full around the copy and paste tests. Two tests stop and restart
-the fixture (`down.sh` / `up.sh`). Tests marked **R** are the long-running
-core tests (`TestCategory=Regression`) and run only with `-Full`.
+`settings.json`, recent-target list, `~/.ssh/config`, key folder, Credential
+Manager prefix and SSH agent pipe (none, or a `TestAgent`), never yours; the
+clipboard is snapshotted and put back in full around the copy and paste tests.
+Two tests stop and restart the fixture (`down.sh` / `up.sh`). Tests marked
+**R** are the long-running core tests (`TestCategory=Regression`) and run only
+with `-Full`.
 
 How to run one test, the switches, and what to check when the tests cannot
 start WSL or write `%TEMP%` (a Low integrity label) are in

@@ -60,6 +60,12 @@ public sealed record AppSettings
             ? path
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ssh", "settings.json");
 
+    /// <summary>The connect screen's recent-target list (PLAN.md 3.1); <c>SSH_RECENT</c> replaces the path for tests.</summary>
+    public static string RecentPath =>
+        Environment.GetEnvironmentVariable("SSH_RECENT") is { Length: > 0 } path
+            ? path
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ssh", "recent.json");
+
     /// <summary>Reads the file into <see cref="Current"/>; a missing or bad file means the defaults.</summary>
     public static AppSettings Load()
     {
