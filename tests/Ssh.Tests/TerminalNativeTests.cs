@@ -299,6 +299,9 @@ public sealed class TerminalNativeTests
                     ShowActivated = false,
                     ShowInTaskbar = false,
                     WindowStyle = WindowStyle.None,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = -32_000,
+                    Top = -32_000,
                 };
                 Control = new TerminalControl();
                 _connection = new FakeConnection();

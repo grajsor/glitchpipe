@@ -51,15 +51,18 @@ columns, private bytes after `GC.Collect`):
 
 | History lines | Empty terminal | After filling the history |
 |---|---|---|
-| 10,000 | +7.8 MB | +87.5 MB |
-| 32,767 | +8.5 MB | +131.8 MB |
-| 100,000 | +9.1 MB | +216.9 MB |
+| 1,000 | +8.1 MB | +64.2 MB |
+| 10,000 | +9.5 MB | +81.3 MB |
+| 32,767 | +9.3 MB | +132.2 MB |
+| 50,000 | +9.5 MB | +158.4 MB |
+| 100,000 | +8.1 MB | +212.7 MB |
 
-The 100,000-line full reading is the setting's ceiling: about 21 MB of
-additional private bytes per 10,000 filled lines, rounded to a whole MB. The
-fkshh patch's 1,000,000-line native cap is not offered as a setting: at this
-rate it would be about ten times the 100,000-line memory (roughly 2 GB) for no
-tested benefit. `TerminalNative.MaxHistory` is 100,000.
+A full tab has a fixed cost of about **64 MB** (the 1,000-line reading); each
+additional 10,000 lines costs about **12 MB** (the slope between 32,767 and
+100,000 lines), both rounded to a whole MB. The 100,000-line reading is the
+setting's ceiling. The fkshh patch's 1,000,000-line native cap is not offered:
+it would be roughly ten times the 100,000-line memory for no tested benefit.
+`TerminalNative.MaxHistory` is 100,000.
 
 **Keystroke and throughput against the previous Microsoft package numbers:**
 

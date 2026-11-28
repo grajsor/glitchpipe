@@ -1028,7 +1028,8 @@ as leaving the page did. A missing or invalid file means the defaults.
   mouse reporting on still goes to the program; Shift+double-click selects.
   `PickWord`, its posted row drag and the app's `WordPicker` use are gone;
   the control's word rules, not the app's, now decide what a delimiter run
-  selects.
+  selects. A left press focuses the terminal itself (`FocusTerminal`), so a
+  click always gives it the keyboard, posted or real.
 - **Paste:** `Shift`+right-click (a plain right-click too with
   `rightClickPastes`), `Ctrl+Shift+V` or `Shift+Insert`, filtered (2.4) and
   bracketed when the program asked for it. Before it is sent, the app jumps

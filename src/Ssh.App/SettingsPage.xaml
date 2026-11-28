@@ -160,7 +160,7 @@
                          ToolTip="history kept by terminals created after this is saved"
                          automation:AutomationProperties.Name="Scrollback lines"
                          automation:AutomationProperties.AutomationId="ScrollbackLinesField" />
-                <TextBlock Text="applies to new tabs · measured about 21 MB per 10,000 lines at 120 columns"
+                <TextBlock Text="applies to new tabs · a full tab takes about 80 MB at 10,000 lines, 210 MB at 100,000"
                            Foreground="{StaticResource Dim}"
                            FontSize="11"
                            Margin="0,3,0,0" />

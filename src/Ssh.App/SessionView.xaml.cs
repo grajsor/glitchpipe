@@ -2533,8 +2533,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 Zoom((short)(((long)msg.wParam >> 16) & 0xFFFF) > 0 ? 1 : -1);
                 return;
 
-
-
             case WmRButtonDown or WmRButtonDblClk:
                 handled = true;
                 FocusTerminal();
