@@ -43,30 +43,6 @@ public sealed class Overlay
     private int _generation;
     private double _nudge;
     private uint _openedAt;
-    private (IntPtr Hwnd, IntPtr LParam, int Message)? _ignoredPress;
-    private uint _ignorePressUntil;
-
-    private static readonly object PressGate = new();
-    private static (IntPtr Hwnd, IntPtr LParam, int Message, uint At)? _lastPress;
-
-    static Overlay()
-    {
-        // The native terminal can deliver a click of the gesture that opened
-        // the overlay only afterwards (a delayed copy, or the message retrieved
-        // late); remember the last press so the new overlay can ignore it.
-        ComponentDispatcher.ThreadFilterMessage += TrackPress;
-    }
-
-    private static void TrackPress(ref MSG msg, ref bool handled)
-    {
-        if (msg.message is 0x0201 or 0x0204 or 0x0207)
-        {
-            lock (PressGate)
-            {
-                _lastPress = (msg.hwnd, msg.lParam, msg.message, GetTickCount());
-            }
-        }
-    }
 
     public Overlay(Window window, FrameworkElement area, FrameworkElement content, OverlayKind kind)
     {
@@ -170,16 +146,6 @@ public sealed class Overlay
         // former, and .NET 11's TickCount leaves suspended time out (measured
         // on WSL 2026-11-28: 278 894 664 against the message's 475 286 437).
         _openedAt = GetTickCount();
-        _ignoredPress = null;
-        _ignorePressUntil = _openedAt + (2 * GetDoubleClickTime());
-        lock (PressGate)
-        {
-            IntPtr main = new WindowInteropHelper(_window).Handle;
-            if (_lastPress is { } press && IsChild(main, press.Hwnd) && _openedAt - press.At <= GetDoubleClickTime())
-            {
-                _ignoredPress = (press.Hwnd, press.LParam, press.Message);
-            }
-        }
     }
 
     /// <summary>Whether a posted message was made before this opening finished.</summary>
@@ -208,7 +174,6 @@ public sealed class Overlay
 
         LastCloseReason = reason;
         _open = false;
-        _ignoredPress = null;
         _hiddenWhileMinimized = false;
         _content.LayoutUpdated -= OnPopupLayout;
         _popupHandle = IntPtr.Zero;
@@ -392,15 +357,9 @@ public sealed class Overlay
             return;
         }
 
-        if (_ignoredPress is { } ignored)
+        if (PostedMouse.IsPosted(msg.hwnd, msg.message, msg.wParam, msg.lParam))
         {
-            if (msg.hwnd == ignored.Hwnd && msg.lParam == ignored.LParam &&
-                unchecked((int)(GetTickCount() - _ignorePressUntil)) < 0)
-            {
-                return; // the click of the gesture that opened the overlay, delivered late
-            }
-
-            _ignoredPress = null; // a different press: that gesture is over
+            return; // the app's own synthetic double-click pick, not a press outside
         }
 
         if (PressedBeforeOpen(msg.time))
@@ -483,8 +442,16 @@ public sealed class Overlay
     {
         if (_kind != OverlayKind.Sheet)
         {
-            CloseNow("window deactivated");
+            IntPtr foreground = GetForegroundWindow();
+            CloseNow($"window deactivated (foreground '{WindowClass(foreground)}' 0x{foreground:X})");
         }
+    }
+
+    private static string WindowClass(IntPtr hwnd)
+    {
+        var name = new char[256];
+        int length = GetClassName(hwnd, name, name.Length);
+        return new string(name, 0, Math.Max(0, length));
     }
 
     [DllImport("user32.dll")]
@@ -495,7 +462,10 @@ public sealed class Overlay
     private static extern uint GetTickCount();
 
     [DllImport("user32.dll")]
-    private static extern uint GetDoubleClickTime();
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, [Out] char[] name, int count);
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetFocus(IntPtr hwnd);

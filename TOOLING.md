@@ -329,7 +329,13 @@ The app records why a drawer, card or sheet last closed (`explicit`, `Escape`,
 `press in the window`, `press in the terminal (WM_LBUTTONDOWN hwnd 0x…)`, the
 window moving, resizing, minimizing or being deactivated) on the `Saved
 sessions` button's HelpText; `AppDriver.LastOverlayCloseReason` reads it, and
-the drawer and settings-card waiters put it in their timeout message.
+the drawer and settings-card waiters put it in their timeout message. A press
+the app posted itself — `PostPick`'s synthetic double-click pick — never closes
+an overlay; the app marks those and the overlay excludes them by origin, not by
+their arrival time. `SSH_PRESS_TRACE=<file>` writes every mouse message the
+terminal's thread filter sees (message, window class and parent chain, times,
+extra info, and whether PostPick claimed it), which is how a late press's
+producer is named.
 
 `SSH_TEST_CRASH=ui|task|thread` makes the app fail on purpose one second after
 the window appears (the crash-report tests). The `SSH_*` variables are
@@ -348,6 +354,7 @@ code can already read or replace those files.
 | `SSH_FIXTURE_DIRECT=1` | a test host that cannot start WSL: the fixture is started beforehand, and only the scripts that report state work, over the fixture's SSH port; `rdp_end.sh` and `ssh_kill.sh` need real `wsl.exe` |
 | `SSH_FIXTURE_UP=1` | build.ps1 sets it once it has checked the fixture, so the acceptance class does not run `up.sh` again |
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
+| `SSH_PRESS_TRACE=<file>` | appends every mouse message the terminal filter sees: message, window class and parent chain, message times, extra info, and whether the app's own `PostPick` claimed it |
 
 A run that is killed skips that cleanup: remove the leftovers with
 `cmdkey /list`, deleting only the `ssh-test-` targets.

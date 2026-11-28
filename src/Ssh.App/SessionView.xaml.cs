@@ -21,6 +21,56 @@ using Microsoft.Terminal.Wpf;
 
 namespace Ssh.App;
 
+/// <summary>
+/// Mouse messages the app posts itself: <c>PostPick</c>'s synthetic
+/// double-click (a Shift+click's pick). An overlay ignores these, so a
+/// terminal gesture still in flight cannot close a drawer or card it opened.
+/// An external mouse message clears the list, so a real click is never
+/// mistaken for one.
+/// </summary>
+internal static class PostedMouse
+{
+    private static readonly object Gate = new();
+    private static readonly List<(IntPtr Hwnd, int Message, IntPtr WParam, IntPtr LParam)> Recent = [];
+
+    public static void Posted(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam)
+    {
+        lock (Gate)
+        {
+            Recent.Add((hwnd, message, wParam, lParam));
+            if (Recent.Count > 16)
+            {
+                Recent.RemoveAt(0);
+            }
+        }
+    }
+
+    public static void Clear()
+    {
+        lock (Gate)
+        {
+            Recent.Clear();
+        }
+    }
+
+    public static bool IsPosted(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam)
+    {
+        lock (Gate)
+        {
+            foreach ((IntPtr Hwnd, int Message, IntPtr WParam, IntPtr LParam) entry in Recent)
+            {
+                if (entry.Hwnd == hwnd && entry.Message == message &&
+                    entry.WParam == wParam && entry.LParam == lParam)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+}
+
 /// <summary>One tab: connect row, message line, terminal card and status line.</summary>
 [SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
     Justification = "SessionView is disposed through DisposeSession by its owning tab.")]
@@ -2204,6 +2254,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void PostPick(int message, IntPtr wParam, IntPtr lParam)
     {
+        PostedMouse.Posted(_terminalHwnd, message, wParam, lParam);
         _pickMessages.Enqueue((message, wParam, lParam));
         _ = PostMessage(_terminalHwnd, message, wParam, lParam);
     }
@@ -2494,7 +2545,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        if (_pickMessages.TryPeek(out var pick) && msg.message == pick.Message && msg.wParam == pick.WParam && msg.lParam == pick.LParam)
+        bool picked = _pickMessages.TryPeek(out var pick) &&
+            msg.message == pick.Message && msg.wParam == pick.WParam && msg.lParam == pick.LParam;
+        if (!picked)
+        {
+            PostedMouse.Clear(); // a real press must never match our own posted pick
+        }
+
+        TracePress(msg, picked);
+        if (picked)
         {
             _ = _pickMessages.Dequeue();
             return; // a generated click pair, let through
@@ -2800,6 +2859,68 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     [DllImport("user32.dll")]
     private static extern int GetDoubleClickTime();
+
+    private static readonly string? PressTracePath =
+        Environment.GetEnvironmentVariable("SSH_PRESS_TRACE") is { Length: > 0 } path ? path : null;
+
+    /// <summary>
+    /// One line for every mouse message the terminal filter sees when
+    /// <c>SSH_PRESS_TRACE</c> is set: the window class and parent chain that
+    /// produced it, message times, extra info, and whether our own PostPick
+    /// claimed it. It names the producer of a late press (2026-11-28).
+    /// </summary>
+    private static void TracePress(MSG msg, bool picked)
+    {
+        if (PressTracePath is null)
+        {
+            return;
+        }
+
+        var chain = new System.Text.StringBuilder();
+        for (IntPtr hwnd = msg.hwnd; hwnd != IntPtr.Zero; hwnd = GetParent(hwnd))
+        {
+            if (chain.Length > 0)
+            {
+                chain.Append(" <- ");
+            }
+
+            chain.Append(CultureInfo.InvariantCulture, $"0x{hwnd:X} '{ClassName(hwnd)}'");
+        }
+
+        string line = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{DateTime.Now:O} win={GetTickCount()} time={msg.time} msg=0x{msg.message:X4} w={(long)msg.wParam} l={(long)msg.lParam} extra=0x{(long)GetMessageExtraInfo():X} picked={picked} pid={Environment.ProcessId} chain={chain}");
+        try
+        {
+            File.AppendAllText(PressTracePath, line + "\n");
+        }
+        catch (IOException)
+        {
+            // A trace that cannot be written must not break the terminal.
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static string ClassName(IntPtr hwnd)
+    {
+        var name = new char[256];
+        int length = GetClassName(hwnd, name, name.Length);
+        return new string(name, 0, Math.Max(0, length));
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetParent(IntPtr hwnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, [Out] char[] name, int count);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetMessageExtraInfo();
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetTickCount();
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
