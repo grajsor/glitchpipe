@@ -97,7 +97,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private string _rdpJumpName = string.Empty;
     private string _rdpVia = string.Empty;
     private bool _rdpClipboard;
-    private bool _agentWanted;
+    private bool _agentOffInSettings;
     private TerminalControl? _terminal;
     private HwndHost? _terminalHost;
     private IntPtr _terminalHwnd;
@@ -1375,7 +1375,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
         }
 
-        _agentWanted = ForwardAgentCheck.IsChecked == true;
+        _agentOffInSettings = ForwardAgentCheck.IsChecked == true && !AppSettings.Current.AgentForwarding;
         ConnectOptions options = advanced.OptionsWith(AppSettings.Current) with { Jump = jump };
         _forwardAgentAsked = options.ForwardAgent;
         _x11Asked = options.X11;
@@ -3089,7 +3089,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +
             (session.ExposedForwards.Count > 0 ? $" · exposed beyond this machine: {string.Join(", ", session.ExposedForwards)}" : string.Empty) +
             (session.AgentForwarded && session.AgentForwardedAllKeys ? " · agent forwarded · every key" : string.Empty) +
-            (_agentWanted && !AppSettings.Current.AgentForwarding ? " · agent forwarding off in settings" : string.Empty) +
+            (_agentOffInSettings ? " · agent forwarding off in settings" : string.Empty) +
             (_forwardAgentAsked && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
             (_x11Asked is not null && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty);
         string details =

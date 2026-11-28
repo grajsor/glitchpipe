@@ -1174,6 +1174,9 @@ public sealed partial class AcceptanceTests
         app.Invoke("SaveSettingsButton");
         await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the settings save");
         await app.EscapeAsync();
+        app.Resize(1200, 800);
+        await Task.Delay(300);
+        StringAssert.Contains(app.Text("StatusLine"), "agent forwarding off in settings", "the connected tab keeps its connection state");
         await app.OpenSavedInNewTabAsync("agent-pw");
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").Contains("agent forwarded · no key", StringComparison.Ordinal),
