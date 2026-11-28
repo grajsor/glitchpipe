@@ -627,7 +627,23 @@ internal sealed class AppDriver : IAsyncDisposable
         Invoke(button);
         AutomationElement dialog = await WaitDialogAsync(TimeSpan.FromSeconds(10));
         AutomationElement name = await FileNameBoxAsync(dialog, "1001");
-        ((ValuePattern)name.GetCurrentPattern(ValuePattern.Pattern)).SetValue(path);
+        // The dialog fills in its own default name a moment after the box
+        // appears; set ours until it holds (seen on a slower VM, 2026-11-28),
+        // so Save never takes the default.
+        var value = (ValuePattern)name.GetCurrentPattern(ValuePattern.Pattern);
+        await WaitAsync(
+            () =>
+            {
+                if (value.Current.Value != path)
+                {
+                    value.SetValue(path);
+                    return false;
+                }
+
+                return true;
+            },
+            TimeSpan.FromSeconds(10),
+            "the file name in the save dialog");
         _ = PostMessage(new IntPtr(dialog.Current.NativeWindowHandle), 0x0111, 1, 0);
         await WaitAsync(() => Dialog() is null, TimeSpan.FromSeconds(10), "the save dialog to close");
     }

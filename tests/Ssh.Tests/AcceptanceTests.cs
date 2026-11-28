@@ -5075,14 +5075,15 @@ public sealed partial class AcceptanceTests
         }
 
         await AppDriver.WaitAsync(() => app.SavedPassword("rdp:bmr@dc2.lan:3389") is not null, Short, "the moved rdp password");
-        Assert.IsNull(app.SavedPassword("rdp:bmr@dc.lan:3389"), "the old target is forgotten");
+        // The app writes the new target, then forgets the old one: wait for both.
+        await AppDriver.WaitAsync(() => app.SavedPassword("rdp:bmr@dc.lan:3389") is null, Short, "the old target is forgotten");
 
         // A new port takes the SSH session's saved password along; it connects without asking.
         await app.EditSavedAsync("pw");
         app.SetValue("PortField", "2223");
         app.Invoke("SaveSessionButton");
         await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2223") is not null, Short, "the moved password");
-        Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "the old target is forgotten");
+        await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2222") is null, Short, "the old target is forgotten");
         await app.OpenSavedAsync("pw");
         await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connects with the moved password");
