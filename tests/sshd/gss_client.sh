@@ -2,6 +2,7 @@
 # tests/sshd/gss_client.sh <service@host> [delegate] - get sshtest's ticket from the
 # fixture KDC into a private cache, then run gss_client.py on stdin/stdout.
 # Run from Windows with:  wsl.exe -e bash tests/sshd/gss_client.sh host@127.0.0.1
+# For the container fixture, pass host@<fixture address> instead.
 set -euo pipefail
 cd "$(dirname "$0")"
 KRB="$PWD/out/krb5"
