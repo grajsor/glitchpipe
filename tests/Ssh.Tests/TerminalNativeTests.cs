@@ -185,7 +185,14 @@ public sealed class TerminalNativeTests
             try
             {
                 _dispatcher = Dispatcher.CurrentDispatcher;
-                _window = new Window { Width = 800, Height = 600 };
+                _window = new Window
+                {
+                    Width = 800,
+                    Height = 600,
+                    ShowActivated = false,
+                    ShowInTaskbar = false,
+                    WindowStyle = WindowStyle.None,
+                };
                 Control = new TerminalControl();
                 _connection = new FakeConnection();
                 Control.Connection = _connection;

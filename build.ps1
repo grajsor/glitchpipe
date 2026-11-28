@@ -4,8 +4,8 @@
 #   .\build.ps1              # build, the unit/live tests, then publish .\Ssh.App.exe
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-#   .\build.ps1 -Acceptance        # then the 68 non-Regression UI acceptance tests (opens windows)
-#   .\build.ps1 -Acceptance -Full  # all 84, with the 16 long-running core tests
+#   .\build.ps1 -Acceptance        # then the 76 non-Regression UI acceptance tests (opens windows)
+#   .\build.ps1 -Acceptance -Full  # all 92, with the 16 long-running core tests
 #
 # The exe is self-contained single-file win-x64 (see TOOLING.md "Publish" for why
 # IncludeAllContentForSelfExtract is required on .NET 11 WPF).
