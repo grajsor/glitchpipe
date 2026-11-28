@@ -12,13 +12,25 @@ set -euo pipefail
 cd "$(dirname "$0")"
 OUT="$PWD/out"
 mkdir -p "$OUT"
-chmod 700 "$OUT"
+# 711, not 700: sshd drops to sshtest before it reads KRB5_CONFIG while
+# storing a delegated ticket. The files inside stay private.
+chmod 711 "$OUT"
 PASS_FILE="$OUT/password"
 PASSPHRASE="fixture-passphrase"
 SSHD=/usr/sbin/sshd
 
 say() { printf 'up.sh: %s\n' "$*"; }
 die() { printf 'up.sh: error: %s\n' "$*" >&2; exit 1; }
+
+# Private material in out/ is 600, including files left 644 by an older
+# chmod -R. The two directories sshd must traverse are 711; krb5.conf is the
+# one file sshtest reads, so it is 644. This is a no-op on the WSL user.
+fix_out_modes() {
+  [[ $(id -u) -eq 0 ]] || return 0
+  sudo chmod -R go-rwx "$OUT"
+  sudo chmod 711 "$OUT" "$KRB"
+  sudo chmod 644 "$KRB/krb5.conf"
+}
 
 # --- 1. packages -----------------------------------------------------------
 missing=()
@@ -32,9 +44,8 @@ if ((${#missing[@]})); then
 fi
 [[ -x $SSHD ]] || die "$SSHD not found after install"
 
-# The tests start their own daemons; port 22 is not used.
-sudo systemctl disable --now ssh.socket 2>/dev/null || true
-sudo systemctl disable --now ssh.service 2>/dev/null || true
+# The fixture never needed port 22 off; a container's own sshd is how the
+# build machine reaches it.
 # Nor the packaged KDC: the fixture runs its own realm (section 4).
 sudo systemctl disable --now krb5-kdc.service krb5-admin-server.service 2>/dev/null || true
 # xrdp has its own packaged services; the fixture runs the daemons itself.
@@ -55,6 +66,15 @@ PY
 fi
 PASS="$(cat "$PASS_FILE")"
 printf 'sshtest:%s\n' "$PASS" | sudo chpasswd
+
+# The fixture's shell must be UTF-8: vim, printf's \u escapes and the
+# wide-character terminal test all depend on it. The containers have no
+# LANG by default; WSL supplied one.
+for rc in .bashrc .profile; do
+  if ! sudo grep -q '^export LANG=C.UTF-8' "/home/sshtest/$rc" 2>/dev/null; then
+    printf '%s\n' 'export LANG=C.UTF-8' | sudo tee -a "/home/sshtest/$rc" >/dev/null
+  fi
+done
 
 # --- 3. keys ---------------------------------------------------------------
 genkey() { # genkey <path> <type> <bits|"" > <passphrase>
@@ -112,6 +132,7 @@ sudo chmod 600 /home/sshtest/.ssh/authorized_keys
 REALM=SSHTEST.TEST
 KRB="$OUT/krb5"
 mkdir -p "$KRB"
+chmod 711 "$KRB"
 cat >"$KRB/krb5.conf" <<EOF
 [libdefaults]
   default_realm = $REALM
@@ -125,6 +146,8 @@ cat >"$KRB/krb5.conf" <<EOF
     kdc = 127.0.0.1:8888
   }
 EOF
+# sshd's unprivileged credential-store step reads this as sshtest.
+chmod 644 "$KRB/krb5.conf"
 cat >"$KRB/kdc.conf" <<EOF
 [kdcdefaults]
   kdc_listen = 127.0.0.1:8888
@@ -148,6 +171,30 @@ if [[ ! -s $KRB/sshd.keytab ]]; then
   /usr/sbin/kadmin.local -q "addprinc -randkey host/127.0.0.1" >/dev/null
   /usr/sbin/kadmin.local -q "ktadd -k $KRB/sshd.keytab host/localhost host/127.0.0.1" >/dev/null
 fi
+
+# A client reaching the fixture by a host address or name asks for
+# host/<name>. Run this on every up: an existing principal is left alone, and
+# the keytab gains only the entries it lacks (a sabotaged keytab is repaired).
+add_host_principal() {
+  local name=$1 principal
+  [[ -n $name && $name != 127.0.0.1 ]] || return 0
+  principal="host/$name"
+  if ! /usr/sbin/kadmin.local -q "listprincs" | grep -Fxq "$principal@$REALM"; then
+    say "adding Kerberos principal $principal"
+    /usr/sbin/kadmin.local -q "addprinc -randkey $principal" >/dev/null
+  fi
+  if ! klist -k "$KRB/sshd.keytab" 2>/dev/null | awk '{print $2}' | grep -Fxq "$principal@$REALM"; then
+    say "adding $principal to sshd.keytab"
+    /usr/sbin/kadmin.local -q "ktadd -k $KRB/sshd.keytab $principal" >/dev/null
+  fi
+}
+
+for address in $(hostname -I); do
+  add_host_principal "$address"
+done
+add_host_principal "$(hostname)"
+add_host_principal "$(hostname -f 2>/dev/null || hostname)"
+
 # sshtest's Kerberos password is the fixture password, set on every run.
 /usr/sbin/kadmin.local -q "addprinc -pw $PASS sshtest" >/dev/null 2>&1 ||
   /usr/sbin/kadmin.local -q "cpw -pw $PASS sshtest" >/dev/null
@@ -165,7 +212,13 @@ else
   say "kdc up on 8888 (pid $(cat "$OUT/kdc.pid"))"
 fi
 
+fix_out_modes
+
 # --- 5. daemons ------------------------------------------------------------
+# The packaged service is off in a container, so sshd no longer gets this
+# directory from its unit; without it every instance fails privilege separation.
+sudo install -d -m 755 /run/sshd
+
 start_instance() { # start_instance <name> <port> <config> [VAR=value ...]
   local name=$1 port=$2 conf=$3 pidfile="$OUT/$1.pid"
   shift 3
@@ -293,8 +346,11 @@ start_xrdp_process() { # start_xrdp_process <name> <wait-port|""> <command...>
 start_xrdp_process xrdp-sesman "" xrdp-sesman
 start_xrdp_process xrdp 3390 xrdp
 
-# WSL's localhost forwarding is normally on.  If it is not, the tests can use
-# SSH_TEST_HOST: print the address to use.
-say "WSL address: $(hostname -I | awk '{print $1}')"
+# New daemon logs are 600 too; the directories stay traversable.
+fix_out_modes
+
 say "fixture is up: localhost:2222 (modern), :2223 (kbd), :2224 (legacy), :2225 (kerberos), :3390 (xrdp)"
 say "password: $PASS_FILE   passphrase: $PASSPHRASE"
+# The tests use SSH_TEST_HOST for this. Print every address the host has: a
+# container is reached by its address, not by WSL's localhost forwarding.
+say "fixture addresses: $(hostname -I | xargs)"

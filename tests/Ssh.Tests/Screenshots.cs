@@ -52,7 +52,7 @@ public sealed class Screenshots
                 Row("nas", "home", "nas.lan", 22, "admin", "password"),
                 Row("build", "work", "build01.example.com", 22, "ci", "key", "~/.ssh/id_ed25519", "xterm-direct"),
                 Row("router", "work", "10.0.0.1", 2222, "admin", "password", terminal: "xterm"),
-                Row("test server", "lab", "127.0.0.1", 2222, "sshtest", "password"),
+                Row("test server", "lab", FixtureHost.Address, 2222, "sshtest", "password"),
             },
         }));
 

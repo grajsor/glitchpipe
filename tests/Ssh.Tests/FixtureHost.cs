@@ -1,0 +1,179 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text;
+
+namespace Ssh.Tests;
+
+/// <summary>
+/// Where the test fixture is and how to run its scripts. With
+/// <c>SSH_FIXTURE_REMOTE=user@host</c> the fixture is the container: scripts run
+/// over ssh with the machine's <c>.fixture-host</c> key, and logs are read
+/// there. Without it the WSL path is unchanged.
+/// </summary>
+internal static class FixtureHost
+{
+    public static string? Remote { get; } =
+        Environment.GetEnvironmentVariable("SSH_FIXTURE_REMOTE") is { Length: > 0 } remote
+            ? remote.Trim()
+            : null;
+
+    public static string Address { get; } =
+        Environment.GetEnvironmentVariable("SSH_TEST_HOST") is { Length: > 0 } host
+            ? host.Trim()
+            : Remote is { } remote ? HostPart(remote) : "127.0.0.1";
+
+    public static string RepoRoot
+    {
+        get
+        {
+            DirectoryInfo? current = new(AppContext.BaseDirectory);
+            while (current is not null && !File.Exists(Path.Combine(current.FullName, "tests", "sshd", "up.sh")))
+            {
+                current = current.Parent;
+            }
+
+            return current?.FullName ?? throw new InvalidOperationException("repository root not found");
+        }
+    }
+
+    /// <summary>Starts one fixture script; the caller owns the returned process.</summary>
+    public static ProcessStartInfo Start(string script, params string[] arguments)
+    {
+        if (Remote is not null)
+        {
+            return StartRemoteScript(script, arguments);
+        }
+
+        var info = new ProcessStartInfo("cmd.exe")
+        {
+            WorkingDirectory = RepoRoot,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        info.ArgumentList.Add("/c");
+        string command = $"wsl.exe -e bash tests/sshd/{script}";
+        foreach (string argument in arguments)
+        {
+            command += " " + Quote(argument);
+        }
+
+        info.ArgumentList.Add(command);
+        return info;
+    }
+
+    /// <summary>Starts one fixture script on the container over ssh.</summary>
+    public static ProcessStartInfo StartRemoteScript(string script, params string[] arguments)
+    {
+        if (Remote is null)
+        {
+            throw new InvalidOperationException("SSH_FIXTURE_REMOTE is not set");
+        }
+
+        return StartRemote(RemoteScript(script, arguments));
+    }
+
+    /// <summary>Runs a fixture script and returns its stdout and stderr together, as before.</summary>
+    public static string Run(string script)
+    {
+        using Process process = Process.Start(Start(script)) ?? throw new InvalidOperationException($"{script} did not start");
+        process.StandardInput.Close();
+        Task<string> stdout = process.StandardOutput.ReadToEndAsync();
+        Task<string> stderr = process.StandardError.ReadToEndAsync();
+        process.WaitForExit();
+        return stdout.Result + stderr.Result;
+    }
+
+    /// <summary>The fixture log <paramref name="name"/>, from the container or from tests/sshd/out.</summary>
+    public static string ReadLog(string name)
+    {
+        if (Remote is null)
+        {
+            using var stream = new FileStream(
+                Path.Combine(RepoRoot, "tests", "sshd", "out", name),
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
+
+        ProcessStartInfo info = StartRemote($"cat /srv/shh/tests/sshd/out/{name}");
+        using Process process = Process.Start(info) ?? throw new InvalidOperationException("ssh did not start");
+        process.StandardInput.Close();
+        Task<string> stdout = process.StandardOutput.ReadToEndAsync();
+        Task<string> stderr = process.StandardError.ReadToEndAsync();
+        process.WaitForExit();
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"reading {name} over ssh failed ({process.ExitCode}): {stderr.Result.Trim()}");
+        }
+
+        return stdout.Result;
+    }
+
+    private static ProcessStartInfo StartRemote(string command)
+    {
+        var info = new ProcessStartInfo("ssh.exe")
+        {
+            WorkingDirectory = RepoRoot,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (string argument in SshArguments())
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        info.ArgumentList.Add(Remote ?? throw new InvalidOperationException("SSH_FIXTURE_REMOTE is not set"));
+        info.ArgumentList.Add(command);
+        return info;
+    }
+
+    private static IEnumerable<string> SshArguments()
+    {
+        string key = Path.Combine(RepoRoot, ".fixture-host", "id_ed25519");
+        string knownHosts = Path.Combine(RepoRoot, ".fixture-host", "known_hosts");
+        if (!File.Exists(key))
+        {
+            throw new InvalidOperationException($"no fixture key at {key}");
+        }
+
+        return
+        [
+            "-i", key,
+            "-o", "IdentitiesOnly=yes",
+            "-o", $"UserKnownHostsFile={knownHosts}",
+            "-o", "StrictHostKeyChecking=accept-new",
+            "-o", "BatchMode=yes",
+        ];
+    }
+
+    private static string RemoteScript(string script, string[] arguments)
+    {
+        var command = new StringBuilder("bash /srv/shh/tests/sshd/").Append(script);
+        foreach (string argument in arguments)
+        {
+            command.Append(' ').Append(Quote(argument));
+        }
+
+        return command.ToString();
+    }
+
+    private static string Quote(string value) =>
+        value.Any(char.IsWhiteSpace) || value.Contains('\'')
+            ? "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'"
+            : value;
+
+    private static string HostPart(string remote)
+    {
+        int at = remote.LastIndexOf('@');
+        return at >= 0 && at + 1 < remote.Length ? remote[(at + 1)..] : remote;
+    }
+}

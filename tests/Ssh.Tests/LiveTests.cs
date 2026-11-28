@@ -50,9 +50,7 @@ public sealed class LiveTests
     public void The_xrdp_fixture_listens()
     {
         RequireFixture();
-        Assert.IsTrue(
-            PortIsOpen(TestHost, RdpPort),
-            $"xrdp is down at {TestHost}:{RdpPort}. Run: wsl.exe -e bash tests/sshd/up.sh");
+        Assert.IsTrue(PortIsOpen(TestHost, RdpPort), DownMessage(RdpPort));
     }
 
     private static string RepoRoot
@@ -76,15 +74,17 @@ public sealed class LiveTests
 
     private static string OutDirectory => Path.Combine(RepoRoot, "tests", "sshd", "out");
 
-    private static string TestHost =>
-        Environment.GetEnvironmentVariable("SSH_TEST_HOST") is { Length: > 0 } host ? host : "127.0.0.1";
+    private static string TestHost => FixtureHost.Address;
+
+    private static string DownMessage(int port) => FixtureHost.Remote is null
+        ? $"sshd fixture is down at {TestHost}:{port}. Run: wsl.exe -e bash tests/sshd/up.sh"
+        : $"the fixture container at {TestHost} is down: port {port} does not answer";
 
     private static void RequireFixture()
     {
         if (!FixtureUp.Value)
         {
-            Assert.Inconclusive(
-                $"sshd fixture is down at {TestHost}:{ModernPort}. Run: wsl.exe -e bash tests/sshd/up.sh");
+            Assert.Inconclusive(DownMessage(ModernPort));
         }
     }
 
@@ -191,7 +191,8 @@ public sealed class LiveTests
         string? knownHosts = null,
         Func<HostKeyQuestion, bool>? ask = null,
         string terminal = TerminalTypes.Default,
-        ConnectOptions? options = null)
+        ConnectOptions? options = null,
+        string? host = null)
     {
         var session = new Session();
         var output = new ShellCapture();
@@ -199,7 +200,7 @@ public sealed class LiveTests
         try
         {
             await session.ConnectAsync(
-                $"{PasswordUser}@{TestHost}:{port}",
+                $"{PasswordUser}@{host ?? TestHost}:{port}",
                 auth,
                 120,
                 40,
@@ -809,7 +810,7 @@ public sealed class LiveTests
                 _ => true);
 
             using var client = new TcpClient();
-            await client.ConnectAsync(TestHost, port);
+            await client.ConnectAsync("127.0.0.1", port);
             using var reader = new StreamReader(client.GetStream(), new UTF8Encoding(false));
             string? banner = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
             Assert.IsNotNull(banner, "the tunnel forwarded the kbd sshd's banner");
@@ -935,9 +936,7 @@ public sealed class LiveTests
 
         // modern.conf accepts rsa-sha2-512-cert-v01 and not ssh-rsa-cert-v01:
         // the RSA certificate signed with SHA-512.
-        using var stream = new FileStream(Path.Combine(OutDirectory, "modern.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var reader = new StreamReader(stream);
-        string log = await reader.ReadToEndAsync();
+        string log = FixtureHost.ReadLog("modern.log");
         string accepted = log.Split('\n').Last(line => line.Contains("Accepted publickey for sshtest", StringComparison.Ordinal));
         StringAssert.Contains(accepted, $" {logType} ");
         StringAssert.Contains(accepted, "ID fkshh-fixture");
@@ -1282,7 +1281,7 @@ public sealed class LiveTests
     public async Task A_server_that_stops_reading_bounds_the_input()
     {
         await using var relay = new TcpRelay(ModernPort);
-        (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), NewKnownHostsPath(), _ => true);
+        (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), NewKnownHostsPath(), _ => true, host: "127.0.0.1");
         await using (session)
         {
             relay.Freeze();
@@ -1314,7 +1313,7 @@ public sealed class LiveTests
     public async Task Disposing_a_session_on_a_dead_socket_returns_at_once()
     {
         await using var relay = new TcpRelay(ModernPort);
-        (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), NewKnownHostsPath(), _ => true);
+        (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), NewKnownHostsPath(), _ => true, host: "127.0.0.1");
         relay.Freeze();
 
         var watch = Stopwatch.StartNew();
@@ -1341,17 +1340,17 @@ public sealed class LiveTests
     // Kerberos (gssapi-with-mic) against the fixture realm on 2225; the
     // context is MIT GSS-API in WSL (WslKerberosContext).
 
-    private static AuthRequest KerberosAuth(string service = "host@127.0.0.1") => new()
+    private static AuthRequest KerberosAuth(string? service = null) => new()
     {
         Kind = AuthKind.Kerberos,
-        KerberosContext = _ => new WslKerberosContext(RepoRoot, service),
+        KerberosContext = _ => new FixtureKerberosContext(RepoRoot, service ?? $"host@{FixtureHost.Address}"),
     };
 
     private static void RequireKerberosFixture()
     {
         if (!PortIsOpen(TestHost, KerberosPort))
         {
-            Assert.Inconclusive($"kerberos sshd is down at {TestHost}:{KerberosPort}. Run: wsl.exe -e bash tests/sshd/up.sh");
+            Assert.Inconclusive(DownMessage(KerberosPort));
         }
     }
 
@@ -1376,7 +1375,7 @@ public sealed class LiveTests
         var auth = new AuthRequest
         {
             Kind = AuthKind.Kerberos,
-            KerberosContext = _ => new WslKerberosContext(RepoRoot, "host@127.0.0.1", delegation),
+            KerberosContext = _ => new FixtureKerberosContext(RepoRoot, $"host@{FixtureHost.Address}", delegation),
         };
         (Session session, ShellCapture output) = await OpenShellAsync(KerberosPort, auth);
         await using (session)
@@ -1478,8 +1477,7 @@ public sealed class LiveTests
     [TestMethod]
     public async Task Legacy_instance_fails_before_any_authentication()
     {
-        string logPath = Path.Combine(OutDirectory, "legacy.log");
-        long before = File.Exists(logPath) ? new FileInfo(logPath).Length : 0;
+        string before = FixtureHost.ReadLog("legacy.log");
 
         SshConnectException? error = await ConnectFailureAsync(LegacyPort, PasswordAuth());
 
@@ -1487,7 +1485,8 @@ public sealed class LiveTests
         Assert.AreEqual("no common key exchange: server offers only diffie-hellman-group14-sha1", error.Message);
 
         await Task.Delay(150);
-        string appended = ReadFrom(logPath, before);
+        string after = FixtureHost.ReadLog("legacy.log");
+        string appended = after.Length >= before.Length ? after[before.Length..] : after;
         Assert.IsFalse(appended.Contains("userauth", StringComparison.OrdinalIgnoreCase), appended);
         Assert.IsFalse(appended.Contains("Accepted", StringComparison.Ordinal), appended);
     }

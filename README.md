@@ -22,8 +22,8 @@ cd fkshh
 
 `.\build.ps1 -NoTest` skips the tests. The result is a single `Ssh.App.exe` in
 the repository folder; copy it anywhere you like (it needs no installer and no
-.NET runtime on the machine that runs it). Without WSL, the tests that need
-the WSL test server are skipped, not failed.
+.NET runtime on the machine that runs it). Without WSL or the fixture
+container, the tests that need the test server are skipped, not failed.
 
 ![The connect screen: saved sessions on the left, every option of the connection on the right](documentation/images/connect-screen.png)
 
@@ -391,8 +391,9 @@ The full set of decisions is in [PLAN.md](PLAN.md).
   control inside it.
 - The .NET 11 SDK (`11.0.100` used here) to build, with git and network access
   the first time (SSH.NET is fetched and built with its patch).
-- WSL with an Ubuntu distribution for the live and acceptance tests; without
-  it they are **Inconclusive** or skipped, so `dotnet test` stays green.
+- WSL with an Ubuntu distribution, **or** the fixture container reached with
+  `SSH_FIXTURE_REMOTE`, for the live and acceptance tests; without either they
+  are **Inconclusive** or skipped, so `dotnet test` stays green.
 
 ### Build
 
@@ -417,14 +418,22 @@ dependency report are in [TOOLING.md](TOOLING.md).
 ### Tests
 
 ```powershell
+# WSL (the default):
 wsl.exe -e bash tests/sshd/up.sh     # the fixture; idempotent
 dotnet test tests/Ssh.Tests/Ssh.Tests.csproj -c Release
 wsl.exe -e bash tests/sshd/down.sh   # stops only what up.sh started
+
+# The fixture container:
+$env:SSH_FIXTURE_REMOTE = 'root@<container>'
+.\build.ps1 -Acceptance -Full
 ```
 
-The fixture runs in WSL: four sshd instances (2222–2225), an xrdp server
-(3390) and a Kerberos realm. Its instances, keys and password, the test
-switches and how to run a single test are in [TOOLING.md](TOOLING.md#tests).
+By default the fixture runs in WSL. With `SSH_FIXTURE_REMOTE` it runs in the
+container: `build.ps1` syncs `tests/sshd` over ssh, starts `up.sh`, copies the
+container's `out/` back for the tests, and sets `SSH_TEST_HOST`. Both modes
+provide four sshd instances (2222–2225), an xrdp server (3390) and a Kerberos
+realm. Its instances, keys and password, the test switches and how to run a
+single test are in [TOOLING.md](TOOLING.md#tests).
 
 The 551 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
@@ -589,8 +598,8 @@ src/Ssh.App/        the app: Session.cs (connection, auth, forwards, reconnect s
                     TerminalBridge.cs, PasteFilter.cs, SavedSession.cs, SavedPasswords.cs,
                     SshConfig.cs, AppSettings.cs, SessionView (a tab), SessionsPage,
                     SettingsPage, MainWindow, Theme.xaml
-tests/Ssh.Tests/    unit, live (WSL fixture) and acceptance (real exe) tests, Benchmarks
-tests/sshd/         the WSL fixture: up.sh, down.sh, four sshd configs, gss_client.sh/.py
+tests/Ssh.Tests/    unit, live (fixture) and acceptance (real exe) tests, Benchmarks
+tests/sshd/         the fixture: up.sh, down.sh, sync.ps1, four sshd configs, gss_client.sh/.py
 external/sshnet/    fkshh.patch, build.ps1: SSH.NET with Kerberos, agent and X11 forwarding
 documentation/      BENCHMARKS.md, images
 ```

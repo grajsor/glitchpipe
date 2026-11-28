@@ -77,7 +77,7 @@ public sealed class Benchmarks
     [ClassInitialize]
     public static void ClassInitialize(TestContext context)
     {
-        if (Environment.GetEnvironmentVariable("SSH_BENCH") != "1")
+        if (Environment.GetEnvironmentVariable("SSH_BENCH") != "1" || FixtureHost.Remote is not null)
         {
             return;
         }
@@ -136,6 +136,11 @@ public sealed class Benchmarks
         if (Environment.GetEnvironmentVariable("SSH_BENCH") != "1")
         {
             Assert.Inconclusive("set SSH_BENCH=1 to run the benchmarks (they open windows and take minutes)");
+        }
+
+        if (FixtureHost.Remote is not null)
+        {
+            Assert.Inconclusive("the benchmarks run against the WSL fixture only; SSH_FIXTURE_REMOTE is set");
         }
     }
 

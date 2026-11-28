@@ -3,8 +3,9 @@
 Every behaviour in [PLAN.md](PLAN.md), and the test that proves it. Almost all
 of it is automated; the short list at the end needs a person.
 
-The acceptance tests start the real `Ssh.App.exe` against the WSL sshd
-fixture and work through UI Automation (the WPF controls, the native dialogs,
+The acceptance tests start the real `Ssh.App.exe` against the sshd fixture
+(WSL, or the container with `SSH_FIXTURE_REMOTE`) and work through UI
+Automation (the WPF controls, the native dialogs,
 the terminal's text), window messages posted to the app's own terminal window
 (typing and clicks) and captures of that window (exact colours). They send no
 OS keystrokes or mouse input and never change a system setting, so they don't
@@ -17,6 +18,10 @@ type while they run.
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
 .\build.ps1 -Acceptance               # build, publish, then the 84 non-Regression acceptance tests
 .\build.ps1 -Acceptance -Full         # all 100, with the 16 long-running core tests
+
+# Against the fixture container:
+$env:SSH_FIXTURE_REMOTE = 'root@<container>'
+.\build.ps1 -Acceptance -Full
 ```
 
 The two tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
@@ -72,9 +77,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A refused key switches to password and asks, like ssh(1) | `A_refused_key_asks_for_the_password_like_ssh` |
 | A saved password connects without asking; a refused one says `the server refused the saved password` and waits | `Saved_password_connects_and_a_refused_one_asks` |
 | Edit in the drawer fills the form; an RDP session keeps its `rdp` block and moves its saved password to the new `rdp:` target with its host; an SSH session moves its password with its port; key auth forgets it | `Editing_an_rdp_session_keeps_its_settings_and_moves_its_password` |
-| Kerberos logs in with `gssapi-with-mic` and sshd checks the MIC; a principal not allowed for the user is refused; a context error reaches the message; a server without Kerberos says so | `LiveTests.Kerberos_…` (MIT GSS-API in WSL) |
+| Kerberos logs in with `gssapi-with-mic` and sshd checks the MIC; a principal not allowed for the user is refused; a context error reaches the message; a server without Kerberos says so | `LiveTests.Kerberos_…` (MIT GSS-API in WSL or the container) |
 | The form offers `kerberos`, with neither key nor password; against the fixture SSPI's own failure reaches the message line; `delegate kerberos ticket` is saved | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
-| A delegated ticket reaches the server (`klist` there shows sshtest's `krbtgt`); without delegation the server has none | `LiveTests.Kerberos_delegation_gives_the_server_a_ticket_only_when_asked` (MIT GSS-API in WSL) |
+| A delegated ticket reaches the server (`klist` there shows sshtest's `krbtgt`); without delegation the server has none | `LiveTests.Kerberos_delegation_gives_the_server_a_ticket_only_when_asked` (MIT GSS-API in WSL or the container) |
 
 ## Connecting
 

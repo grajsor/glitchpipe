@@ -10,6 +10,9 @@
 # The terminal-native tests run first alone: their native terminal windows
 # disturb the RDP size tests when concurrent. The other unit/live tests overlap
 # the acceptance suite; the fixture-stopping tests run last.
+# With SSH_FIXTURE_REMOTE=user@host, the fixture phase syncs tests/sshd over
+# ssh, runs up.sh there, imports its out/, and sets SSH_TEST_HOST; otherwise
+# the fixture is WSL as before.
 # The exe is self-contained single-file win-x64 (see TOOLING.md "Publish" for why
 # IncludeAllContentForSelfExtract is required on .NET 11 WPF).
 param(
@@ -29,6 +32,7 @@ $timings = [System.Collections.Generic.List[object]]::new()
 $total = [System.Diagnostics.Stopwatch]::StartNew()
 $script:target = $null
 $script:updateJob = $null
+$script:setTestHost = $false
 
 function Invoke-Phase {
     param([string]$Name, [scriptblock]$Body)
@@ -137,25 +141,64 @@ if ($Acceptance) {
             # fixture must be up before both processes start: the live tests do
             # not start it themselves, and starting it here also proves it is up.
             Invoke-Phase 'fixture' {
-                # up.sh is idempotent but takes about 2 s; when every port already
-                # answers there is nothing to start, and the tests connect anyway.
-                $open = $true
-                foreach ($port in 2222, 2223, 2224, 2225, 3390) {
-                    try {
-                        $probe = [System.Net.Sockets.TcpClient]::new()
-                        $probe.Connect('127.0.0.1', $port)
-                        $probe.Dispose()
-                    }
-                    catch {
-                        $open = $false
-                        break
-                    }
-                }
+                $remote = $env:SSH_FIXTURE_REMOTE
+                if ($remote) {
+                    # Container mode: sync the scripts and unit, start the
+                    # fixture over ssh, then bring its out/ back for the tests.
+                    & (Join-Path $PSScriptRoot 'tests\sshd\sync.ps1')
+                    if ($LASTEXITCODE -ne 0) { throw "the fixture sync failed ($LASTEXITCODE)" }
 
-                if (-not $open) {
-                    $fixture = & wsl.exe -e bash tests/sshd/up.sh 2>&1
+                    $key = Join-Path $PSScriptRoot '.fixture-host\id_ed25519'
+                    $known = Join-Path $PSScriptRoot '.fixture-host\known_hosts'
+                    $sshArgs = @(
+                        '-i', $key,
+                        '-o', 'IdentitiesOnly=yes',
+                        '-o', "UserKnownHostsFile=$known",
+                        '-o', 'StrictHostKeyChecking=accept-new',
+                        '-o', 'BatchMode=yes'
+                    )
+                    # Stop the old daemons first: a .conf-only sync must not be
+                    # tested against a process started from the previous copy.
+                    $fixture = & ssh.exe @sshArgs $remote 'bash /srv/shh/tests/sshd/down.sh >/dev/null 2>&1 || true; bash /srv/shh/tests/sshd/up.sh' 2>&1
                     if (($fixture -join "`n") -notmatch 'fixture is up') {
-                        throw "the fixture did not start: $($fixture -join ' ')"
+                        throw "the fixture container did not start: $($fixture -join ' ')"
+                    }
+
+                    $localOut = Join-Path $PSScriptRoot 'tests\sshd\out'
+                    Remove-Item $localOut -Recurse -Force -ErrorAction SilentlyContinue
+                    & scp.exe -r -i $key -o 'IdentitiesOnly=yes' -o "UserKnownHostsFile=$known" -o 'BatchMode=yes' "${remote}:/srv/shh/tests/sshd/out" (Join-Path $PSScriptRoot 'tests\sshd')
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "copying the fixture out/ failed ($LASTEXITCODE)"
+                    }
+
+                    if (-not $env:SSH_TEST_HOST) {
+                        $env:SSH_TEST_HOST = ($remote -split '@')[-1]
+                        $script:setTestHost = $true
+                    }
+
+                    Write-Host "fixture: container at $($env:SSH_TEST_HOST); out/ copied locally"
+                }
+                else {
+                    # up.sh is idempotent but takes about 2 s; when every port already
+                    # answers there is nothing to start, and the tests connect anyway.
+                    $open = $true
+                    foreach ($port in 2222, 2223, 2224, 2225, 3390) {
+                        try {
+                            $probe = [System.Net.Sockets.TcpClient]::new()
+                            $probe.Connect('127.0.0.1', $port)
+                            $probe.Dispose()
+                        }
+                        catch {
+                            $open = $false
+                            break
+                        }
+                    }
+
+                    if (-not $open) {
+                        $fixture = & wsl.exe -e bash tests/sshd/up.sh 2>&1
+                        if (($fixture -join "`n") -notmatch 'fixture is up') {
+                            throw "the fixture did not start: $($fixture -join ' ')"
+                        }
                     }
                 }
 
@@ -209,6 +252,9 @@ if ($Acceptance) {
         # SSH_FIXTURE_UP is this run's word only; left set, it would tell a
         # later test run in the same shell that the fixture is up.
         Remove-Item Env:SSH_ACCEPTANCE, Env:SSH_ACCEPTANCE_EXE, Env:SSH_FIXTURE_UP -ErrorAction SilentlyContinue
+        if ($script:setTestHost) {
+            Remove-Item Env:SSH_TEST_HOST -ErrorAction SilentlyContinue
+        }
     }
 }
 

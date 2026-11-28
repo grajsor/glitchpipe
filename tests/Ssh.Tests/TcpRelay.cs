@@ -26,9 +26,9 @@ public sealed class TcpRelay : IAsyncDisposable
     private bool _disposed;
     private volatile bool _frozen;
 
-    /// <summary>Listens on a free loopback port and relays to 127.0.0.1:<paramref name="upstreamPort"/>.</summary>
+    /// <summary>Listens on a free loopback port and relays to the fixture's <paramref name="upstreamPort"/>.</summary>
     public TcpRelay(int upstreamPort, bool holdUpstream = false)
-        : this("127.0.0.1", upstreamPort, holdUpstream)
+        : this(FixtureHost.Address, upstreamPort, holdUpstream)
     {
     }
 
