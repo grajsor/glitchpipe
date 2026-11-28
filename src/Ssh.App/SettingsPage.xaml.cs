@@ -34,6 +34,7 @@ public partial class SettingsPage : UserControl
         ScrollToBottomOnInputCheck.IsChecked = AppSettings.Current.ScrollToBottomOnInput;
         AgentForwardingCheck.IsChecked = AppSettings.Current.AgentForwarding;
         WordDelimitersField.Text = AppSettings.Current.WordDelimiters;
+        ClickDriftField.Text = AppSettings.Current.ClickDriftPixels.ToString(CultureInfo.InvariantCulture);
         RightClickPastesCheck.IsChecked = AppSettings.Current.RightClickPastes;
         EditMultiLinePasteCheck.IsChecked = AppSettings.Current.EditMultiLinePaste;
         ShowMessage(string.Empty, "Dim");
@@ -78,6 +79,9 @@ public partial class SettingsPage : UserControl
                 ? scrollback
                 : -1,
             WordDelimiters = WordDelimitersField.Text,
+            ClickDriftPixels = int.TryParse(ClickDriftField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int drift)
+                ? drift
+                : -1,
             ScrollToBottomOnInput = ScrollToBottomOnInputCheck.IsChecked == true,
             AgentForwarding = AgentForwardingCheck.IsChecked == true,
             RightClickPastes = RightClickPastesCheck.IsChecked == true,
@@ -92,6 +96,7 @@ public partial class SettingsPage : UserControl
             (error.StartsWith("keepalive", StringComparison.Ordinal) ? KeepAliveDefaultField
                 : error.StartsWith("scrollback", StringComparison.Ordinal) ? ScrollbackLinesField
                 : error.StartsWith("word", StringComparison.Ordinal) ? WordDelimitersField
+                : error.StartsWith("click drift", StringComparison.Ordinal) ? ClickDriftField
                 : TerminalFontSizeField).Focus();
             return;
         }

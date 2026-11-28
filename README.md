@@ -255,7 +255,8 @@ connected tabs; Escape or a click outside the card drops unsaved changes.
 | keepalive | 30 s (0 off, up to 3600) | keepalive |
 | compression | off | compression |
 | word delimiters | SecureCRT's: everything but letters, digits and `_` (**Default** puts them back); a space alone makes `pi5.lan:22/x-y` one word | – |
-| right-click pastes | off: `Shift`+right-click pastes | – |
+| click drift | 5 px (0–50): how far the pointer may move during a click, or between a double-click's two presses, and still count as a click, not a drag | – |
+| right-click pastes | on: a plain right-click pastes; `Shift`+right-click always does | – |
 | edit a paste with line breaks | on: the paste box | – |
 
 ### When the connection drops
@@ -334,7 +335,7 @@ and a folder, and they are imported in one go.
 | | |
 |---|---|
 | Copy | at once, as in SecureCRT: double-click or `Shift`+click copies a word, a drag copies what it selects (`Shift`+drag in programs that use the mouse, like tmux); `Ctrl+Shift+C` copies the selection. What ends a word is a setting |
-| Paste | `Shift`+right-click, `Ctrl+Shift+V` or `Shift+Insert`. A right press while text is still marked copies it and clears the marker instead; the next press pastes. Text with more than one line opens the **paste box** first: change it, then **Paste** (`Ctrl+Enter`) or **Cancel** (`Esc`). It is bracketed when the program asks for it, so nothing runs before you press Enter |
+| Paste | right-click (plain by default, and with `Shift`), `Ctrl+Shift+V` or `Shift+Insert`. A right press while text is still marked copies it and clears the marker instead; the next press pastes. Text with more than one line opens the **paste box** first: change it, then **Paste** (`Ctrl+Enter`) or **Cancel** (`Esc`). It is bracketed when the program asks for it, so nothing runs before you press Enter |
 | Font size | `Ctrl` with plus/minus (numpad or main row) or `Ctrl`+wheel; `Ctrl+0` resets; per tab, not saved |
 | Tabs | `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch, `Alt+1` … `Alt+9` go to that tab; × on a tab closes it; right-click a tab to duplicate it |
 | Disconnect | `exit` (the connect screen comes back), or × on the tab |
@@ -492,7 +493,7 @@ isolation and switches").
   (mouse tracking and encoding, bracketed paste, the alternate screen) and
   sees every mouse message for the terminal window before the control does.
 - **Mouse reporting:** programs that enabled it get the events.
-- **Paste:** Shift+right-click and `Ctrl+Shift+V` paste through fkshh, with
+- **Paste:** right-click (plain, and with Shift) and `Ctrl+Shift+V` paste through fkshh, with
   bracketed-paste markers when the program asked for them. The clipboard is
   filtered like Windows Terminal (C0/C1 controls and DEL except tab/CR/LF,
   LF folded to CR), so pasted text cannot carry an escape or a marker.

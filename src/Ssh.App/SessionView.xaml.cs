@@ -2623,13 +2623,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 }
 
                 IntPtr point = msg.lParam;
-                bool copy = _gestureClicks >= 2 || Distance(point, _gestureStart) > 3;
+                int drift = AppSettings.Current.ClickDriftPixels;
+                bool copy = _gestureClicks >= 2 || Distance(point, _gestureStart) > drift;
                 if (copy)
                 {
                     _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, CopySelection);
                 }
 
-                if (shiftGesture && _gestureClicks == 1 && Distance(point, _gestureStart) <= 3)
+                if (shiftGesture && _gestureClicks == 1 && Distance(point, _gestureStart) <= drift)
                 {
                     // A single Shift+click picks the word, once it is clear no
                     // second click (a Shift+double-click) follows. A double-click
@@ -2670,7 +2671,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private int CountClicks(MSG msg, bool doubleClick)
     {
         int clicks = doubleClick ||
-            (unchecked(msg.time - _lastDownTime) <= GetDoubleClickTime() && Distance(msg.lParam, _lastDownPoint) <= 4)
+            (unchecked(msg.time - _lastDownTime) <= GetDoubleClickTime() &&
+             Distance(msg.lParam, _lastDownPoint) <= AppSettings.Current.ClickDriftPixels)
             ? _gestureClicks + 1
             : 1;
         _lastDownTime = msg.time;

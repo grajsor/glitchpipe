@@ -81,6 +81,19 @@ public sealed class AppSettingsTests
     }
 
     [TestMethod]
+    public void Click_drift_defaults_to_five_and_has_bounds()
+    {
+        Assert.AreEqual(5, new AppSettings().ClickDriftPixels);
+        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { ClickDriftPixels = 0 }, out _));
+        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { ClickDriftPixels = 50 }, out _));
+        foreach (int value in new[] { -1, 51 })
+        {
+            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { ClickDriftPixels = value }, out string error));
+            Assert.AreEqual("click drift must be 0–50 pixels", error);
+        }
+    }
+
+    [TestMethod]
     public void Scroll_to_bottom_defaults_on_and_round_trips()
     {
         Assert.IsTrue(new AppSettings().ScrollToBottomOnInput);
@@ -219,7 +232,7 @@ public sealed class AppSettingsTests
     public void Copy_and_paste_defaults_are_securecrt_like_and_checked()
     {
         var defaults = new AppSettings();
-        Assert.IsFalse(defaults.RightClickPastes, "Shift+right-click pastes; a plain one does not");
+        Assert.IsTrue(defaults.RightClickPastes, "a plain right-click pastes by default");
         Assert.IsTrue(defaults.EditMultiLinePaste, "a multi-line paste is shown first");
         Assert.IsFalse(defaults.WordDelimiters.Any(char.IsLetterOrDigit), "letters and digits make words");
         Assert.IsFalse(defaults.WordDelimiters.Contains('_', StringComparison.Ordinal), "so does _");
