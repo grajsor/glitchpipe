@@ -964,9 +964,11 @@ internal sealed class AppDriver : IAsyncDisposable
 
             _ = SetKeyboardState(state);
             await Task.Delay(50);
-            // Post to the app's own window: WPF's PreviewKeyDown sees it even
-            // when the native terminal has the focus, and no OS key is sent.
-            IntPtr target = hwnd;
+            IntPtr target = GetFocus();
+            if (target == IntPtr.Zero)
+            {
+                target = hwnd;
+            }
             nint scan = (nint)MapVirtualKey((uint)virtualKey, 0);
             nint down = (nint)(1 | (scan << 16));
             nint up = (nint)(1 | (scan << 16) | 0xC0000000L);

@@ -2506,6 +2506,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             // the focus only while it is shown, and an arrow never moves it.
             else if (msg.message == WmKeyDown && (int)(long)msg.wParam is >= VkPrior and <= VkDown)
             {
+                // Ctrl+Shift+PageUp/PageDown are the tab-move chords; leaving
+                // them unhandled lets WPF see them. Every other navigation
+                // key (and PageUp/PageDown with another modifier) is the shell's.
+                if ((int)(long)msg.wParam is VkPrior or VkNext &&
+                    (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) ==
+                    (ModifierKeys.Control | ModifierKeys.Shift))
+                {
+                    return;
+                }
+
                 handled = true;
                 _ = TranslateMessage(ref msg);
                 _ = DispatchMessage(ref msg);
@@ -2578,6 +2588,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return;
 
             case WmLButtonDown:
+                FocusTerminal();
                 _singleShiftClick?.Stop(); // a second click: not a single Shift+click after all
                 _gestureClicks = CountClicks(msg, doubleClick);
                 _gestureStart = msg.lParam;
@@ -2783,6 +2794,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private const int MkControl = 0x8;
     private const int VkTab = 0x09;
     private const int VkPrior = 0x21;
+    private const int VkNext = 0x22;
     private const int VkDown = 0x28;
     private const int VkInsert = 0x2D;
     private const int VkV = 0x56;

@@ -1146,7 +1146,10 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(20),
             "the three names");
 
-        AppDriver.Click(app.Pills()[0]);
+        Term first = await app.ActiveTerminalAsync();
+        await first.MouseAsync(Term.WmLButtonDown, 20, 20, 1);
+        await first.MouseAsync(Term.WmLButtonUp, 20, 20, 0);
+        await AppDriver.WaitAsync(() => app.FocusedHwnd() == first.Hwnd, Short, "the terminal has the keyboard");
         await app.ChordAsync(0x22, ctrl: true, shift: true); // PageDown
         await AppDriver.WaitAsync(
             () => string.Join(",", app.PillNames()) == "b tab,a tab,c tab",
