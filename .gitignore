@@ -2,6 +2,7 @@ bin/
 obj/
 artifacts/
 tests/sshd/out/
+.fixture-host/
 *.user
 /Ssh.App.exe
 external/sshnet/packages/
