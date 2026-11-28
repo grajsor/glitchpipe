@@ -38,7 +38,7 @@ and [README.md](README.md) is for people using the app.
   `tests\Ssh.Tests\bin\Release\net11.0-windows\testhost.exe`. Loopback is
   exempt. Publish with `.\build.ps1 -NoTest -NoUpdateCheck` before anything
   that leaves the machine.
-- **Test hosts on the LAN:** a Windows 11 Enterprise VM (`192.0.2.1`,
+- **Test hosts on the LAN:** a Windows 11 Enterprise VM (`RDP_VM_HOST`,
   computer `DESKTOP-V4HE6KQ`, a local test account) for the
   [Windows host tests](#windows-host-tests), and a Raspberry Pi (user `bmr`,
   key login) that reaches the VM and serves as an SSH jump host or an ad-hoc
