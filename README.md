@@ -406,9 +406,10 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
 builds the solution, runs the unit/live tests, then publishes the single-file
 exe and copies it to the repository root as `Ssh.App.exe` (gitignored). With
-`-Acceptance` the unit/live tests run first after the publish, then the UI
-tests on their own, so another test process is never using the desktop at the
-same time; the two tests that stop the fixture run last in their own process. After that, a plain
+`-Acceptance` the terminal-native tests run first on their own (their native
+terminal windows disturbed the RDP size tests when concurrent), then the rest
+of the unit/live suite runs behind the UI tests; the two tests that stop the
+fixture run last in their own process. After that, a plain
 `dotnet build ssh.slnx -c Release` works too. The build has no warnings:
 warnings are errors. What each step does, publishing by hand and the
 dependency report are in [TOOLING.md](TOOLING.md).
