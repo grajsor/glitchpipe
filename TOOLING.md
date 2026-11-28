@@ -232,6 +232,16 @@ assertions fail; see [Machines](#machines). A disconnected one fails the
 native-dialog tests. Tests only see public types: there is no
 `InternalsVisibleTo`, so a type a test needs is public.
 
+File dialogs: `SaveAsAsync` and `PickKeyAsync` set the name through UI
+Automation and commit it with **Enter in the name box**, which the dialog's own
+message loop turns into its Save or Open button. Clicking Open or Save through
+UI Automation takes the list's selected item instead of the text set through
+UI Automation on build 26300 (measured 2026-11-28: Open picked the highlighted
+`id_ed25519.pub`), and a posted `WM_COMMAND IDOK` is ignored by the build VM's
+26300. Enter commits the box on both builds. `SaveAsAsync` waits for the file
+and fails with the name actually saved; `PickKeyAsync` fails unless the app
+shows the picked path.
+
 ### Gate timings
 
 `.\build.ps1 -Acceptance -Full` with 102 acceptance and 551 unit/live tests,

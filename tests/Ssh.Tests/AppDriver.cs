@@ -685,11 +685,11 @@ internal sealed class AppDriver : IAsyncDisposable
             new PropertyCondition(AutomationElement.AutomationIdProperty, "1148")))
             ?? throw new InvalidOperationException("the file dialog has no file name box");
         ((ValuePattern)name.GetCurrentPattern(ValuePattern.Pattern)).SetValue(path);
-        // Open is a button, a split button or (while the folder loads) a pane,
-        // depending on the moment: press the dialog's own OK (WM_COMMAND IDOK)
-        // instead, a message to the app's own window.
-        _ = PostMessage(new IntPtr(dialog.Current.NativeWindowHandle), 0x0111, 1, 0);
+        await CommitDialogAsync(name);
         await WaitAsync(() => Dialog() is null, TimeSpan.FromSeconds(10), "the file dialog to close");
+
+        string shown = browseButton == "ImportBrowseButton" ? Text("ImportPathText") : ComboSelection("KeyPathField");
+        Assert.AreEqual(path, shown, $"the app shows '{shown}' after picking '{path}'");
     }
 
     /// <summary>
@@ -698,6 +698,8 @@ internal sealed class AppDriver : IAsyncDisposable
     /// </summary>
     public async Task SaveAsAsync(string path, string button)
     {
+        string directory = Path.GetDirectoryName(path) ?? Directory_;
+        string[] before = Directory.Exists(directory) ? Directory.GetFiles(directory) : [];
         Invoke(button);
         AutomationElement dialog = await WaitDialogAsync(TimeSpan.FromSeconds(10));
         await AssertDialogOnTopAsync(dialog);
@@ -719,8 +721,43 @@ internal sealed class AppDriver : IAsyncDisposable
             },
             TimeSpan.FromSeconds(10),
             "the file name in the save dialog");
-        _ = PostMessage(new IntPtr(dialog.Current.NativeWindowHandle), 0x0111, 1, 0);
+        await CommitDialogAsync(name);
         await WaitAsync(() => Dialog() is null, TimeSpan.FromSeconds(10), "the save dialog to close");
+
+        // A dialog that keeps its own default name, or ignores the text set
+        // through UI Automation, must fail here with what it did save instead.
+        // The app writes the file after the dialog closes, so wait for it.
+        await WaitAsync(
+            () => File.Exists(path) || (Directory.Exists(directory) && Directory.GetFiles(directory).Except(before).Any()),
+            TimeSpan.FromSeconds(10),
+            $"the save dialog to save '{path}'");
+        string other = Directory.Exists(directory)
+            ? Directory.GetFiles(directory).Except(before).FirstOrDefault() ?? string.Empty
+            : string.Empty;
+        Assert.IsTrue(
+            File.Exists(path),
+            other.Length > 0
+                ? $"the save dialog saved '{other}' instead of '{path}'"
+                : $"the save dialog did not save '{path}'");
+    }
+
+    /// <summary>
+    /// Commits the file name the way a user does: Enter in the name box, which
+    /// the dialog's own message loop turns into its default button. Clicking
+    /// Open or Save through UI Automation instead takes the list's selected
+    /// item, not the text set through UI Automation, on this Windows build
+    /// (measured 2026-11-28: Open picked the highlighted <c>id_ed25519.pub</c>),
+    /// and a posted WM_COMMAND IDOK is ignored by the build VM's 26300. Enter
+    /// commits the box on both.
+    /// </summary>
+    private static async Task CommitDialogAsync(AutomationElement nameBox)
+    {
+        nameBox.SetFocus();
+        IntPtr hwnd = new(nameBox.Current.NativeWindowHandle);
+        _ = PostMessage(hwnd, 0x0100, 0x0D, 0x001C0001); // WM_KEYDOWN VK_RETURN
+        await Task.Delay(30);
+        _ = PostMessage(hwnd, 0x0101, 0x0D, unchecked((nint)0xC01C0001)); // WM_KEYUP VK_RETURN
+        await Task.Delay(30);
     }
 
     /// <summary>The file name box: id 1001 in a Save dialog, 1148 in an Open dialog.</summary>
