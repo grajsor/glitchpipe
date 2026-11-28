@@ -86,13 +86,13 @@ publishes the single-file exe, checks the publish folder holds
 exactly one `.exe`, copies it to the repository root as `Ssh.App.exe`
 (gitignored), sets it to Medium integrity and prints its size. With
 `-Acceptance` it next checks the fixture (a port probe; `up.sh` only when a
-port is closed), then runs the acceptance tests against that exe: all of them
-in one `dotnet test` when `-NoTest` is given, otherwise in the foreground while
-the unit/live suite runs in the background (`TestCategory!=Acceptance` there;
-the live tests never stop the fixture). With `-Full`, after those overlapped
-runs, the tests that stop and restart the fixture (the five-tab and lost
-connection tests, and the two reconnect-secret tests) run in their own
-`dotnet test` process, so the live tests never see the fixture down. The
+port is closed), then runs the unit/live suite (`TestCategory!=Acceptance`;
+the live tests never stop the fixture) and, after it has finished, the
+acceptance tests against that exe. The two suites do not overlap: the UI run
+owns the desktop while it runs. With `-Full`, the tests that stop and restart
+the fixture (the five-tab and lost connection tests, and the two
+reconnect-secret tests) then run in their own `dotnet test` process, so the
+live tests never see the fixture down. The
 dependency report runs in the background from the start of the acceptance phase
 and is printed at the end. A table of phase wall times is printed last, also
 when a phase fails (`SSH_TRX` writes TRX files; see [Tests](#tests)). Every

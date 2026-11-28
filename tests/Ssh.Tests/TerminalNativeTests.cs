@@ -87,7 +87,12 @@ public sealed class TerminalNativeTests
         long start = Process.GetCurrentProcess().PrivateMemorySize64;
         using var host = Host.Start(history);
         long empty = Process.GetCurrentProcess().PrivateMemorySize64;
-        host.Output(string.Join("\r\n", Enumerable.Repeat(new string('x', 120), history + 30)) + "\r\n");
+        for (int written = 0; written < history + 30; written += 1_000)
+        {
+            int count = Math.Min(1_000, history + 30 - written);
+            host.Output(string.Join("\r\n", Enumerable.Repeat(new string('x', 120), count)) + "\r\n");
+        }
+
         Thread.Sleep(2_000);
         long full = Process.GetCurrentProcess().PrivateMemorySize64;
         TestContext.WriteLine(

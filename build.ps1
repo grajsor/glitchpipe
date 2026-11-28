@@ -4,8 +4,8 @@
 #   .\build.ps1              # build, the unit/live tests, then publish .\Ssh.App.exe
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-#   .\build.ps1 -Acceptance        # then the 83 non-Regression UI acceptance tests (opens windows)
-#   .\build.ps1 -Acceptance -Full  # all 99, with the 16 long-running core tests
+#   .\build.ps1 -Acceptance        # then the 84 non-Regression UI acceptance tests (opens windows)
+#   .\build.ps1 -Acceptance -Full  # all 100, with the 16 long-running core tests
 #
 # The exe is self-contained single-file win-x64 (see TOOLING.md "Publish" for why
 # IncludeAllContentForSelfExtract is required on .NET 11 WPF).
@@ -166,25 +166,16 @@ if ($Acceptance) {
                 "$filter&Name!=Reconnect_asks_for_the_passphrase&Name!=Reconnect_asks_for_the_proxy_password"
             }
 
-            Invoke-Phase 'tests (overlap)' {
-                $consoleDir = Join-Path $PSScriptRoot 'artifacts\faster-suite'
-                New-Item -ItemType Directory -Force $consoleDir | Out-Null
-                $unitOut = Join-Path $consoleDir 'unit-live.console.log'
-                $unitErr = Join-Path $consoleDir 'unit-live.console.err'
+            Invoke-Phase 'unit and live' {
                 $unitTrx = @(Get-TestArgs 'unit-live')
-                $unitArgs = @('test', 'ssh.slnx', '-c', 'Release', '--no-build', '--filter', 'TestCategory!=Acceptance') + $unitTrx
-                $unit = Start-Process dotnet -ArgumentList $unitArgs -WorkingDirectory $PSScriptRoot `
-                    -NoNewWindow -PassThru -RedirectStandardOutput $unitOut -RedirectStandardError $unitErr
+                dotnet test ssh.slnx -c Release --no-build --filter 'TestCategory!=Acceptance' @unitTrx
+                if ($LASTEXITCODE -ne 0) { throw "unit/live tests failed ($LASTEXITCODE)" }
+            }
 
+            Invoke-Phase 'acceptance' {
                 $trx = @(Get-TestArgs 'acceptance')
                 dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter $overlapFilter @trx
-                $acceptanceCode = $LASTEXITCODE
-
-                $unit.WaitForExit()
-                Get-Content $unitOut -Tail 3 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
-                Get-Content $unitErr -Tail 6 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
-                if ($unit.ExitCode -ne 0) { throw "unit/live tests failed ($($unit.ExitCode))" }
-                if ($acceptanceCode -ne 0) { throw "acceptance tests failed ($acceptanceCode)" }
+                if ($LASTEXITCODE -ne 0) { throw "acceptance tests failed ($LASTEXITCODE)" }
             }
 
             if ($Full) {

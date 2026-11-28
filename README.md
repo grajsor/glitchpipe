@@ -399,16 +399,16 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # build, run the unit/live tests, publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 83 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 99, with the 16 long-running core tests
+.\build.ps1 -Acceptance        # then the 84 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 100, with the 16 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
 builds the solution, runs the unit/live tests, then publishes the single-file
 exe and copies it to the repository root as `Ssh.App.exe` (gitignored). With
-`-Acceptance` the unit/live tests run behind the UI tests instead, after the
-publish, and the two tests that stop the fixture run last in their own
-process. After that, a plain
+`-Acceptance` the unit/live tests run first after the publish, then the UI
+tests on their own, so another test process is never using the desktop at the
+same time; the two tests that stop the fixture run last in their own process. After that, a plain
 `dotnet build ssh.slnx -c Release` works too. The build has no warnings:
 warnings are errors. What each step does, publishing by hand and the
 dependency report are in [TOOLING.md](TOOLING.md).
@@ -425,7 +425,7 @@ The fixture runs in WSL: four sshd instances (2222–2225), an xrdp server
 (3390) and a Kerberos realm. Its instances, keys and password, the test
 switches and how to run a single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 550 unit and live tests cover `known_hosts`, the allow-list as
+The 551 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
@@ -443,7 +443,7 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 99 acceptance tests (`TestCategory=Acceptance`, only with
+The 100 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The
