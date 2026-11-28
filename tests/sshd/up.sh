@@ -57,6 +57,15 @@ fi
 PASS="$(cat "$PASS_FILE")"
 printf 'sshtest:%s\n' "$PASS" | sudo chpasswd
 
+# The fixture's shell must be UTF-8: vim, printf's \u escapes and the
+# wide-character terminal test all depend on it. The containers have no
+# LANG by default; WSL supplied one.
+for rc in .bashrc .profile; do
+  if ! sudo grep -q '^export LANG=C.UTF-8' "/home/sshtest/$rc" 2>/dev/null; then
+    printf '%s\n' 'export LANG=C.UTF-8' | sudo tee -a "/home/sshtest/$rc" >/dev/null
+  fi
+done
+
 # --- 3. keys ---------------------------------------------------------------
 genkey() { # genkey <path> <type> <bits|"" > <passphrase>
   local path=$1 type=$2 bits=$3 pass=$4

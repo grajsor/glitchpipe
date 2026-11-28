@@ -313,12 +313,12 @@ public sealed partial class AcceptanceTests
         app.Invoke("ConnectButton");
         AutomationElement dialog = await app.WaitDialogAsync(Short);
         string question = AppDriver.DialogText(dialog);
-        StringAssert.Contains(question, "first connection to [{FixtureHost.Address}]:2222 · ED25519 SHA256:");
+        StringAssert.Contains(question, $"first connection to [{FixtureHost.Address}]:2222 · ED25519 SHA256:");
         StringAssert.Contains(question, "trust and remember?");
         Assert.IsTrue(AppDriver.DialogButton(dialog, "No").Current.HasKeyboardFocus, "No must be the default button");
         AppDriver.Click(AppDriver.DialogButton(dialog, "No"));
         await AppDriver.WaitAsync(() => app.Text("MessageLine").Contains("was not trusted", StringComparison.Ordinal), Short, "the not-trusted message");
-        Assert.AreEqual("host key for [{FixtureHost.Address}]:2222 was not trusted", app.Text("MessageLine"));
+        Assert.AreEqual($"host key for [{FixtureHost.Address}]:2222 was not trusted", app.Text("MessageLine"));
         Assert.IsFalse(File.Exists(app.KnownHostsPath), "declining must not write known_hosts");
 
         // Every key type connects; only the first connection asks.
@@ -336,7 +336,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, app.HostKeyPrompts, "a remembered key must not ask again");
         string[] lines = File.ReadAllLines(app.KnownHostsPath);
         Assert.AreEqual(1, lines.Length);
-        StringAssert.StartsWith(lines[0], "[{FixtureHost.Address}]:2222 ssh-ed25519 ");
+        StringAssert.StartsWith(lines[0], $"[{FixtureHost.Address}]:2222 ssh-ed25519 ");
 
         // A new tab to the same host does not ask either.
         app.Invoke("NewTabButton");
@@ -400,7 +400,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(app.KnownHostsPath, $"[{FixtureHost.Address}]:2222 ssh-ed25519 {Convert.ToBase64String(other)}\n");
 
         _ = await app.ConnectAsync(Modern, password: Password, expectConnected: false);
-        StringAssert.StartsWith(app.Text("MessageLine"), "host key changed for [{FixtureHost.Address}]:2222 — server sent ED25519 SHA256:");
+        StringAssert.StartsWith(app.Text("MessageLine"), $"host key changed for [{FixtureHost.Address}]:2222 — server sent ED25519 SHA256:");
         StringAssert.Contains(app.Text("MessageLine"), ", stored SHA256:");
         Assert.AreEqual(0, app.HostKeyPrompts);
 
@@ -428,7 +428,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("ConnectButton");
         AutomationElement dialog = await app.WaitDialogAsync(Short);
         string text = AppDriver.DialogText(dialog);
-        StringAssert.Contains(text, "known_hosts has ECDSA for [{FixtureHost.Address}]:2222, but the server sent a new ED25519 key SHA256:");
+        StringAssert.Contains(text, $"known_hosts has ECDSA for [{FixtureHost.Address}]:2222, but the server sent a new ED25519 key SHA256:");
         StringAssert.Contains(text, "trust and remember?");
         Assert.IsFalse(text.Contains("first connection", StringComparison.Ordinal), "this is not a first connection");
         Assert.IsTrue(AppDriver.DialogButton(dialog, "No").Current.HasKeyboardFocus, "No must be the default button");
