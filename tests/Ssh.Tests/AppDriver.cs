@@ -844,9 +844,13 @@ internal sealed class AppDriver : IAsyncDisposable
         {
             try
             {
-                // WTSINFOEX_LEVEL1: level (4), session id (4), state (4), flags (4).
-                // WTS_SESSIONSTATE_LOCK is 0 (the enum is intentionally inverted).
-                return Marshal.ReadInt32(buffer, 12) == 0;
+                // WTSINFOEXW: Level (4), then the 8-byte-aligned WTSINFOEX_LEVEL1:
+                // 4 bytes of padding, SessionId (offset 8), SessionState (12),
+                // SessionFlags (16). Offset 12 is the connect state, where 0 is
+                // WTSActive: reading it called every active session locked
+                // (measured 2026-11-28 on an unlocked console: 12 = 0, 16 = 1).
+                // WTS_SESSIONSTATE_LOCK is 0 and WTS_SESSIONSTATE_UNLOCK is 1.
+                return Marshal.ReadInt32(buffer, 16) == 0;
             }
             finally
             {
