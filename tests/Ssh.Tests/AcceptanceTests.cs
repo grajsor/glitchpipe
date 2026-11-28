@@ -1422,6 +1422,25 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the question closes");
             await Task.Delay(300);
             Assert.AreEqual(before, page.Text(), "Cancel sends nothing");
+
+            await page.RunAsync(
+                "stty -icanon -echo min 1; echo ready-$((2+2)); timeout 30 head -c 2097152 | wc -c | sed 's/^ */got-/'; stty sane");
+            await page.WaitForAsync("ready-4");
+            await app.ChordAsync(0x56, ctrl: true, shift: true);
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the huge-paste question again");
+            StringAssert.StartsWith(app.Text("ConfirmText"), "paste 2.0 MiB (");
+            app.ConfirmYes();
+
+            await AppDriver.WaitAsync(
+                () => page.Text().Split('\n').Any(line => line.Trim().StartsWith("got-", StringComparison.Ordinal) && !line.Contains("sed", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(60),
+                "the byte count");
+            string got = page.Text().Split('\n')
+                .Select(line => line.Trim())
+                .Last(line => line.StartsWith("got-", StringComparison.Ordinal) && !line.Contains("sed", StringComparison.Ordinal));
+            Assert.AreEqual("got-2097152", got);
+            await page.RunAsync("echo after-$((5+5))");
+            await page.WaitForAsync("after-10");
         }
     }
 
