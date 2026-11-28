@@ -42,6 +42,31 @@ public sealed class Overlay
     private bool _hiddenWhileMinimized;
     private int _generation;
     private double _nudge;
+    private uint _openedAt;
+    private (IntPtr Hwnd, IntPtr LParam, int Message)? _ignoredPress;
+    private uint _ignorePressUntil;
+
+    private static readonly object PressGate = new();
+    private static (IntPtr Hwnd, IntPtr LParam, int Message, uint At)? _lastPress;
+
+    static Overlay()
+    {
+        // The native terminal can deliver a click of the gesture that opened
+        // the overlay only afterwards (a delayed copy, or the message retrieved
+        // late); remember the last press so the new overlay can ignore it.
+        ComponentDispatcher.ThreadFilterMessage += TrackPress;
+    }
+
+    private static void TrackPress(ref MSG msg, ref bool handled)
+    {
+        if (msg.message is 0x0201 or 0x0204 or 0x0207)
+        {
+            lock (PressGate)
+            {
+                _lastPress = (msg.hwnd, msg.lParam, msg.message, GetTickCount());
+            }
+        }
+    }
 
     public Overlay(Window window, FrameworkElement area, FrameworkElement content, OverlayKind kind)
     {
@@ -67,6 +92,15 @@ public sealed class Overlay
     }
 
     public bool IsOpen => _open;
+
+    /// <summary>
+    /// Why the overlay last closed: <c>explicit</c>, <c>Escape</c>, a press in
+    /// the window or the terminal (with its message and handle), the window
+    /// moving, resizing, minimizing or being deactivated. The app puts it on
+    /// the drawer button's HelpText so a test's timeout can say what closed a
+    /// card or drawer.
+    /// </summary>
+    public string LastCloseReason { get; private set; } = string.Empty;
 
     /// <summary>Raised once each time the overlay closes, however it closed.</summary>
     public event Action? Closed;
@@ -129,26 +163,52 @@ public sealed class Overlay
                     EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
                 });
         }
+
+        // A press already queued when the overlay opened belongs to what was
+        // clicked before it (a terminal double-click); it must not close it.
+        // Win32's GetTickCount, not Environment.TickCount: MSG.time is the
+        // former, and .NET 11's TickCount leaves suspended time out (measured
+        // on WSL 2026-11-28: 278 894 664 against the message's 475 286 437).
+        _openedAt = GetTickCount();
+        _ignoredPress = null;
+        _ignorePressUntil = _openedAt + (2 * GetDoubleClickTime());
+        lock (PressGate)
+        {
+            IntPtr main = new WindowInteropHelper(_window).Handle;
+            if (_lastPress is { } press && IsChild(main, press.Hwnd) && _openedAt - press.At <= GetDoubleClickTime())
+            {
+                _ignoredPress = (press.Hwnd, press.LParam, press.Message);
+            }
+        }
     }
+
+    /// <summary>Whether a posted message was made before this opening finished.</summary>
+    private bool PressedBeforeOpen(int messageTime) =>
+        messageTime != 0 && unchecked((int)((uint)messageTime - _openedAt)) < 0;
 
     /// <summary>
     /// Closes the overlay. A drawer slides out the way it came, over 150 ms
     /// (at once with Windows' animations off); it is closed from the first
     /// moment, only still visible while it slides.
     /// </summary>
-    public void Close() => Close(slide: true);
+    public void Close() => Close(slide: true, reason: "explicit");
 
     /// <summary>The window moved, resized, minimized or lost activation: gone at once, no slide over another app.</summary>
-    private void CloseNow() => Close(slide: false);
+    private void CloseNow(string reason) => Close(slide: false, reason: reason);
 
-    private void Close(bool slide)
+    /// <summary>A press or Escape closes a drawer or card with a slide when it is a drawer.</summary>
+    private void Close(string reason) => Close(slide: true, reason: reason);
+
+    private void Close(bool slide, string reason)
     {
         if (!_open)
         {
             return;
         }
 
+        LastCloseReason = reason;
         _open = false;
+        _ignoredPress = null;
         _hiddenWhileMinimized = false;
         _content.LayoutUpdated -= OnPopupLayout;
         _popupHandle = IntPtr.Zero;
@@ -286,7 +346,7 @@ public sealed class Overlay
         }
 
         e.Handled = true;
-        Close();
+        Close("Escape");
     }
 
     private void OnContentPreviewKeyDown(object sender, KeyEventArgs e)
@@ -309,7 +369,12 @@ public sealed class Overlay
             return;
         }
 
-        Close();
+        if (PressedBeforeOpen(e.Timestamp))
+        {
+            return; // queued before the overlay opened: it belongs to what was clicked then
+        }
+
+        Close("press in the window");
     }
 
     /// <summary>
@@ -327,6 +392,22 @@ public sealed class Overlay
             return;
         }
 
+        if (_ignoredPress is { } ignored)
+        {
+            if (msg.hwnd == ignored.Hwnd && msg.lParam == ignored.LParam &&
+                unchecked((int)(GetTickCount() - _ignorePressUntil)) < 0)
+            {
+                return; // the click of the gesture that opened the overlay, delivered late
+            }
+
+            _ignoredPress = null; // a different press: that gesture is over
+        }
+
+        if (PressedBeforeOpen(msg.time))
+        {
+            return; // a double-click's press, queued before the overlay opened
+        }
+
         if (_popupHandle == IntPtr.Zero)
         {
             _popupHandle = PresentationSource.FromVisual(_content) is HwndSource source ? source.Handle : IntPtr.Zero;
@@ -340,9 +421,17 @@ public sealed class Overlay
         IntPtr main = new WindowInteropHelper(_window).Handle;
         if (msg.hwnd != main && msg.hwnd != _popupHandle && IsChild(main, msg.hwnd))
         {
-            Close();
+            Close($"press in the terminal ({PressName(msg.message)} hwnd 0x{msg.hwnd:X})");
         }
     }
+
+    private static string PressName(int message) => message switch
+    {
+        0x0201 => "WM_LBUTTONDOWN",
+        0x0204 => "WM_RBUTTONDOWN",
+        0x0207 => "WM_MBUTTONDOWN",
+        _ => $"0x{message:X4}",
+    };
 
     private void OnWindowMoved(object? sender, EventArgs e)
     {
@@ -352,7 +441,7 @@ public sealed class Overlay
             return;
         }
 
-        CloseNow();
+        CloseNow("window moved");
     }
 
     private void OnWindowResized(object sender, SizeChangedEventArgs e)
@@ -363,7 +452,7 @@ public sealed class Overlay
             return;
         }
 
-        CloseNow();
+        CloseNow("window resized");
     }
 
     private void OnWindowStateChanged(object? sender, EventArgs e)
@@ -387,20 +476,26 @@ public sealed class Overlay
             return;
         }
 
-        CloseNow();
+        CloseNow("minimized");
     }
 
     private void OnWindowDeactivated(object? sender, EventArgs e)
     {
         if (_kind != OverlayKind.Sheet)
         {
-            CloseNow();
+            CloseNow("window deactivated");
         }
     }
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsChild(IntPtr parent, IntPtr hwnd);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetTickCount();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetFocus(IntPtr hwnd);

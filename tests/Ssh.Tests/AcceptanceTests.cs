@@ -1176,6 +1176,41 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_card_opened_after_a_terminal_double_click_stays_open()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("clear; printf 'alpha beta-gamma delta\\n'");
+            await page.WaitForAsync("alpha beta-gamma delta");
+            (double x, double y) = page.CellCenter("beta-gamma", 5);
+            DataObject? clipboard = SnapshotClipboard();
+            try
+            {
+                // The second press and release are posted together: their
+                // messages can still be queued when the card opens.
+                await page.DoubleClickAsync(x, y, quick: true);
+            }
+            finally
+            {
+                RestoreClipboard(clipboard);
+            }
+
+            await app.OpenSettingsAsync();
+            await Task.Delay(2000);
+            Assert.IsTrue(
+                app.IsShown("SettingsCard"),
+                $"the settings card closed after a terminal double-click; last overlay close: {app.LastOverlayCloseReason()}");
+
+            // A press made after it opened is not queued: it still light-dismisses
+            // the card, as a user's click must.
+            await page.ClickAsync(x, y);
+            await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close on a press in the terminal");
+            StringAssert.Contains(app.LastOverlayCloseReason(), "press in the terminal");
+        }
+    }
+
+    [TestMethod]
     public async Task Mouse_reporting_double_click_goes_to_the_program_and_shift_selects()
     {
         (AppDriver app, Term page) = await ConnectedAsync();

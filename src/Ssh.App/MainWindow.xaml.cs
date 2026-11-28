@@ -58,6 +58,7 @@ public partial class MainWindow : Window
             KeepOpenOn = IsInsideDrawerButton,
         };
         _drawer.Closed += OnDrawerClosed;
+        _drawer.Closed += () => RememberCloseReason(_drawer);
         _drawerContent.OpenRequested += OpenSaved;
         _drawerContent.OpenInNewTabRequested += OpenSavedInNewTab;
         _drawerContent.EditRequested += EditSaved;
@@ -690,6 +691,7 @@ public partial class MainWindow : Window
         var content = new SettingsPage();
         var card = new Overlay(this, ContentArea, content, OverlayKind.Card) { Shortcuts = HandleAppKey };
         card.Closed += OnOverlayClosed;
+        card.Closed += () => RememberCloseReason(card);
         content.CloseRequested += () => card.Close();
         content.Saved += () =>
         {
@@ -714,6 +716,7 @@ public partial class MainWindow : Window
         var content = new ImportSheet();
         var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
         sheet.Closed += OnOverlayClosed;
+        sheet.Closed += () => RememberCloseReason(sheet);
         content.Done += () => FinishSheet(sheet, content.Result);
         _importContent = content;
         _importSheet = sheet;
@@ -729,6 +732,7 @@ public partial class MainWindow : Window
         var content = new ExportSheet();
         var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
         sheet.Closed += OnOverlayClosed;
+        sheet.Closed += () => RememberCloseReason(sheet);
         content.Done += () => FinishSheet(sheet, content.Result);
         _exportContent = content;
         _exportSheet = sheet;
@@ -815,6 +819,11 @@ public partial class MainWindow : Window
             _active?.RefreshFocus();
         }
     }
+
+    /// <summary>Why an overlay closed, on a control UI Automation always sees: a test's timeout names it.</summary>
+    private void RememberCloseReason(Overlay overlay) =>
+        AutomationProperties.SetHelpText(DrawerButton, overlay.LastCloseReason);
+
     private static SessionView? ViewFromMenu(object sender)
     {
         if (sender is not MenuItem item)

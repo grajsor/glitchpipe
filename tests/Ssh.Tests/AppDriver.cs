@@ -1384,7 +1384,18 @@ internal sealed class AppDriver : IAsyncDisposable
             }
         }
 
-        throw new TimeoutException("the session drawer did not stay open");
+        throw new TimeoutException(
+            $"the session drawer did not stay open; last overlay close: {LastOverlayCloseReason()}");
+    }
+
+    /// <summary>
+    /// Why the app last closed a drawer, card or sheet, as the app records it
+    /// on the drawer button's HelpText; <c>none</c> when it has not closed one.
+    /// </summary>
+    public string LastOverlayCloseReason()
+    {
+        string reason = Find("DrawerButton")?.Current.HelpText ?? string.Empty;
+        return reason.Length > 0 ? reason : "none";
     }
 
     /// <summary>Escape closes the drawer, as it does for the user.</summary>
@@ -1428,7 +1439,14 @@ internal sealed class AppDriver : IAsyncDisposable
     {
         await ShowDrawerAsync();
         Invoke("DrawerSettings");
-        await WaitAsync(() => IsShown("SettingsCard"), TimeSpan.FromSeconds(10), "the settings card");
+        try
+        {
+            await WaitAsync(() => IsShown("SettingsCard"), TimeSpan.FromSeconds(10), "the settings card");
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"{ex.Message}; last overlay close: {LastOverlayCloseReason()}", ex);
+        }
     }
 
     /// <summary>The drawer's Import…: the import sheet.</summary>
@@ -1668,6 +1686,14 @@ internal sealed class Term
     {
         _ = PostMessage(Hwnd, message, keys, Point(x, y));
         await Task.Delay(15);
+    }
+
+    /// <summary>One press and release at a cell, through the control's own window.</summary>
+    public async Task ClickAsync(double x, double y)
+    {
+        await MouseAsync(WmMouseMove, x, y, 0);
+        await MouseAsync(WmLButtonDown, x, y, MkLButton);
+        await MouseAsync(WmLButtonUp, x, y, 0);
     }
 
     /// <param name="quick">The second press and release are posted together, as

@@ -315,6 +315,12 @@ state was released. `Ctrl+Shift+PageUp/PageDown` are deliberately left
 unhandled by the terminal's navigation-key filter so WPF sees them. This works
 on the locked desktop; no `SendInput` or `keybd_event` is used.
 
+The app records why a drawer, card or sheet last closed (`explicit`, `Escape`,
+`press in the window`, `press in the terminal (WM_LBUTTONDOWN hwnd 0x…)`, the
+window moving, resizing, minimizing or being deactivated) on the `Saved
+sessions` button's HelpText; `AppDriver.LastOverlayCloseReason` reads it, and
+the drawer and settings-card waiters put it in their timeout message.
+
 `SSH_TEST_CRASH=ui|task|thread` makes the app fail on purpose one second after
 the window appears (the crash-report tests). The `SSH_*` variables are
 same-user test seams: the app trusts them like its own files, and same-user
