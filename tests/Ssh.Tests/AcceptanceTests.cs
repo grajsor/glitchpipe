@@ -931,38 +931,96 @@ public sealed partial class AcceptanceTests
         (AppDriver app, Term page) = await ConnectedAsync();
         await using (app)
         {
-            await page.RunAsync("seq 1 3000; echo bottom-$((1+1))");
-            await page.WaitForAsync("bottom-2");
+            await page.RunAsync("seq 1 3000; printf 'end-of-%s' output");
+            await page.WaitForAsync("end-of-output");
             for (int i = 0; i < 10; i++)
             {
                 await page.WheelAsync(up: true, ctrl: false);
             }
 
-            await Task.Delay(300);
-            TestContext.WriteLine($"scroll seam after wheel: '{app.Get("ScrollSeam").Current.HelpText}'");
             await AppDriver.WaitAsync(
                 () => app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal),
                 Short,
                 "the view is scrolled back");
+            await page.WheelAsync(up: false, ctrl: false);
+            Assert.IsTrue(
+                app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal),
+                "one notch down is still scrolled back");
 
-            SetClipboardText("echo pasted-$((6*7))");
-            await app.ChordAsync(0x56, ctrl: true, shift: true);
-            await page.EnterAsync();
-            await page.WaitForAsync("pasted-42");
-            Assert.IsFalse(app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal), "a paste snaps to the bottom");
+            SetClipboardText("pasted-$((6*7))");
+            await app.ChordAsync(0x56, ctrl: true, shift: true); // Ctrl+Shift+V
+            await AppDriver.WaitAsync(
+                () => app.Get("ScrollSeam").Current.HelpText == "terminal",
+                Short,
+                "the keyboard paste jumps to the bottom");
+            await page.CtrlAsync('U');
 
             for (int i = 0; i < 10; i++)
             {
                 await page.WheelAsync(up: true, ctrl: false);
             }
 
+            await app.ChordAsync(0x2D, shift: true); // Shift+Insert
             await AppDriver.WaitAsync(
-                () => app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal),
+                () => app.Get("ScrollSeam").Current.HelpText == "terminal",
                 Short,
-                "the view is scrolled back again");
-            await page.RunAsync("echo typed-$((7*6))");
-            await page.WaitForAsync("typed-42");
-            Assert.IsFalse(app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal), "typing snaps to the bottom");
+                "Shift+Insert jumps to the bottom");
+            await page.CtrlAsync('U');
+
+            for (int i = 0; i < 10; i++)
+            {
+                await page.WheelAsync(up: true, ctrl: false);
+            }
+
+            string scrolled = app.Get("ScrollSeam").Current.HelpText;
+            await app.ChordAsync(0x43, ctrl: true, shift: true); // Ctrl+Shift+C
+            await app.ChordAsync(0x10, shift: true); // Shift alone
+            Assert.AreEqual(scrolled, app.Get("ScrollSeam").Current.HelpText, "copy and Shift do not move the view");
+
+            await app.OpenSettingsAsync();
+            Toggle(app, "ScrollToBottomOnInputCheck");
+            app.Invoke("SaveSettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the setting off");
+            await app.EscapeAsync();
+            await page.CtrlAsync('U');
+            for (int i = 0; i < 10; i++)
+            {
+                await page.WheelAsync(up: true, ctrl: false);
+            }
+
+            await app.ChordAsync(0x56, ctrl: true, shift: true);
+            await Task.Delay(300);
+            Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal), "off: a paste keeps the view");
+            await page.CtrlAsync('U');
+            await page.TypeAsync("x");
+            await Task.Delay(300);
+            Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal), "off: typing keeps the view");
+
+            await app.OpenSettingsAsync();
+            Toggle(app, "ScrollToBottomOnInputCheck");
+            app.Invoke("SaveSettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the setting back on");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_paste_in_the_alternate_screen_is_harmless()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("printf '\\e[?1049h'");
+            for (int i = 0; i < 10; i++)
+            {
+                await page.WheelAsync(up: true, ctrl: false);
+            }
+
+            SetClipboardText("x");
+            await app.ChordAsync(0x56, ctrl: true, shift: true);
+            await Task.Delay(300);
+            await page.RunAsync("printf '\\e[?1049l'");
+            StringAssert.StartsWith(app.Text("StatusLine"), "connected");
+            Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.StartsWith("terminal", StringComparison.Ordinal));
         }
     }
 

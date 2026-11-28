@@ -1049,6 +1049,12 @@ as leaving the page did. A missing or invalid file means the defaults.
   grid size, then `zlib`, active forwards and the `via jump`/`via proxy`
   wording. The whole line, including the full fingerprint, is the `ToolTip`
   and UI Automation `HelpText`; the visible line stays one row.
+- **Scroll position:** `TerminalNative.ScrolledBack` reads the wrapper's own
+  `ScrollBar` (`Maximum - Value`); `ScrollToBottom` calls
+  `TerminalUserScroll(handle, int.MaxValue)` and then sets the bar to its
+  maximum. A paste jumps when the bar says it is scrolled back; the
+  `ScrollSeam` help text is refreshed from the bar's `ValueChanged`. No key,
+  character or wheel heuristic is used.
 - **Our terminal build:** the app loads `external/terminal/bin`'s DLLs and
   calls the patch's `FkshhSetHistorySize`, `FkshhSetWordDelimiters`,
   `FkshhSetSnapOnInput` and `FkshhGetSelection` through `TerminalNative`, with

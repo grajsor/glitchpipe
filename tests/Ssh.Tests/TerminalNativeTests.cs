@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Terminal.Wpf;
@@ -81,12 +82,34 @@ public sealed class TerminalNativeTests
     }
 
     [TestMethod]
+    public void ScrollToBottom_moves_the_view_and_the_scrollbar()
+    {
+        using var host = Host.Start(9_001);
+        host.Output(string.Join("\r\n", Enumerable.Range(1, 3_000)) + "\r\n");
+        WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
+        host.Invoke(() =>
+        {
+            TerminalUserScroll(TerminalNative.Handle(host.Control), 0);
+            ScrollBar bar = (ScrollBar)typeof(TerminalControl)
+                .GetField("scrollbar", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(host.Control)!;
+            bar.Value = 0;
+        });
+        Assert.IsTrue(host.Invoke(() => TerminalNative.ScrolledBack(host.Control)) > 0, "scrolled back");
+        host.Invoke(() => TerminalNative.ScrollToBottom(host.Control));
+        Assert.AreEqual(0, host.Invoke(() => TerminalNative.ScrolledBack(host.Control)), "at the bottom");
+    }
+
+    [TestMethod]
     public void SetSnapOnInput_accepts_both()
     {
         using var host = Host.Start(9_001);
         Assert.IsTrue(host.Invoke(() => TerminalNative.SetSnapOnInput(host.Control, true)));
         Assert.IsTrue(host.Invoke(() => TerminalNative.SetSnapOnInput(host.Control, false)));
     }
+
+    [DllImport("Microsoft.Terminal.Control.dll", CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    private static extern void TerminalUserScroll(IntPtr terminal, int viewTop);
 
     private static (int X, int Y) CellCenter(Host host, string word, int occurrence)
     {

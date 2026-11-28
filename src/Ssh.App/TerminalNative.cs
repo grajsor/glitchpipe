@@ -1,5 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls.Primitives;
 using Microsoft.Terminal.Wpf;
 
 namespace Ssh.App;
@@ -16,6 +18,8 @@ public static class TerminalNative
         typeof(TerminalControl), "termContainer", Private);
     private static readonly FieldInfo TerminalField = Member(
         ContainerField.FieldType, "terminal", Private);
+    private static readonly FieldInfo ScrollBarField = Member(
+        typeof(TerminalControl), "scrollbar", Private);
 
     private static readonly EventInfo ScrolledEvent =
         ContainerField.FieldType.GetEvent("TerminalScrolled", BindingFlags.Instance | BindingFlags.NonPublic)
@@ -73,30 +77,30 @@ public static class TerminalNative
         return new Subscription(() => _ = remove.Invoke(container, [callback]));
     }
 
-    public static IDisposable UserScrolled(TerminalControl control, Action<int> handler)
+    /// <summary>Lines between the view and the bottom, read from the wrapper's scrollbar.</summary>
+    public static int ScrolledBack(TerminalControl control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ScrollBar bar = Scrollbar(control);
+        return Math.Max(0, (int)(bar.Maximum - bar.Value));
+    }
+
+    public static void ScrollToBottom(TerminalControl control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        TerminalUserScroll(Handle(control), int.MaxValue);
+        ScrollBar bar = Scrollbar(control);
+        bar.Value = bar.Maximum;
+    }
+
+    public static IDisposable ScrollChanged(TerminalControl control, Action handler)
     {
         ArgumentNullException.ThrowIfNull(control);
         ArgumentNullException.ThrowIfNull(handler);
-        object container = Container(control);
-        EventInfo evt = ContainerField.FieldType.GetEvent("UserScrolled", BindingFlags.Instance | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("TerminalContainer.UserScrolled is missing");
-        var sink = new UserScrollSink(handler);
-        Delegate callback = Delegate.CreateDelegate(
-            evt.EventHandlerType!,
-            sink,
-            typeof(UserScrollSink).GetMethod(nameof(UserScrollSink.OnUserScrolled), BindingFlags.Instance | BindingFlags.Public)!);
-        MethodInfo add = evt.GetAddMethod(nonPublic: true)
-            ?? throw new InvalidOperationException("TerminalContainer.UserScrolled.add is missing");
-        MethodInfo remove = evt.GetRemoveMethod(nonPublic: true)
-            ?? throw new InvalidOperationException("TerminalContainer.UserScrolled.remove is missing");
-        _ = add.Invoke(container, [callback]);
-        return new Subscription(() => _ = remove.Invoke(container, [callback]));
-    }
-
-    public static void ScrollTo(TerminalControl control, int viewTop)
-    {
-        ArgumentNullException.ThrowIfNull(control);
-        TerminalUserScroll(Handle(control), viewTop);
+        ScrollBar bar = Scrollbar(control);
+        void OnChanged(object? sender, RoutedPropertyChangedEventArgs<double> e) => handler();
+        bar.ValueChanged += OnChanged;
+        return new Subscription(() => bar.ValueChanged -= OnChanged);
     }
 
     public static bool IsSelectionActive(TerminalControl control) => TerminalIsSelectionActive(Handle(control));
@@ -108,7 +112,7 @@ public static class TerminalNative
             ?? throw new InvalidOperationException("TerminalContainer.hwnd is missing"));
     }
 
-    internal static IntPtr Handle(TerminalControl control)
+    public static IntPtr Handle(TerminalControl control)
     {
         object container = Container(control);
         return (IntPtr)(TerminalField.GetValue(container)
@@ -118,6 +122,10 @@ public static class TerminalNative
     private static object Container(TerminalControl control) =>
         ContainerField.GetValue(control) ?? throw new InvalidOperationException("TerminalControl.termContainer is null");
 
+    private static System.Windows.Controls.Primitives.ScrollBar Scrollbar(TerminalControl control) =>
+        ScrollBarField.GetValue(control) as System.Windows.Controls.Primitives.ScrollBar
+        ?? throw new InvalidOperationException("TerminalControl.scrollbar is missing");
+
     private static FieldInfo Member(Type type, string name, BindingFlags flags) =>
         type.GetField(name, flags)
         ?? throw new InvalidOperationException($"{type.Name}.{name} is missing (not our terminal build?)");
@@ -126,11 +134,6 @@ public static class TerminalNative
     {
         public void OnScrolled(object? sender, (int viewTop, int viewHeight, int bufferSize) value) =>
             handler(value.viewTop, value.viewHeight, value.bufferSize);
-    }
-
-    private sealed class UserScrollSink(Action<int> handler)
-    {
-        public void OnUserScrolled(object? sender, int delta) => handler(delta);
     }
 
     private sealed class Subscription(Action unsubscribe) : IDisposable
