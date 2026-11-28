@@ -1004,6 +1004,83 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task The_scrollback_follows_the_setting()
+    {
+        (AppDriver app, Term oldTab) = await ConnectedAsync();
+        await using (app)
+        {
+            await oldTab.RunAsync("seq 1 6000; echo old-end");
+            await oldTab.WaitForAsync("old-end");
+            await app.OpenSettingsAsync();
+            app.SetValue("ScrollbackLinesField", "2000");
+            app.Invoke("SaveSettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the scrollback setting");
+            await app.EscapeAsync();
+
+            app.Invoke("NewTabButton");
+            await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the new tab");
+            _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+            Term newTab = await app.ActiveTerminalAsync();
+            await newTab.RunAsync("seq 1 6000; echo new-end");
+            await newTab.WaitForAsync("new-end");
+
+            string[] newLines = newTab.Text().Split('\n');
+            Assert.IsTrue(newLines.Any(line => line.Trim() == "4001"), "the new tab kept the 2,000-line tail");
+            Assert.IsTrue(oldTab.Text().Split('\n').Any(line => line.Trim() == "1"), "the tab opened before the change keeps 10,000");
+
+            await app.OpenSettingsAsync();
+            app.SetValue("ScrollbackLinesField", "10000");
+            app.Invoke("SaveSettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the setting restored");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_drag_stays_selected_after_copying()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("clear; printf 'alpha beta\\n'");
+            await page.WaitForAsync("alpha beta");
+            (double fromX, double fromY) = page.CellCenter("alpha", 0);
+            (double toX, double toY) = page.CellCenter("alpha", 5);
+            string copied = await CopiedByAsync(
+                () => page.ShiftDragAsync(fromX, fromY, toX, toY),
+                "Shift+drag");
+            Assert.AreEqual("alpha", copied);
+            Assert.AreEqual("alpha", page.SelectionText());
+            await Task.Delay(1000);
+            Assert.AreEqual("alpha", page.SelectionText(), "the selection stays");
+        }
+    }
+
+    [TestMethod]
+    public async Task The_delimiters_setting_applies_to_open_tabs()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("clear; printf 'alpha beta-gamma delta\\n'");
+            await page.WaitForAsync("alpha beta-gamma delta");
+            await app.OpenSettingsAsync();
+            app.SetValue("WordDelimitersField", AppSettings.DefaultWordDelimiters.Replace("-", string.Empty, StringComparison.Ordinal));
+            app.Invoke("SaveSettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the delimiter setting");
+            await app.EscapeAsync();
+
+            (double x, double y) = page.CellCenter("beta-gamma", 5);
+            string copied = await CopiedByAsync(() => page.DoubleClickAsync(x, y), "double-click");
+            Assert.AreEqual("beta-gamma", copied);
+
+            await app.OpenSettingsAsync();
+            app.SetValue("WordDelimitersField", AppSettings.DefaultWordDelimiters);
+            app.Invoke("SaveSettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the delimiters restored");
+        }
+    }
+
+    [TestMethod]
     public async Task A_click_with_a_small_move_keeps_the_clipboard()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
