@@ -2596,7 +2596,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 }
 
                 IntPtr point = msg.lParam;
-                _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, CopySelection);
+                bool copy = _gestureClicks >= 2 || Distance(point, _gestureStart) > 3;
+                if (copy)
+                {
+                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, CopySelection);
+                }
+
                 if (shiftGesture && Distance(point, _gestureStart) <= 3)
                 {
                     // A single Shift+click picks the word, once it is clear no

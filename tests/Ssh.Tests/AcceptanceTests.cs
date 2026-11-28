@@ -1004,6 +1004,24 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_click_with_a_small_move_keeps_the_clipboard()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("clear; printf 'alpha beta\\n'");
+            await page.WaitForAsync("alpha beta");
+            SetClipboardText("kept-1");
+            (double x, double y) = page.CellCenter("alpha", 1);
+            await page.MouseAsync(Term.WmLButtonDown, x, y, 1);
+            await page.MouseAsync(Term.WmMouseMove, x + 2, y, 1);
+            await page.MouseAsync(Term.WmLButtonUp, x + 2, y, 0);
+            await Task.Delay(300);
+            Assert.AreEqual("kept-1", ClipboardText());
+        }
+    }
+
+    [TestMethod]
     public async Task A_paste_in_the_alternate_screen_is_harmless()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
