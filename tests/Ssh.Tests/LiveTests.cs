@@ -693,6 +693,10 @@ public sealed class LiveTests
         (Session first, _) = await OpenWithOptionsAsync(new ConnectOptions { Forwards = forwards });
         await using (first)
         {
+            // FreePort's port can be taken by another process before the forward
+            // binds it (the acceptance suite runs alongside). Then the proxy below
+            // would talk to whatever holds the port; say so instead.
+            Assert.AreEqual(0, first.FailedForwards.Count, $"the dynamic forward did not bind: {string.Join("; ", first.FailedForwards)}");
             string knownHosts = NewKnownHostsPath();
             (Session session, ShellCapture output) = await OpenThroughProxyAsync($"{scheme}://127.0.0.1:{socks}", knownHosts: knownHosts);
             await using (session)

@@ -2991,7 +2991,11 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(page.Hwnd, app.FocusedHwnd(), "an arrow key moved the focus out of the terminal");
 
         // The control's own encoding is kept: application cursor mode sends ESC O A.
-        await page.RunAsync("printf '\\e[?1h'; read -rsn3 k; printf '\\e[?1l'; printf 'app:%q\\n' \"$k\"");
+        // The key waits for app-5, printed after the mode switch: sent before
+        // the terminal has seen \e[?1h, it would still go out as ESC [ A (a race
+        // a slower machine lost, 2026-11-28).
+        await page.RunAsync("printf '\\e[?1h'; echo app-$((2+3)); read -rsn3 k; printf '\\e[?1l'; printf 'app:%q\\n' \"$k\"");
+        await page.WaitForAsync("\napp-5");
         await page.KeyAsync(0x26, 0x48, extended: true);
         await page.WaitForAsync(@"app:$'\EOA'");
 
