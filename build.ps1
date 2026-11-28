@@ -32,6 +32,7 @@ $timings = [System.Collections.Generic.List[object]]::new()
 $total = [System.Diagnostics.Stopwatch]::StartNew()
 $script:target = $null
 $script:updateJob = $null
+$script:setTestHost = $false
 
 function Invoke-Phase {
     param([string]$Name, [scriptblock]$Body)
@@ -170,6 +171,7 @@ if ($Acceptance) {
 
                     if (-not $env:SSH_TEST_HOST) {
                         $env:SSH_TEST_HOST = ($remote -split '@')[-1]
+                        $script:setTestHost = $true
                     }
 
                     Write-Host "fixture: container at $($env:SSH_TEST_HOST); out/ copied locally"
@@ -248,6 +250,9 @@ if ($Acceptance) {
         # SSH_FIXTURE_UP is this run's word only; left set, it would tell a
         # later test run in the same shell that the fixture is up.
         Remove-Item Env:SSH_ACCEPTANCE, Env:SSH_ACCEPTANCE_EXE, Env:SSH_FIXTURE_UP -ErrorAction SilentlyContinue
+        if ($script:setTestHost) {
+            Remove-Item Env:SSH_TEST_HOST -ErrorAction SilentlyContinue
+        }
     }
 }
 

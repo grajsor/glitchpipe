@@ -22,6 +22,16 @@ SSHD=/usr/sbin/sshd
 say() { printf 'up.sh: %s\n' "$*"; }
 die() { printf 'up.sh: error: %s\n' "$*" >&2; exit 1; }
 
+# Private material in out/ is 600, including files left 644 by an older
+# chmod -R. The two directories sshd must traverse are 711; krb5.conf is the
+# one file sshtest reads, so it is 644. This is a no-op on the WSL user.
+fix_out_modes() {
+  [[ $(id -u) -eq 0 ]] || return 0
+  sudo chmod -R go-rwx "$OUT"
+  sudo chmod 711 "$OUT" "$KRB"
+  sudo chmod 644 "$KRB/krb5.conf"
+}
+
 # --- 1. packages -----------------------------------------------------------
 missing=()
 for p in openssh-server vim htop tmux python3 krb5-kdc krb5-admin-server krb5-user python3-gssapi xauth x11-utils xrdp xorgxrdp xterm; do
@@ -195,6 +205,8 @@ else
   say "kdc up on 8888 (pid $(cat "$OUT/kdc.pid"))"
 fi
 
+fix_out_modes
+
 # --- 5. daemons ------------------------------------------------------------
 # The packaged service is off in a container, so sshd no longer gets this
 # directory from its unit; without it every instance fails privilege separation.
@@ -326,6 +338,9 @@ start_xrdp_process() { # start_xrdp_process <name> <wait-port|""> <command...>
 
 start_xrdp_process xrdp-sesman "" xrdp-sesman
 start_xrdp_process xrdp 3390 xrdp
+
+# New daemon logs are 600 too; the directories stay traversable.
+fix_out_modes
 
 say "fixture is up: localhost:2222 (modern), :2223 (kbd), :2224 (legacy), :2225 (kerberos), :3390 (xrdp)"
 say "password: $PASS_FILE   passphrase: $PASSPHRASE"
