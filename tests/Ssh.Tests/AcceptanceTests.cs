@@ -1424,7 +1424,7 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual(before, page.Text(), "Cancel sends nothing");
 
             await page.RunAsync(
-                "stty -icanon -echo min 1; echo ready-$((2+2)); timeout 30 head -c 2097152 | wc -c | sed 's/^ */got-/'; stty sane");
+                "stty -icanon -echo min 1; echo ready-$((2+2)); timeout --foreground 30 head -c 2097152 | wc -c | sed 's/^ */got-/'; stty sane");
             await page.WaitForAsync("ready-4");
             await app.ChordAsync(0x56, ctrl: true, shift: true);
             await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the huge-paste question again");
