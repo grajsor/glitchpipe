@@ -930,8 +930,31 @@ internal sealed class AppDriver : IAsyncDisposable
     /// attached to the app UI thread and filled before the posted key. Always
     /// clears and detaches, even when an assertion fails in between.
     /// </summary>
-    public async Task ChordAsync(int virtualKey, bool ctrl = false, bool shift = false, bool alt = false)
+    public Task ChordAsync(int virtualKey, bool ctrl = false, bool shift = false, bool alt = false) =>
+        HoldModifiersAsync(
+            async () =>
+            {
+                IntPtr target = GetFocus();
+                if (target == IntPtr.Zero)
+                {
+                    target = new IntPtr(Window.Current.NativeWindowHandle);
+                }
+
+                nint scan = (nint)MapVirtualKey((uint)virtualKey, 0);
+                nint down = (nint)(1 | (scan << 16));
+                nint up = (nint)(1 | (scan << 16) | 0xC0000000L);
+                _ = PostMessage(target, 0x100, virtualKey, down);
+                await Task.Delay(400);
+                _ = PostMessage(target, 0x101, virtualKey, up);
+                await Task.Delay(50);
+            },
+            ctrl,
+            shift,
+            alt);
+
+    public async Task HoldModifiersAsync(Func<Task> whileHeld, bool ctrl = false, bool shift = false, bool alt = false)
     {
+        ArgumentNullException.ThrowIfNull(whileHeld);
         IntPtr hwnd = new(Window.Current.NativeWindowHandle);
         uint appThread = GetWindowThreadProcessId(hwnd, out _);
         uint testThread = GetCurrentThreadId();
@@ -964,18 +987,7 @@ internal sealed class AppDriver : IAsyncDisposable
 
             _ = SetKeyboardState(state);
             await Task.Delay(50);
-            IntPtr target = GetFocus();
-            if (target == IntPtr.Zero)
-            {
-                target = hwnd;
-            }
-            nint scan = (nint)MapVirtualKey((uint)virtualKey, 0);
-            nint down = (nint)(1 | (scan << 16));
-            nint up = (nint)(1 | (scan << 16) | 0xC0000000L);
-            _ = PostMessage(target, 0x100, virtualKey, down);
-            await Task.Delay(400);
-            _ = PostMessage(target, 0x101, virtualKey, up);
-            await Task.Delay(50);
+            await whileHeld();
         }
         finally
         {
@@ -987,11 +999,39 @@ internal sealed class AppDriver : IAsyncDisposable
         }
     }
 
+    public bool ModifiersClear()
+    {
+        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
+        uint appThread = GetWindowThreadProcessId(hwnd, out _);
+        uint testThread = GetCurrentThreadId();
+        bool attached = false;
+        try
+        {
+            if (appThread != testThread)
+            {
+                attached = AttachThreadInput(testThread, appThread, true);
+            }
+
+            byte[] state = new byte[256];
+            _ = GetKeyboardState(state);
+            return (state[0x10] & 0x80) == 0 && (state[0x11] & 0x80) == 0 && (state[0x12] & 0x80) == 0;
+        }
+        finally
+        {
+            if (attached)
+            {
+                _ = AttachThreadInput(testThread, appThread, false);
+            }
+        }
+    }
     [DllImport("user32.dll")]
     private static extern bool AttachThreadInput(uint attach, uint attachTo, bool attachFlag);
 
     [DllImport("user32.dll")]
     private static extern bool SetKeyboardState(byte[] state);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetKeyboardState(byte[] state);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetFocus();

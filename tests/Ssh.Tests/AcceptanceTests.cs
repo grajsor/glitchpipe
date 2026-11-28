@@ -1087,6 +1087,50 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Mouse_reporting_double_click_goes_to_the_program_and_shift_selects()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("clear; printf 'alpha beta-gamma delta\\n'; printf '\\e[?1000h\\e[?1006h'; cat -v");
+            await page.WaitForAsync("alpha beta-gamma delta");
+            await Task.Delay(300);
+            (double x, double y) = page.CellCenter("alpha beta-gamma delta", 13);
+            SetClipboardText("kept-2");
+            int before = Occurrences(page.Text(), "^[[<0;");
+
+            await page.DoubleClickAsync(x, y);
+            await AppDriver.WaitAsync(
+                () => Occurrences(page.Text(), "^[[<0;") == before + 4,
+                Short,
+                "the program received both presses and releases");
+            Assert.AreEqual("kept-2", ClipboardText(), "a plain double-click does not copy");
+            Assert.AreEqual(string.Empty, page.SelectionText(), "a plain double-click does not select");
+
+            await app.HoldModifiersAsync(() => page.DoubleClickAsync(x, y, shift: true), shift: true);
+            await AppDriver.WaitAsync(() => ClipboardText() == "gamma", Short, "Shift+double-click copies gamma");
+            Assert.AreEqual("gamma", page.SelectionText());
+            Assert.AreEqual(before + 4, Occurrences(page.Text(), "^[[<0;"), "the selection was not reported to the program");
+            Assert.IsTrue(app.ModifiersClear(), "the held Shift was released");
+
+            await page.CtrlAsync('c');
+            await page.RunAsync("printf '\\e[?1000l\\e[?1006l'; echo mouse-$((4+4))");
+            await page.WaitForAsync("mouse-8");
+        }
+    }
+
+    private static int Occurrences(string text, string needle)
+    {
+        int count = 0;
+        for (int at = text.IndexOf(needle, StringComparison.Ordinal); at >= 0; at = text.IndexOf(needle, at + needle.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
+    }
+
+    [TestMethod]
     public async Task A_terminal_report_does_not_pull_the_view_down()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
@@ -1209,8 +1253,9 @@ public sealed partial class AcceptanceTests
                 // A program that asked for the mouse (SGR, 1006) gets a plain
                 // click as a report: press and release on the cell clicked.
                 // The tty echoes it, so the screen shows ^[[<0;7;1M^[[<0;7;1m.
-                // (Shift gestures inside such a program depend on the physical
-                // Shift key, which posted messages cannot fake: manual list.)
+                // Shift+double-click selection while reporting is on is
+                // covered by Mouse_reporting_double_click_goes_to_the_program_
+                // and_shift_selects with HoldModifiersAsync.
                 await page.RunAsync("clear; printf 'click%s here\\n' ''; printf '\\e[?1000h\\e[?1006h'; cat -v");
                 await page.WaitForAsync("click here");
                 await Task.Delay(300);
