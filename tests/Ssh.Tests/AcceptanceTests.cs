@@ -1839,15 +1839,29 @@ public sealed partial class AcceptanceTests
                 (double toX, double toY) = page.CellCenter("beta-gamma", 10); // the space after: the cell under the pointer is not selected
                 Assert.AreEqual("alpha beta-gamma", await CopiedByAsync(() => page.ShiftDragAsync(fromX, fromY, toX, toY), "Shift+drag"));
 
-                // A plain right-click does not paste; Shift+right-click does, one line at once.
+                // The drag left its selection on screen. The first right press
+                // confirms the copy by clearing the marker and pastes nothing;
+                // the next right press pastes.
+                Assert.AreEqual("alpha beta-gamma", page.SelectionText().Trim(), "the drag's selection");
                 (double rx, double ry) = page.CellCenter("delta", 0);
+                SetClipboardText("echo r-$((5+5))");
+                await page.RightClickAsync(rx, ry, shift: true);
+                await AppDriver.WaitAsync(() => page.SelectionText().Length == 0, Short, "the first Shift+right-click clears the selection");
+                await Task.Delay(500);
+                Assert.IsFalse(await page.ContainsAsync("echo r-"), "the clearing press does not paste");
+                Assert.AreEqual("alpha beta-gamma", ClipboardText()?.Trim(), "the press confirmed the marked text's copy");
+
+                // A plain right-click alone does not paste (the setting is off).
                 SetClipboardText("echo r-$((5+5))");
                 await page.RightClickAsync(rx, ry);
                 await Task.Delay(500);
+                Assert.IsFalse(await page.ContainsAsync("echo r-"), "a plain right-click does not paste");
+
+                // With nothing selected, Shift+right-click pastes, one line at once.
                 await page.RightClickAsync(rx, ry, shift: true);
                 await page.EnterAsync();
                 await page.WaitForAsync("r-10");
-                CollectionAssert.Contains(page.Text().Split('\n'), "r-10", "pasted once, by the Shift+right-click");
+                CollectionAssert.Contains(page.Text().Split('\n'), "r-10", "pasted once, by the second Shift+right-click");
 
                 // More than one line: the paste box, edited, then Paste. Bracketed,
                 // so nothing runs until Enter.
@@ -1902,11 +1916,20 @@ public sealed partial class AcceptanceTests
                 (double px, double py) = page.CellCenter("pi5.lan", 2);
                 Assert.AreEqual("pi5.lan:22/x-y", await CopiedByAsync(() => page.DoubleClickAsync(px, py), "double-click"));
 
-                SetClipboardText("echo s-$((6+6))\necho t-$((7+7))");
                 (double ex, double ey) = page.CellCenter("end", 0);
+                Assert.AreEqual("pi5.lan:22/x-y", page.SelectionText().Trim(), "the double-click's selection");
+                await page.RightClickAsync(ex, ey);
+                await AppDriver.WaitAsync(() => page.SelectionText().Length == 0, Short, "the first plain right-click clears the selection");
+                await Task.Delay(700);
+                Assert.AreEqual("pi5.lan:22/x-y", ClipboardText()?.Trim(), "the clearing press re-copied the selection");
+                Assert.IsNull(app.Find("PasteBoxText"), "the clearing press opens no box");
+
+                // The plain right-click that pastes: nothing is selected now.
+                SetClipboardText("echo s-$((6+6))\necho t-$((7+7))");
                 await page.RightClickAsync(ex, ey);
                 await Task.Delay(700);
-                Assert.IsNull(app.Find("PasteBoxText"), "no box");
+                Assert.IsNull(app.Find("PasteBoxText"), "no box, the setting sends it straight");
+                Assert.IsTrue(await page.ContainsAsync("echo s-"), "the paste reached the terminal");
                 Assert.IsFalse(await page.ContainsAsync("t-14"), "still bracketed");
                 await page.EnterAsync();
                 await page.WaitForAsync("t-14");

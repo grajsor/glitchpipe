@@ -334,7 +334,7 @@ and a folder, and they are imported in one go.
 | | |
 |---|---|
 | Copy | at once, as in SecureCRT: double-click or `Shift`+click copies a word, a drag copies what it selects (`Shift`+drag in programs that use the mouse, like tmux); `Ctrl+Shift+C` copies the selection. What ends a word is a setting |
-| Paste | `Shift`+right-click, `Ctrl+Shift+V` or `Shift+Insert`. Text with more than one line opens the **paste box** first: change it, then **Paste** (`Ctrl+Enter`) or **Cancel** (`Esc`). It is bracketed when the program asks for it, so nothing runs before you press Enter |
+| Paste | `Shift`+right-click, `Ctrl+Shift+V` or `Shift+Insert`. A right press while text is still marked copies it and clears the marker instead; the next press pastes. Text with more than one line opens the **paste box** first: change it, then **Paste** (`Ctrl+Enter`) or **Cancel** (`Esc`). It is bracketed when the program asks for it, so nothing runs before you press Enter |
 | Font size | `Ctrl` with plus/minus (numpad or main row) or `Ctrl`+wheel; `Ctrl+0` resets; per tab, not saved |
 | Tabs | `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch, `Alt+1` … `Alt+9` go to that tab; × on a tab closes it; right-click a tab to duplicate it |
 | Disconnect | `exit` (the connect screen comes back), or × on the tab |

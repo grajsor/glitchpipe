@@ -67,6 +67,20 @@ public sealed class TerminalNativeTests
     }
 
     [TestMethod]
+    public void Taking_the_selection_clears_it()
+    {
+        using var host = Host.Start(9_001);
+        host.Output("alpha beta-gamma delta\r\n");
+        WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
+        (int x, int y) = CellCenter(host, "beta-gamma", 1);
+        host.DoubleClick(x, y);
+
+        Assert.AreEqual("beta-gamma", host.Invoke(() => TerminalNative.TakeSelection(host.Control)));
+        Assert.IsFalse(host.Invoke(() => TerminalNative.IsSelectionActive(host.Control)), "taking the selection cleared it");
+        Assert.IsNull(host.Invoke(() => TerminalNative.GetSelection(host.Control)), "nothing is left to read");
+    }
+
+    [TestMethod]
     [TestCategory("Benchmark")]
     public void History_memory_profile()
     {

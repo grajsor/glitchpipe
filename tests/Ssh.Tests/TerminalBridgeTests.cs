@@ -420,5 +420,11 @@ public sealed class TerminalBridgeTests
         {
             Assert.IsTrue(System.Runtime.InteropServices.NativeLibrary.TryGetExport(native, export, out _), export);
         }
+
+        // A right press clears the selection through upstream's read-and-clear
+        // export (TerminalNative.TakeSelection).
+        Assert.IsTrue(
+            System.Runtime.InteropServices.NativeLibrary.TryGetExport(native, "TerminalGetSelection", out _),
+            "TerminalGetSelection");
     }
 }

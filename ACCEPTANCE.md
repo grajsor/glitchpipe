@@ -197,7 +197,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Input is bounded at 8 MiB: a server that stops reading returns promptly, refuses new writes, raises the full message once, and private bytes grow by under 32 MiB | `LiveTests.A_server_that_stops_reading_bounds_the_input`, `InputBacklogTests` |
 | Five tabs with `top`; a hidden tab keeps receiving output; vim survives switching; the server going away closes every tab readably; closing the window asks once with the count | **R** `Five_tabs_and_a_server_going_away` |
 | Double-click copies the word; a program that takes the mouse gets SGR reports | **R** `Double_click_and_shift_gestures_copy_the_selection` |
-| Copy and paste as SecureCRT: `Shift`+click, `Shift`+double-click and `Shift`+drag copy at once, split at the default delimiters (a quick double-click, its release already queued, does not swallow the next drag's release); a plain right-click does not paste, `Shift`+right-click does; a multi-line paste opens the paste box, edited text is sent bracketed, Cancel sends nothing; the three settings are saved and apply at once (a space-only delimiter, plain right-click paste, multi-line sent straight) | `Copy_and_paste_work_like_securecrt` |
+| Copy and paste as SecureCRT: `Shift`+click, `Shift`+double-click and `Shift`+drag copy at once, split at the default delimiters (a quick double-click, its release already queued, does not swallow the next drag's release); a right press on the marked text copies it and clears the marker without pasting, a plain right-click does not paste, and `Shift`+right-click pastes once nothing is selected; a multi-line paste opens the paste box, edited text is sent bracketed, Cancel sends nothing; the three settings are saved and apply at once (a space-only delimiter, plain right-click paste after the selection is cleared, multi-line sent straight) | `Copy_and_paste_work_like_securecrt` |
 | Words end at the delimiters (whitespace always) | `TerminalBridgeTests.Words_split_at_the_delimiters` |
 | `Ctrl`+wheel zooms the font (a plain wheel does not) and the server gets the new grid | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | **R** `Cursor_blink_follows_the_windows_animation_setting` |
@@ -296,8 +296,9 @@ keep your own `known_hosts` untouched, start the exe with
       the pill's × that moves closes nothing.
 - [ ] **Shift inside a program that takes the mouse:** in
       `tmux -f /dev/null new \; set -g mouse on`, `Shift`+drag,
-      `Shift`+click and `Shift`+double-click copy instead of going to tmux,
-      and `Shift`+right-click pastes.
+      `Shift`+click and `Shift`+double-click copy instead of going to tmux.
+      The first `Shift`+right-click with the marker still on screen clears
+      it (the text is already copied) and sends nothing; the next pastes.
 - [ ] **The paste box by keyboard:** `Ctrl+Shift+V` with two lines on the
       clipboard opens it at the top left; Enter adds a line, `Ctrl+Enter`
       pastes, Escape cancels.

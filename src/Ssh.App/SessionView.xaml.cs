@@ -108,6 +108,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private int _buttonsDown;
     private (int Column, int Row) _lastMotionCell = (-1, -1);
     private bool _selectionGesture;
+    private bool _rightPressTookSelection;
     // Generated Shift+click messages: only these pass through untouched.
     private readonly Queue<(int Message, IntPtr WParam, IntPtr LParam)> _pickMessages = new();
     private DispatcherTimer? _singleShiftClick;
@@ -2217,6 +2218,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
     }
 
+    /// <summary>
+    /// A right press with the marked text still on screen copies it once more
+    /// and clears it: the marker's disappearance confirms the text is on the
+    /// clipboard (PLAN.md 6). True when the press was spent on that and must
+    /// not paste.
+    /// </summary>
+    private bool ConfirmSelectionCopy()
+    {
+        if (_terminal is null || !TerminalNative.IsSelectionActive(_terminal))
+        {
+            return false;
+        }
+
+        CopyText(TerminalNative.TakeSelection(_terminal));
+        return true;
+    }
+
     private static void CopyText(string? text)
     {
         if (string.IsNullOrEmpty(text))
@@ -2418,7 +2436,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// bypasses it to select, as in xterm);</item>
     /// <item>Shift+right-click (or a plain one, by the settings) and the native
     /// paste shortcuts paste through <see cref="Paste"/> instead of the
-    /// control's unfiltered paste;</item>
+    /// control's unfiltered paste; a right press while the marked text is on
+    /// screen copies it once more and clears the marker instead, so the press
+    /// confirms the copy rather than pasting;</item>
     /// <item>Tab and Shift+Tab go to the server, never to WPF's focus
     /// navigation;</item>
     /// <item>so do the arrow keys, Home, End, Page Up and Page Down, handed
@@ -2536,12 +2556,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             case WmRButtonDown or WmRButtonDblClk:
                 handled = true;
                 FocusTerminal();
+                // A right press on the marked text confirms its copy by
+                // clearing the marker; it does not paste as well. Its release
+                // is spent with it, and the next right press pastes.
+                _rightPressTookSelection = ConfirmSelectionCopy();
                 return;
 
             case WmRButtonUp:
-                // Shift+right-click pastes; a plain one only if the settings say so (PLAN.md 6).
+                // Shift+right-click pastes; a plain one only if the settings
+                // say so (PLAN.md 6), and never the press that just cleared a
+                // selection.
                 handled = true;
-                if (shift || AppSettings.Current.RightClickPastes)
+                bool paste = !_rightPressTookSelection &&
+                    (shift || AppSettings.Current.RightClickPastes);
+                _rightPressTookSelection = false;
+                if (paste)
                 {
                     Paste(msg.lParam);
                 }
@@ -2600,10 +2629,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                     _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, CopySelection);
                 }
 
-                if (shiftGesture && Distance(point, _gestureStart) <= 3)
+                if (shiftGesture && _gestureClicks == 1 && Distance(point, _gestureStart) <= 3)
                 {
                     // A single Shift+click picks the word, once it is clear no
-                    // second click (a Shift+double-click) follows.
+                    // second click (a Shift+double-click) follows. A double-click
+                    // has already picked its word; a second pick would mark the
+                    // text again later and copy over the clipboard.
                     _singleShiftClick?.Stop();
                     _singleShiftClick = new DispatcherTimer(
                         // past the control's own double-click window, so our pick starts fresh
