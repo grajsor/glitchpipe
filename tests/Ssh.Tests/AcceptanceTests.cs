@@ -1176,6 +1176,25 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task The_settings_saved_message_has_its_own_row()
+    {
+        await using AppDriver app = await StartAsync();
+        await app.OpenSettingsAsync();
+        app.SetValue("ScrollbackLinesField", "10000");
+        app.Invoke("SaveSettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "saved");
+        Rect message = app.Get("SettingsMessage").Current.BoundingRectangle;
+        Rect field = app.Get("ScrollbackLinesField").Current.BoundingRectangle;
+        Rect save = app.Get("SaveSettingsButton").Current.BoundingRectangle;
+        Assert.IsFalse(
+            message.IntersectsWith(field),
+            $"the saved message {message} overlaps the scrollback field {field} (Save is {save})");
+        Assert.IsTrue(
+            message.Top >= save.Bottom,
+            $"the saved message {message} is not below the Save button {save}");
+    }
+
+    [TestMethod]
     public async Task A_card_opened_after_a_terminal_double_click_stays_open()
     {
         (AppDriver app, Term page) = await ConnectedAsync();

@@ -32,6 +32,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <TextBlock Grid.ColumnSpan="2" Text="settings" Foreground="{StaticResource Bright}" Margin="0,0,0,10" />
@@ -199,7 +200,7 @@
             </StackPanel>
 
             <TextBlock x:Name="SettingsMessage"
-                       Grid.Row="12"
+                       Grid.Row="16"
                        Grid.Column="1"
                        Margin="0,10,0,0"
                        MinHeight="18"

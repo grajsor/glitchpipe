@@ -192,6 +192,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Export and import through the dialogs: jump note, passphrase rules, a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved`; a Save As or Browse dialog opened from a sheet is above it | `Export_and_import_a_file_with_its_passwords` |
 | The import's 100 limit | `Import_limit_refuses_over_100` |
 | `settings.json` round-trips; a bad file means the defaults; font, size and keepalive limits; only monospace families; the tab title, tab font and width default, round-trip as words, and an unknown one means the defaults | `AppSettingsTests` |
+| The settings message after Save is on its own row: it does not overlap the scrollback field and sits below the Save button | `The_settings_saved_message_has_its_own_row` |
 
 ## Terminal
 
