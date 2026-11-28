@@ -350,6 +350,37 @@ internal sealed class AppDriver : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// The pixels of one UI Automation element, in its bounding rectangle, as
+    /// #RRGGBB. PrintWindow renders the window's full content even when another
+    /// window covers it (no OS input, nothing brought to the front).
+    /// </summary>
+    public (int Width, int Height, IReadOnlyList<string> Pixels) ElementPixels(AutomationElement element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        Rect bounds = element.Current.BoundingRectangle;
+        int width = (int)Math.Round(bounds.Width);
+        int height = (int)Math.Round(bounds.Height);
+        if (width < 1 || height < 1)
+        {
+            throw new InvalidOperationException($"element has no pixels: {bounds}");
+        }
+
+        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
+        var origin = new NativePoint
+        {
+            X = (int)Math.Round(bounds.X),
+            Y = (int)Math.Round(bounds.Y),
+        };
+        if (!ScreenToClient(hwnd, ref origin))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+
+        TerminalPixels shot = TerminalPixels.Capture(hwnd, origin.X, origin.Y, width, height);
+        return (width, height, [.. shot.Pixels(origin.X, origin.Y, width, height)]);
+    }
+
     /// <summary>Title and badge words inside a tab pill, e.g. "sshtest@127.0.0.1 closed".</summary>
     public static string PillText(AutomationElement pill) => string.Join(
         ' ',
@@ -1756,6 +1787,18 @@ internal sealed class TerminalPixels
         for (int y = (int)(_top + (row * _cellHeight)); y < (int)(_top + ((row + 1) * _cellHeight)); y++)
         {
             for (int x = (int)(_left + (column * _cellWidth)); x < (int)(_left + ((column + 1) * _cellWidth)); x++)
+            {
+                yield return At(x, y);
+            }
+        }
+    }
+
+    /// <summary>Every colour in a rectangle of the capture, in client pixels.</summary>
+    public IEnumerable<string> Pixels(int left, int top, int width, int height)
+    {
+        for (int y = Math.Max(0, top); y < Math.Min(Height, top + height); y++)
+        {
+            for (int x = Math.Max(0, left); x < Math.Min(Width, left + width); x++)
             {
                 yield return At(x, y);
             }

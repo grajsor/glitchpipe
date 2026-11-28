@@ -215,8 +215,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
     }
 
-    /// <summary>The dot is for a connected SSH tab; RDP and every other state show their word.</summary>
-    public bool ShowsActivityDot => _connected && _rdpView is null;
+    /// <summary>The mark is for a connected SSH tab; RDP and every other state show their word.</summary>
+    public bool ShowsActivityMark => _connected && _rdpView is null;
 
     /// <summary>The pill's UI Automation status (PLAN.md 7): on/off, a state word, then new output.</summary>
     public string PillStatus
@@ -1632,7 +1632,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _connected = true;
         SetConnecting(false);
         ResetActivity();
-        RefreshActivityDot();
+        RefreshActivityMark();
         StopBusy();
         PasswordField.Clear();
         _passphraseMode = false;
@@ -1824,7 +1824,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _connected = true;
             _connecting = false;
             ResetActivity();
-            RefreshActivityDot();
+            RefreshActivityMark();
             ConnectButton.IsEnabled = true;
             StopBusy();
             ClearBadge();
@@ -1880,7 +1880,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _connected = false;
         _connecting = false;
         ResetActivity();
-        RefreshActivityDot();
+        RefreshActivityMark();
         ConnectButton.IsEnabled = true;
         StopBusy();
         if (end.Failed)
@@ -2882,9 +2882,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
     }
 
-    /// <summary>The dot follows connecting, disconnecting and the RDP surface.</summary>
-    private void RefreshActivityDot() =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsActivityDot)));
+    /// <summary>The mark follows connecting, disconnecting and the RDP surface.</summary>
+    private void RefreshActivityMark() =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsActivityMark)));
 
     private void OnSessionClosed(string reason)
     {
@@ -2905,7 +2905,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _bridge.Session = null;
             _connected = false;
             ResetActivity();
-            RefreshActivityDot();
+            RefreshActivityMark();
             if (session is not null)
             {
                 _ = DisposeSessionAsync(session);

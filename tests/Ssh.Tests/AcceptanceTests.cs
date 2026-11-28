@@ -761,13 +761,45 @@ public sealed partial class AcceptanceTests
         throw new TimeoutException("the expected tab did not become active");
     }
 
-    /// <summary>The activity dot inside a pill is in the UI Automation tree and visible.</summary>
-    private static bool HasActivityDot(AutomationElement pill)
-    {
-        AutomationElement? dot = pill.FindFirst(
+    /// <summary>The activity mark inside a pill, if it is in the UI Automation tree and visible.</summary>
+    private static AutomationElement? ActivityMark(AutomationElement pill) =>
+        pill.FindFirst(
             TreeScope.Descendants,
-            new PropertyCondition(AutomationElement.AutomationIdProperty, "TabActivityDot"));
-        return dot is { Current.IsOffscreen: false };
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "TabActivityMark")) is { Current.IsOffscreen: false } mark
+            ? mark
+            : null;
+
+    private static bool HasActivityMark(AutomationElement pill) => ActivityMark(pill) is not null;
+
+    /// <summary>
+    /// Whether the mark's pixels hold the checkmark's green or the exclamation
+    /// point's blue, and how wide each colour runs (the check is wide, the
+    /// exclamation narrow, so the shapes are distinguishable from a dot).
+    /// </summary>
+    private static (bool Green, bool Blue, int GreenWidth, int BlueWidth) MarkColours(AppDriver app, AutomationElement pill)
+    {
+        (int width, _, IReadOnlyList<string> pixels) = app.ElementPixels(
+            ActivityMark(pill) ?? throw new InvalidOperationException("the pill has no visible activity mark"));
+        int greenLeft = int.MaxValue, greenRight = -1, blueLeft = int.MaxValue, blueRight = -1;
+        for (int i = 0; i < pixels.Count; i++)
+        {
+            string pixel = pixels[i];
+            (int r, int g, int b) = (Convert.ToInt32(pixel[1..3], 16), Convert.ToInt32(pixel[3..5], 16), Convert.ToInt32(pixel[5..7], 16));
+            int x = i % width;
+            if (g > r + 30 && g > b + 20)
+            {
+                greenLeft = Math.Min(greenLeft, x);
+                greenRight = Math.Max(greenRight, x);
+            }
+
+            if (b > r + 30 && b > g + 30)
+            {
+                blueLeft = Math.Min(blueLeft, x);
+                blueRight = Math.Max(blueRight, x);
+            }
+        }
+
+        return (greenRight >= 0, blueRight >= 0, greenLeft > greenRight ? 0 : greenRight - greenLeft + 1, blueLeft > blueRight ? 0 : blueRight - blueLeft + 1);
     }
 
     [TestMethod]
@@ -784,6 +816,17 @@ public sealed partial class AcceptanceTests
             StringAssert.StartsWith(await app.ConnectAsync(Modern, password: Password), "connected");
             Term second = await app.ActiveTerminalAsync();
 
+            // B is active; A is connected and quiet, so it shows a green check.
+            await AppDriver.WaitAsync(
+                () => app.Pills()[0].Current.ItemStatus == "off",
+                Short,
+                "the quiet background tab");
+            Assert.IsTrue(HasActivityMark(app.Pills()[0]), "the quiet tab shows its mark");
+            (bool quietGreen, bool quietBlue, int checkWidth, _) = MarkColours(app, app.Pills()[0]);
+            Assert.IsTrue(quietGreen, "the quiet tab's mark is green");
+            Assert.IsFalse(quietBlue, "the quiet tab's mark is not blue");
+            Assert.IsTrue(checkWidth >= 4, $"the checkmark is {checkWidth} px wide");
+
             // A prints after a delay while B is the active tab.
             AppDriver.Click(app.Pills()[0]);
             await WaitActiveAsync(app, first);
@@ -797,7 +840,11 @@ public sealed partial class AcceptanceTests
                 TimeSpan.FromSeconds(10),
                 "the background tab's new output");
             Assert.AreEqual("on", app.Pills()[1].Current.ItemStatus, "the active tab is on");
-            Assert.IsTrue(HasActivityDot(app.Pills()[0]), "the background tab shows its dot");
+            Assert.IsTrue(HasActivityMark(app.Pills()[0]), "the background tab shows its mark");
+            (bool newGreen, bool newBlue, _, int bangWidth) = MarkColours(app, app.Pills()[0]);
+            Assert.IsTrue(newBlue, "the new-output mark is blue");
+            Assert.IsFalse(newGreen, "the new-output mark is not green");
+            Assert.IsTrue(bangWidth + 2 < checkWidth, $"the exclamation point is {bangWidth} px wide, the checkmark {checkWidth} px");
 
             // Looking at it clears the mark.
             AppDriver.Click(app.Pills()[0]);
@@ -807,6 +854,8 @@ public sealed partial class AcceptanceTests
                 Short,
                 "the mark to clear on activation");
             Assert.AreEqual("off", app.Pills()[1].Current.ItemStatus, "B is only off, not new output");
+            (bool clearedGreen, bool clearedBlue, _, _) = MarkColours(app, app.Pills()[0]);
+            Assert.IsTrue(clearedGreen && !clearedBlue, "the mark is a green check again");
 
             // A full-screen program redraws the alternate screen; that is not
             // output to read on the normal screen, however long it runs. htop
@@ -824,7 +873,7 @@ public sealed partial class AcceptanceTests
                 () => app.Pills().Length == 3 && app.Text("StatusLine") == "not connected",
                 Short,
                 "a fresh tab");
-            Assert.IsFalse(HasActivityDot(app.Pills()[2]), "a new tab has no dot");
+            Assert.IsFalse(HasActivityMark(app.Pills()[2]), "a new tab has no mark");
         }
     }
 
@@ -4656,7 +4705,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(0, Height % 2, "the height is even");
         Assert.IsTrue(Width >= 200 && Height >= 200, $"{Width}×{Height} is clamped to at least 200×200");
         Assert.AreEqual($"{Width}x{Height}", Fixture("rdp_size.sh").Trim(), "the remote desktop has the tab's size");
-        Assert.IsFalse(HasActivityDot(app.Pills()[0]), "an RDP tab has no activity dot");
+        Assert.IsFalse(HasActivityMark(app.Pills()[0]), "an RDP tab has no activity mark");
 
         app.Resize(1100, 800);
         (int NewWidth, int NewHeight) = await WaitForRdpSizeAsync(app, (Width, Height), TimeSpan.FromSeconds(15));

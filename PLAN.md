@@ -1120,22 +1120,24 @@ as leaving the page did. A missing or invalid file means the defaults.
   sessions often turn animations off; the setting still stops everything that
   moves by itself (the drawer's slide, the pills sliding aside, the busy line,
   the cursor's blink). The pill has no tooltip (the scroll shows the name).
-- **Activity dot:** a connected SSH tab has a 6 px dot before its title, 6 px
-  from it. Quiet is a 1 px `Ok` ring; a tab that is not active and has received
-  remote output on its **normal screen** shows a filled `Acc` dot. Output that
-  only reaches the alternate screen (vim, less, htop, tmux) does not count, and
-  neither does text the app writes itself (`[connection lost …]`). The active
-  tab never lights, because you are looking at it; making a tab active clears
-  its dot. A new, connecting, closed or failed tab, and an RDP tab, have no dot
-  (their state word is enough). The pill's `ItemStatus` carries the state word
-  and the dot: `on`, `off`, `off · new output`, `off · asks`,
-  `on · retrying`, `off · asks · new output`.
+- **Activity mark:** a connected SSH tab has a 10 px mark 4 px from the pill's
+  left edge and 4 px before its title. Quiet is an `Ok` checkmark; a tab that is not active and has
+  received remote output on its **normal screen** shows an `Acc` exclamation
+  point. The checkmark and the exclamation point say the state without
+  depending on hue. Output that only reaches the alternate screen (vim, less,
+  htop, tmux) does not count, and neither does text the app writes itself
+  (`[connection lost …]`). The active tab never lights, because you are looking
+  at it; making a tab active clears its mark. A new, connecting, closed or
+  failed tab, and an RDP tab, have no mark (their state word is enough). The
+  pill's `ItemStatus` carries the state word and the mark: `on`, `off`,
+  `off · new output`, `off · asks`, `on · retrying`,
+  `off · asks · new output`.
   The signal is raised once per transition by the terminal bridge's reader
   thread (6), so a flood in a background tab only queues one UI dispatch, and
   the active tab marks its output seen as it arrives, so a flood in the tab
   being watched raises nothing at all. Which programs take the alternate
   screen is theirs to decide: htop does, while procps `top` redraws the normal
-  screen, so a background `top` lights the dot.
+  screen, so a background `top` lights the mark.
 - **A new tab is a launcher:** a tab made by `+`, `Ctrl+Shift+T`, the app
   starting without startup sessions, or the last tab closing opens the drawer
   (4.2) with its filter focused when `sessions.json` reads and has at least one

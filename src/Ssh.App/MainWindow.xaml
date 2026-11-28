@@ -118,6 +118,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Button Style="{StaticResource TabPill}"
+                                                Padding="4,5,12,5"
                                                 shell:WindowChrome.IsHitTestVisibleInChrome="True"
                                                 Tag="{Binding View.IsActive, Converter={StaticResource OnOff}}"
                                                 Click="TabPill_Click"
@@ -132,9 +133,9 @@
                                                 </ContextMenu>
                                             </Button.ContextMenu>
                                             <StackPanel Orientation="Horizontal">
-                                                <Image Style="{StaticResource TabActivityDot}"
-                                                       Visibility="{Binding View.ShowsActivityDot, Converter={StaticResource BoolToVis}}"
-                                                       automation:AutomationProperties.AutomationId="TabActivityDot" />
+                                                <Image Style="{StaticResource TabActivityMark}"
+                                                       Visibility="{Binding View.ShowsActivityMark, Converter={StaticResource BoolToVis}}"
+                                                       automation:AutomationProperties.AutomationId="TabActivityMark" />
                                                 <Grid x:Name="TabTitleClip"
                                                       MaxWidth="{Binding PillTitleWidth, RelativeSource={RelativeSource AncestorType=Window}}"
                                                       ClipToBounds="True"
