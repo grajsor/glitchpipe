@@ -21,13 +21,17 @@ public sealed class AppSettingsTests
     public void Scrollback_defaults_to_ten_thousand_and_has_bounds()
     {
         Assert.AreEqual(10_000, new AppSettings().ScrollbackLines);
-        foreach (int value in new[] { 999, TerminalNative.MaxHistory + 1 })
+        foreach (int value in new[] { 999, 32_001 })
         {
             Assert.IsFalse(AppSettings.TryValidate(new AppSettings { ScrollbackLines = value }, out string error));
-            StringAssert.Contains(error, "scrollback must be");
+            Assert.AreEqual("scrollback must be 1,000 to 32,000 lines", error);
         }
 
-        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { ScrollbackLines = 50_000 }, out _));
+        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { ScrollbackLines = 32_000 }, out _));
+        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { ScrollbackLines = 1_000 }, out _));
+#pragma warning disable MSTEST0025 // the constant itself is what must change when the cap does
+        Assert.AreEqual(32_000, TerminalNative.MaxHistory);
+#pragma warning restore MSTEST0025
     }
 
     [TestMethod]
@@ -40,7 +44,33 @@ public sealed class AppSettingsTests
         {
             Assert.AreEqual(10_000, AppSettings.Load().ScrollbackLines, "absent");
             File.WriteAllText(path, """{ "scrollbackLines": 50000 }""");
-            Assert.AreEqual(50_000, AppSettings.Load().ScrollbackLines);
+            Assert.AreEqual(32_000, AppSettings.Load().ScrollbackLines);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
+            File.Delete(path);
+            _ = AppSettings.Load();
+        }
+    }
+
+    [TestMethod]
+    public void A_stored_scrollback_above_the_cap_loads_as_the_cap()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "ssh-scroll-cap-" + Guid.NewGuid().ToString("N") + ".json");
+        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
+        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
+        try
+        {
+            foreach (int stored in new[] { 50_000, 100_000 })
+            {
+                File.WriteAllText(
+                    path,
+                    $$"""{ "scrollbackLines": {{stored}}, "rightClickPastes": true }""");
+                AppSettings loaded = AppSettings.Load();
+                Assert.AreEqual(32_000, loaded.ScrollbackLines);
+                Assert.IsTrue(loaded.RightClickPastes, "the rest of the settings survive the clamp");
+            }
         }
         finally
         {

@@ -966,7 +966,7 @@ file was written.
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
 | `rightClickPastes` | false | a plain right-click pastes too (`Shift`+right-click always does) |
 | `editMultiLinePaste` | true | a paste with a line break opens the paste box first |
-| `scrollbackLines` | 10,000 | history lines for terminals created after saving; 1,000–100,000, open tabs keep theirs |
+| `scrollbackLines` | 10,000 | history lines for terminals created after saving; 1,000–32,000 (the control keeps 32,767 rows including the visible ones), open tabs keep theirs; a stored larger value loads as 32,000 |
 | `scrollToBottomOnInput` | true | a typed key or a paste jumps to the bottom; applies to every tab at once |
 
 The window's normal bounds and maximized state live in
@@ -1064,7 +1064,9 @@ as leaving the page did. A missing or invalid file means the defaults.
   `InvalidOperationException` rather than silently using the unpatched
   control. `TerminalScrolled` is subscribed through its non-public add/remove
   methods; `TerminalUserScroll` is the scroll-to P/Invoke. `MaxHistory` is
-  100,000 lines.
+  32,000 lines: the control keeps at most 32,767 rows including the visible
+  ones (`Terminal::Create`'s `ClampToShortMax`), and 32,000 leaves 767 for the
+  window.
 - **Output path:** the session's reader thread feeds the control directly,
   which parses synchronously: that is the backpressure. No timer, queue or UI
   hop. SSH.NET's receive thread is paused above 1 MiB unread, so a slow

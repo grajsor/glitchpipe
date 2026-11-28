@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -102,11 +103,18 @@ public sealed record AppSettings
         {
             if (File.Exists(FilePath) &&
                 new FileInfo(FilePath).Length <= 256 * 1024 &&
-                JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), JsonOptions) is { } read &&
-                TryValidate(read, out _))
+                JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), JsonOptions) is { } read)
             {
-                Current = read;
-                return read;
+                if (read.ScrollbackLines > MaxScrollbackLines)
+                {
+                    read = read with { ScrollbackLines = MaxScrollbackLines };
+                }
+
+                if (TryValidate(read, out _))
+                {
+                    Current = read;
+                    return read;
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
@@ -148,7 +156,7 @@ public sealed record AppSettings
 
         if (settings.ScrollbackLines is < MinScrollbackLines or > MaxScrollbackLines)
         {
-            error = $"scrollback must be {MinScrollbackLines:N0} to {MaxScrollbackLines:N0} lines";
+            error = $"scrollback must be {MinScrollbackLines.ToString("N0", CultureInfo.InvariantCulture)} to {MaxScrollbackLines.ToString("N0", CultureInfo.InvariantCulture)} lines";
             return false;
         }
 

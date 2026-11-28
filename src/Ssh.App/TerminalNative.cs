@@ -9,7 +9,11 @@ namespace Ssh.App;
 /// <summary>The four patched exports of our terminal control, and the handle reflection.</summary>
 public static class TerminalNative
 {
-    public const int MaxHistory = 100_000;
+    /// <summary>
+    /// The control keeps at most 32,767 rows including the visible ones
+    /// (Terminal::Create's ClampToShortMax); 32,000 leaves 767 for the window.
+    /// </summary>
+    public const int MaxHistory = 32_000;
 
     private const string Dll = "Microsoft.Terminal.Control.dll";
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
