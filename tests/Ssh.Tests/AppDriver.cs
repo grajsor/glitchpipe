@@ -1076,7 +1076,36 @@ internal sealed class AppDriver : IAsyncDisposable
         {
             try
             {
-                foreach (AutomationElement element in Window.FindAll(TreeScope.Descendants, TerminalCondition))
+                AutomationElement[] terminals =
+                    [.. Window.FindAll(TreeScope.Descendants, TerminalCondition).Cast<AutomationElement>()];
+
+                // The connection puts the keyboard in the visible terminal;
+                // a hidden tab's native window can still report on-screen.
+                AutomationElement? focused = terminals.FirstOrDefault(
+                    element => element.Current.HasKeyboardFocus && element.Current.NativeWindowHandle != 0);
+                if (focused is not null)
+                {
+                    return Term.For(focused);
+                }
+
+                foreach (AutomationElement card in Window.FindAll(
+                    TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.AutomationIdProperty, "TerminalCard")))
+                {
+                    System.Windows.Rect bounds = card.Current.BoundingRectangle;
+                    if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0)
+                    {
+                        continue;
+                    }
+
+                    AutomationElement? terminal = card.FindFirst(TreeScope.Descendants, TerminalCondition);
+                    if (terminal is not null && !terminal.Current.IsOffscreen && terminal.Current.NativeWindowHandle != 0)
+                    {
+                        return Term.For(terminal);
+                    }
+                }
+
+                foreach (AutomationElement element in terminals)
                 {
                     if (!element.Current.IsOffscreen && element.Current.NativeWindowHandle != 0)
                     {
