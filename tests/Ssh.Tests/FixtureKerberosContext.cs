@@ -5,36 +5,47 @@ using Ssh.App;
 namespace Ssh.Tests;
 
 /// <summary>
-/// A Kerberos context from the WSL fixture's realm (tests/sshd/gss_client.sh):
+/// A Kerberos context from the fixture's realm (tests/sshd/gss_client.sh):
 /// MIT GSS-API makes the tokens and the MIC, as Windows SSPI would for a
 /// domain. Windows cannot reach the fixture KDC without changing system
-/// settings, so this is how LiveTests prove the protocol end to end.
+/// settings, so this is how LiveTests prove the protocol end to end. The
+/// script runs in WSL, or on the container over ssh in remote mode.
 /// </summary>
-internal sealed class WslKerberosContext : IGssapiContext, IDisposable
+internal sealed class FixtureKerberosContext : IGssapiContext, IDisposable
 {
     private readonly Process _process;
 
-    public WslKerberosContext(string repoRoot, string service, bool delegation = false)
+    public FixtureKerberosContext(string repoRoot, string service, bool delegation = false)
     {
-        var info = new ProcessStartInfo("wsl.exe")
+        ProcessStartInfo info;
+        if (FixtureHost.Remote is null)
         {
-            WorkingDirectory = repoRoot,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (string argument in new[] { "-e", "bash", "tests/sshd/gss_client.sh", service })
+            info = new ProcessStartInfo("wsl.exe")
+            {
+                WorkingDirectory = repoRoot,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            foreach (string argument in new[] { "-e", "bash", "tests/sshd/gss_client.sh", service })
+            {
+                info.ArgumentList.Add(argument);
+            }
+
+            if (delegation)
+            {
+                info.ArgumentList.Add("delegate");
+            }
+        }
+        else
         {
-            info.ArgumentList.Add(argument);
+            info = FixtureHost.StartRemoteScript(
+                "gss_client.sh",
+                delegation ? [service, "delegate"] : [service]);
         }
 
-        if (delegation)
-        {
-            info.ArgumentList.Add("delegate");
-        }
-
-        _process = Process.Start(info) ?? throw new InvalidOperationException("wsl.exe did not start");
+        _process = Process.Start(info) ?? throw new InvalidOperationException("the Kerberos client did not start");
     }
 
     public byte[] Step(byte[]? inputToken, out bool isComplete)

@@ -101,7 +101,7 @@ finally {
 
 # The repository writes LF; a CR that came through the archive would break the
 # shebang and the shell scripts, so refuse to install anything over it.
-$crCheck = 'grep -rIl $''\r'' ' + $Destination + ' 2>/dev/null || true'
+$crCheck = 'grep -rIl --exclude-dir=out $''\r'' ' + $Destination + ' 2>/dev/null || true'
 $crFiles = & $ssh @sshOptions $Remote $crCheck
 if ($LASTEXITCODE -ne 0) {
     throw "sync.ps1: the CR check failed ($LASTEXITCODE)"
@@ -119,9 +119,17 @@ if ! cmp -s '$Destination/shh-fixture.service' /etc/systemd/system/shh-fixture.s
 fi
 sudo systemctl enable shh-fixture.service
 sudo chmod -R a+rX /srv/shh
-# out/ holds keys and the password; up.sh owns it at 700. Keep it that way
-# after the tree is made readable for sshtest.
-if [ -d '$Destination/out' ]; then sudo chmod 700 '$Destination/out'; fi
+# out/ holds keys and the password; the directory is 711 so sshd's
+# sshtest-side KRB5_CONFIG read can traverse it, while the files stay private.
+if [ -d '$Destination/out' ]; then
+    sudo chmod 711 '$Destination/out'
+    if [ -d '$Destination/out/krb5' ]; then
+        sudo chmod 711 '$Destination/out/krb5'
+        if [ -f '$Destination/out/krb5/krb5.conf' ]; then
+            sudo chmod 644 '$Destination/out/krb5/krb5.conf'
+        fi
+    fi
+fi
 "@
 Invoke-Ssh $install
 Write-Host "sync: $Destination is in place and shh-fixture.service is enabled"

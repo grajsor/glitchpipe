@@ -12,7 +12,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 OUT="$PWD/out"
 mkdir -p "$OUT"
-chmod 700 "$OUT"
+# 711, not 700: sshd drops to sshtest before it reads KRB5_CONFIG while
+# storing a delegated ticket. The files inside stay private.
+chmod 711 "$OUT"
 PASS_FILE="$OUT/password"
 PASSPHRASE="fixture-passphrase"
 SSHD=/usr/sbin/sshd
@@ -111,6 +113,7 @@ sudo chmod 600 /home/sshtest/.ssh/authorized_keys
 REALM=SSHTEST.TEST
 KRB="$OUT/krb5"
 mkdir -p "$KRB"
+chmod 711 "$KRB"
 cat >"$KRB/krb5.conf" <<EOF
 [libdefaults]
   default_realm = $REALM
@@ -124,6 +127,8 @@ cat >"$KRB/krb5.conf" <<EOF
     kdc = 127.0.0.1:8888
   }
 EOF
+# sshd's unprivileged credential-store step reads this as sshtest.
+chmod 644 "$KRB/krb5.conf"
 cat >"$KRB/kdc.conf" <<EOF
 [kdcdefaults]
   kdc_listen = 127.0.0.1:8888

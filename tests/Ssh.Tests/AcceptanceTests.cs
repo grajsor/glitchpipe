@@ -25,9 +25,9 @@ namespace Ssh.Tests;
 [TestCategory("Acceptance")]
 public sealed partial class AcceptanceTests
 {
-    private const string Modern = "sshtest@127.0.0.1:2222";
-    private const string Keyboard = "sshtest@127.0.0.1:2223";
-    private const string Legacy = "sshtest@127.0.0.1:2224";
+    private static string Modern => $"sshtest@{FixtureHost.Address}:2222";
+    private static string Keyboard => $"sshtest@{FixtureHost.Address}:2223";
+    private static string Legacy => $"sshtest@{FixtureHost.Address}:2224";
 
     private static readonly object FixtureGate = new();
     private static bool fixtureUp;
@@ -120,7 +120,9 @@ public sealed partial class AcceptanceTests
 
         if (!File.Exists(Out("password")))
         {
-            Assert.Inconclusive("the WSL sshd fixture could not be started");
+            Assert.Inconclusive(FixtureHost.Remote is null
+                ? $"the WSL sshd fixture could not be started. Run: wsl.exe -e bash tests/sshd/up.sh"
+                : $"the fixture container at {FixtureHost.Address} is down; no out/password");
         }
 
         EnsureFixture();
@@ -154,7 +156,9 @@ public sealed partial class AcceptanceTests
 
             if (!Fixture("up.sh").Contains("fixture is up", StringComparison.Ordinal))
             {
-                Assert.Inconclusive("the WSL sshd fixture could not be started");
+                Assert.Inconclusive(FixtureHost.Remote is null
+                    ? "the WSL sshd fixture could not be started"
+                    : $"the fixture container at {FixtureHost.Address} is down");
             }
 
             fixtureUp = true;
@@ -210,6 +214,11 @@ public sealed partial class AcceptanceTests
             return DirectFixture(script);
         }
 
+        if (FixtureHost.Remote is not null)
+        {
+            return FixtureHost.Run(script);
+        }
+
         // Through cmd.exe: a managed test host whose token is write-restricted
         // can be refused WSL's pipe (Wsl/E_ACCESSDENIED), while a native cmd
         // child is not. The command and its output are the same.
@@ -246,7 +255,7 @@ public sealed partial class AcceptanceTests
             try
             {
                 using var client = new System.Net.Sockets.TcpClient();
-                return client.ConnectAsync("127.0.0.1", 2222).Wait(TimeSpan.FromSeconds(2)) && client.Connected
+                return client.ConnectAsync(FixtureHost.Address, 2222).Wait(TimeSpan.FromSeconds(2)) && client.Connected
                     ? "fixture is up (direct)"
                     : "fixture is down";
             }
@@ -273,7 +282,7 @@ public sealed partial class AcceptanceTests
         string repo = RepoRoot;
         string wslScript = $"/mnt/{char.ToLowerInvariant(repo[0])}{repo[2..].Replace('\\', '/')}/tests/sshd/rdp_size.sh";
         using var key = new PrivateKeyFile(Out("client_ed25519"));
-        using var client = new SshClient("127.0.0.1", 2222, "sshtest", key);
+        using var client = new SshClient(FixtureHost.Address, 2222, "sshtest", key);
         client.Connect();
         using SshCommand command = client.RunCommand($"bash {wslScript}");
         return command.Result.Trim();
@@ -304,12 +313,12 @@ public sealed partial class AcceptanceTests
         app.Invoke("ConnectButton");
         AutomationElement dialog = await app.WaitDialogAsync(Short);
         string question = AppDriver.DialogText(dialog);
-        StringAssert.Contains(question, "first connection to [127.0.0.1]:2222 · ED25519 SHA256:");
+        StringAssert.Contains(question, "first connection to [{FixtureHost.Address}]:2222 · ED25519 SHA256:");
         StringAssert.Contains(question, "trust and remember?");
         Assert.IsTrue(AppDriver.DialogButton(dialog, "No").Current.HasKeyboardFocus, "No must be the default button");
         AppDriver.Click(AppDriver.DialogButton(dialog, "No"));
         await AppDriver.WaitAsync(() => app.Text("MessageLine").Contains("was not trusted", StringComparison.Ordinal), Short, "the not-trusted message");
-        Assert.AreEqual("host key for [127.0.0.1]:2222 was not trusted", app.Text("MessageLine"));
+        Assert.AreEqual("host key for [{FixtureHost.Address}]:2222 was not trusted", app.Text("MessageLine"));
         Assert.IsFalse(File.Exists(app.KnownHostsPath), "declining must not write known_hosts");
 
         // Every key type connects; only the first connection asks.
@@ -318,7 +327,7 @@ public sealed partial class AcceptanceTests
             string status = await app.ConnectAsync(Modern, keyPath: Out(key));
             StringAssert.StartsWith(status, $"connected · mlkem768x25519-sha256 · {AllowList.Cipher[0]} · ssh-ed25519 SHA256:");
             StringAssert.Matches(status, new System.Text.RegularExpressions.Regex(@" · \d+×\d+$"));
-            Assert.AreEqual("sshtest@127.0.0.1 tab", app.Pills()[0].Current.Name);
+            Assert.AreEqual($"sshtest@{FixtureHost.Address} tab", app.Pills()[0].Current.Name);
             Assert.IsFalse(app.IsShown("TargetField"), "a connected tab has no connect row");
             await app.ExitAsync();
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("disconnected", StringComparison.Ordinal), Short, "disconnect");
@@ -327,7 +336,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, app.HostKeyPrompts, "a remembered key must not ask again");
         string[] lines = File.ReadAllLines(app.KnownHostsPath);
         Assert.AreEqual(1, lines.Length);
-        StringAssert.StartsWith(lines[0], "[127.0.0.1]:2222 ssh-ed25519 ");
+        StringAssert.StartsWith(lines[0], "[{FixtureHost.Address}]:2222 ssh-ed25519 ");
 
         // A new tab to the same host does not ask either.
         app.Invoke("NewTabButton");
@@ -388,10 +397,10 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         byte[] other = new byte[51];
         Random.Shared.NextBytes(other);
-        File.WriteAllText(app.KnownHostsPath, $"[127.0.0.1]:2222 ssh-ed25519 {Convert.ToBase64String(other)}\n");
+        File.WriteAllText(app.KnownHostsPath, $"[{FixtureHost.Address}]:2222 ssh-ed25519 {Convert.ToBase64String(other)}\n");
 
         _ = await app.ConnectAsync(Modern, password: Password, expectConnected: false);
-        StringAssert.StartsWith(app.Text("MessageLine"), "host key changed for [127.0.0.1]:2222 — server sent ED25519 SHA256:");
+        StringAssert.StartsWith(app.Text("MessageLine"), "host key changed for [{FixtureHost.Address}]:2222 — server sent ED25519 SHA256:");
         StringAssert.Contains(app.Text("MessageLine"), ", stored SHA256:");
         Assert.AreEqual(0, app.HostKeyPrompts);
 
@@ -411,7 +420,7 @@ public sealed partial class AcceptanceTests
         // known_hosts only knows by an ECDSA key.
         byte[] other = new byte[40];
         Random.Shared.NextBytes(other);
-        File.WriteAllText(app.KnownHostsPath, $"[127.0.0.1]:2222 ecdsa-sha2-nistp521 {Convert.ToBase64String(other)}\n");
+        File.WriteAllText(app.KnownHostsPath, $"[{FixtureHost.Address}]:2222 ecdsa-sha2-nistp521 {Convert.ToBase64String(other)}\n");
 
         app.SetValue("TargetField", Modern);
         app.SelectAuth("password");
@@ -419,7 +428,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("ConnectButton");
         AutomationElement dialog = await app.WaitDialogAsync(Short);
         string text = AppDriver.DialogText(dialog);
-        StringAssert.Contains(text, "known_hosts has ECDSA for [127.0.0.1]:2222, but the server sent a new ED25519 key SHA256:");
+        StringAssert.Contains(text, "known_hosts has ECDSA for [{FixtureHost.Address}]:2222, but the server sent a new ED25519 key SHA256:");
         StringAssert.Contains(text, "trust and remember?");
         Assert.IsFalse(text.Contains("first connection", StringComparison.Ordinal), "this is not a first connection");
         Assert.IsTrue(AppDriver.DialogButton(dialog, "No").Current.HasKeyboardFocus, "No must be the default button");
@@ -1330,15 +1339,15 @@ public sealed partial class AcceptanceTests
     public async Task Agent_forwarding_needs_the_global_switch()
     {
         string hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ')[..2] is [string type, string blob]
-            ? $"[127.0.0.1]:2222 {type} {blob}\n"
+            ? $"[{FixtureHost.Address}]:2222 {type} {blob}\n"
             : throw new InvalidOperationException();
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), hostKey);
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 4, "sessions": [
-              { "name": "agent-pw", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+              { "name": "agent-pw", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "password", "terminal": "xterm-256color", "forwardAgent": true } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "sshtest@127.0.0.1:2222", Password);
+        AppDriver.SavePasswordFor(_directory, $"sshtest@{FixtureHost.Address}:2222", Password);
 
         await using AppDriver app = await StartAsync();
         await app.EditSavedAsync("agent-pw");
@@ -1388,7 +1397,7 @@ public sealed partial class AcceptanceTests
     public async Task Tabs_move_with_ctrl_shift_page_keys()
     {
         string hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ')[..2] is [string type, string blob]
-            ? $"[127.0.0.1]:2222 {type} {blob}\n"
+            ? $"[{FixtureHost.Address}]:2222 {type} {blob}\n"
             : throw new InvalidOperationException();
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), hostKey);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
@@ -1396,9 +1405,9 @@ public sealed partial class AcceptanceTests
             version = 4,
             sessions = new object[]
             {
-                new { name = "a", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-                new { name = "b", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-                new { name = "c", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "c", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
             },
         }));
 
@@ -1479,7 +1488,7 @@ public sealed partial class AcceptanceTests
     public async Task Startup_does_not_wait_for_an_unreachable_host()
     {
         await using var slow = new TcpRelay(2222, holdUpstream: true);
-        string hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ')[..2] is [string type, string blob] ? $"[127.0.0.1]:2222 {type} {blob}\n" : throw new InvalidOperationException();
+        string hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ')[..2] is [string type, string blob] ? $"[{FixtureHost.Address}]:2222 {type} {blob}\n" : throw new InvalidOperationException();
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), hostKey);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
@@ -1487,7 +1496,7 @@ public sealed partial class AcceptanceTests
             sessions = new object[]
             {
                 new { name = "a-slow", folder = "", host = "127.0.0.1", port = slow.Port, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-                new { name = "b-fast", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "b-fast", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
             },
         }));
 
@@ -1513,7 +1522,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Get("AgentAllKeysCheck").Current.IsEnabled, Short, "the every-key choice enabled");
         Toggle(app, "AgentAllKeysCheck");
 
-        app.SetValue("TargetField", "127.0.0.1");
+        app.SetValue("TargetField", FixtureHost.Address);
         app.SetValue("PortField", "2222");
         app.SetValue("UserField", "sshtest");
         app.SetValue("FormName", "agent-all");
@@ -1567,9 +1576,9 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Settings_import_and_export_open_on_first_use()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 4, "sessions": [
-              { "name": "one", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+              { "name": "one", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "password", "terminal": "xterm-256color" } ] }
             """);
         await using (AppDriver app = await StartAsync())
@@ -1688,7 +1697,7 @@ public sealed partial class AcceptanceTests
         JsonSerializer.Serialize(new
         {
             version = 2,
-            sessions = new[] { new { name, folder, host = "127.0.0.1", port = 2222, user, auth, keyPath, terminal } },
+            sessions = new[] { new { name, folder, host = FixtureHost.Address, port = 2222, user, auth, keyPath, terminal } },
         });
 
     private static async Task AcceptHostKeyAsync(AppDriver app)
@@ -1703,7 +1712,7 @@ public sealed partial class AcceptanceTests
     private static string KnownHostLine()
     {
         string[] parts = File.ReadAllText(Out("host_ed25519.pub")).Split(' ');
-        return $"[127.0.0.1]:2222 {parts[0]} {parts[1]}\n";
+        return $"[{FixtureHost.Address}]:2222 {parts[0]} {parts[1]}\n";
     }
 
     /// <summary>The host field is an editable combo box: the focus is in its text box.</summary>
@@ -1892,7 +1901,7 @@ public sealed partial class AcceptanceTests
         app.SetValue("PasswordField", Password);
         Toggle(app, "SavePasswordCheck");
         app.Invoke("SaveSessionButton");
-        await AppDriver.WaitAsync(() => app.SavedPassword("sshtest@127.0.0.1:2222") == Password, Short, "the saved password");
+        await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2222") == Password, Short, "the saved password");
         Assert.IsFalse(File.ReadAllText(app.SessionsPath).Contains(Password, StringComparison.Ordinal), "the password never reaches sessions.json");
         StringAssert.StartsWith(app.Text("PasswordState"), "saved");
 
@@ -1907,7 +1916,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("PasswordState").StartsWith("saved", StringComparison.Ordinal), Short, "the saved state");
         app.SetValue("PasswordField", "definitely-wrong");
         app.Invoke("SaveSessionButton");
-        await AppDriver.WaitAsync(() => app.SavedPassword("sshtest@127.0.0.1:2222") == "definitely-wrong", Short, "the wrong password saved");
+        await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2222") == "definitely-wrong", Short, "the wrong password saved");
         app.Invoke("ConnectButton");
         await AppDriver.WaitAsync(
             () => app.Text("MessageLine") == "authentication failed: the server refused the saved password",
@@ -1927,8 +1936,8 @@ public sealed partial class AcceptanceTests
         ((TogglePattern)app.Get(automationId).GetCurrentPattern(TogglePattern.Pattern)).Toggle();
 
     /// <summary>The drawer's sessions file for <see cref="ClicksInOwnPopupsKeepThemOpenAsync"/>.</summary>
-    internal const string OneFolderedSession =
-        """{"version":4,"folders":["home"],"sessions":[{"name":"nas","folder":"home","host":"127.0.0.1","port":2222,"user":"sshtest","auth":"password"}]}""";
+    internal static readonly string OneFolderedSession =
+        $$"""{"version":4,"folders":["home"],"sessions":[{"name":"nas","folder":"home","host":"{{FixtureHost.Address}}","port":2222,"user":"sshtest","auth":"password"}]}""";
 
     /// <summary>
     /// A row menu and a drop-down are windows of their own. A press in one
@@ -2001,7 +2010,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "the edit tab");
         Assert.AreEqual("not connected", app.Text("StatusLine"), "Edit does not connect");
         Assert.AreEqual("a", app.Value("FormName"));
-        Assert.AreEqual("127.0.0.1", app.Value("TargetField"));
+        Assert.AreEqual(FixtureHost.Address, app.Value("TargetField"));
 
         // Duplicate writes NAME (2) and selects it.
         await app.DrawerMenuAsync("a", "Duplicate");
@@ -2079,7 +2088,7 @@ public sealed partial class AcceptanceTests
             JsonElement row = document.RootElement.GetProperty("sessions")[0];
             Assert.AreEqual("lab", row.GetProperty("name").GetString());
             Assert.AreEqual("home", row.GetProperty("folder").GetString());
-            Assert.AreEqual("127.0.0.1", row.GetProperty("host").GetString());
+            Assert.AreEqual(FixtureHost.Address, row.GetProperty("host").GetString());
             Assert.AreEqual(2222, row.GetProperty("port").GetInt32());
             Assert.AreEqual("sshtest", row.GetProperty("user").GetString());
             Assert.AreEqual("password", row.GetProperty("auth").GetString());
@@ -2087,7 +2096,7 @@ public sealed partial class AcceptanceTests
             Assert.IsFalse(row.GetProperty("startup").GetBoolean());
         }
 
-        Assert.AreEqual(Password, app.SavedPassword("sshtest@127.0.0.1:2222"));
+        Assert.AreEqual(Password, app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"));
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync("echo form-$TERM");
         await page.WaitForAsync("form-xterm");
@@ -2103,7 +2112,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(string.Empty, app.Value("TargetField"));
         Assert.AreEqual("22", app.Value("PortField"));
         await app.EditSavedAsync("lab");
-        await AppDriver.WaitAsync(() => app.Value("TargetField") == "127.0.0.1", Short, "the form from lab");
+        await AppDriver.WaitAsync(() => app.Value("TargetField") == FixtureHost.Address, Short, "the form from lab");
         Assert.AreEqual("2222", app.Value("PortField"));
         Assert.AreEqual("sshtest", app.Value("UserField"));
         Assert.AreEqual("password", app.ComboSelection("AuthCombo"));
@@ -2131,7 +2140,7 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(row.GetProperty("startup").GetBoolean());
         }
 
-        Assert.IsNull(app.SavedPassword("sshtest@127.0.0.1:2222"), "key auth forgets the saved password");
+        Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "key auth forgets the saved password");
     }
 
     [TestMethod]
@@ -2141,7 +2150,7 @@ public sealed partial class AcceptanceTests
 
         // "if empty: ask": Connect asks "login as" in the form and waits.
         Assert.AreEqual($"Windows user ({Environment.UserName})", app.ComboSelection("UserModeCombo"), "the default, as ssh");
-        app.SetValue("TargetField", "127.0.0.1:2222");
+        app.SetValue("TargetField", $"{FixtureHost.Address}:2222");
         app.SetValue("UserField", string.Empty);
         app.SelectCombo("UserModeCombo", "ask (login as)");
         app.SelectAuth("password");
@@ -2156,11 +2165,11 @@ public sealed partial class AcceptanceTests
         // Kerberos needs neither key nor password; SSPI has no ticket for the
         // fixture realm, so the message comes from the Kerberos step.
         await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the connect screen");
-        app.SetValue("TargetField", "127.0.0.1:2225");
+        app.SetValue("TargetField", $"{FixtureHost.Address}:2225");
         app.SelectAuth("kerberos");
         Assert.IsFalse(app.IsShown("KeyPathField"), "kerberos has no key field");
         Assert.IsFalse(app.IsShown("PasswordField"), "kerberos has no password field");
-        await app.PressConnectAsync(expectConnected: false, "127.0.0.1:2225");
+        await app.PressConnectAsync(expectConnected: false, $"{FixtureHost.Address}:2225");
         StringAssert.StartsWith(app.Text("MessageLine"), "kerberos: ");
 
         // Saved with an empty user and "Windows user": both kept as typed.
@@ -2446,9 +2455,9 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task A_network_key_path_asks_before_opening()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 4, "folders": [], "sessions": [
-              { "name": "net", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+              { "name": "net", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "key", "keyPath": "\\\\127.0.0.1\\nope\\key", "terminal": "xterm-256color" } ] }
             """);
         await using AppDriver app = await StartAsync();
@@ -2590,7 +2599,7 @@ public sealed partial class AcceptanceTests
         await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected through the proxy");
         StringAssert.Contains(app.Text("StatusLine"), $" · via http 127.0.0.1:{proxy.Port}");
-        Assert.AreEqual("127.0.0.1:2222", proxy.LastTarget);
+        Assert.AreEqual($"{FixtureHost.Address}:2222", proxy.LastTarget);
 
         // Saved: the proxy in sessions.json, its password only in Credential Manager.
         Assert.AreEqual("proxy-pw", app.SavedPassword($"proxy:px@127.0.0.1:{proxy.Port}"));
@@ -2622,7 +2631,7 @@ public sealed partial class AcceptanceTests
         await app.ShowDrawerAsync();
         app.Invoke("DrawerNewSession");
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "New Session closes the drawer");
-        app.SetValue("TargetField", "sshtest@127.0.0.1:2223");
+        app.SetValue("TargetField", $"sshtest@{FixtureHost.Address}:2223");
         app.SelectAuth("password");
         app.SetValue("PasswordField", Password);
         app.SetValue("FormName", "inner");
@@ -2856,11 +2865,11 @@ public sealed partial class AcceptanceTests
             version = 2,
             sessions = new object[]
             {
-                new { name = "nas", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "nas", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
             },
         }));
         await using AppDriver app = await StartAsync();
-        await TabTitlesFollowTheSettingsAsync(app, "nas", "sshtest", "127.0.0.1", () => app.ConnectAsync(Modern, keyPath: Out("client_ed25519")));
+        await TabTitlesFollowTheSettingsAsync(app, "nas", "sshtest", FixtureHost.Address, () => app.ConnectAsync(Modern, keyPath: Out("client_ed25519")));
     }
 
     [TestMethod]
@@ -2868,22 +2877,22 @@ public sealed partial class AcceptanceTests
     {
         // Known host key, so no prompt; one key session, one password session
         // with a saved password, one without (it must wait in its tab).
-        string hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ')[..2] is [string type, string blob] ? $"[127.0.0.1]:2222 {type} {blob}\n" : throw new InvalidOperationException();
+        string hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ')[..2] is [string type, string blob] ? $"[{FixtureHost.Address}]:2222 {type} {blob}\n" : throw new InvalidOperationException();
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), hostKey);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
             version = 2,
             sessions = new object[]
             {
-                new { name = "a-key", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm", startup = true },
-                new { name = "b-saved", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = true },
-                new { name = "c-ask", folder = "", host = "127.0.0.1", port = 2223, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = true },
-                new { name = "d-not", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = false },
+                new { name = "a-key", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm", startup = true },
+                new { name = "b-saved", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = true },
+                new { name = "c-ask", folder = "", host = FixtureHost.Address, port = 2223, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = true },
+                new { name = "d-not", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = false },
             },
         }));
 
         // The saved password exists before the app starts.
-        AppDriver.SavePasswordFor(_directory, "sshtest@127.0.0.1:2222", Password);
+        AppDriver.SavePasswordFor(_directory, $"sshtest@{FixtureHost.Address}:2222", Password);
         AppDriver? app = null;
         try
         {
@@ -2983,7 +2992,7 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
             // The copy has the same target and auth; a password is never kept,
             // so it asks for it in place.
-            Assert.AreEqual("127.0.0.1", app.Value("TargetField"));
+            Assert.AreEqual(FixtureHost.Address, app.Value("TargetField"));
             Assert.AreEqual("2222", app.Value("PortField"));
             Assert.AreEqual("sshtest", app.Value("UserField"));
             Assert.AreEqual("enter password", app.Text("MessageLine"));
@@ -3196,10 +3205,10 @@ public sealed partial class AcceptanceTests
             folders = HomeAndWork,
             sessions = new object[]
             {
-                new { name = "scratch", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "password" },
-                new { name = "nas", folder = "home", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "password" },
-                new { name = "pi", folder = "home", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "password" },
-                new { name = "dc", folder = "work", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "password" },
+                new { name = "scratch", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+                new { name = "nas", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+                new { name = "pi", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+                new { name = "dc", folder = "work", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
             },
         }));
         await using AppDriver app = await StartAsync();
@@ -3309,10 +3318,10 @@ public sealed partial class AcceptanceTests
             version = 3,
             sessions = new object[]
             {
-                new { name = "scratch", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-                new { name = "nas", folder = "home", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
-                new { name = "pi", folder = "home", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-                new { name = "dc", folder = "work", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "scratch", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "nas", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
+                new { name = "pi", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "dc", folder = "work", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
             },
         }));
 
@@ -3325,7 +3334,7 @@ public sealed partial class AcceptanceTests
             app.SetValue("PasswordField", Password);
             Toggle(app, "SavePasswordCheck");
             app.Invoke("SaveSessionButton");
-            await AppDriver.WaitAsync(() => app.SavedPassword("sshtest@127.0.0.1:2222") == Password, Short, "the saved password");
+            await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2222") == Password, Short, "the saved password");
 
             // An empty folder is created from the footer and persists.
             await app.ShowDrawerAsync();
@@ -3346,7 +3355,7 @@ public sealed partial class AcceptanceTests
         // driver deletes everything under its SSH_CREDENTIAL_PREFIX); save the
         // password again, so the folder actions below start with it and the
         // final connect shows they did not lose it.
-        app.SavePassword("sshtest@127.0.0.1:2222", Password);
+        app.SavePassword($"sshtest@{FixtureHost.Address}:2222", Password);
         try
         {
             await app.ShowDrawerAsync();
@@ -3534,9 +3543,9 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    private static readonly string[] StartedTabOrder = ["sshtest@127.0.0.1 tab", "sshtest@localhost tab", "new tab"];
-    private static readonly string[] TabOrderAfterDragging = ["sshtest@localhost tab", "new tab", "sshtest@127.0.0.1 tab"];
-    private static readonly string[] TabOrderAfterClosing = ["sshtest@127.0.0.1 tab", "sshtest@localhost tab"];
+    private static readonly string[] StartedTabOrder = [$"sshtest@{FixtureHost.Address} tab", "sshtest@localhost tab", "new tab"];
+    private static readonly string[] TabOrderAfterDragging = ["sshtest@localhost tab", "new tab", $"sshtest@{FixtureHost.Address} tab"];
+    private static readonly string[] TabOrderAfterClosing = [$"sshtest@{FixtureHost.Address} tab", "sshtest@localhost tab"];
 
     /// <summary>
     /// Posts a drag until the expected pill order appears. WPF sometimes drops
@@ -3661,7 +3670,7 @@ public sealed partial class AcceptanceTests
             // does not react either), so only a real hand can show the click.
 
             // The window's order moved too: close the middle tab (the new one)
-            // and the tab now at index 1, the 127.0.0.1 one, is shown. With
+            // and the tab now at index 1, the fixture-address one, is shown. With
             // Tabs unmoved it would be the localhost tab.
             AppDriver.Click(app.Pills()[1]);
             await Task.Delay(200);
@@ -4062,7 +4071,7 @@ public sealed partial class AcceptanceTests
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
-        AppDriver.SavePasswordFor(_directory, "sshtest@127.0.0.1:2222", Password);
+        AppDriver.SavePasswordFor(_directory, $"sshtest@{FixtureHost.Address}:2222", Password);
         await using AppDriver app = await StartAsync();
         await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the app to open the drawer");
         await app.WaitFocusAsync("DrawerFilter", "the launcher's filter");
@@ -4122,10 +4131,10 @@ public sealed partial class AcceptanceTests
             version = 3,
             sessions = new object[]
             {
-                new { name = "scratch", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = "", terminal = "xterm" },
-                new { name = "nas", folder = "home", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = "", terminal = "xterm-256color", startup = true },
-                new { name = "pi", folder = "home", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = "", terminal = "xterm" },
-                new { name = "dc", folder = "work", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = "", terminal = "xterm-direct" },
+                new { name = "scratch", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = "", terminal = "xterm" },
+                new { name = "nas", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = "", terminal = "xterm-256color", startup = true },
+                new { name = "pi", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = "", terminal = "xterm" },
+                new { name = "dc", folder = "work", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = "", terminal = "xterm-direct" },
             },
         }));
         await using AppDriver app = await StartAsync(env);
@@ -4514,18 +4523,18 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Closing_the_window_with_an_rdp_tab_exits_promptly()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
-              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
         for (int attempt = 1; attempt <= 3; attempt++)
         {
             // AppDriver's dispose removes its prefix's credentials, so each
             // iteration starts with its own saved RDP password.
-            AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+            AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
             await using AppDriver app = await StartAsync();
-            Assert.IsNotNull(app.SavedPassword("rdp:sshtest@127.0.0.1:3390"), "the RDP password was saved for this app");
+            Assert.IsNotNull(app.SavedPassword($"rdp:sshtest@{FixtureHost.Address}:3390"), "the RDP password was saved for this app");
             await OpenSavedSessionAsync(app, "xrdp");
             try
             {
@@ -4560,12 +4569,12 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task An_rdp_session_says_the_clipboard_is_shared_and_warns_once()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
-              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
         await using AppDriver app = await StartAsync(clipboardNoticed: false);
 
         await OpenSavedSessionAsync(app, "xrdp");
@@ -4612,12 +4621,12 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task An_rdp_test_profile_starts_with_the_clipboard_noticed()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
-              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
         await using AppDriver app = await StartAsync();
 
         await OpenSavedSessionAsync(app, "xrdp");
@@ -4640,12 +4649,12 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Rdp_opens_a_saved_session_and_fits_the_tab()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
-              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
 
         await using AppDriver app = await StartAsync();
         await OpenSavedSessionAsync(app, "xrdp");
@@ -4701,12 +4710,12 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Rdp_a_resize_while_connecting_is_fitted_once_connected()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
-              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
         string tracePath = Path.Combine(_directory, "rdp-trace.txt");
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
 
@@ -4747,12 +4756,12 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Rdp_a_server_that_cannot_resize_in_place_reconnects_or_says_so()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
-              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
         string tracePath = Path.Combine(_directory, "rdp-trace.txt");
         await using AppDriver app = await StartAsync(new Dictionary<string, string>
         {
@@ -4845,7 +4854,7 @@ public sealed partial class AcceptanceTests
     {
         // A credential exists under the RDP target the form will type; an
         // unsaved form must not use it.
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
         await using AppDriver app = await StartAsync();
         app.SelectCombo("ProtocolCombo", "rdp");
         Assert.AreEqual("3389", app.Value("PortField"), "the rdp port replaces ssh's default");
@@ -4863,7 +4872,7 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(app.IsShown("RdpClipboardCheck"), "the rdp settings are shown");
         Assert.IsTrue(app.IsShown("JumpCombo"), "an rdp session can still go through ssh");
 
-        app.SetValue("TargetField", "127.0.0.1");
+        app.SetValue("TargetField", FixtureHost.Address);
         app.SetValue("PortField", "3390");
         app.SelectCombo("UserModeCombo", "ask (login as)");
         app.Invoke("ConnectButton");
@@ -4894,8 +4903,8 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(30),
             "the rdp form connection");
 
-        Assert.AreEqual(Password, app.SavedPassword("rdp:sshtest@127.0.0.1:3390"), "the password is under the rdp target");
-        Assert.IsNull(app.SavedPassword("sshtest@127.0.0.1:3390"), "not under the ssh target");
+        Assert.AreEqual(Password, app.SavedPassword($"rdp:sshtest@{FixtureHost.Address}:3390"), "the password is under the rdp target");
+        Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:3390"), "not under the ssh target");
     }
 
     [TestMethod]
@@ -4903,7 +4912,7 @@ public sealed partial class AcceptanceTests
     {
         await using AppDriver app = await StartAsync();
         app.SelectCombo("ProtocolCombo", "rdp");
-        app.SetValue("TargetField", "127.0.0.1");
+        app.SetValue("TargetField", FixtureHost.Address);
         app.SetValue("PortField", "3399");
         app.SetValue("UserField", "sshtest");
         app.SetValue("PasswordField", "not-used");
@@ -4925,7 +4934,7 @@ public sealed partial class AcceptanceTests
     {
         await using AppDriver app = await StartAsync();
         app.SelectCombo("ProtocolCombo", "rdp");
-        app.SetValue("TargetField", "127.0.0.1");
+        app.SetValue("TargetField", FixtureHost.Address);
         app.SetValue("PortField", "3390");
         app.SetValue("UserField", "sshtest");
         app.SetValue("FormName", "dc");
@@ -4961,15 +4970,15 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Editing_an_rdp_session_keeps_its_settings_and_moves_its_password()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
               { "name": "dc", "folder": "work", "host": "dc.lan", "port": 3389, "user": "bmr",
                 "auth": "password", "protocol": "rdp",
                 "rdp": { "clipboard": false, "drives": true, "audio": "off", "keys": "fullScreen" } },
-              { "name": "pw", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+              { "name": "pw", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "password", "terminal": "xterm-256color" } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "sshtest@127.0.0.1:2222", Password);
+        AppDriver.SavePasswordFor(_directory, $"sshtest@{FixtureHost.Address}:2222", Password);
         AppDriver.SavePasswordFor(_directory, "rdp:bmr@dc.lan:3389", Password);
         await using AppDriver app = await StartAsync();
 
@@ -5008,8 +5017,8 @@ public sealed partial class AcceptanceTests
         await app.EditSavedAsync("pw");
         app.SetValue("PortField", "2223");
         app.Invoke("SaveSessionButton");
-        await AppDriver.WaitAsync(() => app.SavedPassword("sshtest@127.0.0.1:2223") is not null, Short, "the moved password");
-        Assert.IsNull(app.SavedPassword("sshtest@127.0.0.1:2222"), "the old target is forgotten");
+        await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2223") is not null, Short, "the moved password");
+        Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "the old target is forgotten");
         await app.OpenSavedAsync("pw");
         await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connects with the moved password");
@@ -5018,7 +5027,7 @@ public sealed partial class AcceptanceTests
         await app.EditSavedAsync("pw");
         app.SelectAuth("key");
         app.Invoke("SaveSessionButton");
-        await AppDriver.WaitAsync(() => app.SavedPassword("sshtest@127.0.0.1:2223") is null, Short, "the forgotten password");
+        await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2223") is null, Short, "the forgotten password");
 
         // A new session takes rdp's default port only from ssh's default.
         await app.ShowDrawerAsync();
@@ -5037,12 +5046,12 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task An_rdp_startup_session_connects_in_its_own_tab()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
-              { "name": "boot", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+              { "name": "boot", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "startup": true, "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
 
         await using AppDriver app = await StartAsync();
         Assert.AreEqual(1, app.Pills().Length, "one startup tab");
@@ -5056,12 +5065,12 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task An_rdp_domain_user_uses_its_saved_password()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
-              { "name": "xrdp-domain", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "WORKGROUP\\sshtest",
+              { "name": "xrdp-domain", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "WORKGROUP\\sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, @"rdp:WORKGROUP\sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $@"rdp:WORKGROUP\sshtest@{FixtureHost.Address}:3390", Password);
 
         await using AppDriver app = await StartAsync();
         await OpenSavedSessionAsync(app, "xrdp-domain");
@@ -5112,12 +5121,12 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task An_rdp_domain_startup_session_connects_without_asking()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
-              { "name": "xrdp-domain", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "WORKGROUP\\sshtest",
+              { "name": "xrdp-domain", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "WORKGROUP\\sshtest",
                 "auth": "password", "protocol": "rdp", "startup": true, "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, @"rdp:WORKGROUP\sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $@"rdp:WORKGROUP\sshtest@{FixtureHost.Address}:3390", Password);
 
         await using AppDriver app = await StartAsync();
         await AppDriver.WaitAsync(
@@ -5139,12 +5148,12 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Duplicate_tab_of_an_rdp_tab()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
-              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
 
         await using AppDriver app = await StartAsync();
         await OpenSavedSessionAsync(app, "xrdp");
@@ -5157,7 +5166,7 @@ public sealed partial class AcceptanceTests
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
-        Assert.AreEqual("127.0.0.1", app.Value("TargetField"));
+        Assert.AreEqual(FixtureHost.Address, app.Value("TargetField"));
         Assert.AreEqual("3390", app.Value("PortField"));
         Assert.AreEqual("sshtest", app.Value("UserField"));
         Assert.AreEqual("rdp", app.ComboSelection("ProtocolCombo"));
@@ -5170,9 +5179,9 @@ public sealed partial class AcceptanceTests
     {
         Directory.CreateDirectory(Path.Combine(_directory, "keys"));
         File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
-              { "name": "modern", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+              { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
               { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} } ] }
@@ -5416,12 +5425,12 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Rdp_a_remote_log_off_closes_the_tab_quietly()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
-              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
         string tracePath = Path.Combine(_directory, "rdp-trace.txt");
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
 
@@ -5485,9 +5494,9 @@ public sealed partial class AcceptanceTests
     {
         Directory.CreateDirectory(Path.Combine(_directory, "keys"));
         File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
-              { "name": "modern", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+              { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
               { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} } ] }
@@ -5594,13 +5603,13 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task An_rdp_jump_must_be_a_saved_ssh_session_with_a_password()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
-              { "name": "modern", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+              { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "password", "terminal": "xterm-256color" },
               { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} },
-              { "name": "other", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+              { "name": "other", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
         AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
@@ -5674,9 +5683,9 @@ public sealed partial class AcceptanceTests
         Directory.CreateDirectory(keyDir);
         File.Copy(Out("client_ed25519"), Path.Combine(keyDir, "id_ed25519"), overwrite: true);
         var env = new Dictionary<string, string> { ["SSH_KEY_DIR"] = keyDir };
-        const string sessionJson = """
+        string sessionJson = $$"""
             { "version": 2, "sessions": [
-              { "name": "term", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+              { "name": "term", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "key", "keyPath": "", "terminal": "xterm" } ] }
             """;
 
@@ -5711,9 +5720,9 @@ public sealed partial class AcceptanceTests
             await reconnected.WaitForAsync("again-xterm");
         }
 
-        const string passwordJson = """
+        string passwordJson = $$"""
             { "version": 2, "sessions": [
-              { "name": "pw", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+              { "name": "pw", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "password", "keyPath": "", "terminal": "xterm-256color" } ] }
             """;
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), passwordJson);
