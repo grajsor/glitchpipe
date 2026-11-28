@@ -1087,6 +1087,31 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_terminal_report_does_not_pull_the_view_down()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            string Seam() => app.Get("ScrollSeam").Current.HelpText;
+            await page.RunAsync(
+                "seq 1 3000; sleep 2; n=0; for i in $(seq 1 15); do printf '\\e[6n'; if IFS= read -rsd R -t 2 r; then n=$((n+1)); fi; sleep 0.2; done; echo replies-$n");
+            await page.WaitForAsync("3000");
+            for (int i = 0; i < 10; i++)
+            {
+                await page.WheelAsync(up: true, ctrl: false);
+            }
+
+            await AppDriver.WaitAsync(() => Seam().Contains("scrolled back", StringComparison.Ordinal), Short, "scrolled back");
+            await page.WaitForAsync("replies-15", TimeSpan.FromSeconds(15));
+            Assert.IsTrue(Seam().Contains("scrolled back", StringComparison.Ordinal), "a cursor-position report pulled the view down");
+
+            await page.KeyAsync(0x58, 0x2D);
+            await AppDriver.WaitAsync(() => Seam() == "terminal", Short, "a typed key snaps");
+            await page.CtrlAsync('u');
+        }
+    }
+
+    [TestMethod]
     public async Task A_click_with_a_small_move_keeps_the_clipboard()
     {
         (AppDriver app, Term page) = await ConnectedAsync();

@@ -209,6 +209,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The crash notice has no Cancel and Escape dismisses it | `A_crash_writes_a_report_and_the_next_start_says_so` |
 | At most 16 X11 channels; the 17th ends at once and a disposed slot can be reused | `Seventeen_x11_channels_and_the_last_is_refused` |
 | A full 9,001-line history scrolls to its oldest line and back to its newest; the 32,767/100,000 rows are inconclusive with the cause recorded | `The_top_of_a_full_history_scrolls_and_selects` |
+| A terminal `ESC[6n` report leaves a scrolled-back view where it was, while a posted typed key snaps | `A_terminal_report_does_not_pull_the_view_down` |
 | A paste over 1 MiB or 100,000 lines needs confirmation; the size and lines are reported | `A_huge_paste_asks_first`, `PasteFilterTests`; sending the huge paste after confirmation manual |
 | The driver can press modifier chords without OS input, targeting the focused terminal; `Ctrl+Shift+PageDown/PageUp` moves the active tab from the terminal | `A_chord_reaches_the_app_without_os_input`, `Tabs_move_with_ctrl_shift_page_keys` |
 | Agent forwarding is scoped to the session key by default; `every key in the agent` needs forwarding and is saved; the server sees one key or none; a slow agent never holds up the connection (the proxy answers off SSH.NET's receive thread) | `Agent_forwarding_is_scoped_unless_every_key_is_chosen`, `LiveTests.A_scoped_agent_offers_only_the_sessions_key`, `A_key_file_login_scoped_offers_nothing_the_agent_lacks`, `ScopedAgentTests` |
