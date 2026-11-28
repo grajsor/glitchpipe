@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 76 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 92, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 81 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 97, with the 16 long-running core tests
 ```
 
 The two tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
@@ -106,8 +106,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The import sheet opens before scanning; an oversized SecureCRT file is skipped with one note | `SecureCRT_skips_an_oversized_file`; sheet-first timing manual/next round |
 | A fatal crash writes one report and exits 3; the next start shows the notice once; no password is in the report | `A_crash_writes_a_report_and_the_next_start_says_so`, `CrashReportTests` |
 | An export with more than 1,000,000 PBKDF2 iterations is refused before deriving; exactly 1,000,000 still decrypts | `An_iteration_count_over_the_ceiling_is_refused_before_deriving`, `The_ceiling_itself_still_decrypts` |
-| Scrollback defaults to 10,000, refuses 999 and over 100,000, and round-trips 50,000 | `Scrollback_defaults_to_ten_thousand_and_has_bounds`, `Scrollback_round_trips_and_absent_means_ten_thousand`; the 2,000-line acceptance loop is manual |
-| A double-click selects at the app's delimiters and the selection stays on screen after copy; a double-click drag snaps word by word; a click with only a 2 px jitter leaves the clipboard alone | `A_double_click_leaves_the_word_selected`, `A_double_click_drag_extends_word_by_word`, `A_click_with_a_small_move_keeps_the_clipboard`; wide characters and delimiter changes manual |
+| Scrollback defaults to 10,000, refuses 999 and over 100,000, round-trips 50,000, and a new tab keeps only its 2,000-line tail while an old tab keeps 10,000 | `Scrollback_defaults_to_ten_thousand_and_has_bounds`, `Scrollback_round_trips_and_absent_means_ten_thousand`, `The_scrollback_follows_the_setting` |
+| A double-click selects at the app's delimiters and the selection stays on screen after copy; a double-click drag snaps word by word; a click with only a 2 px jitter leaves the clipboard alone; a Shift+drag stays selected; delimiter changes reach open tabs | `A_double_click_leaves_the_word_selected`, `A_double_click_drag_extends_word_by_word`, `A_click_with_a_small_move_keeps_the_clipboard`, `A_drag_stays_selected_after_copying`, `The_delimiters_setting_applies_to_open_tabs`; wide characters manual |
 | Pasting from the keyboard or Shift+Insert jumps to the bottom; the position comes from the wrapper's scrollbar; setting it off keeps the view | `Input_scrolls_back_to_the_bottom_unless_turned_off` |
 | A paste in the alternate screen is harmless | `A_paste_in_the_alternate_screen_is_harmless` |
 | Agent forwarding needs the global switch; off means a disabled form, the warning, and no forwarded agent; on means one scoped key | `Agent_forwarding_needs_the_global_switch`, `Agent_forwarding_is_scoped_unless_every_key_is_chosen`, `The_agent_logs_in_without_a_key_file_or_password` |
