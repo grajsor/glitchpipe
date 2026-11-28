@@ -3543,9 +3543,9 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    private static readonly string[] StartedTabOrder = [$"sshtest@{FixtureHost.Address} tab", "sshtest@localhost tab", "new tab"];
-    private static readonly string[] TabOrderAfterDragging = ["sshtest@localhost tab", "new tab", $"sshtest@{FixtureHost.Address} tab"];
-    private static readonly string[] TabOrderAfterClosing = [$"sshtest@{FixtureHost.Address} tab", "sshtest@localhost tab"];
+    private static readonly string[] StartedTabOrder = [$"sshtest@{FixtureHost.Address} tab", $"sshtest@{FixtureHost.Address} tab", "new tab"];
+    private static readonly string[] TabOrderAfterDragging = [$"sshtest@{FixtureHost.Address} tab", "new tab", $"sshtest@{FixtureHost.Address} tab"];
+    private static readonly string[] TabOrderAfterClosing = [$"sshtest@{FixtureHost.Address} tab", $"sshtest@{FixtureHost.Address} tab"];
 
     /// <summary>
     /// Posts a drag until the expected pill order appears. WPF sometimes drops
@@ -3608,7 +3608,7 @@ public sealed partial class AcceptanceTests
 
             app.Invoke("NewTabButton");
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the second tab");
-            _ = await app.ConnectAsync("sshtest@localhost:2222", password: Password);
+            _ = await app.ConnectAsync(Modern, password: Password);
             Term second = await VisibleTerminalAsync(app, "the second tab");
             await second.RunAsync("echo tab-b");
             await second.WaitForAsync("tab-b");

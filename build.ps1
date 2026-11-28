@@ -157,7 +157,9 @@ if ($Acceptance) {
                         '-o', 'StrictHostKeyChecking=accept-new',
                         '-o', 'BatchMode=yes'
                     )
-                    $fixture = & ssh.exe @sshArgs $remote 'bash /srv/shh/tests/sshd/up.sh' 2>&1
+                    # Stop the old daemons first: a .conf-only sync must not be
+                    # tested against a process started from the previous copy.
+                    $fixture = & ssh.exe @sshArgs $remote 'bash /srv/shh/tests/sshd/down.sh >/dev/null 2>&1 || true; bash /srv/shh/tests/sshd/up.sh' 2>&1
                     if (($fixture -join "`n") -notmatch 'fixture is up') {
                         throw "the fixture container did not start: $($fixture -join ' ')"
                     }

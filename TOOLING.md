@@ -36,8 +36,9 @@ and [README.md](README.md) is for people using the app.
   key and the user installs the public half on the container from the Proxmox
   host. The scripts live at `/srv/shh/tests/sshd` and
   `shh-fixture.service` starts `up.sh` at boot. `SSH_FIXTURE_REMOTE` switches
-  the gate to it; `build.ps1` syncs, starts it and copies `out/` back. The
-  fixture tree is made traversable (`out/` and `out/krb5` 711,
+  the gate to it; `build.ps1` syncs, stops the old daemons, starts `up.sh` and
+  copies `out/` back. The fixture tree is read-only for group/other
+  (`755`/`644`, `go-w`) and traversable (`out/` and `out/krb5` 711,
   `out/krb5/krb5.conf` 644) because sshd reads the Kerberos config as
   `sshtest` when storing a delegated ticket; the files themselves stay private.
 - **The development machine** builds, runs the unit tests and drives LAN hosts,

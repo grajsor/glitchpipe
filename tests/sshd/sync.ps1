@@ -121,7 +121,7 @@ sudo systemctl enable shh-fixture.service
 # Make the tree readable for sshtest, but never descend into out/: its
 # private keys must keep the 600 that up.sh's umask gives them. The
 # directories sshd needs to traverse are restored at 711 below.
-sudo find /srv/shh -path '*/out' -prune -o -exec chmod a+rX {} +
+sudo find /srv/shh -path '*/out' -prune -o -exec chmod a+rX,go-w {} +
 # out/ holds keys and the password; the directory is 711 so sshd's
 # sshtest-side KRB5_CONFIG read can traverse it, while the files stay private.
 if [ -d '$Destination/out' ]; then

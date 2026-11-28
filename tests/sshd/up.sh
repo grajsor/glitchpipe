@@ -172,12 +172,13 @@ if [[ ! -s $KRB/sshd.keytab ]]; then
   /usr/sbin/kadmin.local -q "ktadd -k $KRB/sshd.keytab host/localhost host/127.0.0.1" >/dev/null
 fi
 
-# A client reaching the fixture by a host address asks for host/<address>.
-# Run this on every up: an existing principal is left alone, and the keytab
-# gains only the entries it lacks (a sabotaged keytab is repaired here).
-for address in $(hostname -I); do
-  [[ $address == 127.0.0.1 ]] && continue
-  principal="host/$address"
+# A client reaching the fixture by a host address or name asks for
+# host/<name>. Run this on every up: an existing principal is left alone, and
+# the keytab gains only the entries it lacks (a sabotaged keytab is repaired).
+add_host_principal() {
+  local name=$1 principal
+  [[ -n $name && $name != 127.0.0.1 ]] || return 0
+  principal="host/$name"
   if ! /usr/sbin/kadmin.local -q "listprincs" | grep -Fxq "$principal@$REALM"; then
     say "adding Kerberos principal $principal"
     /usr/sbin/kadmin.local -q "addprinc -randkey $principal" >/dev/null
@@ -186,7 +187,13 @@ for address in $(hostname -I); do
     say "adding $principal to sshd.keytab"
     /usr/sbin/kadmin.local -q "ktadd -k $KRB/sshd.keytab $principal" >/dev/null
   fi
+}
+
+for address in $(hostname -I); do
+  add_host_principal "$address"
 done
+add_host_principal "$(hostname)"
+add_host_principal "$(hostname -f 2>/dev/null || hostname)"
 
 # sshtest's Kerberos password is the fixture password, set on every run.
 /usr/sbin/kadmin.local -q "addprinc -pw $PASS sshtest" >/dev/null 2>&1 ||
