@@ -1024,9 +1024,15 @@ public sealed partial class AcceptanceTests
             await newTab.RunAsync("seq 1 6000; echo new-end");
             await newTab.WaitForAsync("new-end");
 
-            string[] newLines = newTab.Text().Split('\n');
-            Assert.IsTrue(newLines.Any(line => line.Trim() == "4001"), "the new tab kept the 2,000-line tail");
-            Assert.IsTrue(oldTab.Text().Split('\n').Any(line => line.Trim() == "1"), "the tab opened before the change keeps 10,000");
+            Assert.AreNotEqual(oldTab.Hwnd, newTab.Hwnd, "each tab has its own terminal");
+            int rows = Grid(app).Rows;
+            int newOldest = OldestNumber(newTab.Text());
+            Assert.IsTrue(
+                Math.Abs(newOldest - (4003 - rows)) <= 3,
+                $"new tab oldest {newOldest}, expected {4003 - rows} ± 3");
+
+            Assert.AreEqual(1, OldestNumber(oldTab.Text()), "the tab opened before the change keeps 10,000");
+            Assert.AreNotEqual(newTab.Text(), oldTab.Text(), "two tabs, two buffers");
 
             await app.OpenSettingsAsync();
             app.SetValue("ScrollbackLinesField", "10000");
@@ -5423,6 +5429,19 @@ public sealed partial class AcceptanceTests
 
     /// <summary>Opens a saved session the user's way: the drawer, the row menu, Open.</summary>
     private static Task OpenSavedSessionAsync(AppDriver app, string name) => app.OpenSavedAsync(name);
+
+    private static int OldestNumber(string text)
+    {
+        foreach (string line in text.Split('\n'))
+        {
+            if (int.TryParse(line.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int value))
+            {
+                return value;
+            }
+        }
+
+        return -1;
+    }
 
     private static async Task EnableAgentForwardingAsync(AppDriver app)
     {
