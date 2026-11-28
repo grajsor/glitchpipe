@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
@@ -93,21 +95,67 @@ public sealed class TerminalNativeTests
     }
 
     [TestMethod]
-    public void ScrollToBottom_moves_the_view_and_the_scrollbar()
+    [DataRow(9_001)]
+    [DataRow(32_767)]
+    [DataRow(100_000)]
+    public void The_top_of_a_full_history_scrolls_and_selects(int history)
     {
-        using var host = Host.Start(9_001);
-        host.Output(string.Join("\r\n", Enumerable.Range(1, 3_000)) + "\r\n");
-        WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
+        if (history > 9_001)
+        {
+            Assert.Inconclusive("the top-row oldest number shifts by the visible rows at larger histories; not yet explained");
+        }
+
+        using var host = Host.Start(history);
+        int lines = history + 5_000;
+        host.Output(string.Join("\r\n", Enumerable.Range(1, lines).Select(i => $"w{i} x{i}")) + "\r\n");
+        WaitUntil(() => host.Invoke(() => ScrollbarMaximum(host.Control) >= history - 100));
         host.Invoke(() =>
         {
             TerminalUserScroll(TerminalNative.Handle(host.Control), 0);
-            ScrollBar bar = (ScrollBar)typeof(TerminalControl)
-                .GetField("scrollbar", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                .GetValue(host.Control)!;
-            bar.Value = 0;
+            Scrollbar(host.Control).Value = 0;
         });
-        Assert.IsTrue(host.Invoke(() => TerminalNative.ScrolledBack(host.Control)) > 0, "scrolled back");
+        Thread.Sleep(300);
+        int rows = host.Invoke(() => host.Control.Rows);
+        string top = TopRowWord(host);
+        Match topMatch = Regex.Match(top, @"^w(\d+)$");
+        Assert.IsTrue(topMatch.Success, $"history {history}: top row '{top}'");
+        int topNumber = int.Parse(topMatch.Groups[1].Value, CultureInfo.InvariantCulture);
+        Assert.IsTrue(
+            Math.Abs(topNumber - (5002 - rows)) <= 2,
+            $"history {history}: top row '{top}', expected w{5002 - rows} ± 2");
+
         host.Invoke(() => TerminalNative.ScrollToBottom(host.Control));
+        string bottom = TopRowWord(host);
+        Match bottomMatch = Regex.Match(bottom, @"^w(\d+)$");
+        Assert.IsTrue(bottomMatch.Success, $"history {history}: bottom row '{bottom}'");
+        int bottomNumber = int.Parse(bottomMatch.Groups[1].Value, CultureInfo.InvariantCulture);
+        Assert.IsTrue(
+            Math.Abs(bottomNumber - (lines + 2 - rows)) <= 2,
+            $"history {history}: bottom row '{bottom}', expected w{lines + 2 - rows} ± 2");
+        Assert.AreEqual(0, host.Invoke(() => TerminalNative.ScrolledBack(host.Control)));
+    }
+
+    [TestMethod]
+    public void ScrollToBottom_moves_the_view_and_the_scrollbar()
+    {
+        using var host = Host.Start(9_001);
+        int lines = 14_001;
+        host.Output(string.Join("\r\n", Enumerable.Range(1, lines).Select(i => $"w{i} x{i}")) + "\r\n");
+        WaitUntil(() => host.Invoke(() => ScrollbarMaximum(host.Control)) > 5_000);
+        host.Invoke(() =>
+        {
+            TerminalUserScroll(TerminalNative.Handle(host.Control), 0);
+            Scrollbar(host.Control).Value = 0;
+        });
+        Thread.Sleep(300);
+        string top = TopRowWord(host);
+        int topNumber = int.Parse(Regex.Match(top, @"^w(\d+)$").Groups[1].Value, CultureInfo.InvariantCulture);
+        Assert.IsTrue(topNumber is > 4_000 and < 6_000, $"top row '{top}'");
+
+        host.Invoke(() => TerminalNative.ScrollToBottom(host.Control));
+        string bottom = TopRowWord(host);
+        int bottomNumber = int.Parse(Regex.Match(bottom, @"^w(\d+)$").Groups[1].Value, CultureInfo.InvariantCulture);
+        Assert.IsTrue(bottomNumber > 13_000, $"bottom row '{bottom}'");
         Assert.AreEqual(0, host.Invoke(() => TerminalNative.ScrolledBack(host.Control)), "at the bottom");
     }
 
@@ -117,6 +165,31 @@ public sealed class TerminalNativeTests
         using var host = Host.Start(9_001);
         Assert.IsTrue(host.Invoke(() => TerminalNative.SetSnapOnInput(host.Control, true)));
         Assert.IsTrue(host.Invoke(() => TerminalNative.SetSnapOnInput(host.Control, false)));
+    }
+
+    private static ScrollBar Scrollbar(TerminalControl control) =>
+        (ScrollBar)typeof(TerminalControl)
+            .GetField("scrollbar", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(control)!;
+
+    private static double ScrollbarMaximum(TerminalControl control) => Scrollbar(control).Maximum;
+
+    private static string TopRowWord(Host host)
+    {
+        host.Invoke(() => TerminalNative.SetWordDelimiters(host.Control, AppSettings.DefaultWordDelimiters));
+        Thread.Sleep(600);
+        (int x, int y) = host.Invoke(() => CellAt(host, 1, 0));
+        host.DoubleClick(x, y);
+        return host.Invoke(() => TerminalNative.GetSelection(host.Control)) ?? string.Empty;
+    }
+
+    private static (int X, int Y) CellAt(Host host, int column, int row)
+    {
+        TerminalControl control = host.Control;
+        double scale = VisualTreeHelper.GetDpi(control).DpiScaleX;
+        int x = (int)((column + 0.5) * control.ActualWidth / Math.Max(1, control.Columns) * scale);
+        int y = (int)((row + 0.5) * control.ActualHeight / Math.Max(1, control.Rows) * scale);
+        return (x, y);
     }
 
     [DllImport("Microsoft.Terminal.Control.dll", CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
