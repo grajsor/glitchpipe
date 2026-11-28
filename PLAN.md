@@ -1066,7 +1066,8 @@ as leaving the page did. A missing or invalid file means the defaults.
   methods; `TerminalUserScroll` is the scroll-to P/Invoke. `MaxHistory` is
   32,000 lines: the control keeps at most 32,767 rows including the visible
   ones (`Terminal::Create`'s `ClampToShortMax`), and 32,000 leaves 767 for the
-  window.
+  window. The exact top/bottom rows are tested at 9,001 and 32,000, and a
+  `SetHistorySize(40,000)` keeps exactly 32,767 rows.
 - **Output path:** the session's reader thread feeds the control directly,
   which parses synchronously: that is the backpressure. No timer, queue or UI
   hop. SSH.NET's receive thread is paused above 1 MiB unread, so a slow
