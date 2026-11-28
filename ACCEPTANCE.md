@@ -209,6 +209,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The crash notice has no Cancel and Escape dismisses it | `A_crash_writes_a_report_and_the_next_start_says_so` |
 | At most 16 X11 channels; the 17th ends at once and a disposed slot can be reused | `Seventeen_x11_channels_and_the_last_is_refused` |
 | A full 9,001- and 32,000-line history scrolls to its exact oldest line (`w{L+2-(H+R)}` ± 2) and back to its exact newest row; a 40,000-line request keeps exactly 32,767 rows | `The_top_of_a_full_history_scrolls_and_selects`, `The_controls_buffer_stops_at_32767_rows` |
+| Clicking a tab shows that tab's terminal and hides the other's | `Clicking_a_tab_shows_its_terminal`, `The_scrollback_follows_the_setting` |
 | A terminal `ESC[6n` report leaves a scrolled-back view where it was, while a posted typed key snaps | `A_terminal_report_does_not_pull_the_view_down` |
 | With mouse reporting on, a plain double-click goes to the program, Shift+double-click selects `gamma` without a report, and the held Shift is released | `Mouse_reporting_double_click_goes_to_the_program_and_shift_selects` |
 | A paste over 1 MiB or 100,000 lines needs confirmation; the size and lines are reported, Cancel sends nothing, and Paste delivers all 2 MiB to the shell's `wc -c` | `A_huge_paste_asks_first`, `PasteFilterTests` |

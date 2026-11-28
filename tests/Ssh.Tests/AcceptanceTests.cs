@@ -1004,6 +1004,33 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Clicking_a_tab_shows_its_terminal()
+    {
+        (AppDriver app, Term first) = await ConnectedAsync();
+        await using (app)
+        {
+            await first.RunAsync("echo tab-one");
+            await first.WaitForAsync("tab-one");
+
+            app.Invoke("NewTabButton");
+            await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the second tab");
+            _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+            Term second = await app.ActiveTerminalAsync();
+            Assert.AreNotEqual(first.Hwnd, second.Hwnd);
+
+            AppDriver.Click(app.Pills()[0]);
+            await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "the first pill is selected");
+            Term shown = await app.ActiveTerminalAsync();
+            Assert.AreEqual(first.Hwnd, shown.Hwnd, "the first tab's terminal");
+            StringAssert.Contains(shown.Text(), "tab-one");
+
+            AppDriver.Click(app.Pills()[1]);
+            await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus == "on", Short, "the second pill is selected");
+            Assert.AreEqual(second.Hwnd, (await app.ActiveTerminalAsync()).Hwnd, "the second tab's terminal");
+        }
+    }
+
+    [TestMethod]
     public async Task The_scrollback_follows_the_setting()
     {
         (AppDriver app, Term oldTab) = await ConnectedAsync();
@@ -1031,8 +1058,12 @@ public sealed partial class AcceptanceTests
                 Math.Abs(newOldest - (4003 - rows)) <= 3,
                 $"new tab oldest {newOldest}, expected {4003 - rows} ± 3");
 
-            Assert.AreEqual(1, OldestNumber(oldTab.Text()), "the tab opened before the change keeps 10,000");
-            Assert.AreNotEqual(newTab.Text(), oldTab.Text(), "two tabs, two buffers");
+            AppDriver.Click(app.Pills()[0]);
+            await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "the first pill is selected");
+            Term shown = await app.ActiveTerminalAsync();
+            Assert.AreEqual(oldTab.Hwnd, shown.Hwnd, "the first tab is shown");
+            Assert.AreEqual(1, OldestNumber(shown.Text()), "the tab opened before the change keeps 10,000");
+            Assert.AreNotEqual(newTab.Text(), shown.Text(), "two tabs, two buffers");
 
             await app.OpenSettingsAsync();
             app.SetValue("ScrollbackLinesField", "10000");
