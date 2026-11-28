@@ -10,6 +10,9 @@
 # The terminal-native tests run first alone: their native terminal windows
 # disturb the RDP size tests when concurrent. The other unit/live tests overlap
 # the acceptance suite; the fixture-stopping tests run last.
+# With SSH_FIXTURE_REMOTE=user@host, the fixture phase syncs tests/sshd over
+# ssh, runs up.sh there, imports its out/, and sets SSH_TEST_HOST; otherwise
+# the fixture is WSL as before.
 # The exe is self-contained single-file win-x64 (see TOOLING.md "Publish" for why
 # IncludeAllContentForSelfExtract is required on .NET 11 WPF).
 param(

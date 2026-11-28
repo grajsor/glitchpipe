@@ -30,6 +30,16 @@ and [README.md](README.md) is for people using the app.
   the unit/live suites still pass; `AttachThreadInput` plus
   `SetForegroundWindow` did not restore it). Seen on 2026-11-27 after a long
   run of gates.
+- **The fixture container** at `FIXTURE_HOST` is an unprivileged Ubuntu 26.04
+  LXC dedicated to the tests. Its root key is `.fixture-host/id_ed25519`
+  (gitignored), with `.fixture-host/known_hosts`; each machine makes its own
+  key and the user installs the public half on the container from the Proxmox
+  host. The scripts live at `/srv/shh/tests/sshd` and
+  `shh-fixture.service` starts `up.sh` at boot. `SSH_FIXTURE_REMOTE` switches
+  the gate to it; `build.ps1` syncs, starts it and copies `out/` back. The
+  fixture tree is made traversable (`out/` and `out/krb5` 711,
+  `out/krb5/krb5.conf` 644) because sshd reads the Kerberos config as
+  `sshtest` when storing a delegated ticket; the files themselves stay private.
 - **The development machine** builds, runs the unit tests and drives LAN hosts,
   but cannot start the WSL fixture, so live and acceptance tests are skipped
   there (Inconclusive, not failed). Its outbound firewall blocks by default;
@@ -53,8 +63,8 @@ and [README.md](README.md) is for people using the app.
   UI Automation, processes. **Git Bash** for Unix-style work (`grep`, `sed`,
   `python`).
 - The **.NET 11 SDK** (`11.0.100`), `git`, and network access the first time
-  (SSH.NET is fetched and built with its patch). **WSL with Ubuntu** for the
-  fixture.
+  (SSH.NET is fetched and built with its patch). **WSL with Ubuntu**, or SSH
+  to the fixture container, for the fixture.
 - `dotnet-dump` for a hung or stuck app: see [Hangs](#hangs). It is a global
   tool (`%USERPROFILE%\.dotnet\tools`), not part of the SDK; install it on a
   machine that lacks it with `dotnet tool install -g dotnet-dump`.
@@ -196,7 +206,7 @@ self-contained.
 
 | Kind | Command | Needs |
 |---|---|---|
-| Unit and live | `dotnet test ssh.slnx -c Release` | live tests: the WSL fixture, else Inconclusive |
+| Unit and live | `dotnet test ssh.slnx -c Release` | live tests: the fixture, else Inconclusive |
 | One class or test | `dotnet test ssh.slnx -c Release --no-build --filter "FullyQualifiedName~<Name>"` | |
 | Acceptance (UI) | `.\build.ps1 -Acceptance [-Full]` | the fixture, a connected desktop (locked is fine: the two posted-drag tests skip) |
 | One UI test | see below | the same |
@@ -224,9 +234,20 @@ native-dialog tests. Tests only see public types: there is no
 ### The fixture
 
 ```powershell
-wsl.exe -e bash tests/sshd/up.sh     # idempotent; the last line says "fixture is up"
+wsl.exe -e bash tests/sshd/up.sh     # idempotent; the last line names the addresses
 wsl.exe -e bash tests/sshd/down.sh   # stops only what up.sh started
+
+$env:SSH_FIXTURE_REMOTE = 'root@<container>'
+pwsh -File tests/sshd/sync.ps1       # sync the tree and unit
+ssh root@<container> 'bash /srv/shh/tests/sshd/up.sh'
 ```
+
+With `SSH_FIXTURE_REMOTE` set, `up.sh` runs over `ssh`, `out/` is copied back
+to `tests/sshd/out`, and `SSH_TEST_HOST` is set from the remote host. Without
+it, everything stays on WSL as before.
+
+The fixture runs in WSL or the container: four sshd instances (2222–2225), an
+xrdp server (3390) and a Kerberos realm.
 
 | Instance | Port | Auth |
 |---|---|---|
@@ -240,7 +261,7 @@ and a Kerberos realm, `SSHTEST.TEST`, with its KDC on `127.0.0.1:8888`. Its
 config, database and sshd's keytab are in `tests/sshd/out/krb5`; the distro's
 `/etc/krb5.conf` is not used. Windows cannot use that realm without changing
 system settings, so the Kerberos tests make their tokens with MIT GSS-API in
-WSL (`tests/sshd/gss_client.sh`).
+WSL or the container (`tests/sshd/gss_client.sh`).
 
 Generated keys, the random password and the logs are in `tests/sshd/out/`
 (gitignored). The password is in `out/password`; the encrypted key's
@@ -280,7 +301,8 @@ code can already read or replace those files.
 | Variable | Effect |
 |---|---|
 | `SSH_ACCEPTANCE=1`, `SSH_ACCEPTANCE_EXE` | run the UI tests, against that exe |
-| `SSH_TEST_HOST` | replaces `127.0.0.1` for the fixture, if WSL's localhost forwarding is off |
+| `SSH_TEST_HOST` | replaces `127.0.0.1` for the fixture, if WSL's localhost forwarding is off; `build.ps1` sets it in remote mode |
+| `SSH_FIXTURE_REMOTE=user@host` | run the fixture in the container over ssh instead of WSL |
 | `SSH_TRX` | `1` (or a directory) makes `build.ps1` write TRX for each test phase under `artifacts\faster-suite\trx` (or that directory); the phase table is printed after every run |
 | `SSH_RECONNECT_INTERVAL`, `SSH_RECONNECT_GIVEUP` | the SSH reconnect timing in seconds (15 and 300 otherwise) |
 | `SSH_RECENT` | the path of `recent.json`, the connect screen's recent targets (`%APPDATA%\ssh\recent.json` otherwise) |
@@ -342,8 +364,9 @@ status line's `via <jump> (:<port>)` is the app's own tunnel listener on
 `127.0.0.1` of the machine running the app, a random free port that lives only
 as long as the tab: never pair it with the jump host's address (an agent once
 waited hours on `SIGNER_HOST:60043`, which does not exist). The fixture's
-RDP-through-jump tests are local to the WSL machine instead: the jump is the
-fixture's sshd (`127.0.0.1:2222`), the host its xrdp (`127.0.0.1:3390`).
+RDP-through-jump tests use the fixture's own sshd as the jump and its xrdp as
+the target; `127.0.0.1` is resolved on the fixture side, including when the
+fixture is the container.
 
 ### Smoke test
 
