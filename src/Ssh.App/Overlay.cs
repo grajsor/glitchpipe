@@ -146,6 +146,7 @@ public sealed class Overlay
         // former, and .NET 11's TickCount leaves suspended time out (measured
         // on WSL 2026-11-28: 278 894 664 against the message's 475 286 437).
         _openedAt = GetTickCount();
+        TraceOverlay($"opened {_kind}");
     }
 
     /// <summary>Whether a posted message was made before this opening finished.</summary>
@@ -334,12 +335,37 @@ public sealed class Overlay
             return;
         }
 
+        TraceOverlay($"window press ts={e.Timestamp} opened={_openedAt} kind={_kind}");
         if (PressedBeforeOpen(e.Timestamp))
         {
+            TraceOverlay("window press ignored as stale");
             return; // queued before the overlay opened: it belongs to what was clicked then
         }
 
+        TraceOverlay("window press closes the overlay");
         Close("press in the window");
+    }
+
+    private static readonly string? OverlayTracePath =
+        Environment.GetEnvironmentVariable("SSH_PRESS_TRACE") is { Length: > 0 } path ? path : null;
+
+    private static void TraceOverlay(string what)
+    {
+        if (OverlayTracePath is null)
+        {
+            return;
+        }
+
+        try
+        {
+            System.IO.File.AppendAllText(OverlayTracePath, $"{DateTime.Now:O} {what}\n");
+        }
+        catch (System.IO.IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     /// <summary>
@@ -378,6 +404,15 @@ public sealed class Overlay
         // used to close the drawer under its own menu (losing Delete's
         // question) and the settings card under its own drop-down.
         IntPtr main = new WindowInteropHelper(_window).Handle;
+        if (msg.hwnd == main && KeepOpenOn is null)
+        {
+            // WPF's input provider can ignore a posted press when the real
+            // pointer is elsewhere; the thread filter still sees it, and a card
+            // closes on the press either way (the click itself still acts).
+            Close($"press in the window ({PressName(msg.message)} hwnd 0x{msg.hwnd:X})");
+            return;
+        }
+
         if (msg.hwnd != main && msg.hwnd != _popupHandle && IsChild(main, msg.hwnd))
         {
             Close($"press in the terminal ({PressName(msg.message)} hwnd 0x{msg.hwnd:X})");

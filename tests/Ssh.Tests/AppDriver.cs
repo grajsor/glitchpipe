@@ -952,6 +952,9 @@ internal sealed class AppDriver : IAsyncDisposable
             throw new Win32Exception(Marshal.GetLastWin32Error());
         }
 
+        // A real click follows a move; WPF's input provider hit-tests from it.
+        _ = PostMessage(hwnd, WmMouseMove, 0, Point(point.X, point.Y));
+        await Task.Delay(15);
         _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(point.X, point.Y));
         await Task.Delay(30);
         _ = PostMessage(hwnd, WmLButtonUp, 0, Point(point.X, point.Y));

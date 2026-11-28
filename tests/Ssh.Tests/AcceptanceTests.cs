@@ -1260,6 +1260,18 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_click_in_the_window_outside_a_card_closes_it()
+    {
+        await using AppDriver app = await StartAsync();
+        await app.OpenSettingsAsync();
+        await Task.Delay(1000);
+        var main = new IntPtr(app.Window.Current.NativeWindowHandle);
+        await AppDriver.PostClickAsync(main, app.Get("TabStrip"));
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close on a window click");
+        StringAssert.Contains(app.LastOverlayCloseReason(), "press in the window");
+    }
+
+    [TestMethod]
     public async Task Mouse_reporting_double_click_goes_to_the_program_and_shift_selects()
     {
         (AppDriver app, Term page) = await ConnectedAsync();

@@ -734,7 +734,9 @@ dialog closes (fixed 2026-11-28; WPF popups are topmost by default).
 A terminal click that was already under way when a drawer or card opened does
 not close it, and neither does the synthetic double-click pick the app posts
 itself (it is recognised by its origin, not by when it arrives); a press made
-after it opened does (fixed 2026-11-28). Every close
+after it opened does (fixed 2026-11-28), including a press in the window that
+WPF's input provider would ignore because the real pointer is elsewhere — the
+overlay's thread filter sees it too. Every close
 records why: `explicit`, `Escape`, a press in the window or the terminal (with
 its message and handle), the window moving, resizing, minimizing or being
 deactivated. The app puts the last reason on the `Saved sessions` button's
