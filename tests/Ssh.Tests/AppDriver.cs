@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Text;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Ssh.Tests;
 
@@ -519,6 +520,78 @@ internal sealed class AppDriver : IAsyncDisposable
             ?? Window.FindFirst(TreeScope.Descendants, condition);
     }
 
+    /// <summary>
+    /// Fails when any visible top-level window of the app lies above the
+    /// dialog: a sheet's or card's popup must stay behind a system dialog, not
+    /// over it. Walks the z-order from the dialog upward and names the window
+    /// that wins.
+    /// </summary>
+    public async Task AssertDialogOnTopAsync(AutomationElement dialog)
+    {
+        ArgumentNullException.ThrowIfNull(dialog);
+        await Task.Delay(150); // the dialog's title bar and owner settle after it appears
+        IntPtr hwnd = new(dialog.Current.NativeWindowHandle);
+        uint mine = (uint)_process.Id;
+        var above = new List<string>();
+        for (IntPtr walk = GetWindow(hwnd, GwHwndPrev); walk != IntPtr.Zero; walk = GetWindow(walk, GwHwndPrev))
+        {
+            if (!IsWindowVisibleNative(walk))
+            {
+                continue;
+            }
+
+            _ = GetWindowThreadProcessId(walk, out uint process);
+            if (process == mine)
+            {
+                above.Add(DescribeWindow(walk));
+            }
+        }
+
+        Assert.AreEqual(
+            0,
+            above.Count,
+            $"the system dialog {DescribeWindow(hwnd)} is not the app's topmost window; above it: {string.Join(", ", above)}");
+    }
+
+    private string DescribeWindow(IntPtr hwnd)
+    {
+        long exStyle = GetWindowLongPtr(hwnd, GwlExStyle).ToInt64();
+        string topmost = (exStyle & WsExTopmost) != 0 ? ", topmost" : string.Empty;
+        string main = hwnd == new IntPtr(Window.Current.NativeWindowHandle) ? ", main window" : string.Empty;
+        return $"'{WindowClass(hwnd)}' '{WindowTitle(hwnd)}' (0x{hwnd:X}{topmost}{main})";
+    }
+
+    private const int GwlExStyle = -20;
+    private const long WsExTopmost = 0x8;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+
+    private static string WindowClass(IntPtr hwnd)
+    {
+        var name = new char[256];
+        int length = GetClassName(hwnd, name, name.Length);
+        return new string(name, 0, Math.Max(0, length));
+    }
+
+    private static string WindowTitle(IntPtr hwnd)
+    {
+        var text = new char[256];
+        int length = GetWindowText(hwnd, text, text.Length);
+        return new string(text, 0, Math.Max(0, length));
+    }
+
+    private const uint GwHwndPrev = 3;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, [Out] char[] name, int count);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hwnd, [Out] char[] text, int count);
+
     public async Task<AutomationElement> WaitDialogAsync(TimeSpan timeout)
     {
         AutomationElement? dialog = null;
@@ -606,6 +679,7 @@ internal sealed class AppDriver : IAsyncDisposable
     {
         Invoke(browseButton);
         AutomationElement dialog = await WaitDialogAsync(TimeSpan.FromSeconds(10));
+        await AssertDialogOnTopAsync(dialog);
         AutomationElement name = dialog.FindFirst(TreeScope.Descendants, new AndCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
             new PropertyCondition(AutomationElement.AutomationIdProperty, "1148")))
@@ -626,6 +700,7 @@ internal sealed class AppDriver : IAsyncDisposable
     {
         Invoke(button);
         AutomationElement dialog = await WaitDialogAsync(TimeSpan.FromSeconds(10));
+        await AssertDialogOnTopAsync(dialog);
         AutomationElement name = await FileNameBoxAsync(dialog, "1001");
         // The dialog fills in its own default name a moment after the box
         // appears; set ours until it holds (seen on a slower VM, 2026-11-28),

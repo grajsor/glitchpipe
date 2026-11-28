@@ -220,8 +220,49 @@ public sealed class Overlay
         if (_open)
         {
             _popupHandle = PresentationSource.FromVisual(_content) is HwndSource source ? source.Handle : IntPtr.Zero;
+            if (_popupHandle != IntPtr.Zero)
+            {
+                LeaveTopmostBand(_popupHandle);
+            }
         }
     }
+
+    /// <summary>
+    /// A WPF Popup is a topmost window by design, so a system dialog opened
+    /// from the overlay (Save As, Browse…) would open beneath it. An owned
+    /// window above the main window is enough for the overlay; drop the
+    /// topmost style and band every layout, in case WPF puts it back (found on
+    /// the build VM, 2026-11-28).
+    /// </summary>
+    private static void LeaveTopmostBand(IntPtr hwnd)
+    {
+        long style = GetWindowLongPtr(hwnd, GwlExStyle).ToInt64();
+        if ((style & WsExTopmost) == 0)
+        {
+            return;
+        }
+
+        _ = SetWindowLongPtr(hwnd, GwlExStyle, new IntPtr(style & ~WsExTopmost));
+        _ = SetWindowPos(hwnd, HwndNotTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder);
+    }
+
+    private static readonly IntPtr HwndNotTopmost = new(-2);
+    private const int GwlExStyle = -20;
+    private const long WsExTopmost = 0x8;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoActivate = 0x0010;
+    private const uint SwpNoOwnerZOrder = 0x0200;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
     /// <summary>
     /// Gives the popup window the Win32 keyboard focus: WPF would otherwise

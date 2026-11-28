@@ -188,7 +188,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | An encrypted key the agent holds signs through the agent, without its passphrase, as ssh(1); only that key, and no agent costs no wait | `AgentKeyMatchTests`, `An_encrypted_key_in_the_agent_connects_without_its_passphrase` |
 | PuTTY sessions: every setting mapped, defaults, `user@host`, other protocols refused, notes, escaped names and lists, the registry read | `PuttyImportTests`, `Import_from_putty` |
 | SecureCRT sessions: every setting, folders, the global key, `.pub` and `${…}` paths, a missing key's fallback, auth order, session firewall as jump host, RDP sessions with their settings/port/notes, refusals and notes | `SecureCrtImportTests`, `Import_from_securecrt` |
-| Export and import through the dialogs: jump note, passphrase rules, a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved` | `Export_and_import_a_file_with_its_passwords` |
+| Export and import through the dialogs: jump note, passphrase rules, a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved`; a Save As or Browse dialog opened from a sheet is above it | `Export_and_import_a_file_with_its_passwords` |
 | The import's 100 limit | `Import_limit_refuses_over_100` |
 | `settings.json` round-trips; a bad file means the defaults; font, size and keepalive limits; only monospace families; the tab title, tab font and width default, round-trip as words, and an unknown one means the defaults | `AppSettingsTests` |
 

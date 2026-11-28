@@ -726,6 +726,11 @@ menu, or in the settings card's drop-downs, is not outside: those are popup
 windows of their own, and a click there used to close the drawer or the card
 (fixed 2026-11-27).
 
+The drawer, the card and the sheets are popups owned by the main window, not
+topmost windows: a system dialog opened from one (Save As, Open, Browse…)
+appears above it with the keyboard, and the overlay is still there when the
+dialog closes (fixed 2026-11-28; WPF popups are topmost by default).
+
 - **The tree:** the saved sessions under folder headers, sessions without a
   folder first, then folders by name; a folder header has a chevron, its name
   and the sessions' count; `⚡` marks a session that connects at startup. Rows
