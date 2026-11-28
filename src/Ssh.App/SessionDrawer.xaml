@@ -70,7 +70,8 @@
                     automation:AutomationProperties.AutomationId="DrawerNoFolderBar">
                 <TextBlock Text="⤒ no folder"
                            Foreground="{StaticResource Fg}"
-                           VerticalAlignment="Center" />
+                           VerticalAlignment="Center"
+                           automation:AutomationProperties.AutomationId="DrawerNoFolderBar" />
             </Border>
 
             <Grid Grid.Row="2" Margin="6,0,6,6">

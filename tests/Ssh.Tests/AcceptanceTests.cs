@@ -3385,8 +3385,18 @@ public sealed partial class AcceptanceTests
             {
                 app.BringToFront();
                 await Task.Delay(150);
-                Rect from = app.DrawerSessionRow("dc")!.Current.BoundingRectangle;
-                Rect to = app.DrawerFolderRow("home")!.Current.BoundingRectangle;
+                AutomationElement? dc = app.DrawerSessionRow("dc");
+                Assert.IsNotNull(
+                    dc,
+                    $"the dc row is gone before the drag; drawer shown={app.IsShown("SessionDrawer")}, " +
+                    $"last overlay close={app.LastOverlayCloseReason()}");
+                AutomationElement? home = app.DrawerFolderRow("home");
+                Assert.IsNotNull(
+                    home,
+                    $"the home folder row is gone before the drag; drawer shown={app.IsShown("SessionDrawer")}, " +
+                    $"last overlay close={app.LastOverlayCloseReason()}");
+                Rect from = dc.Current.BoundingRectangle;
+                Rect to = home.Current.BoundingRectangle;
                 await app.DragAsync(
                     app.DrawerSessionRow("dc")!,
                     (to.X + (to.Width / 2)) - (from.X + (from.Width / 2)),
@@ -3461,7 +3471,8 @@ public sealed partial class AcceptanceTests
                 whileDragging: () => AppDriver.WaitAsync(
                     () => app.IsShown("DrawerNoFolderBar"),
                     TimeSpan.FromSeconds(2),
-                    "the no-folder bar during a drag"));
+                    $"the no-folder bar during a drag (found={app.Find("DrawerNoFolderBar") is not null}, " +
+                    $"drawer={app.IsShown("SessionDrawer")}, close={app.LastOverlayCloseReason()})"));
             await AppDriver.WaitAsync(() => SessionFolder(app, "pi") == string.Empty, Short, "pi out of home through the bar");
                 }
 
@@ -3717,12 +3728,20 @@ public sealed partial class AcceptanceTests
     /// </summary>
     private async Task DragPillUntilAsync(AppDriver app, int index, double dx, string[] expected, string what)
     {
+        string[] before = app.PillNames();
         for (int attempt = 1; attempt <= 3; attempt++)
         {
             app.BringToFront();
             await Task.Delay(150);
             await app.DragAsync(app.Pills()[index], dx);
             if (await OrderReachedAsync(app, expected, TimeSpan.FromSeconds(5)))
+            {
+                return;
+            }
+
+            // Any change means the posted drag reached the strip; only a
+            // drag that moved nothing is the locked/desktop problem.
+            if (!app.PillNames().SequenceEqual(before))
             {
                 return;
             }

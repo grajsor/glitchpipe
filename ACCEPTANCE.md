@@ -25,10 +25,11 @@ $env:SSH_FIXTURE_REMOTE = 'root@<container>'
 ```
 
 The two tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
-`Drawer_drags_sessions_between_folders`) are skipped (Inconclusive, with the
-reason) when the posted drag never starts: posted mouse input does not reach a
-locked desktop, and often missed the development machine's too. Once a drag
-starts, it is checked in full. The drags are on the "By hand" list either way.
+`Drawer_drags_sessions_between_folders`) give the app's window the mouse capture
+a posted press needs and post to the popup the element is in. A drag that still
+never starts (a locked desktop, where posted mouse input does not reach the
+app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
+checked in full. The drags are on the "By hand" list either way.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -175,7 +176,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A click in the main window outside the settings card closes it with `press in the window`, including a posted press WPF's input provider would ignore | `A_click_in_the_window_outside_a_card_closes_it` |
 | A drag let go anywhere but a row or the no-folder bar (the empty space below the rows, the footer, the terminal) moves nothing; the bar, or a session without a folder, takes it out of its folder | `SessionTreeTests.Letting_go_outside_the_tree_moves_nothing`, `SessionTreeTests.The_no_folder_bar_takes_a_session_out_of_its_folder`, `Drawer_drags_sessions_between_folders` |
 | A drag held within 40 DIP of the drawer list's top or bottom edge scrolls it a row at a time, faster deeper in (150 ms to 40 ms a row); not between the zones or off the list | `SessionRowDragTests` |
-| Dragging in the drawer: a row onto a header moves it; released where it started or below the rows, nothing moves; onto the no-folder bar (shown only during a drag), it leaves its folder. Skipped when the posted drag never starts (a locked desktop) | `Drawer_drags_sessions_between_folders` |
+| Dragging in the drawer: a row onto a header moves it; released where it started or below the rows, nothing moves; onto the no-folder bar (shown only during a drag), it leaves its folder. The posted drag captures the drawer's popup; skipped when it still never starts (a locked desktop) | `Drawer_drags_sessions_between_folders` |
 | Open uses the session's key, terminal and tab rules; a password is still asked; reconnect keeps the terminal type | `Opening_a_session_connects_with_its_settings` |
 | Folders in the drawer: create, collapse, move, rename, merge, ungroup | `Drawer_folders_create_move_rename_and_ungroup` |
 | The drawer's filter matches words over name, folder, host and user; a folder without matches hides, a collapsed one with a match opens, clearing restores the collapse state; `no session matches “zzz”` | `Drawer_filter_narrows_the_tree` |

@@ -405,18 +405,33 @@ internal sealed class AppDriver : IAsyncDisposable
     public async Task DragAsync(AutomationElement element, double dx, double dy = 0, Func<Task>? whileHeld = null)
     {
         (IntPtr hwnd, NativePoint start, NativePoint end) = ClientPoints(element, dx, dy);
-        _ = PostMessage(hwnd, WmMouseMove, 0, Point(start.X, start.Y));
-        await Task.Delay(15);
-        _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(start.X, start.Y));
-        await Task.Delay(15);
-        await MoveAsync(hwnd, start, end, MkLButton);
-        if (whileHeld is not null)
+        uint appThread = GetWindowThreadProcessId(hwnd, out _);
+        uint testThread = GetCurrentThreadId();
+        bool attached = appThread != testThread && AttachThreadInput(testThread, appThread, true);
+        try
         {
-            await whileHeld();
-        }
+            _ = SetCapture(hwnd);
+            _ = PostMessage(hwnd, WmMouseMove, 0, Point(start.X, start.Y));
+            await Task.Delay(15);
+            _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(start.X, start.Y));
+            await Task.Delay(15);
+            await MoveAsync(hwnd, start, end, MkLButton);
+            if (whileHeld is not null)
+            {
+                await whileHeld();
+            }
 
-        _ = PostMessage(hwnd, WmLButtonUp, 0, Point(end.X, end.Y));
-        await Task.Delay(400); // the pills' 150 ms slide and the reorder
+            _ = PostMessage(hwnd, WmLButtonUp, 0, Point(end.X, end.Y));
+            await Task.Delay(400); // the pills' 150 ms slide and the reorder
+        }
+        finally
+        {
+            _ = ReleaseCapture();
+            if (attached)
+            {
+                _ = AttachThreadInput(testThread, appThread, false);
+            }
+        }
     }
 
     /// <summary>
@@ -452,7 +467,7 @@ internal sealed class AppDriver : IAsyncDisposable
             X = (int)Math.Round(start.X + dx),
             Y = (int)Math.Round(start.Y + dy),
         };
-        IntPtr hwnd = TopLevelHandle(element);
+        IntPtr hwnd = TopLevelAt(start);
         if (hwnd == IntPtr.Zero)
         {
             hwnd = new IntPtr(Window.Current.NativeWindowHandle);
@@ -466,17 +481,53 @@ internal sealed class AppDriver : IAsyncDisposable
         return (hwnd, start, end);
     }
 
-    /// <summary>The HWND of the top-level window an element is in: the main window or one of its popups.</summary>
-    private static IntPtr TopLevelHandle(AutomationElement element)
+    /// <summary>
+    /// The app's topmost top-level window whose rectangle holds a screen point:
+    /// a drawer row's press must go to the drawer's own popup, not the main
+    /// window underneath it.
+    /// </summary>
+    private IntPtr TopLevelAt(NativePoint point)
     {
-        AutomationElement top = element;
-        while (TreeWalker.RawViewWalker.GetParent(top) is { } parent && parent != AutomationElement.RootElement)
-        {
-            top = parent;
-        }
+        uint mine = (uint)_process.Id;
+        IntPtr found = IntPtr.Zero;
+        _ = EnumWindows(
+            (hwnd, unused) =>
+            {
+                _ = GetWindowThreadProcessId(hwnd, out uint process);
+                if (process != mine || !GetWindowRect(hwnd, out WindowRect rect))
+                {
+                    return true;
+                }
 
-        return new IntPtr(top.Current.NativeWindowHandle);
+                if (!IsWindowVisibleNative(hwnd))
+                {
+                    return true;
+                }
+
+                if (point.X < rect.Left || point.X >= rect.Right || point.Y < rect.Top || point.Y >= rect.Bottom)
+                {
+                    return true;
+                }
+
+                found = hwnd;
+                return false; // EnumWindows walks the z-order from the top
+            },
+            IntPtr.Zero);
+        return found;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hwnd, out WindowRect rect);
 
     /// <summary>Eight moves 15 ms apart from <paramref name="start"/> to <paramref name="end"/>.</summary>
     private static async Task MoveAsync(IntPtr hwnd, NativePoint start, NativePoint end, int buttons)
@@ -1275,6 +1326,13 @@ internal sealed class AppDriver : IAsyncDisposable
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetFocus();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetCapture(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ReleaseCapture();
 
     [DllImport("kernel32.dll")]
     private static extern uint GetCurrentThreadId();

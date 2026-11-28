@@ -347,6 +347,15 @@ key state read back on the attached thread, the target and focused window, and
 whether the key reached the app (through `SSH_KEY_TRACE`, which logs every
 `WM_KEYDOWN` the app's UI thread sees).
 
+Posted drags: the driver posts to the app's topmost top-level window at the
+press point (a drawer row's popup, not the main window under it), attaches the
+test thread to the app UI thread and gives that window the mouse capture. WPF
+treats a posted press with no capture and the real pointer elsewhere as
+spurious, so without the capture no pill or row ever sees the press.
+`SSH_DRAG_TRACE=<file>` logs every press, move, drag begin and lost capture with
+the capture and `Mouse.LeftButton` state, so a drag that never starts says which
+step it lost.
+
 `SSH_TEST_CRASH=ui|task|thread` makes the app fail on purpose one second after
 the window appears (the crash-report tests). The `SSH_*` variables are
 same-user test seams: the app trusts them like its own files, and same-user
@@ -366,6 +375,7 @@ code can already read or replace those files.
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
 | `SSH_PRESS_TRACE=<file>` | appends every mouse message the terminal filter sees (message, window class and parent chain, times, extra info, whether the app's own `PostPick` claimed it), plus each overlay's open and window-press decision |
 | `SSH_KEY_TRACE=<file>` | appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), so a chord test can say whether its key reached the app |
+| `SSH_DRAG_TRACE=<file>` | appends every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 
 A run that is killed skips that cleanup: remove the leftovers with
 `cmdkey /list`, deleting only the `ssh-test-` targets.

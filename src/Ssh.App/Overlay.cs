@@ -248,32 +248,40 @@ public sealed class Overlay
             _popupHandle = PresentationSource.FromVisual(_content) is HwndSource source ? source.Handle : IntPtr.Zero;
             if (_popupHandle != IntPtr.Zero)
             {
-                LeaveTopmostBand(_popupHandle);
+                StayAboveMain(_popupHandle, new WindowInteropHelper(_window).Handle);
             }
         }
     }
 
     /// <summary>
     /// A WPF Popup is a topmost window by design, so a system dialog opened
-    /// from the overlay (Save As, Browse…) would open beneath it. An owned
-    /// window above the main window is enough for the overlay; drop the
-    /// topmost style and band every layout, in case WPF puts it back (found on
-    /// the build VM, 2026-11-28).
+    /// from the overlay (Save As, Browse…) would open beneath it. The overlay
+    /// is placed just above the main window instead, in the normal z-order: a
+    /// dialog owned by the main window and activated later stays above it,
+    /// while the drawer and cards stay above the terminal and the form. Clearing
+    /// only the topmost style would put the popup behind the main window
+    /// (found on the WSL machine, 2026-11-28, when a drawer press landed on the
+    /// window underneath).
     /// </summary>
-    private static void LeaveTopmostBand(IntPtr hwnd)
+    private static void StayAboveMain(IntPtr hwnd, IntPtr main)
     {
         long style = GetWindowLongPtr(hwnd, GwlExStyle).ToInt64();
-        if ((style & WsExTopmost) == 0)
+        if ((style & WsExTopmost) != 0)
         {
-            return;
+            _ = SetWindowLongPtr(hwnd, GwlExStyle, new IntPtr(style & ~WsExTopmost));
         }
 
-        _ = SetWindowLongPtr(hwnd, GwlExStyle, new IntPtr(style & ~WsExTopmost));
+        // Owned by the main window, like the system dialogs it opens: an owned
+        // window stays above its owner, and the dialog, activated later, above
+        // this one. Without the owner the popup falls behind the main window.
+        _ = SetWindowLongPtr(hwnd, GwlpHwndParent, main);
         _ = SetWindowPos(hwnd, HwndNotTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder);
+        TraceOverlay($"popup 0x{hwnd:X} owner 0x{main:X}, topmost={(style & WsExTopmost) != 0}, prev=0x{GetWindow(hwnd, 3):X}");
     }
 
     private static readonly IntPtr HwndNotTopmost = new(-2);
     private const int GwlExStyle = -20;
+    private const int GwlpHwndParent = -8;
     private const long WsExTopmost = 0x8;
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoMove = 0x0002;
@@ -498,6 +506,9 @@ public sealed class Overlay
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hwnd, [Out] char[] name, int count);
