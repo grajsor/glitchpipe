@@ -4,9 +4,12 @@
 #   .\build.ps1              # build, the unit/live tests, then publish .\Ssh.App.exe
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-#   .\build.ps1 -Acceptance        # then the 68 non-Regression UI acceptance tests (opens windows)
-#   .\build.ps1 -Acceptance -Full  # all 84, with the 16 long-running core tests
+#   .\build.ps1 -Acceptance        # terminal-native, then the 84 non-Regression UI tests (opens windows)
+#   .\build.ps1 -Acceptance -Full  # all 100, with the 16 long-running core tests
 #
+# The terminal-native tests run first alone: their native terminal windows
+# disturb the RDP size tests when concurrent. The other unit/live tests overlap
+# the acceptance suite; the fixture-stopping tests run last.
 # The exe is self-contained single-file win-x64 (see TOOLING.md "Publish" for why
 # IncludeAllContentForSelfExtract is required on .NET 11 WPF).
 param(
@@ -166,13 +169,19 @@ if ($Acceptance) {
                 "$filter&Name!=Reconnect_asks_for_the_passphrase&Name!=Reconnect_asks_for_the_proxy_password"
             }
 
+            Invoke-Phase 'terminal native' {
+                $nativeTrx = @(Get-TestArgs 'terminal-native')
+                dotnet test ssh.slnx -c Release --no-build --filter 'FullyQualifiedName~TerminalNativeTests' @nativeTrx
+                if ($LASTEXITCODE -ne 0) { throw "the terminal native tests failed ($LASTEXITCODE)" }
+            }
+
             Invoke-Phase 'tests (overlap)' {
                 $consoleDir = Join-Path $PSScriptRoot 'artifacts\faster-suite'
                 New-Item -ItemType Directory -Force $consoleDir | Out-Null
                 $unitOut = Join-Path $consoleDir 'unit-live.console.log'
                 $unitErr = Join-Path $consoleDir 'unit-live.console.err'
                 $unitTrx = @(Get-TestArgs 'unit-live')
-                $unitArgs = @('test', 'ssh.slnx', '-c', 'Release', '--no-build', '--filter', 'TestCategory!=Acceptance') + $unitTrx
+                $unitArgs = @('test', 'ssh.slnx', '-c', 'Release', '--no-build', '--filter', 'TestCategory!=Acceptance&FullyQualifiedName!~TerminalNativeTests') + $unitTrx
                 $unit = Start-Process dotnet -ArgumentList $unitArgs -WorkingDirectory $PSScriptRoot `
                     -NoNewWindow -PassThru -RedirectStandardOutput $unitOut -RedirectStandardError $unitErr
 

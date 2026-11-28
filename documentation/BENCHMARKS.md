@@ -40,6 +40,44 @@ the **test** process while the app is a separate `Ssh.App.exe`; its
 is not used as evidence for this change. A future in-app counter would be
 needed for that.
 
+## Our terminal build (2026-11-28)
+
+The app now uses the committed build of Microsoft's terminal at
+`v1.25.3131.0` with `fkshh.patch` (`external/terminal/bin`), not the NuGet
+package. Machine and fixture: the same WSL machine as above, 125 % DPI.
+
+**History memory** (one fresh test-host process per row, one terminal, 120
+columns, private bytes after `GC.Collect`):
+
+| History lines | Empty terminal | After filling the history |
+|---|---|---|
+| 1,000 | +8.9 MB | +69.1 MB |
+| 10,000 | +7.8 MB | +74.2 MB |
+| 32,000 | +9.2 MB | +106.8 MB |
+
+The readings are chunked (1,000 lines per write) and each row is a fresh
+test-host process after a full GC. The control clamps its buffer at 32,767
+rows, visible rows included, so 32,000 is the largest useful setting; a stored
+larger value loads as 32,000. The fkshh patch's 1,000,000-line native cap is
+not offered.
+
+**Keystroke and throughput against the previous Microsoft package numbers:**
+
+| | Previous package (BENCHMARKS 2026-11-20) | Our build (2026-11-28) |
+|---|---|---|
+| Keystroke echo, median | 0.50 ms | **0.60 ms** (second run 0.62) |
+| Keystroke echo, p90 | 0.62 ms | **0.73 ms** |
+| Plain 96 MB | 1.76 s · 54.4 MB/s, CPU 1.72 s | **1.98 s · 48.5 MB/s, CPU 2.14 s** |
+| Colour 21 MB | 0.23 s · 90.9 MB/s, CPU 0.47 s | **0.25 s · 85.4 MB/s, CPU 0.44 s** |
+| Peak memory | 246 MB | **260 MB plain / 264 MB colour** |
+
+The build is **not** faster than the previous package in this measurement:
+keystroke echo is about 0.10–0.12 ms slower and plain throughput about 10 %
+lower. The runs were quiet but the difference is larger than the 5 % session
+noise noted above, so it is recorded as a loss, not rounded into a win. The
+colour CPU is unchanged within noise. The cause is in the native build, not
+in the app's output path; no change was made to `external/terminal/`.
+
 ## PuTTY and SecureCRT (2026-11-20)
 
 All four clients, measured in one sitting with the same harness (server-timed

@@ -165,7 +165,7 @@ them shown. Empty (or `default`) uses the [Settings](#settings) page's value.
 | jump host | another saved session to go through first, like `ssh -J` (below) |
 | delegate kerberos ticket | for kerberos auth: gives the server a copy of your ticket, like `ssh -K`, so it can reach other Kerberos services as you; anyone with root there can too, so it is off unless you tick it |
 | X11 display | `localhost:0` shows the server's X11 programs on the X server on this PC (VcXsrv, X410), like `ssh -X`; empty is off (below) |
-| forward agent | lends the server your SSH agent, like `ssh -A`: an `ssh` or `git` there can use **only the key this session logged in with** by default. `every key in the agent` gives full forwarding; anyone with root on that server can then sign with every key you hold, so it is a deliberate choice. The status line says `agent forwarded · 1 key`, `· no key`, or `· every key` in `Warn` |
+| forward agent | lends the server your SSH agent, like `ssh -A`: an `ssh` or `git` there can use **only the key this session logged in with** by default. `every key in the agent` gives full forwarding; anyone with root on that server can then sign with every key you hold, so it is a deliberate choice. Settings' **Allow agent forwarding** must also be on (off by default); a session that asks while it is off says `agent forwarding off in settings`. The status line says `agent forwarded · 1 key`, `· no key`, or `· every key` in `Warn` |
 
 ```
 L 8080:intranet:80        local: 127.0.0.1:8080 here → intranet:80, reached from the server
@@ -366,8 +366,9 @@ question about a server's unknown host key.
   log or a message, and password boxes are cleared after use.
 - **Paste** is filtered like Windows Terminal, so pasted text cannot carry an
   escape sequence.
-- **The terminal's native binaries** are signed by Microsoft; a test checks it
-  on every run.
+- **The terminal control** is built here from Microsoft's source at a pinned
+  release (`external/terminal`); a test checks on every run that the app ships
+  exactly that build.
 
 The full set of decisions is in [PLAN.md](PLAN.md).
 
@@ -398,16 +399,17 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # build, run the unit/live tests, publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 68 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 84, with the 16 long-running core tests
+.\build.ps1 -Acceptance        # then the 84 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 100, with the 16 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
 builds the solution, runs the unit/live tests, then publishes the single-file
 exe and copies it to the repository root as `Ssh.App.exe` (gitignored). With
-`-Acceptance` the unit/live tests run behind the UI tests instead, after the
-publish, and the two tests that stop the fixture run last in their own
-process. After that, a plain
+`-Acceptance` the terminal-native tests run first on their own (their native
+terminal windows disturbed the RDP size tests when concurrent), then the rest
+of the unit/live suite runs behind the UI tests; the two tests that stop the
+fixture run last in their own process. After that, a plain
 `dotnet build ssh.slnx -c Release` works too. The build has no warnings:
 warnings are errors. What each step does, publishing by hand and the
 dependency report are in [TOOLING.md](TOOLING.md).
@@ -424,7 +426,7 @@ The fixture runs in WSL: four sshd instances (2222–2225), an xrdp server
 (3390) and a Kerberos realm. Its instances, keys and password, the test
 switches and how to run a single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 537 unit and live tests cover `known_hosts`, the allow-list as
+The 551 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
@@ -442,7 +444,7 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 84 acceptance tests (`TestCategory=Acceptance`, only with
+The 100 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The
@@ -462,11 +464,15 @@ isolation and switches").
 **The terminal is the Windows Terminal control.**
 - **What it is:** Microsoft.Terminal.Wpf, the WPF control from the Windows
   Terminal codebase, with its native VT parser and renderer.
-- **Where it comes from:** `CI.Microsoft.Terminal.Wpf` 1.25.260303002 on
-  nuget.org. That package is a third-party repackage of Microsoft's CI build;
-  the binaries inside are Authenticode-signed by Microsoft Corporation, and
-  `TerminalBridgeTests.Terminal_binaries_are_signed_by_microsoft` checks that
-  on every test run.
+- **Where it comes from:** built from microsoft/terminal at the stable
+  release `v1.25.3131.0` with a small patch (`external/terminal/fkshh.patch`:
+  a settable history size, the word delimiters, scroll-to-bottom on typing,
+  and reading the selection without clearing it). Both DLLs, the managed
+  wrapper and the native control, are committed in `external/terminal/bin`
+  with their SHA-256 sums, so a normal build needs no C++ tools and no
+  package; `TerminalBridgeTests.Terminal_binaries_are_our_own_build` checks
+  the shipped files against the sums and that the patch's exports are there.
+  `check-updates.ps1` says when Microsoft releases a newer version.
 - **Why:** it is Windows Terminal's own parser and renderer in one process,
   and it uses less CPU and memory than Windows Terminal + ssh.exe
   (documentation/BENCHMARKS.md).

@@ -491,7 +491,14 @@ public partial class MainWindow : Window
     /// <paramref name="onYes"/> runs only for the action button; Cancel (the
     /// default, and Escape) drops it. A new question replaces a pending one.
     /// </summary>
-    public void Ask(string question, string yes, Action onYes, Action? onCancel = null)
+    public void Ask(string question, string yes, Action onYes, Action? onCancel = null) =>
+        ShowAsk(question, yes, onYes, onCancel, showCancel: true);
+
+    /// <summary>A notice has one action; Escape dismisses it like the action.</summary>
+    public void AskNotice(string question, string action, Action onAction) =>
+        ShowAsk(question, action, onAction, onCancel: null, showCancel: false);
+
+    private void ShowAsk(string question, string yes, Action onYes, Action? onCancel, bool showCancel)
     {
         Action? replaced = _onCancel;
         _onConfirm = onYes;
@@ -500,6 +507,7 @@ public partial class MainWindow : Window
         ConfirmText.Text = question;
         AutomationProperties.SetHelpText(ConfirmText, question);
         ConfirmYesButton.Content = yes;
+        ConfirmCancelButton.Visibility = showCancel ? Visibility.Visible : Visibility.Collapsed;
         ConfirmBar.Visibility = Visibility.Visible;
         bool announce = question != _announcedQuestion;
         _announcedQuestion = question;
@@ -511,7 +519,14 @@ public partial class MainWindow : Window
                 peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
             }
 
-            ConfirmCancelButton.Focus();
+            if (showCancel)
+            {
+                ConfirmCancelButton.Focus();
+            }
+            else
+            {
+                ConfirmYesButton.Focus();
+            }
         });
     }
 
@@ -539,6 +554,7 @@ public partial class MainWindow : Window
         _onConfirm = null;
         _onCancel = null;
         _announcedQuestion = string.Empty;
+        ConfirmCancelButton.Visibility = Visibility.Visible;
         ConfirmBar.Visibility = Visibility.Collapsed;
     }
 
@@ -615,7 +631,7 @@ public partial class MainWindow : Window
             // The notice is not worth failing the connect for.
         }
 
-        Ask(
+        AskNotice(
             $"clipboard shared with {host} · the remote desktop can read what you copy",
             "OK",
             () => { });
@@ -648,7 +664,7 @@ public partial class MainWindow : Window
             // A notice is not worth failing the start for.
         }
 
-        Ask(
+        AskNotice(
             $"the last session ended with an error · report in {report}",
             "Open Folder",
             () =>

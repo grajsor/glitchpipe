@@ -29,4 +29,7 @@
     <ProjectReference Include="..\..\src\Ssh.App\Ssh.App.csproj" />
   </ItemGroup>
 
+  <!-- The tests use the terminal control's types directly (a Reference does not flow from Ssh.App). -->
+  <Import Project="..\..\external\terminal\terminal.props" />
+
 </Project>

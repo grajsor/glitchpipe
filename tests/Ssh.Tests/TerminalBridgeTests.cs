@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
@@ -388,36 +387,38 @@ public sealed class TerminalBridgeTests
     }
 
     [TestMethod]
-    public void Terminal_binaries_are_signed_by_microsoft()
+    public void Terminal_binaries_are_our_own_build()
     {
-        // The NuGet package is a third-party repackage: what we ship must still
-        // be Microsoft's own build.
-        // The app is win-x64; this test project keeps the package's runtimes/ layout.
+        // The terminal control is built from microsoft/terminal by
+        // external/terminal/build.ps1 and committed with its SHA-256 sums: what
+        // the app ships must be exactly that build, patched.
         string folder = Path.GetDirectoryName(typeof(Microsoft.Terminal.Wpf.TerminalControl).Assembly.Location)!;
-        string native = new[]
+        DirectoryInfo? root = new(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "external", "terminal", "bin", "SHA256SUMS")))
         {
-            Path.Combine(folder, "Microsoft.Terminal.Control.dll"),
-            Path.Combine(folder, "runtimes", "win-x64", "native", "Microsoft.Terminal.Control.dll"),
-        }.First(File.Exists);
-        foreach (string file in new[] { native, typeof(Microsoft.Terminal.Wpf.TerminalControl).Assembly.Location })
+            root = root.Parent;
+        }
+
+        Assert.IsNotNull(root, "external/terminal/bin/SHA256SUMS not found above the test folder");
+        Dictionary<string, string> sums = File.ReadAllLines(Path.Combine(root.FullName, "external", "terminal", "bin", "SHA256SUMS"))
+            .Where(line => line.Length > 0)
+            .Select(line => line.Split("  ", 2))
+            .ToDictionary(parts => parts[1], parts => parts[0], StringComparer.OrdinalIgnoreCase);
+        Assert.HasCount(2, sums, "the managed wrapper and the native control");
+        foreach ((string name, string expected) in sums)
         {
-            var info = new ProcessStartInfo("powershell")
-            {
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            // A PowerShell 7 module path inherited from the test host breaks
-            // Windows PowerShell's own Security module.
-            _ = info.Environment.Remove("PSModulePath");
-            info.ArgumentList.Add("-NoProfile");
-            info.ArgumentList.Add("-Command");
-            info.ArgumentList.Add($"$s = Get-AuthenticodeSignature -LiteralPath '{file}'; [string]$s.Status; $s.SignerCertificate.Subject");
-            using Process process = Process.Start(info)!;
-            string[] lines = process.StandardOutput.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            process.WaitForExit();
-            Assert.AreEqual("Valid", lines.ElementAtOrDefault(0), file);
-            StringAssert.StartsWith(lines.ElementAtOrDefault(1) ?? string.Empty, "CN=Microsoft Corporation,", file);
+            string file = Path.Combine(folder, name);
+            Assert.IsTrue(File.Exists(file), $"{name} next to the tests");
+            using FileStream stream = File.OpenRead(file);
+            string actual = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
+            Assert.AreEqual(expected, actual, $"{name} is not the committed build");
+        }
+
+        // The patch's four exports are in the native DLL that loads.
+        IntPtr native = System.Runtime.InteropServices.NativeLibrary.Load(Path.Combine(folder, "Microsoft.Terminal.Control.dll"));
+        foreach (string export in new[] { "FkshhSetHistorySize", "FkshhSetWordDelimiters", "FkshhSetSnapOnInput", "FkshhGetSelection" })
+        {
+            Assert.IsTrue(System.Runtime.InteropServices.NativeLibrary.TryGetExport(native, export, out _), export);
         }
     }
 }

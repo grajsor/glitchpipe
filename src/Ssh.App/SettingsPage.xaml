@@ -29,6 +29,9 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <TextBlock Grid.ColumnSpan="2" Text="settings" Foreground="{StaticResource Bright}" Margin="0,0,0,10" />
@@ -149,7 +152,38 @@
                       Content="edit a paste with line breaks before it is sent"
                       automation:AutomationProperties.AutomationId="EditMultiLinePasteCheck" />
 
-            <StackPanel Grid.Row="11" Grid.Column="1" Orientation="Horizontal" Margin="0,14,0,0">
+            <TextBlock Grid.Row="12" Text="scrollback lines" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,8,16,0" />
+            <StackPanel Grid.Row="12" Grid.Column="1" Margin="0,8,0,0">
+                <TextBox x:Name="ScrollbackLinesField"
+                         Width="100"
+                         HorizontalAlignment="Left"
+                         ToolTip="history kept by terminals created after this is saved"
+                         automation:AutomationProperties.Name="Scrollback lines"
+                         automation:AutomationProperties.AutomationId="ScrollbackLinesField" />
+                <TextBlock Text="applies to new tabs · a full tab takes about 70 MB at 10,000 lines, 110 MB at 32,000"
+                           Foreground="{StaticResource Dim}"
+                           FontSize="11"
+                           Margin="0,3,0,0" />
+            </StackPanel>
+
+            <CheckBox x:Name="ScrollToBottomOnInputCheck"
+                      Grid.Row="13"
+                      Grid.Column="1"
+                      Margin="0,8,0,0"
+                      Content="scroll to the bottom when I type or paste"
+                      automation:AutomationProperties.AutomationId="ScrollToBottomOnInputCheck" />
+
+            <StackPanel Grid.Row="14" Grid.Column="1" Margin="0,8,0,0">
+                <CheckBox x:Name="AgentForwardingCheck"
+                          Content="Allow agent forwarding"
+                          automation:AutomationProperties.AutomationId="AgentForwardingCheck" />
+                <TextBlock Text="a server you forward to can sign with your agent's keys while you are connected"
+                           Foreground="{StaticResource Dim}"
+                           FontSize="11"
+                           Margin="0,3,0,0" />
+            </StackPanel>
+
+            <StackPanel Grid.Row="15" Grid.Column="1" Orientation="Horizontal" Margin="0,14,0,0">
                 <Button x:Name="SaveSettingsButton"
                         Content="Save"
                         MinWidth="96"

@@ -279,7 +279,8 @@ public sealed partial class AcceptanceTests
         return command.Result.Trim();
     }
 
-    private Task<AppDriver> StartAsync(IDictionary<string, string>? env = null) => AppDriver.StartAsync(Exe, _directory, env);
+    private Task<AppDriver> StartAsync(IDictionary<string, string>? env = null, bool clipboardNoticed = true) =>
+        AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed);
 
     private void Note(string text) => TestContext.WriteLine(text);
 
@@ -925,6 +926,341 @@ public sealed partial class AcceptanceTests
         });
 
     [TestMethod]
+    public async Task Input_scrolls_back_to_the_bottom_unless_turned_off()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("seq 1 3000; printf 'end-of-%s' output");
+            await page.WaitForAsync("end-of-output");
+            for (int i = 0; i < 10; i++)
+            {
+                await page.WheelAsync(up: true, ctrl: false);
+            }
+
+            await AppDriver.WaitAsync(
+                () => app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal),
+                Short,
+                "the view is scrolled back");
+            await page.WheelAsync(up: false, ctrl: false);
+            Assert.IsTrue(
+                app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal),
+                "one notch down is still scrolled back");
+
+            SetClipboardText("pasted-$((6*7))");
+            await app.ChordAsync(0x56, ctrl: true, shift: true); // Ctrl+Shift+V
+            await AppDriver.WaitAsync(
+                () => app.Get("ScrollSeam").Current.HelpText == "terminal",
+                Short,
+                "the keyboard paste jumps to the bottom");
+            await page.CtrlAsync('U');
+
+            for (int i = 0; i < 10; i++)
+            {
+                await page.WheelAsync(up: true, ctrl: false);
+            }
+
+            await app.ChordAsync(0x2D, shift: true); // Shift+Insert
+            await AppDriver.WaitAsync(
+                () => app.Get("ScrollSeam").Current.HelpText == "terminal",
+                Short,
+                "Shift+Insert jumps to the bottom");
+            await page.CtrlAsync('U');
+
+            for (int i = 0; i < 10; i++)
+            {
+                await page.WheelAsync(up: true, ctrl: false);
+            }
+
+            string scrolled = app.Get("ScrollSeam").Current.HelpText;
+            await app.ChordAsync(0x43, ctrl: true, shift: true); // Ctrl+Shift+C
+            await app.ChordAsync(0x10, shift: true); // Shift alone
+            Assert.AreEqual(scrolled, app.Get("ScrollSeam").Current.HelpText, "copy and Shift do not move the view");
+
+            await app.OpenSettingsAsync();
+            Toggle(app, "ScrollToBottomOnInputCheck");
+            app.Invoke("SaveSettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the setting off");
+            await app.EscapeAsync();
+            await page.CtrlAsync('U');
+            for (int i = 0; i < 10; i++)
+            {
+                await page.WheelAsync(up: true, ctrl: false);
+            }
+
+            await app.ChordAsync(0x56, ctrl: true, shift: true);
+            await Task.Delay(300);
+            Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal), "off: a paste keeps the view");
+            await page.CtrlAsync('U');
+            await page.TypeAsync("x");
+            await Task.Delay(300);
+            Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal), "off: typing keeps the view");
+
+            await app.OpenSettingsAsync();
+            Toggle(app, "ScrollToBottomOnInputCheck");
+            app.Invoke("SaveSettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the setting back on");
+        }
+    }
+
+    [TestMethod]
+    public async Task Clicking_a_tab_shows_its_terminal()
+    {
+        (AppDriver app, Term first) = await ConnectedAsync();
+        await using (app)
+        {
+            await first.RunAsync("echo tab-one");
+            await first.WaitForAsync("tab-one");
+
+            app.Invoke("NewTabButton");
+            await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the second tab");
+            _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+            Term second = await app.ActiveTerminalAsync();
+            Assert.AreNotEqual(first.Hwnd, second.Hwnd);
+
+            AppDriver.Click(app.Pills()[0]);
+            await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "the first pill is selected");
+            Term shown = await app.ActiveTerminalAsync();
+            Assert.AreEqual(first.Hwnd, shown.Hwnd, "the first tab's terminal");
+            StringAssert.Contains(shown.Text(), "tab-one");
+
+            AppDriver.Click(app.Pills()[1]);
+            await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus == "on", Short, "the second pill is selected");
+            Assert.AreEqual(second.Hwnd, (await app.ActiveTerminalAsync()).Hwnd, "the second tab's terminal");
+        }
+    }
+
+    [TestMethod]
+    public async Task The_scrollback_follows_the_setting()
+    {
+        (AppDriver app, Term oldTab) = await ConnectedAsync();
+        await using (app)
+        {
+            await oldTab.RunAsync("seq 1 6000; echo old-end");
+            await oldTab.WaitForAsync("old-end");
+            await app.OpenSettingsAsync();
+            app.SetValue("ScrollbackLinesField", "2000");
+            app.Invoke("SaveSettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the scrollback setting");
+            await app.EscapeAsync();
+
+            app.Invoke("NewTabButton");
+            await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the new tab");
+            _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+            Term newTab = await app.ActiveTerminalAsync();
+            await newTab.RunAsync("seq 1 6000; echo new-end");
+            await newTab.WaitForAsync("new-end");
+
+            Assert.AreNotEqual(oldTab.Hwnd, newTab.Hwnd, "each tab has its own terminal");
+            int rows = Grid(app).Rows;
+            int newOldest = OldestNumber(newTab.Text());
+            Assert.IsTrue(
+                Math.Abs(newOldest - (4003 - rows)) <= 3,
+                $"new tab oldest {newOldest}, expected {4003 - rows} ± 3");
+
+            AppDriver.Click(app.Pills()[0]);
+            await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "the first pill is selected");
+            Term shown = await app.ActiveTerminalAsync();
+            Assert.AreEqual(oldTab.Hwnd, shown.Hwnd, "the first tab is shown");
+            Assert.AreEqual(1, OldestNumber(shown.Text()), "the tab opened before the change keeps 10,000");
+            Assert.AreNotEqual(newTab.Text(), shown.Text(), "two tabs, two buffers");
+
+            await app.OpenSettingsAsync();
+            app.SetValue("ScrollbackLinesField", "10000");
+            app.Invoke("SaveSettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the setting restored");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_drag_stays_selected_after_copying()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("clear; printf 'alpha beta\\n'");
+            await page.WaitForAsync("alpha beta");
+            (double fromX, double fromY) = page.CellCenter("alpha", 0);
+            (double toX, double toY) = page.CellCenter("alpha", 5);
+            string copied = await CopiedByAsync(
+                () => page.ShiftDragAsync(fromX, fromY, toX, toY),
+                "Shift+drag");
+            Assert.AreEqual("alpha", copied);
+            Assert.AreEqual("alpha", page.SelectionText());
+            await Task.Delay(1000);
+            Assert.AreEqual("alpha", page.SelectionText(), "the selection stays");
+        }
+    }
+
+    [TestMethod]
+    public async Task The_delimiters_setting_applies_to_open_tabs()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("clear; printf 'alpha beta-gamma delta\\n'");
+            await page.WaitForAsync("alpha beta-gamma delta");
+            await app.OpenSettingsAsync();
+            app.SetValue("WordDelimitersField", AppSettings.DefaultWordDelimiters.Replace("-", string.Empty, StringComparison.Ordinal));
+            app.Invoke("SaveSettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the delimiter setting");
+            await app.EscapeAsync();
+
+            (double x, double y) = page.CellCenter("beta-gamma", 5);
+            string copied = await CopiedByAsync(() => page.DoubleClickAsync(x, y), "double-click");
+            Assert.AreEqual("beta-gamma", copied);
+
+            await app.OpenSettingsAsync();
+            app.SetValue("WordDelimitersField", AppSettings.DefaultWordDelimiters);
+            app.Invoke("SaveSettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the delimiters restored");
+        }
+    }
+
+    [TestMethod]
+    public async Task Mouse_reporting_double_click_goes_to_the_program_and_shift_selects()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("clear; printf 'alpha beta-gamma delta\\n'; printf '\\e[?1000h\\e[?1006h'; cat -v");
+            await page.WaitForAsync("alpha beta-gamma delta");
+            await Task.Delay(300);
+            (double x, double y) = page.CellCenter("alpha beta-gamma delta", 13);
+            SetClipboardText("kept-2");
+            int before = Occurrences(page.Text(), "^[[<0;");
+
+            await page.DoubleClickAsync(x, y);
+            await AppDriver.WaitAsync(
+                () => Occurrences(page.Text(), "^[[<0;") == before + 4,
+                Short,
+                "the program received both presses and releases");
+            Assert.AreEqual("kept-2", ClipboardText(), "a plain double-click does not copy");
+            Assert.AreEqual(string.Empty, page.SelectionText(), "a plain double-click does not select");
+
+            await app.HoldModifiersAsync(() => page.DoubleClickAsync(x, y, shift: true), shift: true);
+            await AppDriver.WaitAsync(() => ClipboardText() == "gamma", Short, "Shift+double-click copies gamma");
+            Assert.AreEqual("gamma", page.SelectionText());
+            Assert.AreEqual(before + 4, Occurrences(page.Text(), "^[[<0;"), "the selection was not reported to the program");
+            Assert.IsTrue(app.ModifiersClear(), "the held Shift was released");
+
+            await page.CtrlAsync('c');
+            await page.RunAsync("printf '\\e[?1000l\\e[?1006l'; echo mouse-$((4+4))");
+            await page.WaitForAsync("mouse-8");
+        }
+    }
+
+    private static int Occurrences(string text, string needle)
+    {
+        int count = 0;
+        for (int at = text.IndexOf(needle, StringComparison.Ordinal); at >= 0; at = text.IndexOf(needle, at + needle.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
+    }
+
+    [TestMethod]
+    public async Task A_terminal_report_does_not_pull_the_view_down()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            string Seam() => app.Get("ScrollSeam").Current.HelpText;
+            await page.RunAsync(
+                "seq 1 3000; sleep 2; n=0; for i in $(seq 1 15); do printf '\\e[6n'; if IFS= read -rsd R -t 2 r; then n=$((n+1)); fi; sleep 0.2; done; echo replies-$n");
+            await page.WaitForAsync("3000");
+            for (int i = 0; i < 10; i++)
+            {
+                await page.WheelAsync(up: true, ctrl: false);
+            }
+
+            await AppDriver.WaitAsync(() => Seam().Contains("scrolled back", StringComparison.Ordinal), Short, "scrolled back");
+            await page.WaitForAsync("replies-15", TimeSpan.FromSeconds(15));
+            Assert.IsTrue(Seam().Contains("scrolled back", StringComparison.Ordinal), "a cursor-position report pulled the view down");
+
+            await page.KeyAsync(0x58, 0x2D);
+            await AppDriver.WaitAsync(() => Seam() == "terminal", Short, "a typed key snaps");
+            await page.CtrlAsync('u');
+        }
+    }
+
+    [TestMethod]
+    public async Task A_click_with_a_small_move_keeps_the_clipboard()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("clear; printf 'alpha beta\\n'");
+            await page.WaitForAsync("alpha beta");
+            SetClipboardText("kept-1");
+            (double x, double y) = page.CellCenter("alpha", 1);
+            await page.MouseAsync(Term.WmLButtonDown, x, y, 1);
+            await page.MouseAsync(Term.WmMouseMove, x + 2, y, 1);
+            await page.MouseAsync(Term.WmLButtonUp, x + 2, y, 0);
+            await Task.Delay(300);
+            Assert.AreEqual("kept-1", ClipboardText());
+        }
+    }
+
+    [TestMethod]
+    public async Task A_paste_in_the_alternate_screen_is_harmless()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("printf '\\e[?1049h'");
+            for (int i = 0; i < 10; i++)
+            {
+                await page.WheelAsync(up: true, ctrl: false);
+            }
+
+            SetClipboardText("x");
+            await app.ChordAsync(0x56, ctrl: true, shift: true);
+            await Task.Delay(300);
+            await page.RunAsync("printf '\\e[?1049l'");
+            StringAssert.StartsWith(app.Text("StatusLine"), "connected");
+            Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.StartsWith("terminal", StringComparison.Ordinal));
+        }
+    }
+
+    [TestMethod]
+    public async Task A_double_click_leaves_the_word_selected()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("clear; printf 'alpha%s beta-gamma delta\\n' ''");
+            await page.WaitForAsync("alpha beta-gamma delta");
+            (double x, double y) = page.CellCenter("beta-gamma", 5);
+            string copied = await CopiedByAsync(() => page.DoubleClickAsync(x, y), "double-click");
+            Assert.AreEqual("gamma", copied);
+            Assert.AreEqual("gamma", page.SelectionText(), "the word stays selected after copy");
+            await Task.Delay(250);
+            Assert.AreEqual("gamma", page.SelectionText(), "and it is still selected a moment later");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_double_click_drag_extends_word_by_word()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("clear; printf 'alpha%s beta-gamma delta\\n' ''");
+            await page.WaitForAsync("alpha beta-gamma delta");
+            (double fromX, double fromY) = page.CellCenter("beta-gamma", 0);
+            (double toX, double toY) = page.CellCenter("delta", 2);
+            string copied = await CopiedByAsync(
+                () => page.DoubleClickAndDragAsync(fromX, fromY, toX, toY),
+                "double-click drag");
+            Assert.AreEqual("beta-gamma delta", copied);
+            Assert.AreEqual("beta-gamma delta", page.SelectionText());
+        }
+    }
+
+    [TestMethod]
     [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Double_click_and_shift_gestures_copy_the_selection()
     {
@@ -948,8 +1284,9 @@ public sealed partial class AcceptanceTests
                 // A program that asked for the mouse (SGR, 1006) gets a plain
                 // click as a report: press and release on the cell clicked.
                 // The tty echoes it, so the screen shows ^[[<0;7;1M^[[<0;7;1m.
-                // (Shift gestures inside such a program depend on the physical
-                // Shift key, which posted messages cannot fake: manual list.)
+                // Shift+double-click selection while reporting is on is
+                // covered by Mouse_reporting_double_click_goes_to_the_program_
+                // and_shift_selects with HoldModifiersAsync.
                 await page.RunAsync("clear; printf 'click%s here\\n' ''; printf '\\e[?1000h\\e[?1006h'; cat -v");
                 await page.WaitForAsync("click here");
                 await Task.Delay(300);
@@ -990,6 +1327,155 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Agent_forwarding_needs_the_global_switch()
+    {
+        string hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ')[..2] is [string type, string blob]
+            ? $"[127.0.0.1]:2222 {type} {blob}\n"
+            : throw new InvalidOperationException();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), hostKey);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 4, "sessions": [
+              { "name": "agent-pw", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
+                "auth": "password", "terminal": "xterm-256color", "forwardAgent": true } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "sshtest@127.0.0.1:2222", Password);
+
+        await using AppDriver app = await StartAsync();
+        await app.EditSavedAsync("agent-pw");
+        Assert.AreEqual(ToggleState.On, ToggleOf(app, "ForwardAgentCheck"));
+        Assert.IsFalse(app.Get("ForwardAgentCheck").Current.IsEnabled, "the global switch is off");
+        Assert.IsTrue(app.IsShown("AgentForwardingNote"), "the form says why");
+
+        await OpenSavedSessionAsync(app, "agent-pw");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("agent forwarding off in settings", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(20),
+            "the status warning");
+        Assert.IsFalse(app.Text("StatusLine").Contains("agent forwarded", StringComparison.Ordinal));
+
+        await app.OpenSettingsAsync();
+        Toggle(app, "AgentForwardingCheck");
+        app.Invoke("SaveSettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the settings save");
+        await app.EscapeAsync();
+        app.Resize(1200, 800);
+        await Task.Delay(300);
+        StringAssert.Contains(app.Text("StatusLine"), "agent forwarding off in settings", "the connected tab keeps its connection state");
+        await app.OpenSavedInNewTabAsync("agent-pw");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("agent forwarded · no key", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(20),
+            "the switched-on session forwards");
+    }
+
+    [TestMethod]
+    public async Task A_chord_reaches_the_app_without_os_input()
+    {
+        await using AppDriver app = await StartAsync();
+        Assert.AreEqual(1, app.Pills().Length, "one tab");
+
+        await app.ChordAsync(0x54, ctrl: true, shift: true); // Ctrl+Shift+T
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the chord opened a tab");
+
+        await app.ChordAsync(0x57, ctrl: true, shift: true); // Ctrl+Shift+W
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 1 || app.IsShown("ConfirmCancelButton"),
+            Short,
+            "the chord closed or asked to close the new tab");
+    }
+
+    [TestMethod]
+    public async Task Tabs_move_with_ctrl_shift_page_keys()
+    {
+        string hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ')[..2] is [string type, string blob]
+            ? $"[127.0.0.1]:2222 {type} {blob}\n"
+            : throw new InvalidOperationException();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), hostKey);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "b", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "c", folder = "", host = "127.0.0.1", port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "three startup tabs");
+        await AppDriver.WaitAsync(
+            () => string.Join(",", app.PillNames()) == "a tab,b tab,c tab",
+            TimeSpan.FromSeconds(20),
+            "the three names");
+
+        Term first = await app.ActiveTerminalAsync();
+        await first.MouseAsync(Term.WmLButtonDown, 20, 20, 1);
+        await first.MouseAsync(Term.WmLButtonUp, 20, 20, 0);
+        await AppDriver.WaitAsync(() => app.FocusedHwnd() == first.Hwnd, Short, "the terminal has the keyboard");
+        await app.ChordAsync(0x22, ctrl: true, shift: true); // PageDown
+        await AppDriver.WaitAsync(
+            () => string.Join(",", app.PillNames()) == "b tab,a tab,c tab",
+            Short,
+            "the active tab moved one place");
+        Assert.AreEqual("on", app.Pills()[1].Current.ItemStatus, "the moved tab stays active");
+
+        AppDriver.Click(app.Pills()[1]);
+        app.Window.SetFocus();
+        await Task.Delay(100);
+        await app.ChordAsync(0x21, ctrl: true, shift: true); // PageUp
+        await Task.Delay(500);
+        TestContext.WriteLine($"after PageUp: {string.Join(",", app.PillNames())}, active status {string.Join(",", app.Pills().Select(p => p.Current.ItemStatus))}");
+        await AppDriver.WaitAsync(
+            () => string.Join(",", app.PillNames()) == "a tab,b tab,c tab",
+            Short,
+            "PageUp restores the order");
+
+        AppDriver.Click(app.Pills()[0]);
+        await app.ChordAsync(0x21, ctrl: true, shift: true);
+        await Task.Delay(200);
+        Assert.AreEqual("a tab,b tab,c tab", string.Join(",", app.PillNames()), "PageUp at the left end changes nothing");
+    }
+
+    [TestMethod]
+    public async Task A_huge_paste_asks_first()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            string before = page.Text();
+            SetClipboardText(new string('x', 2 * 1024 * 1024));
+            await app.ChordAsync(0x56, ctrl: true, shift: true); // Ctrl+Shift+V
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the huge-paste question");
+            StringAssert.StartsWith(app.Text("ConfirmText"), "paste 2.0 MiB (");
+            await app.WaitFocusAsync("ConfirmCancelButton", "Cancel is the default");
+            app.ConfirmCancel();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the question closes");
+            await Task.Delay(300);
+            Assert.AreEqual(before, page.Text(), "Cancel sends nothing");
+
+            await page.RunAsync(
+                "stty -icanon -echo min 1; echo ready-$((2+2)); timeout --foreground 30 head -c 2097152 | wc -c | sed 's/^ */got-/'; stty sane");
+            await page.WaitForAsync("ready-4");
+            await app.ChordAsync(0x56, ctrl: true, shift: true);
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the huge-paste question again");
+            StringAssert.StartsWith(app.Text("ConfirmText"), "paste 2.0 MiB (");
+            app.ConfirmYes();
+
+            await AppDriver.WaitAsync(
+                () => page.Text().Split('\n').Any(line => line.Trim().StartsWith("got-", StringComparison.Ordinal) && !line.Contains("sed", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(60),
+                "the byte count");
+            string got = page.Text().Split('\n')
+                .Select(line => line.Trim())
+                .Last(line => line.StartsWith("got-", StringComparison.Ordinal) && !line.Contains("sed", StringComparison.Ordinal));
+            Assert.AreEqual("got-2097152", got);
+            await page.RunAsync("echo after-$((5+5))");
+            await page.WaitForAsync("after-10");
+        }
+    }
+
+    [TestMethod]
     public async Task Startup_does_not_wait_for_an_unreachable_host()
     {
         await using var slow = new TcpRelay(2222, holdUpstream: true);
@@ -1018,6 +1504,7 @@ public sealed partial class AcceptanceTests
     public async Task Agent_forwarding_is_scoped_unless_every_key_is_chosen()
     {
         await using AppDriver app = await StartAsync();
+        await EnableAgentForwardingAsync(app);
         app.Invoke("AdvancedButton");
         await AppDriver.WaitAsync(() => app.IsShown("ForwardAgentCheck"), Short, "the advanced options");
         Assert.IsFalse(app.Get("AgentAllKeysCheck").Current.IsEnabled, "the every-key choice needs forwarding first");
@@ -1065,7 +1552,9 @@ public sealed partial class AcceptanceTests
             string notice = app.Text("ConfirmText");
             StringAssert.Contains(notice, "the last session ended with an error · report in");
             Assert.IsTrue(notice.Contains(reports[0], StringComparison.Ordinal));
-            app.ConfirmCancel();
+            Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "a notice has one action");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Escape dismisses the crash notice");
         }
 
         await using (AppDriver app = await StartAsync(noticeEnv))
@@ -2165,6 +2654,7 @@ public sealed partial class AcceptanceTests
     {
         using var agent = new TestAgent(new Renci.SshNet.PrivateKeyFile(Out("client_ed25519")));
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_AUTH_SOCK"] = agent.PipePath });
+        await EnableAgentForwardingAsync(app);
         app.SetValue("TargetField", Modern);
         app.SelectAuth("agent");
         Assert.IsFalse(app.IsShown("KeyPathField"), "the agent has the keys");
@@ -4076,7 +4566,7 @@ public sealed partial class AcceptanceTests
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
         AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
-        await using AppDriver app = await StartAsync();
+        await using AppDriver app = await StartAsync(clipboardNoticed: false);
 
         await OpenSavedSessionAsync(app, "xrdp");
         try
@@ -4093,7 +4583,9 @@ public sealed partial class AcceptanceTests
             "the clipboard is named in the status");
         await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the clipboard notice");
         StringAssert.Contains(app.Text("ConfirmText"), "clipboard shared with");
-        app.ConfirmYes();
+        Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "a notice has one action");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Escape dismisses the notice");
 
         AppDriver.Click(app.CloseTabButtons()[0]);
         Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
@@ -4115,6 +4607,34 @@ public sealed partial class AcceptanceTests
             "the second connection");
         await Task.Delay(500);
         Assert.IsFalse(app.IsShown("ConfirmText"), "the clipboard notice is shown once");
+    }
+
+    [TestMethod]
+    public async Task An_rdp_test_profile_starts_with_the_clipboard_noticed()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        await using AppDriver app = await StartAsync();
+
+        await OpenSavedSessionAsync(app, "xrdp");
+        try
+        {
+            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException)
+        {
+        }
+
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("clipboard shared", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the RDP session connects");
+        await Task.Delay(2000);
+        Assert.IsFalse(app.IsShown("ConfirmText"), "the default test profile has already noticed the clipboard");
     }
 
     [TestMethod]
@@ -5029,6 +5549,33 @@ public sealed partial class AcceptanceTests
 
     /// <summary>Opens a saved session the user's way: the drawer, the row menu, Open.</summary>
     private static Task OpenSavedSessionAsync(AppDriver app, string name) => app.OpenSavedAsync(name);
+
+    private static int OldestNumber(string text)
+    {
+        foreach (string line in text.Split('\n'))
+        {
+            if (int.TryParse(line.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int value))
+            {
+                return value;
+            }
+        }
+
+        return -1;
+    }
+
+    private static async Task EnableAgentForwardingAsync(AppDriver app)
+    {
+        await app.OpenSettingsAsync();
+        if (ToggleOf(app, "AgentForwardingCheck") != ToggleState.On)
+        {
+            Toggle(app, "AgentForwardingCheck");
+        }
+
+        app.Invoke("SaveSettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "agent forwarding saved");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closed");
+    }
 
     private static string TraceText(string path) => File.Exists(path) ? File.ReadAllText(path) : "(no trace file)";
 

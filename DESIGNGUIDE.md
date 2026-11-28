@@ -1359,6 +1359,10 @@ follows sections 1–13.
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
+A **notice** in the header bar has its text and one Title Case action, no
+Cancel; Escape and the action both dismiss it (the RDP clipboard note and the
+crash report note). Questions keep Cancel.
+
 `Settings` and `Sessions` are header pills (6.2) in the fixed right cluster,
 before the caption buttons; the one whose page is shown is the active pill,
 and then no tab pill is. The `>_ ssh v0.1` corner is the drawer's button:
@@ -1427,7 +1431,9 @@ saved sessions are the drawer's (16.3).
   combo whose first item names the default, `default (off)`; `proxy`, `proxy
   password`, `jump host`), `FORWARDING` (`forwards`, a multi-line field of at
   least three lines; `X11 display`; `forward agent` (then `every key in the
-agent`, enabled only with it); `delegate kerberos
+agent`, enabled only with it, and both only while Settings' **Allow agent
+forwarding** is on — the disabled form says `agent forwarding is off in
+Settings`); `delegate kerberos
   ticket`) and `ENVIRONMENT` (`variables`, multi-line). The button reads
   `Hide Advanced` while they show.
 - **The actions and the message line are pinned** under the fields, above a

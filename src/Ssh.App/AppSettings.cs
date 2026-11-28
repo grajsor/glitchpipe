@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -21,6 +22,9 @@ public sealed record AppSettings
     public const int MaxFontSize = 36;
     public const int DefaultKeepAlive = 30;
     public const int MaxKeepAlive = 3600;
+    public const int DefaultScrollbackLines = 10_000;
+    public const int MinScrollbackLines = 1_000;
+    public const int MaxScrollbackLines = TerminalNative.MaxHistory;
 
     /// <summary>SecureCRT's: every printable ASCII character but letters, digits and <c>_</c>.</summary>
     public const string DefaultWordDelimiters = " !\"#$%&'()*+,-./:;<=>?@[\\]^`{|}~";
@@ -49,8 +53,17 @@ public sealed record AppSettings
     /// <summary>Compression for sessions that say default (PLAN.md 5: off).</summary>
     public bool Compression { get; init; }
 
+    /// <summary>History lines for terminals created after a change; open tabs keep theirs.</summary>
+    public int ScrollbackLines { get; init; } = DefaultScrollbackLines;
+
     /// <summary>What ends a word for double-click and Shift+click (whitespace always does).</summary>
     public string WordDelimiters { get; init; } = DefaultWordDelimiters;
+
+    /// <summary>A typed key or a paste jumps back to the bottom of the buffer.</summary>
+    public bool ScrollToBottomOnInput { get; init; } = true;
+
+    /// <summary>The master switch for agent forwarding; off by default.</summary>
+    public bool AgentForwarding { get; init; }
 
     /// <summary>A plain right-click pastes too; otherwise only Shift+right-click does.</summary>
     public bool RightClickPastes { get; init; }
@@ -90,11 +103,18 @@ public sealed record AppSettings
         {
             if (File.Exists(FilePath) &&
                 new FileInfo(FilePath).Length <= 256 * 1024 &&
-                JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), JsonOptions) is { } read &&
-                TryValidate(read, out _))
+                JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), JsonOptions) is { } read)
             {
-                Current = read;
-                return read;
+                if (read.ScrollbackLines > MaxScrollbackLines)
+                {
+                    read = read with { ScrollbackLines = MaxScrollbackLines };
+                }
+
+                if (TryValidate(read, out _))
+                {
+                    Current = read;
+                    return read;
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
@@ -131,6 +151,12 @@ public sealed record AppSettings
         if (settings.KeepAliveSeconds is < 0 or > MaxKeepAlive)
         {
             error = $"keepalive must be 0–{MaxKeepAlive} seconds";
+            return false;
+        }
+
+        if (settings.ScrollbackLines is < MinScrollbackLines or > MaxScrollbackLines)
+        {
+            error = $"scrollback must be {MinScrollbackLines.ToString("N0", CultureInfo.InvariantCulture)} to {MaxScrollbackLines.ToString("N0", CultureInfo.InvariantCulture)} lines";
             return false;
         }
 

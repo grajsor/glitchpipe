@@ -86,13 +86,16 @@ publishes the single-file exe, checks the publish folder holds
 exactly one `.exe`, copies it to the repository root as `Ssh.App.exe`
 (gitignored), sets it to Medium integrity and prints its size. With
 `-Acceptance` it next checks the fixture (a port probe; `up.sh` only when a
-port is closed), then runs the acceptance tests against that exe: all of them
-in one `dotnet test` when `-NoTest` is given, otherwise in the foreground while
-the unit/live suite runs in the background (`TestCategory!=Acceptance` there;
-the live tests never stop the fixture). With `-Full`, after those overlapped
-runs, the tests that stop and restart the fixture (the five-tab and lost
-connection tests, and the two reconnect-secret tests) run in their own
-`dotnet test` process, so the live tests never see the fixture down. The
+port is closed), then runs `TerminalNativeTests` first and alone (their native
+terminal windows disturbed the RDP size tests: with them in the background
+the two tests failed `no stable rdp size`, with `TitleScrollerTests`' plain
+window they never did), then the rest of the unit/live suite
+(`TestCategory!=Acceptance&FullyQualifiedName!~TerminalNativeTests`; the live
+tests never stop the fixture) in the background while the acceptance suite
+runs in the foreground. With `-Full`, the tests that stop and restart the
+fixture (the five-tab and lost connection tests, and the two
+reconnect-secret tests) then run in their own `dotnet test` process, so the
+live tests never see the fixture down. The
 dependency report runs in the background from the start of the acceptance phase
 and is printed at the end. A table of phase wall times is printed last, also
 when a phase fails (`SSH_TRX` writes TRX files; see [Tests](#tests)). Every
@@ -117,7 +120,25 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
   NuGet caches by id and version. Everything else comes from nuget.org at an
-  exact version: `CI.Microsoft.Terminal.Wpf` (the terminal control), MSTest.
+  exact version (MSTest), except the terminal control below.
+- **The terminal control** (`external/terminal`) is not a package. Both DLLs,
+  the managed `Microsoft.Terminal.Wpf.dll` and the native
+  `Microsoft.Terminal.Control.dll`, are built from microsoft/terminal at a
+  pinned stable release with `fkshh.patch` and **committed** in
+  `external/terminal/bin` with `SHA256SUMS`; `external/terminal/terminal.props`
+  references them from `Ssh.App` and `Ssh.Tests`. A normal build never builds
+  them. To move to a new release (`check-updates.ps1` reports one), set `$Tag`
+  and `$Commit` in `external/terminal/build.ps1`, run it, check that the patch
+  still applies, run the whole suite, and commit `bin/`. The script takes about
+  three minutes from scratch and needs Visual Studio 2026 with the C++ desktop
+  tools, **C++ Universal Windows Platform tools**
+  (`Microsoft.VisualStudio.ComponentGroup.UWP.VC`) and **Windows SDK
+  10.0.26100**, plus access to GitHub, Microsoft's package feed
+  (`pkgs.dev.azure.com/shine-oss`) and nuget.org. What it works around: it
+  restores with the terminal repo's own `NuGet.Config` only (this repository's
+  `packageSourceMapping` would otherwise apply), builds the proxy project first
+  (it generates `ITerminalHandoff.h`), and sets `_CL_=/WX-` because a newer
+  compiler than Microsoft's warns on a few upstream lines.
 - **COM interop** with the Remote Desktop control is declared by hand (no
   `COMReference`, `tlbimp` or `aximp`); its values are read from the type
   library, see [Reading the RDP control's type library](#reading-the-rdp-controls-type-library).
@@ -155,10 +176,12 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 
 `check-updates.ps1` reports what has moved since the pins were chosen: a newer
 .NET SDK, a newer WindowsDesktop (WPF) runtime pack on nuget.org, outdated NuGet
-packages, and the state of dotnet/wpf#11842. It reads `SshTfm` and the
-installed SDK, restores into `obj/`, and changes nothing else. SSH.NET is left
-out of the package list on purpose: the local `fkshh` build always sorts below
-upstream's plain `x.y.z`, so it would look outdated on every run. (It also
+packages, a newer stable microsoft/terminal release than the one
+`external/terminal/build.ps1` pins, and the state of dotnet/wpf#11842. It
+reads `SshTfm` and the installed SDK, restores into `obj/`, and changes
+nothing else. SSH.NET is left out of the package list on purpose: the local
+`fkshh` build always sorts below upstream's plain `x.y.z`, so it would look
+outdated on every run. (It also
 looks for a BenchmarkDotNet pin, which this repository does not have; that
 part only prints a note.)
 
@@ -237,6 +260,17 @@ yours is read or written: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 Manager entries are stored as `ssh-test-<folder>:` and deleted when the test's app
 is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent` pipe, or none).
 The clipboard is snapshotted around the tests that use it.
+
+Modifier chords (`Ctrl+Shift+T`, `Ctrl+Shift+V`, `Ctrl+Shift+PageUp/PageDown`)
+are pressed by `AppDriver.ChordAsync` without OS input: the test thread is
+attached to the app UI thread with `AttachThreadInput`, its keyboard state is
+set to the modifiers, the key is posted to the window that has the focus while
+attached (the terminal when it has it), and the state and attachment are
+always cleared in `finally`. `HoldModifiersAsync` exposes the same held-state
+window for a gesture such as a Shift+double-click; `ModifiersClear` proves the
+state was released. `Ctrl+Shift+PageUp/PageDown` are deliberately left
+unhandled by the terminal's navigation-key filter so WPF sees them. This works
+on the locked desktop; no `SendInput` or `keybd_event` is used.
 
 `SSH_TEST_CRASH=ui|task|thread` makes the app fail on purpose one second after
 the window appears (the crash-report tests). The `SSH_*` variables are

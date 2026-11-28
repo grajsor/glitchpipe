@@ -18,6 +18,98 @@ public sealed class AppSettingsTests
     public void A_font_family_name_is_fine() => Assert.IsTrue(AppSettings.IsFontName("Cascadia Mono"));
 
     [TestMethod]
+    public void Scrollback_defaults_to_ten_thousand_and_has_bounds()
+    {
+        Assert.AreEqual(10_000, new AppSettings().ScrollbackLines);
+        foreach (int value in new[] { 999, 32_001 })
+        {
+            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { ScrollbackLines = value }, out string error));
+            Assert.AreEqual("scrollback must be 1,000 to 32,000 lines", error);
+        }
+
+        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { ScrollbackLines = 32_000 }, out _));
+        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { ScrollbackLines = 1_000 }, out _));
+#pragma warning disable MSTEST0025 // the constant itself is what must change when the cap does
+        Assert.AreEqual(32_000, TerminalNative.MaxHistory);
+#pragma warning restore MSTEST0025
+    }
+
+    [TestMethod]
+    public void Scrollback_round_trips_and_absent_means_ten_thousand()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "ssh-scroll-" + Guid.NewGuid().ToString("N") + ".json");
+        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
+        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
+        try
+        {
+            Assert.AreEqual(10_000, AppSettings.Load().ScrollbackLines, "absent");
+            File.WriteAllText(path, """{ "scrollbackLines": 50000 }""");
+            Assert.AreEqual(32_000, AppSettings.Load().ScrollbackLines);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
+            File.Delete(path);
+            _ = AppSettings.Load();
+        }
+    }
+
+    [TestMethod]
+    public void A_stored_scrollback_above_the_cap_loads_as_the_cap()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "ssh-scroll-cap-" + Guid.NewGuid().ToString("N") + ".json");
+        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
+        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
+        try
+        {
+            foreach (int stored in new[] { 50_000, 100_000 })
+            {
+                File.WriteAllText(
+                    path,
+                    $$"""{ "scrollbackLines": {{stored}}, "rightClickPastes": true }""");
+                AppSettings loaded = AppSettings.Load();
+                Assert.AreEqual(32_000, loaded.ScrollbackLines);
+                Assert.IsTrue(loaded.RightClickPastes, "the rest of the settings survive the clamp");
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
+            File.Delete(path);
+            _ = AppSettings.Load();
+        }
+    }
+
+    [TestMethod]
+    public void Scroll_to_bottom_defaults_on_and_round_trips()
+    {
+        Assert.IsTrue(new AppSettings().ScrollToBottomOnInput);
+        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { ScrollToBottomOnInput = false }, out _));
+    }
+
+    [TestMethod]
+    public void Agent_forwarding_defaults_off_and_round_trips()
+    {
+        Assert.IsFalse(new AppSettings().AgentForwarding);
+        string path = Path.Combine(Path.GetTempPath(), "ssh-agent-" + Guid.NewGuid().ToString("N") + ".json");
+        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
+        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
+        try
+        {
+            File.WriteAllText(path, """{ "agentForwarding": true }""");
+            Assert.IsTrue(AppSettings.Load().AgentForwarding);
+            File.WriteAllText(path, """{ "terminalFont": "Consolas" }""");
+            Assert.IsFalse(AppSettings.Load().AgentForwarding, "an old settings file has it off");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
+            File.Delete(path);
+            _ = AppSettings.Load();
+        }
+    }
+
+    [TestMethod]
     public void Settings_round_trip_and_a_bad_file_means_the_defaults()
     {
         string path = Path.Combine(Path.GetTempPath(), "ssh-settings-" + Guid.NewGuid().ToString("N") + ".json");

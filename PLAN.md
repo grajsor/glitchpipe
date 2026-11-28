@@ -145,8 +145,9 @@ offered upstream; what upstream takes leaves it.
 - A paste is filtered like Windows Terminal: every C0/C1 control and DEL
   except tab, CR and LF is removed and LF becomes CR, so pasted text cannot
   carry an escape or a bracketed-paste marker.
-- The terminal's native binaries are Authenticode-signed by Microsoft; a test
-  checks it on every run.
+- The terminal control is built from Microsoft's source at a pinned release
+  with `external/terminal/fkshh.patch` and committed with its SHA-256 sums; a
+  test checks on every run that the shipped files are exactly that build.
 
 ## 3. Connecting
 
@@ -396,9 +397,16 @@ agent.
   refused` is unchanged (`AllowAgentForwarding no`). A channel that arrives
   before the success reply is refused with
   `SSH_OPEN_ADMINISTRATIVELY_PROHIBITED` and never reaches the agent.
-- `forwardAgent` and `forwardAllAgentKeys` in `sessions.json`; per session,
-  with no settings-page default. The second is written only when true, so an
-  old file loads scoped and round-trips unchanged.
+- **A global switch:** Settings' `Allow agent forwarding`, off by default, is
+  required before any session forwards. With it off the form's `forward agent`
+  and `every key in the agent` are disabled and keep their saved values, with
+  `agent forwarding is off in Settings`; a session whose own option is on
+  says `agent forwarding off in settings` in `Warn` and never asks the server.
+  The scope applies only when both the switch and the session option are on.
+- `forwardAgent` and `forwardAllAgentKeys` in `sessions.json`; per session.
+  The second is written only when true, so an old file loads scoped and
+  round-trips unchanged. Imports map a source's forwarding to the session
+  option and never set the global switch.
 
 ### 3.11 X11 forwarding
 
@@ -958,6 +966,8 @@ file was written.
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
 | `rightClickPastes` | false | a plain right-click pastes too (`Shift`+right-click always does) |
 | `editMultiLinePaste` | true | a paste with a line break opens the paste box first |
+| `scrollbackLines` | 10,000 | history lines for terminals created after saving; 1,000–32,000 (the control keeps 32,767 rows including the visible ones), open tabs keep theirs; a stored larger value loads as 32,000 |
+| `scrollToBottomOnInput` | true | a typed key or a paste jumps to the bottom; applies to every tab at once |
 
 The window's normal bounds and maximized state live in
 `%APPDATA%\ssh\window.json`, not in `settings.json`: they are state, not a
@@ -1007,15 +1017,25 @@ as leaving the page did. A missing or invalid file means the defaults.
   makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back
   to the tab's size. As in Windows Terminal: per tab, never saved, kept over
   a reconnect, and a program that takes the mouse gets `Ctrl`+wheel instead.
-- **Copy,** as SecureCRT with copy on select: a double-click, `Shift`+click
-  or `Shift`+double-click copies the word under the pointer, split at
-  `wordDelimiters` (5); a drag copies what it selected (`Shift`+drag when the
-  program takes the mouse); `Ctrl+Shift+C` copies the selection. The control
-  only hands out its selection, so a word is found by selecting the row with
-  posted messages and reading it back.
+- **Copy,** as SecureCRT with copy on select: the control's own selection is
+  used, with the app's `wordDelimiters` set on every new terminal and on every
+  open one when the setting changes. A double-click (with or without Shift)
+  leaves the word visually selected; a double-click drag extends it word by
+  word; a third click selects the line. A single Shift+click sends the
+  control two click pairs. The release of a double-click or drag copies
+  through `FkshhGetSelection`, which does **not** clear the selection, so it
+  stays on screen; `Ctrl+Shift+C` does the same. A plain double-click with
+  mouse reporting on still goes to the program; Shift+double-click selects.
+  `PickWord`, its posted row drag and the app's `WordPicker` use are gone;
+  the control's word rules, not the app's, now decide what a delimiter run
+  selects. A left press focuses the terminal itself (`FocusTerminal`), so a
+  click always gives it the keyboard, posted or real.
 - **Paste:** `Shift`+right-click (a plain right-click too with
   `rightClickPastes`), `Ctrl+Shift+V` or `Shift+Insert`, filtered (2.4) and
-  bracketed when the program asked for it. A paste over 1 MiB or 100,000
+  bracketed when the program asked for it. Before it is sent, the app jumps
+  to the bottom when `scrollToBottomOnInput` is on (the control's own snap
+  covers typed keys); the seam `TerminalHost`'s `HelpText` says
+  `terminal · scrolled back N` while the view is above the buffer end. A paste over 1 MiB or 100,000
   lines asks first in the header: `paste 2.3 MiB (41,000 lines) into this
   session?`, action `Paste`, Cancel focused. Text with a line break first opens
   the **paste box** (unless `editMultiLinePaste` is off): a popup with the
@@ -1030,6 +1050,24 @@ as leaving the page did. A missing or invalid file means the defaults.
   grid size, then `zlib`, active forwards and the `via jump`/`via proxy`
   wording. The whole line, including the full fingerprint, is the `ToolTip`
   and UI Automation `HelpText`; the visible line stays one row.
+- **Scroll position:** `TerminalNative.ScrolledBack` reads the wrapper's own
+  `ScrollBar` (`Maximum - Value`); `ScrollToBottom` calls
+  `TerminalUserScroll(handle, int.MaxValue)` and then sets the bar to its
+  maximum. A paste jumps when the bar says it is scrolled back; the
+  `ScrollSeam` help text is refreshed from the bar's `ValueChanged`. No key,
+  character or wheel heuristic is used.
+- **Our terminal build:** the app loads `external/terminal/bin`'s DLLs and
+  calls the patch's `FkshhSetHistorySize`, `FkshhSetWordDelimiters`,
+  `FkshhSetSnapOnInput` and `FkshhGetSelection` through `TerminalNative`, with
+  the terminal handle reached by reflection (`TerminalControl.termContainer`
+  → `terminal`, then the `hwnd` for tests). A missing export or member throws
+  `InvalidOperationException` rather than silently using the unpatched
+  control. `TerminalScrolled` is subscribed through its non-public add/remove
+  methods; `TerminalUserScroll` is the scroll-to P/Invoke. `MaxHistory` is
+  32,000 lines: the control keeps at most 32,767 rows including the visible
+  ones (`Terminal::Create`'s `ClampToShortMax`), and 32,000 leaves 767 for the
+  window. The exact top/bottom rows are tested at 9,001 and 32,000, and a
+  `SetHistorySize(40,000)` keeps exactly 32,767 rows.
 - **Output path:** the session's reader thread feeds the control directly,
   which parses synchronously: that is the backpressure. No timer, queue or UI
   hop. SSH.NET's receive thread is paused above 1 MiB unread, so a slow

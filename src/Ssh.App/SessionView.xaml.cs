@@ -97,20 +97,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private string _rdpJumpName = string.Empty;
     private string _rdpVia = string.Empty;
     private bool _rdpClipboard;
+    private bool _agentOffInSettings;
     private TerminalControl? _terminal;
     private HwndHost? _terminalHost;
     private IntPtr _terminalHwnd;
+    private IDisposable? _scrollChangedSubscription;
     private ThreadMessageEventHandler? _mouseFilter;
 
     // Mouse state for the terminal window (UI thread only).
     private int _buttonsDown;
     private (int Column, int Row) _lastMotionCell = (-1, -1);
     private bool _selectionGesture;
-    // PickWord's own posted messages, in order: only these are passed to the
-    // control untouched. A real click that arrives meanwhile (a quick
-    // double-click's release) is still handled as one.
+    // Generated Shift+click messages: only these pass through untouched.
     private readonly Queue<(int Message, IntPtr WParam, IntPtr LParam)> _pickMessages = new();
-    private bool _swallowUp;
     private DispatcherTimer? _singleShiftClick;
     private bool _stripShift;
     private int _gestureClicks;
@@ -145,6 +144,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         TargetField.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, SplitTargetField);
         KeyPathField.ItemsSource = _keys;
         ShowConnectScreen();
+        UpdateAgentForwardingState();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -559,7 +559,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ShowJumpChoices(session.Name, session.Jump);
         ForwardAgentCheck.IsChecked = session.ForwardAgent;
         AgentAllKeysCheck.IsChecked = session.ForwardAllAgentKeys;
-        AgentAllKeysCheck.IsEnabled = session.ForwardAgent;
+        UpdateAgentForwardingState();
         X11Field.Text = session.X11;
         DelegateKerberosCheck.IsChecked = session.DelegateKerberos;
         ShowAdvanced(session.Protocol == SessionProtocol.Rdp ||
@@ -817,6 +817,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             FontCombo.Items.Add(AppSettings.Current.TerminalFont);
         }
 
+        if (_terminal is not null)
+        {
+            string delimiters = AppSettings.Current.WordDelimiters.Contains(' ')
+                ? AppSettings.Current.WordDelimiters
+                : AppSettings.Current.WordDelimiters + " ";
+            _ = TerminalNative.SetWordDelimiters(_terminal, delimiters);
+            _ = TerminalNative.SetSnapOnInput(_terminal, AppSettings.Current.ScrollToBottomOnInput);
+        }
+
+        UpdateAgentForwardingState();
         ApplyTerminalFont();
         RefreshTitle();
     }
@@ -1174,6 +1184,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             RdpHost.Content = null;
         }
 
+        _scrollChangedSubscription?.Dispose();
+        _scrollChangedSubscription = null;
         if (_terminal is not null)
         {
             HwndHost? host = _terminalHost;
@@ -1280,8 +1292,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             Environment = EnvironmentField.Text,
             Forwards = ForwardsField.Text,
             Proxy = ProxyField.Text,
-            ForwardAgent = ForwardAgentCheck.IsChecked == true,
-            ForwardAllAgentKeys = ForwardAgentCheck.IsChecked == true && AgentAllKeysCheck.IsChecked == true,
+            ForwardAgent = AppSettings.Current.AgentForwarding && ForwardAgentCheck.IsChecked == true,
+            ForwardAllAgentKeys = AppSettings.Current.AgentForwarding && ForwardAgentCheck.IsChecked == true && AgentAllKeysCheck.IsChecked == true,
             X11 = X11Field.Text,
         };
         if (advanced.KeepAlive is < 0 or > AppSettings.MaxKeepAlive)
@@ -1363,6 +1375,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
         }
 
+        _agentOffInSettings = ForwardAgentCheck.IsChecked == true && !AppSettings.Current.AgentForwarding;
         ConnectOptions options = advanced.OptionsWith(AppSettings.Current) with { Jump = jump };
         _forwardAgentAsked = options.ForwardAgent;
         _x11Asked = options.X11;
@@ -2024,7 +2037,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
+        if (!TerminalNative.SetHistorySize(AppSettings.Current.ScrollbackLines))
+        {
+            throw new InvalidOperationException($"the terminal refused a history of {AppSettings.Current.ScrollbackLines} lines");
+        }
+
         var terminal = new TerminalControl();
+        AutomationProperties.SetAutomationId(terminal, "TerminalControl");
+        AutomationProperties.SetName(terminal, "Terminal");
         TerminalHost.Content = terminal;
         TerminalHost.Visibility = Visibility.Visible;
 
@@ -2052,6 +2072,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
 
         _terminal = terminal;
+        if (!TerminalNative.SetSnapOnInput(terminal, AppSettings.Current.ScrollToBottomOnInput))
+        {
+            throw new InvalidOperationException("the terminal refused the snap-on-input setting");
+        }
+
+        _scrollChangedSubscription = TerminalNative.ScrollChanged(
+            terminal,
+            () => _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, UpdateScrollHelp));
+        string delimiters = AppSettings.Current.WordDelimiters.Contains(' ')
+            ? AppSettings.Current.WordDelimiters
+            : AppSettings.Current.WordDelimiters + " ";
+        if (!TerminalNative.SetWordDelimiters(terminal, delimiters))
+        {
+            throw new InvalidOperationException("the terminal refused the word delimiters");
+        }
+
         _terminalHost = FindHwndHost(terminal);
         _terminalHwnd = _terminalHost?.Handle ?? IntPtr.Zero;
         _columns = (uint)Math.Max(terminal.Columns, 1);
@@ -2146,38 +2182,24 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     // ------------------------------------------------------- copy and paste
 
     /// <summary>
-    /// Copies the word at <paramref name="point"/> (terminal client pixels),
-    /// split at the settings' word delimiters. The control only hands out
-    /// its selection, so the row is selected with posted messages and read back
-    /// (reading clears the selection again).
+    /// A single Shift+click needs two presses: the control's first click starts
+    /// a selection, the second expands it to the word. The posted messages are
+    /// let through the filter untouched and then the selection is read without
+    /// clearing it.
     /// </summary>
-    private void PickWord(IntPtr point)
+    private void DoubleClickAt(IntPtr point)
     {
-        if (_terminalHwnd == IntPtr.Zero || _terminal is null)
+        if (_terminalHwnd == IntPtr.Zero)
         {
             return;
         }
 
-        _ = GetClientRect(_terminalHwnd, out NativeRect client);
-        int width = Math.Max(client.Right - client.Left, 1);
-        int x = (short)((long)point & 0xFFFF);
-        int y = (short)(((long)point >> 16) & 0xFFFF);
-        int column = Math.Clamp(x * (int)Math.Max(_columns, 1) / width, 0, (int)Math.Max(_columns, 1) - 1);
-
-        // With mouse reporting on, the control selects only with Shift.
         int keys = MkLButton | (_bridge.Modes.Mouse != MouseTracking.None ? MkShift : 0);
-        IntPtr left = (IntPtr)((y << 16) | 1);
-        IntPtr right = (IntPtr)((y << 16) | (width - 2));
-        _pickMessages.Clear();
-        PostPick(WmLButtonDown, (IntPtr)keys, left);
-        PostPick(WmMouseMove, (IntPtr)keys, right);
-        PostPick(WmLButtonUp, (IntPtr)(keys & ~MkLButton), right);
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
-        {
-            _pickMessages.Clear();
-            string row = (_terminal?.GetSelectedText() ?? string.Empty).TrimEnd('\r', '\n');
-            CopyText(WordPicker.At(row, column, AppSettings.Current.WordDelimiters));
-        });
+        PostPick(WmLButtonDown, (IntPtr)keys, point);
+        PostPick(WmLButtonUp, (IntPtr)(keys & ~MkLButton), point);
+        PostPick(WmLButtonDown, (IntPtr)keys, point);
+        PostPick(WmLButtonUp, (IntPtr)(keys & ~MkLButton), point);
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, CopySelection);
     }
 
     private void PostPick(int message, IntPtr wParam, IntPtr lParam)
@@ -2186,8 +2208,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _ = PostMessage(_terminalHwnd, message, wParam, lParam);
     }
 
-    /// <summary>Copies the selection (the control clears it as it hands it over).</summary>
-    private void CopySelection() => CopyText(_terminal?.GetSelectedText());
+    /// <summary>Reads the on-screen selection without clearing it.</summary>
+    private void CopySelection()
+    {
+        if (_terminal is not null)
+        {
+            CopyText(TerminalNative.GetSelection(_terminal));
+        }
+    }
 
     private static void CopyText(string? text)
     {
@@ -2248,11 +2276,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 $"paste {mib:0.0} MiB ({lines:N0} lines) into this session?");
             if (Window.GetWindow(this) is MainWindow window)
             {
-                window.Ask(question, "Paste", () => _bridge.Send(filtered));
+                window.Ask(question, "Paste", () => SendPasteText(filtered));
             }
             else
             {
-                _bridge.Send(filtered);
+                SendPasteText(filtered);
             }
 
             return;
@@ -2273,7 +2301,46 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// whole payload when the program asked for bracketed paste. With ESC
     /// gone, pasted text cannot forge an end-of-paste marker.
     /// </summary>
-    private void SendPaste(string text) => _bridge.Send(PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste));
+    private void SendPaste(string text)
+    {
+        ScrollToBottomIfNeeded();
+        _bridge.Send(PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste));
+    }
+
+    private void SendPasteText(string text)
+    {
+        ScrollToBottomIfNeeded();
+        _bridge.Send(text);
+    }
+
+    /// <summary>Pastes bypass the control's own snap, so jump before sending.</summary>
+    private void ScrollToBottomIfNeeded()
+    {
+        if (!AppSettings.Current.ScrollToBottomOnInput || _terminal is null)
+        {
+            return;
+        }
+
+        if (TerminalNative.ScrolledBack(_terminal) > 0)
+        {
+            TerminalNative.ScrollToBottom(_terminal);
+        }
+
+        UpdateScrollHelp();
+    }
+
+    private void UpdateScrollHelp()
+    {
+        if (_terminal is null)
+        {
+            return;
+        }
+
+        int back = TerminalNative.ScrolledBack(_terminal);
+        string text = back > 0 ? $"terminal · scrolled back {back}" : "terminal";
+        ScrollSeam.Text = text;
+        AutomationProperties.SetHelpText(ScrollSeam, text);
+    }
 
     private void ShowPasteBox(string text, IntPtr point)
     {
@@ -2404,6 +2471,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             // the focus only while it is shown, and an arrow never moves it.
             else if (msg.message == WmKeyDown && (int)(long)msg.wParam is >= VkPrior and <= VkDown)
             {
+                // Ctrl+Shift+PageUp/PageDown are the tab-move chords; leaving
+                // them unhandled lets WPF see them. Every other navigation
+                // key (and PageUp/PageDown with another modifier) is the shell's.
+                if ((int)(long)msg.wParam is VkPrior or VkNext &&
+                    (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) ==
+                    (ModifierKeys.Control | ModifierKeys.Shift))
+                {
+                    return;
+                }
+
                 handled = true;
                 _ = TranslateMessage(ref msg);
                 _ = DispatchMessage(ref msg);
@@ -2420,7 +2497,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (_pickMessages.TryPeek(out var pick) && msg.message == pick.Message && msg.wParam == pick.WParam && msg.lParam == pick.LParam)
         {
             _ = _pickMessages.Dequeue();
-            return; // PickWord's own drag across the row
+            return; // a generated click pair, let through
         }
 
         // The paste box stays open until Paste, Cancel, Escape, a click in the
@@ -2433,11 +2510,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         int keys = (int)((long)msg.wParam & 0xFFFF);
         bool shift = (keys & MkShift) != 0;
         MouseTracking tracking = _bridge.Modes.Mouse;
-        if (tracking != MouseTracking.None && _session is not null && !shift && !_selectionGesture && !_swallowUp)
+        if (tracking != MouseTracking.None && _session is not null && !shift && !_selectionGesture)
         {
             handled = true;
             ReportMouse(msg, keys, tracking);
             return;
+        }
+
+        bool doubleClick = msg.message == WmLButtonDblClk;
+        if (doubleClick)
+        {
+            // The control counts its own clicks on WM_LBUTTONDOWN, not on the
+            // WM_LBUTTONDBLCLK the system would send.
+            msg.message = WmLButtonDown;
         }
 
         switch (msg.message)
@@ -2463,18 +2548,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
                 return;
 
-            case WmLButtonDown or WmLButtonDblClk:
+            case WmLButtonDown:
+                FocusTerminal();
                 _singleShiftClick?.Stop(); // a second click: not a single Shift+click after all
-                _gestureClicks = CountClicks(msg);
+                _gestureClicks = CountClicks(msg, doubleClick);
                 _gestureStart = msg.lParam;
                 if (_gestureClicks >= 2)
                 {
-                    // Double-click, with or without Shift: the word, split at the
-                    // settings' delimiters rather than the control's own.
-                    handled = true;
-                    _swallowUp = true;
-                    _selectionGesture = false;
-                    PickWord(msg.lParam);
+                    // The control selects the word and its drag snaps word by
+                    // word; let both presses through.
+                    _selectionGesture = true;
+                    _stripShift = tracking == MouseTracking.None;
+                    StripShift(ref msg, keys);
                     return;
                 }
 
@@ -2501,14 +2586,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return;
 
             case WmLButtonUp:
-                if (_swallowUp)
-                {
-                    handled = true; // the double-click's release; the control never saw its press
-                    _swallowUp = false;
-                    return;
-                }
-
-                bool dragged = Distance(msg.lParam, _gestureStart) > 3;
                 bool shiftGesture = _selectionGesture;
                 if (_selectionGesture)
                 {
@@ -2517,12 +2594,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 }
 
                 IntPtr point = msg.lParam;
-                if (dragged)
+                bool copy = _gestureClicks >= 2 || Distance(point, _gestureStart) > 3;
+                if (copy)
                 {
-                    // Copy on select, once the control has finished the selection.
                     _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, CopySelection);
                 }
-                else if (shiftGesture)
+
+                if (shiftGesture && Distance(point, _gestureStart) <= 3)
                 {
                     // A single Shift+click picks the word, once it is clear no
                     // second click (a Shift+double-click) follows.
@@ -2534,7 +2612,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                         (timer, _) =>
                         {
                             ((DispatcherTimer)timer!).Stop();
-                            PickWord(point);
+                            DoubleClickAt(point);
                         },
                         Dispatcher);
                 }
@@ -2558,9 +2636,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
     }
 
-    private int CountClicks(MSG msg)
+    private int CountClicks(MSG msg, bool doubleClick)
     {
-        int clicks = msg.message == WmLButtonDblClk ||
+        int clicks = doubleClick ||
             (unchecked(msg.time - _lastDownTime) <= GetDoubleClickTime() && Distance(msg.lParam, _lastDownPoint) <= 4)
             ? _gestureClicks + 1
             : 1;
@@ -2663,6 +2741,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     private const int WmKeyDown = 0x100;
+    private const int WmChar = 0x102;
     private const int WmSysKeyDown = 0x104;
     private const int WmPaste = 0x302;
     private const int WmMouseMove = 0x200;
@@ -2681,6 +2760,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private const int MkControl = 0x8;
     private const int VkTab = 0x09;
     private const int VkPrior = 0x21;
+    private const int VkNext = 0x22;
     private const int VkDown = 0x28;
     private const int VkInsert = 0x2D;
     private const int VkV = 0x56;
@@ -3007,6 +3087,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +
             (session.ExposedForwards.Count > 0 ? $" · exposed beyond this machine: {string.Join(", ", session.ExposedForwards)}" : string.Empty) +
             (session.AgentForwarded && session.AgentForwardedAllKeys ? " · agent forwarded · every key" : string.Empty) +
+            (_agentOffInSettings ? " · agent forwarding off in settings" : string.Empty) +
             (_forwardAgentAsked && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
             (_x11Asked is not null && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty);
         string details =
@@ -3038,15 +3119,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ? fingerprint
             : string.Concat(fingerprint.AsSpan(0, 11), "…", fingerprint.AsSpan(fingerprint.Length - 3));
 
-    private void ForwardAgent_Changed(object sender, RoutedEventArgs e)
+    private void ForwardAgent_Changed(object sender, RoutedEventArgs e) => UpdateAgentForwardingState();
+
+    private void UpdateAgentForwardingState()
     {
-        if (AgentAllKeysCheck is null)
+        if (AgentAllKeysCheck is null || ForwardAgentCheck is null)
         {
             return;
         }
 
+        bool global = AppSettings.Current.AgentForwarding;
         bool on = ForwardAgentCheck.IsChecked == true;
-        AgentAllKeysCheck.IsEnabled = on;
+        ForwardAgentCheck.IsEnabled = global;
+        AgentAllKeysCheck.IsEnabled = global && on;
+        AgentForwardingNote.Visibility = global ? Visibility.Collapsed : Visibility.Visible;
         if (!on)
         {
             AgentAllKeysCheck.IsChecked = false;

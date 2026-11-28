@@ -15,8 +15,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 68 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 84, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 84 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 100, with the 16 long-running core tests
 ```
 
 The two tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
@@ -49,7 +49,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A new key type for a known host is announced as such, **No** default, nothing appended | **R** `A_new_key_type_for_a_known_host_is_announced_with_no_as_default` |
 | Key types known_hosts holds are negotiated first; `@revoked` wins (including a tab-separated marker); hashed and wildcard lines match; two parallel first connects write one line | `LiveTests` (`A_tab_separated_revoked_key_fails_hard`), `KnownHostsTests` (`Parallel_appends_write_one_line`) |
 | Only allow-listed algorithms are offered; compression only when asked; user keys never sign with SHA-1 | `AllowListTests`, `LiveTests.An_rsa_key_never_offers_sha1` |
-| The terminal binaries are signed by Microsoft | `TerminalBridgeTests.Terminal_binaries_are_signed_by_microsoft` |
+| The terminal binaries the app ships are exactly the committed build of microsoft/terminal (`external/terminal/bin/SHA256SUMS`), and the patch's four exports are there | `TerminalBridgeTests.Terminal_binaries_are_our_own_build` |
 | No password, passphrase or key material in `sessions.json` | `SavedSessionStoreTests.Serialized_file_has_no_secret_fields`, `Opening_a_session_connects_with_its_settings` |
 
 ## Authentication
@@ -106,6 +106,11 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The import sheet opens before scanning; an oversized SecureCRT file is skipped with one note | `SecureCRT_skips_an_oversized_file`; sheet-first timing manual/next round |
 | A fatal crash writes one report and exits 3; the next start shows the notice once; no password is in the report | `A_crash_writes_a_report_and_the_next_start_says_so`, `CrashReportTests` |
 | An export with more than 1,000,000 PBKDF2 iterations is refused before deriving; exactly 1,000,000 still decrypts | `An_iteration_count_over_the_ceiling_is_refused_before_deriving`, `The_ceiling_itself_still_decrypts` |
+| Scrollback defaults to 10,000, refuses 999 and 32,001 with the exact message, accepts 1,000/32,000, a stored 50,000 or 100,000 loads as 32,000 with the other settings kept, and a new tab keeps only its 2,000-line tail while an old tab keeps 10,000 | `Scrollback_defaults_to_ten_thousand_and_has_bounds`, `A_stored_scrollback_above_the_cap_loads_as_the_cap`, `Scrollback_round_trips_and_absent_means_ten_thousand`, `The_scrollback_follows_the_setting` |
+| A double-click selects at the app's delimiters and the selection stays on screen after copy; a double-click drag snaps word by word; a click with only a 2 px jitter leaves the clipboard alone; a Shift+drag stays selected; delimiter changes reach open tabs | `A_double_click_leaves_the_word_selected`, `A_double_click_drag_extends_word_by_word`, `A_click_with_a_small_move_keeps_the_clipboard`, `A_drag_stays_selected_after_copying`, `The_delimiters_setting_applies_to_open_tabs`; wide characters manual |
+| Pasting from the keyboard or Shift+Insert jumps to the bottom; the position comes from the wrapper's scrollbar; setting it off keeps the view | `Input_scrolls_back_to_the_bottom_unless_turned_off` |
+| A paste in the alternate screen is harmless | `A_paste_in_the_alternate_screen_is_harmless` |
+| Agent forwarding needs the global switch; off means a disabled form, the warning, and no forwarded agent; on means one scoped key | `Agent_forwarding_needs_the_global_switch`, `Agent_forwarding_is_scoped_unless_every_key_is_chosen`, `The_agent_logs_in_without_a_key_file_or_password` |
 | Compression negotiates `zlib@openssh.com` and 200 000 lines arrive intact; off unless asked | `LiveTests.Compression_negotiates_zlib_and_output_survives` |
 | Environment variables are sent after `COLORTERM`; refused names are reported | `LiveTests.Environment_is_sent_and_refusals_are_named` |
 | Local and SOCKS5 forwards reach the server side; a remote forward brings a connection back; a taken port is named and the session stays | `LiveTests` (`Local_and_dynamic_…`, `A_remote_forward_…`, `A_forward_that_cannot_listen_…`) |
@@ -200,9 +205,15 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The window opens at its saved `window.json` bounds, writes a resize on close, and the second start uses it; an off-screen or tiny rectangle falls back/clamps | `The_window_comes_back_where_it_was`, `WindowPlacementTests` |
 | Closing the window with a connected RDP tab exits within 3 s, three times | `Closing_the_window_with_an_rdp_tab_exits_promptly` |
 | The RDP control is only the system `%SystemRoot%\System32\mstscax.dll`; a foreign, network or normalised-away path is refused | `RdpControlTests` |
-| An RDP session names `clipboard shared`, warns once in the header, and a tunneled one says `certificate not verified` in `Warn` | `An_rdp_session_says_the_clipboard_is_shared_and_warns_once`, `Rdp_through_an_ssh_session` |
+| An RDP session names `clipboard shared`, warns once in the header, and a tunneled one says `certificate not verified` in `Warn`; the notice has one action and Escape dismisses it | `An_rdp_session_says_the_clipboard_is_shared_and_warns_once`, `An_rdp_test_profile_starts_with_the_clipboard_noticed`, `Rdp_through_an_ssh_session` |
+| The crash notice has no Cancel and Escape dismisses it | `A_crash_writes_a_report_and_the_next_start_says_so` |
 | At most 16 X11 channels; the 17th ends at once and a disposed slot can be reused | `Seventeen_x11_channels_and_the_last_is_refused` |
-| A paste over 1 MiB or 100,000 lines needs confirmation; the size and lines are reported | `PasteFilterTests`; huge-paste question manual |
+| A full 9,001- and 32,000-line history scrolls to its exact oldest line (`w{L+2-(H+R)}` ± 2) and back to its exact newest row; a 40,000-line request keeps exactly 32,767 rows | `The_top_of_a_full_history_scrolls_and_selects`, `The_controls_buffer_stops_at_32767_rows` |
+| Clicking a tab shows that tab's terminal and hides the other's | `Clicking_a_tab_shows_its_terminal`, `The_scrollback_follows_the_setting` |
+| A terminal `ESC[6n` report leaves a scrolled-back view where it was, while a posted typed key snaps | `A_terminal_report_does_not_pull_the_view_down` |
+| With mouse reporting on, a plain double-click goes to the program, Shift+double-click selects `gamma` without a report, and the held Shift is released | `Mouse_reporting_double_click_goes_to_the_program_and_shift_selects` |
+| A paste over 1 MiB or 100,000 lines needs confirmation; the size and lines are reported, Cancel sends nothing, and Paste delivers all 2 MiB to the shell's `wc -c` | `A_huge_paste_asks_first`, `PasteFilterTests` |
+| The driver can press modifier chords without OS input, targeting the focused terminal; `Ctrl+Shift+PageDown/PageUp` moves the active tab from the terminal | `A_chord_reaches_the_app_without_os_input`, `Tabs_move_with_ctrl_shift_page_keys` |
 | Agent forwarding is scoped to the session key by default; `every key in the agent` needs forwarding and is saved; the server sees one key or none; a slow agent never holds up the connection (the proxy answers off SSH.NET's receive thread) | `Agent_forwarding_is_scoped_unless_every_key_is_chosen`, `LiveTests.A_scoped_agent_offers_only_the_sessions_key`, `A_key_file_login_scoped_offers_nothing_the_agent_lacks`, `ScopedAgentTests` |
 | Mode tracking (mouse, SGR, bracketed paste, alternate screen), mouse encodings, UTF-8 split across reads, the paste filter; a bounded parameter buffer and a colour fast path | `TerminalBridgeTests` (`A_long_parameter_run_is_bounded`, `A_colour_sequence_is_not_buffered`, `A_long_DECSET_is_dropped_whole`) |
 | Activity is signalled once per transition, for text printed on the normal screen only: a flood raises one event, alternate-screen redraws and the app's own text raise none, a chunk that switches screens counts only its normal-screen text, and a tab being watched raises nothing until it is left | `TerminalBridgeTests` (`Normal_screen_output_signals_activity_once`, `A_tab_being_watched_raises_nothing_until_it_is_left`, `Alternate_screen_output_is_not_activity`, `A_chunk_that_switches_screens_counts_only_text_on_the_normal_one`, `The_apps_own_text_is_not_activity`) |

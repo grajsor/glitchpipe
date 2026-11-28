@@ -46,7 +46,11 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>Host-key prompts ConnectAsync answered with Yes.</summary>
     public int HostKeyPrompts { get; private set; }
 
-    public static async Task<AppDriver> StartAsync(string exe, string directory, IDictionary<string, string>? env = null)
+    public static async Task<AppDriver> StartAsync(
+        string exe,
+        string directory,
+        IDictionary<string, string>? env = null,
+        bool clipboardNoticed = true)
     {
         var info = new ProcessStartInfo(exe) { UseShellExecute = false };
         info.Environment["SSH_KNOWN_HOSTS"] = Path.Combine(directory, "known_hosts");
@@ -61,6 +65,20 @@ internal sealed class AppDriver : IAsyncDisposable
         info.Environment["SSH_RECENT"] = Path.Combine(directory, "recent.json");
         info.Environment["SSH_CREDENTIAL_PREFIX"] = PrefixFor(directory);
         Directory.CreateDirectory(Path.Combine(directory, "keys"));
+        string windowPath = Path.Combine(directory, "window.json");
+        if (!File.Exists(windowPath))
+        {
+            Rect work = SystemParameters.WorkArea;
+            var placement = new Ssh.App.WindowPlacement(
+                work.Left + Math.Max(0, (work.Width - 1280) / 2),
+                work.Top + Math.Max(0, (work.Height - 840) / 2),
+                1280,
+                840,
+                Maximized: false,
+                RdpClipboardNoticed: clipboardNoticed);
+            File.WriteAllText(windowPath, System.Text.Json.JsonSerializer.Serialize(placement));
+        }
+
         foreach (KeyValuePair<string, string> pair in env ?? new Dictionary<string, string>())
         {
             info.Environment[pair.Key] = pair.Value;
@@ -907,6 +925,123 @@ internal sealed class AppDriver : IAsyncDisposable
     [DllImport("user32.dll")]
     private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
 
+    /// <summary>
+    /// Presses a chord without OS input: the test thread's keyboard state is
+    /// attached to the app UI thread and filled before the posted key. Always
+    /// clears and detaches, even when an assertion fails in between.
+    /// </summary>
+    public Task ChordAsync(int virtualKey, bool ctrl = false, bool shift = false, bool alt = false) =>
+        HoldModifiersAsync(
+            async () =>
+            {
+                IntPtr target = GetFocus();
+                if (target == IntPtr.Zero)
+                {
+                    target = new IntPtr(Window.Current.NativeWindowHandle);
+                }
+
+                nint scan = (nint)MapVirtualKey((uint)virtualKey, 0);
+                nint down = (nint)(1 | (scan << 16));
+                nint up = (nint)(1 | (scan << 16) | 0xC0000000L);
+                _ = PostMessage(target, 0x100, virtualKey, down);
+                await Task.Delay(400);
+                _ = PostMessage(target, 0x101, virtualKey, up);
+                await Task.Delay(50);
+            },
+            ctrl,
+            shift,
+            alt);
+
+    public async Task HoldModifiersAsync(Func<Task> whileHeld, bool ctrl = false, bool shift = false, bool alt = false)
+    {
+        ArgumentNullException.ThrowIfNull(whileHeld);
+        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
+        uint appThread = GetWindowThreadProcessId(hwnd, out _);
+        uint testThread = GetCurrentThreadId();
+        bool attached = false;
+        try
+        {
+            if (appThread != testThread)
+            {
+                attached = AttachThreadInput(testThread, appThread, true);
+            }
+
+            byte[] state = new byte[256];
+            if (ctrl)
+            {
+                state[0x11] = 0x80;
+                state[0xA2] = 0x80;
+            }
+
+            if (shift)
+            {
+                state[0x10] = 0x80;
+                state[0xA0] = 0x80;
+            }
+
+            if (alt)
+            {
+                state[0x12] = 0x80;
+                state[0xA4] = 0x80;
+            }
+
+            _ = SetKeyboardState(state);
+            await Task.Delay(50);
+            await whileHeld();
+        }
+        finally
+        {
+            _ = SetKeyboardState(new byte[256]);
+            if (attached)
+            {
+                _ = AttachThreadInput(testThread, appThread, false);
+            }
+        }
+    }
+
+    public bool ModifiersClear()
+    {
+        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
+        uint appThread = GetWindowThreadProcessId(hwnd, out _);
+        uint testThread = GetCurrentThreadId();
+        bool attached = false;
+        try
+        {
+            if (appThread != testThread)
+            {
+                attached = AttachThreadInput(testThread, appThread, true);
+            }
+
+            byte[] state = new byte[256];
+            _ = GetKeyboardState(state);
+            return (state[0x10] & 0x80) == 0 && (state[0x11] & 0x80) == 0 && (state[0x12] & 0x80) == 0;
+        }
+        finally
+        {
+            if (attached)
+            {
+                _ = AttachThreadInput(testThread, appThread, false);
+            }
+        }
+    }
+    [DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint attach, uint attachTo, bool attachFlag);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetKeyboardState(byte[] state);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetKeyboardState(byte[] state);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetFocus();
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    private static extern uint MapVirtualKey(uint code, uint mapType);
+
     private const uint WmMouseMove = 0x200;
     private const uint WmLButtonDown = 0x201;
     private const uint WmLButtonUp = 0x202;
@@ -941,7 +1076,36 @@ internal sealed class AppDriver : IAsyncDisposable
         {
             try
             {
-                foreach (AutomationElement element in Window.FindAll(TreeScope.Descendants, TerminalCondition))
+                AutomationElement[] terminals =
+                    [.. Window.FindAll(TreeScope.Descendants, TerminalCondition).Cast<AutomationElement>()];
+
+                // The connection puts the keyboard in the visible terminal;
+                // a hidden tab's native window can still report on-screen.
+                AutomationElement? focused = terminals.FirstOrDefault(
+                    element => element.Current.HasKeyboardFocus && element.Current.NativeWindowHandle != 0);
+                if (focused is not null)
+                {
+                    return Term.For(focused);
+                }
+
+                foreach (AutomationElement card in Window.FindAll(
+                    TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.AutomationIdProperty, "TerminalCard")))
+                {
+                    System.Windows.Rect bounds = card.Current.BoundingRectangle;
+                    if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0)
+                    {
+                        continue;
+                    }
+
+                    AutomationElement? terminal = card.FindFirst(TreeScope.Descendants, TerminalCondition);
+                    if (terminal is not null && !terminal.Current.IsOffscreen && terminal.Current.NativeWindowHandle != 0)
+                    {
+                        return Term.For(terminal);
+                    }
+                }
+
+                foreach (AutomationElement element in terminals)
                 {
                     if (!element.Current.IsOffscreen && element.Current.NativeWindowHandle != 0)
                     {
@@ -1283,6 +1447,27 @@ internal sealed class Term
             .Split('\n')
             .Select(line => line.TrimEnd()));
 
+    /// <summary>The selection the control is showing, read without clearing it.</summary>
+    public string SelectionText()
+    {
+        try
+        {
+            return string.Join(
+                '\n',
+                Pattern.GetSelection()
+                    .Select(range => range.GetText(-1).TrimEnd('\r', '\n'))
+                    .Where(text => text.Length > 0));
+        }
+        catch (InvalidOperationException)
+        {
+            return string.Empty;
+        }
+        catch (ElementNotAvailableException)
+        {
+            return string.Empty;
+        }
+    }
+
     public Task<bool> ContainsAsync(string marker) => Task.FromResult(Text().Contains(marker, StringComparison.Ordinal));
 
     public async Task WaitForAsync(string marker, TimeSpan? timeout = null)
@@ -1377,6 +1562,18 @@ internal sealed class Term
         }
 
         await MouseAsync(WmLButtonUp, x, y, keys);
+    }
+
+    public async Task DoubleClickAndDragAsync(double x, double y, double toX, double toY, bool shift = false)
+    {
+        int keys = shift ? MkShift : 0;
+        await MouseAsync(WmMouseMove, x, y, keys);
+        await MouseAsync(WmLButtonDown, x, y, keys | MkLButton);
+        await MouseAsync(WmLButtonUp, x, y, keys);
+        await MouseAsync(WmLButtonDown, x, y, keys | MkLButton);
+        await MouseAsync(WmMouseMove, (x + toX) / 2, (y + toY) / 2, keys | MkLButton);
+        await MouseAsync(WmMouseMove, toX, toY, keys | MkLButton);
+        await MouseAsync(WmLButtonUp, toX, toY, keys);
     }
 
     public async Task ShiftDragAsync(double fromX, double fromY, double toX, double toY)
