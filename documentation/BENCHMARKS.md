@@ -46,19 +46,20 @@ The app now uses the committed build of Microsoft's terminal at
 `v1.25.3131.0` with `fkshh.patch` (`external/terminal/bin`), not the NuGet
 package. Machine and fixture: the same WSL machine as above, 125 % DPI.
 
-**History memory** (test host private bytes, one terminal, 120 columns):
+**History memory** (one fresh test-host process per row, one terminal, 120
+columns, private bytes after `GC.Collect`):
 
 | History lines | Empty terminal | After filling the history |
 |---|---|---|
-| 10,000 | +10.1 MB | +89.4 MB |
-| 32,767 | +16.7 MB | +97.4 MB |
-| 100,000 | +2.4 MB | +131.9 MB |
+| 10,000 | +7.8 MB | +87.5 MB |
+| 32,767 | +8.5 MB | +131.8 MB |
+| 100,000 | +9.1 MB | +216.9 MB |
 
-The readings are deltas over the running test host and the 10,000/32,767
-figures include the previously disposed terminal's pages; the 100,000-line
-full case is the useful ceiling figure. `TerminalNative.MaxHistory` is
-100,000. The fkshh patch's 1,000,000-line native cap is not offered as a
-setting: it is four times the memory for no tested benefit.
+The 100,000-line full reading is the setting's ceiling: about 21 MB of
+additional private bytes per 10,000 filled lines, rounded to a whole MB. The
+fkshh patch's 1,000,000-line native cap is not offered as a setting: at this
+rate it would be about ten times the 100,000-line memory (roughly 2 GB) for no
+tested benefit. `TerminalNative.MaxHistory` is 100,000.
 
 **Keystroke and throughput against the previous Microsoft package numbers:**
 

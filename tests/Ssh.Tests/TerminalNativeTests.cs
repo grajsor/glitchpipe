@@ -65,20 +65,31 @@ public sealed class TerminalNativeTests
     }
 
     [TestMethod]
+    [TestCategory("Benchmark")]
     public void History_memory_profile()
     {
-        foreach (int history in new[] { 10_000, 32_767, 100_000 })
+        if (Environment.GetEnvironmentVariable("SSH_BENCH") != "1")
         {
-            using var before = Process.GetCurrentProcess();
-            long start = before.PrivateMemorySize64;
-            using var host = Host.Start(history);
-            long empty = Process.GetCurrentProcess().PrivateMemorySize64;
-            host.Output(string.Join("\r\n", Enumerable.Repeat(new string('x', 120), history + 30)) + "\r\n");
-            Thread.Sleep(2_000);
-            long full = Process.GetCurrentProcess().PrivateMemorySize64;
-            TestContext.WriteLine(
-                $"history {history}: empty +{(empty - start) / (1024.0 * 1024):0.0} MB, full +{(full - start) / (1024.0 * 1024):0.0} MB");
+            Assert.Inconclusive("set SSH_BENCH=1 and SSH_HISTORY_SIZE to one size");
         }
+
+        string? size = Environment.GetEnvironmentVariable("SSH_HISTORY_SIZE");
+        if (!int.TryParse(size, out int history))
+        {
+            Assert.Inconclusive("set SSH_HISTORY_SIZE to 10000, 32767 or 100000");
+        }
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        long start = Process.GetCurrentProcess().PrivateMemorySize64;
+        using var host = Host.Start(history);
+        long empty = Process.GetCurrentProcess().PrivateMemorySize64;
+        host.Output(string.Join("\r\n", Enumerable.Repeat(new string('x', 120), history + 30)) + "\r\n");
+        Thread.Sleep(2_000);
+        long full = Process.GetCurrentProcess().PrivateMemorySize64;
+        TestContext.WriteLine(
+            $"history {history}: empty +{(empty - start) / (1024.0 * 1024):0.0} MB, full +{(full - start) / (1024.0 * 1024):0.0} MB");
     }
 
     [TestMethod]
