@@ -32,9 +32,8 @@ if ((${#missing[@]})); then
 fi
 [[ -x $SSHD ]] || die "$SSHD not found after install"
 
-# The tests start their own daemons; port 22 is not used.
-sudo systemctl disable --now ssh.socket 2>/dev/null || true
-sudo systemctl disable --now ssh.service 2>/dev/null || true
+# The fixture never needed port 22 off; a container's own sshd is how the
+# build machine reaches it.
 # Nor the packaged KDC: the fixture runs its own realm (section 4).
 sudo systemctl disable --now krb5-kdc.service krb5-admin-server.service 2>/dev/null || true
 # xrdp has its own packaged services; the fixture runs the daemons itself.
@@ -148,6 +147,23 @@ if [[ ! -s $KRB/sshd.keytab ]]; then
   /usr/sbin/kadmin.local -q "addprinc -randkey host/127.0.0.1" >/dev/null
   /usr/sbin/kadmin.local -q "ktadd -k $KRB/sshd.keytab host/localhost host/127.0.0.1" >/dev/null
 fi
+
+# A client reaching the fixture by a host address asks for host/<address>.
+# Run this on every up: an existing principal is left alone, and the keytab
+# gains only the entries it lacks (a sabotaged keytab is repaired here).
+for address in $(hostname -I); do
+  [[ $address == 127.0.0.1 ]] && continue
+  principal="host/$address"
+  if ! /usr/sbin/kadmin.local -q "listprincs" | grep -Fxq "$principal@$REALM"; then
+    say "adding Kerberos principal $principal"
+    /usr/sbin/kadmin.local -q "addprinc -randkey $principal" >/dev/null
+  fi
+  if ! klist -k "$KRB/sshd.keytab" 2>/dev/null | awk '{print $2}' | grep -Fxq "$principal@$REALM"; then
+    say "adding $principal to sshd.keytab"
+    /usr/sbin/kadmin.local -q "ktadd -k $KRB/sshd.keytab $principal" >/dev/null
+  fi
+done
+
 # sshtest's Kerberos password is the fixture password, set on every run.
 /usr/sbin/kadmin.local -q "addprinc -pw $PASS sshtest" >/dev/null 2>&1 ||
   /usr/sbin/kadmin.local -q "cpw -pw $PASS sshtest" >/dev/null
@@ -166,6 +182,10 @@ else
 fi
 
 # --- 5. daemons ------------------------------------------------------------
+# The packaged service is off in a container, so sshd no longer gets this
+# directory from its unit; without it every instance fails privilege separation.
+sudo install -d -m 755 /run/sshd
+
 start_instance() { # start_instance <name> <port> <config> [VAR=value ...]
   local name=$1 port=$2 conf=$3 pidfile="$OUT/$1.pid"
   shift 3
@@ -293,8 +313,8 @@ start_xrdp_process() { # start_xrdp_process <name> <wait-port|""> <command...>
 start_xrdp_process xrdp-sesman "" xrdp-sesman
 start_xrdp_process xrdp 3390 xrdp
 
-# WSL's localhost forwarding is normally on.  If it is not, the tests can use
-# SSH_TEST_HOST: print the address to use.
-say "WSL address: $(hostname -I | awk '{print $1}')"
 say "fixture is up: localhost:2222 (modern), :2223 (kbd), :2224 (legacy), :2225 (kerberos), :3390 (xrdp)"
 say "password: $PASS_FILE   passphrase: $PASSPHRASE"
+# The tests use SSH_TEST_HOST for this. Print every address the host has: a
+# container is reached by its address, not by WSL's localhost forwarding.
+say "fixture addresses: $(hostname -I | xargs)"

@@ -1,0 +1,13 @@
+[Unit]
+Description=shh test fixture (sshd, Kerberos, xrdp)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash /srv/shh/tests/sshd/up.sh
+ExecStop=/bin/bash /srv/shh/tests/sshd/down.sh
+
+[Install]
+WantedBy=multi-user.target
