@@ -6,6 +6,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using System.Windows.Threading;
@@ -48,6 +49,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = this;
+        TraceKeys();
         _ = new TabStripDrag(TabStrip, MoveTab);
         TabStrip.SizeChanged += (_, _) => RequestStripLayout();
         StripArea.SizeChanged += (_, _) => RequestStripLayout();
@@ -71,6 +73,39 @@ public partial class MainWindow : Window
         {
             ShowCrashNotice();
             await OpenStartupTabsAsync();
+        };
+    }
+
+    /// <summary>
+    /// <c>SSH_KEY_TRACE=&lt;file&gt;</c> logs every key-down the app's UI thread
+    /// sees, so a chord test that does nothing can say whether its key reached
+    /// the app at all (2026-11-28).
+    /// </summary>
+    private static void TraceKeys()
+    {
+        string? path = Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } given ? given : null;
+        if (path is null)
+        {
+            return;
+        }
+
+        ComponentDispatcher.ThreadFilterMessage += (ref MSG msg, ref bool handled) =>
+        {
+            if (msg.message is not (0x0100 or 0x0104)) // WM_KEYDOWN, WM_SYSKEYDOWN
+            {
+                return;
+            }
+
+            try
+            {
+                File.AppendAllText(path, $"key=0x{(long)msg.wParam:X2} hwnd=0x{msg.hwnd:X} time={msg.time}\n");
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
         };
     }
 

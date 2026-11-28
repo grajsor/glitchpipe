@@ -1529,13 +1529,26 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, app.Pills().Length, "one tab");
 
         await app.ChordAsync(0x54, ctrl: true, shift: true); // Ctrl+Shift+T
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the chord opened a tab");
+        await WaitChordAsync(app, () => app.Pills().Length == 2, "the chord opened a tab");
 
         await app.ChordAsync(0x57, ctrl: true, shift: true); // Ctrl+Shift+W
-        await AppDriver.WaitAsync(
+        await WaitChordAsync(
+            app,
             () => app.Pills().Length == 1 || app.IsShown("ConfirmCancelButton"),
-            Short,
             "the chord closed or asked to close the new tab");
+    }
+
+    /// <summary>A chord's wait, with what the chord saw in the timeout.</summary>
+    private static async Task WaitChordAsync(AppDriver app, Func<bool> condition, string what)
+    {
+        try
+        {
+            await AppDriver.WaitAsync(condition, Short, what);
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"{ex.Message}; chord evidence: {app.LastChordDiagnostics}", ex);
+        }
     }
 
     [TestMethod]

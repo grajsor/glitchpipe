@@ -340,6 +340,13 @@ sees (message, window class and parent chain, times, extra info, and whether
 PostPick claimed it), plus each overlay's open and window-press decision, which
 is how a late press's producer is named.
 
+A chord that does nothing says what it saw: `AppDriver.LastChordDiagnostics`,
+which every chord timeout in the acceptance tests appends, names the test and
+app threads, whether `AttachThreadInput` and `SetKeyboardState` succeeded, the
+key state read back on the attached thread, the target and focused window, and
+whether the key reached the app (through `SSH_KEY_TRACE`, which logs every
+`WM_KEYDOWN` the app's UI thread sees).
+
 `SSH_TEST_CRASH=ui|task|thread` makes the app fail on purpose one second after
 the window appears (the crash-report tests). The `SSH_*` variables are
 same-user test seams: the app trusts them like its own files, and same-user
@@ -358,6 +365,7 @@ code can already read or replace those files.
 | `SSH_FIXTURE_UP=1` | build.ps1 sets it once it has checked the fixture, so the acceptance class does not run `up.sh` again |
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
 | `SSH_PRESS_TRACE=<file>` | appends every mouse message the terminal filter sees (message, window class and parent chain, times, extra info, whether the app's own `PostPick` claimed it), plus each overlay's open and window-press decision |
+| `SSH_KEY_TRACE=<file>` | appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), so a chord test can say whether its key reached the app |
 
 A run that is killed skips that cleanup: remove the leftovers with
 `cmdkey /list`, deleting only the `ssh-test-` targets.

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -1094,29 +1095,102 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>
     /// Presses a chord without OS input: the test thread's keyboard state is
     /// attached to the app UI thread and filled before the posted key. Always
-    /// clears and detaches, even when an assertion fails in between.
+    /// clears and detaches, even when an assertion fails in between. The
+    /// evidence is kept in <see cref="LastChordDiagnostics"/> for a timeout.
     /// </summary>
-    public Task ChordAsync(int virtualKey, bool ctrl = false, bool shift = false, bool alt = false) =>
-        HoldModifiersAsync(
-            async () =>
+    public async Task ChordAsync(int virtualKey, bool ctrl = false, bool shift = false, bool alt = false)
+    {
+        IntPtr main = new(Window.Current.NativeWindowHandle);
+        uint appThread = GetWindowThreadProcessId(main, out _);
+        uint testThread = GetCurrentThreadId();
+        bool attached = false;
+        bool stateSet = false;
+        var evidence = new System.Text.StringBuilder();
+        try
+        {
+            if (appThread != testThread)
             {
-                IntPtr target = GetFocus();
-                if (target == IntPtr.Zero)
-                {
-                    target = new IntPtr(Window.Current.NativeWindowHandle);
-                }
+                attached = AttachThreadInput(testThread, appThread, true);
+            }
 
-                nint scan = (nint)MapVirtualKey((uint)virtualKey, 0);
-                nint down = (nint)(1 | (scan << 16));
-                nint up = (nint)(1 | (scan << 16) | 0xC0000000L);
-                _ = PostMessage(target, 0x100, virtualKey, down);
-                await Task.Delay(400);
-                _ = PostMessage(target, 0x101, virtualKey, up);
-                await Task.Delay(50);
-            },
-            ctrl,
-            shift,
-            alt);
+            byte[] state = new byte[256];
+            if (ctrl)
+            {
+                state[0x11] = 0x80;
+                state[0xA2] = 0x80;
+            }
+
+            if (shift)
+            {
+                state[0x10] = 0x80;
+                state[0xA0] = 0x80;
+            }
+
+            if (alt)
+            {
+                state[0x12] = 0x80;
+                state[0xA4] = 0x80;
+            }
+
+            stateSet = SetKeyboardState(state);
+            await Task.Delay(50);
+            byte[] readBack = new byte[256];
+            _ = GetKeyboardState(readBack);
+            IntPtr target = GetFocus();
+            if (target == IntPtr.Zero)
+            {
+                target = main;
+            }
+
+            evidence.Append(CultureInfo.InvariantCulture,
+                $"testThread={testThread} appThread={appThread} attach={attached} setState={stateSet} ");
+            evidence.Append(CultureInfo.InvariantCulture,
+                $"state ctrl={(readBack[0x11] & 0x80) != 0} shift={(readBack[0x10] & 0x80) != 0} alt={(readBack[0x12] & 0x80) != 0} ");
+            evidence.Append(CultureInfo.InvariantCulture, $"target=0x{target:X} '{WindowClass(target)}' ");
+
+            nint scan = (nint)MapVirtualKey((uint)virtualKey, 0);
+            nint down = (nint)(1 | (scan << 16));
+            nint up = (nint)(1 | (scan << 16) | 0xC0000000L);
+            _ = PostMessage(target, 0x100, virtualKey, down);
+            await Task.Delay(400);
+            _ = PostMessage(target, 0x101, virtualKey, up);
+            await Task.Delay(50);
+            evidence.Append(CultureInfo.InvariantCulture, $"key=0x{virtualKey:X2} {KeySeen(virtualKey)}");
+        }
+        finally
+        {
+            LastChordDiagnostics = evidence.ToString();
+            _ = SetKeyboardState(new byte[256]);
+            if (attached)
+            {
+                _ = AttachThreadInput(testThread, appThread, false);
+            }
+        }
+    }
+
+    /// <summary>What the last chord saw: threads, attach/state results, focus, and whether its key reached the app.</summary>
+    public string LastChordDiagnostics { get; private set; } = "no chord yet";
+
+    private static string KeySeen(int virtualKey)
+    {
+        string? path = Environment.GetEnvironmentVariable("SSH_KEY_TRACE");
+        if (path is null)
+        {
+            return "no SSH_KEY_TRACE";
+        }
+
+        try
+        {
+            return File.Exists(path) &&
+                File.ReadAllText(path).Contains($"key=0x{virtualKey:X2}", StringComparison.OrdinalIgnoreCase)
+                ? "key reached the app"
+                : "key not seen by the app";
+        }
+        catch (IOException)
+        {
+            return "key trace unreadable";
+        }
+    }
 
     public async Task HoldModifiersAsync(Func<Task> whileHeld, bool ctrl = false, bool shift = false, bool alt = false)
     {
