@@ -3543,9 +3543,9 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    private static readonly string[] StartedTabOrder = [$"sshtest@{FixtureHost.Address} tab", $"sshtest@{FixtureHost.Address} tab", "new tab"];
-    private static readonly string[] TabOrderAfterDragging = [$"sshtest@{FixtureHost.Address} tab", "new tab", $"sshtest@{FixtureHost.Address} tab"];
-    private static readonly string[] TabOrderAfterClosing = [$"sshtest@{FixtureHost.Address} tab", $"sshtest@{FixtureHost.Address} tab"];
+    private static readonly string[] StartedTabOrder = [$"sshtest@{FixtureHost.Address} tab", "tab-b tab", "new tab"];
+    private static readonly string[] TabOrderAfterDragging = ["tab-b tab", "new tab", $"sshtest@{FixtureHost.Address} tab"];
+    private static readonly string[] TabOrderAfterClosing = [$"sshtest@{FixtureHost.Address} tab", "tab-b tab"];
 
     /// <summary>
     /// Posts a drag until the expected pill order appears. WPF sometimes drops
@@ -3608,7 +3608,15 @@ public sealed partial class AcceptanceTests
 
             app.Invoke("NewTabButton");
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the second tab");
-            _ = await app.ConnectAsync(Modern, password: Password);
+            // A saved name, so the two connected pills are distinguishable.
+            app.SetValue("TargetField", Modern);
+            app.SelectAuth("password");
+            app.SetValue("PasswordField", Password);
+            app.SetValue("FormName", "tab-b");
+            app.Invoke("SaveSessionButton");
+            await app.WaitSavedAsync("tab-b");
+            app.SetValue("PasswordField", Password);
+            StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
             Term second = await VisibleTerminalAsync(app, "the second tab");
             await second.RunAsync("echo tab-b");
             await second.WaitForAsync("tab-b");
@@ -3640,6 +3648,9 @@ public sealed partial class AcceptanceTests
             Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "a moved press on × asks nothing");
 
             // Past the end: the first pill lands last, and a drag never selects.
+            // Sabotage for an unlocked run: drag pill 1 instead of pill 0. The
+            // expected order then fails; this test is skipped on a locked
+            // desktop, so the gate does not exercise that sabotage.
             Rect first = app.Pills()[0].Current.BoundingRectangle;
             Rect last = app.Pills()[2].Current.BoundingRectangle;
             Note($"dragging pill 0 by {(last.Right - (first.X + (first.Width / 2))) + 200:0} px");
