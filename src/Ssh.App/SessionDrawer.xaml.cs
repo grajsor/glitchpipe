@@ -824,6 +824,10 @@ public partial class SessionDrawer : UserControl
 
         DrawerMessage.Text = text;
         DrawerMessage.Foreground = (Brush)FindResource(tone);
+        if (!string.Equals(tone, "Dim", StringComparison.Ordinal))
+        {
+            Live.Announce(DrawerMessage);
+        }
     }
 
     private void Ask(string question, string yes, Action onYes)
@@ -833,6 +837,7 @@ public partial class SessionDrawer : UserControl
         DrawerMessage.Foreground = (Brush)FindResource("Warn");
         DrawerQuestionYes.Content = yes;
         DrawerQuestion.Visibility = Visibility.Visible;
+        Live.Announce(DrawerMessage);
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => DrawerQuestionCancel.Focus());
     }
 

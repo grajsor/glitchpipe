@@ -239,6 +239,7 @@ public partial class ImportSheet : UserControl
         catch (System.Security.Cryptography.CryptographicException)
         {
             ImportMessage.Text = "wrong passphrase (or the file is damaged) · nothing was imported";
+            Live.Announce(ImportMessage);
             AskForImportPassphrase();
             return false;
         }
@@ -377,6 +378,7 @@ public partial class ImportSheet : UserControl
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             ImportMessage.Text = ex.Message;
+            Live.Announce(ImportMessage);
             return;
         }
 

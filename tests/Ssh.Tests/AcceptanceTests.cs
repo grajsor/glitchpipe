@@ -2568,6 +2568,19 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_form_error_reaches_the_message_line()
+    {
+        await using AppDriver app = await StartAsync();
+        app.SetValue("TargetField", "example");
+        app.SetValue("PortField", "0");
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine").StartsWith("port must be", StringComparison.Ordinal),
+            Short,
+            "the form's port error");
+    }
+
+    [TestMethod]
     public async Task Focus_returns_after_a_question_or_a_notice()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());

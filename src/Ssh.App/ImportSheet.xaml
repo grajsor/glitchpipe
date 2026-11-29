@@ -109,7 +109,7 @@
                          automation:AutomationProperties.AutomationId="ImportFolderField" />
                 <TextBlock x:Name="ImportMessage" Grid.Column="2" Style="{StaticResource Message}"
                            Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="12,0,0,0"
-                           automation:AutomationProperties.AutomationId="ImportMessage" />
+                           automation:AutomationProperties.AutomationId="ImportMessage" automation:AutomationProperties.LiveSetting="Polite" />
                 <Button x:Name="ImportCancelButton" Grid.Column="3" Content="Cancel" Margin="0,0,8,0"
                         Click="ImportCancel_Click"
                         automation:AutomationProperties.Name="Cancel import"

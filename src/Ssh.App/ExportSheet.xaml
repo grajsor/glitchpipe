@@ -83,7 +83,7 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="ExportMessage" Style="{StaticResource Message}"
                            Foreground="{StaticResource Dim}" VerticalAlignment="Center"
-                           automation:AutomationProperties.AutomationId="ExportMessage" />
+                           automation:AutomationProperties.AutomationId="ExportMessage" automation:AutomationProperties.LiveSetting="Polite" />
                 <Button x:Name="ExportCancelButton" Grid.Column="1" Content="Cancel" Margin="0,0,8,0"
                         Click="ExportCancel_Click"
                         automation:AutomationProperties.Name="Cancel export"

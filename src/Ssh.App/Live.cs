@@ -1,0 +1,32 @@
+using System.Runtime.CompilerServices;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+
+namespace Ssh.App;
+
+/// <summary>Polite live-region announcements for the app's message lines.</summary>
+public static class Live
+{
+    private static readonly ConditionalWeakTable<TextBlock, string> Last = new();
+
+    /// <summary>Raises LiveRegionChanged once per changed, non-empty text on this line.</summary>
+    public static void Announce(TextBlock line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        string text = line.Text;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            _ = Last.Remove(line);
+            return;
+        }
+
+        if (Last.TryGetValue(line, out string? previous) && previous == text)
+        {
+            return;
+        }
+
+        Last.AddOrUpdate(line, text);
+        AutomationPeer? peer = UIElementAutomationPeer.FromElement(line) ?? UIElementAutomationPeer.CreatePeerForElement(line);
+        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+}

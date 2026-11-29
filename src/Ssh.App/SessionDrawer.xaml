@@ -242,7 +242,7 @@
                            TextWrapping="Wrap"
                            VerticalAlignment="Center"
                            Foreground="{StaticResource Dim}"
-                           automation:AutomationProperties.AutomationId="DrawerMessage" />
+                           automation:AutomationProperties.AutomationId="DrawerMessage" automation:AutomationProperties.LiveSetting="Polite" />
                 <StackPanel x:Name="DrawerQuestion"
                             Grid.Column="1"
                             Orientation="Horizontal"

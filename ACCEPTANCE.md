@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 95 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 111, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 96 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 112, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -190,7 +190,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A new tab is a launcher: it opens the drawer with the filter focused when there are saved sessions; typing narrows the tree and Enter opens the first match in that tab; Escape, a click on the form or New Session leaves the host field focused and empty; Enter on no match does nothing; with no saved sessions a new tab has no drawer | `A_new_tab_opens_the_drawer_as_a_launcher` |
 | Folders: an empty one is created and survives a restart; an existing name selects that folder; a 41-character name is refused; Move to moves a session; rename (F2 and the menu, typed and Enter, as a keyboard does) and merge; Delete Folder ungroups without a question and loses no session or saved password; a collapsed folder stays collapsed when the drawer closes and opens | `Drawer_folders_create_move_rename_and_ungroup` |
 | Every control in the drawer, the settings card and both sheets has an accessible name; Up/Down/Left/Right/Enter/F2/Delete work in the tree; the drawer fits at 900 × 520 | `Drawer_keyboard_and_names` |
-| The status line and header question are polite live regions; the WPF peer reads `Polite`, and state changes/questions raise one announcement | `AccessibilityTests.LiveSetting_polite_is_read_by_the_wpf_peer`; manual NVDA item |
+| The status line, the header question and every message line (connection, drawer, settings, import, export) are polite live regions, announced once per changed text; the WPF peer reads `Polite`; a form error reaches the connection message line | `AccessibilityTests.Message_lines_are_polite_live_regions`, `AccessibilityTests.LiveSetting_polite_is_read_by_the_wpf_peer`, `A_form_error_reaches_the_message_line`; manual NVDA item |
 | Settings, import and export open on first use from a fresh start (lazy overlays) | `Settings_import_and_export_open_on_first_use` |
 | The settings card at 900 × 520 scrolls its fields and keeps Apply, Cancel and the message row on screen; the last row comes into view at the bottom | `Settings_card_keeps_its_actions_in_view` |
 | Settings: `OK` saves and closes; `Apply` saves and stays; `Cancel` closes without saving; `Defaults` fills the built-in values without writing; a refused value keeps the card open with its message and the field; Escape closes | `Settings_ok_apply_cancel_and_defaults` |
@@ -336,9 +336,10 @@ keep your own `known_hosts` untouched, start the exe with
       maximize the window, close and restart; it comes back there. Unplug the
       monitor while it is away and restart: the window is visible on the
       remaining screen.
-- [ ] **NVDA announcements:** an asking tab, a lost connection and the header
-      question are each announced once; a flood in the terminal does not
-      announce per chunk. (The managed UI Automation client on this .NET
+- [ ] **NVDA announcements:** an asking tab, a lost connection, the header
+      question and every message line are each announced once; a flood in the
+      terminal and routine drawer status do not announce per chunk. (The
+      managed UI Automation client on this .NET
       throws for the `LiveSetting` property itself; the XAML sets `Polite` and
       the WPF peer test covers the mapping.)
 - [ ] **Window chrome:** snap (`Win+Left/Right`), the system menu

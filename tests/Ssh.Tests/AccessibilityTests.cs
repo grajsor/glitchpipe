@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Windows;
@@ -11,6 +12,31 @@ namespace Ssh.Tests;
 [TestClass]
 public sealed class AccessibilityTests
 {
+    [TestMethod]
+    public void Message_lines_are_polite_live_regions()
+    {
+        (string File, string Id)[] lines =
+        [
+            ("SessionView.xaml", "MessageLine"),
+            ("SessionDrawer.xaml", "DrawerMessage"),
+            ("SettingsPage.xaml", "SettingsMessage"),
+            ("ImportSheet.xaml", "ImportMessage"),
+            ("ExportSheet.xaml", "ExportMessage"),
+        ];
+        foreach ((string file, string id) in lines)
+        {
+            var document = System.Xml.Linq.XDocument.Load(Path.Combine(FixtureHost.RepoRoot, "src", "Ssh.App", file));
+            System.Xml.Linq.XElement? element = document.Descendants().FirstOrDefault(candidate =>
+                candidate.Attributes().Any(attribute =>
+                    attribute.Name.LocalName == "AutomationProperties.AutomationId" && attribute.Value == id));
+            Assert.IsNotNull(element, $"{file}: {id}");
+            string? live = element.Attributes()
+                .FirstOrDefault(attribute => attribute.Name.LocalName == "AutomationProperties.LiveSetting")
+                ?.Value;
+            Assert.AreEqual("Polite", live, $"{file}: {id} is polite");
+        }
+    }
+
     [TestMethod]
     public void LiveSetting_polite_is_read_by_the_wpf_peer()
     {

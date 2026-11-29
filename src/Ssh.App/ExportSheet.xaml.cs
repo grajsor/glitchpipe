@@ -43,6 +43,7 @@ public partial class ExportSheet : UserControl
         {
             _exportRows.Clear();
             ExportMessage.Text = "saved sessions could not be read · fix sessions.json first";
+            Live.Announce(ExportMessage);
             ExportSessionsButton.IsEnabled = false;
             _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => ExportSessionsButton.Focus());
             return;
@@ -141,6 +142,7 @@ public partial class ExportSheet : UserControl
         {
             ExportSessionsButton.IsEnabled = false;
             ExportMessage.Text = "saved sessions could not be read · fix sessions.json first";
+            Live.Announce(ExportMessage);
             return;
         }
 
@@ -218,6 +220,7 @@ public partial class ExportSheet : UserControl
             catch (System.ComponentModel.Win32Exception ex)
             {
                 ExportMessage.Text = ex.Message;
+            Live.Announce(ExportMessage);
                 return;
             }
         }
@@ -247,6 +250,7 @@ public partial class ExportSheet : UserControl
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             ExportMessage.Text = ex.Message;
+            Live.Announce(ExportMessage);
             UpdateExportState();
             return;
         }

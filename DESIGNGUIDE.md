@@ -935,6 +935,9 @@ Keyboard is a first-class input:
   clear-filter button; section 14.)
 - **Status:** every colour-coded state also has text (`failed`, `done`,
   `watch`, `gone`). Do not rely on hue alone.
+- **Live regions:** every message line is `Polite`: the connection line, the
+  drawer, settings, both sheets and the status line. Announce a changed,
+  non-empty message once; never announce terminal output or routine status.
 - **Targets:** icon buttons at least 24 × 24 (the reference's job-row icons are
   20–22 px high; section 14); caption buttons 46 × 48; data rows 28 px high;
   checkbox 14 px plus its full text label as the hit area.
