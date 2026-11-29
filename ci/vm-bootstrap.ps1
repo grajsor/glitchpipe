@@ -1,0 +1,57 @@
+#!/usr/bin/env pwsh
+# vm-bootstrap.ps1 - the build VM's C:\Users\test\gate.ps1, run by the
+# Interactive scheduled task shh-gate in the unlocked console session.
+#
+# It reads C:\Users\test\gate-request.json, written by the CI runner:
+#   { "id": "<run id>", "ref": "<branch, tag or commit>", "version": "<YYMMDD.N or empty>", "mode": "full|build-only" }
+# checks the ref out, and runs that ref's own ci\vm-gate.ps1. Every line of
+# artifacts\gate.status starts with the id, so a runner never reads an older
+# run's verdict; the last line is "<id> gate done <time> green|failed: <why>".
+#
+# This copy in the repo is the source: after changing it, copy it to
+# C:\Users\test\gate.ps1 on the VM (TOOLING.md "CI").
+$ErrorActionPreference = 'Stop'
+$repo = 'C:\Users\test\repos\shh'
+$requestPath = 'C:\Users\test\gate-request.json'
+$status = Join-Path $repo 'artifacts\gate.status'
+New-Item -ItemType Directory -Force (Split-Path $status) | Out-Null
+
+$id = '-'
+function Write-Status([string]$text) {
+    "$id $text" | Out-File $status -Append -Encoding utf8
+}
+
+$outcome = 'failed: unknown'
+try {
+    if (-not (Test-Path $requestPath)) { throw 'no request' }
+    $request = Get-Content $requestPath -Raw | ConvertFrom-Json
+    $id = [string]$request.id
+    if ($id -notmatch '^[\w.-]+$') { $id = '-'; throw 'bad request id' }
+    "$id gate started $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" | Out-File $status -Encoding utf8
+
+    Set-Location $repo
+    git fetch -q --tags --force origin 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'git fetch failed' }
+    # A branch is checked out as origin's tip; a tag or commit as itself.
+    $ref = [string]$request.ref
+    $target = (git rev-parse -q --verify "origin/$ref^{commit}" 2>$null)
+    if (-not $target) { $target = (git rev-parse -q --verify "$ref^{commit}" 2>$null) }
+    if (-not $target) { throw "no such ref '$ref'" }
+    git checkout -q --force --detach $target 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "git checkout $ref failed" }
+    # Nothing from an earlier ref survives, except the fixture key and this status file.
+    git clean -q -xfd -e .fixture-host -e artifacts/gate.status 2>&1 | Out-Null
+    Write-Status "commit $(git log --oneline -1)"
+
+    $gate = Join-Path $repo 'ci\vm-gate.ps1'
+    if (-not (Test-Path $gate)) { throw "ref '$ref' has no ci\vm-gate.ps1" }
+    & $gate -Id $id -Version ([string]$request.version) -Mode ([string]$request.mode)
+    $outcome = 'green'
+}
+catch {
+    $outcome = "failed: $($_.Exception.Message)"
+}
+finally {
+    Write-Status "gate done $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $outcome"
+    Remove-Item $requestPath -ErrorAction SilentlyContinue
+}
