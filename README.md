@@ -61,7 +61,7 @@ re-measured on 2026-11-29 with our PGO-linked build of the control
   it used 1.56–2.69 s of CPU against Windows Terminal's 1.94–2.19 s, and about
   290 MB against 216 MB; about 44 MB of that is the connect screen. On
   2026-11-29, with the PGO build: 1.42 s against 2.27 s on plain text (37 %
-  less), 0.34 s against the 2026-11-20 colour CPU, 271 MB against 327 MB, and
+  less), 0.34 s against 0.55 s on colour (38 % less), 271 MB against 327 MB, and
   50.2 against 52.5 MB/s plain, 93.3 against 76.1 MB/s colour.
 - **Where it loses:** memory against PuTTY (28 MB), SecureCRT and MobaXterm
   (115 MB each): fkshh carries .NET, WPF and the Windows Terminal renderer in
