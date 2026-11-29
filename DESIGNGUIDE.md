@@ -1516,17 +1516,31 @@ field's own focus border shows.
 
 ### 16.4 The settings card
 
-A card at the content area's top-left (its own popup, the size of its content), the settings
-table of 7.14: `interface font`, `terminal font` with `size`, `tab title`
-(`user@host`, `user@name`, `name`, `host`), `tab font` with `width` (`normal`,
-`semi-condensed`, `condensed`), `keepalive` with
-a `Dim` `seconds, 0 off`, `compression`, then `COPY AND PASTE` with `word
-delimiters` and its `Default`, `right-click pastes` and `edit a paste with line
-breaks`; then `Save` and `Revert`, and below them the message line on a row of
-its own (`saved` in `Ok`, an error in `Bad`). The message never covers a field
-or the scrollback setting. The interface and terminal font lists offer only installed
-monospace families; the tab font list offers every installed family (15).
-Escape or a click outside closes it and drops the edits.
+A card at the content area's top-left (its own popup, the size of its content or
+the area, whichever is shorter), one 128 px label column and one 430 px value
+column in five sections under H2 eyebrows: `FONTS AND TABS` (`interface font`,
+`terminal font` with `size`, `tab title` (`user@host`, `user@name`, `name`,
+`host`), `tab font` with `width` (`normal`, `semi-condensed`, `condensed`)),
+`CONNECTION` (`keepalive` with a `Dim` `seconds, 0 off`, `compression`),
+`COPY AND PASTE` (`word delimiters` and its `Default`, `click drift` with
+`pixels`, `right-click pastes`, `edit a paste with line breaks`), `SCROLLBACK`
+(`scrollback lines` with its memory note, `scroll to the bottom when I type or
+paste`) and `AGENT FORWARDING` (`Allow agent forwarding` with its note). Paired
+fields share the value column as 240 px + 16 px + 44 px inline label + the
+secondary field; every value starts at the same edge in every section. The
+interface and terminal font lists offer only installed monospace families; the
+tab font list offers every installed family (15).
+
+A `Line` rule, the message line (`saved` in `Ok`, an error in `Bad`) above the
+action row, `Defaults` on its left and `Cancel`, `Apply` and `OK` (the primary
+action, wider; Enter applies and closes) on its right close the card. `Apply`
+applies and leaves the card open; `OK` applies and closes it; `Cancel` closes
+without saving; `Defaults` fills the built-in values without writing them,
+until Apply or OK; a refused value keeps the card open with the message and the
+keyboard on the field. When the content is taller than the content area, the
+fields scroll under the rule while the message and the actions stay on screen;
+otherwise the card keeps its own height. Escape or a click outside closes it
+and drops the edits.
 
 ### 16.5 The header bar's questions
 

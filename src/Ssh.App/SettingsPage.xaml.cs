@@ -12,7 +12,47 @@ public partial class SettingsPage : UserControl
     public SettingsPage()
     {
         InitializeComponent();
+        Loaded += (_, _) => FitForm();
+        SizeChanged += (_, _) => FitForm();
     }
+
+    /// <summary>
+    /// The form scrolls when the card is shorter than its content, so the
+    /// actions stay on screen at the minimum window; while the content fits,
+    /// the card keeps its own height (Overlay sets MaxHeight to the content
+    /// area).
+    /// </summary>
+    private void FitForm()
+    {
+        if (_fitting)
+        {
+            return;
+        }
+
+        _fitting = true;
+        try
+        {
+            if (double.IsNaN(MaxHeight) || double.IsPositiveInfinity(MaxHeight))
+            {
+                FormScroll.MaxHeight = double.PositiveInfinity;
+                return;
+            }
+
+            double chrome = TitleText.ActualHeight
+                + TitleText.Margin.Top + TitleText.Margin.Bottom
+                + FooterBar.ActualHeight
+                + FooterBar.Margin.Top + FooterBar.Margin.Bottom
+                + 24 // the card's 12 px top and bottom padding
+                + 2; // its 1 px border
+            FormScroll.MaxHeight = Math.Max(0, MaxHeight - chrome);
+        }
+        finally
+        {
+            _fitting = false;
+        }
+    }
+
+    private bool _fitting;
 
     /// <summary>Raised after a save, so open tabs pick up a new default terminal font.</summary>
     public event Action? Saved;
@@ -22,26 +62,32 @@ public partial class SettingsPage : UserControl
     /// <summary>Fills the page from the saved settings.</summary>
     public void Open()
     {
-        Fill(InterfaceFontCombo, AppSettings.Current.InterfaceFont);
-        Fill(TerminalFontCombo, AppSettings.Current.TerminalFont);
-        TabTitleCombo.SelectedIndex = (int)AppSettings.Current.TabTitle;
-        Fill(TabFontCombo, AppSettings.Current.TabFont, InstalledFonts.All);
-        TabFontWidthCombo.SelectedIndex = (int)AppSettings.Current.TabFontWidth;
-        TerminalFontSizeField.Text = AppSettings.Current.TerminalFontSize.ToString(CultureInfo.InvariantCulture);
-        KeepAliveDefaultField.Text = AppSettings.Current.KeepAliveSeconds.ToString(CultureInfo.InvariantCulture);
-        CompressionDefaultCombo.SelectedIndex = AppSettings.Current.Compression ? 1 : 0;
-        ScrollbackLinesField.Text = AppSettings.Current.ScrollbackLines.ToString(CultureInfo.InvariantCulture);
-        ScrollToBottomOnInputCheck.IsChecked = AppSettings.Current.ScrollToBottomOnInput;
-        AgentForwardingCheck.IsChecked = AppSettings.Current.AgentForwarding;
-        WordDelimitersField.Text = AppSettings.Current.WordDelimiters;
-        ClickDriftField.Text = AppSettings.Current.ClickDriftPixels.ToString(CultureInfo.InvariantCulture);
-        RightClickPastesCheck.IsChecked = AppSettings.Current.RightClickPastes;
-        EditMultiLinePasteCheck.IsChecked = AppSettings.Current.EditMultiLinePaste;
-        ShowMessage(string.Empty, "Dim");
+        FillForm(AppSettings.Current);
         // Deferred: the card's popup is not laid out yet when it opens.
         _ = Dispatcher.BeginInvoke(
             System.Windows.Threading.DispatcherPriority.Input,
             () => InterfaceFontCombo.Focus());
+    }
+
+    /// <summary>Fills every control from <paramref name="settings"/>, saved or not.</summary>
+    private void FillForm(AppSettings settings)
+    {
+        Fill(InterfaceFontCombo, settings.InterfaceFont);
+        Fill(TerminalFontCombo, settings.TerminalFont);
+        TabTitleCombo.SelectedIndex = (int)settings.TabTitle;
+        Fill(TabFontCombo, settings.TabFont, InstalledFonts.All);
+        TabFontWidthCombo.SelectedIndex = (int)settings.TabFontWidth;
+        TerminalFontSizeField.Text = settings.TerminalFontSize.ToString(CultureInfo.InvariantCulture);
+        KeepAliveDefaultField.Text = settings.KeepAliveSeconds.ToString(CultureInfo.InvariantCulture);
+        CompressionDefaultCombo.SelectedIndex = settings.Compression ? 1 : 0;
+        ScrollbackLinesField.Text = settings.ScrollbackLines.ToString(CultureInfo.InvariantCulture);
+        ScrollToBottomOnInputCheck.IsChecked = settings.ScrollToBottomOnInput;
+        AgentForwardingCheck.IsChecked = settings.AgentForwarding;
+        WordDelimitersField.Text = settings.WordDelimiters;
+        ClickDriftField.Text = settings.ClickDriftPixels.ToString(CultureInfo.InvariantCulture);
+        RightClickPastesCheck.IsChecked = settings.RightClickPastes;
+        EditMultiLinePasteCheck.IsChecked = settings.EditMultiLinePaste;
+        ShowMessage(string.Empty, "Dim");
     }
 
     private static void Fill(ComboBox combo, string selected) => Fill(combo, selected, MonospaceFonts.All);
@@ -62,7 +108,30 @@ public partial class SettingsPage : UserControl
         combo.SelectedItem = selected;
     }
 
-    private void Save_Click(object sender, RoutedEventArgs e)
+    private void Apply_Click(object sender, RoutedEventArgs e) => Apply();
+
+    private void Ok_Click(object sender, RoutedEventArgs e)
+    {
+        if (Apply())
+        {
+            CloseRequested?.Invoke();
+        }
+    }
+
+    private void Cancel_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
+
+    /// <summary>Fills the form with the built-in values; nothing is written until Apply or OK.</summary>
+    private void Defaults_Click(object sender, RoutedEventArgs e)
+    {
+        FillForm(new AppSettings());
+        ShowMessage("defaults filled · Apply or OK saves them", "Dim");
+    }
+
+    /// <summary>
+    /// Writes and applies the form; false means a message is showing and the
+    /// card must stay open (a refused value or an unreadable settings file).
+    /// </summary>
+    private bool Apply()
     {
         var settings = AppSettings.Current with
         {
@@ -98,7 +167,7 @@ public partial class SettingsPage : UserControl
                 : error.StartsWith("word", StringComparison.Ordinal) ? WordDelimitersField
                 : error.StartsWith("click drift", StringComparison.Ordinal) ? ClickDriftField
                 : TerminalFontSizeField).Focus();
-            return;
+            return false;
         }
 
         try
@@ -108,16 +177,15 @@ public partial class SettingsPage : UserControl
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             ShowMessage($"settings could not be saved: {ex.Message}", "Bad");
-            return;
+            return false;
         }
 
         settings.ApplyInterfaceFont();
         settings.ApplyTabFont();
         Saved?.Invoke();
         ShowMessage("saved", "Ok");
+        return true;
     }
-
-    private void Revert_Click(object sender, RoutedEventArgs e) => Open();
 
     private void DefaultDelimiters_Click(object sender, RoutedEventArgs e) => WordDelimitersField.Text = AppSettings.DefaultWordDelimiters;
 
