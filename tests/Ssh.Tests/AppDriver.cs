@@ -1178,6 +1178,12 @@ internal sealed class AppDriver : IAsyncDisposable
             hwnd = new IntPtr(Window.Current.NativeWindowHandle);
         }
 
+        return EscapeWindowAsync(hwnd);
+    }
+
+    /// <summary>Escape posted to one specific window (a menu popup, whose focus the desktop may not report).</summary>
+    public static Task EscapeWindowAsync(IntPtr hwnd)
+    {
         _ = PostMessage(hwnd, 0x100, 0x1B, 0x00010001);
         _ = PostMessage(hwnd, 0x101, 0x1B, unchecked((nint)0xC0010001));
         return Task.Delay(30);

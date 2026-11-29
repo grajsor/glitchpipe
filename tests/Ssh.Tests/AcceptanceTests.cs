@@ -2091,6 +2091,23 @@ public sealed partial class AcceptanceTests
             sessions = new[] { new { name, folder, host = FixtureHost.Address, port = 2222, user, auth, keyPath, terminal } },
         });
 
+    private static string TwoSessions(string first, string second)
+    {
+        object Session(string name) => new
+        {
+            name,
+            folder = "",
+            host = FixtureHost.Address,
+            port = 2222,
+            user = "sshtest",
+            auth = "key",
+            keyPath = Out("client_ed25519"),
+            terminal = "xterm-256color",
+        };
+
+        return JsonSerializer.Serialize(new { version = 2, sessions = new[] { Session(first), Session(second) } });
+    }
+
     private static async Task AcceptHostKeyAsync(AppDriver app)
     {
         if (await app.WaitDialogAsync(Short) is { } dialog && AppDriver.DialogText(dialog).Contains("first connection to", StringComparison.Ordinal))
@@ -2411,6 +2428,143 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneFolderedSession);
         await using AppDriver app = await StartAsync();
         await ClicksInOwnPopupsKeepThemOpenAsync(app);
+    }
+
+    /// <summary>The window's tab menu, opened from its header button.</summary>
+    private static async Task<(IntPtr Handle, AutomationElement Root, string[] Items)> TabMenuAsync(AppDriver app)
+    {
+        IntPtr[] before = app.TopLevelWindows();
+        app.Invoke("TabMenuButton");
+        IntPtr menu = await NewWindowAsync(app, before, "the tab menu");
+        AutomationElement root = AutomationElement.FromHandle(menu);
+        string[] items = [.. root
+            .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem))
+            .Cast<AutomationElement>()
+            .Select(item => item.Current.Name)];
+        return (menu, root, items);
+    }
+
+    private static async Task CloseTabMenuAsync(AppDriver app, IntPtr menu)
+    {
+        await AppDriver.EscapeWindowAsync(menu);
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "Escape closes the tab menu");
+    }
+
+    [TestMethod]
+    public async Task The_tab_menu_acts_on_the_active_tab()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the first tab connects");
+        await app.OpenSavedInNewTabAsync("b");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the second tab connects");
+
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "Duplicate Tab adds a third tab");
+        Assert.AreEqual("b", AppDriver.PillText(app.Pills()[2]).Split(' ')[0], "the third tab duplicates the active b");
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes before its action");
+
+        Term page = await app.ActiveTerminalAsync();
+        IntPtr[] beforeMenu = app.TopLevelWindows();
+        app.BringToFront();
+        AutomationElement tabMenuButton = app.Get("TabMenuButton");
+        Assert.IsTrue(tabMenuButton.Current.IsKeyboardFocusable, $"the tab menu button is focusable (enabled={tabMenuButton.Current.IsEnabled}, offscreen={tabMenuButton.Current.IsOffscreen}, type={tabMenuButton.Current.ControlType.ProgrammaticName}, bounds={tabMenuButton.Current.BoundingRectangle})");
+        tabMenuButton.SetFocus();
+        await app.KeyAsync(0x0D);
+        AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
+        Assert.IsNotNull(duplicate, "Enter opens the tab menu");
+        IntPtr keyboardMenu = await NewWindowAsync(app, beforeMenu, "the keyboard-opened tab menu");
+        await AppDriver.EscapeWindowAsync(keyboardMenu);
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(keyboardMenu), Short, "Escape closes the keyboard-opened menu");
+        await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "Escape returns the keyboard to the terminal");
+
+        // Activate a, then close it from the menu: a is gone and b's tabs remain.
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a active");
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Close Tab", Short));
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmYesButton"), Short, "closing a connected tab asks");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a is closed");
+        Assert.IsTrue(app.Pills().All(pill => AppDriver.PillText(pill).Split(' ')[0] == "b"), "only b's tabs remain");
+    }
+
+    [TestMethod]
+    public async Task The_tab_menu_shows_only_what_applies()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+
+        (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
+        Assert.AreEqual("Paste|Duplicate Tab|Close Tab", string.Join('|', items), "the connected tab's items");
+        int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
+        Assert.AreEqual(1, separators, "one separator between the terminal and tab items");
+        await CloseTabMenuAsync(app, menu);
+
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("printf 'MenuCopyWord\\n'");
+        await page.WaitForAsync("MenuCopyWord");
+        (double x, double y) = page.CellCenter("MenuCopyWord", 3);
+        await page.DoubleClickAsync(x, y);
+        (menu, _, items) = await TabMenuAsync(app);
+        Assert.AreEqual("Copy|Paste|Duplicate Tab|Close Tab", string.Join('|', items), "a selection adds Copy");
+        await CloseTabMenuAsync(app, menu);
+
+        app.Invoke("NewTabButton");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a new unconnected tab");
+        (menu, _, items) = await TabMenuAsync(app);
+        Assert.AreEqual("Duplicate Tab|Close Tab", string.Join('|', items), "the connect form has only the tab items");
+        await CloseTabMenuAsync(app, menu);
+
+        app.SelectCombo("ProtocolCombo", "rdp");
+        (menu, _, items) = await TabMenuAsync(app);
+        Assert.AreEqual("Duplicate Tab|Close Tab", string.Join('|', items), "an RDP tab has only the tab items");
+        await CloseTabMenuAsync(app, menu);
+    }
+
+    [TestMethod]
+    public async Task The_tab_menu_copies_and_pastes()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("printf 'MenuCopyWord\\n'");
+        await page.WaitForAsync("MenuCopyWord");
+        (double x, double y) = page.CellCenter("MenuCopyWord", 3);
+        await page.DoubleClickAsync(x, y);
+        DataObject? clipboard = SnapshotClipboard();
+        try
+        {
+            SetClipboardText("ssh-menu-sentinel");
+
+            (IntPtr menu, _, _) = await TabMenuAsync(app);
+            AppDriver.Click(await app.WaitMenuItemAsync("Copy", Short));
+            string? copied = null;
+            await AppDriver.WaitAsync(() => (copied = ClipboardText()) is { } text && text != "ssh-menu-sentinel", Short, "Copy from the menu");
+            Assert.AreEqual("MenuCopyWord", copied!.Trim());
+            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Copy");
+
+            SetClipboardText("echo menu-paste-$((8+8))");
+            (menu, _, _) = await TabMenuAsync(app);
+            AppDriver.Click(await app.WaitMenuItemAsync("Paste", Short));
+            await page.WaitForAsync("echo menu-paste-$((8+8))");
+            await page.EnterAsync();
+            await page.WaitForAsync("menu-paste-16");
+            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Paste");
+        }
+        finally
+        {
+            RestoreClipboard(clipboard);
+        }
     }
 
     [TestMethod]

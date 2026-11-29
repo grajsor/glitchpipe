@@ -1356,7 +1356,7 @@ follows sections 1–13.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ [▣] ssh  [bmr@nas] [pi · closed] [new] [+]         [Settings] [Sessions]  – □ × │
+│ [▣] ssh [▾] [bmr@nas] [pi · closed] [new] [+]     [Settings] [Sessions]  – □ × │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -1364,7 +1364,10 @@ A **notice** in the header bar has its text and one Title Case action, no
 Cancel; Escape and the action both dismiss it (the RDP clipboard note and the
 crash report note). Questions keep Cancel.
 
-`Settings` and `Sessions` are header pills (6.2) in the fixed right cluster,
+The `▾` button left of the strip is the window's one tab menu (7.12); it acts
+on the active tab, is in the header's Tab order, and Escape closes it and
+returns the keyboard to the terminal. `Settings` and `Sessions` are header
+pills (6.2) in the fixed right cluster,
 before the caption buttons; the one whose page is shown is the active pill,
 and then no tab pill is. The `>_ ssh` corner is the drawer's button: it shows
 `v261129.1` for a stamped release, or `dev 413628f` for an ordinary build

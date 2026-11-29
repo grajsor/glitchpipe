@@ -1143,8 +1143,12 @@ as leaving the page did. A missing or invalid file means the defaults.
   and a state word (`connecting`, `asks`, `retrying`, `closed`, `failed`); a
   tab linked to a saved session shows its name before it connects, and `new`
   is only for a truly empty tab. `+` adds a tab; × or middle-click closes one; the pill menu has
-  `Close tab` and `Duplicate tab` (the same target, auth, key and terminal,
-  connecting at once or asking for the password). `Ctrl+Shift+T/W`,
+  `Close Tab` and `Duplicate Tab` (the same target, auth, key and terminal,
+  connecting at once or asking for the password). **The tab menu** is one
+  `▾` button left of the strip, not one per pill: it acts on the active tab,
+  with Copy (a selection), Paste (connected), Duplicate Tab and Close Tab.
+  Inapplicable items are collapsed, and separators collapse with the items
+  around them. `Ctrl+Shift+T/W`,
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the
   active tab one place, and `Alt+1` … `Alt+9` for the tab at that
   place, as SecureCRT (always the app's, so the remote never sees Esc+digit

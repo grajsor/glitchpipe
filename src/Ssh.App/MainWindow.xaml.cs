@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -874,6 +875,68 @@ public partial class MainWindow : Window
     /// <summary>Why an overlay closed, on a control UI Automation always sees: a test's timeout names it.</summary>
     private void RememberCloseReason(Overlay overlay) =>
         AutomationProperties.SetHelpText(DrawerButton, overlay.LastCloseReason);
+
+    private void TabMenuButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (TabMenuButton.ContextMenu is not { } menu)
+        {
+            return;
+        }
+
+        menu.PlacementTarget = TabMenuButton;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    /// <summary>The window's one tab menu, for the active tab at the moment it opens.</summary>
+    private void TabMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu menu)
+        {
+            return;
+        }
+
+        TabInfo? info = _active is null
+            ? null
+            : TabInfos.FirstOrDefault(candidate => ReferenceEquals(candidate.View, _active));
+        menu.DataContext = info;
+        SessionView? view = info?.View;
+        bool copy = view?.TerminalHasSelection == true;
+        bool paste = view?.IsConnected == true && view.TerminalShowing;
+        const bool reset = false; // Task 3 wires Reset if the control proves ESC [3J.
+        bool tab = view is not null;
+
+        Show(TabMenuCopy, copy);
+        Show(TabMenuPaste, paste);
+        Show(TabMenuReset, reset);
+        Show(TabMenuSeparator1, (copy || paste) && reset);
+        Show(TabMenuSeparator2, copy || paste || reset);
+        Show(TabMenuDuplicate, tab);
+        Show(TabMenuClose, tab);
+    }
+
+    private static void Show(UIElement element, bool visible) =>
+        element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+
+    private void TabMenu_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape)
+        {
+            return;
+        }
+
+        if (sender is ContextMenu menu)
+        {
+            menu.IsOpen = false;
+        }
+
+        _active?.RefreshFocus();
+        e.Handled = true;
+    }
+
+    private void TabMenuCopy_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.CopySelectionFromMenu();
+
+    private void TabMenuPaste_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.PasteFromMenu();
 
     private static SessionView? ViewFromMenu(object sender)
     {
