@@ -674,6 +674,18 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
   releases. To rotate it, make a new token and replace the secret under
   Settings → Actions → Secrets.
 
+**Focused tests on the VM** (the lean check for a branch, between full
+gates): `ci/vm-probe.ps1`, installed as `C:\Users\test\probe.ps1` and run by
+the Interactive task `shh-probe`. Write `C:\Users\test\probe-request.json`,
+`{ "runs": [ { "ref": "<branch>", "filter": "<dotnet test --filter>" } ] }`
+(several runs in turn, such as a sabotage branch and then the fix), then
+`Start-ScheduledTask shh-probe`. Read `artifacts\probe.log` until it says
+`probe done`. It has the build and result lines and each failure's message,
+and `artifacts\probe-<n>.txt` has each run's whole output. It builds SSH.NET,
+the solution and the exe for each ref, and copies the fixture's `out/` from
+the container, which must be up. A CI run that arrives meanwhile waits for it.
+After changing the script, copy it to the VM again.
+
 **Reading a failed run.** The log's Results step has the failed tests and
 their messages. For more, download the artifact: `gate.log` is the whole
 `build.ps1` output. Forgejo's own e-mail on a failed scheduled run is not
