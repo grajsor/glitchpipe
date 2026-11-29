@@ -197,7 +197,8 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 - The folder then holds exactly one file, `Ssh.App.exe` (78.3 MiB on
   2026-11-29, compressed; 178.4 MiB without compression).
 - **Single-file compression, measured 2026-11-29:** kept. The exe is
-  82,136,976 bytes (78.3 MiB) against 187,035,010 bytes (178.4 MiB) plain, 56.1
+  82,137,994 bytes (78.3 MiB) in the final build (82,136,976 when measured)
+  against 187,035,010 bytes (178.4 MiB) plain, 56.1
   % smaller. The bundle extracts the same 470 files (175,511,563 bytes); its
   ten largest are System.Private.CoreLib.dll 17.4 MiB,
   PresentationFramework.dll 15.2, System.Windows.Forms.dll 13.5,
