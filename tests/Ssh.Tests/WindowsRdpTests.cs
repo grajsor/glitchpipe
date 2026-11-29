@@ -91,24 +91,22 @@ public sealed class WindowsRdpTests
             Exe, _directory, new Dictionary<string, string> { ["SSH_RDP_TRACE"] = _trace });
         await app.OpenSavedAsync("win");
         await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Connect, "the bar's password field");
+        // The field reaches UI Automation a moment before the tick beside it.
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSave"), Connect, "the bar's save tick");
         ((TogglePattern)app.Get("PromptSave").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
         app.SetValue("PromptSecret", Password + "-wrong");
         await app.KeyAsync(0x0D);
-        await AppDriver.WaitAsync(
-            () => app.IsShown("PromptSecret") && app.Text("SecretLabel").Contains("refused", StringComparison.Ordinal),
+        Assert.IsTrue(await WatchAsync(
+            app,
             Connect,
+            () => app.IsShown("PromptSecret") && app.Text("SecretLabel").Contains("refused", StringComparison.Ordinal)),
             "the refused password asks again in the bar");
         Assert.IsNull(app.SavedPassword(SavedSession.RdpCredentialTargetOf(User, Host, RdpPort)), "a refused password stores nothing");
 
         app.SetValue("PromptSecret", Password);
         await app.KeyAsync(0x0D);
-        var watch = Stopwatch.StartNew();
-        while (watch.Elapsed < Connect && !TraceText().Contains("login-complete", StringComparison.Ordinal))
-        {
-            await Task.Delay(250);
-        }
-
-        Assert.IsTrue(TraceText().Contains("login-complete", StringComparison.Ordinal), "Windows confirms the logon");
+        Assert.IsTrue(await WatchAsync(app, Connect, () => TraceText().Contains("login-complete", StringComparison.Ordinal)),
+            "Windows confirms the logon");
         Assert.AreEqual(Password, app.SavedPassword(SavedSession.RdpCredentialTargetOf(User, Host, RdpPort)), "the password is saved after the confirmed logon");
     }
 

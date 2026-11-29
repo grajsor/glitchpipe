@@ -2586,6 +2586,7 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("pw");
         await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the prompt bar's secret field");
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSave"), Short, "the save tick");
         ((TogglePattern)app.Get("PromptSave").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
         app.SetValue("PromptSecret", "definitely-wrong");
         await app.KeyAsync(0x0D);
@@ -2666,6 +2667,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the RDP password bar");
         Assert.IsFalse(app.IsShown("ConnectButton"), "the RDP form is not shown");
         StringAssert.Contains(app.Text("SecretLabel"), $"password for sshtest@{FixtureHost.Address}");
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSave"), Short, "the save tick");
         Assert.IsTrue(app.IsShown("PromptSave"), "a saved RDP session offers save");
         Assert.AreEqual(ToggleState.Off, app.CheckBoxState("save password"), "save starts unticked");
         ((TogglePattern)app.Get("PromptSave").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
@@ -2685,7 +2687,12 @@ public sealed partial class AcceptanceTests
             "the RDP login");
         await AppDriver.WaitAsync(() => TraceText(tracePath).Contains("logon assumed", StringComparison.Ordinal), Short, "the assumed xrdp logon");
         Assert.IsNull(app.SavedPassword($"rdp:sshtest@{FixtureHost.Address}:3390"), "xrdp never confirms the logon, so nothing is saved");
-        StringAssert.Contains(app.Text("StatusLine"), "password not saved: the server did not confirm the logon");
+        StringAssert.Contains(app.Text("StatusLine"), "password not saved yet: the server has not confirmed the logon");
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        _ = await app.WaitConfirmAsync();
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.IsShown("ConnectButton"), Short, "the tab closes");
+        Assert.IsNull(app.SavedPassword($"rdp:sshtest@{FixtureHost.Address}:3390"), "closing the tab stores nothing either");
     }
 
     [TestMethod]
@@ -2730,6 +2737,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.IsShown("ConnectButton"), "the connect form is not shown");
         await app.WaitFocusAsync("PromptSecret", "the secret field's focus");
         StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "asks", "the pill says asks");
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSave"), Short, "the save tick");
         Assert.IsTrue(app.IsShown("PromptSave"), "a saved password session offers save");
         Assert.AreEqual(ToggleState.Off, app.CheckBoxState("save password"), "save starts unticked");
 

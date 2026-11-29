@@ -163,6 +163,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool _rdpClipboard;
     private SavedSession? _rdpSession;
     private string? _rdpSaveTarget;
+    private string _rdpConnectedStatus = string.Empty;
+    private Brush _rdpConnectedBrush = Brushes.Gray;
     private bool _agentOffInSettings;
     private TerminalControl? _terminal;
     private HwndHost? _terminalHost;
@@ -2313,9 +2315,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 status += " · certificate not verified";
             }
 
-            SetStatus(
-                _rdpVia.Length > 0 ? $"{status} · via {_rdpVia}" : status,
-                _rdpVia.Length > 0 ? WarnBrush : DimBrush);
+            _rdpConnectedStatus = _rdpVia.Length > 0 ? $"{status} · via {_rdpVia}" : status;
+            _rdpConnectedBrush = _rdpVia.Length > 0 ? WarnBrush : DimBrush;
+            SetStatus(_rdpConnectedStatus, _rdpConnectedBrush);
             if (_rdpClipboard && Window.GetWindow(this) is MainWindow window)
             {
                 window.NoticeRdpClipboard(TargetField.Text.Trim());
@@ -2342,6 +2344,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         SaveBarSecretIfNeeded();
+        if (_rdpConnectedStatus.Length > 0)
+        {
+            SetStatus(_rdpConnectedStatus, _rdpConnectedBrush);
+        }
     }
 
     private void OnRdpLogonAssumed()
@@ -2353,9 +2359,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         if (_barSaveRequested && _barSecretKind == TypedSecretKind.Password)
         {
-            _barSaveRequested = false;
-            _barSaveSecret = null;
-            SetStatus("password not saved: the server did not confirm the logon", WarnBrush);
+            SetStatus("password not saved yet: the server has not confirmed the logon", WarnBrush);
         }
     }
 
