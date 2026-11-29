@@ -181,6 +181,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Every control in the drawer, the settings card and both sheets has an accessible name; Up/Down/Left/Right/Enter/F2/Delete work in the tree; the drawer fits at 900 × 520 | `Drawer_keyboard_and_names` |
 | The status line and header question are polite live regions; the WPF peer reads `Polite`, and state changes/questions raise one announcement | `AccessibilityTests.LiveSetting_polite_is_read_by_the_wpf_peer`; manual NVDA item |
 | Settings, import and export open on first use from a fresh start (lazy overlays) | `Settings_import_and_export_open_on_first_use` |
+| The settings card at 900 × 520 scrolls its fields and keeps Apply, Cancel and the message row on screen; the last row comes into view at the bottom | `Settings_card_keeps_its_actions_in_view` |
+| Settings: `OK` saves and closes; `Apply` saves and stays; `Cancel` closes without saving; `Defaults` fills the built-in values without writing; a refused value keeps the card open with its message and the field; Escape closes | `Settings_ok_apply_cancel_and_defaults` |
 | `~/.ssh/config` is parsed like OpenSSH (agrees with `ssh -G`); `Match exec` never runs | `SshConfigTests` |
 | The import preview: notes, refusals, duplicates, one write, the config untouched | `Import_from_ssh_config` |
 | An import clash: same connection is `already saved` (also as its `name (2)` copy), another is renamed `name (2)`, jump hosts follow | `SessionImportTests`, `Import_from_ssh_config` |

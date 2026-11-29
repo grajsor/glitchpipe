@@ -1037,7 +1037,7 @@ public sealed partial class AcceptanceTests
 
             await app.OpenSettingsAsync();
             Toggle(app, "ScrollToBottomOnInputCheck");
-            app.Invoke("SaveSettingsButton");
+            app.Invoke("ApplySettingsButton");
             await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the setting off");
             await app.EscapeAsync();
             await page.CtrlAsync('U');
@@ -1056,7 +1056,7 @@ public sealed partial class AcceptanceTests
 
             await app.OpenSettingsAsync();
             Toggle(app, "ScrollToBottomOnInputCheck");
-            app.Invoke("SaveSettingsButton");
+            app.Invoke("ApplySettingsButton");
             await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the setting back on");
         }
     }
@@ -1098,7 +1098,7 @@ public sealed partial class AcceptanceTests
             await oldTab.WaitForAsync("old-end");
             await app.OpenSettingsAsync();
             app.SetValue("ScrollbackLinesField", "2000");
-            app.Invoke("SaveSettingsButton");
+            app.Invoke("ApplySettingsButton");
             await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the scrollback setting");
             await app.EscapeAsync();
 
@@ -1125,7 +1125,7 @@ public sealed partial class AcceptanceTests
 
             await app.OpenSettingsAsync();
             app.SetValue("ScrollbackLinesField", "10000");
-            app.Invoke("SaveSettingsButton");
+            app.Invoke("ApplySettingsButton");
             await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the setting restored");
         }
     }
@@ -1160,7 +1160,7 @@ public sealed partial class AcceptanceTests
             await page.WaitForAsync("alpha beta-gamma delta");
             await app.OpenSettingsAsync();
             app.SetValue("WordDelimitersField", AppSettings.DefaultWordDelimiters.Replace("-", string.Empty, StringComparison.Ordinal));
-            app.Invoke("SaveSettingsButton");
+            app.Invoke("ApplySettingsButton");
             await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the delimiter setting");
             await app.EscapeAsync();
 
@@ -1170,7 +1170,7 @@ public sealed partial class AcceptanceTests
 
             await app.OpenSettingsAsync();
             app.SetValue("WordDelimitersField", AppSettings.DefaultWordDelimiters);
-            app.Invoke("SaveSettingsButton");
+            app.Invoke("ApplySettingsButton");
             await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the delimiters restored");
         }
     }
@@ -1286,7 +1286,7 @@ public sealed partial class AcceptanceTests
             await app.OpenSettingsAsync();
             await AppDriver.WaitAsync(() => app.IsShown("ClickDriftField"), Short, "the settings card");
             app.SetValue("ClickDriftField", "40");
-            app.Invoke("SaveSettingsButton");
+            app.Invoke("ApplySettingsButton");
             await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the click drift setting");
             using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
             {
@@ -1455,7 +1455,7 @@ public sealed partial class AcceptanceTests
 
         await app.OpenSettingsAsync();
         Toggle(app, "AgentForwardingCheck");
-        app.Invoke("SaveSettingsButton");
+        app.Invoke("ApplySettingsButton");
         await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the settings save");
         await app.EscapeAsync();
         app.Resize(1200, 800);
@@ -1692,6 +1692,81 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Settings_card_keeps_its_actions_in_view()
+    {
+        await using AppDriver app = await StartAsync();
+        app.Resize(900, 520);
+        await Task.Delay(400);
+        await app.OpenSettingsAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Short, "the settings card");
+
+        // The form is taller than the content area at the minimum window: it
+        // scrolls under the rule, and the action row stays on screen.
+        Assert.IsFalse(app.Get("ApplySettingsButton").Current.IsOffscreen, "Apply at 900 × 520");
+        Assert.IsFalse(app.Get("CancelSettingsButton").Current.IsOffscreen, "Cancel at 900 × 520");
+        Assert.IsFalse(app.Get("InterfaceFontCombo").Current.IsOffscreen, "the first field");
+
+        AutomationElement scroll = app.Get("FormScroll");
+        var pattern = (ScrollPattern)scroll.GetCurrentPattern(ScrollPattern.Pattern);
+        Assert.IsTrue(pattern.Current.VerticallyScrollable, "the form scrolls at 900 × 520");
+        Assert.IsTrue(pattern.Current.VerticalScrollPercent < 100, "the form starts at the top");
+        pattern.SetScrollPercent(ScrollPattern.NoScroll, 100);
+        await AppDriver.WaitAsync(
+            () => pattern.Current.VerticalScrollPercent >= 99,
+            Short,
+            "the form scrolled to the bottom");
+        Assert.IsFalse(app.Get("ApplySettingsButton").Current.IsOffscreen, "Apply after scrolling");
+        app.Invoke("ApplySettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the saved message");
+        Assert.IsFalse(app.Get("SettingsMessage").Current.IsOffscreen, "the message row at 900 × 520");
+    }
+
+    [TestMethod]
+    public async Task Settings_ok_apply_cancel_and_defaults()
+    {
+        await using AppDriver app = await StartAsync();
+        await app.OpenSettingsAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Short, "the settings card");
+
+        // OK saves and closes.
+        app.SetValue("ClickDriftField", "40");
+        app.Invoke("OkSettingsButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close after OK");
+        Assert.AreEqual(40, SavedClickDrift(app), "OK saved the click drift");
+
+        // Defaults fills the built-in values but writes nothing; Cancel closes
+        // without saving, so the saved 40 is untouched.
+        await app.OpenSettingsAsync();
+        app.Invoke("DefaultsSettingsButton");
+        Assert.AreEqual("5", app.Value("ClickDriftField"), "Defaults fills the built-in click drift");
+        Assert.AreEqual(40, SavedClickDrift(app), "Defaults writes nothing");
+        app.Invoke("CancelSettingsButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close after Cancel");
+        Assert.AreEqual(40, SavedClickDrift(app), "Cancel writes nothing");
+
+        // A refused value keeps the card open, with its message and the field.
+        await app.OpenSettingsAsync();
+        app.SetValue("TerminalFontSizeField", "99");
+        app.Invoke("OkSettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "font size must be 6–36", Short, "the refusal");
+        Assert.IsTrue(app.IsShown("SettingsCard"), "a refused OK leaves the card open");
+
+        // Apply saves and stays open; Escape then closes.
+        app.SetValue("TerminalFontSizeField", "10");
+        app.Invoke("ApplySettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "saved");
+        Assert.IsTrue(app.IsShown("SettingsCard"), "Apply leaves the card open");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "Escape closes the card");
+
+        static int SavedClickDrift(AppDriver app)
+        {
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath));
+            return document.RootElement.GetProperty("clickDriftPixels").GetInt32();
+        }
+    }
+
+    [TestMethod]
     public async Task The_window_comes_back_where_it_was()
     {
         File.WriteAllText(Path.Combine(_directory, "window.json"), """{"Left":100,"Top":100,"Width":1000,"Height":600,"Maximized":false}""");
@@ -1912,7 +1987,7 @@ public sealed partial class AcceptanceTests
                 await app.OpenSettingsAsync();
                 await AppDriver.WaitAsync(() => app.IsShown("RightClickPastesCheck"), Short, "the settings card");
                 Toggle(app, "RightClickPastesCheck");
-                app.Invoke("SaveSettingsButton");
+                app.Invoke("ApplySettingsButton");
                 await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "right-click paste off");
                 await app.EscapeAsync();
                 await AppDriver.WaitAsync(() => !app.IsShown("RightClickPastesCheck"), Short, "back to the tab");
@@ -1965,7 +2040,7 @@ public sealed partial class AcceptanceTests
                 app.SetValue("WordDelimitersField", " ");
                 Toggle(app, "RightClickPastesCheck");
                 Toggle(app, "EditMultiLinePasteCheck");
-                app.Invoke("SaveSettingsButton");
+                app.Invoke("ApplySettingsButton");
                 await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "saved");
                 using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
                 {
@@ -2860,12 +2935,12 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("TerminalFontSizeField"), Short, "the settings card");
         Assert.AreEqual("10", app.Value("TerminalFontSizeField"));
         app.SetValue("TerminalFontSizeField", "99");
-        app.Invoke("SaveSettingsButton");
+        app.Invoke("ApplySettingsButton");
         await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "font size must be 6–36", Short, "a refused size");
         Assert.IsFalse(File.Exists(app.SettingsPath), "nothing saved");
         app.SetValue("TerminalFontSizeField", "14");
         app.SelectCombo("InterfaceFontCombo", "Consolas");
-        app.Invoke("SaveSettingsButton");
+        app.Invoke("ApplySettingsButton");
         await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "saved");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
         {
@@ -2877,6 +2952,10 @@ public sealed partial class AcceptanceTests
         var text = (TextPattern)app.Get("TerminalFontSizeField").GetCurrentPattern(TextPattern.Pattern);
         // UIA reports the family with Theme.xaml's fallbacks: "Consolas, Consolas, Courier New".
         StringAssert.StartsWith((string)text.DocumentRange.GetAttributeValue(TextPattern.FontNameAttribute), "Consolas,");
+
+        // Apply itself redraws the open terminal at the new size, before the
+        // card closes: fewer columns at 14 pt than at 10 pt.
+        await AppDriver.WaitAsync(() => Grid(app).Columns < atDefault, Short, "the terminal at 14 pt while the card is open");
 
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("TerminalFontSizeField"), Short, "back to the tab");
@@ -2940,7 +3019,7 @@ public sealed partial class AcceptanceTests
                 app.SelectCombo("TabFontWidthCombo", width);
             }
 
-            app.Invoke("SaveSettingsButton");
+            app.Invoke("ApplySettingsButton");
             await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", wait, "the settings saved");
             await app.EscapeAsync();
             await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), wait, "the settings card closed");
@@ -5719,7 +5798,7 @@ public sealed partial class AcceptanceTests
             Toggle(app, "AgentForwardingCheck");
         }
 
-        app.Invoke("SaveSettingsButton");
+        app.Invoke("ApplySettingsButton");
         await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "agent forwarding saved");
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closed");

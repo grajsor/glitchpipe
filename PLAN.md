@@ -984,11 +984,13 @@ current family only; the installed monospace list fills on the dropdown's
 first open. The form's saved-session read uses a stamp cache
 (`SavedSessionStore.LoadIfChanged`) and rereads only when the file changes.
 
-`Save` validates, writes and applies at once: the interface font through the
+`Apply` validates, writes and applies at once: the interface font through the
 dynamic `Mono` resource, the terminal default to every tab without its own,
 the tab title and tab font to every tab (`TabFont`, `TabFontStretch`), copy and
 paste to every tab, the keepalive and compression defaults to the
-next connection. Escape, a click outside the card, or the window moving,
+next connection. `OK` does the same and closes the card. `Defaults` fills the
+built-in values without writing them; Apply or OK then saves them. `Cancel`,
+Escape, a click outside the card, or the window moving,
 resizing, minimizing or losing activation closes it and drops unsaved edits,
 as leaving the page did. A missing or invalid file means the defaults.
 
