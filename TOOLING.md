@@ -161,7 +161,11 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   references them from `Ssh.App` and `Ssh.Tests`. A normal build never builds
   them. To move to a new release (`check-updates.ps1` reports one), set `$Tag`
   and `$Commit` in `external/terminal/build.ps1`, run it, check that the patch
-  still applies, run the whole suite, and commit `bin/`. The script takes about
+  still applies, run the whole suite, and commit `bin/`. The control is linked
+  with Microsoft's PGO profile for the release branch (`$PgoDatabase`, pinned by
+  SHA-256; move it with `$Tag` to the newest `PGODatabase` for that branch), and
+  the script fails if the linker used it for under 90 % of the functions. The
+  script takes about
   three minutes from scratch and needs Visual Studio 2026 with the C++ desktop
   tools, **C++ Universal Windows Platform tools**
   (`Microsoft.VisualStudio.ComponentGroup.UWP.VC`) and **Windows SDK

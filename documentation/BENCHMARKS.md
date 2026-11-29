@@ -78,6 +78,34 @@ noise noted above, so it is recorded as a loss, not rounded into a win. The
 colour CPU is unchanged within noise. The cause is in the native build, not
 in the app's output path; no change was made to `external/terminal/`.
 
+## The control linked with Microsoft's PGO profile (2026-11-29)
+
+The 2026-11-28 loss above had one cause: Microsoft links
+`Microsoft.Terminal.Control.dll` with profile-guided optimisation (it is a
+`PgoTarget` in upstream's `TerminalControl.vcxproj`), and our build did not.
+The profile is public: `Microsoft.Internal.Windows.Terminal.PGODatabase` on
+the same shine-oss feed the restore uses, one per release branch.
+`external/terminal/build.ps1` now pins `1.25.0-2609260059-release-1-25` by
+SHA-256 and links the control with its `tools/x64/Microsoft.Terminal.Control.pgd`
+(99.3 % of the control's functions optimised with profile data; our patch's
+exports are among the few without).
+
+**Native output, in process** (`TerminalNativeTests.Native_output_throughput`,
+`SSH_BENCH=1`): the control alone, no ssh, no fixture; 48 MB of plain lines and
+16 MB of 256-colour SGR text fed in 64 KiB chunks from a worker thread, as the
+reader thread feeds it. The same test DLL with only `Microsoft.Terminal.Control.dll`
+swapped, runs alternated, development machine:
+
+| | Without PGO (the 2026-11-28 build) | With PGO | Change |
+|---|---|---|---|
+| Plain, 5 runs | 155.0–166.7 MB/s, median 159.3; CPU 0.73–0.83 s | 187.4–202.1 MB/s, median 192.6; CPU 0.67–0.73 s | **+21 %** throughput, **−15 %** CPU (median 0.81 → 0.69 s) |
+| Colour, 5 runs | 33.8–36.6 MB/s, median 34.0; CPU 1.05–1.14 s | 42.4–45.0 MB/s, median 43.6; CPU 0.97–1.08 s | **+28 %** throughput, **−10 %** CPU (median 1.08 → 0.97 s) |
+
+This measures the native parse and buffer only, so it is larger than what an
+end-to-end transfer gains (ssh, decryption and the app's decode take their share).
+The end-to-end tables above are re-measured with this build on the WSL box
+(`Terminal_this_app`, `Terminal_keystroke_echo_latency`).
+
 ## PuTTY and SecureCRT (2026-11-20)
 
 All four clients, measured in one sitting with the same harness (server-timed

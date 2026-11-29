@@ -133,6 +133,71 @@ public sealed class TerminalNativeTests
             $"history {history}: empty +{(empty - start) / (1024.0 * 1024):0.0} MB, full +{(full - start) / (1024.0 * 1024):0.0} MB");
     }
 
+    /// <summary>
+    /// The native control's own output cost, without ssh or the fixture: plain
+    /// and 256-colour text fed in 64 KiB chunks from a worker thread, as the
+    /// reader thread feeds it. Compares builds of the DLL (BENCHMARKS.md,
+    /// "Native output").
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Benchmark")]
+    [DataRow("plain")]
+    [DataRow("colour")]
+    public void Native_output_throughput(string kind)
+    {
+        if (Environment.GetEnvironmentVariable("SSH_BENCH") != "1")
+        {
+            Assert.Inconclusive("set SSH_BENCH=1");
+        }
+
+        var text = new System.Text.StringBuilder();
+        if (kind == "plain")
+        {
+            for (int i = 0; text.Length < 48 * 1024 * 1024; i++)
+            {
+                text.Append(i).Append(" the quick brown fox jumps over the lazy dog 0123456789 abcdefghijklmnopqrstuvwxyz\r\n");
+            }
+        }
+        else
+        {
+            for (int i = 0; text.Length < 16 * 1024 * 1024; i++)
+            {
+                text.Append("\u001b[38;5;").Append(i % 256).Append('m').Append(i).Append(" coloured \u001b[48;5;")
+                    .Append((i * 7) % 256).Append("mword\u001b[0m \u001b[1;3").Append(i % 8).Append("mbold\u001b[0m\r\n");
+            }
+        }
+
+        string all = text.ToString();
+        var chunks = new List<string>();
+        for (int at = 0; at < all.Length; at += 64 * 1024)
+        {
+            chunks.Add(all.Substring(at, Math.Min(64 * 1024, all.Length - at)));
+        }
+
+        using var host = Host.Start(9_001);
+        host.Output("warm up\r\n");
+        WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
+        GC.Collect();
+        using Process self = Process.GetCurrentProcess();
+        TimeSpan cpuBefore = self.TotalProcessorTime;
+        var watch = Stopwatch.StartNew();
+        var worker = new Thread(() =>
+        {
+            foreach (string chunk in chunks)
+            {
+                host.OutputHere(chunk);
+            }
+        });
+        worker.Start();
+        worker.Join();
+        watch.Stop();
+        self.Refresh();
+        double cpu = (self.TotalProcessorTime - cpuBefore).TotalSeconds;
+        double mb = all.Length / (1024.0 * 1024);
+        TestContext.WriteLine(
+            $"native {kind}: {mb:0} MB in {watch.Elapsed.TotalSeconds:0.000} s, {mb / watch.Elapsed.TotalSeconds:0.0} MB/s, CPU {cpu:0.00} s");
+    }
+
     [TestMethod]
     [DataRow(9_001)]
     [DataRow(TerminalNative.MaxHistory)]
@@ -370,6 +435,9 @@ public sealed class TerminalNativeTests
         public void Invoke(Action action) => _dispatcher.Invoke(action);
 
         public void Output(string text) => _dispatcher.Invoke(() => _connection.Raise(text));
+
+        /// <summary>Raises the output on the calling thread, as the app's reader thread does.</summary>
+        public void OutputHere(string text) => _connection.Raise(text);
 
         public void DoubleClick(int x, int y)
         {

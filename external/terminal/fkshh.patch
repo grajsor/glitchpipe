@@ -144,6 +144,19 @@ index 60ce76f..4b0289f 100644
 +  FkshhSetHistorySize
 +  FkshhSetSnapOnInput
 +  FkshhSetWordDelimiters
+diff --git a/src/cascadia/TerminalControl/dll/TerminalControl.vcxproj b/src/cascadia/TerminalControl/dll/TerminalControl.vcxproj
+index 2af748b..a5611fe 100644
+--- a/src/cascadia/TerminalControl/dll/TerminalControl.vcxproj
++++ b/src/cascadia/TerminalControl/dll/TerminalControl.vcxproj
+@@ -104,6 +104,8 @@
+       -->
+       <AdditionalOptions Condition="'$(Platform)'=='Win32'">/INCLUDE:_DllMain@12 %(AdditionalOptions)</AdditionalOptions>
+       <AdditionalOptions Condition="'$(Platform)'!='Win32'">/INCLUDE:DllMain %(AdditionalOptions)</AdditionalOptions>
++      <!-- fkshh: Microsoft's PGO profile for this DLL, from external/terminal/build.ps1 (only this link). -->
++      <AdditionalOptions Condition="'$(FkshhPgd)'!=''">/USEPROFILE:PGD=$(FkshhPgd) %(AdditionalOptions)</AdditionalOptions>
+ 
+       <Reference>
+         <!-- Do not propagate microsoft.ui.xaml upwards as a private dependency. -->
 diff --git a/src/cascadia/TerminalCore/Terminal.hpp b/src/cascadia/TerminalCore/Terminal.hpp
 index f333054..474e67c 100644
 --- a/src/cascadia/TerminalCore/Terminal.hpp
