@@ -1,0 +1,86 @@
+#!/bin/sh
+# install.sh - the Forgejo runner on the CI container (FIXTURE_HOST), as root.
+# Idempotent: run it again after changing anything in ci/runner/.
+#
+#   scp -r ci/runner root@FIXTURE_HOST:/root/shh-ci && ssh root@FIXTURE_HOST sh /root/shh-ci/install.sh
+#
+# The runner is only an SSH gateway to the build VM: jobs run as the
+# unprivileged user "runner" on this container (host executor, label
+# build-vm:host) and never touch the test fixture under /srv/shh.
+#
+# The runner's identity comes from the repo's Settings > Actions > Runners >
+# Create new runner, which shows a UUID and a token. Put them, once, in
+#   /etc/forgejo-runner/uuid    (the UUID; not secret)
+#   /etc/forgejo-runner/token   (the token; root only, mode 600)
+# and run this script again. systemd hands the token to the service as a
+# credential; it is never in the runner's own files.
+set -eu
+
+VERSION=13.2.2
+BIN=/usr/local/bin/forgejo-runner
+HOME_DIR=/var/lib/forgejo-runner
+ETC=/etc/forgejo-runner
+LIB=/usr/local/lib/shh-ci
+HERE=$(cd "$(dirname "$0")" && pwd)
+
+apt-get update -q >/dev/null
+apt-get install -y -q git curl jq openssh-client nodejs >/dev/null
+
+if ! id runner >/dev/null 2>&1; then
+    useradd --system --home-dir "$HOME_DIR" --create-home --shell /bin/sh runner
+fi
+
+if ! "$BIN" --version 2>/dev/null | grep -q "$VERSION"; then
+    tmp=$(mktemp -d)
+    url="https://code.forgejo.org/forgejo/runner/releases/download/v$VERSION/forgejo-runner-$VERSION-linux-amd64"
+    curl -fsSL -o "$tmp/forgejo-runner-$VERSION-linux-amd64" "$url"
+    curl -fsSL -o "$tmp/sum" "$url.sha256"
+    (cd "$tmp" && sha256sum -c sum)
+    install -m 755 "$tmp/forgejo-runner-$VERSION-linux-amd64" "$BIN"
+    rm -rf "$tmp"
+fi
+
+install -d -o runner -g runner -m 700 "$HOME_DIR" "$HOME_DIR/.ssh" "$HOME_DIR/work"
+install -d -o root -g root -m 700 "$ETC"
+
+# The VM login: runner's own key, and the VM's host key pinned from the repo.
+if [ ! -f "$HOME_DIR/.ssh/id_ed25519" ]; then
+    su runner -c "ssh-keygen -q -t ed25519 -N '' -C 'shh-ci-runner' -f $HOME_DIR/.ssh/id_ed25519"
+fi
+cat > "$HOME_DIR/.ssh/config" <<'EOF'
+Host build-vm
+    HostName BUILD_VM_HOST
+    User test
+    IdentityFile ~/.ssh/id_ed25519
+    IdentitiesOnly yes
+    BatchMode yes
+    StrictHostKeyChecking yes
+    ConnectTimeout 15
+    ServerAliveInterval 30
+EOF
+install -o runner -g runner -m 644 "$HERE/vm_known_hosts" "$HOME_DIR/.ssh/known_hosts"
+chown runner:runner "$HOME_DIR/.ssh/config"
+chmod 600 "$HOME_DIR/.ssh/config"
+
+# The job's steps run this copy, not one from the repository, so a branch's
+# workflow file cannot change what the gateway does.
+install -d -m 755 "$LIB"
+if [ -f "$HERE/gate.sh" ]; then
+    install -m 755 "$HERE/gate.sh" "$LIB/gate.sh"
+fi
+
+install -m 644 "$HERE/forgejo-runner.service" /etc/systemd/system/forgejo-runner.service
+systemctl daemon-reload
+if [ -s "$ETC/uuid" ] && [ -s "$ETC/token" ]; then
+    chmod 600 "$ETC/token"
+    sed "s/@UUID@/$(tr -d ' \r\n' < "$ETC/uuid")/" "$HERE/config.yml" > "$HOME_DIR/config.yml"
+    chown runner:runner "$HOME_DIR/config.yml"
+    chmod 644 "$HOME_DIR/config.yml"
+    systemctl enable forgejo-runner >/dev/null 2>&1
+    systemctl restart forgejo-runner
+    echo "runner: $(systemctl is-active forgejo-runner)"
+else
+    echo "no runner identity yet: put the UUID in $ETC/uuid and the token in $ETC/token, then run this again."
+fi
+printf '%s\n' 'VM key (in C:\ProgramData\ssh\administrators_authorized_keys on the VM):'
+cat "$HOME_DIR/.ssh/id_ed25519.pub"
