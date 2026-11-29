@@ -322,13 +322,22 @@ is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent` pipe, or none).
 The clipboard is snapshotted around the tests that use it.
 
 Modifier chords (`Ctrl+Shift+T`, `Ctrl+Shift+V`, `Ctrl+Shift+PageUp/PageDown`)
-are pressed by `AppDriver.ChordAsync` without OS input: the test thread is
-attached to the app UI thread with `AttachThreadInput`, its keyboard state is
-set to the modifiers, the key is posted to the window that has the focus while
-attached (the terminal when it has it), and the state and attachment are
-always cleared in `finally`. `HoldModifiersAsync` exposes the same held-state
-window for a gesture such as a Shift+double-click; `ModifiersClear` proves the
-state was released. `Ctrl+Shift+PageUp/PageDown` are deliberately left
+are pressed by `AppDriver.ChordAsync` without OS input: one dedicated thread
+attaches to the app UI thread with `AttachThreadInput`, sets its keyboard state,
+posts the key-down and key-up to the window that has the focus (the terminal
+when it has it), and keeps the modifiers set until the caller's `until`
+condition says the app handled the key. Before the chord key it also posts the
+modifier keys themselves to that window: the app's thread filter sees a chord
+before WPF's input manager has refreshed its modifier state, and the posted
+modifier messages make that state current. It then waits for the app's
+`SSH_KEY_TRACE` line and sends a synchronous `WM_NULL` to the app window, so the
+key's handler has finished before the state is reset and the attachment is
+dropped. All of that stays on that thread: an `await` between the attach and
+the post can resume on another pool thread, where the keyboard state and the
+attachment do not exist. `HoldModifiersAsync` takes the same shape for a
+synchronous gesture (the Shift+double-click test uses `Term.DoubleClickNow`)
+and waits for its own condition (the clipboard change). `ModifiersClear` proves
+the state was released. `Ctrl+Shift+PageUp/PageDown` are deliberately left
 unhandled by the terminal's navigation-key filter so WPF sees them. This works
 on the locked desktop; no `SendInput` or `keybd_event` is used.
 

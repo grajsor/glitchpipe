@@ -1006,7 +1006,11 @@ public sealed partial class AcceptanceTests
                 "one notch down is still scrolled back");
 
             SetClipboardText("pasted-$((6*7))");
-            await app.ChordAsync(0x56, ctrl: true, shift: true); // Ctrl+Shift+V
+            await app.ChordAsync(
+                0x56,
+                ctrl: true,
+                shift: true,
+                until: () => app.Get("ScrollSeam").Current.HelpText == "terminal"); // Ctrl+Shift+V
             await AppDriver.WaitAsync(
                 () => app.Get("ScrollSeam").Current.HelpText == "terminal",
                 Short,
@@ -1018,7 +1022,10 @@ public sealed partial class AcceptanceTests
                 await page.WheelAsync(up: true, ctrl: false);
             }
 
-            await app.ChordAsync(0x2D, shift: true); // Shift+Insert
+            await app.ChordAsync(
+                0x2D,
+                shift: true,
+                until: () => app.Get("ScrollSeam").Current.HelpText == "terminal"); // Shift+Insert
             await AppDriver.WaitAsync(
                 () => app.Get("ScrollSeam").Current.HelpText == "terminal",
                 Short,
@@ -1031,8 +1038,8 @@ public sealed partial class AcceptanceTests
             }
 
             string scrolled = app.Get("ScrollSeam").Current.HelpText;
-            await app.ChordAsync(0x43, ctrl: true, shift: true); // Ctrl+Shift+C
-            await app.ChordAsync(0x10, shift: true); // Shift alone
+            await app.ChordAsync(0x43, ctrl: true, shift: true, until: () => true); // Ctrl+Shift+C
+            await app.ChordAsync(0x10, shift: true, until: () => true); // Shift alone
             Assert.AreEqual(scrolled, app.Get("ScrollSeam").Current.HelpText, "copy and Shift do not move the view");
 
             await app.OpenSettingsAsync();
@@ -1046,7 +1053,12 @@ public sealed partial class AcceptanceTests
                 await page.WheelAsync(up: true, ctrl: false);
             }
 
-            await app.ChordAsync(0x56, ctrl: true, shift: true);
+            SetClipboardText("kept-scroll-$((4*4))");
+            await app.ChordAsync(
+                0x56,
+                ctrl: true,
+                shift: true,
+                until: () => page.Text().Contains("kept-scroll-$((4*4))", StringComparison.Ordinal));
             await Task.Delay(300);
             Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal), "off: a paste keeps the view");
             await page.CtrlAsync('U');
@@ -1292,7 +1304,10 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("kept-2", ClipboardText(), "a plain double-click does not copy");
             Assert.AreEqual(string.Empty, page.SelectionText(), "a plain double-click does not select");
 
-            await app.HoldModifiersAsync(() => page.DoubleClickAsync(x, y, shift: true), shift: true);
+            await app.HoldModifiersAsync(
+                () => page.DoubleClickNow(x, y, shift: true),
+                until: () => ClipboardText() == "gamma",
+                shift: true);
             await AppDriver.WaitAsync(() => ClipboardText() == "gamma", Short, "Shift+double-click copies gamma");
             Assert.AreEqual("gamma", page.SelectionText());
             Assert.AreEqual(before + 4, Occurrences(page.Text(), "^[[<0;"), "the selection was not reported to the program");
@@ -1412,8 +1427,12 @@ public sealed partial class AcceptanceTests
                 await page.WheelAsync(up: true, ctrl: false);
             }
 
-            SetClipboardText("x");
-            await app.ChordAsync(0x56, ctrl: true, shift: true);
+            SetClipboardText("alt-paste-$((3*3))");
+            await app.ChordAsync(
+                0x56,
+                ctrl: true,
+                shift: true,
+                until: () => page.Text().Contains("alt-paste-$((3*3))", StringComparison.Ordinal));
             await Task.Delay(300);
             await page.RunAsync("printf '\\e[?1049l'");
             StringAssert.StartsWith(app.Text("StatusLine"), "connected");
@@ -1570,10 +1589,18 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         Assert.AreEqual(1, app.Pills().Length, "one tab");
 
-        await app.ChordAsync(0x54, ctrl: true, shift: true); // Ctrl+Shift+T
+        await app.ChordAsync(
+            0x54,
+            ctrl: true,
+            shift: true,
+            until: () => app.Pills().Length == 2); // Ctrl+Shift+T
         await WaitChordAsync(app, () => app.Pills().Length == 2, "the chord opened a tab");
 
-        await app.ChordAsync(0x57, ctrl: true, shift: true); // Ctrl+Shift+W
+        await app.ChordAsync(
+            0x57,
+            ctrl: true,
+            shift: true,
+            until: () => app.Pills().Length == 1 || app.IsShown("ConfirmCancelButton")); // Ctrl+Shift+W
         await WaitChordAsync(
             app,
             () => app.Pills().Length == 1 || app.IsShown("ConfirmCancelButton"),
@@ -1622,7 +1649,11 @@ public sealed partial class AcceptanceTests
         await first.MouseAsync(Term.WmLButtonDown, 20, 20, 1);
         await first.MouseAsync(Term.WmLButtonUp, 20, 20, 0);
         await AppDriver.WaitAsync(() => app.FocusedHwnd() == first.Hwnd, Short, "the terminal has the keyboard");
-        await app.ChordAsync(0x22, ctrl: true, shift: true); // PageDown
+        await app.ChordAsync(
+            0x22,
+            ctrl: true,
+            shift: true,
+            until: () => string.Join(",", app.PillNames()) == "b tab,a tab,c tab"); // PageDown
         await AppDriver.WaitAsync(
             () => string.Join(",", app.PillNames()) == "b tab,a tab,c tab",
             Short,
@@ -1632,7 +1663,11 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(app.Pills()[1]);
         app.Window.SetFocus();
         await Task.Delay(100);
-        await app.ChordAsync(0x21, ctrl: true, shift: true); // PageUp
+        await app.ChordAsync(
+            0x21,
+            ctrl: true,
+            shift: true,
+            until: () => string.Join(",", app.PillNames()) == "a tab,b tab,c tab"); // PageUp
         await Task.Delay(500);
         TestContext.WriteLine($"after PageUp: {string.Join(",", app.PillNames())}, active status {string.Join(",", app.Pills().Select(p => p.Current.ItemStatus))}");
         await AppDriver.WaitAsync(
@@ -1641,7 +1676,7 @@ public sealed partial class AcceptanceTests
             "PageUp restores the order");
 
         AppDriver.Click(app.Pills()[0]);
-        await app.ChordAsync(0x21, ctrl: true, shift: true);
+        await app.ChordAsync(0x21, ctrl: true, shift: true, until: () => true);
         await Task.Delay(200);
         Assert.AreEqual("a tab,b tab,c tab", string.Join(",", app.PillNames()), "PageUp at the left end changes nothing");
     }
@@ -1654,7 +1689,15 @@ public sealed partial class AcceptanceTests
         {
             string before = page.Text();
             SetClipboardText(new string('x', 2 * 1024 * 1024));
-            await app.ChordAsync(0x56, ctrl: true, shift: true); // Ctrl+Shift+V
+            await AppDriver.WaitAsync(
+                () => ClipboardText() is { Length: 2 * 1024 * 1024 },
+                Short,
+                "the 2 MiB clipboard payload before the paste");
+            await app.ChordAsync(
+                0x56,
+                ctrl: true,
+                shift: true,
+                until: () => app.IsShown("ConfirmText")); // Ctrl+Shift+V
             await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the huge-paste question");
             StringAssert.StartsWith(app.Text("ConfirmText"), "paste 2.0 MiB (");
             await app.WaitFocusAsync("ConfirmCancelButton", "Cancel is the default");
@@ -1666,7 +1709,11 @@ public sealed partial class AcceptanceTests
             await page.RunAsync(
                 "stty -icanon -echo min 1; echo ready-$((2+2)); timeout --foreground 30 head -c 2097152 | wc -c | sed 's/^ */got-/'; stty sane");
             await page.WaitForAsync("ready-4");
-            await app.ChordAsync(0x56, ctrl: true, shift: true);
+            await app.ChordAsync(
+                0x56,
+                ctrl: true,
+                shift: true,
+                until: () => app.IsShown("ConfirmText"));
             await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the huge-paste question again");
             StringAssert.StartsWith(app.Text("ConfirmText"), "paste 2.0 MiB (");
             app.ConfirmYes();
