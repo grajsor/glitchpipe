@@ -215,6 +215,35 @@ public sealed class ScopedAgentTests
         Assert.AreEqual(0, calls);
     }
 
+    [TestMethod]
+    public async Task A_pending_read_async_completes_on_an_answer_and_on_end()
+    {
+        var answer = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var stream = new ScopedAgentStream([One], _ => answer.Task);
+        byte[] buffer = new byte[64];
+        Task<int> first = stream.ReadAsync(buffer, 0, buffer.Length);
+        Assert.IsFalse(first.IsCompleted, "nothing is queued yet");
+        stream.Write(SignRequest(One));
+        answer.SetResult([14, 7]);
+        int count = await first.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsTrue(count >= 4);
+        Assert.AreEqual(2u, BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(0, 4)));
+        Assert.AreSequenceEqual(new byte[] { 14, 7 }, buffer.AsSpan(4, 2).ToArray());
+
+        Task<int> second = stream.ReadAsync(new byte[16], 0, 16);
+        Assert.IsFalse(second.IsCompleted, "the next read waits for an answer");
+        stream.Dispose();
+        Assert.AreEqual(0, await second.WaitAsync(TimeSpan.FromSeconds(5)), "the end releases the read");
+
+        using var quiet = new ScopedAgentStream([One], _ => Task.FromResult<byte[]>([5]));
+        using var stop = new CancellationTokenSource();
+        Task<int> third = quiet.ReadAsync(new byte[16], 0, 16, stop.Token);
+        Assert.IsFalse(third.IsCompleted);
+        stop.Cancel();
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(
+            async () => await third.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
     /// <summary>
     /// SSH.NET hands the server's agent requests to this stream from the
     /// connection's receive thread. Waiting there for the agent (a key that

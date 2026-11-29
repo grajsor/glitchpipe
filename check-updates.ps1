@@ -3,7 +3,8 @@
 #
 # Read-only: it restores the solution (into obj/) and queries the network, and
 # writes nothing else. Reports a newer .NET SDK, a newer WindowsDesktop (WPF)
-# runtime pack, outdated NuGet packages, a newer stable microsoft/terminal
+# runtime pack, outdated NuGet packages, a newer stable SSH.NET release than
+# the base in external/sshnet/build.ps1, a newer stable microsoft/terminal
 # release than the one external/terminal is built from, a stable
 # BenchmarkDotNet, and the state of dotnet/wpf#11842 (why
 # IncludeAllContentForSelfExtract is needed).
@@ -196,6 +197,32 @@ try {
 }
 catch {
     Unknown "could not list packages (run .\build.ps1 once so obj/ exists): $($_.Exception.Message)"
+}
+
+# --- SSH.NET (external/sshnet) ---------------------------------------------
+# The package is built here from a pinned upstream base plus fkshh.patch, so
+# nuget.org's stable versions are the upstream signal, not a package update.
+Heading 'SSH.NET (upstream)'
+try {
+    $script = Join-Path $root 'external\sshnet\build.ps1'
+    $m = [regex]::Match((Get-Content $script -Raw), "\`$Version\s*=\s*'([^']+)'")
+    if (-not $m.Success) { throw "no `$Version in $script" }
+    $pinnedText = $m.Groups[1].Value
+    $pinned = [version](($pinnedText -split '-')[0])
+    Note "pinned base $pinned (package $pinnedText)"
+    $versions = (Get-Json 'https://api.nuget.org/v3-flatcontainer/ssh.net/index.json').versions
+    $stable = @(Get-StableVersions $versions)
+    if (-not $stable.Count) { throw 'nuget.org has no stable SSH.NET version' }
+    $latest = $stable[-1]
+    Note "nuget.org has $latest"
+    if ([version]$latest -gt $pinned) {
+        Want "SSH.NET $latest is out: move `$Commit in external\sshnet\build.ps1 to its tag, check fkshh.patch still applies, and bump to $latest-fkshh.1 in the three pins (build.ps1 `$Version, version.json in the patch, Ssh.App.csproj)"
+    } else {
+        Ok "$pinned is the latest stable release"
+    }
+}
+catch {
+    Unknown "could not check SSH.NET: $($_.Exception.Message)"
 }
 
 # --- The terminal control (external/terminal) --------------------------------

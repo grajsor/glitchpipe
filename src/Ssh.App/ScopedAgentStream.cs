@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace Ssh.App;
 
@@ -17,6 +18,7 @@ public sealed class ScopedAgentStream : Stream
     private readonly object _gate = new();
     private readonly List<byte> _incoming = [];
     private readonly List<byte[]> _outgoing = [];
+    private readonly SemaphoreSlim _signal = new(0);
     private bool _ended;
 
     // Set while a worker answers the queued frames; at most one runs, so the
@@ -128,7 +130,7 @@ public sealed class ScopedAgentStream : Stream
                 }
             }
 
-            await Task.Delay(5, cancellationToken).ConfigureAwait(false);
+            await _signal.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -144,7 +146,7 @@ public sealed class ScopedAgentStream : Stream
                 }
             }
 
-            await Task.Delay(5, cancellationToken).ConfigureAwait(false);
+            await _signal.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -161,6 +163,7 @@ public sealed class ScopedAgentStream : Stream
         {
             _ended = true;
             Monitor.PulseAll(_gate);
+            _signal.Release();
         }
 
         base.Dispose(disposing);
@@ -187,6 +190,7 @@ public sealed class ScopedAgentStream : Stream
                     _incoming.Clear();
                     _outgoing.Clear();
                     Monitor.PulseAll(_gate);
+                    _signal.Release();
                     return;
                 }
 
@@ -196,6 +200,7 @@ public sealed class ScopedAgentStream : Stream
                     _processing = false;
                     _incoming.Clear();
                     Monitor.PulseAll(_gate);
+                    _signal.Release();
                     return;
                 }
 
@@ -225,6 +230,7 @@ public sealed class ScopedAgentStream : Stream
                 {
                     _outgoing.Add(FrameAnswer(answer));
                     Monitor.PulseAll(_gate);
+                    _signal.Release();
                 }
             }
         }

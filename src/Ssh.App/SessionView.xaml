@@ -405,7 +405,7 @@
                                        MinHeight="18"
                                        TextWrapping="Wrap"
                                        Style="{StaticResource Message}"
-                                       automation:AutomationProperties.AutomationId="MessageLine"
+                                       automation:AutomationProperties.AutomationId="MessageLine" automation:AutomationProperties.LiveSetting="Polite"
                                        Text="" />
                         </StackPanel>
                     </Border>

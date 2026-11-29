@@ -254,6 +254,29 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     public bool IsConnected => _connected;
 
+    /// <summary>The SSH terminal is showing, connected or after the connection was lost.</summary>
+    internal bool TerminalShowing => _terminal is not null;
+
+    /// <summary>The terminal has a selection the Copy item can take.</summary>
+    internal bool TerminalHasSelection => _terminal is not null && TerminalNative.IsSelectionActive(_terminal);
+
+    internal void CopySelectionFromMenu() => CopySelection("tab-menu");
+
+    internal void PasteFromMenu() => Paste();
+
+    /// <summary>Repairs a garbled screen and empties the scrollback; nothing goes to the server.</summary>
+    internal void ResetScreen()
+    {
+        if (_terminal is null)
+        {
+            return;
+        }
+
+        _bridge.Reset();
+        SetStatus("screen reset", OkBrush);
+        FocusTerminal();
+    }
+
     /// <summary>New normal-screen output arrived while this tab was not active.</summary>
     public bool HasActivity
     {
@@ -3502,6 +3525,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         MessageText.Text = text;
         MessageText.Foreground = brush;
+        if (!string.Equals(color, "Dim", StringComparison.Ordinal))
+        {
+            Live.Announce(MessageText);
+        }
     }
 
     private void SetBadge(string text, Brush brush)

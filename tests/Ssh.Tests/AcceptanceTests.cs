@@ -2091,6 +2091,23 @@ public sealed partial class AcceptanceTests
             sessions = new[] { new { name, folder, host = FixtureHost.Address, port = 2222, user, auth, keyPath, terminal } },
         });
 
+    private static string TwoSessions(string first, string second)
+    {
+        object Session(string name) => new
+        {
+            name,
+            folder = "",
+            host = FixtureHost.Address,
+            port = 2222,
+            user = "sshtest",
+            auth = "key",
+            keyPath = Out("client_ed25519"),
+            terminal = "xterm-256color",
+        };
+
+        return JsonSerializer.Serialize(new { version = 2, sessions = new[] { Session(first), Session(second) } });
+    }
+
     private static async Task AcceptHostKeyAsync(AppDriver app)
     {
         if (await app.WaitDialogAsync(Short) is { } dialog && AppDriver.DialogText(dialog).Contains("first connection to", StringComparison.Ordinal))
@@ -2411,6 +2428,301 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneFolderedSession);
         await using AppDriver app = await StartAsync();
         await ClicksInOwnPopupsKeepThemOpenAsync(app);
+    }
+
+    /// <summary>The window's tab menu, opened from its header button.</summary>
+    private static async Task<(IntPtr Handle, AutomationElement Root, string[] Items)> TabMenuAsync(AppDriver app)
+    {
+        IntPtr[] before = app.TopLevelWindows();
+        app.Invoke("TabMenuButton");
+        IntPtr menu = await NewWindowAsync(app, before, "the tab menu");
+        AutomationElement root = AutomationElement.FromHandle(menu);
+        string[] items = [.. root
+            .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem))
+            .Cast<AutomationElement>()
+            .Select(item => item.Current.Name)];
+        return (menu, root, items);
+    }
+
+    private static async Task CloseTabMenuAsync(AppDriver app, IntPtr menu)
+    {
+        await AppDriver.EscapeWindowAsync(menu);
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "Escape closes the tab menu");
+    }
+
+    [TestMethod]
+    public async Task The_tab_menu_acts_on_the_active_tab()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the first tab connects");
+        await app.OpenSavedInNewTabAsync("b");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the second tab connects");
+
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "Duplicate Tab adds a third tab");
+        Assert.AreEqual("b", AppDriver.PillText(app.Pills()[2]).Split(' ')[0], "the third tab duplicates the active b");
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes before its action");
+
+        Term page = await app.ActiveTerminalAsync();
+        IntPtr[] beforeMenu = app.TopLevelWindows();
+        app.BringToFront();
+        AutomationElement tabMenuButton = app.Get("TabMenuButton");
+        Assert.IsTrue(tabMenuButton.Current.IsKeyboardFocusable, $"the tab menu button is focusable (enabled={tabMenuButton.Current.IsEnabled}, offscreen={tabMenuButton.Current.IsOffscreen}, type={tabMenuButton.Current.ControlType.ProgrammaticName}, bounds={tabMenuButton.Current.BoundingRectangle})");
+        tabMenuButton.SetFocus();
+        await app.KeyAsync(0x0D);
+        AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
+        Assert.IsNotNull(duplicate, "Enter opens the tab menu");
+        IntPtr keyboardMenu = await NewWindowAsync(app, beforeMenu, "the keyboard-opened tab menu");
+        await AppDriver.EscapeWindowAsync(keyboardMenu);
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(keyboardMenu), Short, "Escape closes the keyboard-opened menu");
+        await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "Escape returns the keyboard to the terminal");
+
+        // Activate a, then close it from the menu: a is gone and b's tabs remain.
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a active");
+        (menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Close Tab", Short));
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmYesButton"), Short, "closing a connected tab asks");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a is closed");
+        Assert.IsTrue(app.Pills().All(pill => AppDriver.PillText(pill).Split(' ')[0] == "b"), "only b's tabs remain");
+    }
+
+    [TestMethod]
+    public async Task The_tab_menu_shows_only_what_applies()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+
+        (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
+        Assert.AreEqual("Paste|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "the connected tab's items");
+        int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
+        Assert.AreEqual(2, separators, "separators around Reset");
+        await CloseTabMenuAsync(app, menu);
+
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("printf 'MenuCopyWord\\n'");
+        await page.WaitForAsync("MenuCopyWord");
+        (double x, double y) = page.CellCenter("MenuCopyWord", 3);
+        await page.DoubleClickAsync(x, y);
+        (menu, _, items) = await TabMenuAsync(app);
+        Assert.AreEqual("Copy|Paste|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "a selection adds Copy");
+        await CloseTabMenuAsync(app, menu);
+
+        app.Invoke("NewTabButton");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a new unconnected tab");
+        (menu, _, items) = await TabMenuAsync(app);
+        Assert.AreEqual("Duplicate Tab|Close Tab", string.Join('|', items), "the connect form has only the tab items");
+        await CloseTabMenuAsync(app, menu);
+
+        app.SelectCombo("ProtocolCombo", "rdp");
+        (menu, _, items) = await TabMenuAsync(app);
+        Assert.AreEqual("Duplicate Tab|Close Tab", string.Join('|', items), "an RDP tab has only the tab items");
+        await CloseTabMenuAsync(app, menu);
+    }
+
+    [TestMethod]
+    public async Task The_tab_menu_copies_and_pastes()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("printf 'MenuCopyWord\\n'");
+        await page.WaitForAsync("MenuCopyWord");
+        (double x, double y) = page.CellCenter("MenuCopyWord", 3);
+        await page.DoubleClickAsync(x, y);
+        DataObject? clipboard = SnapshotClipboard();
+        try
+        {
+            SetClipboardText("ssh-menu-sentinel");
+
+            (IntPtr menu, _, _) = await TabMenuAsync(app);
+            AppDriver.Click(await app.WaitMenuItemAsync("Copy", Short));
+            string? copied = null;
+            await AppDriver.WaitAsync(() => (copied = ClipboardText()) is { } text && text != "ssh-menu-sentinel", Short, "Copy from the menu");
+            Assert.AreEqual("MenuCopyWord", copied!.Trim());
+            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Copy");
+
+            SetClipboardText("echo menu-paste-$((8+8))");
+            (menu, _, _) = await TabMenuAsync(app);
+            AppDriver.Click(await app.WaitMenuItemAsync("Paste", Short));
+            await page.WaitForAsync("echo menu-paste-$((8+8))");
+            await page.EnterAsync();
+            await page.WaitForAsync("menu-paste-16");
+            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Paste");
+        }
+        finally
+        {
+            RestoreClipboard(clipboard);
+        }
+    }
+
+    [TestMethod]
+    public async Task Field_edges_meet_non_text_contrast()
+    {
+        await using AppDriver app = await StartAsync();
+        app.Get("ProtocolCombo").SetFocus();
+        (int width, int height, IReadOnlyList<string> pixels) = app.ElementPixels(app.Get("UserField"));
+        Assert.AreEqual("#626B7D", pixels[((height / 2) * width)], "the unfocused field edge is FieldLine");
+        app.Get("UserField").SetFocus();
+        (width, height, pixels) = app.ElementPixels(app.Get("UserField"));
+        Assert.AreNotEqual("#626B7D", pixels[((height / 2) * width)], "the focused field keeps its focus colour");
+    }
+
+    [TestMethod]
+    public async Task A_form_error_reaches_the_message_line()
+    {
+        await using AppDriver app = await StartAsync();
+        app.SetValue("TargetField", "example");
+        app.SetValue("PortField", "0");
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine").StartsWith("port must be", StringComparison.Ordinal),
+            Short,
+            "the form's port error");
+    }
+
+    [TestMethod]
+    public async Task Focus_returns_after_a_question_or_a_notice()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        await using (AppDriver app = await StartAsync())
+        {
+            await app.OpenSavedAsync("a");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+            Term first = await app.ActiveTerminalAsync();
+            await app.ChordAsync(0x57, ctrl: true, shift: true);
+            _ = await app.WaitConfirmAsync();
+            app.ConfirmCancel();
+            await AppDriver.WaitAsync(() => app.FocusedHwnd() == first.Hwnd, Short, "Cancel returns the keyboard");
+
+            await app.OpenSavedInNewTabAsync("b");
+            await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects");
+            await app.ChordAsync(0x57, ctrl: true, shift: true);
+            _ = await app.WaitConfirmAsync();
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "b closes");
+            Term remaining = await app.ActiveTerminalAsync();
+            await AppDriver.WaitAsync(() => app.FocusedHwnd() == remaining.Hwnd, Short, "Yes returns the keyboard to the remaining tab");
+        }
+
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"),
+            JsonSerializer.Serialize(new
+            {
+                version = 2,
+                sessions = new[]
+                {
+                    new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                    new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                },
+            }));
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer");
+            AutomationElement row = app.DrawerSessionRow("a") ?? throw new InvalidOperationException("the a row");
+            ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            row.SetFocus();
+            await app.DrawerMenuAsync("a", "Delete");
+            await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionCancel"), Short, "the delete question");
+            app.Invoke("DrawerQuestionCancel");
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("a")?.Current.HasKeyboardFocus == true, Short, "Cancel returns the keyboard to the row");
+            await app.KeyAsync(0x28);
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("b")?.Current.HasKeyboardFocus == true, Short, "Down moves the selection");
+
+            await app.DrawerMenuAsync("a", "Delete");
+            await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionYes"), Short, "the delete question again");
+            app.Invoke("DrawerQuestionYes");
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("a") is null, Short, "a is deleted");
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("b")?.Current.HasKeyboardFocus == true, Short, "Delete keeps the keyboard in the tree");
+        }
+
+        string crashDirectory = Path.Combine(_directory, "crash");
+        await using (AppDriver crashed = await StartAsync(new Dictionary<string, string> { ["SSH_TEST_CRASH"] = "ui", ["SSH_CRASH_DIR"] = crashDirectory }))
+        {
+            await AppDriver.WaitAsync(() => crashed.HasExited, TimeSpan.FromSeconds(10), "the crash to end the app");
+        }
+
+        await using (AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_CRASH_DIR"] = crashDirectory }))
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the crash notice");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the notice action dismisses it");
+            await WaitHostFieldFocusAsync(app);
+        }
+    }
+
+    [TestMethod]
+    public async Task Reset_screen_and_scrollback_repairs_the_terminal()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+
+        await page.RunAsync("seq 1 3000; echo flood-$((3+3))");
+        await page.WaitForAsync("flood-6");
+        await page.RunAsync("printf '\\e(0'; printf '\\e[?1h'");
+        StringAssert.Contains(page.Text(), "2999", "the history holds the flood");
+
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Reset Screen and Scrollback", Short));
+        await AppDriver.WaitAsync(() => app.Text("StatusLine") == "screen reset", Short, "the reset status");
+        await AppDriver.WaitAsync(() => !page.Text().Contains("2999", StringComparison.Ordinal), Short, "the flood is gone");
+        Assert.IsFalse(page.Text().Contains("17", StringComparison.Ordinal), "the reset emptied the scrollback");
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Reset");
+
+        await page.RunAsync("echo ok-$((6*7))");
+        await page.WaitForAsync("ok-42");
+        await page.KeyAsync(0x26, 0x48, extended: true);
+        await page.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => page.Text().Split("ok-42", StringSplitOptions.None).Length >= 3,
+            Short,
+            "Up recalls the echo in normal cursor mode");
+    }
+
+    [TestMethod]
+    public async Task Context_menus_use_the_theme_and_name_their_shortcuts()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("a") is not null, Short, "the session row");
+
+        IntPtr[] before = app.TopLevelWindows();
+        await app.OpenContextMenuAsync(app.DrawerSessionRow("a")!);
+        AutomationElement edit = await app.WaitMenuItemAsync("Edit", Short);
+        AutomationElement delete = await app.WaitMenuItemAsync("Delete", Short);
+        Assert.AreEqual("F2", edit.Current.AcceleratorKey, "the row menu names Edit's shortcut");
+        Assert.AreEqual("Del", delete.Current.AcceleratorKey, "the row menu names Delete's shortcut");
+
+        IntPtr menu = await NewWindowAsync(app, before, "the row menu");
+        (int width, _, IReadOnlyList<string> pixels) = AppDriver.WindowPixels(menu);
+        string Pixel(int x, int y) => pixels[(y * width) + x];
+        Assert.AreEqual("#3B4457", Pixel(width / 2, 0), "the menu edge is BtnLine");
+        Assert.AreEqual("#1B1E24", Pixel(width / 2, 2), "the menu band is Panel");
+        AutomationElement menuRoot = AutomationElement.FromHandle(menu);
+        Assert.AreEqual((int)Math.Round(menuRoot.Current.BoundingRectangle.Width), width, "no shadow margin");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "Escape closes the row menu");
+
+        before = app.TopLevelWindows();
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AutomationElement close = await app.WaitMenuItemAsync("Close Tab", Short);
+        Assert.AreEqual("Ctrl+Shift+W", close.Current.AcceleratorKey, "the pill menu names Close Tab's shortcut");
+        await app.EscapeAsync();
     }
 
     [TestMethod]
@@ -3423,7 +3735,7 @@ public sealed partial class AcceptanceTests
 
             // Duplicate tab connects a second tab like the first.
             await app.OpenContextMenuAsync(app.Pills()[0]);
-            AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate tab", Short);
+            AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
             AppDriver.Click(duplicate);
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
             // The copy has the same target and auth; a password is never kept,
@@ -5652,7 +5964,7 @@ public sealed partial class AcceptanceTests
             "the original rdp tab");
 
         await app.OpenContextMenuAsync(app.Pills()[0]);
-        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate tab", Short));
+        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
         Assert.AreEqual(FixtureHost.Address, app.Value("TargetField"));
         Assert.AreEqual("3390", app.Value("PortField"));

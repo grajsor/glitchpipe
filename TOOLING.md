@@ -149,9 +149,10 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   LF endings. A later run with the same nupkg and a different patch throws
   rather than rebuild under the old version (NuGet's cache would keep it); a
   package without a stamp, built before this check, is deleted with its cache
-  copy and rebuilt once. Every run also purges NuGet's cached copy of that
-  version, so restore always takes the local nupkg. Everything else comes from
-  nuget.org at an exact version (MSTest), except the terminal control below.
+  copy and rebuilt once. The cache is purged only when the script packs: a
+  matching stamp returns before it asks NuGet where its cache is. Everything
+  else comes from nuget.org at an exact version (MSTest), except the terminal
+  control below.
 - **The terminal control** (`external/terminal`) is not a package. Both DLLs,
   the managed `Microsoft.Terminal.Wpf.dll` and the native
   `Microsoft.Terminal.Control.dll`, are built from microsoft/terminal at a
@@ -235,7 +236,8 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 
 `check-updates.ps1` reports what has moved since the pins were chosen: a newer
 .NET SDK, a newer WindowsDesktop (WPF) runtime pack on nuget.org, outdated NuGet
-packages, vulnerable ones (transitive included), a newer stable
+packages, vulnerable ones (transitive included), a newer stable SSH.NET release
+than the base in `external/sshnet/build.ps1`, a newer stable
 microsoft/terminal release than the one `external/terminal/build.ps1` pins, and
 the state of dotnet/wpf#11842. It reads `SshTfm` and the installed SDK,
 restores into `obj/`, and changes nothing else. A vulnerable package is an
@@ -304,7 +306,7 @@ picked path.
 
 ### Gate timings
 
-`.\build.ps1 -Acceptance -Full` with 105 acceptance and 568 unit/live tests,
+`.\build.ps1 -Acceptance -Full` with 113 acceptance and 579 unit/live tests,
 hands off. Add a row when a machine or the fixture changes, so the times
 compare like with like. The totals are `build.ps1`'s phase table. The overlap
 column is the `tests (overlap)` phase where it was recorded, otherwise the

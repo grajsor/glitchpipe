@@ -147,6 +147,7 @@ non-modal windows using the same palette.
 | `BtnHover` | `#323A4C` | button hover | button hover fill |
 | `BtnDown` | `#242A37` | button pressed | pressed fill |
 | `BtnLine` | `#3B4457` | control edge | button border, popup border, active pill border |
+| `FieldLine` | `#626B7D` | field edge | text inputs, combo boxes, checkbox well; ≥ 3:1 on `Input` and `Panel` |
 | `RowHover` | `#1E2229` | row hover | table row, inactive pill hover |
 | `RowSel` | `#263043` | selected row | selected table row, selected menu item |
 | `Thumb` | `#3A414E` | scrollbar thumb | slim scrollbar |
@@ -258,6 +259,8 @@ Non-text contrast (WCAG 1.4.11 asks 3:1 for control outlines):
 | `Line` on `Input` | 1.43:1 | an unchecked checkbox is barely visible |
 | `Line` on `RowSel` | 1.00:1 | a neutral badge loses its border on a selected row |
 | `BtnLine` on `Panel` | 1.71:1 | buttons read by their fill, not their edge |
+| `FieldLine` on `Input` | 3.53:1 | field edges meet WCAG 1.4.11 |
+| `FieldLine` on `Panel` | 3.12:1 | field edges meet WCAG 1.4.11 |
 
 `Dim` is the floor: do not go lighter-grey than `#8A93A3` for body-adjacent text
 on these surfaces. Decorative borders (cards, separators) may be low contrast.
@@ -935,6 +938,9 @@ Keyboard is a first-class input:
   clear-filter button; section 14.)
 - **Status:** every colour-coded state also has text (`failed`, `done`,
   `watch`, `gone`). Do not rely on hue alone.
+- **Live regions:** every message line is `Polite`: the connection line, the
+  drawer, settings, both sheets and the status line. Announce a changed,
+  non-empty message once; never announce terminal output or routine status.
 - **Targets:** icon buttons at least 24 × 24 (the reference's job-row icons are
   20–22 px high; section 14); caption buttons 46 × 48; data rows 28 px high;
   checkbox 14 px plus its full text label as the hit area.
@@ -1291,7 +1297,7 @@ Table           DataGrid 30 px header, 28 px rows; hand-made 26 px header, conte
 Card            Panel, 1 px Line, 6 px radius
 Button          BtnBg, 1 px BtnLine, 5 px radius, 12 × 5 padding, ~27 px high
 Small button    11 px, 8 × 1 × 8 × 2 padding, ~18 px high (use ≥ 24 in new apps)
-Input           Input, 1 px Line, 5 px radius, 7 × 5 padding, ~27 px high
+Input           Input, 1 px FieldLine, 5 px radius, 7 × 5 padding, ~27 px high
 Badge           11 px, 1 px border, 4 px radius, 6 px horizontal padding
 Checkbox        14 px, 3 px radius
 Progress        14 px high, 4 px radius, Acc fill
@@ -1356,7 +1362,7 @@ follows sections 1–13.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ [▣] ssh  [bmr@nas] [pi · closed] [new] [+]         [Settings] [Sessions]  – □ × │
+│ [▣] ssh [▾] [bmr@nas] [pi · closed] [new] [+]     [Settings] [Sessions]  – □ × │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -1364,11 +1370,16 @@ A **notice** in the header bar has its text and one Title Case action, no
 Cancel; Escape and the action both dismiss it (the RDP clipboard note and the
 crash report note). Questions keep Cancel.
 
-`Settings` and `Sessions` are header pills (6.2) in the fixed right cluster,
+The `▾` button left of the strip is the window's one tab menu (7.12); it acts
+on the active tab, is in the header's Tab order, and Escape closes it and
+returns the keyboard to the terminal. `Settings` and `Sessions` are header
+pills (6.2) in the fixed right cluster,
 before the caption buttons; the one whose page is shown is the active pill,
-and then no tab pill is. The `>_ ssh v0.1` corner is the drawer's button:
-`RowHover` on hover and the pill border (`BtnLine`) while the drawer is open;
-a double-click on it does not maximize the window. Tab pills shrink before
+and then no tab pill is. The `>_ ssh` corner is the drawer's button: it shows
+`v261129.1` for a stamped release, or `dev 413628f` for an ordinary build
+(DESIGNGUIDE 16.1); `RowHover` on hover and the pill border (`BtnLine`) while
+the drawer is open; a double-click on it does not maximize the window. Tab
+pills shrink before
 they clip: every title is at most 120 px and shrinks evenly with the strip
 down to 40 px, then the strip scrolls sideways (the wheel over it, the
 selected pill brought into view, no scroll bar drawn) and `+` stays pinned
@@ -1486,7 +1497,9 @@ field's own focus border shows.
 - **The row menu** is 7.12, opened by right-click, the Menu key or
   `Shift+F10`; the drawer asks its questions in the message line, never in a
   system dialog. A session's `Move to` is a submenu of `no folder` and the
-  folders; a folder's menu is `Rename` and `Delete Folder`.
+  folders; a folder's menu is `Rename` and `Delete Folder`. Menus name their
+  shortcuts on the right: `Edit` `F2`, `Delete` `Del`, the pill's `Close Tab`
+  `Ctrl+Shift+W`.
 - **In place:** `New Folder` opens a name field at the top of the tree; a
   folder's `Rename`/`F2` turns its name into a field in the row (Enter saves,
   Escape cancels). Both are ordinary text fields (7.2), one row tall.

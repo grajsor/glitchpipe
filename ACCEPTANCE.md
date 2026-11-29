@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 89 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 105, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 97 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 113, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -94,6 +94,13 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Closing a tab while the server floods it keeps the app up, three times over (the session's output is unhooked before the terminal goes) | `Closing_a_flooding_tab_keeps_the_app_up` |
 | The drawer lists folders and their counts, sessions without a folder first and `⚡` for a startup session; Open connects with the session's terminal type | `Drawer_lists_folders_and_opens_with_terminal` |
 | The row menu: Open, Open in New Tab (always a tab), Edit (fills a new tab, does not connect), Duplicate (`NAME (2)`, selected), Delete asked in the drawer's message line with Cancel the default and Escape keeping it | `Drawer_row_menu_acts` |
+| Menus use `Panel`, a `BtnLine` edge, 5 px radius and no shadow; Edit, Delete and Close Tab name `F2`, `Del` and `Ctrl+Shift+W` | `Context_menus_use_the_theme_and_name_their_shortcuts`, `ThemeTests.Theme_defines_implicit_menu_styles` |
+| The window's one `▾` tab menu acts on the active tab: Duplicate duplicates it, Close closes it, and Enter/Escape work the keyboard | `The_tab_menu_acts_on_the_active_tab` |
+| The tab menu shows only what applies: Paste on a connected SSH tab, Copy with a selection, Reset Screen and Scrollback on a terminal, only the tab items on the connect form and an RDP tab, with no leading, trailing or doubled separator | `The_tab_menu_shows_only_what_applies` |
+| Reset Screen and Scrollback empties the history, resets the character set and cursor mode, keeps the connection, says `screen reset`, and Up reaches the shell normally | `Reset_screen_and_scrollback_repairs_the_terminal`, `TerminalNativeTests.Ris_and_erase_scrollback_empty_the_history`, `TerminalBridgeTests.A_reset_is_never_inside_a_shown_chunk` |
+| Field and combo edges are `FieldLine` (`#626B7D`, 3.53:1 on `Input`, 3.12:1 on `Panel`) when unfocused and keep the focus colour when focused | `ThemeTests.FieldLine_meets_3_to_1`, `Field_edges_meet_non_text_contrast` |
+| Focus comes back after Yes, Cancel, a notice's action and a drawer answer, without stealing it from a field the action focused | `Focus_returns_after_a_question_or_a_notice` |
+| Copy and Paste in the tab menu use the active terminal's selection and clipboard | `The_tab_menu_copies_and_pastes` |
 | Save by typing a name into the form | `Save_by_typing_a_name_works` |
 | A connected tab is all terminal: nothing takes the keyboard, so a Tab key press reaches the shell (bash completes `ech`) and the focus stays in the terminal; the arrow keys, Home, End, Page Up and Page Down reach it (`ESC [ A` …, `ESC O A` in application cursor mode, Up recalls the last command) and the focus stays; the window's close question sits at the header's right end, by the caption buttons | `Connected_tab_is_all_terminal_and_tab_completes` |
 | Closing the last tab leaves a fresh tab with an empty form and the host field focused; the app does not quit | `Closing_the_last_tab_leaves_a_fresh_tab` |
@@ -184,7 +191,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A new tab is a launcher: it opens the drawer with the filter focused when there are saved sessions; typing narrows the tree and Enter opens the first match in that tab; Escape, a click on the form or New Session leaves the host field focused and empty; Enter on no match does nothing; with no saved sessions a new tab has no drawer | `A_new_tab_opens_the_drawer_as_a_launcher` |
 | Folders: an empty one is created and survives a restart; an existing name selects that folder; a 41-character name is refused; Move to moves a session; rename (F2 and the menu, typed and Enter, as a keyboard does) and merge; Delete Folder ungroups without a question and loses no session or saved password; a collapsed folder stays collapsed when the drawer closes and opens | `Drawer_folders_create_move_rename_and_ungroup` |
 | Every control in the drawer, the settings card and both sheets has an accessible name; Up/Down/Left/Right/Enter/F2/Delete work in the tree; the drawer fits at 900 × 520 | `Drawer_keyboard_and_names` |
-| The status line and header question are polite live regions; the WPF peer reads `Polite`, and state changes/questions raise one announcement | `AccessibilityTests.LiveSetting_polite_is_read_by_the_wpf_peer`; manual NVDA item |
+| The status line, the header question and every message line (connection, drawer, settings, import, export) are polite live regions, announced once per changed text; the WPF peer reads `Polite`; a form error reaches the connection message line | `AccessibilityTests.Message_lines_are_polite_live_regions`, `AccessibilityTests.LiveSetting_polite_is_read_by_the_wpf_peer`, `A_form_error_reaches_the_message_line`; manual NVDA item |
 | Settings, import and export open on first use from a fresh start (lazy overlays) | `Settings_import_and_export_open_on_first_use` |
 | The settings card at 900 × 520 scrolls its fields and keeps Apply, Cancel and the message row on screen; the last row comes into view at the bottom | `Settings_card_keeps_its_actions_in_view` |
 | Settings: `OK` saves and closes; `Apply` saves and stays; `Cancel` closes without saving; `Defaults` fills the built-in values without writing; a refused value keeps the card open with its message and the field; Escape closes | `Settings_ok_apply_cancel_and_defaults` |
@@ -330,9 +337,10 @@ keep your own `known_hosts` untouched, start the exe with
       maximize the window, close and restart; it comes back there. Unplug the
       monitor while it is away and restart: the window is visible on the
       remaining screen.
-- [ ] **NVDA announcements:** an asking tab, a lost connection and the header
-      question are each announced once; a flood in the terminal does not
-      announce per chunk. (The managed UI Automation client on this .NET
+- [ ] **NVDA announcements:** an asking tab, a lost connection, the header
+      question and every message line are each announced once; a flood in the
+      terminal and routine drawer status do not announce per chunk. (The
+      managed UI Automation client on this .NET
       throws for the `LiveSetting` property itself; the XAML sets `Polite` and
       the WPF peer test covers the mapping.)
 - [ ] **Window chrome:** snap (`Win+Left/Right`), the system menu

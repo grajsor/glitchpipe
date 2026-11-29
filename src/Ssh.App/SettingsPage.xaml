@@ -271,7 +271,7 @@
                                VerticalAlignment="Center"
                                MinHeight="18"
                                Margin="0,0,0,8"
-                               automation:AutomationProperties.AutomationId="SettingsMessage" />
+                               automation:AutomationProperties.AutomationId="SettingsMessage" automation:AutomationProperties.LiveSetting="Polite" />
                     <Grid Grid.Row="1">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />

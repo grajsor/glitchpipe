@@ -19,7 +19,7 @@
             <MenuItem Header="Open" Click="RowOpen_Click" />
             <MenuItem Header="Open in New Tab" Click="RowOpenInNewTab_Click" />
             <Separator />
-            <MenuItem Header="Edit" Click="RowEdit_Click" />
+            <MenuItem Header="Edit" InputGestureText="F2" Click="RowEdit_Click" />
             <MenuItem Header="Duplicate" Click="RowDuplicate_Click" />
             <MenuItem Header="Move to" />
             <Separator />
@@ -242,7 +242,7 @@
                            TextWrapping="Wrap"
                            VerticalAlignment="Center"
                            Foreground="{StaticResource Dim}"
-                           automation:AutomationProperties.AutomationId="DrawerMessage" />
+                           automation:AutomationProperties.AutomationId="DrawerMessage" automation:AutomationProperties.LiveSetting="Polite" />
                 <StackPanel x:Name="DrawerQuestion"
                             Grid.Column="1"
                             Orientation="Horizontal"

@@ -202,5 +202,9 @@ public partial class SettingsPage : UserControl
     {
         SettingsMessage.Text = text;
         SettingsMessage.Foreground = (System.Windows.Media.Brush)FindResource(brush);
+        if (!string.Equals(brush, "Dim", StringComparison.Ordinal))
+        {
+            Live.Announce(SettingsMessage);
+        }
     }
 }

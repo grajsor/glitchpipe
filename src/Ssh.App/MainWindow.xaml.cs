@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -32,6 +33,7 @@ public partial class MainWindow : Window
     private bool _closeConfirmed;
     private bool _openingOverlay;
     private string _announcedQuestion = string.Empty;
+    private IInputElement? _focusBeforeAsk;
     private string _crashNoticed = string.Empty;
     private bool _rdpClipboardNoticed;
 
@@ -49,6 +51,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = this;
+        VersionLabel.Text = AppVersion.Current();
         TraceKeys();
         _ = new TabStripDrag(TabStrip, MoveTab);
         TabStrip.SizeChanged += (_, _) => RequestStripLayout();
@@ -555,6 +558,10 @@ public partial class MainWindow : Window
         _onConfirm = onYes;
         _onCancel = onCancel;
         replaced?.Invoke();
+        if (ConfirmBar.Visibility != Visibility.Visible)
+        {
+            _focusBeforeAsk = Keyboard.FocusedElement;
+        }
         ConfirmText.Text = question;
         AutomationProperties.SetHelpText(ConfirmText, question);
         ConfirmYesButton.Content = yes;
@@ -587,7 +594,9 @@ public partial class MainWindow : Window
         _onConfirm = null;
         _onCancel = null;
         HideConfirm();
+        IInputElement? before = Keyboard.FocusedElement;
         onYes?.Invoke();
+        RestoreAskFocus(before);
     }
 
     private void ConfirmCancel_Click(object sender, RoutedEventArgs e)
@@ -596,7 +605,28 @@ public partial class MainWindow : Window
         _onConfirm = null;
         _onCancel = null;
         HideConfirm();
+        IInputElement? before = Keyboard.FocusedElement;
         onCancel?.Invoke();
+        RestoreAskFocus(before);
+    }
+
+    /// <summary>The action keeps a focus it moved inside this window; otherwise the question's before-focus comes back.</summary>
+    private void RestoreAskFocus(IInputElement? before)
+    {
+        IInputElement? after = Keyboard.FocusedElement;
+        if (!ReferenceEquals(after, before) &&
+            after is DependencyObject node &&
+            ReferenceEquals(Window.GetWindow(node), this))
+        {
+            return;
+        }
+
+        if (_focusBeforeAsk is UIElement { IsVisible: true, IsEnabled: true } element)
+        {
+            _ = element.Focus();
+            return;
+        }
+
         _active?.RefreshFocus();
     }
 
@@ -873,6 +903,70 @@ public partial class MainWindow : Window
     /// <summary>Why an overlay closed, on a control UI Automation always sees: a test's timeout names it.</summary>
     private void RememberCloseReason(Overlay overlay) =>
         AutomationProperties.SetHelpText(DrawerButton, overlay.LastCloseReason);
+
+    private void TabMenuButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (TabMenuButton.ContextMenu is not { } menu)
+        {
+            return;
+        }
+
+        menu.PlacementTarget = TabMenuButton;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    /// <summary>The window's one tab menu, for the active tab at the moment it opens.</summary>
+    private void TabMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu menu)
+        {
+            return;
+        }
+
+        TabInfo? info = _active is null
+            ? null
+            : TabInfos.FirstOrDefault(candidate => ReferenceEquals(candidate.View, _active));
+        menu.DataContext = info;
+        SessionView? view = info?.View;
+        bool copy = view?.TerminalHasSelection == true;
+        bool paste = view?.IsConnected == true && view.TerminalShowing;
+        bool reset = view?.TerminalShowing == true;
+        bool tab = view is not null;
+
+        Show(TabMenuCopy, copy);
+        Show(TabMenuPaste, paste);
+        Show(TabMenuReset, reset);
+        Show(TabMenuSeparator1, (copy || paste) && reset);
+        Show(TabMenuSeparator2, copy || paste || reset);
+        Show(TabMenuDuplicate, tab);
+        Show(TabMenuClose, tab);
+    }
+
+    private static void Show(UIElement element, bool visible) =>
+        element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+
+    private void TabMenu_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape)
+        {
+            return;
+        }
+
+        if (sender is ContextMenu menu)
+        {
+            menu.IsOpen = false;
+        }
+
+        _active?.RefreshFocus();
+        e.Handled = true;
+    }
+
+    private void TabMenuCopy_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.CopySelectionFromMenu();
+
+    private void TabMenuPaste_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.PasteFromMenu();
+
+    private void TabMenuReset_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.ResetScreen();
 
     private static SessionView? ViewFromMenu(object sender)
     {

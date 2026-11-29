@@ -1052,6 +1052,13 @@ as leaving the page did. A missing or invalid file means the defaults.
   included, except the app's own: copy and paste below, the tab keys (7), zoom
   and `Ctrl+Shift+O`, which opens and closes the drawer (4.2) from a terminal
   too.
+- **Reset Screen and Scrollback:** in the window's tab menu, for an SSH
+  terminal. It shows `ESC c` (RIS) and `ESC [3J` (erase scrollback) through the
+  same output path, under one show lock, so a reset never lands inside a chunk
+  being shown. The history is empty, the character set and modes are back to
+  their defaults, the connection stays up, and nothing is sent to the server;
+  the status line says `screen reset`. The shell redraws its prompt on its next
+  output.
 - **Zoom:** `Ctrl` with plus or minus (numpad or main row) or `Ctrl`+wheel
   makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back
   to the tab's size. As in Windows Terminal: per tab, never saved, kept over
@@ -1143,14 +1150,22 @@ as leaving the page did. A missing or invalid file means the defaults.
   and a state word (`connecting`, `asks`, `retrying`, `closed`, `failed`); a
   tab linked to a saved session shows its name before it connects, and `new`
   is only for a truly empty tab. `+` adds a tab; × or middle-click closes one; the pill menu has
-  `Close tab` and `Duplicate tab` (the same target, auth, key and terminal,
-  connecting at once or asking for the password). `Ctrl+Shift+T/W`,
+  `Close Tab` and `Duplicate Tab` (the same target, auth, key and terminal,
+  connecting at once or asking for the password). **The tab menu** is one
+  `▾` button left of the strip, not one per pill: it acts on the active tab,
+  with Copy (a selection), Paste (connected), Duplicate Tab and Close Tab.
+  Inapplicable items are collapsed, and separators collapse with the items
+  around them. `Ctrl+Shift+T/W`,
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the
   active tab one place, and `Alt+1` … `Alt+9` for the tab at that
   place, as SecureCRT (always the app's, so the remote never sees Esc+digit
   from them). Closing the last tab leaves a fresh one (the connect form,
   as `+` gives), asking first when it is connected; only the window's own
-  close (×, Alt+F4, the taskbar) quits the app, as in SecureCRT. A pill can be
+  close (×, Alt+F4, the taskbar) quits the app, as in SecureCRT. A question
+  remembers the keyboard's owner when it appears; Yes, Cancel and a notice's
+  action give it back, unless the action itself focused a field. The drawer's
+  questions return to the tree and the acted-on row, or the next row after a
+  delete. A pill can be
   dragged along the strip to reorder the tabs: it follows the pointer and the
   others slide aside (150 ms, none with Windows' animations off); dropping it
   moves the tab, so `Ctrl+Tab`, `Alt+1…9` and closing go by the new order. A

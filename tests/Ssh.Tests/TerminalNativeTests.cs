@@ -44,6 +44,26 @@ public sealed class TerminalNativeTests
     }
 
     [TestMethod]
+    public void Ris_and_erase_scrollback_empty_the_history()
+    {
+        using var host = Host.Start(9_001);
+        host.Output(string.Join("\r\n", Enumerable.Range(1, 2_000).Select(i => $"w{i} x{i}")) + "\r\n");
+        WaitStableScrollbar(host);
+        ScrollToTop(host);
+        Assert.AreEqual("w1", TopRowWord(host), "the history holds line 1");
+        Assert.IsTrue(host.Invoke(() => TerminalNative.ScrolledBack(host.Control)) > 0, "there is history to erase");
+
+        host.Output("\u001bc\u001b[3J");
+        WaitUntil(() => host.Invoke(() => TerminalNative.ScrolledBack(host.Control)) == 0);
+        ScrollToTop(host);
+        Assert.AreNotEqual("w1", TopRowWord(host), "ESC [3J emptied the history");
+
+        host.Output("\u001b(0\u001bcq");
+        WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
+        Assert.AreEqual("q", FirstCell(host), "RIS reset the character set: q is not the line-drawing glyph");
+    }
+
+    [TestMethod]
     public void Double_click_uses_the_set_delimiters_and_reading_leaves_the_selection()
     {
         using var host = Host.Start(9_001);
@@ -250,16 +270,23 @@ public sealed class TerminalNativeTests
     });
 
     private static string TopRowWord(Host host)
-    {
-        host.Invoke(() => TerminalNative.SetWordDelimiters(host.Control, AppSettings.DefaultWordDelimiters));
+    {        host.Invoke(() => TerminalNative.SetWordDelimiters(host.Control, AppSettings.DefaultWordDelimiters));
         Thread.Sleep((int)GetDoubleClickTime() + 100);
         (int x, int y) = host.Invoke(() => CellAt(host, 1, 0));
         host.DoubleClick(x, y);
         return host.Invoke(() => TerminalNative.GetSelection(host.Control)) ?? string.Empty;
     }
 
-    private static (int X, int Y) CellAt(Host host, int column, int row)
+    private static string FirstCell(Host host)
     {
+        host.Invoke(() => TerminalNative.SetWordDelimiters(host.Control, AppSettings.DefaultWordDelimiters));
+        Thread.Sleep((int)GetDoubleClickTime() + 100);
+        (int x, int y) = host.Invoke(() => CellAt(host, 0, 0));
+        host.DoubleClick(x, y);
+        return host.Invoke(() => TerminalNative.GetSelection(host.Control)) ?? string.Empty;
+    }
+
+    private static (int X, int Y) CellAt(Host host, int column, int row)    {
         TerminalControl control = host.Control;
         double controlScale = VisualTreeHelper.GetDpi(control).DpiScaleX;
         double windowScale = GetDpiForWindow(TerminalNative.Hwnd(control)) / 96.0;
