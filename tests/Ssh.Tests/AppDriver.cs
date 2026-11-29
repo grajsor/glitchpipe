@@ -299,8 +299,55 @@ internal sealed class AppDriver : IAsyncDisposable
 
     private const int CorEInvalidOperation = unchecked((int)0x80131509);
 
-    public AutomationElement? Find(string automationId) =>
-        FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, automationId));
+    /// <summary>
+    /// The three controls every wait and every connect reads over and over. A
+    /// whole-window descendant lookup costs ~35 ms (measured under a locked
+    /// desktop); a found element's property read is a fraction of a millisecond.
+    /// Only an element that is on screen is reused: a fresh lookup returns the
+    /// first *visible* match (the active tab's status line, not a background
+    /// tab's), so a cached element that went off screen is dropped and looked up
+    /// again. Nothing else is cached: writes and overlays keep a fresh lookup.
+    /// </summary>
+    private readonly Dictionary<string, AutomationElement> _stable = new(StringComparer.Ordinal);
+
+    private static readonly bool UseStableCache =
+        Environment.GetEnvironmentVariable("SSH_NO_STABLE_CACHE") != "1";
+
+    private static bool IsStable(string automationId) =>
+        UseStableCache && (automationId is "StatusLine" or "MessageLine" or "ConnectButton");
+
+    public AutomationElement? Find(string automationId)
+    {
+        if (IsStable(automationId) && _stable.TryGetValue(automationId, out AutomationElement? cached))
+        {
+            try
+            {
+                if (!cached.Current.IsOffscreen)
+                {
+                    return cached;
+                }
+            }
+            catch (ElementNotAvailableException)
+            {
+                // Destroyed with its tab or form; look it up again.
+            }
+            catch (InvalidOperationException)
+            {
+                // The tree is being rebuilt (a closing app); look it up again.
+            }
+
+            _stable.Remove(automationId);
+        }
+
+        AutomationElement? found =
+            FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, automationId));
+        if (found is not null && IsStable(automationId))
+        {
+            _stable[automationId] = found;
+        }
+
+        return found;
+    }
 
     public AutomationElement Get(string automationId) =>
         Find(automationId) ?? throw new InvalidOperationException($"{automationId} not found");
