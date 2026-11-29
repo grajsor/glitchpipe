@@ -95,8 +95,8 @@ The form's authentication `method` is one of:
 - **password:** answers the **first hidden prompt of a login**, once across
   every keyboard-interactive request of that login; echoed prompts get an
   empty answer. Every further hidden prompt is asked in the header:
-  `<tab> asks: <prompt>`, with a hidden answer field, **Cancel** the default
-  and **Send**. Escape or Cancel refuses the method
+  `<tab> asks: <prompt>`, with a hidden answer field, **Send**, the default
+  (Enter); Cancel or Escape refuses the method
   (`authentication failed: keyboard-interactive was cancelled`); no answer
   within 120 s says `authentication failed: no answer within 120 s`. The
   asked answer is never stored, and a reconnect asks again.
@@ -1195,8 +1195,8 @@ as leaving the page did. A missing or invalid file means the defaults.
   action give it back, unless the action itself focused a field. The drawer's
   questions return to the tree and the acted-on row, or the next row after a
   delete. A keyboard-interactive question adds a hidden answer field to the
-  header bar, focused when shown, with Cancel the default and Send; its
-  answer is dropped as soon as it is handed to the login. A pill can be
+  header bar, focused when shown, with **Send** the default (Enter); Cancel
+  or Escape refuses; its answer is dropped as soon as it is handed to the login. A pill can be
   dragged along the strip to reorder the tabs: it follows the pointer and the
   others slide aside (150 ms, none with Windows' animations off); dropping it
   moves the tab, so `Ctrl+Tab`, `Alt+1…9` and closing go by the new order. A

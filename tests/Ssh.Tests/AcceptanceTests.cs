@@ -2650,9 +2650,9 @@ public sealed partial class AcceptanceTests
         StringAssert.Contains(app.Text("ConfirmText"), "asks: Verification code:");
         await app.WaitFocusAsync("ConfirmAnswer", "the answer field has the focus");
         app.SetValue("ConfirmAnswer", Code());
-        app.Invoke("ConfirmYesButton");
+        await app.KeyAsync(0x0D);
         await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the two prompts log in");
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Enter sends the code");
 
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync("exit");
@@ -2663,7 +2663,33 @@ public sealed partial class AcceptanceTests
         app.SetValue("ConfirmAnswer", Code());
         app.Invoke("ConfirmYesButton");
         await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the second login");
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Send still works");
+
+        page = await app.ActiveTerminalAsync();
+        await page.RunAsync("exit");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form before the third login");
+        app.SetValue("PasswordField", Password);
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmAnswer"), Short, "the question before Escape");
+        app.SetValue("ConfirmAnswer", Code());
+        await app.KeyAsync(0x1B);
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine") == "authentication failed: keyboard-interactive was cancelled",
+            Short,
+            "Escape refuses the method");
+
+        app.SetValue("PasswordField", Password);
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmAnswer"), Short, "the question after the cancelled login");
+        app.SetValue("ConfirmAnswer", Code());
+        app.Invoke("ConfirmYesButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the login after Escape");
+        await app.ChordAsync(0x57, ctrl: true, shift: true);
+        _ = await app.WaitConfirmAsync();
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Enter keeps a plain question's tab");
+        Assert.AreEqual(1, app.Pills().Length, "Enter on a yes/no question still means Cancel");
 
         static string Code() => Totp.Code(
             Totp.Base32(File.ReadAllText(Path.Combine(FixtureHost.RepoRoot, "tests", "sshd", "totp_secret")).Trim()),
@@ -2697,6 +2723,12 @@ public sealed partial class AcceptanceTests
             _ = await app.WaitConfirmAsync();
             app.ConfirmCancel();
             await AppDriver.WaitAsync(() => app.FocusedHwnd() == first.Hwnd, Short, "Cancel returns the keyboard");
+
+            await app.ChordAsync(0x57, ctrl: true, shift: true);
+            _ = await app.WaitConfirmAsync();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Enter answers the close question");
+            Assert.AreEqual(1, app.Pills().Length, "Enter on the close question keeps the tab open");
 
             await app.OpenSavedInNewTabAsync("b");
             await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects");

@@ -636,7 +636,8 @@ public partial class MainWindow : Window
         ConfirmAnswer.Password = string.Empty;
         ConfirmAnswer.Visibility = Visibility.Visible;
         ConfirmCancelButton.Visibility = Visibility.Visible;
-        ConfirmCancelButton.IsDefault = true;
+        ConfirmYesButton.IsDefault = true;
+        ConfirmCancelButton.IsDefault = false;
         ConfirmBar.Visibility = Visibility.Visible;
         _announcedQuestion = ConfirmText.Text;
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
@@ -764,6 +765,7 @@ public partial class MainWindow : Window
         _announcedQuestion = string.Empty;
         ConfirmAnswer.Clear();
         ConfirmAnswer.Visibility = Visibility.Collapsed;
+        ConfirmYesButton.IsDefault = false;
         ConfirmCancelButton.IsDefault = false;
         ConfirmCancelButton.Visibility = Visibility.Visible;
         ConfirmBar.Visibility = Visibility.Collapsed;

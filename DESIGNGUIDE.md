@@ -1369,9 +1369,9 @@ follows sections 1–13.
 A **notice** in the header bar has its text and one Title Case action, no
 Cancel; Escape and the action both dismiss it (the RDP clipboard note and the
 crash report note). Questions keep Cancel. A keyboard-interactive question
-reads `<tab> asks: <prompt>` with a hidden 150 px answer field, **Cancel** as
-the default and **Send**; the field has the focus when it appears, and is
-cleared and collapsed whenever the bar closes.
+reads `<tab> asks: <prompt>` with a hidden 150 px answer field, **Send**, the
+default (Enter); Cancel or Escape refuses; the field has the focus when it
+appears, and is cleared and collapsed whenever the bar closes.
 
 The `▾` button left of the strip is the window's one tab menu (7.12); it acts
 on the active tab, is in the header's Tab order, and Escape closes it and
