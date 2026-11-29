@@ -1540,7 +1540,9 @@ internal sealed class AppDriver : IAsyncDisposable
             long marker = Interlocked.Increment(ref _chordMarker);
             _ = PostMessage(target, ChordMarkerMessage, (nint)marker, 0);
             WaitForChordMarker(marker, timeout);
-            _ = SendMessageTimeout(main, 0, 0, 0, SmtoBlock | SmtoAbortIfHung, 5_000, out _);
+            // To the same window: the terminal window's thread has then handled
+            // the key-ups too, not only the app's filter.
+            _ = SendMessageTimeout(target, 0, 0, 0, SmtoBlock | SmtoAbortIfHung, 5_000, out _);
 
             evidence.Append(CultureInfo.InvariantCulture,
                 $"key=0x{virtualKey:X2} handled-in={watch.ElapsedMilliseconds}ms marker={marker} {KeySeen(virtualKey)}");

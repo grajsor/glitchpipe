@@ -2335,6 +2335,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         if (_session is null)
         {
+            TracePaste("no-session", 0);
             return;
         }
 
@@ -2343,6 +2344,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             if (!Clipboard.ContainsText())
             {
+                TracePaste("no-text", 0);
                 return;
             }
 
@@ -2350,15 +2352,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
         catch (ExternalException)
         {
+            TracePaste("clipboard-locked", 0);
             return;
         }
 
         if (text.Length == 0)
         {
+            TracePaste("empty", 0);
             return;
         }
 
         string filtered = PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste);
+        TracePaste("text", filtered.Length);
         if (PasteFilter.NeedsConfirmation(filtered))
         {
             (double mib, int lines) = PasteFilter.SizeOf(filtered);
@@ -3040,6 +3045,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         AppendKeyTrace(string.Create(
             CultureInfo.InvariantCulture,
             $"{DateTime.Now:O} wpf key={e.Key} decision={decision} scrolled={before}->{after}"));
+    }
+
+    private void TracePaste(string decision, int length)
+    {
+        if (KeyTracePath is null)
+        {
+            return;
+        }
+
+        AppendKeyTrace(string.Create(
+            CultureInfo.InvariantCulture,
+            $"{DateTime.Now:O} paste decision={decision} length={length} scrolled={ScrolledBack()}"));
     }
 
     private static void AppendKeyTrace(string line)

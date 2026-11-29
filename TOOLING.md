@@ -367,9 +367,10 @@ key state read back on the attached thread, the target and focused window, the
 marker, and whether the key reached the app. `SSH_KEY_TRACE` logs every key-down
 and the chord marker; it also logs each terminal key/char message's decision
 (`handled-…`, `pass`, `other-window`) with the control's `ScrolledBack` before
-and after, and each WPF key handler decision. `SSH_KEY_TRACE_DIR=<dir>` keeps
-each app's trace as `<test>-<n>.txt` there instead of the test folder, so a
-failed gate keeps it; the driver sets it only when the test process has it.
+and after, each WPF key handler decision, and each paste's decision and payload
+length. `SSH_KEY_TRACE_DIR=<dir>` keeps each app's trace as `<test>-<n>.txt`
+there instead of the test folder, so a failed gate keeps it; the driver sets it
+only when the test process has it.
 
 Posted drags: the driver posts to the app's topmost top-level window at the
 press point (a drawer row's popup, not the main window under it), attaches the

@@ -1054,6 +1054,10 @@ public sealed partial class AcceptanceTests
             }
 
             SetClipboardText("kept-scroll-$((4*4))");
+            await AppDriver.WaitAsync(
+                () => ClipboardText() == "kept-scroll-$((4*4))",
+                Short,
+                "the paste payload");
             await app.ChordAsync(
                 0x56,
                 ctrl: true,
