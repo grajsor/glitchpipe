@@ -131,6 +131,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private DispatcherTimer? _retryTimer;
     private readonly DispatcherTimer _findTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private bool _findOpen;
+    private bool _linkPressSwallowed;
     private DateTime _lostAt;
     private int _retryAttempt;
     private bool _awaitingReconnect;
@@ -2519,6 +2520,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             throw new InvalidOperationException("the terminal refused the word delimiters");
         }
 
+        TerminalNative.SetUrlDetection(terminal, true);
+
         _terminalHost = FindHwndHost(terminal);
         _terminalHwnd = _terminalHost?.Handle ?? IntPtr.Zero;
         _columns = (uint)Math.Max(terminal.Columns, 1);
@@ -3018,6 +3021,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             CloseFind();
         }
 
+        if (_linkPressSwallowed && msg.message == WmLButtonUp)
+        {
+            _linkPressSwallowed = false;
+            handled = true;
+            return;
+        }
+
         int keys = (int)((long)msg.wParam & 0xFFFF);
         bool shift = (keys & MkShift) != 0;
         MouseTracking tracking = _bridge.Modes.Mouse;
@@ -3026,6 +3036,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             handled = true;
             ReportMouse(msg, keys, tracking);
             return;
+        }
+
+        if (msg.message == WmLButtonDown && (keys & MkControl) != 0 && !shift && _terminal is not null)
+        {
+            (int column, int row) = CellAt(msg);
+            string? link = TerminalNative.HyperlinkAt(_terminal, column, row);
+            if (LinkOpener.IsOpenable(link))
+            {
+                handled = true;
+                _linkPressSwallowed = true;
+                if (!LinkOpener.Open(link!))
+                {
+                    SetStatus("cannot open the link", BadBrush);
+                }
+
+                return;
+            }
         }
 
         bool doubleClick = msg.message == WmLButtonDblClk;

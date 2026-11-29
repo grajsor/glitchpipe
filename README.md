@@ -360,6 +360,7 @@ only read. Pick the hosts and a folder, and they are imported in one go.
 |---|---|
 | Copy | at once, as in SecureCRT: double-click or `Shift`+click copies a word, a drag copies what it selects (`Shift`+drag in programs that use the mouse, like tmux); `Ctrl+Shift+C` copies the selection. What ends a word is a setting |
 | Paste | right-click (plain by default, and with `Shift`), `Ctrl+Shift+V` or `Shift+Insert`. A right press while text is still marked copies it and clears the marker instead; the next press pastes. Text with more than one line opens the **paste box** first: change it, then **Paste** (`Ctrl+Enter`) or **Cancel** (`Esc`). It is bracketed when the program asks for it, so nothing runs before you press Enter |
+| Links | `Ctrl`+click an `http(s)` link, OSC 8 or plain text; other schemes do nothing; a program using the mouse keeps the click |
 | Find | `Ctrl+Shift+F` or the tab menu's **Find…**: type, Enter/Shift+Enter step through the matches, Escape or × closes and returns the keyboard |
 | Font size | `Ctrl` with plus/minus (numpad or main row) or `Ctrl`+wheel; `Ctrl+0` resets; per tab, not saved |
 | Tabs | `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch, `Alt+1` … `Alt+9` go to that tab; × on a tab closes it; right-click a tab to duplicate it; the `▾` menu left of the strip acts on the active tab (Copy, Paste, Select All, Reset Screen and Scrollback, Duplicate Tab, Close Tab) |
@@ -426,8 +427,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # build, run the unit/live tests, publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 109 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 125, with the 16 long-running core tests
+.\build.ps1 -Acceptance        # then the 110 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 126, with the 16 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
@@ -461,7 +462,7 @@ provide four sshd instances (2222–2225), an xrdp server (3390) and a Kerberos
 realm. Its instances, keys and password, the test switches and how to run a
 single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 611 unit and live tests cover `known_hosts`, the allow-list as
+The 622 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
@@ -479,7 +480,7 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 125 acceptance tests (`TestCategory=Acceptance`, only with
+The 126 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The

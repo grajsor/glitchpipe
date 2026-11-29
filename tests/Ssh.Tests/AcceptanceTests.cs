@@ -2607,6 +2607,52 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Ctrl_click_opens_a_link_and_nothing_else()
+    {
+        string opened = Path.Combine(_directory, "opened.txt");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_OPEN_URI"] = opened });
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("printf 'see https://example.com/x now\\n'; printf 'file:///C:/Windows/win.ini\\n'");
+        await page.WaitForAsync("file:///C:/Windows/win.ini");
+
+        (double x, double y) = page.CellCenter("https://example.com/x", 6);
+        await page.MouseAsync(Term.WmLButtonDown, x, y, 1 | 8);
+        await page.MouseAsync(Term.WmLButtonUp, x, y, 8);
+        await AppDriver.WaitAsync(
+            () => File.Exists(opened) && File.ReadAllText(opened).Contains("https://example.com/x", StringComparison.Ordinal),
+            Short,
+            "the https link");
+        string one = File.ReadAllText(opened);
+        StringAssert.Contains(one, "https://example.com/x");
+        Assert.IsFalse(one.Contains("file:", StringComparison.Ordinal), "only the https line opened");
+
+        (double fx, double fy) = page.CellCenter("file:///C:/Windows/win.ini", 8);
+        await page.MouseAsync(Term.WmLButtonDown, fx, fy, 1 | 8);
+        await page.MouseAsync(Term.WmLButtonUp, fx, fy, 8);
+        await Task.Delay(500);
+        StringAssert.Contains(File.ReadAllText(opened), "https://example.com/x");
+        Assert.IsFalse(File.ReadAllText(opened).Contains("file:", StringComparison.Ordinal), "file: never opens");
+
+        await page.MouseAsync(Term.WmLButtonDown, x, y, 1);
+        await page.MouseAsync(Term.WmLButtonUp, x, y, 0);
+        await Task.Delay(500);
+        Assert.IsFalse(File.ReadAllText(opened).Contains("example.com/x\nhttps", StringComparison.Ordinal), "a plain click opens nothing");
+
+        await page.RunAsync("printf '\\e[?1000h'; cat -v");
+        await Task.Delay(300);
+        (double tx, double ty) = page.CellCenter("https://example.com/x", 6);
+        await page.MouseAsync(Term.WmLButtonDown, tx, ty, 1 | 8);
+        await page.MouseAsync(Term.WmLButtonUp, tx, ty, 8);
+        await Task.Delay(500);
+        Assert.IsFalse(File.ReadAllText(opened).Contains("https://example.com/x\nhttps", StringComparison.Ordinal), "a tracking program keeps its click");
+        await page.RunAsync("printf '\\e[?1000l'");
+    }
+
+    [TestMethod]
     public async Task A_saved_session_asks_its_password_in_the_bar()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());

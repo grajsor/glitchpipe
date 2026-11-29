@@ -1108,6 +1108,12 @@ as leaving the page did. A missing or invalid file means the defaults.
   their defaults, the connection stays up, and nothing is sent to the server;
   the status line says `screen reset`. The shell redraws its prompt on its next
   output.
+- **Links:** `Ctrl`+click on an OSC 8 link or a plain-text URL opens it in the
+  default browser; URL detection is on for every terminal. Only absolute
+  `http`/`https` URIs open — `file:`, UNC, `javascript:`, `ms-*:`, `mailto:`
+  and relative text do nothing. A program tracking the mouse keeps its clicks,
+  `Ctrl` included; a plain click still starts a selection. A refused open says
+  `cannot open the link` in the status line, `Bad`.
 - **Zoom:** `Ctrl` with plus or minus (numpad or main row) or `Ctrl`+wheel
   makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back
   to the tab's size. As in Windows Terminal: per tab, never saved, kept over
@@ -1344,7 +1350,7 @@ seam that fails on purpose one second after the window appears.
 The `SSH_*` test variables (`SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CRASH_DIR`,
 `SSH_CREDENTIAL_PREFIX`, `SSH_AUTH_SOCK`, `SSH_SECURECRT_CONFIG`,
-`SSH_PUTTY_SESSIONS`, `SSH_BENCH*`, `SSH_TEST_CRASH`, `SSH_TRACE_BINDINGS`)
+`SSH_PUTTY_SESSIONS`, `SSH_BENCH*`, `SSH_TEST_CRASH`, `SSH_TRACE_BINDINGS`,\n`SSH_OPEN_URI`)
 are same-user test seams: the app trusts them like its own files, and
 same-user code can already read or replace those files. There is no code gate.
 
