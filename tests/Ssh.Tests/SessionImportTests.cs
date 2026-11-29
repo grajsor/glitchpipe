@@ -38,6 +38,39 @@ public sealed class SessionImportTests
     }
 
     [TestMethod]
+    public void A_securecrt_network_key_path_is_planned_once()
+    {
+        const string text = """
+            S:"Hostname"=net.lan
+            S:"Identity Filename V2"=\\host\share\id
+            S:"SSH2 Authentications V2"=publickey
+            """;
+        var context = new SecureCrtContext(
+            string.Empty,
+            _ => null,
+            path =>
+            {
+                Assert.Fail($"probed {path}");
+                return false;
+            },
+            HasDefaultKeys: false);
+        ImportCandidate candidate = SecureCrtImport.Parse("net.ini", text, context);
+        bool exists = false;
+
+        PlannedImport row = SessionImport.Plan(
+            [],
+            [candidate],
+            _ =>
+            {
+                exists = true;
+                return true;
+            }).Single();
+
+        Assert.IsFalse(exists, "the plan never probes a network key path");
+        Assert.AreEqual("key path is on a network share · not checked here", string.Join(" · ", row.Notes));
+    }
+
+    [TestMethod]
     public void Same_name_and_connection_is_already_saved()
     {
         IReadOnlyList<PlannedImport> plan = SessionImport.Plan([S("web", folder: "mine")], [C(S("WEB", folder: "theirs"))]);

@@ -118,6 +118,7 @@ Invoke-Phase 'publish' {
     $publish = Join-Path $PSScriptRoot 'artifacts\publish'
     dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
         -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
+        -p:EnableCompressionInSingleFile=true `
         -p:DebugType=None -p:DebugSymbols=false -o $publish @versionArgs
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 

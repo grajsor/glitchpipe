@@ -460,7 +460,7 @@ public static class SshConfig
                 TryDirective(withoutComment, out string keyword, out string value) &&
                 keyword.Equals("include", StringComparison.OrdinalIgnoreCase))
             {
-                foreach (string include in IncludedFiles(value, baseDirectory, home))
+                foreach (string include in IncludedFiles(value, baseDirectory, home, notes))
                 {
                     result.AddRange(ExpandIncludes(include, baseDirectory, home, depth + 1, notes));
                 }
@@ -474,7 +474,7 @@ public static class SshConfig
         return result;
     }
 
-    private static IEnumerable<string> IncludedFiles(string value, string baseDirectory, string home)
+    private static IEnumerable<string> IncludedFiles(string value, string baseDirectory, string home, List<string> notes)
     {
         string path = value.Trim();
         if (path.Length == 0)
@@ -490,6 +490,12 @@ public static class SshConfig
         if (!Path.IsPathRooted(path))
         {
             path = Path.Combine(baseDirectory, path);
+        }
+
+        if (PathKinds.Of(path) is PathKind.Network or PathKind.Device)
+        {
+            notes.Add($"include not followed: {path}");
+            yield break;
         }
 
         string? directory = Path.GetDirectoryName(path);

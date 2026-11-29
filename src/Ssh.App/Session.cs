@@ -257,7 +257,10 @@ public sealed partial class Session : IAsyncDisposable
     /// <summary>Active forwards whose bind is not loopback: the status line must say so.</summary>
     public IReadOnlyList<string> ExposedForwards { get; private set; } = [];
 
-    private readonly X11ChannelBudget _x11Budget = new();
+    private readonly ForwardedChannelBudget _x11Budget = new(16);
+
+    /// <summary>At most 8 agent channels at once; the ninth ends at once (PLAN.md 3.10).</summary>
+    public ForwardedChannelBudget AgentChannels { get; } = new(8);
 
     /// <summary>The input queue's 8 MiB budget; a write over it is refused, not queued.</summary>
     public InputBacklog Backlog { get; } = new(8 * 1024 * 1024);
@@ -1814,7 +1817,11 @@ public sealed partial class Session : IAsyncDisposable
             {
                 if (_options.ForwardAllAgentKeys)
                 {
-                    client.ForwardAgent(SshAgent.OpenPipe);
+                    client.ForwardAgent(() =>
+                    {
+                        _ = AgentChannels.TryOpen(SshAgent.OpenPipe, out Stream stream);
+                        return stream;
+                    });
                     AgentForwardedAllKeys = true;
                 }
                 else
@@ -1823,9 +1830,15 @@ public sealed partial class Session : IAsyncDisposable
                     bool held = key is not null && SshAgent.KeysFor([key]) is not null;
                     byte[][] allowed = held ? [key!] : [];
                     AgentForwardedHasKey = held;
-                    client.ForwardAgent(() => new ScopedAgentStream(
-                        allowed,
-                        request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60))));
+                    client.ForwardAgent(() =>
+                    {
+                        _ = AgentChannels.TryOpen(
+                            () => new ScopedAgentStream(
+                                allowed,
+                                request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60))),
+                            out Stream stream);
+                        return stream;
+                    });
                 }
 
                 AgentForwarded = InvokeChannel(channelType, channel, "SendAgentForwardingRequest") is true;

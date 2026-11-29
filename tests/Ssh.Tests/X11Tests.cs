@@ -102,9 +102,26 @@ public sealed class X11Tests
     }
 
     [TestMethod]
+    public async Task Read_async_returns_before_data_and_honours_cancellation()
+    {
+        using var gate = new X11GateStream(new X11Display("localhost", 0, 0), X11GateStream.NewCookie());
+        using var stop = new CancellationTokenSource();
+        Task<int> read = await Task.Factory.StartNew(
+            () => gate.ReadAsync(new byte[1], 0, 1, stop.Token),
+            CancellationToken.None,
+            TaskCreationOptions.None,
+            TaskScheduler.Default).WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.IsFalse(read.IsCompleted, "a quiet X server leaves the read pending");
+        stop.Cancel();
+        await Assert.ThrowsExactlyAsync<TaskCanceledException>(
+            async () => await read.WaitAsync(TimeSpan.FromSeconds(2)));
+    }
+
+    [TestMethod]
     public void Seventeen_x11_channels_and_the_last_is_refused()
     {
-        var budget = new X11ChannelBudget(16);
+        var budget = new ForwardedChannelBudget(16);
         var opened = new List<Stream>();
         for (int i = 0; i < 16; i++)
         {

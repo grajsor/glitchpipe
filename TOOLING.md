@@ -139,11 +139,19 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   `external/sshnet/fkshh.patch` (Kerberos, agent and X11 forwarding; fkshh.2
   also gates a forwarded channel on the request's success reply, so a server
   that refused forwarding cannot open one; fkshh.3 holds a dynamic forward's
-  first server bytes until the SOCKS reply is on the wire). Changing the patch
+  first server bytes until the SOCKS reply is on the wire; fkshh.4 bounds
+  forwarded reads at 32 KiB, refuses a server channel with packet size 0, and
+  runs forwarded channels on their own threads). Changing the patch
   means a new package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
-  NuGet caches by id and version. Everything else comes from nuget.org at an
-  exact version (MSTest), except the terminal control below.
+  NuGet caches by id and version. When the script packs, it also writes
+  `SSH.NET.<version>.patch.sha256` beside the nupkg: the patch's SHA-256 with
+  LF endings. A later run with the same nupkg and a different patch throws
+  rather than rebuild under the old version (NuGet's cache would keep it); a
+  package without a stamp, built before this check, is deleted with its cache
+  copy and rebuilt once. Every run also purges NuGet's cached copy of that
+  version, so restore always takes the local nupkg. Everything else comes from
+  nuget.org at an exact version (MSTest), except the terminal control below.
 - **The terminal control** (`external/terminal`) is not a package. Both DLLs,
   the managed `Microsoft.Terminal.Wpf.dll` and the native
   `Microsoft.Terminal.Control.dll`, are built from microsoft/terminal at a
@@ -171,6 +179,7 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
 ```powershell
 dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=true `
   -p:DebugType=None -p:DebugSymbols=false -o artifacts\publish
 
 icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
@@ -185,8 +194,21 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   (`NETSDK1244`); that is expected. If the bug is fixed in a runtime pack
   update, drop the property and republish, keeping in mind that the cheap
   manifest fix would leave two or three DLLs beside the exe.
-- The folder then holds exactly one file, `Ssh.App.exe` (178.3 MiB on
-  2026-11-26).
+- The folder then holds exactly one file, `Ssh.App.exe` (78.3 MiB on
+  2026-11-29, compressed; 178.4 MiB without compression).
+- **Single-file compression, measured 2026-11-29:** kept. The exe is
+  82,137,994 bytes (78.3 MiB) in the final build (82,136,976 when measured)
+  against 187,035,010 bytes (178.4 MiB) plain, 56.1
+  % smaller. The bundle extracts the same 470 files (175,511,563 bytes); its
+  ten largest are System.Private.CoreLib.dll 17.4 MiB,
+  PresentationFramework.dll 15.2, System.Windows.Forms.dll 13.5,
+  PresentationCore.dll 7.9, System.Private.Xml.dll 7.3,
+  System.Windows.Forms.Design.dll 5.8, BouncyCastle.Cryptography.dll 4.9,
+  D3DCompiler_47_cor3.dll 4.5, System.Linq.Expressions.dll 3.7 and
+  System.Windows.Forms.Primitives.dll 3.6 (83.8 MiB together). Start to window
+  visible: first start median 1,040.7 ms compressed against 720.7 ms plain
+  (+320.0 ms, inside the 1.5 s allowance); warm start median 471.8 ms against
+  457.2 ms (+14.6 ms, 3.2 %, inside the 50 ms allowance). `smoke.ps1` passes.
 - **Medium integrity:** a checkout can carry a Low mandatory label (a
   sandboxed or downloaded workspace). A Low-integrity exe cannot create its
   single-file bundle folder in `%TEMP%` and exits before the window appears;
@@ -213,10 +235,15 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 
 `check-updates.ps1` reports what has moved since the pins were chosen: a newer
 .NET SDK, a newer WindowsDesktop (WPF) runtime pack on nuget.org, outdated NuGet
-packages, a newer stable microsoft/terminal release than the one
-`external/terminal/build.ps1` pins, and the state of dotnet/wpf#11842. It
-reads `SshTfm` and the installed SDK, restores into `obj/`, and changes
-nothing else. SSH.NET is left out of the package list on purpose: the local
+packages, vulnerable ones (transitive included), a newer stable
+microsoft/terminal release than the one `external/terminal/build.ps1` pins, and
+the state of dotnet/wpf#11842. It reads `SshTfm` and the installed SDK,
+restores into `obj/`, and changes nothing else. A vulnerable package is an
+`[update]` line naming its version, advisory severity and URL; a clean graph is
+`[ok] no vulnerable packages (transitive included)`. A failed query is
+`[unknown] could not check vulnerable packages` rather than a false clean
+line. SSH.NET is left out of the
+package list on purpose: the local
 `fkshh` build always sorts below upstream's plain `x.y.z`, so it would look
 outdated on every run. (It also
 looks for a BenchmarkDotNet pin, which this repository does not have; that
@@ -277,7 +304,7 @@ picked path.
 
 ### Gate timings
 
-`.\build.ps1 -Acceptance -Full` with 105 acceptance and 553 unit/live tests,
+`.\build.ps1 -Acceptance -Full` with 105 acceptance and 568 unit/live tests,
 hands off. Add a row when a machine or the fixture changes, so the times
 compare like with like. The totals are `build.ps1`'s phase table. The overlap
 column is the `tests (overlap)` phase where it was recorded, otherwise the

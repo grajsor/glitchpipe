@@ -52,7 +52,7 @@ public static class SecureCrtImport
         var context = new SecureCrtContext(
             GlobalIdentity(config),
             name => ExpandVariable(name, config),
-            File.Exists,
+            path => PathKinds.Of(path) is PathKind.Local or PathKind.Relative && File.Exists(path),
             Session.DefaultKeyFiles().Count > 0);
         var candidates = new List<ImportCandidate>();
         var notes = new List<string> { $"from {config}" };
@@ -267,12 +267,34 @@ public static class SecureCrtImport
             case "gssapi":
                 return session with { Auth = SavedSessionAuth.Kerberos };
             case "publickey":
-                if (keyPath.Length > 0 && context.FileExists(keyPath))
+                string missing;
+                if (keyPath.Length > 0)
                 {
-                    return session with { Auth = SavedSessionAuth.Key, KeyPath = keyPath };
+                    switch (PathKinds.Of(keyPath))
+                    {
+                        case PathKind.Network:
+                            // The preview plan notes it; nothing here opens it.
+                            return session with { Auth = SavedSessionAuth.Key, KeyPath = keyPath };
+
+                        case PathKind.Device:
+                            missing = $"SecureCRT key path not supported: {keyPath}";
+                            break;
+
+                        default:
+                            if (context.FileExists(keyPath))
+                            {
+                                return session with { Auth = SavedSessionAuth.Key, KeyPath = keyPath };
+                            }
+
+                            missing = $"SecureCRT key {Path.GetFileName(keyPath)} not found here";
+                            break;
+                    }
+                }
+                else
+                {
+                    missing = "no SecureCRT key";
                 }
 
-                string missing = keyPath.Length > 0 ? $"SecureCRT key {Path.GetFileName(keyPath)} not found here" : "no SecureCRT key";
                 if (context.HasDefaultKeys)
                 {
                     notes.Add($"{missing}: uses the default keys");

@@ -156,6 +156,29 @@ public sealed class SshConfigTests
     }
 
     [TestMethod]
+    public void A_network_or_device_include_is_not_followed()
+    {
+        string path = WriteConfig("""
+            Include \\127.0.0.1\nonexistent\x
+            Include //?/C:/x
+            Host a
+                HostName a.lan
+            """);
+
+        SshConfigResult result = SshConfig.Load(path);
+
+        SshConfigHost host = result.Hosts.Single();
+        Assert.AreEqual("a", host.Name);
+        Assert.AreEqual("a.lan", host.HostName);
+        string[] expected =
+        [
+            @"include not followed: \\127.0.0.1\nonexistent\x",
+            "include not followed: //?/C:/x",
+        ];
+        CollectionAssert.AreEqual(expected, result.Notes.ToArray());
+    }
+
+    [TestMethod]
     public void Match_blocks_are_skipped_but_their_commands_never_run()
     {
         string marker = Path.Combine(_directory, "must-not-exist");
