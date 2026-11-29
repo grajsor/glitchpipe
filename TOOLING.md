@@ -41,6 +41,17 @@ and [README.md](README.md) is for people using the app.
   (`755`/`644`, `go-w`) and traversable (`out/` and `out/krb5` 711,
   `out/krb5/krb5.conf` 644) because sshd reads the Kerberos config as
   `sshtest` when storing a delegated ticket; the files themselves stay private.
+  The container is also the CI's SSH gateway: the Forgejo runner runs there
+  as the unprivileged user `runner` and only drives the build VM (see
+  [CI](#ci)); it never touches `/srv/shh`.
+- **The build VM `build-vm`** (`BUILD_VM_HOST`, Windows 11 Enterprise, local
+  user `test`, logged on automatically to an unlocked console) runs the full
+  gate for CI. A UI test needs that console session, so the gate runs from the
+  Interactive scheduled task `shh-gate` (`C:\Users\test\gate.ps1`, a copy of
+  `ci\vm-bootstrap.ps1`), never from an SSH login. `shh-probe`
+  (`C:\Users\test\probe.ps1`) is the same kind of task, for ad-hoc
+  diagnostics in the session. The VM is about twice as slow as the WSL box
+  (see [Gate timings](#gate-timings)).
 - **The development machine** builds, runs the unit tests and drives LAN hosts,
   but cannot start the WSL fixture, so live and acceptance tests are skipped
   there (Inconclusive, not failed). Its outbound firewall blocks by default;
@@ -579,16 +590,95 @@ altogether, not just its dialog.
   Enter). Posted keys do not trigger the control's own hotkeys, and the
   user's pointer over the remote desktop can swallow them.
 
+## CI
+
+Forgejo Actions runs the full gate (`.\build.ps1 -Acceptance -Full`) on the
+build VM. Branches and fix rounds run focused tests by hand; the full gate is
+for milestones on `master`.
+
+**Triggers** (`.forgejo/workflows/gate.yml`):
+
+| Trigger | Runs | Publishes |
+|---|---|---|
+| nightly, 01:00 UTC | `master`; skipped when `master` is the commit the last green nightly gated | never |
+| a pushed tag `YYMMDD.N` (`261129.1`) | that tag, stamped with its version | never |
+| by hand: Actions → gate → Run workflow | the `ref` given (branch, tag or commit), `mode` `full` or `build-only` (`.\build.ps1 -NoTest`, under a minute, for checking the pipeline) | only with **publish** ticked, a `YYMMDD.N` tag as the ref and `mode` `full` |
+
+There is no `pull_request` trigger, and there must never be one: the
+repository is public, and the runner reaches the VM and the fixture.
+
+**To publish a release:** push the tag (`git tag 261129.1 && git push origin
+261129.1`); that run gates it. Then Run workflow with the tag as `ref` and
+**publish** ticked. That run gates it again and, if green, creates the release
+with `Ssh.App-<tag>.exe` attached. An existing release is never overwritten.
+`.\build.ps1 -Version <tag> -Release` does the same from any machine
+([Publish](#publish)).
+
+**How a run works.** The runner `CI` (repo-scoped, label `build-vm`, one job
+at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
+`/usr/local/lib/shh-ci/gate.sh` (from `ci/runner/gate.sh`):
+
+1. `resolve` works out the ref, version, mode and whether to publish. A
+   malformed tag or a publish of a non-tag fails here.
+2. `start` fails at once when the VM is unreachable or `shh-gate` is already
+   running ("VM busy": a gate or probe started by hand). It writes
+   `C:\Users\test\gate-request.json` and starts `shh-gate`.
+3. On the VM, `gate.ps1` (`ci\vm-bootstrap.ps1`):
+   - checks the ref out, detached, and cleans the tree except `.fixture-host`;
+   - runs that ref's `ci\vm-gate.ps1`, which runs `build.ps1` and writes
+     `artifacts\gate-summary.txt` and `artifacts\gate-<id>.zip`.
+
+   Every line of `artifacts\gate.status` starts with the run's id; the last
+   is `<id> gate done <time> green|failed: <why>`.
+4. `wait` polls the status every 30 s, for at most 45 minutes, and then stops
+   the task.
+5. `collect` prints the summary into the run's log: the result lines, each
+   failed test with its message, and the phase table. It fails the run unless
+   the verdict is `green`. The zip (log, TRX files, key traces, screenshots)
+   is the run's artifact.
+6. `publish` (only when asked) copies the exe back and creates the release
+   with the repository secret `RELEASE_TOKEN`. The token stays on the
+   container and never reaches the VM.
+
+**Changing it.**
+- `ci/runner/*` → on the development machine: `scp -r ci/runner
+  root@FIXTURE_HOST:/root/shh-ci`, then `ssh root@FIXTURE_HOST sh
+  /root/shh-ci/install.sh` (idempotent). The runner uses only the installed
+  copy, so a branch's workflow file can't change what the gateway does.
+- `ci/vm-bootstrap.ps1` → copy it to `C:\Users\test\gate.ps1` on the VM.
+- `ci/vm-gate.ps1` is read from the ref being gated; nothing to install.
+
+**Identities.**
+- The runner's identity is `/etc/forgejo-runner/uuid` plus
+  `/etc/forgejo-runner/token` (root only; systemd passes it as a credential).
+  To replace it, create a new runner in the repo's Settings → Actions →
+  Runners, put its UUID and token there, rerun `install.sh`, and delete the
+  old runner.
+- The runner logs in to the VM as `test` with its own key,
+  `/var/lib/forgejo-runner/.ssh/id_ed25519` (comment `shh-ci-runner`), listed
+  in the VM's `C:\ProgramData\ssh\administrators_authorized_keys`. The VM's
+  host key is pinned in `ci/runner/vm_known_hosts`; if the VM is rebuilt,
+  update that file and rerun `install.sh`.
+- `RELEASE_TOKEN` is a Forgejo access token that may write this repository's
+  releases. To rotate it, make a new token and replace the secret under
+  Settings → Actions → Secrets.
+
+**Reading a failed run.** The log's Results step has the failed tests and
+their messages. For more, download the artifact: `gate.log` is the whole
+`build.ps1` output. Forgejo's own e-mail on a failed scheduled run is not
+verified yet: check the run list after a red nightly until it is.
+
 ## Release checklist
 
 1. `dotnet build ssh.slnx -c Release`: 0 warnings, 0 errors.
 2. `dotnet test ssh.slnx -c Release`: no failures.
-3. On the WSL machine, `.\build.ps1 -Acceptance -Full`: every acceptance test
-   passes.
+3. A green full gate on the build VM: push the `YYMMDD.N` tag, and its CI run
+   is that gate ([CI](#ci)).
 4. `pwsh -File smoke.ps1 -Exe .\Ssh.App.exe` passes.
 5. When the RDP code changed: the Windows host tests against a real host.
 6. The **By hand** list in ACCEPTANCE.md, for what the change touches.
-7. Bump `Version` in `Directory.Build.props`; update the test counts in
-   README.md, ACCEPTANCE.md and `build.ps1`'s header, and the exe size under
-   [Publish](#publish).
+7. Update the test counts in README.md, ACCEPTANCE.md and `build.ps1`'s
+   header, and the exe size under [Publish](#publish). The version comes from
+   the tag; `Directory.Build.props` keeps `0.1.0` for untagged builds.
 8. Stage files by name; commit; push. Rebuild after committing.
+9. To publish: Run workflow with the tag and **publish** ticked.
