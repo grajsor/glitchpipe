@@ -99,7 +99,16 @@ The form's authentication `method` is one of:
   (Enter); Cancel or Escape refuses the method
   (`authentication failed: keyboard-interactive was cancelled`); no answer
   within 120 s says `authentication failed: no answer within 120 s`. The
-  asked answer is never stored, and a reconnect asks again.
+  asked answer is never stored, and a reconnect asks again. If the tab was not
+  already in the form, a password or passphrase is asked in the **status
+  prompt bar** instead of the whole form: the target stays visible with `Edit
+  Session`, the bar has the label, a hidden field, `save password` only for a
+  password on a saved session with a user, and `Connect`; Enter connects,
+  Escape or `×` gives up to the form with `not connected`. The password is
+  written to Credential Manager only when the tick is on **and that login
+  succeeded**; a passphrase never has the tick and is never stored. The form
+  keeps the question when Connect was pressed there, and the proxy password
+  stays in the form.
 - **kerberos:** `gssapi-with-mic` (RFC 4462 section 3) with the Kerberos V5
   mechanism, through Windows SSPI: the logged-on user's ticket for
   `host/<host as typed>`. No GSSAPI key exchange (it would replace the
