@@ -3498,7 +3498,12 @@ public sealed partial class AcceptanceTests
                 }
 
                 await page.RunAsync("cat /dev/urandom | base64");
-                await Task.Delay(1500);
+                // Closing while the server is still flooding it: wait until the
+                // screen is full of output instead of guessing 1.5 s.
+                await AppDriver.WaitAsync(
+                    () => page.VisibleText().Length > 2000,
+                    TimeSpan.FromSeconds(5),
+                    "the flood to fill the screen");
                 AppDriver.Click(app.CloseTabButtons()[^1]);
                 Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
                 app.ConfirmYes();
