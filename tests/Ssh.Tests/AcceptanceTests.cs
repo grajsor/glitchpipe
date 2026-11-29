@@ -2506,7 +2506,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Paste|Select All|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "the connected tab's items");
+        Assert.AreEqual("Paste|Select All|Find…|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "the connected tab's items");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
         Assert.AreEqual(2, separators, "separators around Reset");
         await CloseTabMenuAsync(app, menu);
@@ -2517,7 +2517,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "a selection adds Copy");
         await CloseTabMenuAsync(app, menu);
 
         app.Invoke("NewTabButton");
@@ -2568,6 +2568,57 @@ public sealed partial class AcceptanceTests
         {
             RestoreClipboard(clipboard);
         }
+    }
+
+    [TestMethod]
+    public async Task Find_highlights_steps_and_gives_the_keyboard_back()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync(
+            "n=nee; for i in $(seq 1 300); do if [ \"$i\" = 50 ] || [ \"$i\" = 250 ]; then echo \"row-$i ${n}dle-a\"; else echo \"row-$i\"; fi; done");
+        await page.WaitForAsync("row-300");
+
+        await app.ChordAsync(0x46, ctrl: true, shift: true);
+        await AppDriver.WaitAsync(() => app.IsShown("FindField"), Short, "the find field");
+        await app.WaitFocusAsync("FindField", "the find field's focus");
+        await app.TypeIntoFocusAsync("needle", enter: false);
+        await AppDriver.WaitAsync(() => app.Text("FindResult") == "1 of 2", Short, "the first count");
+
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.Text("FindResult") == "2 of 2", Short, "Enter steps to the older match");
+        Assert.IsTrue(page.VisibleText().Contains("row-50", StringComparison.Ordinal), "the older match is scrolled into view");
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.Text("FindResult") == "1 of 2", Short, "the step wraps");
+
+        app.SetValue("FindField", "zzz");
+        await AppDriver.WaitAsync(() => app.Text("FindResult") == "no match", Short, "no match");
+        await app.KeyAsync(0x1B);
+        await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape closes the find bar");
+        await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the terminal's keyboard");
+        Assert.AreEqual(string.Empty, page.SelectionText(), "closing a find leaves no selection");
+    }
+
+    [TestMethod]
+    public async Task The_tab_menu_opens_find()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Find…", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Find");
+        await AppDriver.WaitAsync(() => app.IsShown("FindField"), Short, "the find field");
+        await app.WaitFocusAsync("FindField", "the find field's focus");
+        await app.KeyAsync(0x1B);
+        await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape closes the find");
     }
 
     [TestMethod]

@@ -99,6 +99,32 @@ public sealed class TerminalNativeTests
     }
 
     [TestMethod]
+    public void A_find_in_a_full_history_is_quick()
+    {
+        using var host = Host.Start(TerminalNative.MaxHistory);
+        host.Output(string.Join("\r\n", Enumerable.Range(0, TerminalNative.MaxHistory).Select(i => $"line-{i}")) + "\r\n");
+        WaitStableScrollbar(host);
+
+        string[] texts = ["line-31999", "Line-31999", "LINE-31999"];
+        var times = new List<double>();
+        foreach (string text in texts)
+        {
+            var watch = Stopwatch.StartNew();
+            (int total, int current) = host.Invoke(() =>
+                TerminalNative.Find(host.Control, text, forward: false, caseSensitive: false, step: false));
+            watch.Stop();
+            Assert.AreEqual(1, total, $"one match for {text}");
+            Assert.AreEqual(0, current);
+            times.Add(watch.Elapsed.TotalMilliseconds);
+        }
+
+        times.Sort();
+        double median = times[times.Count / 2];
+        TestContext.WriteLine($"find in {TerminalNative.MaxHistory} rows: {string.Join(", ", times.Select(time => $"{time:0.0} ms"))}; median {median:0.0} ms");
+        Assert.IsTrue(median < 100, $"the find scan took {median:0.0} ms, over the 100 ms budget");
+    }
+
+    [TestMethod]
     public void Clearing_a_find_leaves_no_selection()
     {
         using var host = Host.Start(9_001);

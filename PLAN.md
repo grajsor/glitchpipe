@@ -1078,9 +1078,20 @@ as leaving the page did. A missing or invalid file means the defaults.
   Colours 16–255 are the xterm cube and grey ramp; 24-bit colour passes
   through exactly.
 - **Keys:** every key goes to the remote, `Esc`, `Ctrl+C` and `Alt+…`
-  included, except the app's own: copy and paste below, the tab keys (7), zoom
+  included, except the app's own: copy and paste below, find (`Ctrl+Shift+F`),
+  the tab keys (7), zoom
   and `Ctrl+Shift+O`, which opens and closes the drawer (4.2) from a terminal
   too.
+- **Find:** `Ctrl+Shift+F` or the tab menu's `Find…` opens a bar in the
+  active tab's status row: a field, `↑`/`↓`, a count (`1 of 3` / `no match`)
+  and `×`. Typing searches after 150 ms of quiet, case-insensitively,
+  highlighting every match and scrolling the current one into view. Enter
+  goes to the next older match (`forward=false`), Shift+Enter to the previous;
+  a step past an end wraps. Escape or `×` calls `ClearFind` (no highlight, no
+  selection) and gives the terminal the keyboard. An empty field clears the
+  highlights and the count. A click in the terminal closes the bar. The bar
+  belongs to its tab: switching hides it and coming back shows its text. An
+  RDP tab has no find.
 - **Reset Screen and Scrollback:** in the window's tab menu, for an SSH
   terminal. It shows `ESC c` (RIS) and `ESC [3J` (erase scrollback) through the
   same output path, under one show lock, so a reset never lands inside a chunk

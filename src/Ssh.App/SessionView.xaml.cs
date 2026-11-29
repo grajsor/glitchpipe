@@ -119,6 +119,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private static readonly TimeSpan RetryInterval = SecondsFromEnvironment("SSH_RECONNECT_INTERVAL", 15);
     private static readonly TimeSpan RetryGiveUp = SecondsFromEnvironment("SSH_RECONNECT_GIVEUP", 300);
     private DispatcherTimer? _retryTimer;
+    private readonly DispatcherTimer _findTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private bool _findOpen;
     private DateTime _lostAt;
     private int _retryAttempt;
     private bool _awaitingReconnect;
@@ -172,6 +174,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public SessionView()
     {
         InitializeComponent();
+        _findTimer.Tick += (_, _) =>
+        {
+            _findTimer.Stop();
+            RunFind(step: false, forward: false);
+        };
         WindowsUserItem.Content = $"Windows user ({Environment.UserName})";
         ShowDefaults();
         ApplyAuthVisibility(); // AuthCombo's first SelectionChanged runs before the rows below it exist
@@ -275,6 +282,123 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         TerminalNative.SelectAll(_terminal);
         FocusTerminal();
     }
+
+    // ------------------------------------------------------------- find
+
+    internal void OpenFind()
+    {
+        if (_terminal is null)
+        {
+            return;
+        }
+
+        _findOpen = true;
+        StatusText.Visibility = Visibility.Collapsed;
+        FindBar.Visibility = Visibility.Visible;
+        _ = FindField.Focus();
+        FindField.SelectAll();
+        if (FindField.Text.Trim().Length > 0)
+        {
+            RunFind(step: false, forward: false);
+        }
+        else
+        {
+            FindResult.Text = string.Empty;
+            TerminalNative.ClearFind(_terminal);
+        }
+    }
+
+    private void CloseFind()
+    {
+        if (!_findOpen)
+        {
+            return;
+        }
+
+        _findOpen = false;
+        _findTimer.Stop();
+        if (_terminal is not null)
+        {
+            TerminalNative.ClearFind(_terminal);
+        }
+
+        FindResult.Text = string.Empty;
+        FindBar.Visibility = Visibility.Collapsed;
+        StatusText.Visibility = Visibility.Visible;
+        FocusTerminal();
+    }
+
+    private void RunFind(bool step, bool forward)
+    {
+        if (!_findOpen || _terminal is null)
+        {
+            return;
+        }
+
+        string text = FindField.Text;
+        if (text.Length == 0)
+        {
+            TerminalNative.ClearFind(_terminal);
+            FindResult.Text = string.Empty;
+            return;
+        }
+
+        (int total, int current) = TerminalNative.Find(_terminal, text, forward, caseSensitive: false, step);
+        if (total == 0)
+        {
+            FindResult.Text = "no match";
+            FindResult.Foreground = (Brush)FindResource("Bad");
+            return;
+        }
+
+        FindResult.Foreground = (Brush)FindResource("Dim");
+        FindResult.Text = $"{(forward ? current + 1 : total - current)} of {total}";
+    }
+
+    private void FindField_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_findOpen)
+        {
+            return;
+        }
+
+        if (FindField.Text.Length == 0)
+        {
+            _findTimer.Stop();
+            if (_terminal is not null)
+            {
+                TerminalNative.ClearFind(_terminal);
+            }
+
+            FindResult.Text = string.Empty;
+            return;
+        }
+
+        _findTimer.Stop();
+        _findTimer.Start();
+    }
+
+    private void FindField_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CloseFind();
+            return;
+        }
+
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            RunFind(step: true, forward: (Keyboard.Modifiers & ModifierKeys.Shift) == 0 ? false : true);
+        }
+    }
+
+    private void FindPrev_Click(object sender, RoutedEventArgs e) => RunFind(step: true, forward: true);
+
+    private void FindNext_Click(object sender, RoutedEventArgs e) => RunFind(step: true, forward: false);
+
+    private void FindClose_Click(object sender, RoutedEventArgs e) => CloseFind();
 
     /// <summary>
     /// A further hidden prompt is asked in the header; the SSH thread waits,
@@ -2731,6 +2855,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (PasteBox.IsOpen && msg.message is WmLButtonDown or WmRButtonDown or WmMButtonDown)
         {
             PasteBox.IsOpen = false;
+        }
+
+        if (_findOpen && msg.message is WmLButtonDown or WmRButtonDown or WmMButtonDown)
+        {
+            CloseFind();
         }
 
         int keys = (int)((long)msg.wParam & 0xFFFF);
