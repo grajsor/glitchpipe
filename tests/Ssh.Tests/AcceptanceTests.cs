@@ -297,7 +297,7 @@ public sealed partial class AcceptanceTests
     private void Note(string text) => TestContext.WriteLine(text);
 
     private static readonly TimeSpan Short = TimeSpan.FromSeconds(15);
-    private const int ResizeDebounceMs = 300; // RdpView.ResizeDebounce; the window layout settles with it.
+    private const int ResizeDebounceMs = 300; // RdpView.ResizeDebounce; waits add a margin past it (the timer starts when the resize arrives).
 
     /// <summary>The control's own reasons that mean the session ended normally.</summary>
     private static readonly int[] NormalRdpEndReasons = [1, 2, 3];
@@ -1067,17 +1067,11 @@ public sealed partial class AcceptanceTests
                 ctrl: true,
                 shift: true,
                 until: () => page.Text().Contains("kept-scroll-$((4*4))", StringComparison.Ordinal));
-            await AppDriver.WaitAsync(
-                () => app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal),
-                Short,
-                "the scrolled-back seam after the paste");
+            await Task.Delay(300); // negative window: a paste must not move the view in this time
             Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal), "off: a paste keeps the view");
             await page.CtrlAsync('U');
             await page.TypeAsync("x");
-            await AppDriver.WaitAsync(
-                () => app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal),
-                Short,
-                "the scrolled-back seam after typing");
+            await Task.Delay(300); // negative window: typing must not move the view in this time
             Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal), "off: typing keeps the view");
 
             await app.OpenSettingsAsync();
@@ -1931,7 +1925,7 @@ public sealed partial class AcceptanceTests
     {
         await using AppDriver app = await StartAsync();
         app.Resize(900, 520);
-        await Task.Delay(ResizeDebounceMs);
+        await Task.Delay(ResizeDebounceMs + 100);
         await app.OpenSettingsAsync();
         await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Short, "the settings card");
 
@@ -2900,7 +2894,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("Delete", app.Text("DrawerQuestionYes"));
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("DrawerQuestionCancel"), Short, "Escape cancels the question");
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("a (2)") is not null, Short, "the kept session's row");
+        await Task.Delay(300); // negative window: Escape must not delete the session in this time
         Assert.IsNotNull(app.DrawerSessionRow("a (2)"), "Escape keeps the session");
         Assert.IsTrue(app.IsShown("SessionDrawer"), "and keeps the drawer");
 
@@ -3853,7 +3847,7 @@ public sealed partial class AcceptanceTests
             // is the shell's: bash completes `ech`, and the focus stays put.
             await page.TypeAsync("ech");
             await page.TabAsync();
-            await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the terminal's focus after Tab");
+            await Task.Delay(300); // negative window: Tab must not move the focus out in this time
             AutomationElement focused = AutomationElement.FocusedElement;
             Assert.AreEqual(page.Hwnd, app.FocusedHwnd(),
                 $"Tab moved the focus out of the terminal, to {focused.Current.ControlType.ProgrammaticName} '{focused.Current.Name}' ({focused.Current.AutomationId})");
@@ -3963,7 +3957,7 @@ public sealed partial class AcceptanceTests
             // it on screen, hiding the placement under test. The resize happens
             // before the WINCH trap is set, so it is not what the test watches.
             app.Resize(1200, 700);
-            await Task.Delay(ResizeDebounceMs);
+            await Task.Delay(ResizeDebounceMs + 500);
 
             await page.RunAsync("trap 'echo winch-$((40+2))' WINCH; echo size-before; stty size");
             string before = await SizeAfterAsync(page, "size-before");
@@ -3987,7 +3981,7 @@ public sealed partial class AcceptanceTests
                 Math.Abs((window.Bottom - drawer.Bottom) / scale - 8) <= 3,
                 $"the drawer reaches the content area's bottom, {(window.Bottom - drawer.Bottom) / scale:0} DIP above it");
 
-            await Task.Delay(ResizeDebounceMs); // past the 300 ms resize debounce
+            await Task.Delay(ResizeDebounceMs + 500); // past the 300 ms resize debounce
             await app.HideDrawerAsync();
             Assert.AreEqual("off", app.Get("DrawerButton").Current.ItemStatus);
             await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the terminal's keyboard focus");
@@ -4668,7 +4662,7 @@ public sealed partial class AcceptanceTests
         // A resize does not re-scroll the strip (only a selection does): only
         // + must still be reachable.
         app.Resize(900, 520);
-        await Task.Delay(ResizeDebounceMs);
+        await Task.Delay(ResizeDebounceMs + 100);
         AssertPlusReachable(app, 12);
 
         app.Invoke("NewTabButton");
@@ -4907,7 +4901,7 @@ public sealed partial class AcceptanceTests
         // The drawer fits at 900 × 520, its footer on screen. A resize closes
         // the drawer, so it is opened after it.
         app.Resize(900, 520);
-        await Task.Delay(ResizeDebounceMs);
+        await Task.Delay(ResizeDebounceMs + 100);
         await app.ShowDrawerAsync();
         await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is not null, Short, "the drawer's rows");
         Assert.IsFalse(app.Get("DrawerNewSession").Current.IsOffscreen, "the footer at 900 × 520");
@@ -5006,10 +5000,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer a third time");
         await app.WaitFocusAsync("DrawerFilter", "the filter a third time");
         await app.TypeIntoFocusAsync("zzz", enter: true);
-        await AppDriver.WaitAsync(
-            () => app.IsShown("DrawerEmpty") && app.Text("DrawerEmpty").Contains("no session matches", StringComparison.Ordinal),
-            Short,
-            "the drawer's empty message");
+        await Task.Delay(400); // negative window: Enter on no match must open nothing in this time
         Assert.IsTrue(app.IsShown("SessionDrawer"), "Enter on no match keeps the drawer");
         Assert.AreEqual(3, app.Pills().Length, "and opens nothing");
         StringAssert.Contains(app.Text("DrawerEmpty"), "no session matches");
@@ -5115,9 +5106,9 @@ public sealed partial class AcceptanceTests
         // A sheet is not light-dismissed: a click outside and a window move leave it up.
         AppDriver.Click(app.Pills()[0]);
         app.Resize(1100, 700);
-        await Task.Delay(ResizeDebounceMs);
+        await Task.Delay(ResizeDebounceMs + 100);
         app.Resize(1280, 800);
-        await Task.Delay(ResizeDebounceMs);
+        await Task.Delay(ResizeDebounceMs + 100);
         Assert.IsTrue(app.IsShown("ImportSheet"), "the sheet survives a click outside and a window move");
         Assert.AreEqual(5, app.Get("ImportList").FindAll(
             TreeScope.Descendants,
@@ -5607,6 +5598,7 @@ public sealed partial class AcceptanceTests
         }
 
         await app.ShowDrawerAsync();
+        await Task.Delay(500); // the drawer stays open long enough to resize the desktop if it would
         await app.HideDrawerAsync();
         await Task.Delay(2000);
         Assert.AreEqual(rdpStatus, app.Text("StatusLine"), "the drawer did not resize the remote desktop");
@@ -6762,12 +6754,12 @@ public sealed partial class AcceptanceTests
         // Password auth forgets the key path.
         await app.EditSavedAsync("typed");
         app.SelectAuth("password");
+        string beforePasswordSave = File.ReadAllText(app.SessionsPath);
         app.Invoke("SaveSessionButton");
         await AppDriver.WaitAsync(
-            () => File.Exists(app.SessionsPath) &&
-                File.ReadAllText(app.SessionsPath).Contains("\"name\": \"typed\"", StringComparison.Ordinal),
+            () => File.ReadAllText(app.SessionsPath) != beforePasswordSave,
             Short,
-            "the saved sessions file");
+            "the second save to reach the sessions file");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
             JsonElement row = document.RootElement.GetProperty("sessions")[0];
