@@ -17,6 +17,20 @@ public sealed class SshNetPatchTests
     private static int MaxReadSize() => Renci.SshNet.ChannelLimits.MaxReadSize;
 
     [TestMethod]
+    public void Refused_channels_send_the_open_failure()
+    {
+        string patch = File.ReadAllText(Path.Combine(FixtureHost.RepoRoot, "external", "sshnet", "fkshh.patch"));
+        int start = patch.IndexOf("class ChannelStreamForwarding", StringComparison.Ordinal);
+        Assert.IsTrue(start >= 0, "the patch has no ChannelStreamForwarding");
+        int end = patch.IndexOf("\ndiff --git ", start + 1, StringComparison.Ordinal);
+        string section = end < 0 ? patch[start..] : patch[start..end];
+        StringAssert.Contains(section, "Session.SendMessage(new ChannelOpenFailureMessage");
+        Assert.IsFalse(
+            section.Contains("            SendMessage(new ChannelOpenFailureMessage", StringComparison.Ordinal),
+            "the channel is not open yet, so the inherited SendMessage would drop the refusal");
+    }
+
+    [TestMethod]
     public void No_channel_reads_into_a_server_sized_buffer()
     {
         string patch = File.ReadAllText(Path.Combine(FixtureHost.RepoRoot, "external", "sshnet", "fkshh.patch"));

@@ -40,6 +40,39 @@ public sealed class ForwardedChannelBudgetTests
     }
 
     [TestMethod]
+    public void Concurrent_double_dispose_frees_one_slot()
+    {
+        const int Threads = 8;
+        for (int i = 0; i < 500; i++)
+        {
+            var budget = new ForwardedChannelBudget(1);
+            Assert.IsTrue(budget.TryOpen(() => new MemoryStream(), out Stream stream));
+            using var barrier = new Barrier(Threads);
+            void DisposeOnce()
+            {
+                barrier.SignalAndWait();
+                stream.Dispose();
+            }
+
+            var workers = new Thread[Threads];
+            for (int t = 0; t < Threads; t++)
+            {
+                workers[t] = new Thread(DisposeOnce);
+                workers[t].Start();
+            }
+
+            foreach (Thread worker in workers)
+            {
+                worker.Join();
+            }
+
+            Assert.AreEqual(0, budget.Open, $"iteration {i}: concurrent disposals free one slot");
+            Assert.IsTrue(budget.TryOpen(() => new MemoryStream(), out Stream again), $"iteration {i}: the slot is reusable");
+            again.Dispose();
+        }
+    }
+
+    [TestMethod]
     public void A_factory_that_throws_frees_its_slot()
     {
         var budget = new ForwardedChannelBudget(1);

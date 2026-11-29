@@ -45,7 +45,7 @@ public sealed class ForwardedChannelBudget(int limit)
 
     private sealed class Counted(Stream inner, Action release) : Stream
     {
-        private bool _released;
+        private int _released;
         public override bool CanRead => inner.CanRead;
         public override bool CanSeek => inner.CanSeek;
         public override bool CanWrite => inner.CanWrite;
@@ -62,9 +62,8 @@ public sealed class ForwardedChannelBudget(int limit)
         public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
         protected override void Dispose(bool disposing)
         {
-            if (disposing && !_released)
+            if (disposing && Interlocked.Exchange(ref _released, 1) == 0)
             {
-                _released = true;
                 release();
             }
 

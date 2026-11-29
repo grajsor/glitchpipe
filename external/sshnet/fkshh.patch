@@ -255,10 +255,10 @@ index 47442d7..d38611d 100644
          }
 diff --git a/src/Renci.SshNet/Channels/ChannelStreamForwarding.cs b/src/Renci.SshNet/Channels/ChannelStreamForwarding.cs
 new file mode 100644
-index 0000000..e935d7d
+index 0000000..19f0b30
 --- /dev/null
 +++ b/src/Renci.SshNet/Channels/ChannelStreamForwarding.cs
-@@ -0,0 +1,154 @@
+@@ -0,0 +1,161 @@
 +using System;
 +using System.IO;
 +using System.Net.Sockets;
@@ -313,7 +313,14 @@ index 0000000..e935d7d
 +        /// <param name="reasonCode">An SSH_OPEN_* reason code.</param>
 +        public void Refuse(uint reasonCode)
 +        {
-+            SendMessage(new ChannelOpenFailureMessage(RemoteChannelNumber, "forwarding was not accepted", reasonCode, "en"));
++            SendOpenFailure(RemoteChannelNumber, "forwarding was not accepted", reasonCode);
++        }
++
++        private void SendOpenFailure(uint channelNumber, string description, uint reasonCode)
++        {
++            // The inherited SendMessage drops messages while the channel is not
++            // open; this channel is refused before Bind confirms it.
++            Session.SendMessage(new ChannelOpenFailureMessage(channelNumber, description, reasonCode, "en"));
 +        }
 +
 +        /// <summary>
@@ -332,7 +339,7 @@ index 0000000..e935d7d
 +            }
 +            catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException or InvalidOperationException or SocketException)
 +            {
-+                SendMessage(new ChannelOpenFailureMessage(RemoteChannelNumber, "the client could not connect", ChannelOpenFailureMessage.ConnectFailed, "en"));
++                SendOpenFailure(RemoteChannelNumber, "the client could not connect", ChannelOpenFailureMessage.ConnectFailed);
 +                return;
 +            }
 +

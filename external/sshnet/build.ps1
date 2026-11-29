@@ -24,6 +24,24 @@ function Get-PatchHash {
 }
 
 $patchHash = Get-PatchHash
+
+# The package is local and gitignored; NuGet's global cache is keyed by id and
+# version, so a cached package from an older patch would win even when the
+# local nupkg is absent or rebuilt. Purge it on every run and let restore take
+# the local package.
+function Get-GlobalPackages {
+    $output = (& dotnet nuget locals global-packages --list) -join "`n"
+    $match = [regex]::Match($output, 'global-packages:\s*(.+)')
+    if (-not $match.Success) {
+        throw "could not read NuGet's global-packages folder from: $($output.Trim())"
+    }
+
+    return $match.Groups[1].Value.Trim()
+}
+
+$cached = Join-Path (Get-GlobalPackages) "ssh.net/$Version"
+if (Test-Path $cached) { Remove-Item $cached -Recurse -Force }
+
 if (Test-Path $package) {
     if (Test-Path $stamp) {
         if ((Get-Content $stamp -Raw).Trim() -eq $patchHash) { return }
@@ -34,12 +52,6 @@ if (Test-Path $package) {
     # and the package it names always come from the same patch.
     Write-Host "SSH.NET.$Version.nupkg has no patch stamp: rebuilding it from fkshh.patch"
     Remove-Item -LiteralPath $package -Force
-    $globalPackages = (& dotnet nuget locals global-packages --list) -join "`n"
-    $match = [regex]::Match($globalPackages, 'global-packages:\s*(.+)')
-    if ($match.Success) {
-        $cached = Join-Path $match.Groups[1].Value.Trim() "ssh.net/$Version"
-        if (Test-Path $cached) { Remove-Item $cached -Recurse -Force }
-    }
 }
 
 $source = Join-Path $PSScriptRoot '..\..\artifacts\sshnet-src'

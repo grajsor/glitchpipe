@@ -4,6 +4,8 @@ using System.IO;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Ssh.App;
 
@@ -98,6 +100,20 @@ public sealed class X11GateStream : Stream
     /// <summary>The X server's answers; 0 (end) when the gate refused or closed.</summary>
     public override int Read(byte[] buffer, int offset, int count) =>
         _server.Task.GetAwaiter().GetResult() is { } server ? server.Read(buffer, offset, count) : 0;
+
+    /// <summary>The asynchronous read does not hold a thread pool thread while the X server is quiet.</summary>
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+        ReadCoreAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+    /// <inheritdoc/>
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+        ReadCoreAsync(buffer, cancellationToken);
+
+    private async ValueTask<int> ReadCoreAsync(Memory<byte> buffer, CancellationToken cancellationToken)
+    {
+        Stream? server = await _server.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return server is null ? 0 : await server.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>Bytes from the server's X client: the setup packet is checked first.</summary>
     public override void Write(byte[] buffer, int offset, int count)
