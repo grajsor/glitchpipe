@@ -182,6 +182,20 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   See also [A Low integrity label](#a-low-integrity-label) for the tests.
 - The exe is unsigned, so a fresh build can get SmartScreen's "Windows
   protected your PC"; "More info → Run anyway" is expected.
+- **Release versions:** `.\build.ps1 -Version 261129.1` stamps a release tag
+  `YYMMDD.N` (the build's date and its number that day). The tag is the
+  Product version (`InformationalVersion`, without the SDK's `+<commit>`
+  suffix). The file and assembly version is `YY.MMDD.N` (`26.1129.1`), because
+  Windows version parts stop at 65535. A bad date or `N` outside 1–65535 fails
+  before anything builds. Without `-Version` the build is `0.1.0` from
+  `Directory.Build.props`, with the commit appended to the Product version.
+- **Publishing:** `.\build.ps1 -Version <tag> -Release` (with whatever test
+  switches the run needs) creates the Forgejo release for that tag after a
+  green run, with the exe attached as `Ssh.App-<tag>.exe`, through
+  `ci\publish-release.ps1`. It needs `FORGEJO_TOKEN`, a token that may write
+  this repository's releases. The tag must already be pushed, and an existing
+  release is never overwritten. Normally a release is published from CI
+  instead (see [CI](#ci)).
 
 ### Updates
 
