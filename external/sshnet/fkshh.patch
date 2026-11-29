@@ -1,3 +1,100 @@
+diff --git a/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs b/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
+index d14e027..444e013 100644
+--- a/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
++++ b/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
+@@ -1,4 +1,5 @@
+ ﻿using System;
++using System.Collections.Generic;
+ using System.Net;
+ using System.Net.Sockets;
+ using System.Threading;
+@@ -18,10 +19,12 @@ internal sealed class ChannelDirectTcpip : ClientChannel, IChannelDirectTcpip
+     {
+         private readonly Lock _socketLock = new Lock();
+         private readonly ILogger _logger;
++        private readonly List<byte[]> _heldData = [];
+         private EventWaitHandle _channelOpen = new AutoResetEvent(initialState: false);
+         private EventWaitHandle _channelData = new AutoResetEvent(initialState: false);
+         private IForwardedPort _forwardedPort;
+         private Socket _socket;
++        private bool _holdData;
+ 
+         /// <summary>
+         /// Initializes a new instance of the <see cref="ChannelDirectTcpip"/> class.
+@@ -47,7 +50,7 @@ public override ChannelTypes ChannelType
+             get { return ChannelTypes.DirectTcpip; }
+         }
+ 
+-        public void Open(string remoteHost, uint port, IForwardedPort forwardedPort, Socket socket)
++        public void Open(string remoteHost, uint port, IForwardedPort forwardedPort, Socket socket, bool holdData = false)
+         {
+             if (IsOpen)
+             {
+@@ -59,6 +62,7 @@ public void Open(string remoteHost, uint port, IForwardedPort forwardedPort, Soc
+                 throw new SshException("Session is not connected.");
+             }
+ 
++            _holdData = holdData;
+             _socket = socket;
+             _forwardedPort = forwardedPort;
+             _forwardedPort.Closing += ForwardedPort_Closing;
+@@ -89,6 +93,24 @@ private void ForwardedPort_Closing(object sender, EventArgs eventArgs)
+             CloseSocket();
+         }
+ 
++        /// <summary>
++        /// Releases data the server sent while the channel was opened held, and
++        /// lets later data through at once.
++        /// </summary>
++        public void ReleaseData()
++        {
++            lock (_socketLock)
++            {
++                _holdData = false;
++                foreach (var data in _heldData)
++                {
++                    SendToSocket(data, 0, data.Length);
++                }
++
++                _heldData.Clear();
++            }
++        }
++
+         /// <summary>
+         /// Binds channel to remote host.
+         /// </summary>
+@@ -198,15 +220,25 @@ protected override void OnData(ArraySegment<byte> data)
+         {
+             base.OnData(data);
+ 
+-            if (_socket != null)
++            lock (_socketLock)
+             {
+-                lock (_socketLock)
++                if (_holdData)
+                 {
+-                    if (_socket.IsConnected())
+-                    {
+-                        SocketAbstraction.Send(_socket, data.Array, data.Offset, data.Count);
+-                    }
++                    var copy = new byte[data.Count];
++                    Buffer.BlockCopy(data.Array, data.Offset, copy, 0, data.Count);
++                    _heldData.Add(copy);
++                    return;
+                 }
++
++                SendToSocket(data.Array, data.Offset, data.Count);
++            }
++        }
++
++        private void SendToSocket(byte[] data, int offset, int count)
++        {
++            if (_socket is not null && _socket.IsConnected())
++            {
++                SocketAbstraction.Send(_socket, data, offset, count);
+             }
+         }
+ 
 diff --git a/src/Renci.SshNet/Channels/ChannelSession.cs b/src/Renci.SshNet/Channels/ChannelSession.cs
 index 47442d7..d38611d 100644
 --- a/src/Renci.SshNet/Channels/ChannelSession.cs
@@ -233,6 +330,66 @@ index cd5e0ed..0d4abf8 100644
 +        AuthAgent
      }
  }
+diff --git a/src/Renci.SshNet/Channels/IChannelDirectTcpip.cs b/src/Renci.SshNet/Channels/IChannelDirectTcpip.cs
+index e68da32..59a9bb9 100644
+--- a/src/Renci.SshNet/Channels/IChannelDirectTcpip.cs
++++ b/src/Renci.SshNet/Channels/IChannelDirectTcpip.cs
+@@ -38,7 +38,13 @@ internal interface IChannelDirectTcpip : IDisposable
+         /// <param name="port">The port of the remote hosts to forward to.</param>
+         /// <param name="forwardedPort">The forwarded port for which the channel is opened.</param>
+         /// <param name="socket">The socket to receive requests from, and send responses from the remote host to.</param>
+-        void Open(string remoteHost, uint port, IForwardedPort forwardedPort, Socket socket);
++        /// <param name="holdData">Whether to hold data from the remote host until <see cref="ReleaseData"/> is called.</param>
++        void Open(string remoteHost, uint port, IForwardedPort forwardedPort, Socket socket, bool holdData = false);
++
++        /// <summary>
++        /// Writes data the remote host sent while it was held, then lets later data through at once.
++        /// </summary>
++        void ReleaseData();
+ 
+         /// <summary>
+         /// Binds the channel to the remote host.
+diff --git a/src/Renci.SshNet/ForwardedPortDynamic.cs b/src/Renci.SshNet/ForwardedPortDynamic.cs
+index 7210b40..41b43f8 100644
+--- a/src/Renci.SshNet/ForwardedPortDynamic.cs
++++ b/src/Renci.SshNet/ForwardedPortDynamic.cs
+@@ -502,7 +502,7 @@ private bool HandleSocks4(Socket socket, IChannelDirectTcpip channel, TimeSpan t
+ 
+             RaiseRequestReceived(host, port);
+ 
+-            channel.Open(host, port, this, socket);
++            channel.Open(host, port, this, socket, holdData: true);
+ 
+             SocketAbstraction.SendByte(socket, 0x00);
+ 
+@@ -511,11 +511,13 @@ private bool HandleSocks4(Socket socket, IChannelDirectTcpip channel, TimeSpan t
+                 SocketAbstraction.SendByte(socket, 0x5a);
+                 SocketAbstraction.Send(socket, portBuffer, 0, portBuffer.Length);
+                 SocketAbstraction.Send(socket, ipBuffer, 0, ipBuffer.Length);
++                channel.ReleaseData();
+                 return true;
+             }
+ 
+             // signal that request was rejected or failed
+             SocketAbstraction.SendByte(socket, 0x5b);
++            channel.ReleaseData();
+             return false;
+         }
+ 
+@@ -607,11 +609,12 @@ private bool HandleSocks5(Socket socket, IChannelDirectTcpip channel, TimeSpan t
+ 
+             RaiseRequestReceived(host, port);
+ 
+-            channel.Open(host, port, this, socket);
++            channel.Open(host, port, this, socket, holdData: true);
+ 
+             var socksReply = CreateSocks5Reply(channel.IsOpen);
+ 
+             SocketAbstraction.Send(socket, socksReply, 0, socksReply.Length);
++            channel.ReleaseData();
+ 
+             return true;
+         }
 diff --git a/src/Renci.SshNet/ForwardingGate.cs b/src/Renci.SshNet/ForwardingGate.cs
 new file mode 100644
 index 0000000..3c7b4d2
@@ -1171,14 +1328,14 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/version.json b/version.json
-index 47fd8a1..7b723ce 100644
+index 47fd8a1..dd013d2 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.2",
++  "version": "2026.0.1-fkshh.3",
    "assemblyVersion": {
      "precision": "revision"
    },
