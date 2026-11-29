@@ -142,7 +142,12 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   first server bytes until the SOCKS reply is on the wire). Changing the patch
   means a new package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
-  NuGet caches by id and version. Everything else comes from nuget.org at an
+  NuGet caches by id and version. When the script packs, it also writes
+  `SSH.NET.<version>.patch.sha256` beside the nupkg: the patch's SHA-256 with
+  LF endings. A later run with the same nupkg and a different patch throws
+  rather than rebuild under the old version (NuGet's cache would keep it); a
+  package without a stamp, built before this check, is deleted with its cache
+  copy and rebuilt once. Everything else comes from nuget.org at an
   exact version (MSTest), except the terminal control below.
 - **The terminal control** (`external/terminal`) is not a package. Both DLLs,
   the managed `Microsoft.Terminal.Wpf.dll` and the native
@@ -213,10 +218,13 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 
 `check-updates.ps1` reports what has moved since the pins were chosen: a newer
 .NET SDK, a newer WindowsDesktop (WPF) runtime pack on nuget.org, outdated NuGet
-packages, a newer stable microsoft/terminal release than the one
-`external/terminal/build.ps1` pins, and the state of dotnet/wpf#11842. It
-reads `SshTfm` and the installed SDK, restores into `obj/`, and changes
-nothing else. SSH.NET is left out of the package list on purpose: the local
+packages, vulnerable ones (transitive included), a newer stable
+microsoft/terminal release than the one `external/terminal/build.ps1` pins, and
+the state of dotnet/wpf#11842. It reads `SshTfm` and the installed SDK,
+restores into `obj/`, and changes nothing else. A vulnerable package is an
+`[update]` line naming its version, advisory severity and URL; a clean graph is
+`[ok] no vulnerable packages (transitive included)`. SSH.NET is left out of the
+package list on purpose: the local
 `fkshh` build always sorts below upstream's plain `x.y.z`, so it would look
 outdated on every run. (It also
 looks for a BenchmarkDotNet pin, which this repository does not have; that

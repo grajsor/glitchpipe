@@ -12,7 +12,35 @@ $ErrorActionPreference = 'Stop'
 $Version = '2026.0.1-fkshh.3'
 $Commit = 'eaa52dba9555ca1ce57972557277c46733987dc5'   # tag 2026.0.1
 $packages = Join-Path $PSScriptRoot 'packages'
-if (Test-Path (Join-Path $packages "SSH.NET.$Version.nupkg")) { return }
+$package = Join-Path $packages "SSH.NET.$Version.nupkg"
+$stamp = Join-Path $packages "SSH.NET.$Version.patch.sha256"
+
+# The patch's hash with LF endings, so a CRLF checkout gives the same stamp.
+function Get-PatchHash {
+    $text = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fkshh.patch'))
+    $text = $text.Replace("`r`n", "`n").Replace("`r", "`n")
+    $bytes = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text))
+    return [Convert]::ToHexString($bytes).ToLowerInvariant()
+}
+
+$patchHash = Get-PatchHash
+if (Test-Path $package) {
+    if (Test-Path $stamp) {
+        if ((Get-Content $stamp -Raw).Trim() -eq $patchHash) { return }
+        throw "fkshh.patch changed since SSH.NET.$Version.nupkg was built: give the patch a new version (build.ps1 `$Version, version.json in the patch, Ssh.App.csproj)"
+    }
+
+    # A package built before the stamp existed: rebuild it once, so the stamp
+    # and the package it names always come from the same patch.
+    Write-Host "SSH.NET.$Version.nupkg has no patch stamp: rebuilding it from fkshh.patch"
+    Remove-Item -LiteralPath $package -Force
+    $globalPackages = (& dotnet nuget locals global-packages --list) -join "`n"
+    $match = [regex]::Match($globalPackages, 'global-packages:\s*(.+)')
+    if ($match.Success) {
+        $cached = Join-Path $match.Groups[1].Value.Trim() "ssh.net/$Version"
+        if (Test-Path $cached) { Remove-Item $cached -Recurse -Force }
+    }
+}
 
 $source = Join-Path $PSScriptRoot '..\..\artifacts\sshnet-src'
 if (Test-Path $source) { Remove-Item $source -Recurse -Force }
@@ -46,3 +74,4 @@ finally {
 if (-not (Test-Path (Join-Path $packages "SSH.NET.$Version.nupkg"))) {
     throw "SSH.NET.$Version.nupkg was not produced; check version.json in fkshh.patch"
 }
+Set-Content -LiteralPath $stamp -Value $patchHash -Encoding ascii

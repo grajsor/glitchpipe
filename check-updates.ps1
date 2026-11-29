@@ -170,6 +170,23 @@ try {
         } else {
             Ok 'no package updates (SSH.NET and the terminal control are local fkshh builds and are ignored)'
         }
+
+        $vulnerableRaw = (& dotnet list $sln[0].FullName package --vulnerable --include-transitive 2>&1) -join "`n"
+        $vulnerable = [System.Collections.Generic.List[string]]::new()
+        foreach ($line in ($vulnerableRaw -split "`r?`n")) {
+            if ($line -notmatch '^\s*>\s') { continue }
+            $parts = ($line.Trim() -replace '^>\s*', '') -split '\s+', 4
+            if ($parts.Count -lt 3) { continue }
+            $text = "vulnerable package $($parts[0]) $($parts[1]) ($($parts[2]))"
+            if ($parts.Count -ge 4) { $text += ": $($parts[3])" }
+            $vulnerable.Add($text)
+        }
+
+        if ($vulnerable.Count) {
+            $vulnerable | ForEach-Object { Want $_ }
+        } else {
+            Ok 'no vulnerable packages (transitive included)'
+        }
     }
 }
 catch {
