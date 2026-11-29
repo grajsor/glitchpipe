@@ -399,6 +399,44 @@ comes from the acceptance test `Five_tabs_and_a_server_going_away`.
   CPU is the process CPU time at the end minus at the start. Memory is the
   peak working set.
 
+## End to end with the PGO build (2026-11-29)
+
+The same machine, WSL fixture and commit (`native-round` at `a6aea5c` after
+Tasks 1–4), alternating the **old** control from master `b0e95f1`
+(1,662,976 bytes) and the **new** PGO-linked control (1,744,384 bytes) in
+`src\Ssh.App\bin\Release\net11.0-windows\win-x64\` and the test output folder.
+Three runs each, `Terminal_this_app` and `Terminal_keystroke_echo_latency`.
+
+| DLL | Run | Plain 96 MB | MB/s | CPU | Peak | Colour 21 MB | MB/s | CPU | Peak |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| old | 1 | 1.99 s | 48.3 | 1.45 s | 268 MB | 0.23 s | 91.3 | 0.48 s | 249 MB |
+| old | 2 | 1.97 s | 48.8 | 2.67 s | 272 MB | 0.22 s | 95.5 | 0.66 s | 257 MB |
+| old | 3 | 1.91 s | 50.2 | 2.58 s | 272 MB | 0.24 s | 87.1 | 0.56 s | 276 MB |
+| **old median** | | **1.97 s** | **48.8** | **2.58 s** | **272 MB** | **0.23 s** | **91.3** | **0.56 s** | **257 MB** |
+| new | 1 | 1.91 s | 50.2 | 1.22 s | 278 MB | 0.22 s | 93.8 | 0.55 s | 277 MB |
+| new | 2 | 1.90 s | 50.4 | 2.36 s | 269 MB | 0.23 s | 91.7 | 0.33 s | 245 MB |
+| new | 3 | 1.91 s | 50.2 | 1.42 s | 271 MB | 0.23 s | 93.3 | 0.34 s | 258 MB |
+| **new median** | | **1.91 s** | **50.2** | **1.42 s** | **271 MB** | **0.23 s** | **93.3** | **0.34 s** | **258 MB** |
+
+Keystroke echo, the app's own clock (key sent → echo parsed by the control):
+
+| DLL | Run | Median | p90 |
+|---|---|---|---:|
+| old | 1 | 0.62 ms | 0.73 ms |
+| old | 2 | 0.67 ms | 0.81 ms |
+| old | 3 | 0.66 ms | 0.73 ms |
+| **old median** | | **0.66 ms** | **0.73 ms** |
+| new | 1 | 0.64 ms | 0.75 ms |
+| new | 2 | 0.61 ms | 0.72 ms |
+| new | 3 | 0.61 ms | 0.75 ms |
+| **new median** | | **0.61 ms** | **0.75 ms** |
+
+The control alone parses 21 % faster on plain and 28 % faster on colour
+(`Native_output_throughput`), but end to end the gain is small — about 3 % on
+plain text and 2 % on colour — because the WSL server's pseudo-terminal, SSH
+and the wire are the limit. The new build's median client CPU on plain is
+lower (1.42 s against 2.58 s), with a wide run-to-run spread on both.
+
 ## Caveats
 
 - **One machine, localhost.** The server runs in WSL on the same PC and
