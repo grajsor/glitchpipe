@@ -5110,8 +5110,10 @@ public sealed partial class AcceptanceTests
 
         // Words over name, folder, host and user.
         app.SetValue("DrawerFilter", "pi");
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("work1") is null, Short, "the filter to narrow");
-        Assert.IsNotNull(app.DrawerSessionRow("pi"));
+        await AppDriver.WaitAsync(
+            () => app.DrawerSessionRow("work1") is null && app.DrawerSessionRow("pi") is not null,
+            Short,
+            "the filter to narrow to pi");
         Assert.IsNull(app.DrawerFolderRow("work"), "a folder without matches hides");
         Assert.IsNull(app.DrawerFolderRow("misc"), "a folder without matches hides");
 
