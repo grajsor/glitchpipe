@@ -20,6 +20,17 @@ public sealed class SecureCrtImportTests
         _ => keyExists,
         defaultKeys);
 
+    /// <summary>A context whose <c>FileExists</c> fails the test the moment it is called.</summary>
+    private static SecureCrtContext NeverProbed(bool defaultKeys = true) => new(
+        string.Empty,
+        _ => null,
+        path =>
+        {
+            Assert.Fail($"probed {path}");
+            return false;
+        },
+        defaultKeys);
+
     // As SecureCRT writes them: a BOM, typed lines, and a Z: table continued on indented lines.
     private const string Full = "\uFEFF" + """
         S:"Username"=deploy
@@ -99,6 +110,48 @@ public sealed class SecureCrtImportTests
         ImportCandidate without = SecureCrtImport.Parse("a.ini", text, Context(keyExists: false, defaultKeys: false));
         Assert.AreEqual(SavedSessionAuth.Password, without.Session.Auth);
         Assert.AreEqual("SecureCRT key Identity not found here: password auth", without.Notes.Single());
+    }
+
+    [TestMethod]
+    [DataRow(@"\\host\share\id")]
+    [DataRow(@"//host/share/id")]
+    [DataRow(@"\\host\share\id.pub")]
+    public void A_network_key_path_is_never_probed(string keyPath)
+    {
+        string expected = keyPath.EndsWith(".pub", StringComparison.OrdinalIgnoreCase) ? keyPath[..^4] : keyPath;
+        string text = $"""
+            S:"Hostname"=a.lan
+            S:"Identity Filename V2"={keyPath}
+            S:"SSH2 Authentications V2"=publickey,password
+            """;
+
+        ImportCandidate candidate = SecureCrtImport.Parse("a.ini", text, NeverProbed());
+
+        Assert.AreEqual(SavedSessionAuth.Key, candidate.Session.Auth);
+        Assert.AreEqual(expected, candidate.Session.KeyPath);
+        Assert.IsFalse(
+            candidate.Notes.Any(note => note.Contains("not found here", StringComparison.Ordinal)),
+            "a network path is not a missing local key; the preview plan adds the network note");
+    }
+
+    [TestMethod]
+    [DataRow(@"\\?\C:\id")]
+    [DataRow(@"//./pipe/x")]
+    public void A_device_key_path_is_never_probed(string keyPath)
+    {
+        string text = $"""
+            S:"Hostname"=a.lan
+            S:"Identity Filename V2"={keyPath}
+            S:"SSH2 Authentications V2"=publickey,password
+            """;
+
+        ImportCandidate candidate = SecureCrtImport.Parse("a.ini", text, NeverProbed(defaultKeys: true));
+
+        Assert.AreEqual(SavedSessionAuth.Key, candidate.Session.Auth, "the fallback is the default keys");
+        Assert.AreEqual(string.Empty, candidate.Session.KeyPath);
+        Assert.AreEqual(
+            $"SecureCRT key path not supported: {keyPath}: uses the default keys",
+            string.Join(" · ", candidate.Notes));
     }
 
     [TestMethod]

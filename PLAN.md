@@ -848,7 +848,10 @@ Every source is only read, never written, and nothing in it is executed.
   found here`) and can still be imported. A network key path is never opened
   or checked by the preview: it is noted
   `key path is on a network share · not checked here`, and a device path is
-  `key path not supported: …`.
+  `key path not supported: …`. Nor is one probed before the preview: SecureCRT's
+  own key lookup notes a device path as `SecureCRT key path not supported: …`,
+  and a `~/.ssh/config` `Include` that is a network or device path is not
+  followed and is noted `include not followed: …`.
 
 The sheet opens before it scans. Its message line says `reading ssh config…`,
 `reading PuTTY…` or `reading SecureCRT…` while the read and plan run off the
