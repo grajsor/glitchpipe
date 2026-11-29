@@ -1,5 +1,5 @@
 diff --git a/src/cascadia/TerminalControl/HwndTerminal.cpp b/src/cascadia/TerminalControl/HwndTerminal.cpp
-index 2b32d77..2585def 100644
+index 2b32d77..2167dff 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.cpp
 +++ b/src/cascadia/TerminalControl/HwndTerminal.cpp
 @@ -39,6 +39,10 @@ HWND HwndTerminal::TsfDataProvider::GetHwnd()
@@ -22,7 +22,7 @@ index 2b32d77..2585def 100644
      _terminal->SetWriteInputCallback([=](std::wstring_view input) noexcept { _WriteTextToConnection(input); });
      _terminal->SetCopyToClipboardCallback([=](wil::zwstring_view text) noexcept { _CopyTextToSystemClipboard(text, {}, {}); });
      _renderer->EnablePainting();
-@@ -729,6 +733,78 @@ catch (...)
+@@ -729,6 +733,221 @@ catch (...)
      return false;
  }
  
@@ -98,14 +98,165 @@ index 2b32d77..2585def 100644
 +    return nullptr;
 +}
 +
++// fkshh: find in the buffer, as ControlCore::Search does for Windows Terminal:
++// highlights every match, focuses the current one and scrolls it into view.
++// total/current are 0 when nothing matches; current is zero-based.
++HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool execute, int* total, int* current)
++try
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal || !publicTerminal->_terminal || !text || !total || !current)
++    {
++        return E_INVALIDARG;
++    }
++
++    *total = 0;
++    *current = 0;
++    const auto lock = publicTerminal->_terminal->LockForWriting();
++    auto& searcher = publicTerminal->_fkshhSearch;
++    SearchFlag flags{};
++    WI_SetFlagIf(flags, SearchFlag::CaseInsensitive, !caseSensitive);
++    const std::wstring_view needle{ text };
++    const auto stale = searcher.IsStale(*publicTerminal->_terminal, needle, flags);
++    if (stale || execute)
++    {
++        std::vector<til::point_span> oldResults;
++        if (stale)
++        {
++            oldResults = searcher.ExtractResults();
++            searcher.Reset(*publicTerminal->_terminal, needle, flags, !forward);
++            publicTerminal->_terminal->SetSearchHighlights(searcher.Results());
++        }
++
++        if (execute)
++        {
++            searcher.FindNext(!forward);
++        }
++
++        publicTerminal->_terminal->SetSearchHighlightFocused(gsl::narrow<size_t>(std::max<ptrdiff_t>(0, searcher.CurrentMatch())));
++        publicTerminal->_renderer->TriggerSearchHighlight(oldResults);
++    }
++
++    publicTerminal->_terminal->ScrollToSearchHighlight(0);
++    if (const auto index = searcher.CurrentMatch(); index >= 0)
++    {
++        *total = gsl::narrow<int>(searcher.Results().size());
++        *current = gsl::narrow<int>(index);
++    }
++
++    return S_OK;
++}
++CATCH_RETURN()
++
++// fkshh: ends a find. Unlike ControlCore::ClearSearch it does not select the
++// focused match: the app's selection copies, and closing a find must not.
++HRESULT _stdcall FkshhClearSearch(void* terminal)
++try
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal || !publicTerminal->_terminal)
++    {
++        return E_INVALIDARG;
++    }
++
++    const auto lock = publicTerminal->_terminal->LockForWriting();
++    auto& searcher = publicTerminal->_fkshhSearch;
++    publicTerminal->_terminal->SetSearchHighlights({});
++    publicTerminal->_terminal->SetSearchHighlightFocused(0);
++    publicTerminal->_renderer->TriggerSearchHighlight(searcher.Results());
++    searcher = {};
++    return S_OK;
++}
++CATCH_RETURN()
++
++// fkshh: selects the whole buffer, as ControlCore::SelectAll does.
++HRESULT _stdcall FkshhSelectAll(void* terminal)
++try
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal || !publicTerminal->_terminal)
++    {
++        return E_INVALIDARG;
++    }
++
++    const auto lock = publicTerminal->_terminal->LockForWriting();
++    publicTerminal->_terminal->SelectAll();
++    publicTerminal->_renderer->TriggerSelection();
++    return S_OK;
++}
++CATCH_RETURN()
++
++// fkshh: URL detection for FkshhGetHyperlinkAt (Windows Terminal sets it from
++// its settings; the WPF control never does).
++HRESULT _stdcall FkshhSetUrlDetection(void* terminal, bool enabled)
++try
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal || !publicTerminal->_terminal)
++    {
++        return E_INVALIDARG;
++    }
++
++    const auto lock = publicTerminal->_terminal->LockForWriting();
++    publicTerminal->_terminal->FkshhSetDetectUrls(enabled);
++    return S_OK;
++}
++CATCH_RETURN()
++
++// fkshh: the link at a viewport cell: an OSC 8 hyperlink, or a detected URL
++// when detection is on (its patterns are refreshed here, because the WPF host
++// has no ControlCore timer to do it). Null when the cell has none; the caller
++// frees the string with CoTaskMemFree.
++const wchar_t* _stdcall FkshhGetHyperlinkAt(void* terminal, int column, int row)
++try
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal || !publicTerminal->_terminal || column < 0 || row < 0)
++    {
++        return nullptr;
++    }
++
++    std::wstring uri;
++    {
++        const auto lock = publicTerminal->_terminal->LockForWriting();
++        if (publicTerminal->_terminal->FkshhDetectsUrls())
++        {
++            publicTerminal->_terminal->UpdatePatternsUnderLock();
++        }
++
++        uri = publicTerminal->_terminal->GetHyperlinkAtViewportPosition({ column, row });
++    }
++
++    if (uri.empty())
++    {
++        return nullptr;
++    }
++
++    auto returnText = wil::make_cotaskmem_string_nothrow(uri.c_str());
++    return returnText.release();
++}
++catch (...)
++{
++    LOG_CAUGHT_EXCEPTION();
++    return nullptr;
++}
++
  // Returns the selected text in the terminal.
  const wchar_t* _stdcall TerminalGetSelection(void* terminal)
  try
 diff --git a/src/cascadia/TerminalControl/HwndTerminal.hpp b/src/cascadia/TerminalControl/HwndTerminal.hpp
-index 68ffc73..a661e05 100644
+index 68ffc73..7e06672 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.hpp
 +++ b/src/cascadia/TerminalControl/HwndTerminal.hpp
-@@ -58,6 +58,14 @@ __declspec(dllexport) void _stdcall TerminalRegisterWriteCallback(void* terminal
+@@ -4,6 +4,7 @@
+ #pragma once
+ 
+ #include "../../buffer/out/textBuffer.hpp"
++#include "../../buffer/out/search.h"
+ #include "../../renderer/inc/FontInfoDesired.hpp"
+ #include "../../types/IControlAccessibilityInfo.h"
+ #include "../../tsf/Handle.h"
+@@ -58,6 +59,23 @@ __declspec(dllexport) void _stdcall TerminalRegisterWriteCallback(void* terminal
  __declspec(dllexport) void _stdcall TerminalSendKeyEvent(void* terminal, WORD vkey, WORD scanCode, WORD flags, bool keyDown);
  __declspec(dllexport) void _stdcall TerminalSendCharEvent(void* terminal, wchar_t ch, WORD flags, WORD scanCode);
  __declspec(dllexport) void _stdcall TerminalSetFocused(void* terminal, bool focused);
@@ -117,38 +268,80 @@ index 68ffc73..a661e05 100644
 +__declspec(dllexport) HRESULT _stdcall FkshhSetWordDelimiters(void* terminal, LPCWSTR delimiters);
 +__declspec(dllexport) HRESULT _stdcall FkshhSetSnapOnInput(void* terminal, bool snap);
 +__declspec(dllexport) const wchar_t* _stdcall FkshhGetSelection(void* terminal);
++
++// fkshh: find in the buffer (Windows Terminal's ControlCore::Search, without its
++// select-on-close), select all, and the link under a cell (an OSC 8 link, or a
++// detected URL once detection is on).
++__declspec(dllexport) HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool execute, int* total, int* current);
++__declspec(dllexport) HRESULT _stdcall FkshhClearSearch(void* terminal);
++__declspec(dllexport) HRESULT _stdcall FkshhSelectAll(void* terminal);
++__declspec(dllexport) HRESULT _stdcall FkshhSetUrlDetection(void* terminal, bool enabled);
++__declspec(dllexport) const wchar_t* _stdcall FkshhGetHyperlinkAt(void* terminal, int column, int row);
  };
  
  struct HwndTerminal : ::Microsoft::Console::Types::IControlAccessibilityInfo
-@@ -135,6 +143,9 @@ private:
+@@ -123,6 +141,9 @@ private:
+     TsfDataProvider _tsfDataProvider{ this };
+     Microsoft::Console::TSF::Handle _tsfHandle;
+ 
++    // fkshh: the find state (FkshhSearch), under the terminal's write lock.
++    ::Search _fkshhSearch;
++
+     friend HRESULT _stdcall CreateTerminal(HWND parentHwnd, _Out_ void** hwnd, _Out_ void** terminal);
+     friend HRESULT _stdcall TerminalTriggerResize(_In_ void* terminal, _In_ til::CoordType width, _In_ til::CoordType height, _Out_ til::size* dimensions);
+     friend HRESULT _stdcall TerminalTriggerResizeWithDimension(_In_ void* terminal, _In_ til::size dimensions, _Out_ til::size* dimensionsInPixels);
+@@ -135,6 +156,14 @@ private:
      friend void _stdcall TerminalSendCharEvent(void* terminal, wchar_t ch, WORD scanCode, WORD flags);
      friend void _stdcall TerminalSetTheme(void* terminal, TerminalTheme theme, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
      friend void _stdcall TerminalSetFocused(void* terminal, bool focused);
 +    friend HRESULT _stdcall FkshhSetWordDelimiters(void* terminal, LPCWSTR delimiters);
 +    friend HRESULT _stdcall FkshhSetSnapOnInput(void* terminal, bool snap);
 +    friend const wchar_t* _stdcall FkshhGetSelection(void* terminal);
++    friend HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool execute, int* total, int* current);
++    friend HRESULT _stdcall FkshhClearSearch(void* terminal);
++    friend HRESULT _stdcall FkshhSelectAll(void* terminal);
++    friend HRESULT _stdcall FkshhSetUrlDetection(void* terminal, bool enabled);
++    friend const wchar_t* _stdcall FkshhGetHyperlinkAt(void* terminal, int column, int row);
  
      void _UpdateFont(int newDpi);
      void _WriteTextToConnection(const std::wstring_view text) noexcept;
 diff --git a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def b/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
-index 60ce76f..4b0289f 100644
+index 60ce76f..1b078c2 100644
 --- a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
 +++ b/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
-@@ -21,3 +21,9 @@ EXPORTS
+@@ -21,3 +21,14 @@ EXPORTS
    TerminalTriggerResize
    TerminalTriggerResizeWithDimension
    TerminalUserScroll
 +
 +  ; fkshh
++  FkshhClearSearch
++  FkshhGetHyperlinkAt
 +  FkshhGetSelection
++  FkshhSearch
++  FkshhSelectAll
 +  FkshhSetHistorySize
 +  FkshhSetSnapOnInput
++  FkshhSetUrlDetection
 +  FkshhSetWordDelimiters
+diff --git a/src/cascadia/TerminalControl/dll/TerminalControl.vcxproj b/src/cascadia/TerminalControl/dll/TerminalControl.vcxproj
+index 2af748b..a5611fe 100644
+--- a/src/cascadia/TerminalControl/dll/TerminalControl.vcxproj
++++ b/src/cascadia/TerminalControl/dll/TerminalControl.vcxproj
+@@ -104,6 +104,8 @@
+       -->
+       <AdditionalOptions Condition="'$(Platform)'=='Win32'">/INCLUDE:_DllMain@12 %(AdditionalOptions)</AdditionalOptions>
+       <AdditionalOptions Condition="'$(Platform)'!='Win32'">/INCLUDE:DllMain %(AdditionalOptions)</AdditionalOptions>
++      <!-- fkshh: Microsoft's PGO profile for this DLL, from external/terminal/build.ps1 (only this link). -->
++      <AdditionalOptions Condition="'$(FkshhPgd)'!=''">/USEPROFILE:PGD=$(FkshhPgd) %(AdditionalOptions)</AdditionalOptions>
+ 
+       <Reference>
+         <!-- Do not propagate microsoft.ui.xaml upwards as a private dependency. -->
 diff --git a/src/cascadia/TerminalCore/Terminal.hpp b/src/cascadia/TerminalCore/Terminal.hpp
-index f333054..474e67c 100644
+index f333054..6360ac5 100644
 --- a/src/cascadia/TerminalCore/Terminal.hpp
 +++ b/src/cascadia/TerminalCore/Terminal.hpp
-@@ -216,6 +216,11 @@ public:
+@@ -216,6 +216,14 @@ public:
      bool IsSelectionActive() const noexcept override;
      bool IsBlockSelection() const noexcept override;
      void ClearSelection() override;
@@ -157,6 +350,9 @@ index f333054..474e67c 100644
 +    // which the WPF control never calls. The caller holds the write lock.
 +    void FkshhSetWordDelimiters(std::wstring_view delimiters) { _wordDelimiters = delimiters; }
 +    void FkshhSetSnapOnInput(bool snap) noexcept { _snapOnInput = snap; }
++    // fkshh: URL detection, which Windows Terminal turns on from its settings.
++    void FkshhSetDetectUrls(bool enabled) { _detectURLs = enabled; _updateUrlDetection(); }
++    bool FkshhDetectsUrls() const noexcept { return _detectURLs; }
      void SelectNewRegion(const til::point coordStart, const til::point coordEnd) override;
      til::point GetSelectionAnchor() const noexcept override;
      til::point GetSelectionEnd() const noexcept override;

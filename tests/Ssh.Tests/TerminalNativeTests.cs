@@ -64,6 +64,113 @@ public sealed class TerminalNativeTests
     }
 
     [TestMethod]
+    public void Find_counts_steps_wraps_and_scrolls_the_match_into_view()
+    {
+        using var host = Host.Start(9_001);
+        host.Output(string.Join("\r\n", Enumerable.Range(1, 3_000).Select(i =>
+            i is 100 or 2_000 or 2_900 ? $"w{i} needle-{i}" : $"w{i} x{i}")) + "\r\n");
+        WaitStableScrollbar(host);
+        Assert.AreEqual(0, host.Invoke(() => TerminalNative.ScrolledBack(host.Control)), "the view starts at the bottom");
+
+        (int total, int first) = host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: false, caseSensitive: false, step: true));
+        Assert.AreEqual(3, total, "three matches");
+
+        var seen = new HashSet<int> { first };
+        for (int i = 0; i < 2; i++)
+        {
+            seen.Add(host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: false, caseSensitive: false, step: true)).Current);
+        }
+
+        Assert.IsTrue(seen.SetEquals([0, 1, 2]), $"stepping visits every match: {string.Join(", ", seen)}");
+        Assert.AreEqual(first, host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: false, caseSensitive: false, step: true)).Current, "a fourth step wraps to the first");
+
+        // The match on line 100 is far up the history: finding it scrolls there.
+        while (host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: false, caseSensitive: false, step: false)).Current != 0)
+        {
+            host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: false, caseSensitive: false, step: true));
+        }
+
+        WaitUntil(() => host.Invoke(() => TerminalNative.ScrolledBack(host.Control)) > 2_000);
+        Assert.IsTrue(host.Invoke(() => TerminalNative.ScrolledBack(host.Control)) > 2_000, "the first match was scrolled into view");
+
+        Assert.AreEqual((0, 0), host.Invoke(() => TerminalNative.Find(host.Control, "NEEDLE", forward: false, caseSensitive: true, step: true)), "case-sensitive: no match");
+        Assert.AreEqual(3, host.Invoke(() => TerminalNative.Find(host.Control, "NEEDLE", forward: false, caseSensitive: false, step: true)).Total, "case-insensitive: three");
+        Assert.AreEqual((0, 0), host.Invoke(() => TerminalNative.Find(host.Control, "absent-text", forward: true, caseSensitive: false, step: true)), "no match");
+    }
+
+    [TestMethod]
+    public void A_find_in_a_full_history_is_quick()
+    {
+        using var host = Host.Start(TerminalNative.MaxHistory);
+        host.Output(string.Join("\r\n", Enumerable.Range(0, TerminalNative.MaxHistory).Select(i => $"line-{i}")) + "\r\n");
+        WaitStableScrollbar(host);
+
+        string[] texts = ["line-31999", "Line-31999", "LINE-31999"];
+        var times = new List<double>();
+        foreach (string text in texts)
+        {
+            var watch = Stopwatch.StartNew();
+            (int total, int current) = host.Invoke(() =>
+                TerminalNative.Find(host.Control, text, forward: false, caseSensitive: false, step: false));
+            watch.Stop();
+            Assert.AreEqual(1, total, $"one match for {text}");
+            Assert.AreEqual(0, current);
+            times.Add(watch.Elapsed.TotalMilliseconds);
+        }
+
+        times.Sort();
+        double median = times[times.Count / 2];
+        TestContext.WriteLine($"find in {TerminalNative.MaxHistory} rows: {string.Join(", ", times.Select(time => $"{time:0.0} ms"))}; median {median:0.0} ms");
+        Assert.IsTrue(median < 100, $"the find scan took {median:0.0} ms, over the 100 ms budget");
+    }
+
+    [TestMethod]
+    public void Clearing_a_find_leaves_no_selection()
+    {
+        using var host = Host.Start(9_001);
+        host.Output("alpha needle omega\r\nneedle again\r\n");
+        WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
+        Assert.AreEqual(2, host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: true, caseSensitive: false, step: true)).Total);
+
+        host.Invoke(() => TerminalNative.ClearFind(host.Control));
+        Assert.IsFalse(host.Invoke(() => TerminalNative.IsSelectionActive(host.Control)), "closing a find selects nothing");
+        Assert.IsNull(host.Invoke(() => TerminalNative.GetSelection(host.Control)));
+        Assert.AreEqual(2, host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: true, caseSensitive: false, step: true)).Total, "a new find starts over");
+    }
+
+    [TestMethod]
+    public void Select_all_selects_the_history_too()
+    {
+        using var host = Host.Start(9_001);
+        host.Output(string.Join("\r\n", Enumerable.Range(1, 500).Select(i => $"w{i}")) + "\r\nlast-line\r\n");
+        WaitStableScrollbar(host);
+
+        host.Invoke(() => TerminalNative.SelectAll(host.Control));
+        Assert.IsTrue(host.Invoke(() => TerminalNative.IsSelectionActive(host.Control)));
+        string selection = host.Invoke(() => TerminalNative.GetSelection(host.Control)) ?? string.Empty;
+        StringAssert.StartsWith(selection, "w1\r\n", "the selection starts at the first history line");
+        StringAssert.Contains(selection, "w500\r\nlast-line", "and reaches the last line");
+    }
+
+    [TestMethod]
+    public void A_link_is_found_at_its_cells()
+    {
+        using var host = Host.Start(9_001);
+        host.Output("see https://example.com/x now\r\n\u001b]8;;https://osc.example/y\u001b\\click\u001b]8;;\u001b\\ plain\r\n");
+        WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
+
+        Assert.IsNull(host.Invoke(() => TerminalNative.HyperlinkAt(host.Control, 6, 0)), "a plain URL is not a link until detection is on");
+        Assert.AreEqual("https://osc.example/y", host.Invoke(() => TerminalNative.HyperlinkAt(host.Control, 2, 1)), "an OSC 8 link is always known");
+
+        host.Invoke(() => TerminalNative.SetUrlDetection(host.Control, true));
+        Assert.AreEqual("https://example.com/x", host.Invoke(() => TerminalNative.HyperlinkAt(host.Control, 6, 0)), "the URL's cells report it");
+        Assert.AreEqual("https://example.com/x", host.Invoke(() => TerminalNative.HyperlinkAt(host.Control, 24, 0)), "its last cell too");
+        Assert.IsNull(host.Invoke(() => TerminalNative.HyperlinkAt(host.Control, 1, 0)), "a plain word is not a link");
+        Assert.IsNull(host.Invoke(() => TerminalNative.HyperlinkAt(host.Control, 8, 1)), "nor the text after the OSC 8 link");
+        Assert.IsNull(host.Invoke(() => TerminalNative.HyperlinkAt(host.Control, -1, 0)), "a cell left of the screen has none");
+    }
+
+    [TestMethod]
     public void Double_click_uses_the_set_delimiters_and_reading_leaves_the_selection()
     {
         using var host = Host.Start(9_001);
@@ -131,6 +238,71 @@ public sealed class TerminalNativeTests
         long full = Process.GetCurrentProcess().PrivateMemorySize64;
         TestContext.WriteLine(
             $"history {history}: empty +{(empty - start) / (1024.0 * 1024):0.0} MB, full +{(full - start) / (1024.0 * 1024):0.0} MB");
+    }
+
+    /// <summary>
+    /// The native control's own output cost, without ssh or the fixture: plain
+    /// and 256-colour text fed in 64 KiB chunks from a worker thread, as the
+    /// reader thread feeds it. Compares builds of the DLL (BENCHMARKS.md,
+    /// "Native output").
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Benchmark")]
+    [DataRow("plain")]
+    [DataRow("colour")]
+    public void Native_output_throughput(string kind)
+    {
+        if (Environment.GetEnvironmentVariable("SSH_BENCH") != "1")
+        {
+            Assert.Inconclusive("set SSH_BENCH=1");
+        }
+
+        var text = new System.Text.StringBuilder();
+        if (kind == "plain")
+        {
+            for (int i = 0; text.Length < 48 * 1024 * 1024; i++)
+            {
+                text.Append(i).Append(" the quick brown fox jumps over the lazy dog 0123456789 abcdefghijklmnopqrstuvwxyz\r\n");
+            }
+        }
+        else
+        {
+            for (int i = 0; text.Length < 16 * 1024 * 1024; i++)
+            {
+                text.Append("\u001b[38;5;").Append(i % 256).Append('m').Append(i).Append(" coloured \u001b[48;5;")
+                    .Append((i * 7) % 256).Append("mword\u001b[0m \u001b[1;3").Append(i % 8).Append("mbold\u001b[0m\r\n");
+            }
+        }
+
+        string all = text.ToString();
+        var chunks = new List<string>();
+        for (int at = 0; at < all.Length; at += 64 * 1024)
+        {
+            chunks.Add(all.Substring(at, Math.Min(64 * 1024, all.Length - at)));
+        }
+
+        using var host = Host.Start(9_001);
+        host.Output("warm up\r\n");
+        WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
+        GC.Collect();
+        using Process self = Process.GetCurrentProcess();
+        TimeSpan cpuBefore = self.TotalProcessorTime;
+        var watch = Stopwatch.StartNew();
+        var worker = new Thread(() =>
+        {
+            foreach (string chunk in chunks)
+            {
+                host.OutputHere(chunk);
+            }
+        });
+        worker.Start();
+        worker.Join();
+        watch.Stop();
+        self.Refresh();
+        double cpu = (self.TotalProcessorTime - cpuBefore).TotalSeconds;
+        double mb = all.Length / (1024.0 * 1024);
+        TestContext.WriteLine(
+            $"native {kind}: {mb:0} MB in {watch.Elapsed.TotalSeconds:0.000} s, {mb / watch.Elapsed.TotalSeconds:0.0} MB/s, CPU {cpu:0.00} s");
     }
 
     [TestMethod]
@@ -370,6 +542,9 @@ public sealed class TerminalNativeTests
         public void Invoke(Action action) => _dispatcher.Invoke(action);
 
         public void Output(string text) => _dispatcher.Invoke(() => _connection.Raise(text));
+
+        /// <summary>Raises the output on the calling thread, as the app's reader thread does.</summary>
+        public void OutputHere(string text) => _connection.Raise(text);
 
         public void DoubleClick(int x, int y)
         {

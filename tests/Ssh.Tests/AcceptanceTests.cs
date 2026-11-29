@@ -729,15 +729,15 @@ public sealed partial class AcceptanceTests
         }
 
         // Reconnecting one tab leaves the others closed. The password is asked
-        // again: it is never kept, so the tab waits for r, which opens the form
-        // with the password box (PLAN.md 3.7).
+        // again in the tab's prompt bar: it is never kept.
         StringAssert.Contains(app.Text("StatusLine"), "press r to reconnect");
         await pages[0].TypeAsync("r");
-        await AppDriver.WaitAsync(() => app.Text("MessageLine") == "enter the password to reconnect", Short, "r asks for the password");
-        await app.WaitFocusAsync("PasswordField", "the password box has the focus, out of the terminal");
-        Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value);
-        app.SetValue("PasswordField", Password);
-        StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the reconnect prompt bar");
+        StringAssert.Contains(app.Text("SecretLabel"), "password to reconnect");
+        app.SetValue("PromptSecret", Password);
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the reconnect");
+        Assert.IsTrue(await pages[0].ContainsAsync("load average"), "the old output is still there");
         Assert.IsTrue(app.Pills().Skip(1).Take(4).All(p =>
         {
             string text = AppDriver.PillText(p);
@@ -2506,7 +2506,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Paste|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "the connected tab's items");
+        Assert.AreEqual("Paste|Select All|Find…|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "the connected tab's items");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
         Assert.AreEqual(2, separators, "separators around Reset");
         await CloseTabMenuAsync(app, menu);
@@ -2517,7 +2517,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "a selection adds Copy");
         await CloseTabMenuAsync(app, menu);
 
         app.Invoke("NewTabButton");
@@ -2530,6 +2530,302 @@ public sealed partial class AcceptanceTests
         (menu, _, items) = await TabMenuAsync(app);
         Assert.AreEqual("Duplicate Tab|Close Tab", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
+    }
+
+    [TestMethod]
+    public async Task Escape_in_the_bar_shows_the_form()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("pw");
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the prompt bar");
+        await app.KeyAsync(0x1B);
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after Escape");
+        Assert.IsFalse(app.IsShown("PromptSecret"), "the bar is hidden");
+        Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value, "the field is empty");
+        Assert.AreEqual("not connected", app.Text("StatusLine"));
+    }
+
+    [TestMethod]
+    public async Task Connect_in_the_form_still_asks_in_the_form()
+    {
+        await using AppDriver app = await StartAsync();
+        app.SetValue("TargetField", FixtureHost.Address);
+        app.SetValue("PortField", "2222");
+        app.SetValue("UserField", "sshtest");
+        app.SelectAuth("password");
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine") == "password is empty", Short, "the form's empty password");
+        await app.WaitFocusAsync("PasswordField", "the password box's focus");
+        Assert.IsFalse(app.IsShown("PromptSecret"), "the form path does not use the bar");
+    }
+
+    [TestMethod]
+    public async Task An_encrypted_key_asks_its_passphrase_in_the_bar()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("enc", "sshtest", "key", Out("client_ed25519_enc")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("enc");
+
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the passphrase bar");
+        StringAssert.Contains(app.Text("SecretLabel"), "passphrase for client_ed25519_enc");
+        Assert.IsFalse(app.IsShown("PromptSave"), "a passphrase is never saved");
+        app.SetValue("PromptSecret", "fixture-passphrase");
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the encrypted key logs in");
+        Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "a passphrase is never stored");
+    }
+
+    [TestMethod]
+    public async Task The_bar_saves_a_password_only_after_it_logs_in()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("pw");
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the prompt bar's secret field");
+        ((TogglePattern)app.Get("PromptSave").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+        app.SetValue("PromptSecret", "definitely-wrong");
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(
+            () => app.IsShown("PromptSecret") && app.Text("SecretLabel").Contains("refused", StringComparison.Ordinal),
+            Short,
+            "the refused password asks again in the bar");
+        Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "a refused password stores nothing");
+
+        app.SetValue("PromptSecret", Password);
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the right password");
+        Assert.AreEqual(Password, app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "the tick saves after the login");
+
+        app.Invoke("NewTabButton");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a fresh tab");
+        await app.OpenSavedAsync("pw");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the saved password reconnects");
+    }
+
+    [TestMethod]
+    public async Task Ctrl_click_opens_a_link_and_nothing_else()
+    {
+        string opened = Path.Combine(_directory, "opened.txt");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_OPEN_URI"] = opened });
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("printf 'see https://example.com/x now\\n'; printf 'file:///C:/Windows/win.ini\\n'");
+        await page.WaitForAsync("file:///C:/Windows/win.ini");
+
+        (double x, double y) = page.CellCenter("https://example.com/x", 6);
+        await page.MouseAsync(Term.WmLButtonDown, x, y, 1 | 8);
+        await page.MouseAsync(Term.WmLButtonUp, x, y, 8);
+        await AppDriver.WaitAsync(
+            () => File.Exists(opened) && File.ReadAllText(opened).Contains("https://example.com/x", StringComparison.Ordinal),
+            Short,
+            "the https link");
+        string one = File.ReadAllText(opened);
+        StringAssert.Contains(one, "https://example.com/x");
+        Assert.IsFalse(one.Contains("file:", StringComparison.Ordinal), "only the https line opened");
+
+        (double fx, double fy) = page.CellCenter("file:///C:/Windows/win.ini", 8);
+        await page.MouseAsync(Term.WmLButtonDown, fx, fy, 1 | 8);
+        await page.MouseAsync(Term.WmLButtonUp, fx, fy, 8);
+        await Task.Delay(500);
+        StringAssert.Contains(File.ReadAllText(opened), "https://example.com/x");
+        Assert.IsFalse(File.ReadAllText(opened).Contains("file:", StringComparison.Ordinal), "file: never opens");
+
+        await page.MouseAsync(Term.WmLButtonDown, x, y, 1);
+        await page.MouseAsync(Term.WmLButtonUp, x, y, 0);
+        await Task.Delay(500);
+        Assert.IsFalse(File.ReadAllText(opened).Contains("example.com/x\nhttps", StringComparison.Ordinal), "a plain click opens nothing");
+
+        await page.RunAsync("printf '\\e[?1000h'; cat -v");
+        await Task.Delay(300);
+        (double tx, double ty) = page.CellCenter("https://example.com/x", 6);
+        await page.MouseAsync(Term.WmLButtonDown, tx, ty, 1 | 8);
+        await page.MouseAsync(Term.WmLButtonUp, tx, ty, 8);
+        await Task.Delay(500);
+        Assert.IsFalse(File.ReadAllText(opened).Contains("https://example.com/x\nhttps", StringComparison.Ordinal), "a tracking program keeps its click");
+        await page.RunAsync("printf '\\e[?1000l'");
+    }
+
+    [TestMethod]
+    public async Task An_rdp_session_asks_its_password_in_the_bar()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        string tracePath = Path.Combine(_directory, "rdp-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
+        await app.OpenSavedAsync("xrdp");
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the RDP password bar");
+        Assert.IsFalse(app.IsShown("ConnectButton"), "the RDP form is not shown");
+        StringAssert.Contains(app.Text("SecretLabel"), $"password for sshtest@{FixtureHost.Address}");
+        Assert.IsTrue(app.IsShown("PromptSave"), "a saved RDP session offers save");
+        Assert.AreEqual(ToggleState.Off, app.CheckBoxState("save password"), "save starts unticked");
+        ((TogglePattern)app.Get("PromptSave").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+        app.SetValue("PromptSecret", Password);
+        await app.KeyAsync(0x0D);
+        try
+        {
+            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(3));
+        }
+        catch (TimeoutException)
+        {
+            // The certificate was answered on the first attempt.
+        }
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the RDP login");
+        await AppDriver.WaitAsync(() => TraceText(tracePath).Contains("logon assumed", StringComparison.Ordinal), Short, "the assumed xrdp logon");
+        Assert.IsNull(app.SavedPassword($"rdp:sshtest@{FixtureHost.Address}:3390"), "xrdp never confirms the logon, so nothing is saved");
+        StringAssert.Contains(app.Text("StatusLine"), "password not saved: the server did not confirm the logon");
+    }
+
+    [TestMethod]
+    public async Task A_secret_typed_in_the_bar_is_not_reused()
+    {
+        const int closedPort = 2226;
+        Assert.IsFalse(IsPortOpen(closedPort), $"{closedPort} is closed");
+        int logOffset = FixtureHost.ReadLog("modern.log").Length;
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new[]
+            {
+                new { name = "gone", folder = "", host = FixtureHost.Address, port = closedPort, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("gone");
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the bar for the closed host");
+        app.SetValue("PromptSecret", "typed-once");
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after the failed attempt");
+        Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value, "the bar's secret is not in the form");
+
+        app.SetValue("PortField", "2222");
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine") == "password is empty", Short, "the empty form password");
+        string log = FixtureHost.ReadLog("modern.log")[logOffset..];
+        Assert.IsFalse(log.Contains("Failed password for sshtest", StringComparison.Ordinal), $"the stale secret reached sshd:\n{log}");
+    }
+
+    [TestMethod]
+    public async Task A_saved_session_asks_its_password_in_the_bar()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("pw");
+
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the prompt bar's secret field");
+        Assert.IsFalse(app.IsShown("ConnectButton"), "the connect form is not shown");
+        await app.WaitFocusAsync("PromptSecret", "the secret field's focus");
+        StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "asks", "the pill says asks");
+        Assert.IsTrue(app.IsShown("PromptSave"), "a saved password session offers save");
+        Assert.AreEqual(ToggleState.Off, app.CheckBoxState("save password"), "save starts unticked");
+
+        app.SetValue("PromptSecret", Password);
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the login");
+        Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "an unticked password is not stored");
+    }
+
+    [TestMethod]
+    public async Task The_tab_menu_selects_all()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("seq 1 2000; echo end-$((6*7))");
+        await page.WaitForAsync("end-42");
+        string first = page.Text().Split('\n').First(line => line.Trim().Length > 0).TrimEnd();
+
+        DataObject? clipboard = SnapshotClipboard();
+        try
+        {
+            SetClipboardText("ssh-select-all-sentinel");
+            (IntPtr menu, _, _) = await TabMenuAsync(app);
+            AppDriver.Click(await app.WaitMenuItemAsync("Select All", Short));
+            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Select All");
+            await app.ChordAsync(0x43, ctrl: true, shift: true);
+            string? copied = null;
+            await AppDriver.WaitAsync(
+                () => (copied = ClipboardText()) is { } text && text != "ssh-select-all-sentinel",
+                Short,
+                "the Select All copy");
+            string all = copied!.TrimEnd();
+            string lastLine = page.Text().TrimEnd().Split('\n').Last(line => line.Trim().Length > 0).TrimEnd();
+            StringAssert.StartsWith(all, first, "the copy starts at the first line the terminal holds");
+            StringAssert.Contains(all, "end-42", "the copy reaches the output end");
+            StringAssert.EndsWith(all, lastLine, "the copy reaches the buffer's last line");
+        }
+        finally
+        {
+            RestoreClipboard(clipboard);
+        }
+    }
+
+    [TestMethod]
+    public async Task Find_highlights_steps_and_gives_the_keyboard_back()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync(
+            "n=nee; for i in $(seq 1 300); do if [ \"$i\" = 50 ] || [ \"$i\" = 250 ]; then echo \"row-$i ${n}dle-a\"; else echo \"row-$i\"; fi; done");
+        await page.WaitForAsync("row-300");
+
+        await app.ChordAsync(0x46, ctrl: true, shift: true);
+        await AppDriver.WaitAsync(() => app.IsShown("FindField"), Short, "the find field");
+        await app.WaitFocusAsync("FindField", "the find field's focus");
+        await app.TypeIntoFocusAsync("needle", enter: false);
+        await AppDriver.WaitAsync(() => app.Text("FindResult") == "1 of 2", Short, "the first count");
+
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.Text("FindResult") == "2 of 2", Short, "Enter steps to the older match");
+        Assert.IsTrue(page.VisibleText().Contains("row-50", StringComparison.Ordinal), "the older match is scrolled into view");
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.Text("FindResult") == "1 of 2", Short, "the step wraps");
+
+        app.SetValue("FindField", "zzz");
+        await AppDriver.WaitAsync(() => app.Text("FindResult") == "no match", Short, "no match");
+        await app.KeyAsync(0x1B);
+        await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape closes the find bar");
+        await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the terminal's keyboard");
+        Assert.AreEqual(string.Empty, page.SelectionText(), "closing a find leaves no selection");
+    }
+
+    [TestMethod]
+    public async Task The_tab_menu_opens_find()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Find…", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Find");
+        await AppDriver.WaitAsync(() => app.IsShown("FindField"), Short, "the find field");
+        await app.WaitFocusAsync("FindField", "the find field's focus");
+        await app.KeyAsync(0x1B);
+        await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape closes the find");
     }
 
     [TestMethod]

@@ -11,12 +11,20 @@
 # when) or to change fkshh.patch; then run the suite and commit bin/ with the
 # new $Tag/$Commit here.
 #
-# What the patch adds to the native DLL (four exports; nothing upstream
-# changes behaviour):
+# What the patch adds to the native DLL (nine exports; nothing upstream
+# changes behaviour), and the FkshhPgd link option below:
 #   FkshhSetHistorySize(lines)            history for terminals created after the call (was a literal 9001)
 #   FkshhSetWordDelimiters(term, chars)   the core's word delimiters (the WPF control never set them)
 #   FkshhSetSnapOnInput(term, bool)       the core's scroll-to-bottom on typing
 #   FkshhGetSelection(term)               the selection, read without clearing it
+#   FkshhSearch(term, text, …)            find: ControlCore::Search's highlights, current match and scroll
+#   FkshhClearSearch(term)                end a find, selecting nothing
+#   FkshhSelectAll(term)                  select the whole buffer
+#   FkshhSetUrlDetection(term, bool)      detect plain-text URLs (OSC 8 links are always known)
+#   FkshhGetHyperlinkAt(term, col, row)   the link at a visible cell, or null
+#
+# The control is linked with Microsoft's PGO profile for the release branch
+# ($PgoDatabase below, pinned by SHA-256), as Microsoft's own build is.
 #
 # Needs: Visual Studio 2026 (18) with the C++ desktop tools, "C++ Universal
 # Windows Platform tools" (Microsoft.VisualStudio.ComponentGroup.UWP.VC) and
@@ -32,6 +40,15 @@ $ProgressPreference = 'SilentlyContinue'
 # The pin: Microsoft's latest stable release when this was built.
 $Tag = 'v1.25.3131.0'
 $Commit = 'f88b209f1e57e1d8ca35977260c3cddacccaeb31'   # tag v1.25.3131.0
+
+# Microsoft's profile-guided optimisation data for that release branch: the
+# same .pgd its official build links Microsoft.Terminal.Control.dll with, from
+# the public feed the restore already uses. Pinned by version and SHA-256 (the
+# upstream helper would pick "the latest for the branch", which can move).
+# Without it the DLL is about 17 % slower on plain output and 29 % on colour
+# (TerminalNativeTests.Native_output_throughput, documentation/BENCHMARKS.md).
+$PgoDatabase = '1.25.0-2609260059-release-1-25'
+$PgoSha256 = 'b22b8d138e14f33c9e1bc934f06727304067967b1898f199c1902cb9c9aa07a6'
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $bin = Join-Path $PSScriptRoot 'bin'
@@ -69,6 +86,27 @@ try {
     & .\dep\nuget\nuget.exe restore dep\nuget\packages.config -NonInteractive -ConfigFile NuGet.Config -PackagesDirectory packages | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail "NuGet restore failed ($LASTEXITCODE)" }
 
+    # --- the PGO database ---
+    $feed = Invoke-RestMethod -TimeoutSec 60 'https://pkgs.dev.azure.com/shine-oss/terminal/_packaging/TerminalDependencies%40Local/nuget/v3/index.json'
+    $flat = ($feed.resources | Where-Object { $_.'@type' -like 'PackageBaseAddress*' } | Select-Object -First 1).'@id'
+    if (-not $flat) { Fail 'the terminal feed has no package base address' }
+    $pgoId = 'microsoft.internal.windows.terminal.pgodatabase'
+    $pgoPackage = Join-Path $source "$pgoId.$PgoDatabase.nupkg"
+    Invoke-WebRequest -TimeoutSec 300 "$flat$pgoId/$PgoDatabase/$pgoId.$PgoDatabase.nupkg" -OutFile $pgoPackage
+    $pgoHash = (Get-FileHash $pgoPackage -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($pgoHash -ne $PgoSha256) { Fail "the PGO database $PgoDatabase has SHA-256 $pgoHash, not the pinned $PgoSha256" }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $pgd = Join-Path $source 'Microsoft.Terminal.Control.pgd'
+    $zip = [IO.Compression.ZipFile]::OpenRead($pgoPackage)
+    try {
+        $entry = $zip.Entries | Where-Object FullName -eq 'tools/x64/Microsoft.Terminal.Control.pgd'
+        if (-not $entry) { Fail "the PGO database $PgoDatabase has no tools/x64/Microsoft.Terminal.Control.pgd" }
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $pgd, $true)
+    }
+    finally {
+        $zip.Dispose()
+    }
+
     # --- the native control ---
     # Newer compilers than Microsoft's build machines warn about a few things in
     # upstream code (C4706, C4245, C4456); upstream builds with warnings as
@@ -80,8 +118,19 @@ try {
     # by the proxy project, which the full solution would build first.
     & $msbuild src\host\proxy\Host.Proxy.vcxproj @props
     if ($LASTEXITCODE -ne 0) { Fail "Host.Proxy failed to build ($LASTEXITCODE)" }
-    & $msbuild src\cascadia\TerminalControl\dll\TerminalControl.vcxproj @props
-    if ($LASTEXITCODE -ne 0) { Fail "TerminalControl failed to build ($LASTEXITCODE)" }
+    # The profile goes to this DLL's link only (the patch's FkshhPgd property
+    # in TerminalControl.vcxproj), as upstream's PGO helper passes it; the
+    # helper would also query git and NuGet itself (see the pin above).
+    # Release already links with /LTCG. The linker's summary must show the
+    # profile was used, or the DLL would quietly be the slow one.
+    $controlLog = @(& $msbuild src\cascadia\TerminalControl\dll\TerminalControl.vcxproj @props "/p:FkshhPgd=$pgd" 2>&1)
+    $controlExit = $LASTEXITCODE
+    $controlLog | Select-Object -Last 15 | ForEach-Object { Write-Output $_ }
+    if ($controlExit -ne 0) { Fail "TerminalControl failed to build ($controlExit)" }
+    $used = $controlLog | Select-String -Pattern '([\d.]+)%\) were optimized using profile data' | Select-Object -Last 1
+    if (-not $used -or [double]$used.Matches[0].Groups[1].Value -lt 90) {
+        Fail "the control was not linked with its PGO profile (the linker's summary: $(if ($used) { $used.Line.Trim() } else { 'none' }))"
+    }
 
     # --- the managed wrapper ---
     # net8.0-windows only (the app is .NET 11); not strong-named (.NET Core

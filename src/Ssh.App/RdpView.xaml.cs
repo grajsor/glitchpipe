@@ -63,6 +63,12 @@ public sealed partial class RdpView : UserControl, IDisposable
     /// <summary>Status-line text from the control.</summary>
     public event Action<string>? StatusChanged;
 
+    /// <summary>The server confirmed the logon (not the assumed xrdp logon).</summary>
+    public event Action? LoggedOn;
+
+    /// <summary>The logon wait expired without the server confirming it.</summary>
+    public event Action? LogonAssumed;
+
     /// <summary>How the connection ended; at most once per view.</summary>
     public event Action<RdpEnd>? Ended;
 
@@ -405,6 +411,7 @@ public sealed partial class RdpView : UserControl, IDisposable
 
         RdpTrace.Write($"can-auto-reconnect {(_control.CanAutoReconnect ? "true" : "false")}");
         LogonDone();
+        LoggedOn?.Invoke();
         CommitPendingResize();
         _life.LoggedIn();
         RefitWhenConnected();
@@ -440,6 +447,7 @@ public sealed partial class RdpView : UserControl, IDisposable
 
         RdpTrace.Write("logon assumed");
         LogonDone();
+        LogonAssumed?.Invoke();
         RefitWhenConnected();
     }
 

@@ -413,8 +413,24 @@
             </Border>
         </Grid>
 
-        <!-- ============================ terminal card ============================ -->
-        <Border x:Name="TerminalCard" Grid.Row="0" Style="{StaticResource Card}" Visibility="Collapsed">
+        <Grid x:Name="SecretSurface" Grid.Row="0" Visibility="Collapsed">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock x:Name="SecretTarget"
+                           Style="{StaticResource Status}"
+                           Foreground="{StaticResource Dim}"
+                           HorizontalAlignment="Center"
+                           automation:AutomationProperties.AutomationId="SecretTarget" />
+                <Button x:Name="SecretEdit"
+                        Content="Edit Session"
+                        Style="{StaticResource Button.Small}"
+                        Margin="0,10,0,0"
+                        HorizontalAlignment="Center"
+                        automation:AutomationProperties.AutomationId="SecretEdit"
+                        Click="SecretEdit_Click" />
+            </StackPanel>
+        </Grid>
+
+        <!-- ============================ terminal card ============================ -->        <Border x:Name="TerminalCard" Grid.Row="0" Style="{StaticResource Card}" Visibility="Collapsed">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="2" />
@@ -520,6 +536,81 @@
                        Text="not connected"
                        automation:AutomationProperties.AutomationId="StatusLine"
                        automation:AutomationProperties.LiveSetting="Polite" />
+            <StackPanel x:Name="FindBar"
+                        Grid.Column="0"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                <TextBox x:Name="FindField"
+                         Width="220"
+                         Height="22"
+                         automation:AutomationProperties.Name="Find"
+                         automation:AutomationProperties.AutomationId="FindField"
+                         TextChanged="FindField_TextChanged"
+                         PreviewKeyDown="FindField_PreviewKeyDown" />
+                <Button x:Name="FindPrev"
+                        Content="↑"
+                        Style="{StaticResource Button.Small}"
+                        Margin="4,0,0,0"
+                        automation:AutomationProperties.Name="Previous match"
+                        automation:AutomationProperties.AutomationId="FindPrev"
+                        Click="FindPrev_Click" />
+                <Button x:Name="FindNext"
+                        Content="↓"
+                        Style="{StaticResource Button.Small}"
+                        Margin="4,0,0,0"
+                        automation:AutomationProperties.Name="Next match"
+                        automation:AutomationProperties.AutomationId="FindNext"
+                        Click="FindNext_Click" />
+                <TextBlock x:Name="FindResult"
+                           Style="{StaticResource Status}"
+                           Margin="8,0,0,0"
+                           VerticalAlignment="Center"
+                           automation:AutomationProperties.AutomationId="FindResult" />
+                <Button x:Name="FindClose"
+                        Content="×"
+                        Style="{StaticResource Button.Small}"
+                        Margin="6,0,0,0"
+                        automation:AutomationProperties.Name="Close find"
+                        automation:AutomationProperties.AutomationId="FindClose"
+                        Click="FindClose_Click" />
+            </StackPanel>
+            <StackPanel x:Name="SecretBar"
+                        Grid.Column="0"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                <TextBlock x:Name="SecretLabel"
+                           Style="{StaticResource Status}"
+                           VerticalAlignment="Center"
+                           automation:AutomationProperties.AutomationId="SecretLabel" />
+                <PasswordBox x:Name="PromptSecret"
+                             Width="200"
+                             Height="22"
+                             Margin="8,0,0,0"
+                             automation:AutomationProperties.Name="Secret"
+                             automation:AutomationProperties.AutomationId="PromptSecret"
+                             PreviewKeyDown="PromptSecret_PreviewKeyDown" />
+                <CheckBox x:Name="PromptSave"
+                          Content="save password"
+                          Margin="8,0,0,0"
+                          VerticalAlignment="Center"
+                          automation:AutomationProperties.Name="save password"
+                          automation:AutomationProperties.AutomationId="PromptSave" />
+                <Button x:Name="PromptGo"
+                        Content="Connect"
+                        Style="{StaticResource Button.Small}"
+                        Margin="8,0,0,0"
+                        automation:AutomationProperties.AutomationId="PromptGo"
+                        Click="PromptGo_Click" />
+                <Button x:Name="PromptCancel"
+                        Content="×"
+                        Style="{StaticResource Button.Small}"
+                        Margin="6,0,0,0"
+                        automation:AutomationProperties.Name="Cancel"
+                        automation:AutomationProperties.AutomationId="PromptCancel"
+                        Click="PromptCancel_Click" />
+            </StackPanel>
             <Button x:Name="CancelConnectButton"
                     Grid.Column="1"
                     Content="Cancel"

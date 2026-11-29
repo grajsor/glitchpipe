@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 101 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 117, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 112 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 128, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -64,6 +64,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Item | Test |
 |---|---|
 | An encrypted key asks for its passphrase in place; wrong → `wrong passphrase for the key`; right → connected | **R** `Encrypted_key_asks_for_its_passphrase_in_place` |
+| A saved password session without a stored password asks in the tab's prompt bar, not the form; Escape returns the form; a password tick saves only after the login, a passphrase never has a tick, and a form Connect still asks in the form | `A_saved_session_asks_its_password_in_the_bar`, `The_bar_saves_a_password_only_after_it_logs_in`, `An_encrypted_key_asks_its_passphrase_in_the_bar`, `Escape_in_the_bar_shows_the_form`, `Connect_in_the_form_still_asks_in_the_form` |
+| A lost typed-password session asks for the password to reconnect in the bar and keeps its old output | `Five_tabs_and_a_server_going_away` (rewritten) |\n| A secret typed in the bar is used for one attempt only; after an unrelated failure the form stays empty and a later Connect says `password is empty`, with no login attempt | `A_secret_typed_in_the_bar_is_not_reused` |
 | Password on 2222 and keyboard-interactive on 2223; a wrong one → `authentication failed: the server refused the password`, pill `failed` | **R** `Password_keyboard_interactive_and_wrong_passwords` |
 | The password answers the first hidden prompt once; the second is asked in the header (`asks: Verification code:`), a wrong/cancelled answer fails with the exact text, and a reconnect asks again | `A_second_hidden_prompt_is_asked_in_the_header`, `LiveTests.Two_hidden_prompts_send_the_password_once_and_ask_the_code`, `LiveTests.A_cancelled_second_prompt_fails_the_login`, `KeyboardInteractiveTests` |
 | `default` offers the unencrypted `id_*` keys together, asks for the first encrypted one, names every refused key, and says when there are none | `LiveTests` (`Default_key_…`, `Refused_default_keys_are_all_named`) |
@@ -100,7 +102,10 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The row menu: Open, Open in New Tab (always a tab), Edit (fills a new tab, does not connect), Duplicate (`NAME (2)`, selected), Delete asked in the drawer's message line with Cancel the default and Escape keeping it | `Drawer_row_menu_acts` |
 | Menus use `Panel`, a `BtnLine` edge, 5 px radius and no shadow; Edit, Delete and Close Tab name `F2`, `Del` and `Ctrl+Shift+W` | `Context_menus_use_the_theme_and_name_their_shortcuts`, `ThemeTests.Theme_defines_implicit_menu_styles` |
 | The window's one `▾` tab menu acts on the active tab: Duplicate duplicates it, Close closes it, and Enter/Escape work the keyboard | `The_tab_menu_acts_on_the_active_tab` |
-| The tab menu shows only what applies: Paste on a connected SSH tab, Copy with a selection, Reset Screen and Scrollback on a terminal, only the tab items on the connect form and an RDP tab, with no leading, trailing or doubled separator | `The_tab_menu_shows_only_what_applies` |
+| The tab menu shows only what applies: Paste on a connected SSH tab, Copy with a selection, Select All on a terminal, Reset Screen and Scrollback on a terminal, only the tab items on the connect form and an RDP tab, with no leading, trailing or doubled separator | `The_tab_menu_shows_only_what_applies` |
+| Select All in the tab menu selects the whole buffer, history and prompt, and Ctrl+Shift+C copies it from the first line to the last | `The_tab_menu_selects_all` |
+| `Ctrl`+click opens only absolute http(s) links (OSC 8 or plain text), never file/UNC/javascript/ms-*, a plain click selects, and a mouse-tracking program keeps its Ctrl+click | `LinkOpenerTests`, `Ctrl_click_opens_a_link_and_nothing_else` |
+| Find (`Ctrl+Shift+F` or the tab menu) shows a focused field, searches after the debounce, counts and steps matches with Enter/Shift+Enter, closes on Escape with no selection and gives the terminal the keyboard; the menu item opens it | `Find_highlights_steps_and_gives_the_keyboard_back`, `The_tab_menu_opens_find` |
 | Reset Screen and Scrollback empties the history, resets the character set and cursor mode, keeps the connection, says `screen reset`, and Up reaches the shell normally | `Reset_screen_and_scrollback_repairs_the_terminal`, `TerminalNativeTests.Ris_and_erase_scrollback_empty_the_history`, `TerminalBridgeTests.A_reset_is_never_inside_a_shown_chunk` |
 | Field and combo edges are `FieldLine` (`#626B7D`, 3.53:1 on `Input`, 3.12:1 on `Panel`) when unfocused and keep the focus colour when focused | `ThemeTests.FieldLine_meets_3_to_1`, `Field_edges_meet_non_text_contrast` |
 | Focus comes back after Yes, Cancel, a notice's action and a drawer answer, without stealing it from a field the action focused | `Focus_returns_after_a_question_or_a_notice` |
@@ -146,6 +151,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A cut connection is a loss and `exit` is not; a terminal handler failure ends the tab and is not retried; an unreachable server is retryable and a refused password is not | `LiveTests` (`Closed_says_whether_…`, `A_terminal_handler_failure_ends_the_session`, `A_refused_port_is_retryable_…`) |
 | A password session waits for `r`, which asks for the password; the others stay closed | **R** `Five_tabs_and_a_server_going_away` |
 | A lost session with a typed passphrase asks for the passphrase in a visible, focused field; a typed proxy password opens Advanced and asks for the proxy password | `Reconnect_asks_for_the_passphrase`, `Reconnect_asks_for_the_proxy_password` |
+| An RDP session opened outside the form with no stored password asks in the bar; xrdp never confirms the logon, so nothing is stored and the status says so; on a Windows host the password is stored only after `OnLoginComplete` | `An_rdp_session_asks_its_password_in_the_bar`, `WindowsRdpTests.A_bar_password_is_saved_after_the_logon_completes` (Windows VM) |
 | RDP from the form: the protocol shows the RDP settings and hides the SSH fields, port 22 becomes 3389 only while it is the default, an empty user asks `login as`, the password is asked and saved under `rdp:user@host:port`, never the SSH target; an unsaved form never uses the stored credential | `Rdp_form_asks_and_an_unsaved_form_keeps_its_credential` |
 | An RDP connection to a closed port shows the control's description with a `failed` pill, returns to the connect screen and re-enables Connect | `Rdp_a_refused_connection_says_why` |
 | RDP clipboard/printers/audio/keys round-trip through the form | `Rdp_settings_are_saved_from_the_form` |

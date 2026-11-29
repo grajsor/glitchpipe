@@ -1568,6 +1568,13 @@ action (`Close`, `Close All`) and `Cancel`, the default (Escape too). Deleting a
 drawer's own message line (16.3). Never over the terminal: WPF cannot draw on
 the native window, and the terminal never resizes for a question.
 
+The find bar replaces the status text in the same 24 px row: a 220 px field,
+`↑`/`↓`, a `Dim` count (`1 of 3`) or `Bad` `no match`, and `×`; the status
+text is hidden while it is open and comes back when it closes. A password or
+passphrase prompt uses the same row: the label, a hidden password field,
+`save password` only where saving is allowed, `Connect` and `×`; the
+connect form stays hidden behind a `Dim` target and `Edit Session`.
+
 ### 16.6 The paste box
 
 A paste with a line break opens a 560 px card at the pointer (top left for a

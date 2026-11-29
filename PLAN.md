@@ -99,7 +99,16 @@ The form's authentication `method` is one of:
   (Enter); Cancel or Escape refuses the method
   (`authentication failed: keyboard-interactive was cancelled`); no answer
   within 120 s says `authentication failed: no answer within 120 s`. The
-  asked answer is never stored, and a reconnect asks again.
+  asked answer is never stored, and a reconnect asks again. If the tab was not
+  already in the form, a password or passphrase is asked in the **status
+  prompt bar** instead of the whole form: the target stays visible with `Edit
+  Session`, the bar has the label, a hidden field, `save password` only for a
+  password on a saved session with a user, and `Connect`; Enter connects,
+  Escape or `×` gives up to the form with `not connected`. The password is
+  written to Credential Manager only when the tick is on **and that login
+  succeeded**; a passphrase never has the tick and is never stored. The form
+  keeps the question when Connect was pressed there, and the proxy password
+  stays in the form.
 - **kerberos:** `gssapi-with-mic` (RFC 4462 section 3) with the Kerberos V5
   mechanism, through Windows SSPI: the logged-on user's ticket for
   `host/<host as typed>`. No GSSAPI key exchange (it would replace the
@@ -481,7 +490,14 @@ anyone with root on it.
 A saved session can be `protocol: rdp`: it opens in a tab like an SSH session,
 but in Windows' own Remote Desktop ActiveX control (`mstscax.dll`, the engine
 of `mstsc`) hosted inside the tab. The remote desktop is fitted to the tab
-instead of stretched: a resize sets the remote resolution.
+instead of stretched: a resize sets the remote resolution. A saved RDP
+session opened outside the form with no stored password asks for it in the
+status prompt bar (`password for user@host`, `save password` when the session
+is saved with a user); the password is written under the `rdp:` credential
+target only after the RDP login succeeds. A Connect pressed in the form keeps
+the form's password question. The real signal is the control's
+`OnLoginComplete`: xrdp never fires it (the view assumes the logon after 3 s),
+so an xrdp password from the bar is never stored; the status line says so.
 
 - **Interop:** declared by hand, with no `COMReference`, `tlbimp` or `aximp`.
   Every interface ID, DISPID, vtable slot and enum value is read from the
@@ -1078,9 +1094,20 @@ as leaving the page did. A missing or invalid file means the defaults.
   Colours 16–255 are the xterm cube and grey ramp; 24-bit colour passes
   through exactly.
 - **Keys:** every key goes to the remote, `Esc`, `Ctrl+C` and `Alt+…`
-  included, except the app's own: copy and paste below, the tab keys (7), zoom
+  included, except the app's own: copy and paste below, find (`Ctrl+Shift+F`),
+  the tab keys (7), zoom
   and `Ctrl+Shift+O`, which opens and closes the drawer (4.2) from a terminal
   too.
+- **Find:** `Ctrl+Shift+F` or the tab menu's `Find…` opens a bar in the
+  active tab's status row: a field, `↑`/`↓`, a count (`1 of 3` / `no match`)
+  and `×`. Typing searches after 150 ms of quiet, case-insensitively,
+  highlighting every match and scrolling the current one into view. Enter
+  goes to the next older match (`forward=false`), Shift+Enter to the previous;
+  a step past an end wraps. Escape or `×` calls `ClearFind` (no highlight, no
+  selection) and gives the terminal the keyboard. An empty field clears the
+  highlights and the count. A click in the terminal closes the bar. The bar
+  belongs to its tab: switching hides it and coming back shows its text. An
+  RDP tab has no find.
 - **Reset Screen and Scrollback:** in the window's tab menu, for an SSH
   terminal. It shows `ESC c` (RIS) and `ESC [3J` (erase scrollback) through the
   same output path, under one show lock, so a reset never lands inside a chunk
@@ -1088,6 +1115,12 @@ as leaving the page did. A missing or invalid file means the defaults.
   their defaults, the connection stays up, and nothing is sent to the server;
   the status line says `screen reset`. The shell redraws its prompt on its next
   output.
+- **Links:** `Ctrl`+click on an OSC 8 link or a plain-text URL opens it in the
+  default browser; URL detection is on for every terminal. Only absolute
+  `http`/`https` URIs open — `file:`, UNC, `javascript:`, `ms-*:`, `mailto:`
+  and relative text do nothing. A program tracking the mouse keeps its clicks,
+  `Ctrl` included; a plain click still starts a selection. A refused open says
+  `cannot open the link` in the status line, `Bad`.
 - **Zoom:** `Ctrl` with plus or minus (numpad or main row) or `Ctrl`+wheel
   makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back
   to the tab's size. As in Windows Terminal: per tab, never saved, kept over
@@ -1182,7 +1215,8 @@ as leaving the page did. A missing or invalid file means the defaults.
   `Close Tab` and `Duplicate Tab` (the same target, auth, key and terminal,
   connecting at once or asking for the password). **The tab menu** is one
   `▾` button left of the strip, not one per pill: it acts on the active tab,
-  with Copy (a selection), Paste (connected), Duplicate Tab and Close Tab.
+  with Copy (a selection), Paste (connected), Select All (a terminal), Find…
+  (a terminal, 6), Duplicate Tab and Close Tab.
   Inapplicable items are collapsed, and separators collapse with the items
   around them. `Ctrl+Shift+T/W`,
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the
@@ -1323,7 +1357,7 @@ seam that fails on purpose one second after the window appears.
 The `SSH_*` test variables (`SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CRASH_DIR`,
 `SSH_CREDENTIAL_PREFIX`, `SSH_AUTH_SOCK`, `SSH_SECURECRT_CONFIG`,
-`SSH_PUTTY_SESSIONS`, `SSH_BENCH*`, `SSH_TEST_CRASH`, `SSH_TRACE_BINDINGS`)
+`SSH_PUTTY_SESSIONS`, `SSH_BENCH*`, `SSH_TEST_CRASH`, `SSH_TRACE_BINDINGS`,\n`SSH_OPEN_URI`)
 are same-user test seams: the app trusts them like its own files, and
 same-user code can already read or replace those files. There is no code gate.
 

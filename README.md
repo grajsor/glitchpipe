@@ -35,7 +35,7 @@ server (`time cat`), so a client that can't keep up slows the transfer down.
 
 | Client | Plain text, 96 MB | Colour output, 21 MB | Client CPU (plain) | Peak memory |
 |---|---:|---:|---:|---:|
-| **fkshh** | **1.76 s** · 54.4 MB/s | **0.23 s** · 90.9 MB/s | **1.72 s** | 246 MB |
+| **fkshh** | **1.91 s** · 50.2 MB/s | **0.23 s** · 93.3 MB/s | **1.42 s** | 271 MB |
 | Windows Terminal 1.25 + ssh.exe | 1.83 s · 52.5 MB/s | 0.28 s · 76.1 MB/s | 2.27 s | 327 MB ¹ |
 | SecureCRT 9.7 | 19.5 s · 4.9 MB/s | 2.38 s · 8.8 MB/s | 19.3 s | 115 MB |
 | PuTTY 0.85 | 46.6 s · 2.1 MB/s | 3.33 s · 6.3 MB/s | 41.7 s | **28 MB** |
@@ -44,28 +44,31 @@ server (`time cat`), so a client that can't keep up slows the transfer down.
 
 The Mac OS 9 row is a joke, not a measurement. Every other number is the
 median of three runs on one machine; the first four rows were measured in one
-sitting on 2026-11-20, MobaXterm on 2026-11-21 (²).
+sitting on 2026-11-20, MobaXterm on 2026-11-21 (²); the fkshh row was
+re-measured on 2026-11-29 with our PGO-linked build of the control
+(documentation/BENCHMARKS.md, "End to end with the PGO build").
 
-- **26× faster than PuTTY and 11× faster than SecureCRT** on plain text, with 24×
-  and 11× less CPU. On colour output: 14× and 10×.
-- **29× faster than MobaXterm** on plain text and 16× on colour, in its own SSH
+- **24× faster than PuTTY and 10× faster than SecureCRT** on plain text, with 29×
+  and 14× less CPU. On colour output: 15× and 11×.
+- **26× faster than MobaXterm** on plain text and 16× on colour, in its own SSH
   session (it is close to PuTTY, whose SSH engine it builds on).
-- **Level with Windows Terminal + ssh.exe on plain text** (54.4 vs 52.5 MB/s:
-  both are held back by the server's pseudo-terminal), and **19 % faster on
-  colour**, on both days.
+- **On plain text it is within 4 % of Windows Terminal + ssh.exe** (50.2 vs
+  52.5 MB/s: both are held back by the server's pseudo-terminal), and **23 %
+  faster on colour**. The Windows Terminal rows are from 2026-11-20; the fkshh
+  row is the 2026-11-29 PGO build, same machine and fixture.
 - **CPU and memory against Windows Terminal vary between sittings.** On
   2026-11-20 fkshh used 24 % less CPU and less memory (table). On 2026-11-21
   it used 1.56–2.69 s of CPU against Windows Terminal's 1.94–2.19 s, and about
   290 MB against 216 MB; about 44 MB of that is the connect screen. On
-  2026-11-22, with every connection option in: 1.81 s against 2.20 s on plain
-  text (18 % less), 0.63 s against 0.55 s on colour, 289 MB against 219 MB,
-  and the same throughput (49.2 against 48.4 MB/s, 92.1 against 73.7 MB/s).
+  2026-11-29, with the PGO build: 1.42 s against 2.27 s on plain text (37 %
+  less), 0.34 s against 0.55 s on colour (38 % less), 271 MB against 327 MB, and
+  50.2 against 52.5 MB/s plain, 93.3 against 76.1 MB/s colour.
 - **Where it loses:** memory against PuTTY (28 MB), SecureCRT and MobaXterm
   (115 MB each): fkshh carries .NET, WPF and the Windows Terminal renderer in
-  one process. And CPU against MobaXterm (0.88 s against 1.72 s): MobaXterm is
-  not working flat out, it takes 49 s to show what fkshh shows in 1.8 s.
-- **Typing:** 0.50 ms from a keystroke to its echo parsed by the terminal
-  (0.52 ms on 2026-11-22).
+  one process. And CPU against MobaXterm (0.88 s against 1.42 s): MobaXterm is
+  not working flat out, it takes 49 s to show what fkshh shows in 1.9 s.
+- **Typing:** 0.61 ms from a keystroke to its echo parsed by the terminal
+  (0.66 ms with the old control).
 
 ¹ Windows Terminal's memory includes its other open windows.
 ² Measured on 2026-11-21 (PuTTY and SecureCRT re-measured within 5 % that day),
@@ -78,6 +81,12 @@ every client. Method, every per-process number and how to rerun it:
 [documentation/BENCHMARKS.md](documentation/BENCHMARKS.md).
 
 ## Using it
+
+If a tab needs a password or key passphrase and you were not already in the
+form (a saved session, a reconnect, an encrypted key), it asks in the status
+bar: the target stays visible with **Edit Session**; **save password** appears
+only for a saved password session, and is written only after the login
+succeeds. Escape or × returns to the form with `not connected`.
 
 ### From the command line
 
@@ -354,8 +363,10 @@ only read. Pick the hosts and a folder, and they are imported in one go.
 |---|---|
 | Copy | at once, as in SecureCRT: double-click or `Shift`+click copies a word, a drag copies what it selects (`Shift`+drag in programs that use the mouse, like tmux); `Ctrl+Shift+C` copies the selection. What ends a word is a setting |
 | Paste | right-click (plain by default, and with `Shift`), `Ctrl+Shift+V` or `Shift+Insert`. A right press while text is still marked copies it and clears the marker instead; the next press pastes. Text with more than one line opens the **paste box** first: change it, then **Paste** (`Ctrl+Enter`) or **Cancel** (`Esc`). It is bracketed when the program asks for it, so nothing runs before you press Enter |
+| Links | `Ctrl`+click an `http(s)` link, OSC 8 or plain text; other schemes do nothing; a program using the mouse keeps the click |
+| Find | `Ctrl+Shift+F` or the tab menu's **Find…**: type, Enter/Shift+Enter step through the matches, Escape or × closes and returns the keyboard |
 | Font size | `Ctrl` with plus/minus (numpad or main row) or `Ctrl`+wheel; `Ctrl+0` resets; per tab, not saved |
-| Tabs | `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch, `Alt+1` … `Alt+9` go to that tab; × on a tab closes it; right-click a tab to duplicate it; the `▾` menu left of the strip acts on the active tab (Copy, Paste, Reset Screen and Scrollback, Duplicate Tab, Close Tab) |
+| Tabs | `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch, `Alt+1` … `Alt+9` go to that tab; × on a tab closes it; right-click a tab to duplicate it; the `▾` menu left of the strip acts on the active tab (Copy, Paste, Select All, Reset Screen and Scrollback, Duplicate Tab, Close Tab) |
 | Disconnect | `exit` (the connect screen comes back), or × on the tab |
 
 Every other key goes to the server, `Esc`, `Ctrl+C` and `Alt+…` included.
@@ -419,8 +430,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # build, run the unit/live tests, publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 101 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 117, with the 16 long-running core tests
+.\build.ps1 -Acceptance        # then the 112 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 128, with the 16 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
@@ -454,7 +465,7 @@ provide four sshd instances (2222–2225), an xrdp server (3390) and a Kerberos
 realm. Its instances, keys and password, the test switches and how to run a
 single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 610 unit and live tests cover `known_hosts`, the allow-list as
+The 629 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
@@ -472,7 +483,7 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 117 acceptance tests (`TestCategory=Acceptance`, only with
+The 128 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The

@@ -78,6 +78,34 @@ noise noted above, so it is recorded as a loss, not rounded into a win. The
 colour CPU is unchanged within noise. The cause is in the native build, not
 in the app's output path; no change was made to `external/terminal/`.
 
+## The control linked with Microsoft's PGO profile (2026-11-29)
+
+The 2026-11-28 loss above had one cause: Microsoft links
+`Microsoft.Terminal.Control.dll` with profile-guided optimisation (it is a
+`PgoTarget` in upstream's `TerminalControl.vcxproj`), and our build did not.
+The profile is public: `Microsoft.Internal.Windows.Terminal.PGODatabase` on
+the same shine-oss feed the restore uses, one per release branch.
+`external/terminal/build.ps1` now pins `1.25.0-2609260059-release-1-25` by
+SHA-256 and links the control with its `tools/x64/Microsoft.Terminal.Control.pgd`
+(99.3 % of the control's functions optimised with profile data; our patch's
+exports are among the few without).
+
+**Native output, in process** (`TerminalNativeTests.Native_output_throughput`,
+`SSH_BENCH=1`): the control alone, no ssh, no fixture; 48 MB of plain lines and
+16 MB of 256-colour SGR text fed in 64 KiB chunks from a worker thread, as the
+reader thread feeds it. The same test DLL with only `Microsoft.Terminal.Control.dll`
+swapped, runs alternated, development machine:
+
+| | Without PGO (the 2026-11-28 build) | With PGO | Change |
+|---|---|---|---|
+| Plain, 5 runs | 155.0–166.7 MB/s, median 159.3; CPU 0.73–0.83 s | 187.4–202.1 MB/s, median 192.6; CPU 0.67–0.73 s | **+21 %** throughput, **−15 %** CPU (median 0.81 → 0.69 s) |
+| Colour, 5 runs | 33.8–36.6 MB/s, median 34.0; CPU 1.05–1.14 s | 42.4–45.0 MB/s, median 43.6; CPU 0.97–1.08 s | **+28 %** throughput, **−10 %** CPU (median 1.08 → 0.97 s) |
+
+This measures the native parse and buffer only, so it is larger than what an
+end-to-end transfer gains (ssh, decryption and the app's decode take their share).
+The end-to-end tables above are re-measured with this build on the WSL box
+(`Terminal_this_app`, `Terminal_keystroke_echo_latency`).
+
 ## PuTTY and SecureCRT (2026-11-20)
 
 All four clients, measured in one sitting with the same harness (server-timed
@@ -370,6 +398,44 @@ comes from the acceptance test `Five_tabs_and_a_server_going_away`.
 
   CPU is the process CPU time at the end minus at the start. Memory is the
   peak working set.
+
+## End to end with the PGO build (2026-11-29)
+
+The same machine, WSL fixture and commit (`native-round` at `a6aea5c` after
+Tasks 1–4), alternating the **old** control from master `b0e95f1`
+(1,662,976 bytes) and the **new** PGO-linked control (1,744,384 bytes) in
+`src\Ssh.App\bin\Release\net11.0-windows\win-x64\` and the test output folder.
+Three runs each, `Terminal_this_app` and `Terminal_keystroke_echo_latency`.
+
+| DLL | Run | Plain 96 MB | MB/s | CPU | Peak | Colour 21 MB | MB/s | CPU | Peak |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| old | 1 | 1.99 s | 48.3 | 1.45 s | 268 MB | 0.23 s | 91.3 | 0.48 s | 249 MB |
+| old | 2 | 1.97 s | 48.8 | 2.67 s | 272 MB | 0.22 s | 95.5 | 0.66 s | 257 MB |
+| old | 3 | 1.91 s | 50.2 | 2.58 s | 272 MB | 0.24 s | 87.1 | 0.56 s | 276 MB |
+| **old median** | | **1.97 s** | **48.8** | **2.58 s** | **272 MB** | **0.23 s** | **91.3** | **0.56 s** | **257 MB** |
+| new | 1 | 1.91 s | 50.2 | 1.22 s | 278 MB | 0.22 s | 93.8 | 0.55 s | 277 MB |
+| new | 2 | 1.90 s | 50.4 | 2.36 s | 269 MB | 0.23 s | 91.7 | 0.33 s | 245 MB |
+| new | 3 | 1.91 s | 50.2 | 1.42 s | 271 MB | 0.23 s | 93.3 | 0.34 s | 258 MB |
+| **new median** | | **1.91 s** | **50.2** | **1.42 s** | **271 MB** | **0.23 s** | **93.3** | **0.34 s** | **258 MB** |
+
+Keystroke echo, the app's own clock (key sent → echo parsed by the control):
+
+| DLL | Run | Median | p90 |
+|---|---|---|---:|
+| old | 1 | 0.62 ms | 0.73 ms |
+| old | 2 | 0.67 ms | 0.81 ms |
+| old | 3 | 0.66 ms | 0.73 ms |
+| **old median** | | **0.66 ms** | **0.73 ms** |
+| new | 1 | 0.64 ms | 0.75 ms |
+| new | 2 | 0.61 ms | 0.72 ms |
+| new | 3 | 0.61 ms | 0.75 ms |
+| **new median** | | **0.61 ms** | **0.75 ms** |
+
+The control alone parses 21 % faster on plain and 28 % faster on colour
+(`Native_output_throughput`), but end to end the gain is small — about 3 % on
+plain text and 2 % on colour — because the WSL server's pseudo-terminal, SSH
+and the wire are the limit. The new build's median client CPU on plain is
+lower (1.42 s against 2.58 s), with a wide run-to-run spread on both.
 
 ## Caveats
 

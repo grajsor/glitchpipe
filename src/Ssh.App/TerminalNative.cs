@@ -7,8 +7,9 @@ using Microsoft.Terminal.Wpf;
 namespace Ssh.App;
 
 /// <summary>
-/// The four patched exports of our terminal control, upstream's read-and-clear
-/// selection export, and the handle reflection.
+/// The patched exports of our terminal control (history, delimiters, snap,
+/// selection, find, select all, links), upstream's read-and-clear selection
+/// export, and the handle reflection.
 /// </summary>
 public static class TerminalNative
 {
@@ -50,6 +51,63 @@ public static class TerminalNative
     {
         ArgumentNullException.ThrowIfNull(control);
         IntPtr pointer = FkshhGetSelection(Handle(control));
+        if (pointer == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            return Marshal.PtrToStringUni(pointer);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(pointer);
+        }
+    }
+
+    /// <summary>
+    /// Finds <paramref name="text"/> in the buffer and scrolls the current match
+    /// into view (Windows Terminal's ControlCore::Search). A changed text or
+    /// case starts over; <paramref name="step"/> moves to the next match in
+    /// <paramref name="forward"/>'s direction. Returns the matches and the
+    /// current one, zero-based; (0, 0) when nothing matches.
+    /// </summary>
+    public static (int Total, int Current) Find(TerminalControl control, string text, bool forward, bool caseSensitive, bool step)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(text);
+        int hr = FkshhSearch(Handle(control), text, forward, caseSensitive, step, out int total, out int current);
+        Marshal.ThrowExceptionForHR(hr);
+        return (total, current);
+    }
+
+    /// <summary>Ends a find: no highlight is left and nothing is selected.</summary>
+    public static void ClearFind(TerminalControl control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        Marshal.ThrowExceptionForHR(FkshhClearSearch(Handle(control)));
+    }
+
+    /// <summary>Selects the whole buffer, history included.</summary>
+    public static void SelectAll(TerminalControl control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        Marshal.ThrowExceptionForHR(FkshhSelectAll(Handle(control)));
+    }
+
+    /// <summary>Turns detection of plain-text URLs on or off (OSC 8 links are always known).</summary>
+    public static void SetUrlDetection(TerminalControl control, bool enabled)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        Marshal.ThrowExceptionForHR(FkshhSetUrlDetection(Handle(control), enabled));
+    }
+
+    /// <summary>The link at a visible cell (zero-based), or null: an OSC 8 link or a detected URL.</summary>
+    public static string? HyperlinkAt(TerminalControl control, int column, int row)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        IntPtr pointer = FkshhGetHyperlinkAt(Handle(control), column, row);
         if (pointer == IntPtr.Zero)
         {
             return null;
@@ -184,6 +242,28 @@ public static class TerminalNative
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     private static extern IntPtr FkshhGetSelection(IntPtr terminal);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int FkshhSearch(
+        IntPtr terminal,
+        [MarshalAs(UnmanagedType.LPWStr)] string text,
+        [MarshalAs(UnmanagedType.U1)] bool forward,
+        [MarshalAs(UnmanagedType.U1)] bool caseSensitive,
+        [MarshalAs(UnmanagedType.U1)] bool execute,
+        out int total,
+        out int current);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    private static extern int FkshhClearSearch(IntPtr terminal);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    private static extern int FkshhSelectAll(IntPtr terminal);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    private static extern int FkshhSetUrlDetection(IntPtr terminal, [MarshalAs(UnmanagedType.U1)] bool enabled);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    private static extern IntPtr FkshhGetHyperlinkAt(IntPtr terminal, int column, int row);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     private static extern IntPtr TerminalGetSelection(IntPtr terminal);

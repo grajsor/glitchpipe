@@ -109,6 +109,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool _passphraseMode;
     private bool _disposed;
 
+    // The prompt bar's secret mode (Task 3): the field is never the form's.
+    private bool _barSecretOpen;
+    private TypedSecretKind _barSecretKind;
+    private string? _barSecret;
+    private string? _barSaveSecret;
+    private bool _barSaveRequested;
+    private bool _barAllowSave;
+    private string? _barSaveTarget;
+    private Action? _barContinue;
+    private bool _connectFromForm;
+
     /// <summary>The field the form is waiting for (<see cref="AskIn"/>); it keeps the focus when the tab comes back.</summary>
     private Control? _askedField;
     private string _keyPath = string.Empty;
@@ -119,6 +130,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private static readonly TimeSpan RetryInterval = SecondsFromEnvironment("SSH_RECONNECT_INTERVAL", 15);
     private static readonly TimeSpan RetryGiveUp = SecondsFromEnvironment("SSH_RECONNECT_GIVEUP", 300);
     private DispatcherTimer? _retryTimer;
+    private readonly DispatcherTimer _findTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private bool _findOpen;
+    private bool _linkPressSwallowed;
     private DateTime _lostAt;
     private int _retryAttempt;
     private bool _awaitingReconnect;
@@ -147,6 +161,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private string _rdpJumpName = string.Empty;
     private string _rdpVia = string.Empty;
     private bool _rdpClipboard;
+    private SavedSession? _rdpSession;
+    private string? _rdpSaveTarget;
     private bool _agentOffInSettings;
     private TerminalControl? _terminal;
     private HwndHost? _terminalHost;
@@ -172,6 +188,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public SessionView()
     {
         InitializeComponent();
+        _findTimer.Tick += (_, _) =>
+        {
+            _findTimer.Stop();
+            RunFind(step: false, forward: false);
+        };
         WindowsUserItem.Content = $"Windows user ({Environment.UserName})";
         ShowDefaults();
         ApplyAuthVisibility(); // AuthCombo's first SelectionChanged runs before the rows below it exist
@@ -263,6 +284,246 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     internal void CopySelectionFromMenu() => CopySelection("tab-menu");
 
     internal void PasteFromMenu() => Paste();
+
+    /// <summary>Selects the whole buffer, history included, and gives the keyboard back.</summary>
+    internal void SelectAllFromMenu()
+    {
+        if (_terminal is null)
+        {
+            return;
+        }
+
+        TerminalNative.SelectAll(_terminal);
+        FocusTerminal();
+    }
+
+    // ------------------------------------------------------------- find
+
+    internal void OpenFind()
+    {
+        if (_terminal is null)
+        {
+            return;
+        }
+
+        _findOpen = true;
+        StatusText.Visibility = Visibility.Collapsed;
+        FindBar.Visibility = Visibility.Visible;
+        _ = FindField.Focus();
+        FindField.SelectAll();
+        if (FindField.Text.Trim().Length > 0)
+        {
+            RunFind(step: false, forward: false);
+        }
+        else
+        {
+            FindResult.Text = string.Empty;
+            TerminalNative.ClearFind(_terminal);
+        }
+    }
+
+    private void CloseFind()
+    {
+        if (!_findOpen)
+        {
+            return;
+        }
+
+        _findOpen = false;
+        _findTimer.Stop();
+        if (_terminal is not null)
+        {
+            TerminalNative.ClearFind(_terminal);
+        }
+
+        FindResult.Text = string.Empty;
+        FindBar.Visibility = Visibility.Collapsed;
+        StatusText.Visibility = Visibility.Visible;
+        FocusTerminal();
+    }
+
+    private void RunFind(bool step, bool forward)
+    {
+        if (!_findOpen || _terminal is null)
+        {
+            return;
+        }
+
+        string text = FindField.Text;
+        if (text.Length == 0)
+        {
+            TerminalNative.ClearFind(_terminal);
+            FindResult.Text = string.Empty;
+            return;
+        }
+
+        (int total, int current) = TerminalNative.Find(_terminal, text, forward, caseSensitive: false, step);
+        if (total == 0)
+        {
+            FindResult.Text = "no match";
+            FindResult.Foreground = (Brush)FindResource("Bad");
+            return;
+        }
+
+        FindResult.Foreground = (Brush)FindResource("Dim");
+        FindResult.Text = $"{(forward ? current + 1 : total - current)} of {total}";
+    }
+
+    private void FindField_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_findOpen)
+        {
+            return;
+        }
+
+        if (FindField.Text.Length == 0)
+        {
+            _findTimer.Stop();
+            if (_terminal is not null)
+            {
+                TerminalNative.ClearFind(_terminal);
+            }
+
+            FindResult.Text = string.Empty;
+            return;
+        }
+
+        _findTimer.Stop();
+        _findTimer.Start();
+    }
+
+    private void FindField_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CloseFind();
+            return;
+        }
+
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            RunFind(step: true, forward: (Keyboard.Modifiers & ModifierKeys.Shift) == 0 ? false : true);
+        }
+    }
+
+    private void FindPrev_Click(object sender, RoutedEventArgs e) => RunFind(step: true, forward: true);
+
+    private void FindNext_Click(object sender, RoutedEventArgs e) => RunFind(step: true, forward: false);
+
+    private void FindClose_Click(object sender, RoutedEventArgs e) => CloseFind();
+
+    // ------------------------------------------------------- prompt bar: secret
+
+    private void AskSecretInBar(TypedSecretKind kind, string prompt, bool allowSave, string? saveTarget, Action connect)
+    {
+        _barSecretOpen = true;
+        _barSecretKind = kind;
+        _barAllowSave = allowSave;
+        _barSaveTarget = saveTarget;
+        _barContinue = connect;
+        _barSaveRequested = false;
+        ConnectScreen.Visibility = Visibility.Collapsed;
+        TerminalCard.Visibility = Visibility.Collapsed;
+        RdpCard.Visibility = Visibility.Collapsed;
+        SecretSurface.Visibility = Visibility.Visible;
+        SecretTarget.Text = _linkedSession is { Name.Length: > 0 } session
+            ? $"{session.Name} · {session.EffectiveUser}@{session.Host}"
+            : TargetField.Text;
+        FindBar.Visibility = Visibility.Collapsed;
+        SecretBar.Visibility = Visibility.Visible;
+        StatusText.Visibility = Visibility.Collapsed;
+        SecretLabel.Text = prompt;
+        PromptSecret.Clear();
+        PromptSave.IsChecked = false;
+        PromptSave.Visibility = allowSave ? Visibility.Visible : Visibility.Collapsed;
+        SetBadge("asks", WarnBrush);
+        SetStatus(prompt, WarnBrush);
+        _ = PromptSecret.Focus();
+    }
+
+    private void SubmitBarSecret()
+    {
+        if (!_barSecretOpen || PromptSecret.Password.Length == 0)
+        {
+            return;
+        }
+
+        _barSecret = PromptSecret.Password;
+        _barSaveRequested = _barAllowSave && PromptSave.IsChecked == true;
+        PromptSecret.Clear();
+        CloseBarSecret(showForm: false);
+        SetStatus("connecting", DimBrush);
+        _barContinue?.Invoke();
+    }
+
+    private void CancelBarSecret()
+    {
+        _barSecret = null;
+        _barSaveSecret = null;
+        PromptSecret.Clear();
+        CloseBarSecret(showForm: true);
+    }
+
+    private void CloseBarSecret(bool showForm)
+    {
+        _barSecretOpen = false;
+        SecretBar.Visibility = Visibility.Collapsed;
+        SecretSurface.Visibility = Visibility.Collapsed;
+        StatusText.Visibility = Visibility.Visible;
+        if (showForm)
+        {
+            ClearBadge();
+            SetStatus("not connected", DimBrush);
+            ShowConnectScreen();
+        }
+    }
+
+    private string TakeBarSecret()
+    {
+        string secret = _barSecret ?? string.Empty;
+        if (_barSaveRequested && secret.Length > 0)
+        {
+            _barSaveSecret = secret;
+        }
+
+        _barSecret = null;
+        return secret;
+    }
+
+    private void SaveBarSecretIfNeeded()
+    {
+        if (_barSaveRequested && _barSecretKind == TypedSecretKind.Password &&
+            _barSaveTarget is { Length: > 0 } target && _barSaveSecret is { Length: > 0 } secret)
+        {
+            SavedPasswords.Write(target, secret);
+        }
+
+        _barSaveRequested = false;
+        _barSecret = null;
+        _barSaveSecret = null;
+    }
+
+    private void PromptGo_Click(object sender, RoutedEventArgs e) => SubmitBarSecret();
+
+    private void PromptCancel_Click(object sender, RoutedEventArgs e) => CancelBarSecret();
+
+    private void PromptSecret_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            SubmitBarSecret();
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CancelBarSecret();
+        }
+    }
+
+    private void SecretEdit_Click(object sender, RoutedEventArgs e) => CancelBarSecret();
 
     /// <summary>
     /// A further hidden prompt is asked in the header; the SSH thread waits,
@@ -523,6 +784,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// <summary>Fills the form from a session and connects; a named one links the tab to it.</summary>
     public async Task OpenSavedSessionAsync(SavedSession session)
     {
+        _connectFromForm = false;
         ApplySavedSession(session);
         if (session.Name.Length == 0)
         {
@@ -538,8 +800,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (session.Auth == SavedSessionAuth.Password &&
             (SavedPasswordTarget() is not { } saved || !SavedPasswords.Exists(saved)))
         {
-            ShowMessage("enter password", "Warn");
-            AskIn(PasswordField);
+            bool canSave = session.Name.Length > 0 && session.EffectiveUser.Length > 0;
+            AskSecretInBar(
+                TypedSecretKind.Password,
+                $"password for {session.EffectiveUser}@{session.Host}",
+                canSave,
+                canSave ? CredentialTargetOf(session) : null,
+                () => _ = ConnectAsync());
             return;
         }
 
@@ -581,6 +848,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     // ------------------------------------------------ connect screen (PLAN.md 3.1)
+
+    private static string linkedTarget(string target) => target;
 
     /// <summary>The connect screen, whenever the tab is not connected.</summary>
     private void ShowConnectScreen()
@@ -1281,6 +1550,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public void DisposeSession()
     {
         _disposed = true;
+        _barSecret = null;
+        _barSaveSecret = null;
 
         // First, before anything is destroyed: the session's reader thread
         // stops delivering here. The network teardown below runs in the
@@ -1318,6 +1589,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             rdp.StatusChanged -= OnRdpStatus;
             rdp.Ended -= OnRdpEnded;
+            rdp.LoggedOn -= OnRdpLoggedOn;
+            rdp.LogonAssumed -= OnRdpLogonAssumed;
             rdp.Dispose();
             RdpHost.Content = null;
         }
@@ -1359,6 +1632,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private async void ConnectButton_Click(object sender, RoutedEventArgs e)
     {
+        _connectFromForm = true;
         if (!IsConnected)
         {
             _ = await ConnectAsync();
@@ -1529,7 +1803,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         AuthRequest auth;
         if (_passphraseMode)
         {
-            if (PasswordField.Password.Length == 0)
+            string passphrase = PasswordField.Password.Length > 0 ? PasswordField.Password : TakeBarSecret();
+            if (passphrase.Length == 0)
             {
                 ShowMessage("key is encrypted — enter passphrase", "Warn");
                 AskIn(PasswordField);
@@ -1540,7 +1815,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 Kind = AuthKind.Key,
                 KeyPath = _keyPath,
-                Passphrase = PasswordField.Password,
+                Passphrase = passphrase,
             };
         }
         else if (AuthCombo.SelectedIndex == (int)SavedSessionAuth.Kerberos)
@@ -1555,7 +1830,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             // A typed password wins; otherwise a linked password session uses
             // its saved one (PLAN.md 2.4).
-            string password = PasswordField.Password;
+            string password = PasswordField.Password.Length > 0 ? PasswordField.Password : TakeBarSecret();
             _usedSavedPassword = false;
             if (password.Length == 0 && SavedPasswordTarget() is { } saved &&
                 SavedPasswords.Read(saved) is { } stored)
@@ -1704,6 +1979,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             await session.DisposeAsync();
             SetConnecting(false);
             StopBusy();
+            _barSecret = null;
+            _barSaveSecret = null;
             if (retrying)
             {
                 _retryFailure = ex;
@@ -1713,6 +1990,34 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             // The connect screen comes back first: the field asked for must be
             // shown before it can take the focus.
             ShowConnectScreen();
+            if (!_connectFromForm && auth.Kind == AuthKind.Password &&
+                ex.Message.StartsWith("authentication failed", StringComparison.Ordinal))
+            {
+                bool save = _barSaveRequested;
+                string prompt = $"{ex.Message.Replace("authentication failed: ", string.Empty, StringComparison.Ordinal)} · password for {target}";
+                AskSecretInBar(
+                    TypedSecretKind.Password,
+                    prompt,
+                    _barSaveTarget is not null,
+                    _barSaveTarget,
+                    () => _ = ConnectAsync());
+                PromptSave.IsChecked = save;
+                return false;
+            }
+
+            if (!_connectFromForm && auth.Kind == AuthKind.Key && ex.PasswordAllowed)
+            {
+                AuthCombo.SelectedIndex = 1;
+                bool canSave = _linkedSession is { Name.Length: > 0 } linked && linked.EffectiveUser.Length > 0;
+                AskSecretInBar(
+                    TypedSecretKind.Password,
+                    $"{ex.Message} · password for {linkedTarget(target)}",
+                    canSave,
+                    canSave ? CredentialTargetOf(_linkedSession!) : null,
+                    () => _ = ConnectAsync());
+                return false;
+            }
+
             if (auth.Kind == AuthKind.Key && ex.PasswordAllowed)
             {
                 // Like ssh(1): the key was refused, so ask for the password in place.
@@ -1754,6 +2059,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             await session.DisposeAsync();
             SetConnecting(false);
             StopBusy();
+            _barSecret = null;
+            _barSaveSecret = null;
             if (retrying)
             {
                 _retryFailure = new SshConnectException(ex.Message, ex) { Retryable = true };
@@ -1778,6 +2085,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ApplyAuthVisibility();
         SetTitleParts(session.User, session.Host);
         ClearBadge();
+        SaveBarSecretIfNeeded();
         ShowMessage(string.Empty, "Dim");
         AddRecent(target);
         UpdateConnectedStatus();
@@ -1818,15 +2126,36 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         // password is used, and only while the form has its target.
         string password = PasswordField.Password.Length > 0
             ? PasswordField.Password
-            : SavedRdpPasswordTarget(session.User, session.Host, session.Port) is { } credentialTarget
-                ? SavedPasswords.Read(credentialTarget) ?? string.Empty
-                : string.Empty;
+            : _barSecret ?? string.Empty;
+        if (password.Length == 0 && SavedRdpPasswordTarget(session.User, session.Host, session.Port) is { } credentialTarget)
+        {
+            password = SavedPasswords.Read(credentialTarget) ?? string.Empty;
+        }
+
+        if (password.Length == 0 && !_connectFromForm)
+        {
+            bool canSave = session.Name.Length > 0 && user.Length > 0;
+            AskSecretInBar(
+                TypedSecretKind.Password,
+                $"password for {session.User}@{session.Host}",
+                canSave,
+                canSave ? SavedRdpPasswordTarget(session.User, session.Host, session.Port) : null,
+                () => _ = ConnectRdpAsync(session));
+            return false;
+        }
+
         if (password.Length == 0)
         {
             ShowConnectScreen();
             ShowMessage("enter password", "Warn");
             AskIn(PasswordField);
             return false;
+        }
+
+        if (_barSaveRequested && _barSecret is { Length: > 0 } barSecret)
+        {
+            _barSaveSecret = barSecret;
+            _barSecret = null;
         }
 
         // The jump host is looked up before the tab says it is connecting: a
@@ -1922,9 +2251,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
+        _rdpSession = session;
+        _rdpSaveTarget = session.Name.Length > 0 && user.Length > 0
+            ? SavedRdpPasswordTarget(session.User, session.Host, session.Port)
+            : null;
         var view = new RdpView();
         view.StatusChanged += OnRdpStatus;
         view.Ended += OnRdpEnded;
+        view.LoggedOn += OnRdpLoggedOn;
+        view.LogonAssumed += OnRdpLogonAssumed;
         RdpView? previous = _rdpView;
         _rdpView = view;
         ShowRdpSurface(view);
@@ -1999,12 +2334,45 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         SetStatus(text, WarnBrush);
     }
 
+    private void OnRdpLoggedOn()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        SaveBarSecretIfNeeded();
+    }
+
+    private void OnRdpLogonAssumed()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_barSaveRequested && _barSecretKind == TypedSecretKind.Password)
+        {
+            _barSaveRequested = false;
+            _barSaveSecret = null;
+            SetStatus("password not saved: the server did not confirm the logon", WarnBrush);
+        }
+    }
+
     private void OnRdpEnded(RdpEnd end)
     {
         if (_disposed)
         {
             return;
         }
+
+        bool refused = end.Failed && string.Equals(end.Message, "login failed", StringComparison.Ordinal);
+        bool saveRefused = _barSaveRequested;
+        SavedSession? refusedSession = _rdpSession;
+        string? refusedTarget = _rdpSaveTarget;
+        _barSecret = null;
+        _barSaveSecret = null;
+        _barSaveRequested = false;
 
         // The tunnel is the tab's only way to the host. When the control ends
         // the tab because the local tunnel died, its generic network message
@@ -2037,6 +2405,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ShowConnectScreen();
         DisposeRdpTunnel();
         DisposeRdpView();
+        if (refused && saveRefused && refusedSession is not null && !_connectFromForm)
+        {
+            AskSecretInBar(
+                TypedSecretKind.Password,
+                $"the server refused the password · password for {refusedSession.User}@{refusedSession.Host}",
+                refusedTarget is not null,
+                refusedTarget,
+                () => _ = ConnectRdpAsync(refusedSession));
+            PromptSave.IsChecked = saveRefused;
+            return;
+        }
         AfterFailure();
     }
 
@@ -2135,6 +2514,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _passphraseMode = true;
         PasswordField.Clear();
         ApplyAuthVisibility();
+        if (!_connectFromForm)
+        {
+            AskSecretInBar(
+                TypedSecretKind.Passphrase,
+                $"passphrase for {Path.GetFileName(_keyPath)}",
+                allowSave: false,
+                saveTarget: null,
+                () => _ = ConnectAsync());
+            return;
+        }
+
         AskIn(PasswordField);
     }
 
@@ -2226,6 +2616,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             throw new InvalidOperationException("the terminal refused the word delimiters");
         }
+
+        TerminalNative.SetUrlDetection(terminal, true);
 
         _terminalHost = FindHwndHost(terminal);
         _terminalHwnd = _terminalHost?.Handle ?? IntPtr.Zero;
@@ -2721,6 +3113,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             PasteBox.IsOpen = false;
         }
 
+        if (_findOpen && msg.message is WmLButtonDown or WmRButtonDown or WmMButtonDown)
+        {
+            CloseFind();
+        }
+
+        if (_linkPressSwallowed && msg.message == WmLButtonUp)
+        {
+            _linkPressSwallowed = false;
+            handled = true;
+            return;
+        }
+
         int keys = (int)((long)msg.wParam & 0xFFFF);
         bool shift = (keys & MkShift) != 0;
         MouseTracking tracking = _bridge.Modes.Mouse;
@@ -2729,6 +3133,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             handled = true;
             ReportMouse(msg, keys, tracking);
             return;
+        }
+
+        if (msg.message == WmLButtonDown && (keys & MkControl) != 0 && !shift && _terminal is not null)
+        {
+            (int column, int row) = CellAt(msg);
+            string? link = TerminalNative.HyperlinkAt(_terminal, column, row);
+            if (LinkOpener.IsOpenable(link))
+            {
+                handled = true;
+                _linkPressSwallowed = true;
+                if (!LinkOpener.Open(link!))
+                {
+                    SetStatus("cannot open the link", BadBrush);
+                }
+
+                return;
+            }
         }
 
         bool doubleClick = msg.message == WmLButtonDblClk;
@@ -3346,6 +3767,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void StartReconnect(string reason)
     {
         _awaitingReconnect = true;
+        _connectFromForm = false;
         _lostAt = DateTime.UtcNow;
         _retryAttempt = 0;
         SetBadge(
@@ -3444,6 +3866,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 // The secret was never kept: ask for the one the session used.
                 StopReconnect();
+                if (!_connectFromForm && _typedSecret != TypedSecretKind.ProxyPassword)
+                {
+                    TypedSecretKind kind = _typedSecret;
+                    if (kind == TypedSecretKind.Passphrase)
+                    {
+                        _passphraseMode = true;
+                    }
+
+                    bool canSave = kind == TypedSecretKind.Password &&
+                        _linkedSession is { Name.Length: > 0 } linked && linked.EffectiveUser.Length > 0;
+                    AskSecretInBar(
+                        kind,
+                        kind == TypedSecretKind.Passphrase ? "passphrase to reconnect" : "password to reconnect",
+                        canSave,
+                        canSave ? CredentialTargetOf(_linkedSession!) : null,
+                        () => _ = ReconnectWithBarAsync());
+                    return;
+                }
+
                 ShowConnectScreen();
                 switch (_typedSecret)
                 {
@@ -3472,6 +3913,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 await RetryAsync();
             }
         });
+    }
+
+    private async Task ReconnectWithBarAsync()
+    {
+        _awaitingReconnect = true;
+        _lostAt = DateTime.UtcNow;
+        await RetryAsync();
     }
 
     private void UpdateConnectedStatus()

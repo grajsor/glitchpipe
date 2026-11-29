@@ -161,7 +161,11 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   references them from `Ssh.App` and `Ssh.Tests`. A normal build never builds
   them. To move to a new release (`check-updates.ps1` reports one), set `$Tag`
   and `$Commit` in `external/terminal/build.ps1`, run it, check that the patch
-  still applies, run the whole suite, and commit `bin/`. The script takes about
+  still applies, run the whole suite, and commit `bin/`. The control is linked
+  with Microsoft's PGO profile for the release branch (`$PgoDatabase`, pinned by
+  SHA-256; move it with `$Tag` to the newest `PGODatabase` for that branch), and
+  the script fails if the linker used it for under 90 % of the functions. The
+  script takes about
   three minutes from scratch and needs Visual Studio 2026 with the C++ desktop
   tools, **C++ Universal Windows Platform tools**
   (`Microsoft.VisualStudio.ComponentGroup.UWP.VC`) and **Windows SDK
@@ -313,7 +317,7 @@ picked path.
 
 ### Gate timings
 
-`.\build.ps1 -Acceptance -Full` with 117 acceptance and 610 unit/live tests,
+`.\build.ps1 -Acceptance -Full` with 126 acceptance and 629 unit/live tests,
 hands off. Add a row when a machine or the fixture changes, so the times
 compare like with like. The totals are `build.ps1`'s phase table. The overlap
 column is the `tests (overlap)` phase where it was recorded, otherwise the
@@ -398,7 +402,7 @@ yours is read or written: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CRASH_DIR`,
 `SSH_CREDENTIAL_PREFIX` (Credential
 Manager entries are stored as `ssh-test-<folder>:` and deleted when the test's app
-is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent` pipe, or none).
+is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent` pipe, or none); `SSH_OPEN_URI` makes a link open append its URI to a file instead of launching a browser.
 The clipboard is snapshotted around the tests that use it.
 
 Modifier chords (`Ctrl+Shift+T`, `Ctrl+Shift+V`, `Ctrl+Shift+PageUp/PageDown`)
