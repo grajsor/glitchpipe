@@ -1366,9 +1366,11 @@ crash report note). Questions keep Cancel.
 
 `Settings` and `Sessions` are header pills (6.2) in the fixed right cluster,
 before the caption buttons; the one whose page is shown is the active pill,
-and then no tab pill is. The `>_ ssh v0.1` corner is the drawer's button:
-`RowHover` on hover and the pill border (`BtnLine`) while the drawer is open;
-a double-click on it does not maximize the window. Tab pills shrink before
+and then no tab pill is. The `>_ ssh` corner is the drawer's button: it shows
+`v261129.1` for a stamped release, or `dev 413628f` for an ordinary build
+(DESIGNGUIDE 16.1); `RowHover` on hover and the pill border (`BtnLine`) while
+the drawer is open; a double-click on it does not maximize the window. Tab
+pills shrink before
 they clip: every title is at most 120 px and shrinks evenly with the strip
 down to 40 px, then the strip scrolls sideways (the wheel over it, the
 selected pill brought into view, no scroll bar drawn) and `+` stays pinned

@@ -49,6 +49,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = this;
+        VersionLabel.Text = AppVersion.Current();
         TraceKeys();
         _ = new TabStripDrag(TabStrip, MoveTab);
         TabStrip.SizeChanged += (_, _) => RequestStripLayout();

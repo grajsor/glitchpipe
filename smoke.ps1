@@ -108,6 +108,9 @@ try {
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
     Assert-Check ($root.Current.Name -eq 'ssh') "window name is 'ssh' (was '$($root.Current.Name)')"
 
+    $version = Get-Text $root 'AppVersion'
+    Assert-Check ($version -match '^(v\d{6}\.\d+|dev( [0-9a-f]{7})?)$') "app version is '$version'"
+
     $target = Find-ById $root 'TargetField'
     Assert-Check ($null -ne $target) 'host field exists'
     Assert-Check ((Get-Name $target) -eq 'Host') "host field name is 'Host' (was '$(Get-Name $target)')"

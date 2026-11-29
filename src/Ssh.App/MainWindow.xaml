@@ -85,11 +85,13 @@
                                    Foreground="{StaticResource Bright}"
                                    Margin="9,0,0,0"
                                    VerticalAlignment="Center" />
-                        <TextBlock Text="v0.1"
+                        <TextBlock x:Name="VersionLabel"
+                                   Text="v0.1"
                                    FontSize="11"
                                    Foreground="{StaticResource Dim}"
                                    Margin="8,0,0,0"
-                                   VerticalAlignment="Center" />
+                                   VerticalAlignment="Center"
+                                   automation:AutomationProperties.AutomationId="AppVersion" />
                     </StackPanel>
                 </Button>
 
