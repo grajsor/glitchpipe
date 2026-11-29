@@ -257,6 +257,14 @@
                                    VerticalAlignment="Center"
                                    automation:AutomationProperties.AutomationId="ConfirmText"
                                    automation:AutomationProperties.LiveSetting="Polite" />
+                        <PasswordBox x:Name="ConfirmAnswer"
+                                     Width="150"
+                                     Margin="10,0,0,0"
+                                     VerticalAlignment="Center"
+                                     Visibility="Collapsed"
+                                     shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                     automation:AutomationProperties.Name="Answer"
+                                     automation:AutomationProperties.AutomationId="ConfirmAnswer" />
                         <Button x:Name="ConfirmYesButton"
                                 Style="{StaticResource Button.Small}"
                                 Margin="14,0,0,0"

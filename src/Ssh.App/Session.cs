@@ -30,6 +30,9 @@ public sealed class AuthRequest
 
     public string? Password { get; set; }
 
+    /// <summary>Asks for a further hidden keyboard-interactive prompt; null refuses it.</summary>
+    public Func<string, string?>? AskKeyboardPrompt { get; set; }
+
     /// <summary>Display names of the keys offered, for refusal messages.</summary>
     public IReadOnlyList<string> KeyPaths { get; set; } = [];
 
@@ -1299,6 +1302,8 @@ public sealed partial class Session : IAsyncDisposable
         var keyFiles = new List<PrivateKeyFile>();
         var methods = new List<AuthenticationMethod>();
         IGssapiContext? kerberos = null;
+        bool refusedPrompt = false;
+        bool promptTimedOut = false;
         if (auth.Kind == AuthKind.Key)
         {
             try
@@ -1347,11 +1352,29 @@ public sealed partial class Session : IAsyncDisposable
 
             var password = new PasswordAuthenticationMethod(user, auth.Password);
             var keyboard = new KeyboardInteractiveAuthenticationMethod(user);
+            var policy = new KeyboardInteractivePolicy(auth.Password, auth.AskKeyboardPrompt);
             keyboard.AuthenticationPrompt += (_, e) =>
             {
                 foreach (AuthenticationPrompt prompt in e.Prompts)
                 {
-                    prompt.Response = prompt.IsEchoed ? string.Empty : auth.Password;
+                    string? answer;
+                    try
+                    {
+                        answer = policy.Answer(prompt);
+                    }
+                    catch (TimeoutException)
+                    {
+                        promptTimedOut = true;
+                        answer = null;
+                    }
+
+                    if (answer is null)
+                    {
+                        refusedPrompt = true;
+                        answer = string.Empty;
+                    }
+
+                    prompt.Response = answer;
                 }
             };
             methods.Add(password);
@@ -1403,7 +1426,13 @@ public sealed partial class Session : IAsyncDisposable
         catch (Exception ex)
         {
             (kerberos as IDisposable)?.Dispose();
-            string message = DescribeConnectError(ex, auth, host, port);
+            string message = promptTimedOut
+                ? "authentication failed: no answer within 120 s"
+                : refusedPrompt
+                    ? auth.AskKeyboardPrompt is null
+                        ? "keyboard-interactive needs an answer only the window can ask"
+                        : "authentication failed: keyboard-interactive was cancelled"
+                    : DescribeConnectError(ex, auth, host, port);
             // After a refused key the server lists the methods that can still
             // succeed; ssh(1) goes on to ask for a password when one is there.
             bool passwordAllowed = auth.Kind == AuthKind.Key && ex is SshAuthenticationException &&

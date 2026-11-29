@@ -92,8 +92,14 @@ The form's authentication `method` is one of:
   kind than asked (`ssh-rsa` for `rsa-sha2-512`) is refused, a malformed
   answer is a message, and `SSH_AUTH_SOCK` must be `\\.\pipe\` and a plain
   name.
-- **password:** sent as `password`, and as the answer to
-  `keyboard-interactive` prompts.
+- **password:** answers the **first hidden prompt of a login**, once across
+  every keyboard-interactive request of that login; echoed prompts get an
+  empty answer. Every further hidden prompt is asked in the header:
+  `<tab> asks: <prompt>`, with a hidden answer field, **Cancel** the default
+  and **Send**. Escape or Cancel refuses the method
+  (`authentication failed: keyboard-interactive was cancelled`); no answer
+  within 120 s says `authentication failed: no answer within 120 s`. The
+  asked answer is never stored, and a reconnect asks again.
 - **kerberos:** `gssapi-with-mic` (RFC 4462 section 3) with the Kerberos V5
   mechanism, through Windows SSPI: the logged-on user's ticket for
   `host/<host as typed>`. No GSSAPI key exchange (it would replace the
@@ -376,7 +382,9 @@ target, never the tunnel's `127.0.0.1` port.
   message says which (`jump host hop needs a saved password (or key or
   kerberos auth)`, `jump host hop: its key … is encrypted, and a jump host
   cannot ask for the passphrase`). Unknown host keys still ask, one question
-  per host.
+  per host. A jump host has no window to ask in: a further hidden
+  keyboard-interactive prompt there fails with
+  `keyboard-interactive needs an answer only the window can ask`.
 - **Messages name the hop:** `jump host hop: authentication failed: …` (not
   retried), `jump host hop could not reach [db]:22: …` (retried, like an
   unreachable server).
@@ -1186,7 +1194,9 @@ as leaving the page did. A missing or invalid file means the defaults.
   remembers the keyboard's owner when it appears; Yes, Cancel and a notice's
   action give it back, unless the action itself focused a field. The drawer's
   questions return to the tree and the acted-on row, or the next row after a
-  delete. A pill can be
+  delete. A keyboard-interactive question adds a hidden answer field to the
+  header bar, focused when shown, with Cancel the default and Send; its
+  answer is dropped as soon as it is handed to the login. A pill can be
   dragged along the strip to reorder the tabs: it follows the pointer and the
   others slide aside (150 ms, none with Windows' animations off); dropping it
   moves the tab, so `Ctrl+Tab`, `Alt+1…9` and closing go by the new order. A

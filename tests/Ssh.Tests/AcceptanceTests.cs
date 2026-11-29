@@ -2120,10 +2120,10 @@ public sealed partial class AcceptanceTests
     }
 
     /// <summary>The fixture's known host line, so a test that connects at startup is not asked.</summary>
-    private static string KnownHostLine()
+    private static string KnownHostLine(int port = 2222)
     {
         string[] parts = File.ReadAllText(Out("host_ed25519.pub")).Split(' ');
-        return $"[{FixtureHost.Address}]:2222 {parts[0]} {parts[1]}\n";
+        return $"[{FixtureHost.Address}]:{port} {parts[0]} {parts[1]}\n";
     }
 
     /// <summary>The host field is an editable combo box: the focus is in its text box.</summary>
@@ -2632,6 +2632,42 @@ public sealed partial class AcceptanceTests
             "the refusal in the form");
         Assert.AreEqual(1, app.Pills().Length);
         Assert.AreEqual("not connected", app.Text("StatusLine"));
+    }
+
+    [TestMethod]
+    public async Task A_second_hidden_prompt_is_asked_in_the_header()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2223));
+        await using AppDriver app = await StartAsync();
+        app.SetValue("TargetField", FixtureHost.Address);
+        app.SetValue("PortField", "2223");
+        app.SetValue("UserField", "sshtest2fa");
+        app.SelectAuth("password");
+        app.SetValue("PasswordField", Password);
+        app.Invoke("ConnectButton");
+
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmAnswer"), Short, "the header answer field");
+        StringAssert.Contains(app.Text("ConfirmText"), "asks: Verification code:");
+        await app.WaitFocusAsync("ConfirmAnswer", "the answer field has the focus");
+        app.SetValue("ConfirmAnswer", Code());
+        app.Invoke("ConfirmYesButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the two prompts log in");
+
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("exit");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after exit");
+        app.SetValue("PasswordField", Password);
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmAnswer"), Short, "the question after a reconnect");
+        app.SetValue("ConfirmAnswer", Code());
+        app.Invoke("ConfirmYesButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the second login");
+
+        static string Code() => Totp.Code(
+            Totp.Base32(File.ReadAllText(Path.Combine(FixtureHost.RepoRoot, "tests", "sshd", "totp_secret")).Trim()),
+            DateTimeOffset.UtcNow);
     }
 
     [TestMethod]

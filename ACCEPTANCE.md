@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 100 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 116, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 101 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 117, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -65,6 +65,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 |---|---|
 | An encrypted key asks for its passphrase in place; wrong → `wrong passphrase for the key`; right → connected | **R** `Encrypted_key_asks_for_its_passphrase_in_place` |
 | Password on 2222 and keyboard-interactive on 2223; a wrong one → `authentication failed: the server refused the password`, pill `failed` | **R** `Password_keyboard_interactive_and_wrong_passwords` |
+| The password answers the first hidden prompt once; the second is asked in the header (`asks: Verification code:`), a wrong/cancelled answer fails with the exact text, and a reconnect asks again | `A_second_hidden_prompt_is_asked_in_the_header`, `LiveTests.Two_hidden_prompts_send_the_password_once_and_ask_the_code`, `LiveTests.A_cancelled_second_prompt_fails_the_login`, `KeyboardInteractiveTests` |
 | `default` offers the unencrypted `id_*` keys together, asks for the first encrypted one, names every refused key, and says when there are none | `LiveTests` (`Default_key_…`, `Refused_default_keys_are_all_named`) |
 | A certificate beside the key logs in a key that is not in authorized_keys (ed25519, and RSA with `rsa-sha2-512-cert-v01`); one for another principal is refused; one for another key is named | `LiveTests` (`A_certificate_next_to_the_key_logs_in`, `A_certificate_for_another_principal_is_refused`, `A_certificate_for_another_key_is_named`) |
 | Agent keys log in: ed25519, RSA signing with `rsa-sha2-512`, and a certificate the agent holds; no agent, an empty agent and refused keys each say so; a pipe that accepts but never answers says `the SSH agent did not answer within N s` | `LiveTests` (`Agent_keys_log_in_and_sign_with_sha2`, `No_agent_an_empty_one_and_refused_keys_say_so`), `AgentTimeoutTests.A_pipe_that_never_answers_times_out`, with `TestAgent` |

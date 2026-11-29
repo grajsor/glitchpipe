@@ -264,6 +264,62 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     internal void PasteFromMenu() => Paste();
 
+    /// <summary>
+    /// A further hidden prompt is asked in the header; the SSH thread waits,
+    /// the UI thread never does. Cancel/Escape returns null; 120 s times out.
+    /// </summary>
+    private string? AskKeyboardPrompt(string prompt)
+    {
+        MainWindow? window;
+        string tab;
+        try
+        {
+            (window, tab) = Dispatcher.Invoke(() => (Window.GetWindow(this) as MainWindow, TabTitle));
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+
+        if (window is null)
+        {
+            return null;
+        }
+
+        string? answer = null;
+        using var answered = new ManualResetEventSlim();
+        void Receive(string? text)
+        {
+            answer = text;
+            answered.Set();
+        }
+
+        try
+        {
+            window.Dispatcher.Invoke(() => window.AskKeyboard(tab, prompt, Receive));
+        }
+        catch (InvalidOperationException)
+        {
+            return null; // the window closed before it could ask
+        }
+
+        if (!answered.Wait(TimeSpan.FromSeconds(120)))
+        {
+            try
+            {
+                window.Dispatcher.Invoke(window.CancelKeyboardQuestion);
+            }
+            catch (InvalidOperationException)
+            {
+                // already closing
+            }
+
+            throw new TimeoutException();
+        }
+
+        return answer;
+    }
+
     /// <summary>A command-line target that cannot be used shows in this tab's form.</summary>
     internal void ShowStartupError(string text)
     {
@@ -1532,8 +1588,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             };
         }
 
-        if (auth.Kind == AuthKind.Key && auth.KeyPath.Length > 0)
-        {
+        auth.AskKeyboardPrompt = AskKeyboardPrompt;
+
+        if (auth.Kind == AuthKind.Key && auth.KeyPath.Length > 0)        {
             PathKind kind = PathKinds.Of(auth.KeyPath);
             if (kind == PathKind.Device)
             {

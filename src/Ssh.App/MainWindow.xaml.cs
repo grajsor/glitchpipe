@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private SessionView? _active;
     private Action? _onConfirm;
     private Action? _onCancel;
+    private Action<string?>? _onAnswer;
     private bool _closeConfirmed;
     private bool _openingOverlay;
     private string _announcedQuestion = string.Empty;
@@ -613,12 +614,59 @@ public partial class MainWindow : Window
     public void AskNotice(string question, string action, Action onAction) =>
         ShowAsk(question, action, onAction, onCancel: null, showCancel: false);
 
+    /// <summary>
+    /// A hidden keyboard-interactive prompt: an answer field in the header,
+    /// Cancel (the default) and Send; <paramref name="onAnswer"/> gets null on
+    /// Cancel or Escape.
+    /// </summary>
+    public void AskKeyboard(string tab, string prompt, Action<string?> onAnswer)
+    {
+        _onAnswer?.Invoke(null);
+        _onAnswer = onAnswer;
+        _onConfirm = null;
+        _onCancel = null;
+        if (ConfirmBar.Visibility != Visibility.Visible)
+        {
+            _focusBeforeAsk = Keyboard.FocusedElement;
+        }
+
+        ConfirmText.Text = $"{tab} asks: {prompt}";
+        AutomationProperties.SetHelpText(ConfirmText, ConfirmText.Text);
+        ConfirmYesButton.Content = "Send";
+        ConfirmAnswer.Password = string.Empty;
+        ConfirmAnswer.Visibility = Visibility.Visible;
+        ConfirmCancelButton.Visibility = Visibility.Visible;
+        ConfirmCancelButton.IsDefault = true;
+        ConfirmBar.Visibility = Visibility.Visible;
+        _announcedQuestion = ConfirmText.Text;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            AutomationPeer? peer = UIElementAutomationPeer.FromElement(ConfirmText) ?? UIElementAutomationPeer.CreatePeerForElement(ConfirmText);
+            peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+            _ = ConfirmAnswer.Focus();
+        });
+    }
+
+    /// <summary>Closes the header's keyboard-interactive question without an answer.</summary>
+    public void CancelKeyboardQuestion()
+    {
+        if (ConfirmBar.Visibility == Visibility.Visible)
+        {
+            ConfirmCancel_Click(this, new RoutedEventArgs());
+        }
+    }
+
     private void ShowAsk(string question, string yes, Action onYes, Action? onCancel, bool showCancel)
     {
         Action? replaced = _onCancel;
+        _onAnswer?.Invoke(null);
+        _onAnswer = null;
         _onConfirm = onYes;
         _onCancel = onCancel;
         replaced?.Invoke();
+        ConfirmAnswer.Password = string.Empty;
+        ConfirmAnswer.Visibility = Visibility.Collapsed;
+        ConfirmCancelButton.IsDefault = false;
         if (ConfirmBar.Visibility != Visibility.Visible)
         {
             _focusBeforeAsk = Keyboard.FocusedElement;
@@ -651,6 +699,15 @@ public partial class MainWindow : Window
 
     private void ConfirmYes_Click(object sender, RoutedEventArgs e)
     {
+        if (_onAnswer is { } answer)
+        {
+            string typed = ConfirmAnswer.Password;
+            HideConfirm();
+            answer(typed);
+            RestoreAskFocus(Keyboard.FocusedElement);
+            return;
+        }
+
         Action? onYes = _onConfirm;
         _onConfirm = null;
         _onCancel = null;
@@ -662,6 +719,14 @@ public partial class MainWindow : Window
 
     private void ConfirmCancel_Click(object sender, RoutedEventArgs e)
     {
+        if (_onAnswer is { } answer)
+        {
+            HideConfirm();
+            answer(null);
+            RestoreAskFocus(Keyboard.FocusedElement);
+            return;
+        }
+
         Action? onCancel = _onCancel;
         _onConfirm = null;
         _onCancel = null;
@@ -695,7 +760,11 @@ public partial class MainWindow : Window
     {
         _onConfirm = null;
         _onCancel = null;
+        _onAnswer = null;
         _announcedQuestion = string.Empty;
+        ConfirmAnswer.Clear();
+        ConfirmAnswer.Visibility = Visibility.Collapsed;
+        ConfirmCancelButton.IsDefault = false;
         ConfirmCancelButton.Visibility = Visibility.Visible;
         ConfirmBar.Visibility = Visibility.Collapsed;
     }
