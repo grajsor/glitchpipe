@@ -1532,6 +1532,58 @@ public sealed class LiveTests
     }
 
     [TestMethod]
+    public async Task Two_hidden_prompts_send_the_password_once_and_ask_the_code()
+    {
+        int offset = FixtureHost.ReadLog("kbd.log").Length;
+        byte[] secret = Totp.Base32(File.ReadAllText(Path.Combine(RepoRoot, "tests", "sshd", "totp_secret")).Trim());
+        var prompts = new List<string>();
+        AuthRequest auth = PasswordAuth();
+        auth.AskKeyboardPrompt = prompt =>
+        {
+            prompts.Add(prompt);
+            return Totp.Code(secret, DateTimeOffset.UtcNow);
+        };
+        var session = new Session();
+        try
+        {
+            await session.ConnectAsync(
+                $"sshtest2fa@{TestHost}:{KeyboardPort}", auth, 120, 40, NewKnownHostsPath(), _ => true);
+            Assert.IsTrue(session.IsConnected);
+            Assert.AreEqual(1, prompts.Count, string.Join(" | ", prompts));
+            StringAssert.Contains(prompts[0], "Verification code");
+            string log = FixtureHost.ReadLog("kbd.log")[offset..];
+            Assert.IsFalse(log.Contains("Failed keyboard-interactive for sshtest2fa", StringComparison.Ordinal), log);
+        }
+        finally
+        {
+            await session.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task A_cancelled_second_prompt_fails_the_login()
+    {
+        AuthRequest auth = PasswordAuth();
+        auth.AskKeyboardPrompt = _ => null;
+        var session = new Session();
+        try
+        {
+            await session.ConnectAsync(
+                $"sshtest2fa@{TestHost}:{KeyboardPort}", auth, 120, 40, NewKnownHostsPath(), _ => true);
+            Assert.Fail("the login completed after the second prompt was cancelled");
+        }
+        catch (SshConnectException ex)
+        {
+            Assert.AreEqual("authentication failed: keyboard-interactive was cancelled", ex.Message);
+            Assert.IsFalse(session.IsConnected);
+        }
+        finally
+        {
+            await session.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
     public async Task Password_works_through_keyboard_interactive_on_kbd()
     {
         (Session session, ShellCapture output) = await OpenShellAsync(KeyboardPort, PasswordAuth());

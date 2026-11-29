@@ -306,7 +306,7 @@ picked path.
 
 ### Gate timings
 
-`.\build.ps1 -Acceptance -Full` with 113 acceptance and 579 unit/live tests,
+`.\build.ps1 -Acceptance -Full` with 117 acceptance and 610 unit/live tests,
 hands off. Add a row when a machine or the fixture changes, so the times
 compare like with like. The totals are `build.ps1`'s phase table. The overlap
 column is the `tests (overlap)` phase where it was recorded, otherwise the
@@ -350,7 +350,7 @@ xrdp server (3390) and a Kerberos realm.
 | Instance | Port | Auth |
 |---|---|---|
 | modern | 2222 | key, certificate (it trusts the fixture's user CA) or password, allow-list algorithms only; X11 forwarding on |
-| kbd | 2223 | key or keyboard-interactive password |
+| kbd | 2223 | key or keyboard-interactive password; `sshtest2fa` asks `Password:` and then `Verification code:` (two requests) |
 | legacy | 2224 | legacy algorithms only, so the client must refuse at key exchange |
 | kerberos | 2225 | Kerberos (`gssapi-with-mic`) or password; no keys |
 | xrdp | 3390 | RDP, user `sshtest`; reachable directly and through `modern` |

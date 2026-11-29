@@ -69,7 +69,14 @@ public partial class App : Application
             }
         }
 
-        var window = new MainWindow();
+        var window = new MainWindow(CommandLine.Parse(
+            e.Args,
+            name =>
+            {
+                SavedSessionLoadResult loaded = new SavedSessionStore().Load();
+                return loaded.Sessions.FirstOrDefault(session =>
+                    string.Equals(session.Name, name, StringComparison.OrdinalIgnoreCase));
+            }));
         MainWindow = window;
         if (size is { } s)
         {

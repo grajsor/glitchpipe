@@ -92,8 +92,14 @@ The form's authentication `method` is one of:
   kind than asked (`ssh-rsa` for `rsa-sha2-512`) is refused, a malformed
   answer is a message, and `SSH_AUTH_SOCK` must be `\\.\pipe\` and a plain
   name.
-- **password:** sent as `password`, and as the answer to
-  `keyboard-interactive` prompts.
+- **password:** answers the **first hidden prompt of a login**, once across
+  every keyboard-interactive request of that login; echoed prompts get an
+  empty answer. Every further hidden prompt is asked in the header:
+  `<tab> asks: <prompt>`, with a hidden answer field, **Send**, the default
+  (Enter); Cancel or Escape refuses the method
+  (`authentication failed: keyboard-interactive was cancelled`); no answer
+  within 120 s says `authentication failed: no answer within 120 s`. The
+  asked answer is never stored, and a reconnect asks again.
 - **kerberos:** `gssapi-with-mic` (RFC 4462 section 3) with the Kerberos V5
   mechanism, through Windows SSPI: the logged-on user's ticket for
   `host/<host as typed>`. No GSSAPI key exchange (it would replace the
@@ -173,6 +179,17 @@ The drawer's **Edit** fills the form without connecting; **New Session**
 empties it, in the folder the drawer had selected (4.2). The host field also
 takes `user@host[:port]` and the recent targets (`recent.json`); leaving it,
 or connecting, splits that into host, user and port.
+
+- **From the command line:** up to 16 positional targets, one tab each. A
+  saved session's name wins, ignoring case; otherwise
+  `[ssh://]user@host[:port]` (the scheme in any case, IPv6 bracketed). Startup
+  sessions are skipped when any target is given. A password in the target
+  (`user:pw@host`) is refused with
+  `a password cannot go on the command line · type it in the tab`; an unknown
+  `--option` with `unknown option --x`; either shows in that tab's message
+  line, `Bad`. A typed target connects as the form would (same host-key
+  question and auth default) and has no saved-session name, so no saved
+  password. `--size` and `--screenshot` still work.
 
 - **Connect** uses the form as it stands; unsaved edits are a one-off. A
   saved password is used when the form still has the session's target and the
@@ -294,7 +311,8 @@ are created first and their connections start concurrently, so a slow host
 does not hold the others. A tab that needs the user (no saved password, a
 passphrase, an unknown host key, `login as`) asks in that tab and waits; the
 others carry on. An unknown host key is still a modal message box, so those
-questions come one at a time. With none, one new tab opens.
+questions come one at a time. With none, one new tab opens. **With positional
+targets on the command line, the startup sessions are skipped** (3.1).
 
 ### 3.7 When the connection drops
 
@@ -364,7 +382,9 @@ target, never the tunnel's `127.0.0.1` port.
   message says which (`jump host hop needs a saved password (or key or
   kerberos auth)`, `jump host hop: its key … is encrypted, and a jump host
   cannot ask for the passphrase`). Unknown host keys still ask, one question
-  per host.
+  per host. A jump host has no window to ask in: a further hidden
+  keyboard-interactive prompt there fails with
+  `keyboard-interactive needs an answer only the window can ask`.
 - **Messages name the hop:** `jump host hop: authentication failed: …` (not
   retried), `jump host hop could not reach [db]:22: …` (retried, like an
   unreachable server).
@@ -880,11 +900,20 @@ stops at 16 levels, and skips files over 1 MiB with one
 - **Read:** `HostName`, `User`, `Port`, the first `IdentityFile`; tokens `%h`,
   `%%` (and `~`, `%d`, `%u`, `%r` in `IdentityFile`); `Include` with globs,
   relative to `~/.ssh`, 16 levels deep, missing files ignored.
+- **Options imported:** `LocalForward`, `RemoteForward` and `DynamicForward`
+  become the app's own lines (`L 127.0.0.1:8080:web:80`, `R …`, `D …`; every
+  occurrence counts; a Unix socket or bad port is noted
+  `forward not imported: <line>`); `ServerAliveInterval` (clamped to the
+  setting's maximum), `Compression`, `SetEnv` (every occurrence),
+  `ForwardAgent`, and `ForwardX11` → `localhost:0` with its note.
 - **Not read:** `Match` blocks are skipped and reported once, so `Match exec`
   never runs. `ProxyJump` with one plain alias becomes the session's jump
   host (`goes through jump host bastion`); chains and `user@host:port` forms
-  stay a note. Other keywords become notes per host (`LocalForward` →
-  `forwarding not imported`).
+  stay a note. `StrictHostKeyChecking no`/`accept-new` is noted
+  `host key checking is always on`; `UserKnownHostsFile` is
+  `known_hosts location not imported`; `ProxyCommand` is
+  `ProxyCommand is not run`; a `CertificateFile` is
+  `certificate file not imported · a <key>-cert.pub beside the key is used`.
   Values the app would refuse make a row unselectable with the reason.
 - **Defaults:** no `User` is the Windows user name, no `Port` 22, no
   `IdentityFile` `default`.
@@ -1165,7 +1194,9 @@ as leaving the page did. A missing or invalid file means the defaults.
   remembers the keyboard's owner when it appears; Yes, Cancel and a notice's
   action give it back, unless the action itself focused a field. The drawer's
   questions return to the tree and the acted-on row, or the next row after a
-  delete. A pill can be
+  delete. A keyboard-interactive question adds a hidden answer field to the
+  header bar, focused when shown, with **Send** the default (Enter); Cancel
+  or Escape refuses; its answer is dropped as soon as it is handed to the login. A pill can be
   dragged along the strip to reorder the tabs: it follows the pointer and the
   others slide aside (150 ms, none with Windows' animations off); dropping it
   moves the tab, so `Ctrl+Tab`, `Alt+1…9` and closing go by the new order. A

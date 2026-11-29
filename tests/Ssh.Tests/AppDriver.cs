@@ -63,9 +63,14 @@ internal sealed class AppDriver : IAsyncDisposable
         string directory,
         IDictionary<string, string>? env = null,
         bool clipboardNoticed = true,
-        string? testName = null)
+        string? testName = null,
+        IReadOnlyList<string>? args = null)
     {
         var info = new ProcessStartInfo(exe) { UseShellExecute = false };
+        foreach (string argument in args ?? [])
+        {
+            info.ArgumentList.Add(argument);
+        }
         info.Environment["SSH_KNOWN_HOSTS"] = Path.Combine(directory, "known_hosts");
         info.Environment["SSH_SESSIONS"] = Path.Combine(directory, "sessions.json");
         info.Environment["SSH_SETTINGS"] = Path.Combine(directory, "settings.json");

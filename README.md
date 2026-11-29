@@ -79,6 +79,19 @@ every client. Method, every per-process number and how to rerun it:
 
 ## Using it
 
+### From the command line
+
+```powershell
+Ssh.App.exe nas
+Ssh.App.exe ssh://user@host:2222
+```
+
+Each positional argument opens one tab: a saved session by name (ignoring
+case), or `[ssh://]user@host[:port]`. A typed target connects like the form
+does, with no saved-session name or saved password. Startup sessions are
+skipped. Up to 16 targets; a password in the target and unknown options are
+refused in the tab's message line.
+
 ### Connect
 
 Start `Ssh.App.exe`. Every tab that isn't connected shows the **connect
@@ -325,10 +338,13 @@ choose, which you give to the other person separately.
 
 From `~/.ssh/config`, the import shows every host first, resolved the way `ssh -G`
 resolves it (`HostName`, `User`, `Port`, the first `IdentityFile`, a
-single-alias `ProxyJump`), with a note for what it leaves behind
-(`LocalForward`, `ProxyCommand`, …). `Match`
-blocks are skipped, never run, and your config is only read. Pick the hosts
-and a folder, and they are imported in one go.
+single-alias `ProxyJump`), and carries the options that make a host work:
+`LocalForward`/`RemoteForward`/`DynamicForward` as the app's own forward
+lines, `ServerAliveInterval`, `Compression`, `SetEnv`, `ForwardAgent` and
+`ForwardX11`. It names what it will not imitate (`ProxyCommand`,
+`StrictHostKeyChecking`, `UserKnownHostsFile`, a certificate file, a forward
+it cannot express). `Match` blocks are skipped, never run, and your config is
+only read. Pick the hosts and a folder, and they are imported in one go.
 
 ![The drawer](documentation/images/drawer.png)
 
@@ -403,8 +419,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # build, run the unit/live tests, publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 97 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 113, with the 16 long-running core tests
+.\build.ps1 -Acceptance        # then the 101 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 117, with the 16 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
@@ -438,7 +454,7 @@ provide four sshd instances (2222–2225), an xrdp server (3390) and a Kerberos
 realm. Its instances, keys and password, the test switches and how to run a
 single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 579 unit and live tests cover `known_hosts`, the allow-list as
+The 610 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
@@ -456,7 +472,7 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 113 acceptance tests (`TestCategory=Acceptance`, only with
+The 117 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The

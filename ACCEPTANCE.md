@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 97 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 113, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 101 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 117, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -65,6 +65,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 |---|---|
 | An encrypted key asks for its passphrase in place; wrong → `wrong passphrase for the key`; right → connected | **R** `Encrypted_key_asks_for_its_passphrase_in_place` |
 | Password on 2222 and keyboard-interactive on 2223; a wrong one → `authentication failed: the server refused the password`, pill `failed` | **R** `Password_keyboard_interactive_and_wrong_passwords` |
+| The password answers the first hidden prompt once; the second is asked in the header (`asks: Verification code:`), a wrong/cancelled answer fails with the exact text, and a reconnect asks again | `A_second_hidden_prompt_is_asked_in_the_header`, `LiveTests.Two_hidden_prompts_send_the_password_once_and_ask_the_code`, `LiveTests.A_cancelled_second_prompt_fails_the_login`, `KeyboardInteractiveTests` |
 | `default` offers the unencrypted `id_*` keys together, asks for the first encrypted one, names every refused key, and says when there are none | `LiveTests` (`Default_key_…`, `Refused_default_keys_are_all_named`) |
 | A certificate beside the key logs in a key that is not in authorized_keys (ed25519, and RSA with `rsa-sha2-512-cert-v01`); one for another principal is refused; one for another key is named | `LiveTests` (`A_certificate_next_to_the_key_logs_in`, `A_certificate_for_another_principal_is_refused`, `A_certificate_for_another_key_is_named`) |
 | Agent keys log in: ed25519, RSA signing with `rsa-sha2-512`, and a certificate the agent holds; no agent, an empty agent and refused keys each say so; a pipe that accepts but never answers says `the SSH agent did not answer within N s` | `LiveTests` (`Agent_keys_log_in_and_sign_with_sha2`, `No_agent_an_empty_one_and_refused_keys_say_so`), `AgentTimeoutTests.A_pipe_that_never_answers_times_out`, with `TestAgent` |
@@ -89,6 +90,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 |---|---|
 | The form fills from a session, New empties it, `user@host:port` splits; Save and Save & Connect with a saved password; rename, key and startup in one Save | `Connect_screen_saves_and_connects` |
 | A connect can be cancelled from the status line (`connect cancelled`, the form back), a black-hole `Session.ConnectAsync` is cancelled, and closing a connecting tab leaves no connection behind | `Connecting_can_be_cancelled`, `LiveTests.A_connect_to_a_black_hole_can_be_cancelled` |
+| `~/.ssh/config` forwards become the app's `L/R/D` lines, every occurrence; keepalive, compression, agent, X11 and SetEnv are imported; a forward it cannot express and the un-imitated keywords are noted | `SshConfigTests.Forwards_are_imported_as_the_apps_lines`, `Keepalive_compression_agent_x11_and_setenv_are_imported`, `What_the_app_will_not_imitate_is_noted`, `SessionImportTests.Ssh_config_options_reach_the_session` |
+| A saved session named on the command line opens one tab and connects; startup sessions are skipped | `A_saved_session_named_on_the_command_line_connects`, `CommandLineTests` |
+| `ssh://user@host:port` on the command line opens an unnamed tab that connects like the form; a password in the target is refused in the message line; unknown options and bare hosts are refused | `A_target_on_the_command_line_connects_unnamed`, `A_password_on_the_command_line_is_refused`, `CommandLineTests` |
 | After a refused connect the `Connect` action has the keyboard and retries; an asking field keeps the focus | `A_failed_connect_puts_the_keyboard_on_connect` |
 | Closing tabs on frozen sockets stays responsive (each close under 1 s) and the window exits within 3 s; `DisposeAsync` yields before the network teardown | `Closing_tabs_on_dead_connections_stays_responsive`, `LiveTests.Disposing_a_session_on_a_dead_socket_returns_at_once` |
 | Closing a tab while the server floods it keeps the app up, three times over (the session's output is unhooked before the terminal goes) | `Closing_a_flooding_tab_keeps_the_app_up` |

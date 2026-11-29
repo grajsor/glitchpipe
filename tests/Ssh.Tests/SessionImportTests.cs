@@ -152,6 +152,27 @@ public sealed class SessionImportTests
     }
 
     [TestMethod]
+    public void Ssh_config_options_reach_the_session()
+    {
+        var host = new SshConfigHost("web", "web.lan", 2200, "root", "~/.ssh/id_web", [], null, "bastion")
+        {
+            Forwards = ["L 8080:web:80"],
+            KeepAlive = 15,
+            Compression = true,
+            ForwardAgent = true,
+            ForwardX11 = true,
+            Environment = [new("A", "1"), new("B", "2")],
+        };
+        ImportCandidate candidate = SessionImport.FromSshConfig(new SshConfigResult([host], [])).Candidates.Single();
+        Assert.AreEqual("L 8080:web:80", candidate.Session.Forwards);
+        Assert.AreEqual(15, candidate.Session.KeepAlive);
+        Assert.IsTrue(candidate.Session.Compression);
+        Assert.IsTrue(candidate.Session.ForwardAgent);
+        Assert.AreEqual("localhost:0", candidate.Session.X11);
+        Assert.AreEqual("A=1\nB=2", candidate.Session.Environment);
+    }
+
+    [TestMethod]
     public void Ssh_config_hosts_become_key_sessions()
     {
         var config = new SshConfigResult(

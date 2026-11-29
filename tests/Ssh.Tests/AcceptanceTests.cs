@@ -288,8 +288,11 @@ public sealed partial class AcceptanceTests
         return command.Result.Trim();
     }
 
-    private Task<AppDriver> StartAsync(IDictionary<string, string>? env = null, bool clipboardNoticed = true) =>
-        AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed, TestContext.TestName);
+    private Task<AppDriver> StartAsync(
+        IDictionary<string, string>? env = null,
+        bool clipboardNoticed = true,
+        IReadOnlyList<string>? args = null) =>
+        AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed, TestContext.TestName, args);
 
     private void Note(string text) => TestContext.WriteLine(text);
 
@@ -2117,10 +2120,10 @@ public sealed partial class AcceptanceTests
     }
 
     /// <summary>The fixture's known host line, so a test that connects at startup is not asked.</summary>
-    private static string KnownHostLine()
+    private static string KnownHostLine(int port = 2222)
     {
         string[] parts = File.ReadAllText(Out("host_ed25519.pub")).Split(' ');
-        return $"[{FixtureHost.Address}]:2222 {parts[0]} {parts[1]}\n";
+        return $"[{FixtureHost.Address}]:{port} {parts[0]} {parts[1]}\n";
     }
 
     /// <summary>The host field is an editable combo box: the focus is in its text box.</summary>
@@ -2580,6 +2583,120 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_saved_session_named_on_the_command_line_connects()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "term", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "boot", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync(args: ["term"]);
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the named session connects");
+        Assert.AreEqual("term", AppDriver.PillText(app.Pills()[0]).Split(' ')[0], "the named session's tab");
+    }
+
+    [TestMethod]
+    public async Task A_target_on_the_command_line_connects_unnamed()
+    {
+        string keys = Path.Combine(_directory, "keys");
+        Directory.CreateDirectory(keys);
+        File.Copy(Out("client_ed25519"), Path.Combine(keys, "id_ed25519"));
+
+        await using AppDriver app = await StartAsync(args: [$"ssh://sshtest@{FixtureHost.Address}:2222"]);
+        await AcceptHostKeyAsync(app);
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the typed target connects");
+        Assert.AreEqual(1, app.Pills().Length);
+        Assert.IsFalse(AppDriver.PillText(app.Pills()[0]).StartsWith("term", StringComparison.Ordinal), "no saved name");
+    }
+
+    [TestMethod]
+    public async Task A_password_on_the_command_line_is_refused()
+    {
+        await using AppDriver app = await StartAsync(args: ["sshtest:pw@127.0.0.1"]);
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine") == "a password cannot go on the command line · type it in the tab",
+            Short,
+            "the refusal in the form");
+        Assert.AreEqual(1, app.Pills().Length);
+        Assert.AreEqual("not connected", app.Text("StatusLine"));
+    }
+
+    [TestMethod]
+    public async Task A_second_hidden_prompt_is_asked_in_the_header()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2223));
+        await using AppDriver app = await StartAsync();
+        app.SetValue("TargetField", FixtureHost.Address);
+        app.SetValue("PortField", "2223");
+        app.SetValue("UserField", "sshtest2fa");
+        app.SelectAuth("password");
+        app.SetValue("PasswordField", Password);
+        app.Invoke("ConnectButton");
+
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmAnswer"), Short, "the header answer field");
+        StringAssert.Contains(app.Text("ConfirmText"), "asks: Verification code:");
+        await app.WaitFocusAsync("ConfirmAnswer", "the answer field has the focus");
+        app.SetValue("ConfirmAnswer", Code());
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Enter sends the code");
+
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("exit");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after exit");
+        app.SetValue("PasswordField", Password);
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmAnswer"), Short, "the question after a reconnect");
+        app.SetValue("ConfirmAnswer", Code());
+        app.Invoke("ConfirmYesButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Send still works");
+
+        page = await app.ActiveTerminalAsync();
+        await page.RunAsync("exit");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form before the third login");
+        app.SetValue("PasswordField", Password);
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmAnswer"), Short, "the question before Escape");
+        app.SetValue("ConfirmAnswer", Code());
+        await app.KeyAsync(0x1B);
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine") == "authentication failed: keyboard-interactive was cancelled",
+            Short,
+            "Escape refuses the method");
+
+        app.SetValue("PasswordField", Password);
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmAnswer"), Short, "the question after the cancelled login");
+        app.SetValue("ConfirmAnswer", Code());
+        app.Invoke("ConfirmYesButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the login after Escape");
+        await app.ChordAsync(0x57, ctrl: true, shift: true);
+        _ = await app.WaitConfirmAsync();
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Enter keeps a plain question's tab");
+        Assert.AreEqual(1, app.Pills().Length, "Enter on a yes/no question still means Cancel");
+
+        static string Code() => Totp.Code(
+            Totp.Base32(File.ReadAllText(Path.Combine(FixtureHost.RepoRoot, "tests", "sshd", "totp_secret")).Trim()),
+            DateTimeOffset.UtcNow);
+    }
+
+    [TestMethod]
     public async Task A_form_error_reaches_the_message_line()
     {
         await using AppDriver app = await StartAsync();
@@ -2606,6 +2723,12 @@ public sealed partial class AcceptanceTests
             _ = await app.WaitConfirmAsync();
             app.ConfirmCancel();
             await AppDriver.WaitAsync(() => app.FocusedHwnd() == first.Hwnd, Short, "Cancel returns the keyboard");
+
+            await app.ChordAsync(0x57, ctrl: true, shift: true);
+            _ = await app.WaitConfirmAsync();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Enter answers the close question");
+            Assert.AreEqual(1, app.Pills().Length, "Enter on the close question keeps the tab open");
 
             await app.OpenSavedInNewTabAsync("b");
             await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects");

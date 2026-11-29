@@ -1,0 +1,75 @@
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Renci.SshNet.Common;
+using Ssh.App;
+
+namespace Ssh.Tests;
+
+[TestClass]
+public sealed class KeyboardInteractiveTests
+{
+    private static AuthenticationPrompt Hidden(string text) => new(0, false, text);
+
+    private static AuthenticationPrompt Echoed(string text) => new(0, true, text);
+
+    [TestMethod]
+    public void The_password_answers_the_first_hidden_prompt_once()
+    {
+        int asked = 0;
+        var policy = new KeyboardInteractivePolicy("pw", _ => { asked++; return "code"; });
+        Assert.AreEqual("pw", policy.Answer(Hidden("Password:")));
+        Assert.AreEqual("code", policy.Answer(Hidden("Verification code:")));
+        Assert.AreEqual("code", policy.Answer(Hidden("Another:")));
+        Assert.AreEqual(2, asked);
+    }
+
+    [TestMethod]
+    public void A_hidden_prompt_in_a_later_request_is_asked_not_the_password()
+    {
+        int asked = 0;
+        var policy = new KeyboardInteractivePolicy("pw", _ => { asked++; return "code"; });
+        Assert.AreEqual("pw", policy.Answer(Hidden("Password:")));
+        Assert.AreEqual("code", policy.Answer(Hidden("Verification code:")));
+        Assert.AreEqual(1, asked);
+    }
+
+    [TestMethod]
+    public void Echoed_prompts_are_empty()
+    {
+        var policy = new KeyboardInteractivePolicy("pw", _ => throw new InvalidOperationException("ask"));
+        Assert.AreEqual(string.Empty, policy.Answer(Echoed("login as:")));
+        Assert.AreEqual("pw", policy.Answer(Hidden("Password:")));
+    }
+
+    [TestMethod]
+    public void Without_an_asker_a_second_hidden_prompt_refuses()
+    {
+        var policy = new KeyboardInteractivePolicy("pw", null);
+        Assert.AreEqual("pw", policy.Answer(Hidden("Password:")));
+        Assert.IsNull(policy.Answer(Hidden("Verification code:")));
+    }
+
+    [TestMethod]
+    public void Without_a_secret_the_first_hidden_prompt_is_asked()
+    {
+        var policy = new KeyboardInteractivePolicy(null, _ => "typed");
+        Assert.AreEqual("typed", policy.Answer(Hidden("Password:")));
+    }
+
+    [TestMethod]
+    public void An_asker_that_returns_null_refuses()
+    {
+        var policy = new KeyboardInteractivePolicy("pw", _ => null);
+        Assert.AreEqual("pw", policy.Answer(Hidden("Password:")));
+        Assert.IsNull(policy.Answer(Hidden("Verification code:")));
+    }
+
+    [TestMethod]
+    public void Prompt_text_is_shown_safely()
+    {
+        Assert.AreEqual("Code: [31m fake", KeyboardInteractivePolicy.PromptText("Code:\u001b[31m\r\nfake"));
+        string longPrompt = new('x', 300);
+        string safe = KeyboardInteractivePolicy.PromptText(longPrompt);
+        Assert.AreEqual(KeyboardInteractivePolicy.MaxPrompt, safe.Length);
+        Assert.IsFalse(safe.Any(char.IsControl));
+    }
+}
