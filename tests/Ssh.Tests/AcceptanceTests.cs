@@ -749,6 +749,13 @@ public sealed partial class AcceptanceTests
             StringAssert.EndsWith(AppDriver.PillText(app.Pills()[0]), "closed", "a typed password waits for r");
             StringAssert.EndsWith(AppDriver.PillText(app.Pills()[1]), "retrying", "a key tab retries on its own");
             AppDriver.Click(app.Pills()[0]);
+            // The click and the tab switch are separate UI Automation steps; on a
+            // slow (locked) desktop the read can still see the previous tab's
+            // "not connected". Wait for the state the assertion is about.
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").StartsWith("disconnected · ", StringComparison.Ordinal),
+                Short,
+                "the first tab's disconnected status");
             StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · ");
             // Tab 1 was in vim (alternate screen) when the server went away: the
             // tab must return to the normal screen, where the scrollback is.
