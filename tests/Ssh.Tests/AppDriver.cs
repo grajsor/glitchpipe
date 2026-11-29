@@ -184,23 +184,42 @@ internal sealed class AppDriver : IAsyncDisposable
         var strip = new PropertyCondition(AutomationElement.AutomationIdProperty, "TabStrip");
         var pill = new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill");
         AutomationElement? window = null;
-        await WaitAsync(
-            () =>
-            {
-                foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
+        try
+        {
+            await WaitAsync(
+                () =>
                 {
-                    if (top.FindFirst(TreeScope.Descendants, strip) is { } found &&
-                        found.FindFirst(TreeScope.Descendants, pill) is not null)
+                    foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
                     {
-                        window = top;
-                        return true;
+                        if (top.FindFirst(TreeScope.Descendants, strip) is { } found &&
+                            found.FindFirst(TreeScope.Descendants, pill) is not null)
+                        {
+                            window = top;
+                            return true;
+                        }
                     }
-                }
 
-                return false;
-            },
-            TimeSpan.FromSeconds(30),
-            "the app's window and first tab");
+                    return false;
+                },
+                TimeSpan.FromSeconds(30),
+                "the app's window and first tab");
+        }
+        catch
+        {
+            // A failed start must not leave the app (and its children) running.
+            Elapsed();
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+                // Already gone.
+            }
+
+            process.Dispose();
+            throw;
+        }
 
         var driver = new AppDriver(process, directory, window!, keyTracePath);
         Elapsed();
