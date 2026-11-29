@@ -2568,6 +2568,18 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Field_edges_meet_non_text_contrast()
+    {
+        await using AppDriver app = await StartAsync();
+        app.Get("ProtocolCombo").SetFocus();
+        (int width, int height, IReadOnlyList<string> pixels) = app.ElementPixels(app.Get("UserField"));
+        Assert.AreEqual("#626B7D", pixels[((height / 2) * width)], "the unfocused field edge is FieldLine");
+        app.Get("UserField").SetFocus();
+        (width, height, pixels) = app.ElementPixels(app.Get("UserField"));
+        Assert.AreNotEqual("#626B7D", pixels[((height / 2) * width)], "the focused field keeps its focus colour");
+    }
+
+    [TestMethod]
     public async Task A_form_error_reaches_the_message_line()
     {
         await using AppDriver app = await StartAsync();

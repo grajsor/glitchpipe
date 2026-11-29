@@ -16,6 +16,7 @@
     <SolidColorBrush x:Key="BtnHover" Color="#323A4C" />
     <SolidColorBrush x:Key="BtnDown" Color="#242A37" />
     <SolidColorBrush x:Key="BtnLine" Color="#3B4457" />
+    <SolidColorBrush x:Key="FieldLine" Color="#626B7D" />
     <SolidColorBrush x:Key="RowHover" Color="#1E2229" />
     <SolidColorBrush x:Key="RowSel" Color="#263043" />
     <SolidColorBrush x:Key="Thumb" Color="#3A414E" />
@@ -436,7 +437,7 @@
     <!-- ===================== 7.2 text inputs ===================== -->
     <Style TargetType="TextBox">
         <Setter Property="Background" Value="{StaticResource Input}" />
-        <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+        <Setter Property="BorderBrush" Value="{StaticResource FieldLine}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{StaticResource Fg}" />
         <Setter Property="CaretBrush" Value="{StaticResource Fg}" />
@@ -484,7 +485,7 @@
 
     <Style TargetType="PasswordBox">
         <Setter Property="Background" Value="{StaticResource Input}" />
-        <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+        <Setter Property="BorderBrush" Value="{StaticResource FieldLine}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{StaticResource Fg}" />
         <Setter Property="CaretBrush" Value="{StaticResource Fg}" />
@@ -585,7 +586,7 @@
 
     <Style TargetType="ComboBox">
         <Setter Property="Background" Value="{StaticResource Input}" />
-        <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+        <Setter Property="BorderBrush" Value="{StaticResource FieldLine}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{StaticResource Fg}" />
         <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
@@ -696,7 +697,7 @@
                                 Height="14"
                                 CornerRadius="3"
                                 Background="{StaticResource Input}"
-                                BorderBrush="{StaticResource Dim}"
+                                BorderBrush="{StaticResource FieldLine}"
                                 BorderThickness="1"
                                 VerticalAlignment="Center">
                             <Path x:Name="Check"

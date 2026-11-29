@@ -147,6 +147,7 @@ non-modal windows using the same palette.
 | `BtnHover` | `#323A4C` | button hover | button hover fill |
 | `BtnDown` | `#242A37` | button pressed | pressed fill |
 | `BtnLine` | `#3B4457` | control edge | button border, popup border, active pill border |
+| `FieldLine` | `#626B7D` | field edge | text inputs, combo boxes, checkbox well; ≥ 3:1 on `Input` and `Panel` |
 | `RowHover` | `#1E2229` | row hover | table row, inactive pill hover |
 | `RowSel` | `#263043` | selected row | selected table row, selected menu item |
 | `Thumb` | `#3A414E` | scrollbar thumb | slim scrollbar |
@@ -258,6 +259,8 @@ Non-text contrast (WCAG 1.4.11 asks 3:1 for control outlines):
 | `Line` on `Input` | 1.43:1 | an unchecked checkbox is barely visible |
 | `Line` on `RowSel` | 1.00:1 | a neutral badge loses its border on a selected row |
 | `BtnLine` on `Panel` | 1.71:1 | buttons read by their fill, not their edge |
+| `FieldLine` on `Input` | 3.53:1 | field edges meet WCAG 1.4.11 |
+| `FieldLine` on `Panel` | 3.12:1 | field edges meet WCAG 1.4.11 |
 
 `Dim` is the floor: do not go lighter-grey than `#8A93A3` for body-adjacent text
 on these surfaces. Decorative borders (cards, separators) may be low contrast.
@@ -1294,7 +1297,7 @@ Table           DataGrid 30 px header, 28 px rows; hand-made 26 px header, conte
 Card            Panel, 1 px Line, 6 px radius
 Button          BtnBg, 1 px BtnLine, 5 px radius, 12 × 5 padding, ~27 px high
 Small button    11 px, 8 × 1 × 8 × 2 padding, ~18 px high (use ≥ 24 in new apps)
-Input           Input, 1 px Line, 5 px radius, 7 × 5 padding, ~27 px high
+Input           Input, 1 px FieldLine, 5 px radius, 7 × 5 padding, ~27 px high
 Badge           11 px, 1 px border, 4 px radius, 6 px horizontal padding
 Checkbox        14 px, 3 px radius
 Progress        14 px high, 4 px radius, Acc fill
