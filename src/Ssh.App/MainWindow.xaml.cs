@@ -1063,14 +1063,16 @@ public partial class MainWindow : Window
         SessionView? view = info?.View;
         bool copy = view?.TerminalHasSelection == true;
         bool paste = view?.IsConnected == true && view.TerminalShowing;
+        bool selectAll = view?.TerminalShowing == true;
         bool reset = view?.TerminalShowing == true;
         bool tab = view is not null;
 
         Show(TabMenuCopy, copy);
         Show(TabMenuPaste, paste);
+        Show(TabMenuSelectAll, selectAll);
         Show(TabMenuReset, reset);
-        Show(TabMenuSeparator1, (copy || paste) && reset);
-        Show(TabMenuSeparator2, copy || paste || reset);
+        Show(TabMenuSeparator1, (copy || paste || selectAll) && reset);
+        Show(TabMenuSeparator2, copy || paste || selectAll || reset);
         Show(TabMenuDuplicate, tab);
         Show(TabMenuClose, tab);
     }
@@ -1097,6 +1099,8 @@ public partial class MainWindow : Window
     private void TabMenuCopy_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.CopySelectionFromMenu();
 
     private void TabMenuPaste_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.PasteFromMenu();
+
+    private void TabMenuSelectAll_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.SelectAllFromMenu();
 
     private void TabMenuReset_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.ResetScreen();
 

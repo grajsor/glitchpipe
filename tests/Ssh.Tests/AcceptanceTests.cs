@@ -2506,7 +2506,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Paste|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "the connected tab's items");
+        Assert.AreEqual("Paste|Select All|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "the connected tab's items");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
         Assert.AreEqual(2, separators, "separators around Reset");
         await CloseTabMenuAsync(app, menu);
@@ -2517,7 +2517,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "a selection adds Copy");
         await CloseTabMenuAsync(app, menu);
 
         app.Invoke("NewTabButton");
@@ -2530,6 +2530,44 @@ public sealed partial class AcceptanceTests
         (menu, _, items) = await TabMenuAsync(app);
         Assert.AreEqual("Duplicate Tab|Close Tab", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
+    }
+
+    [TestMethod]
+    public async Task The_tab_menu_selects_all()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("seq 1 2000; echo end-$((6*7))");
+        await page.WaitForAsync("end-42");
+        string first = page.Text().Split('\n').First(line => line.Trim().Length > 0).TrimEnd();
+
+        DataObject? clipboard = SnapshotClipboard();
+        try
+        {
+            SetClipboardText("ssh-select-all-sentinel");
+            (IntPtr menu, _, _) = await TabMenuAsync(app);
+            AppDriver.Click(await app.WaitMenuItemAsync("Select All", Short));
+            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Select All");
+            await app.ChordAsync(0x43, ctrl: true, shift: true);
+            string? copied = null;
+            await AppDriver.WaitAsync(
+                () => (copied = ClipboardText()) is { } text && text != "ssh-select-all-sentinel",
+                Short,
+                "the Select All copy");
+            string all = copied!.TrimEnd();
+            string lastLine = page.Text().TrimEnd().Split('\n').Last(line => line.Trim().Length > 0).TrimEnd();
+            StringAssert.StartsWith(all, first, "the copy starts at the first line the terminal holds");
+            StringAssert.Contains(all, "end-42", "the copy reaches the output end");
+            StringAssert.EndsWith(all, lastLine, "the copy reaches the buffer's last line");
+        }
+        finally
+        {
+            RestoreClipboard(clipboard);
+        }
     }
 
     [TestMethod]

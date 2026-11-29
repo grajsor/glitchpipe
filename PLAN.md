@@ -1182,7 +1182,8 @@ as leaving the page did. A missing or invalid file means the defaults.
   `Close Tab` and `Duplicate Tab` (the same target, auth, key and terminal,
   connecting at once or asking for the password). **The tab menu** is one
   `▾` button left of the strip, not one per pill: it acts on the active tab,
-  with Copy (a selection), Paste (connected), Duplicate Tab and Close Tab.
+  with Copy (a selection), Paste (connected), Select All (a terminal), Find…
+  (a terminal, 6), Duplicate Tab and Close Tab.
   Inapplicable items are collapsed, and separators collapse with the items
   around them. `Ctrl+Shift+T/W`,
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the

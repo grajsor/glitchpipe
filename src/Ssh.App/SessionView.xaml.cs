@@ -264,6 +264,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     internal void PasteFromMenu() => Paste();
 
+    /// <summary>Selects the whole buffer, history included, and gives the keyboard back.</summary>
+    internal void SelectAllFromMenu()
+    {
+        if (_terminal is null)
+        {
+            return;
+        }
+
+        TerminalNative.SelectAll(_terminal);
+        FocusTerminal();
+    }
+
     /// <summary>
     /// A further hidden prompt is asked in the header; the SSH thread waits,
     /// the UI thread never does. Cancel/Escape returns null; 120 s times out.
