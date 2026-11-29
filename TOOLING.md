@@ -310,8 +310,7 @@ prompt and its 200 ms wait do not slow every connect down. The tests about the
 question pass `trustFixtureHost: false` and drive the prompt themselves
 (`Host_key_prompt_and_every_key_type`,
 `A_new_key_type_for_a_known_host_is_announced_with_no_as_default`,
-`A_jump_host_is_another_saved_session`, `Five_tabs_and_a_server_going_away`,
-and every test that calls `AcceptHostKeyAsync`).
+`A_jump_host_is_another_saved_session`, `Five_tabs_and_a_server_going_away`).
 
 File dialogs: `SaveAsAsync` and `PickKeyAsync` type the name into the box — select
 all with `EM_SETSEL`, then one posted `WM_CHAR` per character to the box's edit

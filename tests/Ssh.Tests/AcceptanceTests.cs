@@ -2068,7 +2068,7 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Minimum_window_fits_the_connect_row_and_status_line()
     {
-        await using AppDriver app = await StartAsync(trustFixtureHost: false);
+        await using AppDriver app = await StartAsync();
         app.Invoke("AdvancedButton");
         await AppDriver.WaitAsync(() => app.IsShown("EnvironmentField"), Short, "the advanced options");
         app.SetValue("EnvironmentField", "FKSHH_NOT_ACCEPTED=1");
@@ -2146,13 +2146,6 @@ public sealed partial class AcceptanceTests
         return JsonSerializer.Serialize(new { version = 2, sessions = new[] { Session(first), Session(second) } });
     }
 
-    private static async Task AcceptHostKeyAsync(AppDriver app)
-    {
-        if (await app.WaitDialogAsync(Short) is { } dialog && AppDriver.DialogText(dialog).Contains("first connection to", StringComparison.Ordinal))
-        {
-            AppDriver.Click(AppDriver.DialogButton(dialog, "Yes"));
-        }
-    }
 
     /// <summary>The fixture's known host line, so a test that connects at startup is not asked.</summary>
     private static string KnownHostLine(int port = 2222)
@@ -2372,7 +2365,7 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Saved_password_connects_and_a_refused_one_asks()
     {
-        await using AppDriver app = await StartAsync(trustFixtureHost: false);
+        await using AppDriver app = await StartAsync();
         File.WriteAllText(app.SessionsPath, OneSession("pw", "sshtest", "password"));
         await app.ShowDrawerAsync(); // a fresh read of the file
         await AppDriver.WaitAsync(() => app.DrawerSessionRow("pw") is not null, Short, "the saved session");
@@ -2390,7 +2383,6 @@ public sealed partial class AcceptanceTests
 
         // Connect uses it without asking.
         app.Invoke("ConnectButton");
-        await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected with the saved password");
         await app.ExitAsync();
 
@@ -2951,8 +2943,7 @@ public sealed partial class AcceptanceTests
         Directory.CreateDirectory(keys);
         File.Copy(Out("client_ed25519"), Path.Combine(keys, "id_ed25519"));
 
-        await using AppDriver app = await StartAsync(trustFixtureHost: false, args: [$"ssh://sshtest@{FixtureHost.Address}:2222"]);
-        await AcceptHostKeyAsync(app);
+        await using AppDriver app = await StartAsync(args: [$"ssh://sshtest@{FixtureHost.Address}:2222"]);
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
             Short,
@@ -3271,7 +3262,7 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Connect_screen_saves_and_connects()
     {
-        await using AppDriver app = await StartAsync(trustFixtureHost: false);
+        await using AppDriver app = await StartAsync();
 
         // Every option is on the first screen; user@host:port splits into its fields.
         app.SetValue("TargetField", Modern);
@@ -3283,7 +3274,6 @@ public sealed partial class AcceptanceTests
         Toggle(app, "SavePasswordCheck");
         app.SelectCombo("TerminalCombo", "xterm");
         app.Invoke("SaveConnectButton");
-        await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Save & Connect");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
@@ -3592,7 +3582,7 @@ public sealed partial class AcceptanceTests
     public async Task Reconnect_asks_for_the_proxy_password()
     {
         using var proxy = new HttpConnectProxy("px", "proxy-pw");
-        await using AppDriver app = await StartAsync(trustFixtureHost: false);
+        await using AppDriver app = await StartAsync();
         app.SetValue("TargetField", Modern);
         app.SelectAuth("key");
         await app.PickKeyAsync(Out("client_ed25519"));
@@ -3606,7 +3596,6 @@ public sealed partial class AcceptanceTests
             "the proxy password asked for");
         app.SetValue("ProxyPasswordField", "proxy-pw");
         app.Invoke("ConnectButton");
-        await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected through the proxy");
         Term term = await app.ActiveTerminalAsync();
 
@@ -3782,7 +3771,7 @@ public sealed partial class AcceptanceTests
     public async Task A_proxy_with_a_password_connects_and_keeps_it_in_credential_manager()
     {
         using var proxy = new HttpConnectProxy("px", "proxy-pw");
-        await using AppDriver app = await StartAsync(trustFixtureHost: false);
+        await using AppDriver app = await StartAsync();
         app.SetValue("TargetField", Modern);
         app.SelectAuth("key");
         await app.PickKeyAsync(Out("client_ed25519"));
@@ -3798,7 +3787,6 @@ public sealed partial class AcceptanceTests
 
         app.SetValue("ProxyPasswordField", "proxy-pw");
         app.Invoke("SaveConnectButton");
-        await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected through the proxy");
         StringAssert.Contains(app.Text("StatusLine"), $" · via http 127.0.0.1:{proxy.Port}");
         Assert.AreEqual($"{FixtureHost.Address}:2222", proxy.LastTarget);
@@ -6256,7 +6244,7 @@ public sealed partial class AcceptanceTests
             """);
         AppDriver.SavePasswordFor(_directory, $"sshtest@{FixtureHost.Address}:2222", Password);
         AppDriver.SavePasswordFor(_directory, "rdp:bmr@dc.lan:3389", Password);
-        await using AppDriver app = await StartAsync(trustFixtureHost: false);
+        await using AppDriver app = await StartAsync();
 
         // Edit shows the form's rdp rows with the session's own settings.
         await app.EditSavedAsync("dc");
@@ -6297,7 +6285,6 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2223") is not null, Short, "the moved password");
         await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2222") is null, Short, "the old target is forgotten");
         await app.OpenSavedAsync("pw");
-        await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connects with the moved password");
 
         // Switching to key auth forgets it.
@@ -6471,9 +6458,8 @@ public sealed partial class AcceptanceTests
             """);
         AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
 
-        await using AppDriver app = await StartAsync(trustFixtureHost: false);
+        await using AppDriver app = await StartAsync();
         await OpenSavedSessionAsync(app, "xrdp-tunnel");
-        await AcceptHostKeyAsync(app);
         await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
@@ -6786,10 +6772,9 @@ public sealed partial class AcceptanceTests
             """);
         AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
         string tracePath = Path.Combine(_directory, "rdp-trace.txt");
-        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath }, trustFixtureHost: false);
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
 
         await OpenSavedSessionAsync(app, "xrdp-tunnel");
-        await AcceptHostKeyAsync(app);
         await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
@@ -7028,12 +7013,11 @@ public sealed partial class AcceptanceTests
                 "auth": "key", "keyPath": "", "terminal": "xterm" } ] }
             """;
 
-        await using (AppDriver app = await StartAsync(env, trustFixtureHost: false))
+        await using (AppDriver app = await StartAsync(env))
         {
             File.WriteAllText(app.SessionsPath, sessionJson);
             await app.OpenSavedAsync("term");
-            await AcceptHostKeyAsync(app);
-            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the opened tab");
+                await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the opened tab");
             await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closes");
             Term page = await app.ActiveTerminalAsync();
             await page.RunAsync("echo term-$TERM");
