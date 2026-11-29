@@ -18,7 +18,8 @@ STATUS="$REPO_DIR\\artifacts\\gate.status"
 SERVER=https://scm.safehex.se
 REPO=bmr/shh
 NIGHTLY_FILE="$HOME/last-green-nightly"
-WAIT_MINUTES=45
+WAIT_MINUTES=45   # a gate takes about 15 minutes on the VM
+BUSY_MINUTES=20   # longest wait for a hand-started gate or probe to finish
 
 out() { echo "$1=$2" >> "${GITHUB_OUTPUT:-/dev/stdout}"; }
 die() { echo "::error::$*"; echo "error: $*" >&2; exit 1; }
@@ -90,8 +91,27 @@ start() {
     state=$(vm '(Get-ScheduledTask -TaskName shh-gate).State' 2>/dev/null) \
         || die "the build VM ($VM) is unreachable"
     state=$(printf '%s' "$state" | tr -d '\r\n')
-    [ "$state" = Running ] && die "the build VM is busy: shh-gate is already running"
     [ -n "$state" ] || die "the build VM has no shh-gate task"
+
+    # A gate or probe started by hand on the VM (outside Forgejo, which queues
+    # its own runs) is waited for, not failed on: at most BUSY_MINUTES, so a
+    # stuck task ends the job instead of hanging it.
+    if [ "$state" = Running ]; then
+        echo "the build VM is busy (shh-gate is running); waiting up to $BUSY_MINUTES minutes"
+        deadline=$(( $(date +%s) + BUSY_MINUTES * 60 ))
+        lost=0
+        while [ "$state" = Running ]; do
+            [ "$(date +%s)" -lt "$deadline" ] || die "the build VM stayed busy for $BUSY_MINUTES minutes"
+            sleep 30
+            if state=$(vm '(Get-ScheduledTask -TaskName shh-gate).State' 2>/dev/null); then
+                state=$(printf '%s' "$state" | tr -d '\r\n'); lost=0
+            else
+                lost=$((lost + 1)); state=Running
+                [ $lost -ge 4 ] && die "lost the build VM while waiting for it to be free"
+            fi
+        done
+        echo "the build VM is free"
+    fi
 
     vmps >/dev/null <<EOF
 @{ id = '$ID'; ref = '$REF'; version = '${VERSION:-}'; mode = '$MODE' } | ConvertTo-Json | Set-Content C:\\Users\\test\\gate-request.json
