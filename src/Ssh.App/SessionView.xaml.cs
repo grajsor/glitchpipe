@@ -2523,8 +2523,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// </summary>
     private void FilterTerminalMessage(ref MSG msg, ref bool handled)
     {
+        bool keyMessage = msg.message is WmKeyDown or WmKeyUp or WmChar or WmSysKeyDown or WmSysKeyUp or WmSysChar;
+        int before = keyMessage && KeyTracePath is not null ? ScrolledBack() : 0;
         if (handled || msg.hwnd != _terminalHwnd)
         {
+            if (keyMessage)
+            {
+                TraceTerminalKey("filter", msg, handled ? "handled-elsewhere" : "other-window", before, before);
+            }
+
             return;
         }
 
@@ -2543,6 +2550,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 handled = true;
                 Paste();
+                TraceTerminalKey("filter", msg, "handled-paste", before, ScrolledBack());
             }
 
             // Tab is the shell's (completion). Left to WPF, it is focus
@@ -2554,6 +2562,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 handled = true;
                 _bridge.Send(Keyboard.Modifiers == ModifierKeys.Shift ? "\u001b[Z" : "\t");
+                TraceTerminalKey("filter", msg, "handled-tab", before, ScrolledBack());
             }
 
             // The arrows and the navigation cluster are the shell's too. Left
@@ -2571,15 +2580,27 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                     (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) ==
                     (ModifierKeys.Control | ModifierKeys.Shift))
                 {
+                    TraceTerminalKey("filter", msg, "pass-tab-chord", before, ScrolledBack());
                     return;
                 }
 
                 handled = true;
                 _ = TranslateMessage(ref msg);
                 _ = DispatchMessage(ref msg);
+                TraceTerminalKey("filter", msg, "handled-arrow", before, ScrolledBack());
+            }
+
+            else
+            {
+                TraceTerminalKey("filter", msg, "pass", before, ScrolledBack());
             }
 
             return;
+        }
+
+        if (keyMessage)
+        {
+            TraceTerminalKey("filter", msg, "pass", before, ScrolledBack());
         }
 
         if (msg.message < WmMouseMove || msg.message > WmMouseWheel)
@@ -2865,8 +2886,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     private const int WmKeyDown = 0x100;
+    private const int WmKeyUp = 0x101;
     private const int WmChar = 0x102;
     private const int WmSysKeyDown = 0x104;
+    private const int WmSysKeyUp = 0x105;
+    private const int WmSysChar = 0x106;
     private const int WmPaste = 0x302;
     private const int WmMouseMove = 0x200;
     private const int WmLButtonDown = 0x201;
@@ -2967,6 +2991,72 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
         }
     }
+
+    private static readonly string? KeyTracePath =
+        Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } keyTrace ? keyTrace : null;
+
+    /// <summary>
+    /// One line for each key or char message the terminal filter sees, with the
+    /// app's decision and the control's scroll position before and after it.
+    /// Text is never logged; a char is a code point only when it is a control
+    /// character.
+    /// </summary>
+    private static void TraceTerminalKey(string source, MSG msg, string decision, int before, int after)
+    {
+        if (KeyTracePath is null)
+        {
+            return;
+        }
+
+        string kind = msg.message switch
+        {
+            WmKeyDown => "keydown",
+            WmKeyUp => "keyup",
+            WmChar => "char",
+            WmSysKeyDown => "syskeydown",
+            WmSysKeyUp => "syskeyup",
+            WmSysChar => "syschar",
+            _ => $"msg=0x{msg.message:X4}",
+        };
+        string what = kind is "char" or "syschar"
+            ? ((int)(long)msg.wParam) switch
+            {
+                int c when c < 0x20 => $"char=0x{c:X2}",
+                _ => "char=printable",
+            }
+            : $"key=0x{(long)msg.wParam:X2}";
+        AppendKeyTrace(string.Create(
+            CultureInfo.InvariantCulture,
+            $"{DateTime.Now:O} {source} {kind} {what} decision={decision} scrolled={before}->{after} hwnd=0x{msg.hwnd:X}"));
+    }
+
+    private static void TraceWpfKey(KeyEventArgs e, string decision, int before, int after)
+    {
+        if (KeyTracePath is null)
+        {
+            return;
+        }
+
+        AppendKeyTrace(string.Create(
+            CultureInfo.InvariantCulture,
+            $"{DateTime.Now:O} wpf key={e.Key} decision={decision} scrolled={before}->{after}"));
+    }
+
+    private static void AppendKeyTrace(string line)
+    {
+        try
+        {
+            File.AppendAllText(KeyTracePath!, line + "\n");
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private int ScrolledBack() => _terminal is null ? 0 : TerminalNative.ScrolledBack(_terminal);
 
     private static string ClassName(IntPtr hwnd)
     {
@@ -3568,10 +3658,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private async void SessionView_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        int before = KeyTracePath is null ? 0 : ScrolledBack();
         if (_connecting && e.Key == Key.Escape)
         {
             e.Handled = true;
             _connectCancel?.Cancel();
+            TraceWpfKey(e, "handled-cancel", before, ScrolledBack());
             return;
         }
 
@@ -3588,6 +3680,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 Paste();
             }
 
+            TraceWpfKey(e, e.Key == Key.C ? "handled-copy" : "handled-paste", before, ScrolledBack());
             return;
         }
 
@@ -3598,6 +3691,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             e.Handled = true;
             Zoom(step);
+            TraceWpfKey(e, "handled-zoom", before, ScrolledBack());
             return;
         }
 
@@ -3606,6 +3700,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (e.Key != Key.Enter || IsConnected || _connecting || Keyboard.FocusedElement is Button or CheckBox or TextBox { AcceptsReturn: true } ||
             !FormPanel.IsKeyboardFocusWithin)
         {
+            TraceWpfKey(e, "pass", before, ScrolledBack());
             return;
         }
 
@@ -3613,10 +3708,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             TerminalCombo.IsDropDownOpen || FormFolder.IsDropDownOpen || FontCombo.IsDropDownOpen || CompressionCombo.IsDropDownOpen ||
             UserModeCombo.IsDropDownOpen || JumpCombo.IsDropDownOpen)
         {
+            TraceWpfKey(e, "pass-dropdown", before, ScrolledBack());
             return;
         }
 
         e.Handled = true;
+        TraceWpfKey(e, "handled-connect", before, ScrolledBack());
         _ = await ConnectAsync();
     }
 

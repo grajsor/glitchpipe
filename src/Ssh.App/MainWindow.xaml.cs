@@ -79,7 +79,8 @@ public partial class MainWindow : Window
     /// <summary>
     /// <c>SSH_KEY_TRACE=&lt;file&gt;</c> logs every key-down the app's UI thread
     /// sees, so a chord test that does nothing can say whether its key reached
-    /// the app at all (2026-11-28).
+    /// the app at all (2026-11-28). The driver's marker message is logged too,
+    /// so a chord can end after the app has drained everything it posted.
     /// </summary>
     private static void TraceKeys()
     {
@@ -91,22 +92,36 @@ public partial class MainWindow : Window
 
         ComponentDispatcher.ThreadFilterMessage += (ref MSG msg, ref bool handled) =>
         {
+            if (msg.message == ChordMarkerMessage)
+            {
+                AppendKeyTrace(path, $"chord-marker {(long)msg.wParam}");
+                return;
+            }
+
             if (msg.message is not (0x0100 or 0x0104)) // WM_KEYDOWN, WM_SYSKEYDOWN
             {
                 return;
             }
 
-            try
-            {
-                File.AppendAllText(path, $"key=0x{(long)msg.wParam:X2} hwnd=0x{msg.hwnd:X} time={msg.time}\n");
-            }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
+            AppendKeyTrace(path, $"key=0x{(long)msg.wParam:X2} hwnd=0x{msg.hwnd:X} time={msg.time}");
         };
+    }
+
+    /// <summary>The driver's no-op message; its trace line proves the posted keys ahead of it were drained.</summary>
+    private const uint ChordMarkerMessage = 0x8001;
+
+    private static void AppendKeyTrace(string path, string line)
+    {
+        try
+        {
+            File.AppendAllText(path, line + "\n");
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     // ---------------------------------------------------------------- drawer
