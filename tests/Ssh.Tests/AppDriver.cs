@@ -21,14 +21,19 @@ namespace Ssh.Tests;
 /// </summary>
 internal sealed class AppDriver : IAsyncDisposable
 {
+    private static int _traceCounter;
+    private static int _chordMarker;
+
     private readonly Process _process;
+    private readonly string _keyTracePath;
     private bool _closing;
 
-    private AppDriver(Process process, string directory, AutomationElement window)
+    private AppDriver(Process process, string directory, AutomationElement window, string keyTracePath)
     {
         _process = process;
         Directory_ = directory;
         Window = window;
+        _keyTracePath = keyTracePath;
     }
 
     public AutomationElement Window { get; }
@@ -46,7 +51,7 @@ internal sealed class AppDriver : IAsyncDisposable
     public string KeyDirectory => Path.Combine(Directory_, "keys");
 
     /// <summary>Every key-down the app's UI thread saw; set for every app this driver starts.</summary>
-    public string KeyTracePath => Path.Combine(Directory_, "key-trace.txt");
+    public string KeyTracePath => _keyTracePath;
 
     public int ProcessId => _process.Id;
 
@@ -57,7 +62,8 @@ internal sealed class AppDriver : IAsyncDisposable
         string exe,
         string directory,
         IDictionary<string, string>? env = null,
-        bool clipboardNoticed = true)
+        bool clipboardNoticed = true,
+        string? testName = null)
     {
         var info = new ProcessStartInfo(exe) { UseShellExecute = false };
         info.Environment["SSH_KNOWN_HOSTS"] = Path.Combine(directory, "known_hosts");
@@ -72,8 +78,11 @@ internal sealed class AppDriver : IAsyncDisposable
         info.Environment["SSH_RECENT"] = Path.Combine(directory, "recent.json");
         info.Environment["SSH_CREDENTIAL_PREFIX"] = PrefixFor(directory);
         // A chord proves its key reached the app UI thread through this trace;
-        // it is a test seam the app already has (MainWindow.TraceKeys).
-        info.Environment["SSH_KEY_TRACE"] = Path.Combine(directory, "key-trace.txt");
+        // it is a test seam the app already has (MainWindow.TraceKeys). With
+        // SSH_KEY_TRACE_DIR the trace outlives the test directory, so a failed
+        // gate keeps it.
+        string keyTracePath = KeyTracePathFor(directory, testName);
+        info.Environment["SSH_KEY_TRACE"] = keyTracePath;
         Directory.CreateDirectory(Path.Combine(directory, "keys"));
         string windowPath = Path.Combine(directory, "window.json");
         if (!File.Exists(windowPath))
@@ -119,11 +128,25 @@ internal sealed class AppDriver : IAsyncDisposable
             throw new InvalidOperationException("no main window within 30 s");
         }
 
-        var driver = new AppDriver(process, directory, await MainWindowAsync(process));
+        var driver = new AppDriver(process, directory, await MainWindowAsync(process), keyTracePath);
         // The handle exists before the first layout; wait for a tab (startup
         // sessions may already be connected, without a connect screen).
         await WaitAsync(() => driver.Find("StatusLine") is not null, TimeSpan.FromSeconds(15), "the first tab");
         return driver;
+    }
+
+    /// <summary>The app's key trace: a persistent folder when the gate sets one, else the test folder.</summary>
+    private static string KeyTracePathFor(string directory, string? testName)
+    {
+        if (Environment.GetEnvironmentVariable("SSH_KEY_TRACE_DIR") is not { Length: > 0 } traceDir)
+        {
+            return Path.Combine(directory, "key-trace.txt");
+        }
+
+        Directory.CreateDirectory(traceDir);
+        string name = string.Concat((testName is { Length: > 0 } ? testName : "app")
+            .Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+        return Path.Combine(traceDir, $"{name}-{Interlocked.Increment(ref _traceCounter)}.txt");
     }
 
     /// <summary>
@@ -1496,14 +1519,6 @@ internal sealed class AppDriver : IAsyncDisposable
                 Thread.Sleep(20);
             }
 
-            if (!IsModifierKey(virtualKey))
-            {
-                WaitForKeyReached(beforeTrace, timeout);
-                // The trace proves the key left the queue; a synchronous message
-                // then waits for the key's handler on the app thread to finish.
-                _ = SendMessageTimeout(main, 0, 0, 0, SmtoBlock | SmtoAbortIfHung, 5_000, out _);
-            }
-
             if (altKey)
             {
                 PostVirtualKey(target, 0x12, up: true);
@@ -1519,8 +1534,16 @@ internal sealed class AppDriver : IAsyncDisposable
                 PostVirtualKey(target, 0x11, up: true);
             }
 
+            // The marker is queued after the chord key and every modifier
+            // key-up. Its trace line proves the app drained them; the
+            // synchronous no-op then waits for the handler that logged it.
+            long marker = Interlocked.Increment(ref _chordMarker);
+            _ = PostMessage(target, ChordMarkerMessage, (nint)marker, 0);
+            WaitForChordMarker(marker, timeout);
+            _ = SendMessageTimeout(main, 0, 0, 0, SmtoBlock | SmtoAbortIfHung, 5_000, out _);
+
             evidence.Append(CultureInfo.InvariantCulture,
-                $"key=0x{virtualKey:X2} handled-in={watch.ElapsedMilliseconds}ms {KeySeen(virtualKey)}");
+                $"key=0x{virtualKey:X2} handled-in={watch.ElapsedMilliseconds}ms marker={marker} {KeySeen(virtualKey)}");
         }
         finally
         {
@@ -1551,8 +1574,6 @@ internal sealed class AppDriver : IAsyncDisposable
         }
     }
 
-    private static bool IsModifierKey(int virtualKey) => virtualKey is 0x10 or 0x11 or 0x12;
-
     private static void PostVirtualKey(IntPtr hwnd, int virtualKey, bool up)
     {
         nint scan = (nint)MapVirtualKey((uint)virtualKey, 0);
@@ -1575,18 +1596,39 @@ internal sealed class AppDriver : IAsyncDisposable
         }
     }
 
-    private void WaitForKeyReached(long before, TimeSpan timeout)
+    /// <summary>Waits for the app's marker line, queued after the chord key and every modifier key-up.</summary>
+    private void WaitForChordMarker(long marker, TimeSpan timeout)
     {
         var watch = Stopwatch.StartNew();
-        while (TraceLength() <= before)
+        string needle = $"chord-marker {marker}";
+        while (!TraceContains(needle))
         {
             if (watch.Elapsed >= timeout)
             {
                 throw new TimeoutException(
-                    $"the app did not see the chord key within {timeout.TotalSeconds:0} s; key trace: {KeyTracePath}");
+                    $"the app did not drain the chord's key-ups within {timeout.TotalSeconds:0} s (marker {marker}); key trace: {KeyTracePath}");
             }
 
             Thread.Sleep(5);
+        }
+    }
+
+    private bool TraceContains(string text)
+    {
+        try
+        {
+            if (!File.Exists(KeyTracePath))
+            {
+                return false;
+            }
+
+            using var stream = new FileStream(KeyTracePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd().Contains(text, StringComparison.Ordinal);
+        }
+        catch (IOException)
+        {
+            return false;
         }
     }
 
@@ -1776,6 +1818,9 @@ internal sealed class AppDriver : IAsyncDisposable
 
     private const uint SmtoBlock = 0x0001;
     private const uint SmtoAbortIfHung = 0x0002;
+
+    /// <summary>A no-op message the app traces; it is queued after the chord's last key-up.</summary>
+    private const uint ChordMarkerMessage = 0x8001;
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr SendMessageTimeout(

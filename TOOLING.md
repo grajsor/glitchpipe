@@ -327,17 +327,19 @@ when it has it), and keeps the modifiers set until the caller's `until`
 condition says the app handled the key. Before the chord key it also posts the
 modifier keys themselves to that window: the app's thread filter sees a chord
 before WPF's input manager has refreshed its modifier state, and the posted
-modifier messages make that state current. It then waits for the app's
-`SSH_KEY_TRACE` line and sends a synchronous `WM_NULL` to the app window, so the
-key's handler has finished before the state is reset and the attachment is
-dropped. All of that stays on that thread: an `await` between the attach and
-the post can resume on another pool thread, where the keyboard state and the
-attachment do not exist. `HoldModifiersAsync` takes the same shape for a
-synchronous gesture (the Shift+double-click test uses `Term.DoubleClickNow`)
-and waits for its own condition (the clipboard change). `ModifiersClear` proves
-the state was released. `Ctrl+Shift+PageUp/PageDown` are deliberately left
-unhandled by the terminal's navigation-key filter so WPF sees them. This works
-on the locked desktop; no `SendInput` or `keybd_event` is used.
+modifier messages make that state current. It then posts a marker message after
+the chord key and every modifier key-up (a modifier alone included), waits for
+the app's `chord-marker` trace line, and sends a synchronous `WM_NULL` to the
+app window: every message the chord posted has been drained, key-ups included,
+before the state is reset and the attachment is dropped. All of that stays on
+that thread: an `await` between the attach and the post can resume on another
+pool thread, where the keyboard state and the attachment do not exist.
+`HoldModifiersAsync` takes the same shape for a synchronous gesture (the
+Shift+double-click test uses `Term.DoubleClickNow`) and waits for its own
+condition (the clipboard change). `ModifiersClear` proves the state was
+released. `Ctrl+Shift+PageUp/PageDown` are deliberately left unhandled by the
+terminal's navigation-key filter so WPF sees them. This works on the locked
+desktop; no `SendInput` or `keybd_event` is used.
 
 The app records why a drawer, card or sheet last closed (`explicit`, `Escape`,
 `press in the window`, `press in the terminal (WM_LBUTTONDOWN hwnd 0x…)`, the
@@ -361,9 +363,13 @@ wait for the gesture instead of a fixed delay.
 A chord that does nothing says what it saw: `AppDriver.LastChordDiagnostics`,
 which every chord timeout in the acceptance tests appends, names the test and
 app threads, whether `AttachThreadInput` and `SetKeyboardState` succeeded, the
-key state read back on the attached thread, the target and focused window, and
-whether the key reached the app (through `SSH_KEY_TRACE`, which logs every
-`WM_KEYDOWN` the app's UI thread sees).
+key state read back on the attached thread, the target and focused window, the
+marker, and whether the key reached the app. `SSH_KEY_TRACE` logs every key-down
+and the chord marker; it also logs each terminal key/char message's decision
+(`handled-…`, `pass`, `other-window`) with the control's `ScrolledBack` before
+and after, and each WPF key handler decision. `SSH_KEY_TRACE_DIR=<dir>` keeps
+each app's trace as `<test>-<n>.txt` there instead of the test folder, so a
+failed gate keeps it; the driver sets it only when the test process has it.
 
 Posted drags: the driver posts to the app's topmost top-level window at the
 press point (a drawer row's popup, not the main window under it), attaches the
@@ -393,7 +399,8 @@ code can already read or replace those files.
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
 | `SSH_PRESS_TRACE=<file>` | appends every mouse message the terminal filter sees (message, window class and parent chain, times, extra info, whether the app's own `PostPick` claimed it), every mouse-up decision, every completed copy, and each overlay's open and window-press decision |
 | `SSH_CLIPBOARD_TRACE=<file>` | appends every clipboard write's length and reason (never the text) |
-| `SSH_KEY_TRACE=<file>` | appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), so a chord test can say whether its key reached the app |
+| `SSH_KEY_TRACE=<file>` | appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, and each terminal/WPF key or char decision with `ScrolledBack` before and after |
+| `SSH_KEY_TRACE_DIR=<dir>` | when the test process has it, every app's key trace is `<dir>\<test>-<n>.txt` instead of the test folder, so it survives the test |
 | `SSH_DRAG_TRACE=<file>` | appends every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 
 A run that is killed skips that cleanup: remove the leftovers with

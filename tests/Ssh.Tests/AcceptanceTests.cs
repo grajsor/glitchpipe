@@ -289,7 +289,7 @@ public sealed partial class AcceptanceTests
     }
 
     private Task<AppDriver> StartAsync(IDictionary<string, string>? env = null, bool clipboardNoticed = true) =>
-        AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed);
+        AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed, TestContext.TestName);
 
     private void Note(string text) => TestContext.WriteLine(text);
 
