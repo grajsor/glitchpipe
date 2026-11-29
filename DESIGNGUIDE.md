@@ -1522,8 +1522,9 @@ table of 7.14: `interface font`, `terminal font` with `size`, `tab title`
 `semi-condensed`, `condensed`), `keepalive` with
 a `Dim` `seconds, 0 off`, `compression`, then `COPY AND PASTE` with `word
 delimiters` and its `Default`, `right-click pastes` and `edit a paste with line
-breaks`; then `Save` and `Revert`, and the message line (`saved` in `Ok`, an
-error in `Bad`). The interface and terminal font lists offer only installed
+breaks`; then `Save` and `Revert`, and below them the message line on a row of
+its own (`saved` in `Ok`, an error in `Bad`). The message never covers a field
+or the scrollback setting. The interface and terminal font lists offer only installed
 monospace families; the tab font list offers every installed family (15).
 Escape or a click outside closes it and drops the edits.
 

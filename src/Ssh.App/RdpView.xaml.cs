@@ -175,7 +175,15 @@ public sealed partial class RdpView : UserControl, IDisposable
         _control.Dispose();
     }
 
-    private void RdpView_SizeChanged(object sender, SizeChangedEventArgs e) => ScheduleResize();
+    private void RdpView_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (RdpTrace.Path is not null)
+        {
+            RdpTrace.Write($"size-changed {e.NewSize.Width:0.##}x{e.NewSize.Height:0.##} {LayoutChain()}");
+        }
+
+        ScheduleResize();
+    }
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
@@ -206,9 +214,17 @@ public sealed partial class RdpView : UserControl, IDisposable
         }
 
         RdpFit fit = FitNow();
-        if (fit == _currentFit)
+        if (fit == _currentFit && ControlMatches(fit))
         {
             return;
+        }
+
+        if (fit == _currentFit)
+        {
+            // The control accepted the size before the logon but has not
+            // applied it (it still reports the old desktop): try again now,
+            // instead of treating the unchanged fit as done.
+            RdpTrace.Write($"resize control-stale {fit.Width}x{fit.Height}");
         }
 
         if (!ReconnectForEveryResize && _control.TryUpdateDisplay(fit))
@@ -324,7 +340,40 @@ public sealed partial class RdpView : UserControl, IDisposable
         // xorgxrdp aligns the session's framebuffer to 4 pixels; sending an
         // even-but-not-4-aligned size made the status line 2 px wider than the
         // remote desktop. Every 4-aligned size is even too.
-        return fit with { Width = fit.Width & ~3, Height = fit.Height & ~3 };
+        RdpFit aligned = fit with { Width = fit.Width & ~3, Height = fit.Height & ~3 };
+        if (RdpTrace.Path is not null)
+        {
+            (int controlWidth, int controlHeight) = _control.DesktopSize;
+            RdpTrace.Write(
+                $"fit {aligned.Width}x{aligned.Height} dip={ActualWidth:0.##}x{ActualHeight:0.##} " +
+                $"control={controlWidth}x{controlHeight} {LayoutChain()}");
+        }
+
+        return aligned;
+    }
+
+    /// <summary>The control's desktop size matches the fit, or it cannot report one yet.</summary>
+    private bool ControlMatches(RdpFit fit)
+    {
+        (int width, int height) = _control.DesktopSize;
+        return (width == 0 && height == 0) || (width == fit.Width && height == fit.Height);
+    }
+
+    /// <summary>The visual ancestors' sizes, for a fit that does not match the tab's layout.</summary>
+    private string LayoutChain()
+    {
+        var parts = new List<string>();
+        for (DependencyObject? node = this; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is FrameworkElement element)
+            {
+                parts.Add(string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"{element.GetType().Name}={element.ActualWidth:0.##}x{element.ActualHeight:0.##}"));
+            }
+        }
+
+        return string.Join(" <- ", parts);
     }
 
     private string ConnectedStatus()

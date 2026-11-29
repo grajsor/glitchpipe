@@ -21,6 +21,56 @@ using Microsoft.Terminal.Wpf;
 
 namespace Ssh.App;
 
+/// <summary>
+/// Mouse messages the app posts itself: <c>PostPick</c>'s synthetic
+/// double-click (a Shift+click's pick). An overlay ignores these, so a
+/// terminal gesture still in flight cannot close a drawer or card it opened.
+/// An external mouse message clears the list, so a real click is never
+/// mistaken for one.
+/// </summary>
+internal static class PostedMouse
+{
+    private static readonly object Gate = new();
+    private static readonly List<(IntPtr Hwnd, int Message, IntPtr WParam, IntPtr LParam)> Recent = [];
+
+    public static void Posted(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam)
+    {
+        lock (Gate)
+        {
+            Recent.Add((hwnd, message, wParam, lParam));
+            if (Recent.Count > 16)
+            {
+                Recent.RemoveAt(0);
+            }
+        }
+    }
+
+    public static void Clear()
+    {
+        lock (Gate)
+        {
+            Recent.Clear();
+        }
+    }
+
+    public static bool IsPosted(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam)
+    {
+        lock (Gate)
+        {
+            foreach ((IntPtr Hwnd, int Message, IntPtr WParam, IntPtr LParam) entry in Recent)
+            {
+                if (entry.Hwnd == hwnd && entry.Message == message &&
+                    entry.WParam == wParam && entry.LParam == lParam)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+}
+
 /// <summary>One tab: connect row, message line, terminal card and status line.</summary>
 [SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
     Justification = "SessionView is disposed through DisposeSession by its owning tab.")]
@@ -116,6 +166,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private int _gestureClicks;
     private int _lastDownTime;
     private IntPtr _lastDownPoint;
+    private bool _lastGestureWasClick;
     private IntPtr _gestureStart;
 
     public SessionView()
@@ -2200,21 +2251,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         PostPick(WmLButtonUp, (IntPtr)(keys & ~MkLButton), point);
         PostPick(WmLButtonDown, (IntPtr)keys, point);
         PostPick(WmLButtonUp, (IntPtr)(keys & ~MkLButton), point);
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, CopySelection);
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => CopySelection("double-click-pick"));
     }
 
     private void PostPick(int message, IntPtr wParam, IntPtr lParam)
     {
+        PostedMouse.Posted(_terminalHwnd, message, wParam, lParam);
         _pickMessages.Enqueue((message, wParam, lParam));
         _ = PostMessage(_terminalHwnd, message, wParam, lParam);
     }
 
     /// <summary>Reads the on-screen selection without clearing it.</summary>
-    private void CopySelection()
+    private void CopySelection(string why)
     {
         if (_terminal is not null)
         {
-            CopyText(TerminalNative.GetSelection(_terminal));
+            CopyText(TerminalNative.GetSelection(_terminal), why);
         }
     }
 
@@ -2231,24 +2283,45 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        CopyText(TerminalNative.TakeSelection(_terminal));
+        CopyText(TerminalNative.TakeSelection(_terminal), "right-press-selection");
         return true;
     }
 
-    private static void CopyText(string? text)
+    private static void CopyText(string? text, string why)
     {
         if (string.IsNullOrEmpty(text))
         {
             return;
         }
 
+        TraceClipboardWrite(text.Length, why);
         try
         {
             Clipboard.SetText(text);
+            TraceGesture($"copy-done why={why}");
         }
         catch (ExternalException)
         {
             // Another process holds the clipboard; the text is simply not copied.
+        }
+    }
+
+    private static void TraceClipboardWrite(int length, string why)
+    {
+        if (Environment.GetEnvironmentVariable("SSH_CLIPBOARD_TRACE") is not { Length: > 0 } path)
+        {
+            return;
+        }
+
+        try
+        {
+            File.AppendAllText(path, $"{DateTime.UtcNow:O} length={length} why={why}\n");
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
         }
     }
 
@@ -2262,6 +2335,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         if (_session is null)
         {
+            TracePaste("no-session", 0);
             return;
         }
 
@@ -2270,6 +2344,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             if (!Clipboard.ContainsText())
             {
+                TracePaste("no-text", 0);
                 return;
             }
 
@@ -2277,15 +2352,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
         catch (ExternalException)
         {
+            TracePaste("clipboard-locked", 0);
             return;
         }
 
         if (text.Length == 0)
         {
+            TracePaste("empty", 0);
             return;
         }
 
         string filtered = PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste);
+        TracePaste("text", filtered.Length);
         if (PasteFilter.NeedsConfirmation(filtered))
         {
             (double mib, int lines) = PasteFilter.SizeOf(filtered);
@@ -2450,8 +2528,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// </summary>
     private void FilterTerminalMessage(ref MSG msg, ref bool handled)
     {
+        bool keyMessage = msg.message is WmKeyDown or WmKeyUp or WmChar or WmSysKeyDown or WmSysKeyUp or WmSysChar;
+        int before = keyMessage && KeyTracePath is not null ? ScrolledBack() : 0;
         if (handled || msg.hwnd != _terminalHwnd)
         {
+            if (keyMessage)
+            {
+                TraceTerminalKey("filter", msg, handled ? "handled-elsewhere" : "other-window", before, before);
+            }
+
             return;
         }
 
@@ -2470,6 +2555,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 handled = true;
                 Paste();
+                TraceTerminalKey("filter", msg, "handled-paste", before, ScrolledBack());
             }
 
             // Tab is the shell's (completion). Left to WPF, it is focus
@@ -2481,6 +2567,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 handled = true;
                 _bridge.Send(Keyboard.Modifiers == ModifierKeys.Shift ? "\u001b[Z" : "\t");
+                TraceTerminalKey("filter", msg, "handled-tab", before, ScrolledBack());
             }
 
             // The arrows and the navigation cluster are the shell's too. Left
@@ -2498,15 +2585,27 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                     (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) ==
                     (ModifierKeys.Control | ModifierKeys.Shift))
                 {
+                    TraceTerminalKey("filter", msg, "pass-tab-chord", before, ScrolledBack());
                     return;
                 }
 
                 handled = true;
                 _ = TranslateMessage(ref msg);
                 _ = DispatchMessage(ref msg);
+                TraceTerminalKey("filter", msg, "handled-arrow", before, ScrolledBack());
+            }
+
+            else
+            {
+                TraceTerminalKey("filter", msg, "pass", before, ScrolledBack());
             }
 
             return;
+        }
+
+        if (keyMessage)
+        {
+            TraceTerminalKey("filter", msg, "pass", before, ScrolledBack());
         }
 
         if (msg.message < WmMouseMove || msg.message > WmMouseWheel)
@@ -2514,7 +2613,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        if (_pickMessages.TryPeek(out var pick) && msg.message == pick.Message && msg.wParam == pick.WParam && msg.lParam == pick.LParam)
+        bool picked = _pickMessages.TryPeek(out var pick) &&
+            msg.message == pick.Message && msg.wParam == pick.WParam && msg.lParam == pick.LParam;
+        if (!picked)
+        {
+            PostedMouse.Clear(); // a real press must never match our own posted pick
+        }
+
+        TracePress(msg, picked);
+        if (picked)
         {
             _ = _pickMessages.Dequeue();
             return; // a generated click pair, let through
@@ -2627,8 +2734,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 bool copy = _gestureClicks >= 2 || Distance(point, _gestureStart) > drift;
                 if (copy)
                 {
-                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, CopySelection);
+                    string why = $"mouse-up copy=True clicks={_gestureClicks} drift={drift} distance={Distance(point, _gestureStart)}";
+                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => CopySelection(why));
                 }
+
+                TraceGesture(
+                    $"mouse-up copy={copy} clicks={_gestureClicks} drift={drift} " +
+                    $"distance={Distance(point, _gestureStart)} shift={shiftGesture}");
 
                 if (shiftGesture && _gestureClicks == 1 && Distance(point, _gestureStart) <= drift)
                 {
@@ -2649,6 +2761,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                         Dispatcher);
                 }
 
+                _lastGestureWasClick = Distance(point, _gestureStart) <= drift;
                 return;
         }
     }
@@ -2670,8 +2783,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private int CountClicks(MSG msg, bool doubleClick)
     {
+        // A double-click needs a previous click, not just a second press within
+        // the interval: a drag may end where it began and must not turn the
+        // next press into a double-click (it would copy at the new drift).
         int clicks = doubleClick ||
-            (unchecked(msg.time - _lastDownTime) <= GetDoubleClickTime() &&
+            (_lastGestureWasClick &&
+             unchecked(msg.time - _lastDownTime) <= GetDoubleClickTime() &&
              Distance(msg.lParam, _lastDownPoint) <= AppSettings.Current.ClickDriftPixels)
             ? _gestureClicks + 1
             : 1;
@@ -2774,8 +2891,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     private const int WmKeyDown = 0x100;
+    private const int WmKeyUp = 0x101;
     private const int WmChar = 0x102;
     private const int WmSysKeyDown = 0x104;
+    private const int WmSysKeyUp = 0x105;
+    private const int WmSysChar = 0x106;
     private const int WmPaste = 0x302;
     private const int WmMouseMove = 0x200;
     private const int WmLButtonDown = 0x201;
@@ -2833,6 +2953,166 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     [DllImport("user32.dll")]
     private static extern int GetDoubleClickTime();
+
+    private static readonly string? PressTracePath =
+        Environment.GetEnvironmentVariable("SSH_PRESS_TRACE") is { Length: > 0 } path ? path : null;
+
+    /// <summary>
+    /// One line for every mouse message the terminal filter sees when
+    /// <c>SSH_PRESS_TRACE</c> is set: the window class and parent chain that
+    /// produced it, message times, extra info, and whether our own PostPick
+    /// claimed it. It names the producer of a late press (2026-11-28).
+    /// </summary>
+    private static void TracePress(MSG msg, bool picked)
+    {
+        if (PressTracePath is null)
+        {
+            return;
+        }
+
+        var chain = new System.Text.StringBuilder();
+        for (IntPtr hwnd = msg.hwnd; hwnd != IntPtr.Zero; hwnd = GetParent(hwnd))
+        {
+            if (chain.Length > 0)
+            {
+                chain.Append(" <- ");
+            }
+
+            chain.Append(CultureInfo.InvariantCulture, $"0x{hwnd:X} '{ClassName(hwnd)}'");
+        }
+
+        string line = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{DateTime.Now:O} win={GetTickCount()} time={msg.time} msg=0x{msg.message:X4} w={(long)msg.wParam} l={(long)msg.lParam} extra=0x{(long)GetMessageExtraInfo():X} picked={picked} pid={Environment.ProcessId} chain={chain}");
+        try
+        {
+            File.AppendAllText(PressTracePath, line + "\n");
+        }
+        catch (IOException)
+        {
+            // A trace that cannot be written must not break the terminal.
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static readonly string? KeyTracePath =
+        Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } keyTrace ? keyTrace : null;
+
+    /// <summary>
+    /// One line for each key or char message the terminal filter sees, with the
+    /// app's decision and the control's scroll position before and after it.
+    /// Text is never logged; a char is a code point only when it is a control
+    /// character.
+    /// </summary>
+    private static void TraceTerminalKey(string source, MSG msg, string decision, int before, int after)
+    {
+        if (KeyTracePath is null)
+        {
+            return;
+        }
+
+        string kind = msg.message switch
+        {
+            WmKeyDown => "keydown",
+            WmKeyUp => "keyup",
+            WmChar => "char",
+            WmSysKeyDown => "syskeydown",
+            WmSysKeyUp => "syskeyup",
+            WmSysChar => "syschar",
+            _ => $"msg=0x{msg.message:X4}",
+        };
+        string what = kind is "char" or "syschar"
+            ? ((int)(long)msg.wParam) switch
+            {
+                int c when c < 0x20 => $"char=0x{c:X2}",
+                _ => "char=printable",
+            }
+            : $"key=0x{(long)msg.wParam:X2}";
+        AppendKeyTrace(string.Create(
+            CultureInfo.InvariantCulture,
+            $"{DateTime.Now:O} {source} {kind} {what} decision={decision} scrolled={before}->{after} hwnd=0x{msg.hwnd:X}"));
+    }
+
+    private static void TraceWpfKey(KeyEventArgs e, string decision, int before, int after)
+    {
+        if (KeyTracePath is null)
+        {
+            return;
+        }
+
+        AppendKeyTrace(string.Create(
+            CultureInfo.InvariantCulture,
+            $"{DateTime.Now:O} wpf key={e.Key} decision={decision} scrolled={before}->{after}"));
+    }
+
+    private void TracePaste(string decision, int length)
+    {
+        if (KeyTracePath is null)
+        {
+            return;
+        }
+
+        AppendKeyTrace(string.Create(
+            CultureInfo.InvariantCulture,
+            $"{DateTime.Now:O} paste decision={decision} length={length} scrolled={ScrolledBack()}"));
+    }
+
+    private static void AppendKeyTrace(string line)
+    {
+        try
+        {
+            File.AppendAllText(KeyTracePath!, line + "\n");
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private int ScrolledBack() => _terminal is null ? 0 : TerminalNative.ScrolledBack(_terminal);
+
+    private static string ClassName(IntPtr hwnd)
+    {
+        var name = new char[256];
+        int length = GetClassName(hwnd, name, name.Length);
+        return new string(name, 0, Math.Max(0, length));
+    }
+
+    /// <summary>The mouse-up decision, after the copy if any; the click-drift test waits for it.</summary>
+    private static void TraceGesture(string text)
+    {
+        if (PressTracePath is null)
+        {
+            return;
+        }
+
+        try
+        {
+            File.AppendAllText(PressTracePath, $"{DateTime.Now:O} gesture {text}\n");
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetParent(IntPtr hwnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, [Out] char[] name, int count);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetMessageExtraInfo();
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetTickCount();
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -3395,10 +3675,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private async void SessionView_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        int before = KeyTracePath is null ? 0 : ScrolledBack();
         if (_connecting && e.Key == Key.Escape)
         {
             e.Handled = true;
             _connectCancel?.Cancel();
+            TraceWpfKey(e, "handled-cancel", before, ScrolledBack());
             return;
         }
 
@@ -3408,13 +3690,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             e.Handled = true;
             if (e.Key == Key.C)
             {
-                CopySelection();
+                CopySelection("ctrl-shift-c");
             }
             else
             {
                 Paste();
             }
 
+            TraceWpfKey(e, e.Key == Key.C ? "handled-copy" : "handled-paste", before, ScrolledBack());
             return;
         }
 
@@ -3425,6 +3708,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             e.Handled = true;
             Zoom(step);
+            TraceWpfKey(e, "handled-zoom", before, ScrolledBack());
             return;
         }
 
@@ -3433,6 +3717,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (e.Key != Key.Enter || IsConnected || _connecting || Keyboard.FocusedElement is Button or CheckBox or TextBox { AcceptsReturn: true } ||
             !FormPanel.IsKeyboardFocusWithin)
         {
+            TraceWpfKey(e, "pass", before, ScrolledBack());
             return;
         }
 
@@ -3440,10 +3725,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             TerminalCombo.IsDropDownOpen || FormFolder.IsDropDownOpen || FontCombo.IsDropDownOpen || CompressionCombo.IsDropDownOpen ||
             UserModeCombo.IsDropDownOpen || JumpCombo.IsDropDownOpen)
         {
+            TraceWpfKey(e, "pass-dropdown", before, ScrolledBack());
             return;
         }
 
         e.Handled = true;
+        TraceWpfKey(e, "handled-connect", before, ScrolledBack());
         _ = await ConnectAsync();
     }
 

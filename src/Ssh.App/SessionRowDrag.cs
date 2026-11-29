@@ -105,6 +105,7 @@ public sealed class SessionRowDrag
             _session = session;
             _start = e.GetPosition(_tree);
             _target = session.Folder;
+            DragTrace.Write($"row press name={session.Name} left={Mouse.LeftButton} captured={Mouse.Captured} start={_start}");
         }
     }
 
@@ -116,6 +117,7 @@ public sealed class SessionRowDrag
         }
 
         Point point = e.GetPosition(_tree);
+        DragTrace.Write($"row move point={point} left={Mouse.LeftButton} captured={Mouse.Captured}");
         if (!_dragging)
         {
             if (Math.Abs(point.Y - _start.Y) <= SystemParameters.MinimumVerticalDragDistance &&
@@ -169,6 +171,7 @@ public sealed class SessionRowDrag
         _noFolderBar.Visibility = Visibility.Visible;
         _scrollTimer.Start();
         _ = _tree.CaptureMouse();
+        DragTrace.Write($"row begin capture={_tree.IsMouseCaptured} left={Mouse.LeftButton} bar={_noFolderBar.Visibility}/{_noFolderBar.IsVisible}");
     }
 
     private void Follow(Point point)
@@ -341,6 +344,8 @@ public sealed class SessionRowDrag
             return;
         }
 
+        DragTrace.Write($"row release dragging={_dragging} left={Mouse.LeftButton}");
+
         if (!_dragging)
         {
             _pressed = false;
@@ -359,6 +364,8 @@ public sealed class SessionRowDrag
 
     private void OnLostCapture(object sender, MouseEventArgs e)
     {
+        DragTrace.Write($"row lost capture source={e.OriginalSource} dragging={_dragging} left={Mouse.LeftButton}");
+
         // Before a drag, a lost capture ends the press. Once dragging, only the
         // tree's own loss (Alt+Tab, the window going away) cancels it: a row
         // that loses the capture when the tree takes it must not stop the

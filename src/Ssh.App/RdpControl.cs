@@ -218,6 +218,23 @@ public sealed class RdpControl : AxHost
         }
     }
 
+    /// <summary>The control's reported desktop size, or (0,0) when it cannot answer yet.</summary>
+    public (int Width, int Height) DesktopSize
+    {
+        get
+        {
+            try
+            {
+                dynamic ocx = Ocx();
+                return (ToInt(ocx.DesktopWidth), ToInt(ocx.DesktopHeight));
+            }
+            catch (Exception ex) when (ex is COMException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+            {
+                return (0, 0);
+            }
+        }
+    }
+
     /// <summary>
     /// Sets the remote resolution on the live session. False means this session
     /// cannot resize in place (no display-control channel): call

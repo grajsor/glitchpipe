@@ -232,9 +232,26 @@ assertions fail; see [Machines](#machines). A disconnected one fails the
 native-dialog tests. Tests only see public types: there is no
 `InternalsVisibleTo`, so a type a test needs is public.
 
+File dialogs: `SaveAsAsync` and `PickKeyAsync` type the name into the box — select
+all with `EM_SETSEL`, then one posted `WM_CHAR` per character to the box's edit
+window (the edit a combo box hosts, when the box is one) — and commit it with
+**Enter in the name box**, which the dialog's own message loop turns into its
+Save or Open button. Typing raises the edit notifications that update the
+dialog's own copy of the name; setting the value through UI Automation does not
+do that on the build VM's Windows 11 26300, which saved its own default name
+instead (2026-11-29). Clicking Open or Save through UI Automation takes the
+list's selected item instead of the typed name on build 26300 (measured
+2026-11-28: Open picked the highlighted `id_ed25519.pub`), and a posted
+`WM_COMMAND IDOK` is ignored by the build VM's 26300. Enter commits the box on
+both builds. `SaveAsAsync` waits for the file; when it does not appear, the
+timeout names any new or changed file in the target folder, the user's
+Documents and the repo's `tests\sshd\out`, plus the folder the dialog was
+showing when that could be read. `PickKeyAsync` fails unless the app shows the
+picked path.
+
 ### Gate timings
 
-`.\build.ps1 -Acceptance -Full` with 100 acceptance and 551 unit/live tests,
+`.\build.ps1 -Acceptance -Full` with 105 acceptance and 553 unit/live tests,
 hands off. Add a row when a machine or the fixture changes, so the times
 compare like with like. The totals are `build.ps1`'s phase table. The overlap
 column is the `tests (overlap)` phase where it was recorded, otherwise the
@@ -245,13 +262,17 @@ and finishes first).
 |---|---|---|---|---|---|---|
 | WSL box (locked) | WSL | `2e57a36` | 11.0 s | 360.4 s phase | 54.1 s | 428.5 s, 427.0 s |
 | WSL box (locked) | container `FIXTURE_HOST` | `d6ecb1d`–`b9ee783` | 10.9–11.0 s | acceptance 5 m 47–50 s; unit/live 55 s–1 m 02 s behind it | 49–50 s | 417.0, 415.9, 421.8, 421.6 s |
+| WSL box (locked) | container `FIXTURE_HOST` | `db10e6c` | 11.6 s | acceptance 6 m 21.6 s (381.6 s phase); unit/live 57 s behind it | 54.6 s | 455.8 s |
+| Build VM `build-vm` (unlocked) | container `FIXTURE_HOST` | `db10e6c` | 16.4 s | acceptance 12 m 44 s (768.6 s); unit/live 1 m 05 s behind it | not run (an earlier phase failed) | 819.3 s, one failure |
+| WSL box (locked) | container `FIXTURE_HOST` | `e714be3` | 11.7 s | acceptance 6 m 18 s (379.7 s phase); unit/live 57 s behind it | 54.9 s | 454.3 s |
 
-Known intermittent failure: in one of the four container gates,
-`Rdp_opens_a_saved_session_and_fits_the_tab` and
-`Rdp_a_resize_while_connecting_is_fitted_once_connected` failed
-`no stable rdp size` (the app reported `1080×708`, where a stable run settles
-at `1080×676`). Both pass alone and in the other gates; the cause is not yet
-found.
+The build VM's overlap phase is about twice the WSL box's, spread across the
+suite: the slowest acceptance test was 30.5 s, then 24.7, 24.5 and 22.8 s.
+
+The 32 px RDP-size difference in earlier container gates is fixed: an in-place
+resize accepted before the logon could be left unapplied while the view marked
+the unchanged fit as done; the logon now retries it when the control still
+reports the old desktop (`resize control-stale` in the trace).
 
 ### The fixture
 
@@ -305,15 +326,66 @@ is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent` pipe, or none).
 The clipboard is snapshotted around the tests that use it.
 
 Modifier chords (`Ctrl+Shift+T`, `Ctrl+Shift+V`, `Ctrl+Shift+PageUp/PageDown`)
-are pressed by `AppDriver.ChordAsync` without OS input: the test thread is
-attached to the app UI thread with `AttachThreadInput`, its keyboard state is
-set to the modifiers, the key is posted to the window that has the focus while
-attached (the terminal when it has it), and the state and attachment are
-always cleared in `finally`. `HoldModifiersAsync` exposes the same held-state
-window for a gesture such as a Shift+double-click; `ModifiersClear` proves the
-state was released. `Ctrl+Shift+PageUp/PageDown` are deliberately left
-unhandled by the terminal's navigation-key filter so WPF sees them. This works
-on the locked desktop; no `SendInput` or `keybd_event` is used.
+are pressed by `AppDriver.ChordAsync` without OS input: one dedicated thread
+attaches to the app UI thread with `AttachThreadInput`, sets its keyboard state,
+posts the key-down and key-up to the window that has the focus (the terminal
+when it has it), and keeps the modifiers set until the caller's `until`
+condition says the app handled the key. Before the chord key it also posts the
+modifier keys themselves to that window: the app's thread filter sees a chord
+before WPF's input manager has refreshed its modifier state, and the posted
+modifier messages make that state current. It then posts a marker message after
+the chord key and every modifier key-up (a modifier alone included), waits for
+the app's `chord-marker` trace line, and sends a synchronous `WM_NULL` to the
+app window: every message the chord posted has been drained, key-ups included,
+before the state is reset and the attachment is dropped. All of that stays on
+that thread: an `await` between the attach and the post can resume on another
+pool thread, where the keyboard state and the attachment do not exist.
+`HoldModifiersAsync` takes the same shape for a synchronous gesture (the
+Shift+double-click test uses `Term.DoubleClickNow`) and waits for its own
+condition (the clipboard change). `ModifiersClear` proves the state was
+released. `Ctrl+Shift+PageUp/PageDown` are deliberately left unhandled by the
+terminal's navigation-key filter so WPF sees them. This works on the locked
+desktop; no `SendInput` or `keybd_event` is used.
+
+The app records why a drawer, card or sheet last closed (`explicit`, `Escape`,
+`press in the window`, `press in the terminal (WM_LBUTTONDOWN hwnd 0x…)`, the
+window moving, resizing, minimizing or being deactivated) on the `Saved
+sessions` button's HelpText; `AppDriver.LastOverlayCloseReason` reads it, and
+the drawer and settings-card waiters put it in their timeout message. A press
+the app posted itself — `PostPick`'s synthetic double-click pick — never closes
+an overlay; the app marks those and the overlay excludes them by origin, not by
+their arrival time. A card also closes on a press the window's thread filter
+sees but WPF's input provider ignores (a posted press while the real pointer is
+elsewhere); the message is not consumed, so the click still acts.
+`SSH_PRESS_TRACE=<file>` writes every mouse message the terminal's thread filter
+sees (message, window class and parent chain, times, extra info, and whether
+PostPick claimed it), each mouse-up's decision (`gesture mouse-up copy=… clicks=…
+drift=… distance=…`), each completed copy (`gesture copy-done why=…`), and each
+overlay's open and window-press decision, which is how a late press's producer
+is named. `SSH_CLIPBOARD_TRACE=<file>` records every clipboard write with its
+length and that same reason, never its text; the click-drift test reads both to
+wait for the gesture instead of a fixed delay.
+
+A chord that does nothing says what it saw: `AppDriver.LastChordDiagnostics`,
+which every chord timeout in the acceptance tests appends, names the test and
+app threads, whether `AttachThreadInput` and `SetKeyboardState` succeeded, the
+key state read back on the attached thread, the target and focused window, the
+marker, and whether the key reached the app. `SSH_KEY_TRACE` logs every key-down
+and the chord marker; it also logs each terminal key/char message's decision
+(`handled-…`, `pass`, `other-window`) with the control's `ScrolledBack` before
+and after, each WPF key handler decision, and each paste's decision and payload
+length. `SSH_KEY_TRACE_DIR=<dir>` keeps each app's trace as `<test>-<n>.txt`
+there instead of the test folder, so a failed gate keeps it; the driver sets it
+only when the test process has it.
+
+Posted drags: the driver posts to the app's topmost top-level window at the
+press point (a drawer row's popup, not the main window under it), attaches the
+test thread to the app UI thread and gives that window the mouse capture. WPF
+treats a posted press with no capture and the real pointer elsewhere as
+spurious, so without the capture no pill or row ever sees the press.
+`SSH_DRAG_TRACE=<file>` logs every press, move, drag begin and lost capture with
+the capture and `Mouse.LeftButton` state, so a drag that never starts says which
+step it lost.
 
 `SSH_TEST_CRASH=ui|task|thread` makes the app fail on purpose one second after
 the window appears (the crash-report tests). The `SSH_*` variables are
@@ -332,6 +404,11 @@ code can already read or replace those files.
 | `SSH_FIXTURE_DIRECT=1` | a test host that cannot start WSL: the fixture is started beforehand, and only the scripts that report state work, over the fixture's SSH port; `rdp_end.sh` and `ssh_kill.sh` need real `wsl.exe` |
 | `SSH_FIXTURE_UP=1` | build.ps1 sets it once it has checked the fixture, so the acceptance class does not run `up.sh` again |
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
+| `SSH_PRESS_TRACE=<file>` | appends every mouse message the terminal filter sees (message, window class and parent chain, times, extra info, whether the app's own `PostPick` claimed it), every mouse-up decision, every completed copy, and each overlay's open and window-press decision |
+| `SSH_CLIPBOARD_TRACE=<file>` | appends every clipboard write's length and reason (never the text) |
+| `SSH_KEY_TRACE=<file>` | appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, and each terminal/WPF key or char decision with `ScrolledBack` before and after |
+| `SSH_KEY_TRACE_DIR=<dir>` | when the test process has it, every app's key trace is `<dir>\<test>-<n>.txt` instead of the test folder, so it survives the test |
+| `SSH_DRAG_TRACE=<file>` | appends every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 
 A run that is killed skips that cleanup: remove the leftovers with
 `cmdkey /list`, deleting only the `ssh-test-` targets.

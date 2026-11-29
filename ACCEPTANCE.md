@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 84 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 100, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 89 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 105, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -25,10 +25,11 @@ $env:SSH_FIXTURE_REMOTE = 'root@<container>'
 ```
 
 The two tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
-`Drawer_drags_sessions_between_folders`) are skipped (Inconclusive, with the
-reason) when the posted drag never starts: posted mouse input does not reach a
-locked desktop, and often missed the development machine's too. Once a drag
-starts, it is checked in full. The drags are on the "By hand" list either way.
+`Drawer_drags_sessions_between_folders`) give the app's window the mouse capture
+a posted press needs and post to the popup the element is in. A drag that still
+never starts (a locked desktop, where posted mouse input does not reach the
+app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
+checked in full. The drags are on the "By hand" list either way.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -170,9 +171,12 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The form's key field lists `default` and the `id_*` files (not `.pub`); a picked key is saved; password auth forgets it | `Connect_form_key_field_lists_default_and_keys` |
 | Duplicate at 100 sessions says `100 saved sessions is the limit` in the drawer's message line | `Drawer_row_menu_acts` |
 | A click in the drawer's row menu or in the settings card's drop-down keeps the drawer or the card open (they are popup windows of their own) | `Clicks_in_the_drawers_menus_and_the_cards_drop_downs_keep_them_open` |
+| A settings card opened right after a terminal double-click stays open (the app's own pick is ignored by origin); a press made after it opened closes it; the last close reason is readable | `A_card_opened_after_a_terminal_double_click_stays_open` |
+| A card opened 2 s after a terminal double-click stays open: the origin filter needs no timing window | `A_card_opened_two_seconds_after_a_terminal_double_click_stays_open` |
+| A click in the main window outside the settings card closes it with `press in the window`, including a posted press WPF's input provider would ignore | `A_click_in_the_window_outside_a_card_closes_it` |
 | A drag let go anywhere but a row or the no-folder bar (the empty space below the rows, the footer, the terminal) moves nothing; the bar, or a session without a folder, takes it out of its folder | `SessionTreeTests.Letting_go_outside_the_tree_moves_nothing`, `SessionTreeTests.The_no_folder_bar_takes_a_session_out_of_its_folder`, `Drawer_drags_sessions_between_folders` |
 | A drag held within 40 DIP of the drawer list's top or bottom edge scrolls it a row at a time, faster deeper in (150 ms to 40 ms a row); not between the zones or off the list | `SessionRowDragTests` |
-| Dragging in the drawer: a row onto a header moves it; released where it started or below the rows, nothing moves; onto the no-folder bar (shown only during a drag), it leaves its folder. Skipped when the posted drag never starts (a locked desktop) | `Drawer_drags_sessions_between_folders` |
+| Dragging in the drawer: a row onto a header moves it; released where it started or below the rows, nothing moves; onto the no-folder bar (shown only during a drag), it leaves its folder. The posted drag captures the drawer's popup; skipped when it still never starts (a locked desktop) | `Drawer_drags_sessions_between_folders` |
 | Open uses the session's key, terminal and tab rules; a password is still asked; reconnect keeps the terminal type | `Opening_a_session_connects_with_its_settings` |
 | Folders in the drawer: create, collapse, move, rename, merge, ungroup | `Drawer_folders_create_move_rename_and_ungroup` |
 | The drawer's filter matches words over name, folder, host and user; a folder without matches hides, a collapsed one with a match opens, clearing restores the collapse state; `no session matches “zzz”` | `Drawer_filter_narrows_the_tree` |
@@ -188,9 +192,10 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | An encrypted key the agent holds signs through the agent, without its passphrase, as ssh(1); only that key, and no agent costs no wait | `AgentKeyMatchTests`, `An_encrypted_key_in_the_agent_connects_without_its_passphrase` |
 | PuTTY sessions: every setting mapped, defaults, `user@host`, other protocols refused, notes, escaped names and lists, the registry read | `PuttyImportTests`, `Import_from_putty` |
 | SecureCRT sessions: every setting, folders, the global key, `.pub` and `${…}` paths, a missing key's fallback, auth order, session firewall as jump host, RDP sessions with their settings/port/notes, refusals and notes | `SecureCrtImportTests`, `Import_from_securecrt` |
-| Export and import through the dialogs: jump note, passphrase rules, a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved` | `Export_and_import_a_file_with_its_passwords` |
+| Export and import through the dialogs: jump note, passphrase rules, a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved`; a Save As or Browse dialog opened from a sheet is above it | `Export_and_import_a_file_with_its_passwords` |
 | The import's 100 limit | `Import_limit_refuses_over_100` |
 | `settings.json` round-trips; a bad file means the defaults; font, size and keepalive limits; only monospace families; the tab title, tab font and width default, round-trip as words, and an unknown one means the defaults | `AppSettingsTests` |
+| The settings message after Save is on its own row: it does not overlap the scrollback field and sits below the Save button | `The_settings_saved_message_has_its_own_row` |
 
 ## Terminal
 
@@ -218,7 +223,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A terminal `ESC[6n` report leaves a scrolled-back view where it was, while a posted typed key snaps | `A_terminal_report_does_not_pull_the_view_down` |
 | With mouse reporting on, a plain double-click goes to the program, Shift+double-click selects `gamma` without a report, and the held Shift is released | `Mouse_reporting_double_click_goes_to_the_program_and_shift_selects` |
 | A paste over 1 MiB or 100,000 lines needs confirmation; the size and lines are reported, Cancel sends nothing, and Paste delivers all 2 MiB to the shell's `wc -c` | `A_huge_paste_asks_first`, `PasteFilterTests` |
-| The driver can press modifier chords without OS input, targeting the focused terminal; `Ctrl+Shift+PageDown/PageUp` moves the active tab from the terminal | `A_chord_reaches_the_app_without_os_input`, `Tabs_move_with_ctrl_shift_page_keys` |
+| The driver can press modifier chords without OS input, targeting the focused terminal; `Ctrl+Shift+PageDown/PageUp` moves the active tab from the terminal; a chord that does nothing names its attach/state/focus/key evidence | `A_chord_reaches_the_app_without_os_input`, `Tabs_move_with_ctrl_shift_page_keys` |
 | Agent forwarding is scoped to the session key by default; `every key in the agent` needs forwarding and is saved; the server sees one key or none; a slow agent never holds up the connection (the proxy answers off SSH.NET's receive thread) | `Agent_forwarding_is_scoped_unless_every_key_is_chosen`, `LiveTests.A_scoped_agent_offers_only_the_sessions_key`, `A_key_file_login_scoped_offers_nothing_the_agent_lacks`, `ScopedAgentTests` |
 | Mode tracking (mouse, SGR, bracketed paste, alternate screen), mouse encodings, UTF-8 split across reads, the paste filter; a bounded parameter buffer and a colour fast path | `TerminalBridgeTests` (`A_long_parameter_run_is_bounded`, `A_colour_sequence_is_not_buffered`, `A_long_DECSET_is_dropped_whole`) |
 | Activity is signalled once per transition, for text printed on the normal screen only: a flood raises one event, alternate-screen redraws and the app's own text raise none, a chunk that switches screens counts only its normal-screen text, and a tab being watched raises nothing until it is left | `TerminalBridgeTests` (`Normal_screen_output_signals_activity_once`, `A_tab_being_watched_raises_nothing_until_it_is_left`, `Alternate_screen_output_is_not_activity`, `A_chunk_that_switches_screens_counts_only_text_on_the_normal_one`, `The_apps_own_text_is_not_activity`) |
