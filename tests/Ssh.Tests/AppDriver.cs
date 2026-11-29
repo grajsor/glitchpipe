@@ -736,7 +736,7 @@ internal sealed class AppDriver : IAsyncDisposable
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
             new PropertyCondition(AutomationElement.AutomationIdProperty, "1148")))
             ?? throw new InvalidOperationException("the file dialog has no file name box");
-        ((ValuePattern)name.GetCurrentPattern(ValuePattern.Pattern)).SetValue(path);
+        await TypeFileNameAsync(name, path);
         await CommitDialogAsync(name);
         await WaitAsync(() => Dialog() is null, TimeSpan.FromSeconds(10), "the file dialog to close");
 
@@ -751,46 +751,209 @@ internal sealed class AppDriver : IAsyncDisposable
     public async Task SaveAsAsync(string path, string button)
     {
         string directory = Path.GetDirectoryName(path) ?? Directory_;
-        string[] before = Directory.Exists(directory) ? Directory.GetFiles(directory) : [];
+        string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        string fixtureOut = Path.Combine(FixtureHost.RepoRoot, "tests", "sshd", "out");
+        string[] watched = [directory, documents, fixtureOut];
+        Dictionary<string, FileStamp> before = SnapshotFiles(watched);
         Invoke(button);
         AutomationElement dialog = await WaitDialogAsync(TimeSpan.FromSeconds(10));
         await AssertDialogOnTopAsync(dialog);
         AutomationElement name = await FileNameBoxAsync(dialog, "1001");
-        // The dialog fills in its own default name a moment after the box
-        // appears; set ours until it holds (seen on a slower VM, 2026-11-28),
-        // so Save never takes the default.
-        var value = (ValuePattern)name.GetCurrentPattern(ValuePattern.Pattern);
-        await WaitAsync(
-            () =>
+        await TypeFileNameAsync(name, path);
+        string folder = DialogFolder(dialog);
+        await CommitDialogAsync(name);
+
+        // A dialog that keeps its own default name, or ignores the typed name,
+        // must fail here naming what it did save instead. The app writes the
+        // file after the dialog closes, so wait for it.
+        try
+        {
+            await WaitAsync(() => Dialog() is null, TimeSpan.FromSeconds(10), "the save dialog to close");
+            await WaitAsync(() => File.Exists(path), TimeSpan.FromSeconds(10), $"the save dialog to save '{path}'");
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"{ex.Message}{WhereSaved(before, watched, folder)}", ex);
+        }
+    }
+
+    /// <summary>
+    /// Puts <paramref name="path"/> into a file dialog's name box the way a
+    /// user does: select all, then one posted <c>WM_CHAR</c> per character.
+    /// Typing raises the edit notifications that update the dialog's own copy
+    /// of the name; setting the value through UI Automation does not do that
+    /// on the build VM's Windows 11 26300, which saved its default name
+    /// instead (2026-11-29).
+    /// </summary>
+    private static async Task TypeFileNameAsync(AutomationElement nameBox, string path)
+    {
+        IntPtr edit = EditWindowOf(nameBox);
+        var value = (ValuePattern)nameBox.GetCurrentPattern(ValuePattern.Pattern);
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            _ = PostMessage(edit, EmSelectAll, 0, -1);
+            await Task.Delay(30);
+            foreach (char character in path)
             {
-                if (value.Current.Value != path)
+                if (!PostMessage(edit, WmChar, (nint)character, 1))
                 {
-                    value.SetValue(path);
-                    return false;
+                    throw new InvalidOperationException($"posting '{character}' to the file name box failed");
+                }
+            }
+
+            // Wait for the box to hold it, and keep holding it: a dialog that
+            // fills in its own default a moment later must not win.
+            try
+            {
+                await WaitAsync(() => value.Current.Value == path, TimeSpan.FromMilliseconds(600), "the typed file name");
+                await Task.Delay(200);
+                if (value.Current.Value == path)
+                {
+                    return;
+                }
+            }
+            catch (TimeoutException)
+            {
+                // The dialog replaced the text; select all and type again.
+            }
+        }
+
+        throw new TimeoutException(
+            $"the file name box did not keep '{path}'; it holds '{value.Current.Value}'");
+    }
+
+    /// <summary>
+    /// The window that takes the typed characters: the name box itself, or the
+    /// Edit a combo box hosts (the file name box is a combo box on some builds).
+    /// </summary>
+    private static IntPtr EditWindowOf(AutomationElement nameBox)
+    {
+        IntPtr own = new(nameBox.Current.NativeWindowHandle);
+        if (own != IntPtr.Zero && WindowClass(own) == "Edit")
+        {
+            return own;
+        }
+
+        IntPtr combo = own;
+        if (combo == IntPtr.Zero)
+        {
+            try
+            {
+                AutomationElement? parent = TreeWalker.ControlViewWalker.GetParent(nameBox);
+                if (parent is not null)
+                {
+                    combo = new IntPtr(parent.Current.NativeWindowHandle);
+                }
+            }
+            catch (ElementNotAvailableException)
+            {
+                // The dialog changed under us; the box's own handle follows.
+            }
+        }
+
+        if (combo != IntPtr.Zero)
+        {
+            IntPtr edit = FindWindowEx(combo, IntPtr.Zero, "Edit", null);
+            if (edit != IntPtr.Zero)
+            {
+                return edit;
+            }
+        }
+
+        return own != IntPtr.Zero
+            ? own
+            : throw new InvalidOperationException($"the file name box '{nameBox.Current.Name}' has no window");
+    }
+
+    /// <summary>The folder the dialog is showing, when its address bar exposes it.
+    /// Best effort: an empty string means it could not be read.</summary>
+    private static string DialogFolder(AutomationElement dialog)
+    {
+        try
+        {
+            foreach (AutomationElement edit in dialog.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit)).Cast<AutomationElement>())
+            {
+                if (edit.Current.AutomationId is "1001" or "1148")
+                {
+                    continue;
                 }
 
-                return true;
-            },
-            TimeSpan.FromSeconds(10),
-            "the file name in the save dialog");
-        await CommitDialogAsync(name);
-        await WaitAsync(() => Dialog() is null, TimeSpan.FromSeconds(10), "the save dialog to close");
+                if (edit.TryGetCurrentPattern(ValuePattern.Pattern, out object? pattern) &&
+                    ((ValuePattern)pattern).Current.Value is { Length: > 0 } text &&
+                    (text.Contains(@":\", StringComparison.Ordinal) || text.StartsWith(@"\\", StringComparison.Ordinal)))
+                {
+                    return text;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException)
+        {
+            // The dialog moved on; the saved-file evidence names the folder.
+        }
 
-        // A dialog that keeps its own default name, or ignores the text set
-        // through UI Automation, must fail here with what it did save instead.
-        // The app writes the file after the dialog closes, so wait for it.
-        await WaitAsync(
-            () => File.Exists(path) || (Directory.Exists(directory) && Directory.GetFiles(directory).Except(before).Any()),
-            TimeSpan.FromSeconds(10),
-            $"the save dialog to save '{path}'");
-        string other = Directory.Exists(directory)
-            ? Directory.GetFiles(directory).Except(before).FirstOrDefault() ?? string.Empty
-            : string.Empty;
-        Assert.IsTrue(
-            File.Exists(path),
-            other.Length > 0
-                ? $"the save dialog saved '{other}' instead of '{path}'"
-                : $"the save dialog did not save '{path}'");
+        return string.Empty;
+    }
+
+    private readonly record struct FileStamp(long Length, DateTime LastWriteUtc);
+
+    private static Dictionary<string, FileStamp> SnapshotFiles(IEnumerable<string> folders)
+    {
+        var files = new Dictionary<string, FileStamp>(StringComparer.OrdinalIgnoreCase);
+        foreach (string folder in folders)
+        {
+            foreach (string file in FilesOrNone(folder))
+            {
+                FileInfo info = new(file);
+                files[file] = new FileStamp(info.Length, info.LastWriteTimeUtc);
+            }
+        }
+
+        return files;
+    }
+
+    private static IEnumerable<string> FilesOrNone(string folder)
+    {
+        try
+        {
+            return Directory.Exists(folder) ? Directory.EnumerateFiles(folder) : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// The timeout's evidence: any new or changed file in the folders a wrong
+    /// save can land in, and the folder the dialog was showing.
+    /// </summary>
+    private static string WhereSaved(
+        IReadOnlyDictionary<string, FileStamp> before,
+        IReadOnlyList<string> folders,
+        string shown)
+    {
+        var changed = new List<string>();
+        foreach (string folder in folders)
+        {
+            foreach (string file in FilesOrNone(folder))
+            {
+                FileInfo info = new(file);
+                if (!before.TryGetValue(file, out FileStamp mark) ||
+                    mark.Length != info.Length ||
+                    mark.LastWriteUtc != info.LastWriteTimeUtc)
+                {
+                    changed.Add($"'{file}' ({info.LastWriteTimeUtc:yyyy-MM-dd HH:mm:ss} UTC)");
+                }
+            }
+        }
+
+        string seen = shown.Length > 0 ? $" · the dialog was in '{shown}'" : string.Empty;
+        return changed.Count > 0
+            ? $"{seen} · it wrote: {string.Join("; ", changed.Take(8))}"
+            : $"{seen} · no file was created or changed in {string.Join(", ", folders)}";
     }
 
     /// <summary>
@@ -811,6 +974,12 @@ internal sealed class AppDriver : IAsyncDisposable
         _ = PostMessage(hwnd, 0x0101, 0x0D, unchecked((nint)0xC01C0001)); // WM_KEYUP VK_RETURN
         await Task.Delay(30);
     }
+
+    private const uint EmSelectAll = 0x00B1; // EM_SETSEL
+    private const uint WmChar = 0x0102;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr childAfter, string? className, string? windowName);
 
     /// <summary>The file name box: id 1001 in a Save dialog, 1148 in an Open dialog.</summary>
     private static async Task<AutomationElement> FileNameBoxAsync(AutomationElement dialog, string automationId)

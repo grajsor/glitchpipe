@@ -232,15 +232,22 @@ assertions fail; see [Machines](#machines). A disconnected one fails the
 native-dialog tests. Tests only see public types: there is no
 `InternalsVisibleTo`, so a type a test needs is public.
 
-File dialogs: `SaveAsAsync` and `PickKeyAsync` set the name through UI
-Automation and commit it with **Enter in the name box**, which the dialog's own
-message loop turns into its Save or Open button. Clicking Open or Save through
-UI Automation takes the list's selected item instead of the text set through
-UI Automation on build 26300 (measured 2026-11-28: Open picked the highlighted
-`id_ed25519.pub`), and a posted `WM_COMMAND IDOK` is ignored by the build VM's
-26300. Enter commits the box on both builds. `SaveAsAsync` waits for the file
-and fails with the name actually saved; `PickKeyAsync` fails unless the app
-shows the picked path.
+File dialogs: `SaveAsAsync` and `PickKeyAsync` type the name into the box — select
+all with `EM_SETSEL`, then one posted `WM_CHAR` per character to the box's edit
+window (the edit a combo box hosts, when the box is one) — and commit it with
+**Enter in the name box**, which the dialog's own message loop turns into its
+Save or Open button. Typing raises the edit notifications that update the
+dialog's own copy of the name; setting the value through UI Automation does not
+do that on the build VM's Windows 11 26300, which saved its own default name
+instead (2026-11-29). Clicking Open or Save through UI Automation takes the
+list's selected item instead of the typed name on build 26300 (measured
+2026-11-28: Open picked the highlighted `id_ed25519.pub`), and a posted
+`WM_COMMAND IDOK` is ignored by the build VM's 26300. Enter commits the box on
+both builds. `SaveAsAsync` waits for the file; when it does not appear, the
+timeout names any new or changed file in the target folder, the user's
+Documents and the repo's `tests\sshd\out`, plus the folder the dialog was
+showing when that could be read. `PickKeyAsync` fails unless the app shows the
+picked path.
 
 ### Gate timings
 
