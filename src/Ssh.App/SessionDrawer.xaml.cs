@@ -769,7 +769,21 @@ public partial class SessionDrawer : UserControl
         }
 
         Reload();
+        FocusTree();
         SetMessage($"deleted {session.Name}", "Dim");
+    }
+
+    /// <summary>The tree or its selected row takes the keyboard back after a question.</summary>
+    private void FocusTree()
+    {
+        if (DrawerTree.SelectedItem is SessionTreeRow row &&
+            DrawerTree.ItemContainerGenerator.ContainerFromItem(row) is ListBoxItem item)
+        {
+            _ = item.Focus();
+            return;
+        }
+
+        _ = DrawerTree.Focus();
     }
 
     /// <summary>One write of the whole list; false shows why in the message line.</summary>
@@ -842,5 +856,6 @@ public partial class SessionDrawer : UserControl
         DrawerQuestion.Visibility = Visibility.Collapsed;
         DrawerMessage.Text = string.Empty;
         DrawerMessage.Foreground = (Brush)FindResource("Dim");
+        FocusTree();
     }
 }

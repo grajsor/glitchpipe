@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private bool _closeConfirmed;
     private bool _openingOverlay;
     private string _announcedQuestion = string.Empty;
+    private IInputElement? _focusBeforeAsk;
     private string _crashNoticed = string.Empty;
     private bool _rdpClipboardNoticed;
 
@@ -557,6 +558,10 @@ public partial class MainWindow : Window
         _onConfirm = onYes;
         _onCancel = onCancel;
         replaced?.Invoke();
+        if (ConfirmBar.Visibility != Visibility.Visible)
+        {
+            _focusBeforeAsk = Keyboard.FocusedElement;
+        }
         ConfirmText.Text = question;
         AutomationProperties.SetHelpText(ConfirmText, question);
         ConfirmYesButton.Content = yes;
@@ -589,7 +594,9 @@ public partial class MainWindow : Window
         _onConfirm = null;
         _onCancel = null;
         HideConfirm();
+        IInputElement? before = Keyboard.FocusedElement;
         onYes?.Invoke();
+        RestoreAskFocus(before);
     }
 
     private void ConfirmCancel_Click(object sender, RoutedEventArgs e)
@@ -598,7 +605,28 @@ public partial class MainWindow : Window
         _onConfirm = null;
         _onCancel = null;
         HideConfirm();
+        IInputElement? before = Keyboard.FocusedElement;
         onCancel?.Invoke();
+        RestoreAskFocus(before);
+    }
+
+    /// <summary>The action keeps a focus it moved inside this window; otherwise the question's before-focus comes back.</summary>
+    private void RestoreAskFocus(IInputElement? before)
+    {
+        IInputElement? after = Keyboard.FocusedElement;
+        if (!ReferenceEquals(after, before) &&
+            after is DependencyObject node &&
+            ReferenceEquals(Window.GetWindow(node), this))
+        {
+            return;
+        }
+
+        if (_focusBeforeAsk is UIElement { IsVisible: true, IsEnabled: true } element)
+        {
+            _ = element.Focus();
+            return;
+        }
+
         _active?.RefreshFocus();
     }
 

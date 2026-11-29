@@ -1161,7 +1161,11 @@ as leaving the page did. A missing or invalid file means the defaults.
   place, as SecureCRT (always the app's, so the remote never sees Esc+digit
   from them). Closing the last tab leaves a fresh one (the connect form,
   as `+` gives), asking first when it is connected; only the window's own
-  close (×, Alt+F4, the taskbar) quits the app, as in SecureCRT. A pill can be
+  close (×, Alt+F4, the taskbar) quits the app, as in SecureCRT. A question
+  remembers the keyboard's owner when it appears; Yes, Cancel and a notice's
+  action give it back, unless the action itself focused a field. The drawer's
+  questions return to the tree and the acted-on row, or the next row after a
+  delete. A pill can be
   dragged along the strip to reorder the tabs: it follows the pointer and the
   others slide aside (150 ms, none with Windows' animations off); dropping it
   moves the tab, so `Ctrl+Tab`, `Alt+1…9` and closing go by the new order. A

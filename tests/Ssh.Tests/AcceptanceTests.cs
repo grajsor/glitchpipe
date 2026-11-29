@@ -2568,6 +2568,76 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Focus_returns_after_a_question_or_a_notice()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
+        await using (AppDriver app = await StartAsync())
+        {
+            await app.OpenSavedAsync("a");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+            Term first = await app.ActiveTerminalAsync();
+            await app.ChordAsync(0x57, ctrl: true, shift: true);
+            _ = await app.WaitConfirmAsync();
+            app.ConfirmCancel();
+            await AppDriver.WaitAsync(() => app.FocusedHwnd() == first.Hwnd, Short, "Cancel returns the keyboard");
+
+            await app.OpenSavedInNewTabAsync("b");
+            await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects");
+            await app.ChordAsync(0x57, ctrl: true, shift: true);
+            _ = await app.WaitConfirmAsync();
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "b closes");
+            Term remaining = await app.ActiveTerminalAsync();
+            await AppDriver.WaitAsync(() => app.FocusedHwnd() == remaining.Hwnd, Short, "Yes returns the keyboard to the remaining tab");
+        }
+
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"),
+            JsonSerializer.Serialize(new
+            {
+                version = 2,
+                sessions = new[]
+                {
+                    new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                    new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                },
+            }));
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer");
+            AutomationElement row = app.DrawerSessionRow("a") ?? throw new InvalidOperationException("the a row");
+            ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            row.SetFocus();
+            await app.DrawerMenuAsync("a", "Delete");
+            await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionCancel"), Short, "the delete question");
+            app.Invoke("DrawerQuestionCancel");
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("a")?.Current.HasKeyboardFocus == true, Short, "Cancel returns the keyboard to the row");
+            await app.KeyAsync(0x28);
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("b")?.Current.HasKeyboardFocus == true, Short, "Down moves the selection");
+
+            await app.DrawerMenuAsync("a", "Delete");
+            await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionYes"), Short, "the delete question again");
+            app.Invoke("DrawerQuestionYes");
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("a") is null, Short, "a is deleted");
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("b")?.Current.HasKeyboardFocus == true, Short, "Delete keeps the keyboard in the tree");
+        }
+
+        string crashDirectory = Path.Combine(_directory, "crash");
+        await using (AppDriver crashed = await StartAsync(new Dictionary<string, string> { ["SSH_TEST_CRASH"] = "ui", ["SSH_CRASH_DIR"] = crashDirectory }))
+        {
+            await AppDriver.WaitAsync(() => crashed.HasExited, TimeSpan.FromSeconds(10), "the crash to end the app");
+        }
+
+        await using (AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_CRASH_DIR"] = crashDirectory }))
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the crash notice");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the notice action dismisses it");
+            await WaitHostFieldFocusAsync(app);
+        }
+    }
+
+    [TestMethod]
     public async Task Reset_screen_and_scrollback_repairs_the_terminal()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
