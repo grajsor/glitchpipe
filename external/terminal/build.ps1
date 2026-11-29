@@ -11,12 +11,17 @@
 # when) or to change fkshh.patch; then run the suite and commit bin/ with the
 # new $Tag/$Commit here.
 #
-# What the patch adds to the native DLL (four exports; nothing upstream
-# changes behaviour):
+# What the patch adds to the native DLL (nine exports; nothing upstream
+# changes behaviour), and the FkshhPgd link option below:
 #   FkshhSetHistorySize(lines)            history for terminals created after the call (was a literal 9001)
 #   FkshhSetWordDelimiters(term, chars)   the core's word delimiters (the WPF control never set them)
 #   FkshhSetSnapOnInput(term, bool)       the core's scroll-to-bottom on typing
 #   FkshhGetSelection(term)               the selection, read without clearing it
+#   FkshhSearch(term, text, …)            find: ControlCore::Search's highlights, current match and scroll
+#   FkshhClearSearch(term)                end a find, selecting nothing
+#   FkshhSelectAll(term)                  select the whole buffer
+#   FkshhSetUrlDetection(term, bool)      detect plain-text URLs (OSC 8 links are always known)
+#   FkshhGetHyperlinkAt(term, col, row)   the link at a visible cell, or null
 #
 # The control is linked with Microsoft's PGO profile for the release branch
 # ($PgoDatabase below, pinned by SHA-256), as Microsoft's own build is.
