@@ -5561,7 +5561,7 @@ public sealed partial class AcceptanceTests
         await OpenSavedSessionAsync(app, "xrdp");
         await app.AnswerRdpCertificateAsync(Short);
 
-        async Task<(int Width, int Height)> WaitRdpAsync((int, int)? different, TimeSpan timeout, string what)
+        async Task<(int Width, int Height, string Remote)> WaitRdpAsync((int, int)? different, TimeSpan timeout, string what)
         {
             try
             {
@@ -5573,17 +5573,17 @@ public sealed partial class AcceptanceTests
             }
         }
 
-        (int Width, int Height) = await WaitRdpAsync(null, TimeSpan.FromSeconds(30), "first fit");
+        (int Width, int Height, string Remote) = await WaitRdpAsync(null, TimeSpan.FromSeconds(30), "first fit");
         Assert.AreEqual(0, Width % 2, "the width is even");
         Assert.AreEqual(0, Height % 2, "the height is even");
         Assert.IsTrue(Width >= 200 && Height >= 200, $"{Width}×{Height} is clamped to at least 200×200");
-        Assert.AreEqual($"{Width}x{Height}", Fixture("rdp_size.sh").Trim(), "the remote desktop has the tab's size");
+        Assert.AreEqual($"{Width}x{Height}", Remote, "the remote desktop has the tab's size");
         Assert.IsFalse(HasActivityMark(app.Pills()[0]), "an RDP tab has no activity mark");
 
         app.Resize(1100, 800);
-        (int NewWidth, int NewHeight) = await WaitRdpAsync((Width, Height), TimeSpan.FromSeconds(15), "resize fit");
+        (int NewWidth, int NewHeight, string NewRemote) = await WaitRdpAsync((Width, Height), TimeSpan.FromSeconds(15), "resize fit");
         Assert.AreNotEqual((Width, Height), (NewWidth, NewHeight), "a resize changes the remote size");
-        Assert.AreEqual($"{NewWidth}x{NewHeight}", Fixture("rdp_size.sh").Trim(), "the remote desktop follows the resize");
+        Assert.AreEqual($"{NewWidth}x{NewHeight}", NewRemote, "the remote desktop follows the resize");
         Assert.AreEqual(0, NewWidth % 2);
         Assert.AreEqual(0, NewHeight % 2);
 
@@ -5651,7 +5651,7 @@ public sealed partial class AcceptanceTests
         (int, int) connectSize = (
             int.Parse(started.Groups[1].Value, CultureInfo.InvariantCulture),
             int.Parse(started.Groups[2].Value, CultureInfo.InvariantCulture));
-        (int Width, int Height) fit;
+        (int Width, int Height, string Remote) fit;
         try
         {
             fit = await WaitForRdpSizeAsync(app, connectSize, TimeSpan.FromSeconds(30));
@@ -5663,7 +5663,7 @@ public sealed partial class AcceptanceTests
 
         string trace = TraceText(tracePath);
         Note($"connect {connectSize}, fitted {fit.Width}x{fit.Height}, trace:\n{trace}");
-        Assert.AreEqual($"{fit.Width}x{fit.Height}", Fixture("rdp_size.sh").Trim(), "the remote desktop has the fitted size");
+        Assert.AreEqual($"{fit.Width}x{fit.Height}", fit.Remote, "the remote desktop has the fitted size");
         StringAssert.Contains(trace, $"resize in-place {fit.Width}x{fit.Height}", "the connected desktop was fitted in place");
         Assert.IsFalse(trace.Contains("reconnect-blocked", StringComparison.Ordinal),
             $"a resize before the logon waits for it; it is not reported blocked:\n{trace}");
@@ -5693,7 +5693,7 @@ public sealed partial class AcceptanceTests
 
         await OpenSavedSessionAsync(app, "xrdp");
         await app.AnswerRdpCertificateAsync(Short);
-        (int Width, int Height) = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
+        (int Width, int Height, string _) = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
 
         app.Resize(1100, 800);
 
@@ -6368,8 +6368,8 @@ public sealed partial class AcceptanceTests
         // xterm has launched: killing the xterm before it exists is a no-op and
         // the tab would stay connected. Retry the log-off inside the wait loop,
         // so an xterm that appears a moment later still ends the session.
-        _ = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
-        Note($"rdp_size.sh before the log-off: {Fixture("rdp_size.sh").Trim()}");
+        string beforeLogOff = (await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30))).Remote;
+        Note($"rdp_size.sh before the log-off: {beforeLogOff}");
         var watch = Stopwatch.StartNew();
         string status = string.Empty;
         string message = string.Empty;
@@ -6580,15 +6580,23 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    private static async Task<(int Width, int Height)> WaitForRdpSizeAsync(
+    private static string RdpSize()
+    {
+        return Fixture("rdp_size.sh").Trim();
+    }
+
+    private static async Task<(int Width, int Height, string Remote)> WaitForRdpSizeAsync(
         AppDriver app,
         (int Width, int Height)? differentFrom,
         TimeSpan timeout)
     {
         var watch = Stopwatch.StartNew();
         string last = string.Empty;
-        string remote = string.Empty;
         var samples = new List<string>();
+        var probes = new List<string>();
+        string stable = string.Empty;
+        long stableAt = 0;
+        string tracePath = Path.Combine(app.Directory_, "rdp-trace.txt");
         while (watch.Elapsed < timeout)
         {
             app.AnswerRdpCertificateIfShown();
@@ -6596,26 +6604,52 @@ public sealed partial class AcceptanceTests
             Match match = Regex.Match(last, @"connected · rdp · (\d+)×(\d+) @(\d+)%");
             if (match.Success &&
                 int.TryParse(match.Groups[1].Value, out int width) &&
-                int.TryParse(match.Groups[2].Value, out int height))
+                int.TryParse(match.Groups[2].Value, out int height) &&
+                differentFrom != (width, height))
             {
-                remote = Fixture("rdp_size.sh").Trim();
-                samples.Add($"{width}x{height} remote {remote}");
-                if (samples.Count > 8)
+                long now = watch.ElapsedMilliseconds;
+                if (last != stable)
                 {
-                    samples.RemoveAt(0);
+                    stable = last;
+                    stableAt = now;
                 }
 
-                if (differentFrom != (width, height) && remote == $"{width}x{height}")
+                if (now - stableAt >= 300)
                 {
-                    return (width, height);
+                    string remote = RdpSize();
+                    probes.Add(remote);
+                    samples.Add($"{width}x{height} remote {remote}");
+                    if (samples.Count > 3)
+                    {
+                        samples.RemoveAt(0);
+                    }
+
+                    if (remote == $"{width}x{height}")
+                    {
+                        return (width, height, remote);
+                    }
+
+                    // One more stable period and one more probe, then fail.
+                    if (probes.Count >= 2)
+                    {
+                        break;
+                    }
+
+                    stableAt = now;
                 }
             }
+            else
+            {
+                stable = string.Empty;
+            }
 
-            await Task.Delay(500);
+            await Task.Delay(150);
         }
 
         throw new TimeoutException(
-            $"no stable rdp size within {timeout.TotalSeconds:0} s; status was '{last}', remote was '{remote}', samples: {string.Join("; ", samples)}");
+            $"no stable rdp size within {timeout.TotalSeconds:0} s; status was '{last}', " +
+            $"probes: {string.Join(", ", probes)}, samples: {string.Join("; ", samples)}, " +
+            $"trace '{tracePath}':\n{TraceText(tracePath)}");
     }
 
     [TestMethod]

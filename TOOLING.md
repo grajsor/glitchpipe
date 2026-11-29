@@ -336,6 +336,13 @@ resize accepted before the logon could be left unapplied while the view marked
 the unchanged fit as done; the logon now retries it when the control still
 reports the old desktop (`resize control-stale` in the trace).
 
+`WaitForRdpSizeAsync` samples only the status line, waits for the same
+`connected · rdp · W×H @N%` twice at least 300 ms apart, then probes
+`rdp_size.sh` once; its callers assert the returned remote size instead of
+probing again. On a mismatch it re-samples and probes once more, then names
+both probes, the last statuses and the RDP trace. The development machine adds
+a Gate timings row from CI; no local timing row is added here.
+
 ### The fixture
 
 ```powershell
