@@ -273,6 +273,48 @@ public sealed class TerminalBridgeTests
     }
 
     [TestMethod]
+    public void A_reset_is_never_inside_a_shown_chunk()
+    {
+        var bridge = new TerminalBridge();
+        bridge.Modes.Feed("\u001b[?1h\u001b[?2004h\u001b[?1006h");
+        Assert.IsTrue(bridge.Modes.BracketedPaste);
+        Assert.IsTrue(bridge.Modes.SgrMouse);
+
+        var shown = new System.Collections.Generic.List<string>();
+        using var inChunk = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        bool first = true;
+        bridge.TerminalOutput += (_, e) =>
+        {
+            lock (shown)
+            {
+                shown.Add(e.Data);
+            }
+
+            if (first)
+            {
+                first = false;
+                inChunk.Set();
+                _ = release.Wait(TimeSpan.FromSeconds(5));
+            }
+        };
+
+        Task output = Task.Run(() => bridge.Output("chunk"u8));
+        Assert.IsTrue(inChunk.Wait(TimeSpan.FromSeconds(5)), "the chunk is being shown");
+        Task reset = Task.Run(bridge.Reset);
+        Assert.IsFalse(reset.Wait(TimeSpan.FromMilliseconds(200)), "Reset waits for the chunk to finish");
+        release.Set();
+        Assert.IsTrue(output.Wait(TimeSpan.FromSeconds(5)));
+        Assert.IsTrue(reset.Wait(TimeSpan.FromSeconds(5)));
+
+        string all = string.Concat(shown);
+        Assert.AreEqual("chunk\u001bc\u001b[3J", all, "the whole chunk, then one reset");
+        Assert.AreEqual(1, all.Split("\u001bc\u001b[3J", StringSplitOptions.None).Length - 1, "one reset");
+        Assert.IsFalse(bridge.Modes.BracketedPaste, "RIS resets bracketed paste");
+        Assert.IsFalse(bridge.Modes.SgrMouse, "RIS resets mouse reporting");
+    }
+
+    [TestMethod]
     public void Output_allocates_about_one_string_per_chunk()
     {
         var bridge = new TerminalBridge();

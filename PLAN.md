@@ -1052,6 +1052,13 @@ as leaving the page did. A missing or invalid file means the defaults.
   included, except the app's own: copy and paste below, the tab keys (7), zoom
   and `Ctrl+Shift+O`, which opens and closes the drawer (4.2) from a terminal
   too.
+- **Reset Screen and Scrollback:** in the window's tab menu, for an SSH
+  terminal. It shows `ESC c` (RIS) and `ESC [3J` (erase scrollback) through the
+  same output path, under one show lock, so a reset never lands inside a chunk
+  being shown. The history is empty, the character set and modes are back to
+  their defaults, the connection stays up, and nothing is sent to the server;
+  the status line says `screen reset`. The shell redraws its prompt on its next
+  output.
 - **Zoom:** `Ctrl` with plus or minus (numpad or main row) or `Ctrl`+wheel
   makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back
   to the tab's size. As in Windows Terminal: per tab, never saved, kept over

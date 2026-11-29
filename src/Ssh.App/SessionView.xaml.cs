@@ -264,6 +264,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     internal void PasteFromMenu() => Paste();
 
+    /// <summary>Repairs a garbled screen and empties the scrollback; nothing goes to the server.</summary>
+    internal void ResetScreen()
+    {
+        if (_terminal is null)
+        {
+            return;
+        }
+
+        _bridge.Reset();
+        SetStatus("screen reset", OkBrush);
+        FocusTerminal();
+    }
+
     /// <summary>New normal-screen output arrived while this tab was not active.</summary>
     public bool HasActivity
     {

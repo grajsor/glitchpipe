@@ -627,6 +627,7 @@ public sealed class TerminalBridge : ITerminalConnection
 
     private readonly Decoder _decoder = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetDecoder();
     private readonly Lock _gate = new();
+    private readonly Lock _showGate = new();
     private long _echoSent;
     private char _echoKey;
     private int _activity;
@@ -668,11 +669,14 @@ public sealed class TerminalBridge : ITerminalConnection
             ArrayPool<char>.Shared.Return(chars);
         }
 
-        Modes.ResetPrintedOnNormalScreen();
-        Show(text);
-        if (Modes.PrintedOnNormalScreen && Interlocked.Exchange(ref _activity, 1) == 0)
+        lock (_showGate)
         {
-            ActivityArrived?.Invoke();
+            Modes.ResetPrintedOnNormalScreen();
+            ShowCore(text);
+            if (Modes.PrintedOnNormalScreen && Interlocked.Exchange(ref _activity, 1) == 0)
+            {
+                ActivityArrived?.Invoke();
+            }
         }
     }
 
@@ -694,6 +698,26 @@ public sealed class TerminalBridge : ITerminalConnection
             return;
         }
 
+        lock (_showGate)
+        {
+            ShowCore(text);
+        }
+    }
+
+    /// <summary>
+    /// Resets the terminal and empties its scrollback, ordered with the output
+    /// path: no reset can land inside a chunk that is being shown.
+    /// </summary>
+    public void Reset()
+    {
+        lock (_showGate)
+        {
+            ShowCore("\u001bc\u001b[3J");
+        }
+    }
+
+    private void ShowCore(string text)
+    {
         Modes.Feed(text);
         TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(text));
         if (EchoTracePath is not null)

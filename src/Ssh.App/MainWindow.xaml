@@ -129,7 +129,8 @@
                                       Click="TabMenuPaste_Click" />
                             <Separator x:Name="TabMenuSeparator1" />
                             <MenuItem x:Name="TabMenuReset"
-                                      Header="Reset Screen and Scrollback" />
+                                      Header="Reset Screen and Scrollback"
+                                      Click="TabMenuReset_Click" />
                             <Separator x:Name="TabMenuSeparator2" />
                             <MenuItem x:Name="TabMenuDuplicate"
                                       Header="Duplicate Tab"

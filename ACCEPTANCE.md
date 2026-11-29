@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 93 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 109, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 94 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 110, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -96,7 +96,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The row menu: Open, Open in New Tab (always a tab), Edit (fills a new tab, does not connect), Duplicate (`NAME (2)`, selected), Delete asked in the drawer's message line with Cancel the default and Escape keeping it | `Drawer_row_menu_acts` |
 | Menus use `Panel`, a `BtnLine` edge, 5 px radius and no shadow; Edit, Delete and Close Tab name `F2`, `Del` and `Ctrl+Shift+W` | `Context_menus_use_the_theme_and_name_their_shortcuts`, `ThemeTests.Theme_defines_implicit_menu_styles` |
 | The window's one `▾` tab menu acts on the active tab: Duplicate duplicates it, Close closes it, and Enter/Escape work the keyboard | `The_tab_menu_acts_on_the_active_tab` |
-| The tab menu shows only what applies: Paste on a connected SSH tab, Copy with a selection, only the tab items on the connect form and an RDP tab, with no leading, trailing or doubled separator | `The_tab_menu_shows_only_what_applies` |
+| The tab menu shows only what applies: Paste on a connected SSH tab, Copy with a selection, Reset Screen and Scrollback on a terminal, only the tab items on the connect form and an RDP tab, with no leading, trailing or doubled separator | `The_tab_menu_shows_only_what_applies` |
+| Reset Screen and Scrollback empties the history, resets the character set and cursor mode, keeps the connection, says `screen reset`, and Up reaches the shell normally | `Reset_screen_and_scrollback_repairs_the_terminal`, `TerminalNativeTests.Ris_and_erase_scrollback_empty_the_history`, `TerminalBridgeTests.A_reset_is_never_inside_a_shown_chunk` |
 | Copy and Paste in the tab menu use the active terminal's selection and clipboard | `The_tab_menu_copies_and_pastes` |
 | Save by typing a name into the form | `Save_by_typing_a_name_works` |
 | A connected tab is all terminal: nothing takes the keyboard, so a Tab key press reaches the shell (bash completes `ech`) and the focus stays in the terminal; the arrow keys, Home, End, Page Up and Page Down reach it (`ESC [ A` …, `ESC O A` in application cursor mode, Up recalls the last command) and the focus stays; the window's close question sits at the header's right end, by the caption buttons | `Connected_tab_is_all_terminal_and_tab_completes` |

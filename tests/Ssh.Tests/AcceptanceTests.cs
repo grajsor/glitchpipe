@@ -2502,9 +2502,9 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Paste|Duplicate Tab|Close Tab", string.Join('|', items), "the connected tab's items");
+        Assert.AreEqual("Paste|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "the connected tab's items");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
-        Assert.AreEqual(1, separators, "one separator between the terminal and tab items");
+        Assert.AreEqual(2, separators, "separators around Reset");
         await CloseTabMenuAsync(app, menu);
 
         Term page = await app.ActiveTerminalAsync();
@@ -2513,7 +2513,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Duplicate Tab|Close Tab", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "a selection adds Copy");
         await CloseTabMenuAsync(app, menu);
 
         app.Invoke("NewTabButton");
@@ -2565,6 +2565,38 @@ public sealed partial class AcceptanceTests
         {
             RestoreClipboard(clipboard);
         }
+    }
+
+    [TestMethod]
+    public async Task Reset_screen_and_scrollback_repairs_the_terminal()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+
+        await page.RunAsync("seq 1 3000; echo flood-$((3+3))");
+        await page.WaitForAsync("flood-6");
+        await page.RunAsync("printf '\\e(0'; printf '\\e[?1h'");
+        StringAssert.Contains(page.Text(), "2999", "the history holds the flood");
+
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Reset Screen and Scrollback", Short));
+        await AppDriver.WaitAsync(() => app.Text("StatusLine") == "screen reset", Short, "the reset status");
+        await AppDriver.WaitAsync(() => !page.Text().Contains("2999", StringComparison.Ordinal), Short, "the flood is gone");
+        Assert.IsFalse(page.Text().Contains("17", StringComparison.Ordinal), "the reset emptied the scrollback");
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Reset");
+
+        await page.RunAsync("echo ok-$((6*7))");
+        await page.WaitForAsync("ok-42");
+        await page.KeyAsync(0x26, 0x48, extended: true);
+        await page.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => page.Text().Split("ok-42", StringSplitOptions.None).Length >= 3,
+            Short,
+            "Up recalls the echo in normal cursor mode");
     }
 
     [TestMethod]

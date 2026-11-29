@@ -903,7 +903,7 @@ public partial class MainWindow : Window
         SessionView? view = info?.View;
         bool copy = view?.TerminalHasSelection == true;
         bool paste = view?.IsConnected == true && view.TerminalShowing;
-        const bool reset = false; // Task 3 wires Reset if the control proves ESC [3J.
+        bool reset = view?.TerminalShowing == true;
         bool tab = view is not null;
 
         Show(TabMenuCopy, copy);
@@ -937,6 +937,8 @@ public partial class MainWindow : Window
     private void TabMenuCopy_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.CopySelectionFromMenu();
 
     private void TabMenuPaste_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.PasteFromMenu();
+
+    private void TabMenuReset_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.ResetScreen();
 
     private static SessionView? ViewFromMenu(object sender)
     {
