@@ -166,6 +166,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private int _gestureClicks;
     private int _lastDownTime;
     private IntPtr _lastDownPoint;
+    private bool _lastGestureWasClick;
     private IntPtr _gestureStart;
 
     public SessionView()
@@ -2250,7 +2251,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         PostPick(WmLButtonUp, (IntPtr)(keys & ~MkLButton), point);
         PostPick(WmLButtonDown, (IntPtr)keys, point);
         PostPick(WmLButtonUp, (IntPtr)(keys & ~MkLButton), point);
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, CopySelection);
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => CopySelection("double-click-pick"));
     }
 
     private void PostPick(int message, IntPtr wParam, IntPtr lParam)
@@ -2261,11 +2262,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     /// <summary>Reads the on-screen selection without clearing it.</summary>
-    private void CopySelection()
+    private void CopySelection(string why)
     {
         if (_terminal is not null)
         {
-            CopyText(TerminalNative.GetSelection(_terminal));
+            CopyText(TerminalNative.GetSelection(_terminal), why);
         }
     }
 
@@ -2282,24 +2283,45 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        CopyText(TerminalNative.TakeSelection(_terminal));
+        CopyText(TerminalNative.TakeSelection(_terminal), "right-press-selection");
         return true;
     }
 
-    private static void CopyText(string? text)
+    private static void CopyText(string? text, string why)
     {
         if (string.IsNullOrEmpty(text))
         {
             return;
         }
 
+        TraceClipboardWrite(text.Length, why);
         try
         {
             Clipboard.SetText(text);
+            TraceGesture($"copy-done why={why}");
         }
         catch (ExternalException)
         {
             // Another process holds the clipboard; the text is simply not copied.
+        }
+    }
+
+    private static void TraceClipboardWrite(int length, string why)
+    {
+        if (Environment.GetEnvironmentVariable("SSH_CLIPBOARD_TRACE") is not { Length: > 0 } path)
+        {
+            return;
+        }
+
+        try
+        {
+            File.AppendAllText(path, $"{DateTime.UtcNow:O} length={length} why={why}\n");
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
         }
     }
 
@@ -2686,8 +2708,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 bool copy = _gestureClicks >= 2 || Distance(point, _gestureStart) > drift;
                 if (copy)
                 {
-                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, CopySelection);
+                    string why = $"mouse-up copy=True clicks={_gestureClicks} drift={drift} distance={Distance(point, _gestureStart)}";
+                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => CopySelection(why));
                 }
+
+                TraceGesture(
+                    $"mouse-up copy={copy} clicks={_gestureClicks} drift={drift} " +
+                    $"distance={Distance(point, _gestureStart)} shift={shiftGesture}");
 
                 if (shiftGesture && _gestureClicks == 1 && Distance(point, _gestureStart) <= drift)
                 {
@@ -2708,6 +2735,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                         Dispatcher);
                 }
 
+                _lastGestureWasClick = Distance(point, _gestureStart) <= drift;
                 return;
         }
     }
@@ -2729,8 +2757,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private int CountClicks(MSG msg, bool doubleClick)
     {
+        // A double-click needs a previous click, not just a second press within
+        // the interval: a drag may end where it began and must not turn the
+        // next press into a double-click (it would copy at the new drift).
         int clicks = doubleClick ||
-            (unchecked(msg.time - _lastDownTime) <= GetDoubleClickTime() &&
+            (_lastGestureWasClick &&
+             unchecked(msg.time - _lastDownTime) <= GetDoubleClickTime() &&
              Distance(msg.lParam, _lastDownPoint) <= AppSettings.Current.ClickDriftPixels)
             ? _gestureClicks + 1
             : 1;
@@ -2941,6 +2973,26 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         var name = new char[256];
         int length = GetClassName(hwnd, name, name.Length);
         return new string(name, 0, Math.Max(0, length));
+    }
+
+    /// <summary>The mouse-up decision, after the copy if any; the click-drift test waits for it.</summary>
+    private static void TraceGesture(string text)
+    {
+        if (PressTracePath is null)
+        {
+            return;
+        }
+
+        try
+        {
+            File.AppendAllText(PressTracePath, $"{DateTime.Now:O} gesture {text}\n");
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     [DllImport("user32.dll")]
@@ -3529,7 +3581,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             e.Handled = true;
             if (e.Key == Key.C)
             {
-                CopySelection();
+                CopySelection("ctrl-shift-c");
             }
             else
             {

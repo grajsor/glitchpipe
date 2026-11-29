@@ -1043,7 +1043,9 @@ as leaving the page did. A missing or invalid file means the defaults.
   through `FkshhGetSelection`, which does **not** clear the selection, so it
   stays on screen; a press whose release drifted no more than
   `clickDriftPixels` (5 by default) is a click and copies nothing;
-  `Ctrl+Shift+C` does the same. A right press while the
+  a press that follows a drag is a new click even inside the double-click
+  interval — only a press after a click can be the second click of a
+  double-click; `Ctrl+Shift+C` does the same. A right press while the
   marked text is still on screen reads it once more through upstream's
   `TerminalGetSelection` (which clears it), puts it on the clipboard and
   clears the marker: the marker's disappearance confirms the copy, and that

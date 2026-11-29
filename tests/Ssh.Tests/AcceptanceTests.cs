@@ -1376,7 +1376,13 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task The_click_drift_setting_decides_when_a_move_is_a_drag()
     {
-        (AppDriver app, Term page) = await ConnectedAsync();
+        string pressTrace = Path.Combine(_directory, "press-trace.txt");
+        string clipboardTrace = Path.Combine(_directory, "clipboard-trace.txt");
+        (AppDriver app, Term page) = await ConnectedAsync(new Dictionary<string, string>
+        {
+            ["SSH_PRESS_TRACE"] = pressTrace,
+            ["SSH_CLIPBOARD_TRACE"] = clipboardTrace,
+        });
         await using (app)
         {
             await page.RunAsync("clear; printf 'alpha beta\\n'");
@@ -1388,6 +1394,21 @@ public sealed partial class AcceptanceTests
                 await page.MouseAsync(Term.WmLButtonDown, x, y, 1);
                 await page.MouseAsync(Term.WmMouseMove, toX, y, 1);
                 await page.MouseAsync(Term.WmLButtonUp, toX, y, 0);
+            }
+
+            async Task WaitGestureAsync(int beforeGestures, int beforeCopies, string what)
+            {
+                await AppDriver.WaitAsync(
+                    () => TraceCount(pressTrace, "gesture mouse-up") > beforeGestures,
+                    Short,
+                    what);
+                if (LastTraceLine(pressTrace, "gesture mouse-up").Contains("copy=True", StringComparison.Ordinal))
+                {
+                    await AppDriver.WaitAsync(
+                        () => TraceCount(pressTrace, "gesture copy-done") > beforeCopies,
+                        Short,
+                        what + " to copy");
+                }
             }
 
             // Default 5 px: a 20 px move is a drag and copies.
@@ -1407,11 +1428,36 @@ public sealed partial class AcceptanceTests
             await app.EscapeAsync();
             await AppDriver.WaitAsync(() => !app.IsShown("ClickDriftField"), Short, "back to the tab");
 
-            // At 40 px the same move is still a click: the clipboard is left alone.
+            // A real drag at 40 px sets the last gesture to a drag. The 20 px
+            // press that follows at once is still a click; it must not be
+            // counted as a double-click with the drag's press.
             SetClipboardText("kept-drift");
+            int gestures = TraceCount(pressTrace, "gesture mouse-up");
+            int copies = TraceCount(pressTrace, "gesture copy-done");
+            await DragAsync(x + 60);
+            await WaitGestureAsync(gestures, copies, "the 60 px drag");
+            Assert.IsTrue(
+                TraceCount(pressTrace, "gesture copy-done") > copies,
+                "the 60 px drag copied");
+
+            SetClipboardText("kept-drift");
+            gestures = TraceCount(pressTrace, "gesture mouse-up");
+            copies = TraceCount(pressTrace, "gesture copy-done");
             await DragAsync(x + 20);
-            await Task.Delay(300);
-            Assert.AreEqual("kept-drift", ClipboardText());
+            await WaitGestureAsync(gestures, copies, "the 20 px press");
+
+            Assert.AreEqual(
+                "kept-drift",
+                ClipboardText(),
+                $"press trace:\n{TraceText(pressTrace)}\nclipboard trace:\n{TraceText(clipboardTrace)}");
+            StringAssert.Contains(
+                LastTraceLine(pressTrace, "gesture mouse-up"),
+                "copy=False clicks=1 drift=40 distance=20",
+                "the 20 px press was a click, so it did not copy");
+            Assert.AreEqual(
+                copies,
+                TraceCount(pressTrace, "gesture copy-done"),
+                $"the 20 px press copied nothing; clipboard trace:\n{TraceText(clipboardTrace)}");
         }
     }
 
@@ -5906,6 +5952,14 @@ public sealed partial class AcceptanceTests
     }
 
     private static string TraceText(string path) => File.Exists(path) ? File.ReadAllText(path) : "(no trace file)";
+
+    private static int TraceCount(string path, string fragment) => TraceText(path)
+        .Split('\n')
+        .Count(line => line.Contains(fragment, StringComparison.Ordinal));
+
+    private static string LastTraceLine(string path, string fragment) => TraceText(path)
+        .Split('\n')
+        .LastOrDefault(line => line.Contains(fragment, StringComparison.Ordinal)) ?? string.Empty;
 
     private static int TraceLineCount(string trace, string line) => trace
         .Split('\n')

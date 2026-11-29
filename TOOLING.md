@@ -353,8 +353,12 @@ sees but WPF's input provider ignores (a posted press while the real pointer is
 elsewhere); the message is not consumed, so the click still acts.
 `SSH_PRESS_TRACE=<file>` writes every mouse message the terminal's thread filter
 sees (message, window class and parent chain, times, extra info, and whether
-PostPick claimed it), plus each overlay's open and window-press decision, which
-is how a late press's producer is named.
+PostPick claimed it), each mouse-up's decision (`gesture mouse-up copy=… clicks=…
+drift=… distance=…`), each completed copy (`gesture copy-done why=…`), and each
+overlay's open and window-press decision, which is how a late press's producer
+is named. `SSH_CLIPBOARD_TRACE=<file>` records every clipboard write with its
+length and that same reason, never its text; the click-drift test reads both to
+wait for the gesture instead of a fixed delay.
 
 A chord that does nothing says what it saw: `AppDriver.LastChordDiagnostics`,
 which every chord timeout in the acceptance tests appends, names the test and
@@ -389,7 +393,8 @@ code can already read or replace those files.
 | `SSH_FIXTURE_DIRECT=1` | a test host that cannot start WSL: the fixture is started beforehand, and only the scripts that report state work, over the fixture's SSH port; `rdp_end.sh` and `ssh_kill.sh` need real `wsl.exe` |
 | `SSH_FIXTURE_UP=1` | build.ps1 sets it once it has checked the fixture, so the acceptance class does not run `up.sh` again |
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
-| `SSH_PRESS_TRACE=<file>` | appends every mouse message the terminal filter sees (message, window class and parent chain, times, extra info, whether the app's own `PostPick` claimed it), plus each overlay's open and window-press decision |
+| `SSH_PRESS_TRACE=<file>` | appends every mouse message the terminal filter sees (message, window class and parent chain, times, extra info, whether the app's own `PostPick` claimed it), every mouse-up decision, every completed copy, and each overlay's open and window-press decision |
+| `SSH_CLIPBOARD_TRACE=<file>` | appends every clipboard write's length and reason (never the text) |
 | `SSH_KEY_TRACE=<file>` | appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), so a chord test can say whether its key reached the app |
 | `SSH_DRAG_TRACE=<file>` | appends every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 
