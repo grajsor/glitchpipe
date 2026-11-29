@@ -13,6 +13,56 @@ namespace Ssh.Tests;
 public sealed class AccessibilityTests
 {
     [TestMethod]
+    public void Announce_raises_once_per_changed_text()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                System.Reflection.PropertyInfo? seam = typeof(Ssh.App.Live).GetProperty(
+                    "Raised", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                var line = new TextBlock();
+                int raised = 0;
+                Action<TextBlock> count = _ => raised++;
+                seam?.SetValue(null, count);
+                try
+                {
+                    line.Text = "a";
+                    Ssh.App.Live.Announce(line);
+                    Assert.AreEqual(1, raised, "a is announced");
+                    Ssh.App.Live.Announce(line);
+                    Assert.AreEqual(1, raised, "a again is not");
+                    line.Text = "b";
+                    Ssh.App.Live.Announce(line);
+                    Assert.AreEqual(2, raised, "b is");
+                    line.Text = "";
+                    Ssh.App.Live.Announce(line);
+                    Assert.AreEqual(2, raised, "empty is silent");
+                    line.Text = "b";
+                    Ssh.App.Live.Announce(line);
+                    Assert.AreEqual(3, raised, "empty reset the dedupe");
+                }
+                finally
+                {
+                    seam?.SetValue(null, null);
+                }
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(10)), "the announcement test did not finish");
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+    }
+
+    [TestMethod]
     public void Message_lines_are_polite_live_regions()
     {
         (string File, string Id)[] lines =

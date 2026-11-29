@@ -7,6 +7,9 @@ namespace Ssh.App;
 /// <summary>Polite live-region announcements for the app's message lines.</summary>
 public static class Live
 {
+    /// <summary>Test seam that sees each raise, whether or not a UI Automation client is listening.</summary>
+    internal static Action<TextBlock>? Raised { get; set; }
+
     private static readonly ConditionalWeakTable<TextBlock, string> Last = new();
 
     /// <summary>Raises LiveRegionChanged once per changed, non-empty text on this line.</summary>
@@ -28,5 +31,6 @@ public static class Live
         Last.AddOrUpdate(line, text);
         AutomationPeer? peer = UIElementAutomationPeer.FromElement(line) ?? UIElementAutomationPeer.CreatePeerForElement(line);
         peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        Raised?.Invoke(line);
     }
 }
