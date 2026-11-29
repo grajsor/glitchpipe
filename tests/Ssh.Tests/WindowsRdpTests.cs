@@ -80,6 +80,39 @@ public sealed class WindowsRdpTests
     }
 
     [TestMethod]
+    public async Task A_bar_password_is_saved_after_the_logon_completes()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "win", "folder": "", "host": {{Json(Host)}}, "port": {{RdpPort}}, "user": {{Json(User)}},
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        await using AppDriver app = await AppDriver.StartAsync(
+            Exe, _directory, new Dictionary<string, string> { ["SSH_RDP_TRACE"] = _trace });
+        await app.OpenSavedAsync("win");
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Connect, "the bar's password field");
+        ((TogglePattern)app.Get("PromptSave").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+        app.SetValue("PromptSecret", Password + "-wrong");
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(
+            () => app.IsShown("PromptSecret") && app.Text("SecretLabel").Contains("refused", StringComparison.Ordinal),
+            Connect,
+            "the refused password asks again in the bar");
+        Assert.IsNull(app.SavedPassword(SavedSession.RdpCredentialTargetOf(User, Host, RdpPort)), "a refused password stores nothing");
+
+        app.SetValue("PromptSecret", Password);
+        await app.KeyAsync(0x0D);
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed < Connect && !TraceText().Contains("login-complete", StringComparison.Ordinal))
+        {
+            await Task.Delay(250);
+        }
+
+        Assert.IsTrue(TraceText().Contains("login-complete", StringComparison.Ordinal), "Windows confirms the logon");
+        Assert.AreEqual(Password, app.SavedPassword(SavedSession.RdpCredentialTargetOf(User, Host, RdpPort)), "the password is saved after the confirmed logon");
+    }
+
+    [TestMethod]
     public async Task Connects_logs_on_and_resizes_in_place()
     {
         await using AppDriver app = await StartAsync(Host, RdpPort, User, Password);

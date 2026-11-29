@@ -495,7 +495,9 @@ session opened outside the form with no stored password asks for it in the
 status prompt bar (`password for user@host`, `save password` when the session
 is saved with a user); the password is written under the `rdp:` credential
 target only after the RDP login succeeds. A Connect pressed in the form keeps
-the form's password question.
+the form's password question. The real signal is the control's
+`OnLoginComplete`: xrdp never fires it (the view assumes the logon after 3 s),
+so an xrdp password from the bar is never stored; the status line says so.
 
 - **Interop:** declared by hand, with no `COMReference`, `tlbimp` or `aximp`.
   Every interface ID, DISPID, vtable slot and enum value is read from the

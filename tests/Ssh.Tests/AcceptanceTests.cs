@@ -2660,7 +2660,8 @@ public sealed partial class AcceptanceTests
               { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
-        await using AppDriver app = await StartAsync();
+        string tracePath = Path.Combine(_directory, "rdp-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
         await app.OpenSavedAsync("xrdp");
         await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the RDP password bar");
         Assert.IsFalse(app.IsShown("ConnectButton"), "the RDP form is not shown");
@@ -2682,7 +2683,9 @@ public sealed partial class AcceptanceTests
             () => app.Text("StatusLine").StartsWith("connected · rdp", StringComparison.Ordinal),
             TimeSpan.FromSeconds(30),
             "the RDP login");
-        Assert.AreEqual(Password, app.SavedPassword($"rdp:sshtest@{FixtureHost.Address}:3390"), "the RDP password is saved after the login");
+        await AppDriver.WaitAsync(() => TraceText(tracePath).Contains("logon assumed", StringComparison.Ordinal), Short, "the assumed xrdp logon");
+        Assert.IsNull(app.SavedPassword($"rdp:sshtest@{FixtureHost.Address}:3390"), "xrdp never confirms the logon, so nothing is saved");
+        StringAssert.Contains(app.Text("StatusLine"), "password not saved: the server did not confirm the logon");
     }
 
     [TestMethod]

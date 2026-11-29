@@ -161,6 +161,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private string _rdpJumpName = string.Empty;
     private string _rdpVia = string.Empty;
     private bool _rdpClipboard;
+    private SavedSession? _rdpSession;
+    private string? _rdpSaveTarget;
     private bool _agentOffInSettings;
     private TerminalControl? _terminal;
     private HwndHost? _terminalHost;
@@ -1587,6 +1589,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             rdp.StatusChanged -= OnRdpStatus;
             rdp.Ended -= OnRdpEnded;
+            rdp.LoggedOn -= OnRdpLoggedOn;
+            rdp.LogonAssumed -= OnRdpLogonAssumed;
             rdp.Dispose();
             RdpHost.Content = null;
         }
@@ -2247,9 +2251,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
+        _rdpSession = session;
+        _rdpSaveTarget = session.Name.Length > 0 && user.Length > 0
+            ? SavedRdpPasswordTarget(session.User, session.Host, session.Port)
+            : null;
         var view = new RdpView();
         view.StatusChanged += OnRdpStatus;
         view.Ended += OnRdpEnded;
+        view.LoggedOn += OnRdpLoggedOn;
+        view.LogonAssumed += OnRdpLogonAssumed;
         RdpView? previous = _rdpView;
         _rdpView = view;
         ShowRdpSurface(view);
@@ -2311,7 +2321,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 window.NoticeRdpClipboard(TargetField.Text.Trim());
             }
 
-            SaveBarSecretIfNeeded();
             return;
         }
 
@@ -2325,12 +2334,45 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         SetStatus(text, WarnBrush);
     }
 
+    private void OnRdpLoggedOn()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        SaveBarSecretIfNeeded();
+    }
+
+    private void OnRdpLogonAssumed()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_barSaveRequested && _barSecretKind == TypedSecretKind.Password)
+        {
+            _barSaveRequested = false;
+            _barSaveSecret = null;
+            SetStatus("password not saved: the server did not confirm the logon", WarnBrush);
+        }
+    }
+
     private void OnRdpEnded(RdpEnd end)
     {
         if (_disposed)
         {
             return;
         }
+
+        bool refused = end.Failed && string.Equals(end.Message, "login failed", StringComparison.Ordinal);
+        bool saveRefused = _barSaveRequested;
+        SavedSession? refusedSession = _rdpSession;
+        string? refusedTarget = _rdpSaveTarget;
+        _barSecret = null;
+        _barSaveSecret = null;
+        _barSaveRequested = false;
 
         // The tunnel is the tab's only way to the host. When the control ends
         // the tab because the local tunnel died, its generic network message
@@ -2363,6 +2405,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ShowConnectScreen();
         DisposeRdpTunnel();
         DisposeRdpView();
+        if (refused && saveRefused && refusedSession is not null && !_connectFromForm)
+        {
+            AskSecretInBar(
+                TypedSecretKind.Password,
+                $"the server refused the password · password for {refusedSession.User}@{refusedSession.Host}",
+                refusedTarget is not null,
+                refusedTarget,
+                () => _ = ConnectRdpAsync(refusedSession));
+            PromptSave.IsChecked = saveRefused;
+            return;
+        }
         AfterFailure();
     }
 
