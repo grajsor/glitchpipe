@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO;
 using Ssh.App;
@@ -926,11 +927,53 @@ public sealed class LiveTests
     // Certificates (PLAN.md 2.3): keys certified by the fixture's user CA and
     // not in authorized_keys, so only the certificate can log them in.
 
+    /// <summary>
+    /// The SHA256 fingerprint sshd logs for an OpenSSH certificate's key: the
+    /// plain public key blob, which the certificate carries type-specifically.
+    /// </summary>
+    private static string CertificateKeyFingerprint(string certificatePath)
+    {
+        string[] parts = File.ReadAllText(certificatePath).Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        byte[] certificate = Convert.FromBase64String(parts[1]);
+        int offset = 0;
+        string certificateType = Encoding.ASCII.GetString(ReadSshField(certificate, ref offset));
+        _ = ReadSshField(certificate, ref offset); // nonce
+        string keyType = certificateType[..certificateType.IndexOf("-cert-v01@openssh.com", StringComparison.Ordinal)];
+        List<byte> key = [.. SshField(Encoding.ASCII.GetBytes(keyType))];
+        key.AddRange(SshField(ReadSshField(certificate, ref offset)));
+        if (certificateType.StartsWith("ssh-rsa-cert-", StringComparison.Ordinal))
+        {
+            // An RSA certificate carries the exponent and modulus as two mpints.
+            key.AddRange(SshField(ReadSshField(certificate, ref offset)));
+        }
+
+        return KnownHosts.Fingerprint([.. key]);
+    }
+
+    private static byte[] ReadSshField(byte[] data, ref int offset)
+    {
+        int length = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(offset, 4));
+        offset += 4;
+        byte[] value = data[offset..(offset + length)];
+        offset += length;
+        return value;
+    }
+
+    private static byte[] SshField(byte[] value)
+    {
+        byte[] field = new byte[4 + value.Length];
+        BinaryPrimitives.WriteInt32BigEndian(field, value.Length);
+        value.CopyTo(field, 4);
+        return field;
+    }
+
     [TestMethod]
     [DataRow("client_cert_ed25519", "ED25519-CERT")]
     [DataRow("client_cert_rsa", "RSA-CERT")]
     public async Task A_certificate_next_to_the_key_logs_in(string keyName, string logType)
     {
+        int logOffset = FixtureHost.ReadLog("modern.log").Length;
+        string fingerprint = CertificateKeyFingerprint(KeyPath(keyName + "-cert.pub"));
         (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, KeyAuth(keyName));
         await using (session)
         {
@@ -941,7 +984,9 @@ public sealed class LiveTests
         // modern.conf accepts rsa-sha2-512-cert-v01 and not ssh-rsa-cert-v01:
         // the RSA certificate signed with SHA-512.
         string log = FixtureHost.ReadLog("modern.log");
-        string accepted = log.Split('\n').Last(line => line.Contains("Accepted publickey for sshtest", StringComparison.Ordinal));
+        string accepted = log[logOffset..].Split('\n').Last(line =>
+            line.Contains("Accepted publickey for sshtest", StringComparison.Ordinal)
+            && line.Contains(fingerprint, StringComparison.Ordinal));
         StringAssert.Contains(accepted, $" {logType} ");
         StringAssert.Contains(accepted, "ID fkshh-fixture");
     }
