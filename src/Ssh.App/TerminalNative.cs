@@ -6,7 +6,10 @@ using Microsoft.Terminal.Wpf;
 
 namespace Ssh.App;
 
-/// <summary>The four patched exports of our terminal control, and the handle reflection.</summary>
+/// <summary>
+/// The four patched exports of our terminal control, upstream's read-and-clear
+/// selection export, and the handle reflection.
+/// </summary>
 public static class TerminalNative
 {
     /// <summary>
@@ -47,6 +50,30 @@ public static class TerminalNative
     {
         ArgumentNullException.ThrowIfNull(control);
         IntPtr pointer = FkshhGetSelection(Handle(control));
+        if (pointer == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            return Marshal.PtrToStringUni(pointer);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(pointer);
+        }
+    }
+
+    /// <summary>
+    /// Reads the selection and clears it in the same touch: upstream's
+    /// TerminalGetSelection returns the buffer's text and calls ClearSelection
+    /// (<see cref="GetSelection"/> is the patch's read that leaves the marker).
+    /// </summary>
+    public static string? TakeSelection(TerminalControl control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        IntPtr pointer = TerminalGetSelection(Handle(control));
         if (pointer == IntPtr.Zero)
         {
             return null;
@@ -157,6 +184,9 @@ public static class TerminalNative
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     private static extern IntPtr FkshhGetSelection(IntPtr terminal);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    private static extern IntPtr TerminalGetSelection(IntPtr terminal);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern void TerminalUserScroll(IntPtr terminal, int viewTop);

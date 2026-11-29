@@ -26,6 +26,10 @@ public sealed record AppSettings
     public const int MinScrollbackLines = 1_000;
     public const int MaxScrollbackLines = TerminalNative.MaxHistory;
 
+    /// <summary>How far the pointer may move and still be a click, not a drag.</summary>
+    public const int DefaultClickDrift = 5;
+    public const int MaxClickDrift = 50;
+
     /// <summary>SecureCRT's: every printable ASCII character but letters, digits and <c>_</c>.</summary>
     public const string DefaultWordDelimiters = " !\"#$%&'()*+,-./:;<=>?@[\\]^`{|}~";
     public const int MaxWordDelimiters = 100;
@@ -59,14 +63,20 @@ public sealed record AppSettings
     /// <summary>What ends a word for double-click and Shift+click (whitespace always does).</summary>
     public string WordDelimiters { get; init; } = DefaultWordDelimiters;
 
+    /// <summary>
+    /// Pixels the pointer may move between a press and its release (or a
+    /// double-click's two presses) and still count as a click, not a drag.
+    /// </summary>
+    public int ClickDriftPixels { get; init; } = DefaultClickDrift;
+
     /// <summary>A typed key or a paste jumps back to the bottom of the buffer.</summary>
     public bool ScrollToBottomOnInput { get; init; } = true;
 
     /// <summary>The master switch for agent forwarding; off by default.</summary>
     public bool AgentForwarding { get; init; }
 
-    /// <summary>A plain right-click pastes too; otherwise only Shift+right-click does.</summary>
-    public bool RightClickPastes { get; init; }
+    /// <summary>A plain right-click pastes; off means only Shift+right-click does.</summary>
+    public bool RightClickPastes { get; init; } = true;
 
     /// <summary>A paste with a line break opens the paste box to edit it first.</summary>
     public bool EditMultiLinePaste { get; init; } = true;
@@ -163,6 +173,12 @@ public sealed record AppSettings
         if (settings.WordDelimiters is null || settings.WordDelimiters.Length > MaxWordDelimiters || settings.WordDelimiters.Any(char.IsControl))
         {
             error = $"word delimiters must be at most {MaxWordDelimiters} printable characters";
+            return false;
+        }
+
+        if (settings.ClickDriftPixels is < 0 or > MaxClickDrift)
+        {
+            error = $"click drift must be 0–{MaxClickDrift} pixels";
             return false;
         }
 

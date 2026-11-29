@@ -113,7 +113,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A fatal crash writes one report and exits 3; the next start shows the notice once; no password is in the report | `A_crash_writes_a_report_and_the_next_start_says_so`, `CrashReportTests` |
 | An export with more than 1,000,000 PBKDF2 iterations is refused before deriving; exactly 1,000,000 still decrypts | `An_iteration_count_over_the_ceiling_is_refused_before_deriving`, `The_ceiling_itself_still_decrypts` |
 | Scrollback defaults to 10,000, refuses 999 and 32,001 with the exact message, accepts 1,000/32,000, a stored 50,000 or 100,000 loads as 32,000 with the other settings kept, and a new tab keeps only its 2,000-line tail while an old tab keeps 10,000 | `Scrollback_defaults_to_ten_thousand_and_has_bounds`, `A_stored_scrollback_above_the_cap_loads_as_the_cap`, `Scrollback_round_trips_and_absent_means_ten_thousand`, `The_scrollback_follows_the_setting` |
-| A double-click selects at the app's delimiters and the selection stays on screen after copy; a double-click drag snaps word by word; a click with only a 2 px jitter leaves the clipboard alone; a Shift+drag stays selected; delimiter changes reach open tabs | `A_double_click_leaves_the_word_selected`, `A_double_click_drag_extends_word_by_word`, `A_click_with_a_small_move_keeps_the_clipboard`, `A_drag_stays_selected_after_copying`, `The_delimiters_setting_applies_to_open_tabs`; wide characters manual |
+| A double-click selects at the app's delimiters and the selection stays on screen after copy; a double-click drag snaps word by word; a click that drifts no more than the click drift setting (5 px by default) leaves the clipboard alone, and a larger drift copies; a Shift+drag stays selected; delimiter changes reach open tabs | `A_double_click_leaves_the_word_selected`, `A_double_click_drag_extends_word_by_word`, `A_click_with_a_small_move_keeps_the_clipboard`, `The_click_drift_setting_decides_when_a_move_is_a_drag`, `A_drag_stays_selected_after_copying`, `The_delimiters_setting_applies_to_open_tabs`; wide characters manual |
 | Pasting from the keyboard or Shift+Insert jumps to the bottom; the position comes from the wrapper's scrollbar; setting it off keeps the view | `Input_scrolls_back_to_the_bottom_unless_turned_off` |
 | A paste in the alternate screen is harmless | `A_paste_in_the_alternate_screen_is_harmless` |
 | Agent forwarding needs the global switch; off means a disabled form, the warning, and no forwarded agent; on means one scoped key | `Agent_forwarding_needs_the_global_switch`, `Agent_forwarding_is_scoped_unless_every_key_is_chosen`, `The_agent_logs_in_without_a_key_file_or_password` |
@@ -207,7 +207,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Input is bounded at 8 MiB: a server that stops reading returns promptly, refuses new writes, raises the full message once, and private bytes grow by under 32 MiB | `LiveTests.A_server_that_stops_reading_bounds_the_input`, `InputBacklogTests` |
 | Five tabs with `top`; a hidden tab keeps receiving output; vim survives switching; the server going away closes every tab readably; closing the window asks once with the count | **R** `Five_tabs_and_a_server_going_away` |
 | Double-click copies the word; a program that takes the mouse gets SGR reports | **R** `Double_click_and_shift_gestures_copy_the_selection` |
-| Copy and paste as SecureCRT: `Shift`+click, `Shift`+double-click and `Shift`+drag copy at once, split at the default delimiters (a quick double-click, its release already queued, does not swallow the next drag's release); a plain right-click does not paste, `Shift`+right-click does; a multi-line paste opens the paste box, edited text is sent bracketed, Cancel sends nothing; the three settings are saved and apply at once (a space-only delimiter, plain right-click paste, multi-line sent straight) | `Copy_and_paste_work_like_securecrt` |
+| Copy and paste as SecureCRT: `Shift`+click, `Shift`+double-click and `Shift`+drag copy at once, split at the default delimiters (a quick double-click, its release already queued, does not swallow the next drag's release); a right press on the marked text copies it and clears the marker without pasting, a plain right-click pastes by default and not with the setting off, and `Shift`+right-click always pastes once nothing is selected; a multi-line paste opens the paste box, edited text is sent bracketed, Cancel sends nothing; the three settings are saved and apply at once (a space-only delimiter, plain right-click paste after the selection is cleared, multi-line sent straight) | `Copy_and_paste_work_like_securecrt` |
 | Words end at the delimiters (whitespace always) | `TerminalBridgeTests.Words_split_at_the_delimiters` |
 | `Ctrl`+wheel zooms the font (a plain wheel does not) and the server gets the new grid | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | **R** `Cursor_blink_follows_the_windows_animation_setting` |
@@ -306,8 +306,9 @@ keep your own `known_hosts` untouched, start the exe with
       the pill's × that moves closes nothing.
 - [ ] **Shift inside a program that takes the mouse:** in
       `tmux -f /dev/null new \; set -g mouse on`, `Shift`+drag,
-      `Shift`+click and `Shift`+double-click copy instead of going to tmux,
-      and `Shift`+right-click pastes.
+      `Shift`+click and `Shift`+double-click copy instead of going to tmux.
+      The first `Shift`+right-click with the marker still on screen clears
+      it (the text is already copied) and sends nothing; the next pastes.
 - [ ] **The paste box by keyboard:** `Ctrl+Shift+V` with two lines on the
       clipboard opens it at the top left; Enter adds a line, `Ctrl+Enter`
       pastes, Escape cancels.

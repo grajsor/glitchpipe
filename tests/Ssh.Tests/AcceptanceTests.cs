@@ -1351,10 +1351,52 @@ public sealed partial class AcceptanceTests
             SetClipboardText("kept-1");
             (double x, double y) = page.CellCenter("alpha", 1);
             await page.MouseAsync(Term.WmLButtonDown, x, y, 1);
-            await page.MouseAsync(Term.WmMouseMove, x + 2, y, 1);
-            await page.MouseAsync(Term.WmLButtonUp, x + 2, y, 0);
+            await page.MouseAsync(Term.WmMouseMove, x + 4, y, 1);
+            await page.MouseAsync(Term.WmLButtonUp, x + 4, y, 0);
             await Task.Delay(300);
             Assert.AreEqual("kept-1", ClipboardText());
+        }
+    }
+
+    [TestMethod]
+    public async Task The_click_drift_setting_decides_when_a_move_is_a_drag()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("clear; printf 'alpha beta\\n'");
+            await page.WaitForAsync("alpha beta");
+            (double x, double y) = page.CellCenter("alpha", 1);
+
+            async Task DragAsync(double toX)
+            {
+                await page.MouseAsync(Term.WmLButtonDown, x, y, 1);
+                await page.MouseAsync(Term.WmMouseMove, toX, y, 1);
+                await page.MouseAsync(Term.WmLButtonUp, toX, y, 0);
+            }
+
+            // Default 5 px: a 20 px move is a drag and copies.
+            string copied = await CopiedByAsync(() => DragAsync(x + 20), "a 20 px drag");
+            Assert.IsFalse(string.IsNullOrEmpty(copied), "a 20 px move is a drag at the default");
+
+            await app.OpenSettingsAsync();
+            await AppDriver.WaitAsync(() => app.IsShown("ClickDriftField"), Short, "the settings card");
+            app.SetValue("ClickDriftField", "40");
+            app.Invoke("SaveSettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the click drift setting");
+            using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SettingsPath)))
+            {
+                Assert.AreEqual(40, document.RootElement.GetProperty("clickDriftPixels").GetInt32());
+            }
+
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => !app.IsShown("ClickDriftField"), Short, "back to the tab");
+
+            // At 40 px the same move is still a click: the clipboard is left alone.
+            SetClipboardText("kept-drift");
+            await DragAsync(x + 20);
+            await Task.Delay(300);
+            Assert.AreEqual("kept-drift", ClipboardText());
         }
     }
 
@@ -1957,15 +1999,43 @@ public sealed partial class AcceptanceTests
                 (double toX, double toY) = page.CellCenter("beta-gamma", 10); // the space after: the cell under the pointer is not selected
                 Assert.AreEqual("alpha beta-gamma", await CopiedByAsync(() => page.ShiftDragAsync(fromX, fromY, toX, toY), "Shift+drag"));
 
-                // A plain right-click does not paste; Shift+right-click does, one line at once.
+                // The drag left its selection on screen. The first right press
+                // confirms the copy by clearing the marker and pastes nothing;
+                // the next right press pastes.
+                Assert.AreEqual("alpha beta-gamma", page.SelectionText().Trim(), "the drag's selection");
                 (double rx, double ry) = page.CellCenter("delta", 0);
                 SetClipboardText("echo r-$((5+5))");
-                await page.RightClickAsync(rx, ry);
-                await Task.Delay(500);
                 await page.RightClickAsync(rx, ry, shift: true);
+                await AppDriver.WaitAsync(() => page.SelectionText().Length == 0, Short, "the first Shift+right-click clears the selection");
+                await Task.Delay(500);
+                Assert.IsFalse(await page.ContainsAsync("echo r-"), "the clearing press does not paste");
+                Assert.AreEqual("alpha beta-gamma", ClipboardText()?.Trim(), "the press confirmed the marked text's copy");
+
+                // A plain right-click pastes by default.
+                SetClipboardText("echo r-$((5+5))");
+                await page.RightClickAsync(rx, ry);
                 await page.EnterAsync();
                 await page.WaitForAsync("r-10");
-                CollectionAssert.Contains(page.Text().Split('\n'), "r-10", "pasted once, by the Shift+right-click");
+
+                // Turned off, a plain right-click does not paste.
+                await app.OpenSettingsAsync();
+                await AppDriver.WaitAsync(() => app.IsShown("RightClickPastesCheck"), Short, "the settings card");
+                Toggle(app, "RightClickPastesCheck");
+                app.Invoke("SaveSettingsButton");
+                await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "right-click paste off");
+                await app.EscapeAsync();
+                await AppDriver.WaitAsync(() => !app.IsShown("RightClickPastesCheck"), Short, "back to the tab");
+                SetClipboardText("echo w-$((7+8))");
+                await page.RightClickAsync(rx, ry);
+                await Task.Delay(500);
+                Assert.IsFalse(await page.ContainsAsync("echo w-"), "with the setting off, a plain right-click does not paste");
+
+                // Shift+right-click still pastes, one line at once.
+                SetClipboardText("echo q-$((2+3))");
+                await page.RightClickAsync(rx, ry, shift: true);
+                await page.EnterAsync();
+                await page.WaitForAsync("q-5");
+                CollectionAssert.Contains(page.Text().Split('\n'), "q-5", "pasted once, by the Shift+right-click");
 
                 // More than one line: the paste box, edited, then Paste. Bracketed,
                 // so nothing runs until Enter.
@@ -2020,11 +2090,20 @@ public sealed partial class AcceptanceTests
                 (double px, double py) = page.CellCenter("pi5.lan", 2);
                 Assert.AreEqual("pi5.lan:22/x-y", await CopiedByAsync(() => page.DoubleClickAsync(px, py), "double-click"));
 
-                SetClipboardText("echo s-$((6+6))\necho t-$((7+7))");
                 (double ex, double ey) = page.CellCenter("end", 0);
+                Assert.AreEqual("pi5.lan:22/x-y", page.SelectionText().Trim(), "the double-click's selection");
+                await page.RightClickAsync(ex, ey);
+                await AppDriver.WaitAsync(() => page.SelectionText().Length == 0, Short, "the first plain right-click clears the selection");
+                await Task.Delay(700);
+                Assert.AreEqual("pi5.lan:22/x-y", ClipboardText()?.Trim(), "the clearing press re-copied the selection");
+                Assert.IsNull(app.Find("PasteBoxText"), "the clearing press opens no box");
+
+                // The plain right-click that pastes: nothing is selected now.
+                SetClipboardText("echo s-$((6+6))\necho t-$((7+7))");
                 await page.RightClickAsync(ex, ey);
                 await Task.Delay(700);
-                Assert.IsNull(app.Find("PasteBoxText"), "no box");
+                Assert.IsNull(app.Find("PasteBoxText"), "no box, the setting sends it straight");
+                Assert.IsTrue(await page.ContainsAsync("echo s-"), "the paste reached the terminal");
                 Assert.IsFalse(await page.ContainsAsync("t-14"), "still bracketed");
                 await page.EnterAsync();
                 await page.WaitForAsync("t-14");

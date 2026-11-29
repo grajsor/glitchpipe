@@ -980,7 +980,8 @@ file was written.
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
-| `rightClickPastes` | false | a plain right-click pastes too (`Shift`+right-click always does) |
+| `clickDriftPixels` | 5 | pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; 0–50 |
+| `rightClickPastes` | true | a plain right-click pastes (`Shift`+right-click always does) when nothing is selected; off means only `Shift`+right-click does; a press on a marked selection clears it first |
 | `editMultiLinePaste` | true | a paste with a line break opens the paste box first |
 | `scrollbackLines` | 10,000 | history lines for terminals created after saving; 1,000–32,000 (the control keeps 32,767 rows including the visible ones), open tabs keep theirs; a stored larger value loads as 32,000 |
 | `scrollToBottomOnInput` | true | a typed key or a paste jumps to the bottom; applies to every tab at once |
@@ -1040,14 +1041,23 @@ as leaving the page did. A missing or invalid file means the defaults.
   word; a third click selects the line. A single Shift+click sends the
   control two click pairs. The release of a double-click or drag copies
   through `FkshhGetSelection`, which does **not** clear the selection, so it
-  stays on screen; `Ctrl+Shift+C` does the same. A plain double-click with
-  mouse reporting on still goes to the program; Shift+double-click selects.
+  stays on screen; a press whose release drifted no more than
+  `clickDriftPixels` (5 by default) is a click and copies nothing;
+  `Ctrl+Shift+C` does the same. A right press while the
+  marked text is still on screen reads it once more through upstream's
+  `TerminalGetSelection` (which clears it), puts it on the clipboard and
+  clears the marker: the marker's disappearance confirms the copy, and that
+  press does not paste. The next right press pastes. A plain double-click
+  with mouse reporting on still goes to the program; Shift+double-click
+  selects.
   `PickWord`, its posted row drag and the app's `WordPicker` use are gone;
   the control's word rules, not the app's, now decide what a delimiter run
   selects. A left press focuses the terminal itself (`FocusTerminal`), so a
   click always gives it the keyboard, posted or real.
-- **Paste:** `Shift`+right-click (a plain right-click too with
-  `rightClickPastes`), `Ctrl+Shift+V` or `Shift+Insert`, filtered (2.4) and
+- **Paste:** a plain right-click and `Shift`+right-click
+  (`rightClickPastes` turns the plain one off), `Ctrl+Shift+V` or `Shift+Insert`,
+  with nothing selected
+  (a right press on a selection clears it first, as above), filtered (2.4) and
   bracketed when the program asked for it. Before it is sent, the app jumps
   to the bottom when `scrollToBottomOnInput` is on (the control's own snap
   covers typed keys); the seam `TerminalHost`'s `HelpText` says
