@@ -437,12 +437,41 @@ internal sealed class AppDriver : IAsyncDisposable
 
     /// <summary>The tab pills. The window always has one, so an empty answer
     /// means the tree was being rebuilt: ask again.</summary>
+    /// <summary>The tab pills. The window always has one, so an empty answer
+    /// means the tree was being rebuilt: ask again. The search is scoped to the
+    /// tab strip, whose element never changes: a whole-window FindAll costs
+    /// ~35 ms (measured under a locked desktop) against ~2 ms in the strip, and
+    /// waits ask for the pills over and over.</summary>
     public AutomationElement[] Pills()
     {
         for (int attempt = 0; ; attempt++)
         {
-            AutomationElement[] pills =
-                [.. Window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill")).Cast<AutomationElement>()];
+            AutomationElement? strip = _tabStrip;
+            if (strip is null)
+            {
+                try
+                {
+                    strip = _tabStrip = Get("TabStrip");
+                }
+                catch (InvalidOperationException)
+                {
+                    // The window is between layouts; the retry below asks again.
+                }
+            }
+
+            AutomationElement[] pills = [];
+            if (strip is not null)
+            {
+                try
+                {
+                    pills = [.. strip.FindAll(TreeScope.Descendants, TabPillCondition).Cast<AutomationElement>()];
+                }
+                catch (ElementNotAvailableException)
+                {
+                    _tabStrip = null;
+                }
+            }
+
             if (pills.Length > 0 || attempt == 40)
             {
                 return pills;
@@ -451,6 +480,11 @@ internal sealed class AppDriver : IAsyncDisposable
             Thread.Sleep(50);
         }
     }
+
+    private AutomationElement? _tabStrip;
+
+    private static readonly PropertyCondition TabPillCondition =
+        new(AutomationElement.AutomationIdProperty, "TabPill");
 
     /// <summary>
     /// The pixels of one UI Automation element, in its bounding rectangle, as
