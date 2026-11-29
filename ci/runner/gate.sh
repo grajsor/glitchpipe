@@ -23,11 +23,23 @@ WAIT_MINUTES=45
 out() { echo "$1=$2" >> "${GITHUB_OUTPUT:-/dev/stdout}"; }
 die() { echo "::error::$*"; echo "error: $*" >&2; exit 1; }
 
-# Run a PowerShell script (stdin) on the VM.
+# Run a PowerShell script (stdin) on the VM. Write scripts with printf or a
+# heredoc, never echo: dash's echo turns the \t in C:\Users\test into a tab.
+# PowerShell's progress records and ssh's key-exchange notice go to stderr;
+# they are shown only when the command fails.
 vmps() {
     enc=$(iconv -f UTF-8 -t UTF-16LE | base64 -w0)
-    ssh "$VM" "powershell -NoProfile -NonInteractive -EncodedCommand $enc"
+    err=$(mktemp)
+    if ssh "$VM" "powershell -NoProfile -NonInteractive -EncodedCommand $enc" 2>"$err"; then
+        rm -f "$err"
+    else
+        rc=$?
+        grep -v -e 'CLIXML' -e '<Objs' -e 'post-quantum' -e 'store now' -e 'server may need' "$err" >&2 || true
+        rm -f "$err"
+        return $rc
+    fi
 }
+vm() { printf '%s\n' "$1" | vmps; }
 
 # YYMMDD.N with a real date and N from 1 to 65535.
 is_release_tag() {
@@ -74,8 +86,10 @@ resolve() {
 
 start() {
     : "${ID:?}" "${REF:?}" "${MODE:?}"
-    state=$(echo '(Get-ScheduledTask -TaskName shh-gate).State' | vmps 2>/dev/null | tr -d '\r') \
+    # No pipe here: its status would be tr's, and an unreachable VM would pass.
+    state=$(vm '(Get-ScheduledTask -TaskName shh-gate).State' 2>/dev/null) \
         || die "the build VM ($VM) is unreachable"
+    state=$(printf '%s' "$state" | tr -d '\r\n')
     [ "$state" = Running ] && die "the build VM is busy: shh-gate is already running"
     [ -n "$state" ] || die "the build VM has no shh-gate task"
 
@@ -92,7 +106,11 @@ EOF
     die "shh-gate did not start the run within 60 s"
 }
 
-status() { echo "Get-Content '$STATUS' -ErrorAction SilentlyContinue" | vmps | tr -d '\r'; }
+# Fails when the VM can't be asked, so wait can tell a lost VM from a quiet one.
+status() {
+    s=$(vm "Get-Content '$STATUS' -ErrorAction SilentlyContinue") || return 1
+    printf '%s\n' "$s" | tr -d '\r'
+}
 
 wait_done() {
     : "${ID:?}"
@@ -106,7 +124,8 @@ wait_done() {
             [ "$new" != "$seen" ] && printf '%s\n' "$new" | grep -vxF -- "$seen" || true
             seen=$new
             if printf '%s\n' "$new" | grep -q "^$ID gate done"; then return 0; fi
-            if [ "$(echo '(Get-ScheduledTask -TaskName shh-gate).State' | vmps | tr -d '\r')" != Running ]; then
+            if state=$(vm '(Get-ScheduledTask -TaskName shh-gate).State' 2>/dev/null) &&
+                [ "$(printf '%s' "$state" | tr -d '\r\n')" != Running ]; then
                 sleep 10
                 status | grep -q "^$ID gate done" && return 0
                 die "shh-gate stopped without a verdict for $ID"
@@ -117,7 +136,7 @@ wait_done() {
         fi
         sleep 30
     done
-    echo 'Stop-ScheduledTask -TaskName shh-gate' | vmps >/dev/null 2>&1 || true
+    vm 'Stop-ScheduledTask -TaskName shh-gate' >/dev/null 2>&1 || true
     die "no verdict after $WAIT_MINUTES minutes; shh-gate was stopped"
 }
 
@@ -126,7 +145,7 @@ collect() {
     mkdir -p out
     scp -q "$VM:C:/Users/test/repos/shh/artifacts/gate-$ID.zip" "out/gate-$ID.zip" 2>/dev/null \
         || echo "no result zip from the VM"
-    echo "Get-Content '$REPO_DIR\\artifacts\\gate-summary.txt' -ErrorAction SilentlyContinue" | vmps | tr -d '\r' || true
+    vm "Get-Content '$REPO_DIR\\artifacts\\gate-summary.txt' -ErrorAction SilentlyContinue" | tr -d '\r' || true
     verdict=$(status | grep "^$ID gate done" | tail -n1)
     echo
     echo "$verdict"
