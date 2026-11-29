@@ -226,6 +226,83 @@ public sealed class SshConfigTests
     }
 
     [TestMethod]
+    public void Forwards_are_imported_as_the_apps_lines()
+    {
+        string path = WriteConfig("""
+            Host fwd
+                LocalForward 8080 web:80
+                LocalForward 0.0.0.0:8080 web:80
+                LocalForward [::1]:8080 [fd00::1]:80
+                RemoteForward 9000 localhost:22
+                DynamicForward 1080
+                LocalForward /tmp/s web:80
+            """);
+
+        SshConfigHost host = SshConfig.Load(path).Hosts.Single();
+        string[] expectedForwards =
+        [
+            "L 127.0.0.1:8080:web:80",
+                "L 0.0.0.0:8080:web:80",
+                "L [::1]:8080:[fd00::1]:80",
+                "R 127.0.0.1:9000:localhost:22",
+            "D 127.0.0.1:1080",
+        ];
+        CollectionAssert.AreEqual(expectedForwards, host.Forwards.ToArray());
+        Assert.IsTrue(host.Notes.Contains("forward not imported: localforward /tmp/s web:80"), string.Join(" | ", host.Notes));
+    }
+
+    [TestMethod]
+    public void Keepalive_compression_agent_x11_and_setenv_are_imported()
+    {
+        string path = WriteConfig("""
+            Host one
+                ServerAliveInterval 15
+                Compression yes
+                ForwardAgent yes
+                ForwardX11 yes
+                SetEnv A=1 B=2
+                SetEnv C=3
+            Host huge
+                ServerAliveInterval 99999
+            Host none
+            Host bad
+                SetEnv 1BAD=x
+            """);
+
+        Dictionary<string, SshConfigHost> hosts = SshConfig.Load(path).Hosts.ToDictionary(host => host.Name);
+        Assert.AreEqual(15, hosts["one"].KeepAlive);
+        Assert.AreEqual(AppSettings.MaxKeepAlive, hosts["huge"].KeepAlive);
+        Assert.IsNull(hosts["none"].KeepAlive);
+        Assert.IsTrue(hosts["one"].Compression);
+        Assert.IsTrue(hosts["one"].ForwardAgent);
+        Assert.IsTrue(hosts["one"].ForwardX11);
+        Assert.IsTrue(hosts["one"].Notes.Contains("X11 forwarding to localhost:0"));
+        string[] expectedEnvironment = ["A=1", "B=2", "C=3"];
+        string[] actualEnvironment = hosts["one"].Environment.Select(pair => $"{pair.Key}={pair.Value}").ToArray();
+        CollectionAssert.AreEqual(expectedEnvironment, actualEnvironment, string.Join("|", actualEnvironment));
+        Assert.IsTrue(hosts["bad"].Notes.Contains("SetEnv 1BAD=x is not NAME=value"));
+        Assert.AreEqual(0, hosts["bad"].Environment.Count);
+    }
+
+    [TestMethod]
+    public void What_the_app_will_not_imitate_is_noted()
+    {
+        string path = WriteConfig("""
+            Host notes
+                StrictHostKeyChecking no
+                UserKnownHostsFile /tmp/known_hosts
+                ProxyCommand ssh -W %h:%p bastion
+                CertificateFile ~/.ssh/id_ed25519-cert.pub
+            """);
+
+        SshConfigHost host = SshConfig.Load(path).Hosts.Single();
+        CollectionAssert.Contains(host.Notes.ToList(), "host key checking is always on");
+        CollectionAssert.Contains(host.Notes.ToList(), "known_hosts location not imported");
+        CollectionAssert.Contains(host.Notes.ToList(), "ProxyCommand is not run");
+        CollectionAssert.Contains(host.Notes.ToList(), "certificate file not imported · a <key>-cert.pub beside the key is used");
+    }
+
+    [TestMethod]
     public void Unsupported_options_refusals_and_defaults_are_reported()
     {
         string path = WriteConfig("""
@@ -246,7 +323,7 @@ public sealed class SshConfigTests
         SshConfigHost jump = result.Hosts.Single(host => host.Name == "jump");
         Assert.AreEqual("bastion", jump.Jump, "a plain alias becomes the jump host");
         Assert.IsTrue(jump.Notes.Contains("goes through jump host bastion"), string.Join(" | ", jump.Notes));
-        Assert.IsTrue(jump.Notes.Any(note => note.Contains("forwarding", StringComparison.Ordinal)));
+        Assert.IsTrue(jump.Forwards.Contains("L 127.0.0.1:8080:localhost:80"), string.Join(" | ", jump.Forwards));
 
         Assert.IsFalse(result.Hosts.Single(host => host.Name == "badport").IsValid);
         Assert.IsFalse(result.Hosts.Single(host => host.Name == "badhost").IsValid);

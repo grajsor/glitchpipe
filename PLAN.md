@@ -892,11 +892,20 @@ stops at 16 levels, and skips files over 1 MiB with one
 - **Read:** `HostName`, `User`, `Port`, the first `IdentityFile`; tokens `%h`,
   `%%` (and `~`, `%d`, `%u`, `%r` in `IdentityFile`); `Include` with globs,
   relative to `~/.ssh`, 16 levels deep, missing files ignored.
+- **Options imported:** `LocalForward`, `RemoteForward` and `DynamicForward`
+  become the app's own lines (`L 127.0.0.1:8080:web:80`, `R …`, `D …`; every
+  occurrence counts; a Unix socket or bad port is noted
+  `forward not imported: <line>`); `ServerAliveInterval` (clamped to the
+  setting's maximum), `Compression`, `SetEnv` (every occurrence),
+  `ForwardAgent`, and `ForwardX11` → `localhost:0` with its note.
 - **Not read:** `Match` blocks are skipped and reported once, so `Match exec`
   never runs. `ProxyJump` with one plain alias becomes the session's jump
   host (`goes through jump host bastion`); chains and `user@host:port` forms
-  stay a note. Other keywords become notes per host (`LocalForward` →
-  `forwarding not imported`).
+  stay a note. `StrictHostKeyChecking no`/`accept-new` is noted
+  `host key checking is always on`; `UserKnownHostsFile` is
+  `known_hosts location not imported`; `ProxyCommand` is
+  `ProxyCommand is not run`; a `CertificateFile` is
+  `certificate file not imported · a <key>-cert.pub beside the key is used`.
   Values the app would refuse make a row unselectable with the reason.
 - **Defaults:** no `User` is the Windows user name, no `Port` 22, no
   `IdentityFile` `default`.

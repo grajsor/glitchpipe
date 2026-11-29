@@ -17,6 +17,13 @@ public sealed record SshConfigHost(
     string Jump = "")
 {
     public bool IsValid => Refusal is null;
+
+    public IReadOnlyList<string> Forwards { get; init; } = [];
+    public int? KeepAlive { get; init; }
+    public bool Compression { get; init; }
+    public bool ForwardAgent { get; init; }
+    public bool ForwardX11 { get; init; }
+    public IReadOnlyList<KeyValuePair<string, string>> Environment { get; init; } = [];
 }
 
 public sealed record SshConfigResult(
@@ -144,6 +151,8 @@ public static class SshConfig
     {
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var notes = new List<string>();
+        var forwards = new List<string>();
+        var environment = new List<KeyValuePair<string, string>>();
         int identityCount = 0;
         foreach (Block block in blocks)
         {
@@ -166,6 +175,18 @@ public static class SshConfig
                     continue;
                 }
 
+                if (key is "localforward" or "remoteforward" or "dynamicforward")
+                {
+                    ImportForward(key, value, forwards, notes);
+                    continue;
+                }
+
+                if (key == "setenv")
+                {
+                    ImportEnvironment(value, environment, notes);
+                    continue;
+                }
+
                 if (!values.ContainsKey(key))
                 {
                     values[key] = value;
@@ -183,15 +204,21 @@ public static class SshConfig
 
                         break;
                     case "proxycommand":
-                        AddNote(notes, "ProxyCommand is not supported");
-                        break;
-                    case "localforward":
-                    case "remoteforward":
-                    case "dynamicforward":
-                        AddNote(notes, "forwarding not imported");
+                        AddNote(notes, "ProxyCommand is not run");
                         break;
                     case "certificatefile":
-                        AddNote(notes, "certificates are not supported");
+                        AddNote(notes, "certificate file not imported · a <key>-cert.pub beside the key is used");
+                        break;
+                    case "stricthostkeychecking":
+                        if (value.Equals("no", StringComparison.OrdinalIgnoreCase) ||
+                            value.Equals("accept-new", StringComparison.OrdinalIgnoreCase))
+                        {
+                            AddNote(notes, "host key checking is always on");
+                        }
+
+                        break;
+                    case "userknownhostsfile":
+                        AddNote(notes, "known_hosts location not imported");
                         break;
                 }
             }
@@ -243,8 +270,149 @@ public static class SshConfig
             notes.Add($"goes through jump host {jump}");
         }
 
-        return new SshConfigHost(alias, hostName, port, user, identity, notes, refusal, jump);
+        int? keepAlive = null;
+        if (values.TryGetValue("serveraliveinterval", out string? keepAliveText) &&
+            int.TryParse(keepAliveText, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) &&
+            seconds > 0)
+        {
+            keepAlive = Math.Min(seconds, AppSettings.MaxKeepAlive);
+        }
+
+        bool compression = IsYes(values.GetValueOrDefault("compression"));
+        bool forwardAgent = IsYes(values.GetValueOrDefault("forwardagent"));
+        bool forwardX11 = IsYes(values.GetValueOrDefault("forwardx11"));
+        if (forwardX11)
+        {
+            AddNote(notes, "X11 forwarding to localhost:0");
+        }
+
+        return new SshConfigHost(alias, hostName, port, user, identity, notes, refusal, jump)
+        {
+            Forwards = forwards,
+            KeepAlive = keepAlive,
+            Compression = compression,
+            ForwardAgent = forwardAgent,
+            ForwardX11 = forwardX11,
+            Environment = environment,
+        };
     }
+
+    private static bool IsYes(string? value) =>
+        value is not null && value.Trim() is "yes" or "true" or "on" or "1";
+
+    private static void ImportForward(string keyword, string value, List<string> forwards, List<string> notes)
+    {
+        string[] parts = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        char kind = keyword[0] switch
+        {
+            'l' => 'L',
+            'r' => 'R',
+            _ => 'D',
+        };
+        string? line = null;
+        if (kind == 'D')
+        {
+            if (parts.Length == 1 && TryBind(parts[0], out string bind, out int port))
+            {
+                line = $"D {Bracket(bind)}:{port}";
+            }
+        }
+        else if (parts.Length == 2 &&
+                 TryBind(parts[0], out string bind, out int port) &&
+                 TryHostPort(parts[1], out string host, out int hostPort))
+        {
+            line = $"{kind} {Bracket(bind)}:{port}:{Bracket(host)}:{hostPort}";
+        }
+
+        if (line is not null && PortForward.TryParse(line, out PortForward? forward))
+        {
+            forwards.Add(forward.ToString());
+            return;
+        }
+
+        AddNote(notes, $"forward not imported: {keyword} {value}");
+    }
+
+    private static void ImportEnvironment(string value, List<KeyValuePair<string, string>> environment, List<string> notes)
+    {
+        foreach (string token in value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            int equals = token.IndexOf('=', StringComparison.Ordinal);
+            string name = equals > 0 ? token[..equals] : string.Empty;
+            string item = equals > 0 ? token[(equals + 1)..] : string.Empty;
+            if (name.Length is 0 or > 64 ||
+                !(char.IsAsciiLetter(name[0]) || name[0] == '_') ||
+                !name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') ||
+                item.Any(char.IsControl))
+            {
+                AddNote(notes, $"SetEnv {token} is not NAME=value");
+                continue;
+            }
+
+            environment.Add(new(name, item));
+        }
+    }
+
+    private static bool TryBind(string text, out string bind, out int port)
+    {
+        bind = "127.0.0.1";
+        port = 0;
+        if (text.StartsWith('['))
+        {
+            int close = text.IndexOf(']', StringComparison.Ordinal);
+            if (close < 2 || close + 1 >= text.Length || text[close + 1] != ':')
+            {
+                return false;
+            }
+
+            bind = text[1..close];
+            return int.TryParse(text[(close + 2)..], NumberStyles.None, CultureInfo.InvariantCulture, out port) &&
+                port is >= 1 and <= 65535;
+        }
+
+        int colon = text.LastIndexOf(':');
+        if (colon < 0)
+        {
+            return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out port) &&
+                port is >= 1 and <= 65535;
+        }
+
+        bind = text[..colon];
+        return bind.Length > 0 && !bind.Contains(':', StringComparison.Ordinal) &&
+            int.TryParse(text[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out port) &&
+            port is >= 1 and <= 65535;
+    }
+
+    private static bool TryHostPort(string text, out string host, out int port)
+    {
+        host = string.Empty;
+        port = 0;
+        if (text.StartsWith('['))
+        {
+            int close = text.IndexOf(']', StringComparison.Ordinal);
+            if (close < 2 || close + 1 >= text.Length || text[close + 1] != ':')
+            {
+                return false;
+            }
+
+            host = text[1..close];
+            return int.TryParse(text[(close + 2)..], NumberStyles.None, CultureInfo.InvariantCulture, out port) &&
+                port is >= 1 and <= 65535;
+        }
+
+        int colon = text.LastIndexOf(':');
+        if (colon <= 0)
+        {
+            return false;
+        }
+
+        host = text[..colon];
+        return !host.Contains(':', StringComparison.Ordinal) &&
+            int.TryParse(text[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out port) &&
+            port is >= 1 and <= 65535;
+    }
+
+    private static string Bracket(string host) => host.Contains(':', StringComparison.Ordinal) ? $"[{host}]" : host;
 
     private static bool IsPlainAlias(string value) =>
         value.Length is > 0 and <= 60 && value.IndexOfAny(['@', ':', ',', ' ', '*', '?', '!', '%']) < 0;

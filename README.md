@@ -338,10 +338,13 @@ choose, which you give to the other person separately.
 
 From `~/.ssh/config`, the import shows every host first, resolved the way `ssh -G`
 resolves it (`HostName`, `User`, `Port`, the first `IdentityFile`, a
-single-alias `ProxyJump`), with a note for what it leaves behind
-(`LocalForward`, `ProxyCommand`, …). `Match`
-blocks are skipped, never run, and your config is only read. Pick the hosts
-and a folder, and they are imported in one go.
+single-alias `ProxyJump`), and carries the options that make a host work:
+`LocalForward`/`RemoteForward`/`DynamicForward` as the app's own forward
+lines, `ServerAliveInterval`, `Compression`, `SetEnv`, `ForwardAgent` and
+`ForwardX11`. It names what it will not imitate (`ProxyCommand`,
+`StrictHostKeyChecking`, `UserKnownHostsFile`, a certificate file, a forward
+it cannot express). `Match` blocks are skipped, never run, and your config is
+only read. Pick the hosts and a folder, and they are imported in one go.
 
 ![The drawer](documentation/images/drawer.png)
 
@@ -451,7 +454,7 @@ provide four sshd instances (2222–2225), an xrdp server (3390) and a Kerberos
 realm. Its instances, keys and password, the test switches and how to run a
 single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 590 unit and live tests cover `known_hosts`, the allow-list as
+The 594 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
