@@ -82,7 +82,14 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    private static string TempRoot => Path.Combine(Path.GetTempPath(), "ssh-acceptance");
+    /// <summary>
+    /// Per process, so one acceptance lane's class cleanup cannot delete a
+    /// directory another lane is still using.
+    /// </summary>
+    private static string TempRoot => Path.Combine(
+        Path.GetTempPath(),
+        "ssh-acceptance",
+        Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
 
     [ClassCleanup]
     public static void ClassCleanup()
