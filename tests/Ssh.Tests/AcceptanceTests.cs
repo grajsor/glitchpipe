@@ -295,15 +295,39 @@ public sealed partial class AcceptanceTests
         return command.Result.Trim();
     }
 
+    /// <summary>
+    /// Starts the app, with the fixture's host key trusted first unless the test
+    /// is about the host-key question. The native prompt it would otherwise get
+    /// costs a dialog and a 200 ms wait in every test that connects, and the
+    /// question has its own tests (Host_key_prompt_and_every_key_type,
+    /// A_new_key_type_for_a_known_host_is_announced_with_no_as_default,
+    /// A_jump_host_is_another_saved_session, Five_tabs_and_a_server_going_away).
+    /// A test that has written its own known_hosts keeps it.
+    /// </summary>
     private Task<AppDriver> StartAsync(
         IDictionary<string, string>? env = null,
         bool clipboardNoticed = true,
-        IReadOnlyList<string>? args = null) =>
-        AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed, TestContext.TestName, args);
+        IReadOnlyList<string>? args = null,
+        bool trustFixtureHost = true)
+    {
+        if (trustFixtureHost)
+        {
+            string knownHosts = Path.Combine(_directory, "known_hosts");
+            if (!File.Exists(knownHosts))
+            {
+                File.WriteAllText(knownHosts, string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
+            }
+        }
+
+        return AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed, TestContext.TestName, args);
+    }
 
     private void Note(string text) => TestContext.WriteLine(text);
 
     private static readonly TimeSpan Short = TimeSpan.FromSeconds(15);
+
+    /// <summary>The fixture's sshd ports, trusted up front unless a test says otherwise.</summary>
+    private static readonly int[] FixturePorts = [2222, 2223, 2224, 2225];
     private const int ResizeDebounceMs = 300; // RdpView.ResizeDebounce; waits add a margin past it (the timer starts when the resize arrives).
 
     /// <summary>The control's own reasons that mean the session ended normally.</summary>
@@ -315,7 +339,8 @@ public sealed partial class AcceptanceTests
     [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Host_key_prompt_and_every_key_type()
     {
-        await using AppDriver app = await StartAsync();
+        // This test is about the host-key question itself.
+        await using AppDriver app = await StartAsync(trustFixtureHost: false);
 
         // First connection asks, No is the default, No leaves nothing behind.
         app.SetValue("TargetField", Modern);
@@ -477,6 +502,7 @@ public sealed partial class AcceptanceTests
 
     private async Task<(AppDriver App, Term Page)> ConnectedAsync(IDictionary<string, string>? env = null)
     {
+
         AppDriver app = await StartAsync(env);
         _ = await app.ConnectAsync(Modern, password: Password);
         Term page = await app.ActiveTerminalAsync();
@@ -646,7 +672,8 @@ public sealed partial class AcceptanceTests
     [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Five_tabs_and_a_server_going_away()
     {
-        await using AppDriver app = await StartAsync();
+        // This test is about the host-key question itself.
+        await using AppDriver app = await StartAsync(trustFixtureHost: false);
         var pages = new List<Term>();
         for (int i = 0; i < 5; i++)
         {
@@ -2041,7 +2068,7 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Minimum_window_fits_the_connect_row_and_status_line()
     {
-        await using AppDriver app = await StartAsync();
+        await using AppDriver app = await StartAsync(trustFixtureHost: false);
         app.Invoke("AdvancedButton");
         await AppDriver.WaitAsync(() => app.IsShown("EnvironmentField"), Short, "the advanced options");
         app.SetValue("EnvironmentField", "FKSHH_NOT_ACCEPTED=1");
@@ -2345,7 +2372,7 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Saved_password_connects_and_a_refused_one_asks()
     {
-        await using AppDriver app = await StartAsync();
+        await using AppDriver app = await StartAsync(trustFixtureHost: false);
         File.WriteAllText(app.SessionsPath, OneSession("pw", "sshtest", "password"));
         await app.ShowDrawerAsync(); // a fresh read of the file
         await AppDriver.WaitAsync(() => app.DrawerSessionRow("pw") is not null, Short, "the saved session");
@@ -2924,7 +2951,7 @@ public sealed partial class AcceptanceTests
         Directory.CreateDirectory(keys);
         File.Copy(Out("client_ed25519"), Path.Combine(keys, "id_ed25519"));
 
-        await using AppDriver app = await StartAsync(args: [$"ssh://sshtest@{FixtureHost.Address}:2222"]);
+        await using AppDriver app = await StartAsync(trustFixtureHost: false, args: [$"ssh://sshtest@{FixtureHost.Address}:2222"]);
         await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
@@ -3244,7 +3271,7 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Connect_screen_saves_and_connects()
     {
-        await using AppDriver app = await StartAsync();
+        await using AppDriver app = await StartAsync(trustFixtureHost: false);
 
         // Every option is on the first screen; user@host:port splits into its fields.
         app.SetValue("TargetField", Modern);
@@ -3565,7 +3592,7 @@ public sealed partial class AcceptanceTests
     public async Task Reconnect_asks_for_the_proxy_password()
     {
         using var proxy = new HttpConnectProxy("px", "proxy-pw");
-        await using AppDriver app = await StartAsync();
+        await using AppDriver app = await StartAsync(trustFixtureHost: false);
         app.SetValue("TargetField", Modern);
         app.SelectAuth("key");
         await app.PickKeyAsync(Out("client_ed25519"));
@@ -3755,7 +3782,7 @@ public sealed partial class AcceptanceTests
     public async Task A_proxy_with_a_password_connects_and_keeps_it_in_credential_manager()
     {
         using var proxy = new HttpConnectProxy("px", "proxy-pw");
-        await using AppDriver app = await StartAsync();
+        await using AppDriver app = await StartAsync(trustFixtureHost: false);
         app.SetValue("TargetField", Modern);
         app.SelectAuth("key");
         await app.PickKeyAsync(Out("client_ed25519"));
@@ -3793,7 +3820,8 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task A_jump_host_is_another_saved_session()
     {
-        await using AppDriver app = await StartAsync();
+        // This test is about the host-key question itself.
+        await using AppDriver app = await StartAsync(trustFixtureHost: false);
         app.SetValue("TargetField", Modern);
         app.SelectAuth("key");
         await app.PickKeyAsync(Out("client_ed25519"));
@@ -6228,7 +6256,7 @@ public sealed partial class AcceptanceTests
             """);
         AppDriver.SavePasswordFor(_directory, $"sshtest@{FixtureHost.Address}:2222", Password);
         AppDriver.SavePasswordFor(_directory, "rdp:bmr@dc.lan:3389", Password);
-        await using AppDriver app = await StartAsync();
+        await using AppDriver app = await StartAsync(trustFixtureHost: false);
 
         // Edit shows the form's rdp rows with the session's own settings.
         await app.EditSavedAsync("dc");
@@ -6443,7 +6471,7 @@ public sealed partial class AcceptanceTests
             """);
         AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
 
-        await using AppDriver app = await StartAsync();
+        await using AppDriver app = await StartAsync(trustFixtureHost: false);
         await OpenSavedSessionAsync(app, "xrdp-tunnel");
         await AcceptHostKeyAsync(app);
         await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
@@ -6758,7 +6786,7 @@ public sealed partial class AcceptanceTests
             """);
         AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
         string tracePath = Path.Combine(_directory, "rdp-trace.txt");
-        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath }, trustFixtureHost: false);
 
         await OpenSavedSessionAsync(app, "xrdp-tunnel");
         await AcceptHostKeyAsync(app);
@@ -7000,7 +7028,7 @@ public sealed partial class AcceptanceTests
                 "auth": "key", "keyPath": "", "terminal": "xterm" } ] }
             """;
 
-        await using (AppDriver app = await StartAsync(env))
+        await using (AppDriver app = await StartAsync(env, trustFixtureHost: false))
         {
             File.WriteAllText(app.SessionsPath, sessionJson);
             await app.OpenSavedAsync("term");
