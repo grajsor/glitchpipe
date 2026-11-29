@@ -297,6 +297,7 @@ public sealed partial class AcceptanceTests
     private void Note(string text) => TestContext.WriteLine(text);
 
     private static readonly TimeSpan Short = TimeSpan.FromSeconds(15);
+    private const int ResizeDebounceMs = 300; // RdpView.ResizeDebounce; waits add a margin past it (the timer starts when the resize arrives).
 
     /// <summary>The control's own reasons that mean the session ended normally.</summary>
     private static readonly int[] NormalRdpEndReasons = [1, 2, 3];
@@ -1066,11 +1067,11 @@ public sealed partial class AcceptanceTests
                 ctrl: true,
                 shift: true,
                 until: () => page.Text().Contains("kept-scroll-$((4*4))", StringComparison.Ordinal));
-            await Task.Delay(300);
+            await Task.Delay(300); // negative window: a paste must not move the view in this time
             Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal), "off: a paste keeps the view");
             await page.CtrlAsync('U');
             await page.TypeAsync("x");
-            await Task.Delay(300);
+            await Task.Delay(300); // negative window: typing must not move the view in this time
             Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal), "off: typing keeps the view");
 
             await app.OpenSettingsAsync();
@@ -1924,7 +1925,7 @@ public sealed partial class AcceptanceTests
     {
         await using AppDriver app = await StartAsync();
         app.Resize(900, 520);
-        await Task.Delay(400);
+        await Task.Delay(ResizeDebounceMs + 100);
         await app.OpenSettingsAsync();
         await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Short, "the settings card");
 
@@ -2154,7 +2155,7 @@ public sealed partial class AcceptanceTests
         app.SetValue("TargetField", Modern);
         app.SelectAuth("password");
         app.Get("FormName").SetFocus();
-        await Task.Delay(200);
+        await app.WaitFocusAsync("FormName", "the name field");
         await app.TypeIntoFocusAsync("before", enter: false);
         app.Invoke("SaveSessionButton");
         await AppDriver.WaitAsync(
@@ -2893,7 +2894,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("Delete", app.Text("DrawerQuestionYes"));
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("DrawerQuestionCancel"), Short, "Escape cancels the question");
-        await Task.Delay(300);
+        await Task.Delay(300); // negative window: Escape must not delete the session in this time
         Assert.IsNotNull(app.DrawerSessionRow("a (2)"), "Escape keeps the session");
         Assert.IsTrue(app.IsShown("SessionDrawer"), "and keeps the drawer");
 
@@ -3846,7 +3847,7 @@ public sealed partial class AcceptanceTests
             // is the shell's: bash completes `ech`, and the focus stays put.
             await page.TypeAsync("ech");
             await page.TabAsync();
-            await Task.Delay(300);
+            await Task.Delay(300); // negative window: Tab must not move the focus out in this time
             AutomationElement focused = AutomationElement.FocusedElement;
             Assert.AreEqual(page.Hwnd, app.FocusedHwnd(),
                 $"Tab moved the focus out of the terminal, to {focused.Current.ControlType.ProgrammaticName} '{focused.Current.Name}' ({focused.Current.AutomationId})");
@@ -3956,7 +3957,7 @@ public sealed partial class AcceptanceTests
             // it on screen, hiding the placement under test. The resize happens
             // before the WINCH trap is set, so it is not what the test watches.
             app.Resize(1200, 700);
-            await Task.Delay(800);
+            await Task.Delay(ResizeDebounceMs + 500);
 
             await page.RunAsync("trap 'echo winch-$((40+2))' WINCH; echo size-before; stty size");
             string before = await SizeAfterAsync(page, "size-before");
@@ -3980,7 +3981,7 @@ public sealed partial class AcceptanceTests
                 Math.Abs((window.Bottom - drawer.Bottom) / scale - 8) <= 3,
                 $"the drawer reaches the content area's bottom, {(window.Bottom - drawer.Bottom) / scale:0} DIP above it");
 
-            await Task.Delay(800); // past the 300 ms resize debounce
+            await Task.Delay(ResizeDebounceMs + 500); // past the 300 ms resize debounce
             await app.HideDrawerAsync();
             Assert.AreEqual("off", app.Get("DrawerButton").Current.ItemStatus);
             await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the terminal's keyboard focus");
@@ -4276,7 +4277,7 @@ public sealed partial class AcceptanceTests
                 ?? throw new InvalidOperationException("lab is not in the drawer");
             ((SelectionItemPattern)lab.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
             lab.SetFocus();
-            await Task.Delay(100);
+            await AppDriver.WaitAsync(() => app.DrawerFolderRow("lab")?.Current.HasKeyboardFocus == true, Short, "the folder row's focus");
             await app.KeyAsync(0x71); // VK_F2
             AutomationElement field = app.DrawerFolderRenameField("lab")
                 ?? throw new InvalidOperationException("lab has no rename field");
@@ -4661,7 +4662,7 @@ public sealed partial class AcceptanceTests
         // A resize does not re-scroll the strip (only a selection does): only
         // + must still be reachable.
         app.Resize(900, 520);
-        await Task.Delay(400);
+        await Task.Delay(ResizeDebounceMs + 100);
         AssertPlusReachable(app, 12);
 
         app.Invoke("NewTabButton");
@@ -4900,7 +4901,7 @@ public sealed partial class AcceptanceTests
         // The drawer fits at 900 × 520, its footer on screen. A resize closes
         // the drawer, so it is opened after it.
         app.Resize(900, 520);
-        await Task.Delay(400);
+        await Task.Delay(ResizeDebounceMs + 100);
         await app.ShowDrawerAsync();
         await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is not null, Short, "the drawer's rows");
         Assert.IsFalse(app.Get("DrawerNewSession").Current.IsOffscreen, "the footer at 900 × 520");
@@ -4999,7 +5000,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer a third time");
         await app.WaitFocusAsync("DrawerFilter", "the filter a third time");
         await app.TypeIntoFocusAsync("zzz", enter: true);
-        await Task.Delay(400);
+        await Task.Delay(400); // negative window: Enter on no match must open nothing in this time
         Assert.IsTrue(app.IsShown("SessionDrawer"), "Enter on no match keeps the drawer");
         Assert.AreEqual(3, app.Pills().Length, "and opens nothing");
         StringAssert.Contains(app.Text("DrawerEmpty"), "no session matches");
@@ -5105,9 +5106,9 @@ public sealed partial class AcceptanceTests
         // A sheet is not light-dismissed: a click outside and a window move leave it up.
         AppDriver.Click(app.Pills()[0]);
         app.Resize(1100, 700);
-        await Task.Delay(400);
+        await Task.Delay(ResizeDebounceMs + 100);
         app.Resize(1280, 800);
-        await Task.Delay(400);
+        await Task.Delay(ResizeDebounceMs + 100);
         Assert.IsTrue(app.IsShown("ImportSheet"), "the sheet survives a click outside and a window move");
         Assert.AreEqual(5, app.Get("ImportList").FindAll(
             TreeScope.Descendants,
@@ -5561,7 +5562,7 @@ public sealed partial class AcceptanceTests
         await OpenSavedSessionAsync(app, "xrdp");
         await app.AnswerRdpCertificateAsync(Short);
 
-        async Task<(int Width, int Height)> WaitRdpAsync((int, int)? different, TimeSpan timeout, string what)
+        async Task<(int Width, int Height, string Remote)> WaitRdpAsync((int, int)? different, TimeSpan timeout, string what)
         {
             try
             {
@@ -5573,17 +5574,17 @@ public sealed partial class AcceptanceTests
             }
         }
 
-        (int Width, int Height) = await WaitRdpAsync(null, TimeSpan.FromSeconds(30), "first fit");
+        (int Width, int Height, string Remote) = await WaitRdpAsync(null, TimeSpan.FromSeconds(30), "first fit");
         Assert.AreEqual(0, Width % 2, "the width is even");
         Assert.AreEqual(0, Height % 2, "the height is even");
         Assert.IsTrue(Width >= 200 && Height >= 200, $"{Width}×{Height} is clamped to at least 200×200");
-        Assert.AreEqual($"{Width}x{Height}", Fixture("rdp_size.sh").Trim(), "the remote desktop has the tab's size");
+        Assert.AreEqual($"{Width}x{Height}", Remote, "the remote desktop has the tab's size");
         Assert.IsFalse(HasActivityMark(app.Pills()[0]), "an RDP tab has no activity mark");
 
         app.Resize(1100, 800);
-        (int NewWidth, int NewHeight) = await WaitRdpAsync((Width, Height), TimeSpan.FromSeconds(15), "resize fit");
+        (int NewWidth, int NewHeight, string NewRemote) = await WaitRdpAsync((Width, Height), TimeSpan.FromSeconds(15), "resize fit");
         Assert.AreNotEqual((Width, Height), (NewWidth, NewHeight), "a resize changes the remote size");
-        Assert.AreEqual($"{NewWidth}x{NewHeight}", Fixture("rdp_size.sh").Trim(), "the remote desktop follows the resize");
+        Assert.AreEqual($"{NewWidth}x{NewHeight}", NewRemote, "the remote desktop follows the resize");
         Assert.AreEqual(0, NewWidth % 2);
         Assert.AreEqual(0, NewHeight % 2);
 
@@ -5597,7 +5598,7 @@ public sealed partial class AcceptanceTests
         }
 
         await app.ShowDrawerAsync();
-        await Task.Delay(500);
+        await Task.Delay(500); // the drawer stays open long enough to resize the desktop if it would
         await app.HideDrawerAsync();
         await Task.Delay(2000);
         Assert.AreEqual(rdpStatus, app.Text("StatusLine"), "the drawer did not resize the remote desktop");
@@ -5651,7 +5652,7 @@ public sealed partial class AcceptanceTests
         (int, int) connectSize = (
             int.Parse(started.Groups[1].Value, CultureInfo.InvariantCulture),
             int.Parse(started.Groups[2].Value, CultureInfo.InvariantCulture));
-        (int Width, int Height) fit;
+        (int Width, int Height, string Remote) fit;
         try
         {
             fit = await WaitForRdpSizeAsync(app, connectSize, TimeSpan.FromSeconds(30));
@@ -5663,7 +5664,7 @@ public sealed partial class AcceptanceTests
 
         string trace = TraceText(tracePath);
         Note($"connect {connectSize}, fitted {fit.Width}x{fit.Height}, trace:\n{trace}");
-        Assert.AreEqual($"{fit.Width}x{fit.Height}", Fixture("rdp_size.sh").Trim(), "the remote desktop has the fitted size");
+        Assert.AreEqual($"{fit.Width}x{fit.Height}", fit.Remote, "the remote desktop has the fitted size");
         StringAssert.Contains(trace, $"resize in-place {fit.Width}x{fit.Height}", "the connected desktop was fitted in place");
         Assert.IsFalse(trace.Contains("reconnect-blocked", StringComparison.Ordinal),
             $"a resize before the logon waits for it; it is not reported blocked:\n{trace}");
@@ -5693,7 +5694,7 @@ public sealed partial class AcceptanceTests
 
         await OpenSavedSessionAsync(app, "xrdp");
         await app.AnswerRdpCertificateAsync(Short);
-        (int Width, int Height) = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
+        (int Width, int Height, string _) = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
 
         app.Resize(1100, 800);
 
@@ -6368,8 +6369,8 @@ public sealed partial class AcceptanceTests
         // xterm has launched: killing the xterm before it exists is a no-op and
         // the tab would stay connected. Retry the log-off inside the wait loop,
         // so an xterm that appears a moment later still ends the session.
-        _ = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
-        Note($"rdp_size.sh before the log-off: {Fixture("rdp_size.sh").Trim()}");
+        string beforeLogOff = (await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30))).Remote;
+        Note($"rdp_size.sh before the log-off: {beforeLogOff}");
         var watch = Stopwatch.StartNew();
         string status = string.Empty;
         string message = string.Empty;
@@ -6580,15 +6581,23 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    private static async Task<(int Width, int Height)> WaitForRdpSizeAsync(
+    private static string RdpSize()
+    {
+        return Fixture("rdp_size.sh").Trim();
+    }
+
+    private static async Task<(int Width, int Height, string Remote)> WaitForRdpSizeAsync(
         AppDriver app,
         (int Width, int Height)? differentFrom,
         TimeSpan timeout)
     {
         var watch = Stopwatch.StartNew();
         string last = string.Empty;
-        string remote = string.Empty;
         var samples = new List<string>();
+        var probes = new List<string>();
+        string stable = string.Empty;
+        long stableAt = 0;
+        string tracePath = Path.Combine(app.Directory_, "rdp-trace.txt");
         while (watch.Elapsed < timeout)
         {
             app.AnswerRdpCertificateIfShown();
@@ -6596,26 +6605,55 @@ public sealed partial class AcceptanceTests
             Match match = Regex.Match(last, @"connected · rdp · (\d+)×(\d+) @(\d+)%");
             if (match.Success &&
                 int.TryParse(match.Groups[1].Value, out int width) &&
-                int.TryParse(match.Groups[2].Value, out int height))
+                int.TryParse(match.Groups[2].Value, out int height) &&
+                differentFrom != (width, height))
             {
-                remote = Fixture("rdp_size.sh").Trim();
-                samples.Add($"{width}x{height} remote {remote}");
-                if (samples.Count > 8)
+                long now = watch.ElapsedMilliseconds;
+                if (last != stable)
                 {
-                    samples.RemoveAt(0);
+                    stable = last;
+                    stableAt = now;
                 }
 
-                if (differentFrom != (width, height) && remote == $"{width}x{height}")
+                // The first probe after 300 ms of a stable status; after a
+                // disagreement, the next one a second later. The remote desktop
+                // can lag the status while xrdp applies a resize, so a
+                // disagreement is probed again until the timeout, not failed.
+                if (now - stableAt >= (probes.Count == 0 ? 300 : 1000))
                 {
-                    return (width, height);
+                    string remote = RdpSize();
+                    probes.Add(remote);
+                    if (probes.Count > 5)
+                    {
+                        probes.RemoveAt(0);
+                    }
+
+                    samples.Add($"{width}x{height} remote {remote}");
+                    if (samples.Count > 3)
+                    {
+                        samples.RemoveAt(0);
+                    }
+
+                    if (remote == $"{width}x{height}")
+                    {
+                        return (width, height, remote);
+                    }
+
+                    stableAt = now;
                 }
             }
+            else
+            {
+                stable = string.Empty;
+            }
 
-            await Task.Delay(500);
+            await Task.Delay(150);
         }
 
         throw new TimeoutException(
-            $"no stable rdp size within {timeout.TotalSeconds:0} s; status was '{last}', remote was '{remote}', samples: {string.Join("; ", samples)}");
+            $"no stable rdp size within {timeout.TotalSeconds:0} s; status was '{last}', " +
+            $"probes: {string.Join(", ", probes)}, samples: {string.Join("; ", samples)}, " +
+            $"trace '{tracePath}':\n{TraceText(tracePath)}");
     }
 
     [TestMethod]
@@ -6716,8 +6754,12 @@ public sealed partial class AcceptanceTests
         // Password auth forgets the key path.
         await app.EditSavedAsync("typed");
         app.SelectAuth("password");
+        string beforePasswordSave = File.ReadAllText(app.SessionsPath);
         app.Invoke("SaveSessionButton");
-        await Task.Delay(200);
+        await AppDriver.WaitAsync(
+            () => File.ReadAllText(app.SessionsPath) != beforePasswordSave,
+            Short,
+            "the second save to reach the sessions file");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
             JsonElement row = document.RootElement.GetProperty("sessions")[0];
@@ -6903,7 +6945,6 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionCancel"), Short, "the delete question");
             await app.EscapeAsync();
             await AppDriver.WaitAsync(() => !app.IsShown("DrawerQuestionCancel"), Short, "Cancel keeps the profile");
-            await Task.Delay(200);
             await app.WaitSavedAsync("kbd");
 
             await app.DrawerMenuAsync("kbd", "Delete");

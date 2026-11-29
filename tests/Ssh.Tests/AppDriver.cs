@@ -23,6 +23,31 @@ internal sealed class AppDriver : IAsyncDisposable
 {
     private static int _traceCounter;
     private static int _chordMarker;
+    private static readonly bool CountUia =
+        Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_UIA") == "1";
+    private static long _queries;
+    private static long _getTextCalls;
+    private static long _textChars;
+
+    public static string UiaCounters =>
+        $"uia-queries={_queries} get-text={_getTextCalls} text-chars={_textChars}";
+
+    private static void Query()
+    {
+        if (CountUia)
+        {
+            _queries++;
+        }
+    }
+
+    internal static void ReadText(int chars)
+    {
+        if (CountUia)
+        {
+            _getTextCalls++;
+            _textChars += chars;
+        }
+    }
 
     private readonly Process _process;
     private readonly string _keyTracePath;
@@ -196,20 +221,29 @@ internal sealed class AppDriver : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(condition);
         try
         {
+            Query();
             if (Window.FindFirst(TreeScope.Descendants, condition) is { } found)
             {
                 return found;
             }
 
-            var mine = new PropertyCondition(AutomationElement.ProcessIdProperty, Window.Current.ProcessId);
-            foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
+            Query();
+            IntPtr[] tops = TopLevelWindows();
+            if (tops.Length <= 1)
             {
-                if (top.Current.NativeWindowHandle == Window.Current.NativeWindowHandle)
+                return null;
+            }
+
+            foreach (IntPtr top in tops)
+            {
+                if (top == new IntPtr(Window.Current.NativeWindowHandle))
                 {
                     continue;
                 }
 
-                if (top.FindFirst(TreeScope.Subtree, condition) is { } other)
+                Query();
+                AutomationElement window = AutomationElement.FromHandle(top);
+                if (window.FindFirst(TreeScope.Subtree, condition) is { } other)
                 {
                     return other;
                 }
@@ -628,6 +662,27 @@ internal sealed class AppDriver : IAsyncDisposable
         var condition = new AndCondition(
             new PropertyCondition(AutomationElement.ProcessIdProperty, _process.Id),
             new PropertyCondition(AutomationElement.ClassNameProperty, "#32770"));
+        Query();
+        IntPtr[] tops = TopLevelWindows();
+        if (tops.Length > 1)
+        {
+            foreach (IntPtr top in tops)
+            {
+                if (top == new IntPtr(Window.Current.NativeWindowHandle))
+                {
+                    continue;
+                }
+
+                Query();
+                AutomationElement window = AutomationElement.FromHandle(top);
+                if (window.Current.ClassName == "#32770")
+                {
+                    return window;
+                }
+            }
+        }
+
+        Query();
         return AutomationElement.RootElement.FindFirst(TreeScope.Children, condition)
             ?? Window.FindFirst(TreeScope.Descendants, condition);
     }
@@ -742,6 +797,8 @@ internal sealed class AppDriver : IAsyncDisposable
     public static async Task WaitAsync(Func<bool> condition, TimeSpan timeout, string what)
     {
         var watch = Stopwatch.StartNew();
+        int[] delays = [50, 100, 200, 250];
+        int poll = 0;
         while (watch.Elapsed < timeout)
         {
             try
@@ -756,7 +813,7 @@ internal sealed class AppDriver : IAsyncDisposable
                 // The tree changed under us; ask again.
             }
 
-            await Task.Delay(50);
+            await Task.Delay(delays[Math.Min(poll++, delays.Length - 1)]);
         }
 
         throw new TimeoutException($"timed out after {timeout.TotalSeconds:0} s waiting for {what}");
@@ -1111,14 +1168,24 @@ internal sealed class AppDriver : IAsyncDisposable
                 continue;
             }
 
-            string status = Text("StatusLine");
+            Query();
+            AutomationElement[] hits =
+            [
+                .. Window.FindAll(TreeScope.Descendants, new OrCondition(
+                    new PropertyCondition(AutomationElement.AutomationIdProperty, "StatusLine"),
+                    new PropertyCondition(AutomationElement.AutomationIdProperty, "MessageLine"),
+                    new PropertyCondition(AutomationElement.AutomationIdProperty, "ConnectButton"))).Cast<AutomationElement>()
+            ];
+            AutomationElement? Line(string id) =>
+                hits.FirstOrDefault(element => element.Current.AutomationId == id);
+            string status = Line("StatusLine")?.Current.Name ?? string.Empty;
             if (status.StartsWith("connected", StringComparison.Ordinal))
             {
                 return status;
             }
 
-            string message = Text("MessageLine");
-            bool settled = Find("ConnectButton") is { Current.IsEnabled: true };
+            string message = Line("MessageLine")?.Current.Name ?? string.Empty;
+            bool settled = Line("ConnectButton") is { Current.IsEnabled: true };
             if (!expectConnected && settled && message.Length > 0 &&
                 (message != before || watch.Elapsed > TimeSpan.FromSeconds(3)))
             {
@@ -1876,6 +1943,7 @@ internal sealed class AppDriver : IAsyncDisposable
     // ----------------------------------------------------------- terminal
 
     private static readonly PropertyCondition TerminalCondition = new(AutomationElement.ClassNameProperty, "WPFTermControl");
+    private static readonly PropertyCondition TerminalCardCondition = new(AutomationElement.AutomationIdProperty, "TerminalCard");
 
     /// <summary>The terminal of the visible tab.</summary>
     public async Task<Term> ActiveTerminalAsync()
@@ -1885,8 +1953,15 @@ internal sealed class AppDriver : IAsyncDisposable
         {
             try
             {
+                Query();
+                AutomationElement[] all =
+                [
+                    .. Window.FindAll(TreeScope.Descendants, new OrCondition(TerminalCondition, TerminalCardCondition)).Cast<AutomationElement>()
+                ];
                 AutomationElement[] terminals =
-                    [.. Window.FindAll(TreeScope.Descendants, TerminalCondition).Cast<AutomationElement>()];
+                    [.. all.Where(element => element.Current.ClassName == "WPFTermControl")];
+                AutomationElement[] cards =
+                    [.. all.Where(element => element.Current.AutomationId == "TerminalCard")];
 
                 // The connection puts the keyboard in the visible terminal;
                 // a hidden tab's native window can still report on-screen.
@@ -1897,9 +1972,7 @@ internal sealed class AppDriver : IAsyncDisposable
                     return Term.For(focused);
                 }
 
-                foreach (AutomationElement card in Window.FindAll(
-                    TreeScope.Descendants,
-                    new PropertyCondition(AutomationElement.AutomationIdProperty, "TerminalCard")))
+                foreach (AutomationElement card in cards)
                 {
                     System.Windows.Rect bounds = card.Current.BoundingRectangle;
                     if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0)
@@ -1907,8 +1980,11 @@ internal sealed class AppDriver : IAsyncDisposable
                         continue;
                     }
 
-                    AutomationElement? terminal = card.FindFirst(TreeScope.Descendants, TerminalCondition);
-                    if (terminal is not null && !terminal.Current.IsOffscreen && terminal.Current.NativeWindowHandle != 0)
+                    AutomationElement? terminal = terminals.FirstOrDefault(element =>
+                        element.Current.NativeWindowHandle != 0 &&
+                        !element.Current.IsOffscreen &&
+                        bounds.IntersectsWith(element.Current.BoundingRectangle));
+                    if (terminal is not null)
                     {
                         return Term.For(terminal);
                     }
@@ -2270,9 +2346,15 @@ internal sealed class Term
     /// </summary>
     public string Text() => string.Join(
         '\n',
-        Pattern.DocumentRange.GetText(-1).Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n')
+        ReadWhole(Pattern.DocumentRange.GetText(-1)).Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n')
             .Split('\n')
             .Select(line => line.TrimEnd()));
+
+    private static string ReadWhole(string text)
+    {
+        AppDriver.ReadText(text.Length);
+        return text;
+    }
 
     /// <summary>The selection the control is showing, read without clearing it.</summary>
     public string SelectionText()
@@ -2295,19 +2377,40 @@ internal sealed class Term
         }
     }
 
+    /// <summary>Only the rows the terminal is showing; cheap for polling.</summary>
+    public string VisibleText()
+    {
+        string[] ranges = [.. Pattern.GetVisibleRanges().Select(range => range.GetText(-1))];
+        string text = string.Join('\n', ranges);
+        AppDriver.ReadText(text.Length);
+        return string.Join(
+            '\n',
+            text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n')
+                .Split('\n')
+                .Select(line => line.TrimEnd()));
+    }
+
     public Task<bool> ContainsAsync(string marker) => Task.FromResult(Text().Contains(marker, StringComparison.Ordinal));
 
     public async Task WaitForAsync(string marker, TimeSpan? timeout = null)
     {
         var watch = Stopwatch.StartNew();
         TimeSpan limit = timeout ?? TimeSpan.FromSeconds(15);
+        int poll = 0;
         while (watch.Elapsed < limit)
         {
-            if (Text().Contains(marker, StringComparison.Ordinal))
+            bool found = VisibleText().Contains(marker, StringComparison.Ordinal);
+            if (!found && poll % 5 == 0)
+            {
+                found = Text().Contains(marker, StringComparison.Ordinal);
+            }
+
+            if (found)
             {
                 return;
             }
 
+            poll++;
             await Task.Delay(50);
         }
 

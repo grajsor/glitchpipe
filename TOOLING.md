@@ -278,6 +278,13 @@ $env:SSH_ACCEPTANCE = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
 dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter "Name=<Test>"
 ```
 
+`AppDriver.WaitAsync` polls at 50, 100, 200, then 250 ms against one
+`Stopwatch` deadline. `SSH_ACCEPTANCE_UIA=1` counts UI Automation queries,
+`GetText` calls and text characters; the run writes the totals to
+`SSH_ACCEPTANCE_UIA_FILE` at assembly cleanup. `Term.WaitForAsync` reads the
+visible rows each poll and the whole buffer every fifth poll (and for its
+failure tail).
+
 The UI tests drive the real exe through UI Automation and messages posted to
 its own windows, never the keyboard or mouse; but their windows take focus,
 so keep hands off while they run, and run them on a connected desktop that can
@@ -328,6 +335,13 @@ The 32 px RDP-size difference in earlier container gates is fixed: an in-place
 resize accepted before the logon could be left unapplied while the view marked
 the unchanged fit as done; the logon now retries it when the control still
 reports the old desktop (`resize control-stale` in the trace).
+
+`WaitForRdpSizeAsync` samples only the status line, waits for the same
+`connected · rdp · W×H @N%` twice at least 300 ms apart, then probes
+`rdp_size.sh` once; its callers assert the returned remote size instead of
+probing again. On a mismatch it re-samples and probes once more, then names
+both probes, the last statuses and the RDP trace. The development machine adds
+a Gate timings row from CI; no local timing row is added here.
 
 ### The fixture
 
