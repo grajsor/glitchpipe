@@ -278,6 +278,13 @@ $env:SSH_ACCEPTANCE = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
 dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter "Name=<Test>"
 ```
 
+`AppDriver.WaitAsync` polls at 50, 100, 200, then 250 ms against one
+`Stopwatch` deadline. `SSH_ACCEPTANCE_UIA=1` counts UI Automation queries,
+`GetText` calls and text characters; the run writes the totals to
+`SSH_ACCEPTANCE_UIA_FILE` at assembly cleanup. `Term.WaitForAsync` reads the
+visible rows each poll and the whole buffer every fifth poll (and for its
+failure tail).
+
 The UI tests drive the real exe through UI Automation and messages posted to
 its own windows, never the keyboard or mouse; but their windows take focus,
 so keep hands off while they run, and run them on a connected desktop that can
