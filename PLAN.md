@@ -490,7 +490,12 @@ anyone with root on it.
 A saved session can be `protocol: rdp`: it opens in a tab like an SSH session,
 but in Windows' own Remote Desktop ActiveX control (`mstscax.dll`, the engine
 of `mstsc`) hosted inside the tab. The remote desktop is fitted to the tab
-instead of stretched: a resize sets the remote resolution.
+instead of stretched: a resize sets the remote resolution. A saved RDP
+session opened outside the form with no stored password asks for it in the
+status prompt bar (`password for user@host`, `save password` when the session
+is saved with a user); the password is written under the `rdp:` credential
+target only after the RDP login succeeds. A Connect pressed in the form keeps
+the form's password question.
 
 - **Interop:** declared by hand, with no `COMReference`, `tlbimp` or `aximp`.
   Every interface ID, DISPID, vtable slot and enum value is read from the

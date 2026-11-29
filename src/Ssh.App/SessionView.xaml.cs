@@ -2122,15 +2122,36 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         // password is used, and only while the form has its target.
         string password = PasswordField.Password.Length > 0
             ? PasswordField.Password
-            : SavedRdpPasswordTarget(session.User, session.Host, session.Port) is { } credentialTarget
-                ? SavedPasswords.Read(credentialTarget) ?? string.Empty
-                : string.Empty;
+            : _barSecret ?? string.Empty;
+        if (password.Length == 0 && SavedRdpPasswordTarget(session.User, session.Host, session.Port) is { } credentialTarget)
+        {
+            password = SavedPasswords.Read(credentialTarget) ?? string.Empty;
+        }
+
+        if (password.Length == 0 && !_connectFromForm)
+        {
+            bool canSave = session.Name.Length > 0 && user.Length > 0;
+            AskSecretInBar(
+                TypedSecretKind.Password,
+                $"password for {session.User}@{session.Host}",
+                canSave,
+                canSave ? SavedRdpPasswordTarget(session.User, session.Host, session.Port) : null,
+                () => _ = ConnectRdpAsync(session));
+            return false;
+        }
+
         if (password.Length == 0)
         {
             ShowConnectScreen();
             ShowMessage("enter password", "Warn");
             AskIn(PasswordField);
             return false;
+        }
+
+        if (_barSaveRequested && _barSecret is { Length: > 0 } barSecret)
+        {
+            _barSaveSecret = barSecret;
+            _barSecret = null;
         }
 
         // The jump host is looked up before the tab says it is connecting: a
@@ -2290,6 +2311,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 window.NoticeRdpClipboard(TargetField.Text.Trim());
             }
 
+            SaveBarSecretIfNeeded();
             return;
         }
 

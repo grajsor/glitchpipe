@@ -2653,6 +2653,39 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task An_rdp_session_asks_its_password_in_the_bar()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("xrdp");
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the RDP password bar");
+        Assert.IsFalse(app.IsShown("ConnectButton"), "the RDP form is not shown");
+        StringAssert.Contains(app.Text("SecretLabel"), $"password for sshtest@{FixtureHost.Address}");
+        Assert.IsTrue(app.IsShown("PromptSave"), "a saved RDP session offers save");
+        Assert.AreEqual(ToggleState.Off, app.CheckBoxState("save password"), "save starts unticked");
+        ((TogglePattern)app.Get("PromptSave").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+        app.SetValue("PromptSecret", Password);
+        await app.KeyAsync(0x0D);
+        try
+        {
+            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(3));
+        }
+        catch (TimeoutException)
+        {
+            // The certificate was answered on the first attempt.
+        }
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the RDP login");
+        Assert.AreEqual(Password, app.SavedPassword($"rdp:sshtest@{FixtureHost.Address}:3390"), "the RDP password is saved after the login");
+    }
+
+    [TestMethod]
     public async Task A_secret_typed_in_the_bar_is_not_reused()
     {
         const int closedPort = 2226;
