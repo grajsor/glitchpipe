@@ -139,7 +139,9 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   `external/sshnet/fkshh.patch` (Kerberos, agent and X11 forwarding; fkshh.2
   also gates a forwarded channel on the request's success reply, so a server
   that refused forwarding cannot open one; fkshh.3 holds a dynamic forward's
-  first server bytes until the SOCKS reply is on the wire). Changing the patch
+  first server bytes until the SOCKS reply is on the wire; fkshh.4 bounds
+  forwarded reads at 32 KiB, refuses a server channel with packet size 0, and
+  runs forwarded channels on their own threads). Changing the patch
   means a new package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
   NuGet caches by id and version. When the script packs, it also writes
@@ -285,7 +287,7 @@ picked path.
 
 ### Gate timings
 
-`.\build.ps1 -Acceptance -Full` with 105 acceptance and 560 unit/live tests,
+`.\build.ps1 -Acceptance -Full` with 105 acceptance and 565 unit/live tests,
 hands off. Add a row when a machine or the fixture changes, so the times
 compare like with like. The totals are `build.ps1`'s phase table. The overlap
 column is the `tests (overlap)` phase where it was recorded, otherwise the

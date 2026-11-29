@@ -1,9 +1,43 @@
+diff --git a/src/Renci.SshNet/ChannelLimits.cs b/src/Renci.SshNet/ChannelLimits.cs
+new file mode 100644
+index 0000000..c450b2a
+--- /dev/null
++++ b/src/Renci.SshNet/ChannelLimits.cs
+@@ -0,0 +1,27 @@
++using System;
++
++namespace Renci.SshNet
++{
++    /// <summary>
++    /// Bounds the buffer a forwarded channel reads into. The server names the
++    /// maximum packet size when it opens the channel, and it is not trusted.
++    /// </summary>
++    public static class ChannelLimits
++    {
++        /// <summary>
++        /// The most a forwarded channel reads at once: OpenSSH's own default
++        /// maximum packet size.
++        /// </summary>
++        public const int MaxReadSize = 32 * 1024;
++
++        /// <summary>
++        /// Gets the read buffer size for a channel the server opened.
++        /// </summary>
++        /// <param name="remotePacketSize">The maximum packet size the server named.</param>
++        /// <returns>The smaller of <paramref name="remotePacketSize"/> and <see cref="MaxReadSize"/>.</returns>
++        public static int ReadSize(uint remotePacketSize)
++        {
++            return (int)Math.Min(remotePacketSize, (uint)MaxReadSize);
++        }
++    }
++}
 diff --git a/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs b/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
-index d14e027..444e013 100644
+index d14e027..f5df7e0 100644
 --- a/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
 +++ b/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
 @@ -1,4 +1,5 @@
- ﻿using System;
+-﻿using System;
++using System;
 +using System.Collections.Generic;
  using System.Net;
  using System.Net.Sockets;
@@ -63,6 +97,15 @@ index d14e027..444e013 100644
          /// <summary>
          /// Binds channel to remote host.
          /// </summary>
+@@ -100,7 +122,7 @@ public void Bind()
+                 return;
+             }
+ 
+-            var buffer = new byte[RemotePacketSize];
++            var buffer = new byte[ChannelLimits.ReadSize(RemotePacketSize)];
+ 
+             SocketAbstraction.ReadContinuous(_socket, buffer, 0, buffer.Length, SendData);
+ 
 @@ -198,15 +220,25 @@ protected override void OnData(ArraySegment<byte> data)
          {
              base.OnData(data);
@@ -95,6 +138,25 @@ index d14e027..444e013 100644
              }
          }
  
+diff --git a/src/Renci.SshNet/Channels/ChannelForwardedTcpip.cs b/src/Renci.SshNet/Channels/ChannelForwardedTcpip.cs
+index 1f536ff..6eb58bd 100644
+--- a/src/Renci.SshNet/Channels/ChannelForwardedTcpip.cs
++++ b/src/Renci.SshNet/Channels/ChannelForwardedTcpip.cs
+@@ -1,4 +1,4 @@
+-﻿using System;
++using System;
+ using System.Net;
+ using System.Net.Sockets;
+ #if NET9_0_OR_GREATER
+@@ -93,7 +93,7 @@ public void Bind(IPEndPoint remoteEndpoint, IForwardedPort forwardedPort)
+                 throw;
+             }
+ 
+-            var buffer = new byte[RemotePacketSize];
++            var buffer = new byte[ChannelLimits.ReadSize(RemotePacketSize)];
+ 
+             SocketAbstraction.ReadContinuous(_socket, buffer, 0, buffer.Length, SendData);
+         }
 diff --git a/src/Renci.SshNet/Channels/ChannelSession.cs b/src/Renci.SshNet/Channels/ChannelSession.cs
 index 47442d7..d38611d 100644
 --- a/src/Renci.SshNet/Channels/ChannelSession.cs
@@ -193,13 +255,15 @@ index 47442d7..d38611d 100644
          }
 diff --git a/src/Renci.SshNet/Channels/ChannelStreamForwarding.cs b/src/Renci.SshNet/Channels/ChannelStreamForwarding.cs
 new file mode 100644
-index 0000000..f6d6e93
+index 0000000..e935d7d
 --- /dev/null
 +++ b/src/Renci.SshNet/Channels/ChannelStreamForwarding.cs
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,154 @@
 +using System;
 +using System.IO;
 +using System.Net.Sockets;
++using System.Threading;
++using System.Threading.Tasks;
 +
 +using Renci.SshNet.Messages.Connection;
 +
@@ -212,6 +276,7 @@ index 0000000..f6d6e93
 +    internal sealed class ChannelStreamForwarding : ServerChannel
 +    {
 +        private readonly ChannelTypes _channelType;
++        private readonly CancellationTokenSource _stop = new();
 +        private Stream _agent;
 +
 +        internal ChannelStreamForwarding(ISession session,
@@ -259,9 +324,11 @@ index 0000000..f6d6e93
 +        /// <param name="openAgent">Opens the local end (the SSH agent, the X server).</param>
 +        public void Bind(Func<Stream> openAgent)
 +        {
++            Stream agent;
 +            try
 +            {
-+                _agent = openAgent();
++                agent = openAgent();
++                _agent = agent;
 +            }
 +            catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException or InvalidOperationException or SocketException)
 +            {
@@ -271,16 +338,38 @@ index 0000000..f6d6e93
 +
 +            SendMessage(new ChannelOpenConfirmationMessage(RemoteChannelNumber, LocalWindowSize, LocalPacketSize, LocalChannelNumber));
 +
-+            var buffer = new byte[RemotePacketSize];
++            var buffer = new byte[ChannelLimits.ReadSize(RemotePacketSize)];
 +            try
 +            {
-+                int read;
-+                while ((read = _agent.Read(buffer, 0, buffer.Length)) > 0)
++                while (true)
 +                {
-+                    SendData(buffer, 0, read);
++                    var read = agent.ReadAsync(buffer, 0, buffer.Length, _stop.Token);
++                    int count;
++                    try
++                    {
++                        count = read.WaitAsync(_stop.Token).GetAwaiter().GetResult();
++                    }
++                    catch (OperationCanceledException)
++                    {
++                        // The channel ended while the agent was quiet; the stream
++                        // is disposed with the channel, so the read is abandoned.
++                        _ = read.ContinueWith(
++                            task => _ = task.Exception,
++                            CancellationToken.None,
++                            TaskContinuationOptions.OnlyOnFaulted,
++                            TaskScheduler.Default);
++                        break;
++                    }
++
++                    if (count == 0)
++                    {
++                        break;
++                    }
++
++                    SendData(buffer, 0, count);
 +                }
 +            }
-+            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
++            catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
 +            {
 +                // The channel or the local end closed.
 +            }
@@ -303,10 +392,21 @@ index 0000000..f6d6e93
 +        }
 +
 +        /// <inheritdoc/>
++        protected override void OnEof()
++        {
++            base.OnEof();
++
++            // The server has nothing more to send for this forwarded connection:
++            // end the read loop so the channel (and its slot) ends, instead of
++            // waiting for a close the server may never send.
++            _stop.Cancel();
++        }
++
++        /// <inheritdoc/>
 +        protected override void Close()
 +        {
++            _stop.Cancel();
 +            base.Close();
-+
 +            var agent = _agent;
 +            _agent = null;
 +            agent?.Dispose();
@@ -1220,7 +1320,7 @@ index ac548b2..458715b 100644
          /// Creates a "forwarded-tcpip" SSH channel.
          /// </summary>
 diff --git a/src/Renci.SshNet/SshClient.cs b/src/Renci.SshNet/SshClient.cs
-index 331ccaf..9e55845 100644
+index 331ccaf..5f36c56 100644
 --- a/src/Renci.SshNet/SshClient.cs
 +++ b/src/Renci.SshNet/SshClient.cs
 @@ -1,4 +1,4 @@
@@ -1237,7 +1337,7 @@ index 331ccaf..9e55845 100644
  
  namespace Renci.SshNet
  {
-@@ -148,6 +149,72 @@ protected override void OnDisconnecting()
+@@ -148,6 +149,87 @@ protected override void OnDisconnecting()
              }
          }
  
@@ -1290,7 +1390,22 @@ index 331ccaf..9e55845 100644
 +                }
 +
 +                var message = e.Message;
-+                Abstractions.ThreadAbstraction.ExecuteThread(() =>
++
++                // A channel that can carry no data at all is refused before the
++                // gate or the local end is touched.
++                if (message.MaximumPacketSize == 0)
++                {
++                    using (var channel = session.CreateChannelStreamForwarding(channelType, message.LocalChannelNumber, message.InitialWindowSize, message.MaximumPacketSize))
++                    {
++                        channel.Refuse(ChannelOpenFailureMessage.AdministrativelyProhibited);
++                    }
++
++                    return;
++                }
++
++                // The channel lives until its peer closes it and Bind blocks for
++                // that whole time: it must not hold a thread pool thread.
++                _ = Abstractions.ThreadAbstraction.ExecuteThreadLongRunning(() =>
 +                {
 +                    using (var channel = session.CreateChannelStreamForwarding(channelType, message.LocalChannelNumber, message.InitialWindowSize, message.MaximumPacketSize))
 +                    {
@@ -1328,14 +1443,14 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/version.json b/version.json
-index 47fd8a1..dd013d2 100644
+index 47fd8a1..7cd115e 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.3",
++  "version": "2026.0.1-fkshh.4",
    "assemblyVersion": {
      "precision": "revision"
    },

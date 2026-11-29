@@ -104,7 +104,7 @@ public sealed class X11Tests
     [TestMethod]
     public void Seventeen_x11_channels_and_the_last_is_refused()
     {
-        var budget = new X11ChannelBudget(16);
+        var budget = new ForwardedChannelBudget(16);
         var opened = new List<Stream>();
         for (int i = 0; i < 16; i++)
         {

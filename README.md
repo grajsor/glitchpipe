@@ -438,7 +438,7 @@ provide four sshd instances (2222–2225), an xrdp server (3390) and a Kerberos
 realm. Its instances, keys and password, the test switches and how to run a
 single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 560 unit and live tests cover `known_hosts`, the allow-list as
+The 565 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
@@ -540,7 +540,7 @@ upstream's 2026.0.1 tag by commit, applies `external/sshnet/fkshh.patch`
 `ForwardX11`, and server-opened channels bound to a stream; a forwarding gate
 opens only on the request's success reply, and a dynamic forward holds the
 server's first bytes until the SOCKS reply is written) and packs
-`SSH.NET 2026.0.1-fkshh.3` into `external/sshnet/packages`
+`SSH.NET 2026.0.1-fkshh.4` into `external/sshnet/packages`
 (gitignored), which `nuget.config` makes the only source for SSH.NET. A change
 to the patch needs a new version there and in `Ssh.App.csproj`, because NuGet
 caches packages by version. On Windows the tokens come from SSPI through

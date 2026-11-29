@@ -130,7 +130,9 @@ forwarding: `SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream; a successful
 forwarding request opens the gate before any later message; a dynamic
 forward's channel holds the server's first bytes until the SOCKS reply is
-written), as package `SSH.NET 2026.0.1-fkshh.3`, the only source for SSH.NET
+written; fkshh.4 bounds a forwarded channel's reads at 32 KiB, refuses a
+server channel with packet size 0, and runs forwarded channels on their own
+threads), as package `SSH.NET 2026.0.1-fkshh.4`, the only source for SSH.NET
 (`nuget.config`). The patch is written to be offered upstream; what upstream
 takes leaves it.
 
@@ -393,7 +395,12 @@ agent.
   forward a request.
 - The `auth-agent-req@openssh.com` request goes before the shell; each
   `auth-agent@openssh.com` channel gets its own stream. A pipe that cannot be
-  opened refuses that channel only.
+  opened refuses that channel only. **At most 8 forwarded agent channels at
+  once; a ninth ends at once**, and a released slot is reused. Each channel
+  runs on a thread of its own, not on the thread pool, and a channel the server
+  opens with packet size 0 is refused. A forwarded channel reads at most 32 KiB
+  at a time, whatever the server's packet size, and ends when the server sends
+  EOF rather than waiting for a close that may never come.
 - The status line says `agent forwarded · 1 key` or `agent forwarded · no key`
   (neutral), and `agent forwarded · every key` in `Warn`; `agent forwarding
   refused` is unchanged (`AllowAgentForwarding no`). A channel that arrives
@@ -424,8 +431,10 @@ server on this PC (VcXsrv, X410), reached at TCP port 6000 + the number, as
   channel without reaching the X server.
 - At most **16** open X11 channels per session. The 17th factory call gets a
   stream that ends at once, closing that channel without touching the
-  display; a slot is released when the channel stream is disposed. The status
-  line is unchanged; the first refusal is traced, not shown.
+  display; a slot is released when the channel stream is disposed. This is the
+  same `ForwardedChannelBudget` class as agent forwarding, with the same
+  bounded reads and own-thread rule. The status line is unchanged; the first
+  refusal is traced, not shown.
 - The local X server must accept local clients without its own cookie
   (VcXsrv with access control off, X410 as installed).
 - The status line says `X11 to localhost:0`, in `Warn`, or `X11 forwarding

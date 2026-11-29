@@ -1162,6 +1162,62 @@ public sealed class LiveTests
     }
 
     [TestMethod]
+    public async Task Forwarded_agent_channels_are_bounded_and_off_the_pool()
+    {
+        using var agent = new TestAgent(new Renci.SshNet.PrivateKeyFile(KeyPath("client_rsa3072")));
+        await WithAgentPipeAsync(agent.PipePath, async () =>
+        {
+            (Session session, ShellCapture output) = await OpenWithOptionsAsync(
+                new ConnectOptions { ForwardAgent = true, ForwardAllAgentKeys = true });
+            await using (session)
+            {
+                Assert.IsTrue(session.AgentForwarded);
+                await WriteAsync(session,
+                    "for i in 1 2 3 4 5 6 7 8; do python3 -c 'import os,socket,time; s=socket.socket(socket.AF_UNIX); " +
+                    "s.connect(os.environ[\"SSH_AUTH_SOCK\"]); time.sleep(60)' fkshh-hold >/dev/null 2>&1 & done; " +
+                    "echo holders-$((3+5))\r");
+                Assert.IsTrue(await output.WaitForAsync("holders-8", TimeSpan.FromSeconds(10)), output.Text);
+
+                DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                while (session.AgentChannels.Open < 8 && DateTime.UtcNow < deadline)
+                {
+                    await Task.Delay(50);
+                }
+
+                Assert.AreEqual(8, session.AgentChannels.Open, output.Text);
+
+                // The ninth channel ends at once: the key is not listed and ssh-add fails.
+                await WriteAsync(session, "ssh-add -l; echo agentrc=$?\r");
+                Assert.IsTrue(await output.WaitForAsync("agentrc=", TimeSpan.FromSeconds(10)), output.Text);
+                string busy = output.Text;
+                Assert.IsFalse(
+                    busy.Split('\n').Any(line => line.Contains("fixture (RSA)", StringComparison.Ordinal)),
+                    "a ninth channel must not reach the agent");
+                string rc = busy.Split('\n').Last(line => line.Contains("agentrc=", StringComparison.Ordinal)).Trim();
+                int code = int.Parse(rc["agentrc=".Length..], System.Globalization.CultureInfo.InvariantCulture);
+                Assert.AreNotEqual(0, code, $"ssh-add must fail while all 8 channels are held: {busy}");
+
+                // Free the holders; the slots come back and a channel reaches the agent again.
+                await WriteAsync(session, "pkill -f fkshh-hold; echo killed-$((2+2))\r");
+                Assert.IsTrue(await output.WaitForAsync("killed-4", TimeSpan.FromSeconds(10)), output.Text);
+                deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                while (session.AgentChannels.Open > 0 && DateTime.UtcNow < deadline)
+                {
+                    await Task.Delay(50);
+                }
+
+                Assert.AreEqual(0, session.AgentChannels.Open, $"every disposed channel frees its slot; {output.Text}");
+                await WriteAsync(session, "ssh-add -l; echo again-$((5+5))\r");
+                Assert.IsTrue(await output.WaitForAsync("again-10", TimeSpan.FromSeconds(10)), output.Text);
+                StringAssert.Contains(output.Text, "fixture (RSA)");
+
+                Assert.AreEqual(0, session.AgentChannels.OpenedOnPoolThreads, "no forwarded channel holds a pool thread");
+                return true;
+            }
+        });
+    }
+
+    [TestMethod]
     public async Task Without_forwarding_the_server_has_no_agent_and_a_refusal_is_reported()
     {
         using var agent = new TestAgent(new Renci.SshNet.PrivateKeyFile(KeyPath("client_ed25519")));
