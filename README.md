@@ -243,8 +243,10 @@ the tunnel port closes. The status line shows `via bastion (:50123)`. Only an
 ### Settings
 
 **Settings** (the drawer's `⚙`) sets what every session uses when it says
-`default`, and the look of the interface. **Save** applies it at once, also to
-connected tabs; Escape or a click outside the card drops unsaved changes.
+`default`, and the look of the interface. **Apply** applies it at once, also to
+connected tabs; **OK** applies and closes; **Cancel**, Escape or a click outside
+the card drops unsaved changes; **Defaults** fills the built-in values without
+saving them.
 
 | Setting | Default | Per connection |
 |---|---|---|

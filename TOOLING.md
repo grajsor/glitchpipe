@@ -620,9 +620,19 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
 
 1. `resolve` works out the ref, version, mode and whether to publish. A
    malformed tag or a publish of a non-tag fails here.
-2. `start` fails at once when the VM is unreachable or `shh-gate` is already
-   running ("VM busy": a gate or probe started by hand). It writes
-   `C:\Users\test\gate-request.json` and starts `shh-gate`.
+2. `start` fails at once when the VM is unreachable. When `shh-gate` is
+   already running (a gate or probe started by hand on the VM), it waits for it
+   to finish, for at most 20 minutes. Runs started through Forgejo never meet
+   each other there: the runner takes one job at a time and queues the rest,
+   from any machine. Then it writes `C:\Users\test\gate-request.json` and
+   starts `shh-gate`.
+
+   **No job hangs.** The longest a job can take is the 20-minute busy wait,
+   1 minute to start, the 45-minute gate wait, and collecting. The workflow's
+   `timeout-minutes: 75` ends anything longer, and the runner's own limit
+   (80 minutes, `ci/runner/config.yml`) sits above it. A run still queued
+   because the runner is offline is Forgejo's to time out (its abandoned-job
+   timeout, 24 hours by default).
 3. On the VM, `gate.ps1` (`ci\vm-bootstrap.ps1`):
    - checks the ref out, detached, and cleans the tree except `.fixture-host`;
    - runs that ref's `ci\vm-gate.ps1`, which runs `build.ps1` and writes
