@@ -178,6 +178,7 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
 ```powershell
 dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=true `
   -p:DebugType=None -p:DebugSymbols=false -o artifacts\publish
 
 icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
@@ -192,8 +193,20 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   (`NETSDK1244`); that is expected. If the bug is fixed in a runtime pack
   update, drop the property and republish, keeping in mind that the cheap
   manifest fix would leave two or three DLLs beside the exe.
-- The folder then holds exactly one file, `Ssh.App.exe` (178.3 MiB on
-  2026-11-26).
+- The folder then holds exactly one file, `Ssh.App.exe` (78.3 MiB on
+  2026-11-29, compressed; 178.4 MiB without compression).
+- **Single-file compression, measured 2026-11-29:** kept. The exe is
+  82,136,976 bytes (78.3 MiB) against 187,035,010 bytes (178.4 MiB) plain, 56.1
+  % smaller. The bundle extracts the same 470 files (175,511,563 bytes); its
+  ten largest are System.Private.CoreLib.dll 17.4 MiB,
+  PresentationFramework.dll 15.2, System.Windows.Forms.dll 13.5,
+  PresentationCore.dll 7.9, System.Private.Xml.dll 7.3,
+  System.Windows.Forms.Design.dll 5.8, BouncyCastle.Cryptography.dll 4.9,
+  D3DCompiler_47_cor3.dll 4.5, System.Linq.Expressions.dll 3.7 and
+  System.Windows.Forms.Primitives.dll 3.6 (83.8 MiB together). Start to window
+  visible: first start median 1,040.7 ms compressed against 720.7 ms plain
+  (+320.0 ms, inside the 1.5 s allowance); warm start median 471.8 ms against
+  457.2 ms (+14.6 ms, 3.2 %, inside the 50 ms allowance). `smoke.ps1` passes.
 - **Medium integrity:** a checkout can carry a Low mandatory label (a
   sandboxed or downloaded workspace). A Low-integrity exe cannot create its
   single-file bundle folder in `%TEMP%` and exits before the window appears;
