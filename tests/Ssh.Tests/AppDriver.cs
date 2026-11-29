@@ -159,10 +159,20 @@ internal sealed class AppDriver : IAsyncDisposable
         }
 
         var driver = new AppDriver(process, directory, await MainWindowAsync(process), keyTracePath);
-        // The handle exists before the first layout; wait for a tab (startup
-        // sessions may already be connected, without a connect screen).
-        await WaitAsync(() => driver.Find("StatusLine") is not null, TimeSpan.FromSeconds(15), "the first tab");
-        return driver;
+        try
+        {
+            // The handle exists before the first layout; wait for the first tab's
+            // pill (startup sessions may already be connected or waiting for a
+            // password, with no connect screen and so no status line).
+            await WaitAsync(() => driver.Pills().Length > 0, TimeSpan.FromSeconds(15), "the first tab");
+            return driver;
+        }
+        catch
+        {
+            // A failed start must not leave the app (and its children) running.
+            await driver.DisposeAsync();
+            throw;
+        }
     }
 
     /// <summary>The app's key trace: a persistent folder when the gate sets one, else the test folder.</summary>

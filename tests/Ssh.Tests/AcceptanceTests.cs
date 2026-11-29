@@ -4077,9 +4077,16 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("c-ask tab", app.Pills()[2].Current.Name, "the asking session is titled by its name before it connects");
             StringAssert.Contains(app.Pills()[2].Current.ItemStatus, "asks", "the asking tab says asks");
             ((InvokePattern)app.Pills()[2].GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-            await AppDriver.WaitAsync(() => app.Text("MessageLine") == "enter password", Short, "c-ask asks for its password");
-            await app.WaitFocusAsync("PasswordField", "the background tab's password box has the focus when shown");
+            // c-ask was not in the form, so its password is asked in the status
+            // prompt bar (PLAN.md 3.5); Escape gives up to the form, which still
+            // holds the startup session's port.
+            await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "c-ask asks for its password in the bar");
+            StringAssert.Contains(app.Text("SecretLabel"), "password for sshtest@");
+            StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
+            app.Invoke("PromptCancel");
+            await AppDriver.WaitAsync(() => app.IsShown("PasswordField"), Short, "the form after Cancel");
             Assert.AreEqual("2223", app.Value("PortField"));
+            Assert.AreEqual("not connected", app.Text("StatusLine"));
             app.SetValue("PasswordField", Password);
             StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
             await AppDriver.WaitAsync(
@@ -4161,20 +4168,25 @@ public sealed partial class AcceptanceTests
 
             await ArrowKeysReachTheShellAsync(app, page);
 
-            // Duplicate tab connects a second tab like the first.
+            // Duplicate tab connects a second tab like the first. The copy has
+            // the same target and auth; a password is never kept, so a
+            // connected tab asks in the status prompt bar (PLAN.md 3.5). Escape
+            // gives up to the form, which still holds the copied fields.
             await app.OpenContextMenuAsync(app.Pills()[0]);
             AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
             AppDriver.Click(duplicate);
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
-            // The copy has the same target and auth; a password is never kept,
-            // so it asks for it in place.
+            await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the duplicated tab's password bar");
+            Assert.AreEqual($"password for sshtest@{FixtureHost.Address}", app.Text("SecretLabel"));
+            StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
+            app.Invoke("PromptCancel");
+            await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the form after Cancel");
             Assert.AreEqual(FixtureHost.Address, app.Value("TargetField"));
             Assert.AreEqual("2222", app.Value("PortField"));
             Assert.AreEqual("sshtest", app.Value("UserField"));
-            Assert.AreEqual("enter password", app.Text("MessageLine"));
-            await app.WaitFocusAsync("PasswordField", "the duplicated tab's password box has the focus");
+            Assert.AreEqual("not connected", app.Text("StatusLine"));
             app.SetValue("PasswordField", Password);
-            StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+            await app.PressConnectAsync();
             Term copy = await app.ActiveTerminalAsync();
             await copy.RunAsync("echo copy-$((1+1))");
             await copy.WaitForAsync("copy-2");
@@ -6394,12 +6406,18 @@ public sealed partial class AcceptanceTests
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
+        // A copy asks for the RDP password in the prompt bar (PLAN.md 3.13);
+        // Escape gives up to the form, which holds the copied settings.
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the duplicate's rdp password bar");
+        Assert.AreEqual($"password for sshtest@{FixtureHost.Address}", app.Text("SecretLabel"));
+        StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
+        app.Invoke("PromptCancel");
+        await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the form after Cancel");
         Assert.AreEqual(FixtureHost.Address, app.Value("TargetField"));
         Assert.AreEqual("3390", app.Value("PortField"));
         Assert.AreEqual("sshtest", app.Value("UserField"));
         Assert.AreEqual("rdp", app.ComboSelection("ProtocolCombo"));
-        Assert.AreEqual("enter password", app.Text("MessageLine"), "a copy asks for the rdp password");
-        await app.WaitFocusAsync("PasswordField", "the duplicated tab's password box");
+        Assert.AreEqual("not connected", app.Text("StatusLine"), "a copy that gave up its password is not connected");
     }
 
     [TestMethod]
@@ -7013,9 +7031,13 @@ public sealed partial class AcceptanceTests
         await using (AppDriver app = await StartAsync(env))
         {
             await app.OpenSavedAsync("pw");
-            await AppDriver.WaitAsync(() => app.IsShown("PasswordField"), Short, "the password box");
-            app.SetValue("PasswordField", Password);
-            _ = await app.PressConnectAsync();
+            // A saved session opened outside the form asks in the status prompt
+            // bar (PLAN.md 3.5).
+            await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the password bar");
+            Assert.AreEqual($"password for sshtest@{FixtureHost.Address}", app.Text("SecretLabel"));
+            await app.WaitFocusAsync("PromptSecret", "the password bar's focus");
+            app.SetValue("PromptSecret", Password);
+            await app.KeyAsync(0x0D);
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "password session");
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
             string[] properties = document.RootElement.GetProperty("sessions")[0]
