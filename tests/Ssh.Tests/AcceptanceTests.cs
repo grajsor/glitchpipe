@@ -2653,6 +2653,36 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_secret_typed_in_the_bar_is_not_reused()
+    {
+        const int closedPort = 2226;
+        Assert.IsFalse(IsPortOpen(closedPort), $"{closedPort} is closed");
+        int logOffset = FixtureHost.ReadLog("modern.log").Length;
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new[]
+            {
+                new { name = "gone", folder = "", host = FixtureHost.Address, port = closedPort, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("gone");
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the bar for the closed host");
+        app.SetValue("PromptSecret", "typed-once");
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after the failed attempt");
+        Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value, "the bar's secret is not in the form");
+
+        app.SetValue("PortField", "2222");
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine") == "password is empty", Short, "the empty form password");
+        string log = FixtureHost.ReadLog("modern.log")[logOffset..];
+        Assert.IsFalse(log.Contains("Failed password for sshtest", StringComparison.Ordinal), $"the stale secret reached sshd:\n{log}");
+    }
+
+    [TestMethod]
     public async Task A_saved_session_asks_its_password_in_the_bar()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());

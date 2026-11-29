@@ -113,6 +113,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool _barSecretOpen;
     private TypedSecretKind _barSecretKind;
     private string? _barSecret;
+    private string? _barSaveSecret;
     private bool _barSaveRequested;
     private bool _barAllowSave;
     private string? _barSaveTarget;
@@ -458,6 +459,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void CancelBarSecret()
     {
         _barSecret = null;
+        _barSaveSecret = null;
         PromptSecret.Clear();
         CloseBarSecret(showForm: true);
     }
@@ -476,16 +478,29 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
     }
 
+    private string TakeBarSecret()
+    {
+        string secret = _barSecret ?? string.Empty;
+        if (_barSaveRequested && secret.Length > 0)
+        {
+            _barSaveSecret = secret;
+        }
+
+        _barSecret = null;
+        return secret;
+    }
+
     private void SaveBarSecretIfNeeded()
     {
         if (_barSaveRequested && _barSecretKind == TypedSecretKind.Password &&
-            _barSaveTarget is { Length: > 0 } target && _barSecret is { Length: > 0 } secret)
+            _barSaveTarget is { Length: > 0 } target && _barSaveSecret is { Length: > 0 } secret)
         {
             SavedPasswords.Write(target, secret);
         }
 
         _barSaveRequested = false;
         _barSecret = null;
+        _barSaveSecret = null;
     }
 
     private void PromptGo_Click(object sender, RoutedEventArgs e) => SubmitBarSecret();
@@ -1533,6 +1548,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public void DisposeSession()
     {
         _disposed = true;
+        _barSecret = null;
+        _barSaveSecret = null;
 
         // First, before anything is destroyed: the session's reader thread
         // stops delivering here. The network teardown below runs in the
@@ -1782,7 +1799,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         AuthRequest auth;
         if (_passphraseMode)
         {
-            string passphrase = PasswordField.Password.Length > 0 ? PasswordField.Password : _barSecret ?? string.Empty;
+            string passphrase = PasswordField.Password.Length > 0 ? PasswordField.Password : TakeBarSecret();
             if (passphrase.Length == 0)
             {
                 ShowMessage("key is encrypted — enter passphrase", "Warn");
@@ -1809,7 +1826,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             // A typed password wins; otherwise a linked password session uses
             // its saved one (PLAN.md 2.4).
-            string password = PasswordField.Password.Length > 0 ? PasswordField.Password : _barSecret ?? string.Empty;
+            string password = PasswordField.Password.Length > 0 ? PasswordField.Password : TakeBarSecret();
             _usedSavedPassword = false;
             if (password.Length == 0 && SavedPasswordTarget() is { } saved &&
                 SavedPasswords.Read(saved) is { } stored)
@@ -1958,6 +1975,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             await session.DisposeAsync();
             SetConnecting(false);
             StopBusy();
+            _barSecret = null;
+            _barSaveSecret = null;
             if (retrying)
             {
                 _retryFailure = ex;
@@ -1967,7 +1986,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             // The connect screen comes back first: the field asked for must be
             // shown before it can take the focus.
             ShowConnectScreen();
-            if (!_connectFromForm && auth.Kind == AuthKind.Password)
+            if (!_connectFromForm && auth.Kind == AuthKind.Password &&
+                ex.Message.StartsWith("authentication failed", StringComparison.Ordinal))
             {
                 bool save = _barSaveRequested;
                 string prompt = $"{ex.Message.Replace("authentication failed: ", string.Empty, StringComparison.Ordinal)} · password for {target}";
@@ -2035,6 +2055,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             await session.DisposeAsync();
             SetConnecting(false);
             StopBusy();
+            _barSecret = null;
+            _barSaveSecret = null;
             if (retrying)
             {
                 _retryFailure = new SshConnectException(ex.Message, ex) { Retryable = true };

@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 110 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 126, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 111 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 127, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -65,7 +65,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 |---|---|
 | An encrypted key asks for its passphrase in place; wrong → `wrong passphrase for the key`; right → connected | **R** `Encrypted_key_asks_for_its_passphrase_in_place` |
 | A saved password session without a stored password asks in the tab's prompt bar, not the form; Escape returns the form; a password tick saves only after the login, a passphrase never has a tick, and a form Connect still asks in the form | `A_saved_session_asks_its_password_in_the_bar`, `The_bar_saves_a_password_only_after_it_logs_in`, `An_encrypted_key_asks_its_passphrase_in_the_bar`, `Escape_in_the_bar_shows_the_form`, `Connect_in_the_form_still_asks_in_the_form` |
-| A lost typed-password session asks for the password to reconnect in the bar and keeps its old output | `Five_tabs_and_a_server_going_away` (rewritten) |
+| A lost typed-password session asks for the password to reconnect in the bar and keeps its old output | `Five_tabs_and_a_server_going_away` (rewritten) |\n| A secret typed in the bar is used for one attempt only; after an unrelated failure the form stays empty and a later Connect says `password is empty`, with no login attempt | `A_secret_typed_in_the_bar_is_not_reused` |
 | Password on 2222 and keyboard-interactive on 2223; a wrong one → `authentication failed: the server refused the password`, pill `failed` | **R** `Password_keyboard_interactive_and_wrong_passwords` |
 | The password answers the first hidden prompt once; the second is asked in the header (`asks: Verification code:`), a wrong/cancelled answer fails with the exact text, and a reconnect asks again | `A_second_hidden_prompt_is_asked_in_the_header`, `LiveTests.Two_hidden_prompts_send_the_password_once_and_ask_the_code`, `LiveTests.A_cancelled_second_prompt_fails_the_login`, `KeyboardInteractiveTests` |
 | `default` offers the unencrypted `id_*` keys together, asks for the first encrypted one, names every refused key, and says when there are none | `LiveTests` (`Default_key_…`, `Refused_default_keys_are_all_named`) |
