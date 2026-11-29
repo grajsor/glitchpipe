@@ -4,8 +4,8 @@
 #   .\build.ps1              # build, the unit/live tests, then publish .\Ssh.App.exe
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-#   .\build.ps1 -Acceptance        # terminal-native, then the 84 non-Regression UI tests (opens windows)
-#   .\build.ps1 -Acceptance -Full  # all 100, with the 16 long-running core tests
+#   .\build.ps1 -Acceptance        # terminal-native, then the 89 non-Regression UI tests (opens windows)
+#   .\build.ps1 -Acceptance -Full  # all 105, with the 16 long-running core tests
 #
 # The terminal-native tests run first alone: their native terminal windows
 # disturb the RDP size tests when concurrent. The other unit/live tests overlap
@@ -15,16 +15,46 @@
 # the fixture is WSL as before.
 # The exe is self-contained single-file win-x64 (see TOOLING.md "Publish" for why
 # IncludeAllContentForSelfExtract is required on .NET 11 WPF).
+#
+#   .\build.ps1 -Version 261129.1           # stamp a release tag: Product version 261129.1, file version 26.1129.1
+#   .\build.ps1 -Acceptance -Full -Version 261129.1 -Release   # and, if green, publish it as a Forgejo release
+#                                                              # (needs FORGEJO_TOKEN; see TOOLING.md "CI")
+[CmdletBinding()]
 param(
     [switch]$NoTest,
     [switch]$Acceptance,
     [switch]$Full,
-    [switch]$NoUpdateCheck
+    [switch]$NoUpdateCheck,
+    [string]$Version,
+    [switch]$Release
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
+
+# A release tag is YYMMDD.N: the date of the build and its number that day.
+# Windows version parts stop at 65535, so the file version is YY.MMDD.N.
+$versionArgs = @()
+if ($Version) {
+    $ok = $Version -match '^(\d{2})(\d{2})(\d{2})\.(\d+)$'
+    if ($ok) {
+        $n = [int64]$Matches[4]
+        $date = [datetime]::MinValue
+        $ok = $n -ge 1 -and $n -le 65535 -and
+            [datetime]::TryParseExact("20$($Matches[1])$($Matches[2])$($Matches[3])", 'yyyyMMdd',
+                [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$date)
+    }
+    if (-not $ok) { throw "bad version '$Version': YYMMDD.N with a real date and N 1-65535" }
+    $fileVersion = '{0}.{1}.{2}' -f [int]$Matches[1], [int]($Matches[2] + $Matches[3]), $n
+    # Without the last property the SDK appends '+<commit>' to the Product version.
+    $versionArgs = @("-p:InformationalVersion=$Version", "-p:FileVersion=$fileVersion",
+        "-p:AssemblyVersion=$fileVersion", '-p:IncludeSourceRevisionInInformationalVersion=false')
+}
+if ($Release) {
+    if (-not $Version) { throw '-Release needs -Version <YYMMDD.N>' }
+    if (-not $env:FORGEJO_TOKEN) { throw '-Release needs FORGEJO_TOKEN (a token that may write releases)' }
+}
 
 # Phase timings, printed at the end. SSH_TRX=1 writes the two dotnet test runs'
 # TRX files to artifacts\faster-suite\trx; SSH_TRX=<dir> writes them under <dir>.
@@ -67,7 +97,7 @@ Invoke-Phase 'ssh.net' {
 
 if (-not $NoTest) {
     Invoke-Phase 'build' {
-        dotnet build ssh.slnx -c Release
+        dotnet build ssh.slnx -c Release @versionArgs
         if ($LASTEXITCODE -ne 0) { throw "dotnet build failed ($LASTEXITCODE)" }
     }
 
@@ -88,7 +118,7 @@ Invoke-Phase 'publish' {
     $publish = Join-Path $PSScriptRoot 'artifacts\publish'
     dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
         -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
-        -p:DebugType=None -p:DebugSymbols=false -o $publish
+        -p:DebugType=None -p:DebugSymbols=false -o $publish @versionArgs
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 
     $exes = @(Get-ChildItem $publish -Filter *.exe)
@@ -272,6 +302,12 @@ if ($script:updateJob) {
         finally {
             $script:updateJob = $null
         }
+    }
+}
+
+if ($Release) {
+    Invoke-Phase 'release' {
+        & (Join-Path $PSScriptRoot 'ci\publish-release.ps1') -Tag $Version -Exe $script:target
     }
 }
 

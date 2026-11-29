@@ -1,10 +1,13 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Text;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Ssh.Tests;
 
@@ -18,13 +21,19 @@ namespace Ssh.Tests;
 /// </summary>
 internal sealed class AppDriver : IAsyncDisposable
 {
-    private readonly Process _process;
+    private static int _traceCounter;
+    private static int _chordMarker;
 
-    private AppDriver(Process process, string directory, AutomationElement window)
+    private readonly Process _process;
+    private readonly string _keyTracePath;
+    private bool _closing;
+
+    private AppDriver(Process process, string directory, AutomationElement window, string keyTracePath)
     {
         _process = process;
         Directory_ = directory;
         Window = window;
+        _keyTracePath = keyTracePath;
     }
 
     public AutomationElement Window { get; }
@@ -41,6 +50,9 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public string KeyDirectory => Path.Combine(Directory_, "keys");
 
+    /// <summary>Every key-down the app's UI thread saw; set for every app this driver starts.</summary>
+    public string KeyTracePath => _keyTracePath;
+
     public int ProcessId => _process.Id;
 
     /// <summary>Host-key prompts ConnectAsync answered with Yes.</summary>
@@ -50,7 +62,8 @@ internal sealed class AppDriver : IAsyncDisposable
         string exe,
         string directory,
         IDictionary<string, string>? env = null,
-        bool clipboardNoticed = true)
+        bool clipboardNoticed = true,
+        string? testName = null)
     {
         var info = new ProcessStartInfo(exe) { UseShellExecute = false };
         info.Environment["SSH_KNOWN_HOSTS"] = Path.Combine(directory, "known_hosts");
@@ -64,6 +77,12 @@ internal sealed class AppDriver : IAsyncDisposable
         info.Environment["SSH_KEY_DIR"] = Path.Combine(directory, "keys");
         info.Environment["SSH_RECENT"] = Path.Combine(directory, "recent.json");
         info.Environment["SSH_CREDENTIAL_PREFIX"] = PrefixFor(directory);
+        // A chord proves its key reached the app UI thread through this trace;
+        // it is a test seam the app already has (MainWindow.TraceKeys). With
+        // SSH_KEY_TRACE_DIR the trace outlives the test directory, so a failed
+        // gate keeps it.
+        string keyTracePath = KeyTracePathFor(directory, testName);
+        info.Environment["SSH_KEY_TRACE"] = keyTracePath;
         Directory.CreateDirectory(Path.Combine(directory, "keys"));
         string windowPath = Path.Combine(directory, "window.json");
         if (!File.Exists(windowPath))
@@ -109,11 +128,25 @@ internal sealed class AppDriver : IAsyncDisposable
             throw new InvalidOperationException("no main window within 30 s");
         }
 
-        var driver = new AppDriver(process, directory, await MainWindowAsync(process));
+        var driver = new AppDriver(process, directory, await MainWindowAsync(process), keyTracePath);
         // The handle exists before the first layout; wait for a tab (startup
         // sessions may already be connected, without a connect screen).
         await WaitAsync(() => driver.Find("StatusLine") is not null, TimeSpan.FromSeconds(15), "the first tab");
         return driver;
+    }
+
+    /// <summary>The app's key trace: a persistent folder when the gate sets one, else the test folder.</summary>
+    private static string KeyTracePathFor(string directory, string? testName)
+    {
+        if (Environment.GetEnvironmentVariable("SSH_KEY_TRACE_DIR") is not { Length: > 0 } traceDir)
+        {
+            return Path.Combine(directory, "key-trace.txt");
+        }
+
+        Directory.CreateDirectory(traceDir);
+        string name = string.Concat((testName is { Length: > 0 } ? testName : "app")
+            .Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+        return Path.Combine(traceDir, $"{name}-{Interlocked.Increment(ref _traceCounter)}.txt");
     }
 
     /// <summary>
@@ -156,27 +189,45 @@ internal sealed class AppDriver : IAsyncDisposable
     public AutomationElement? FindAnywhere(System.Windows.Automation.Condition condition)
     {
         ArgumentNullException.ThrowIfNull(condition);
-        if (Window.FindFirst(TreeScope.Descendants, condition) is { } found)
+        try
         {
-            return found;
-        }
-
-        var mine = new PropertyCondition(AutomationElement.ProcessIdProperty, Window.Current.ProcessId);
-        foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
-        {
-            if (top.Current.NativeWindowHandle == Window.Current.NativeWindowHandle)
+            if (Window.FindFirst(TreeScope.Descendants, condition) is { } found)
             {
-                continue;
+                return found;
             }
 
-            if (top.FindFirst(TreeScope.Subtree, condition) is { } other)
+            var mine = new PropertyCondition(AutomationElement.ProcessIdProperty, Window.Current.ProcessId);
+            foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
             {
-                return other;
-            }
-        }
+                if (top.Current.NativeWindowHandle == Window.Current.NativeWindowHandle)
+                {
+                    continue;
+                }
 
-        return null;
+                if (top.FindFirst(TreeScope.Subtree, condition) is { } other)
+                {
+                    return other;
+                }
+            }
+
+            return null;
+        }
+        catch (InvalidOperationException ex) when (_closing && ex.HResult == CorEInvalidOperation)
+        {
+            // The app has been asked to close and UI Automation is tearing its
+            // windows down: the element is simply not shown any more. Any other
+            // invalid operation still fails with its own message.
+            return null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new InvalidOperationException(
+                $"{ex.Message} (HRESULT 0x{ex.HResult:X8}; exited={_process.HasExited}; closing={_closing})",
+                ex);
+        }
     }
+
+    private const int CorEInvalidOperation = unchecked((int)0x80131509);
 
     public AutomationElement? Find(string automationId) =>
         FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, automationId));
@@ -403,18 +454,33 @@ internal sealed class AppDriver : IAsyncDisposable
     public async Task DragAsync(AutomationElement element, double dx, double dy = 0, Func<Task>? whileHeld = null)
     {
         (IntPtr hwnd, NativePoint start, NativePoint end) = ClientPoints(element, dx, dy);
-        _ = PostMessage(hwnd, WmMouseMove, 0, Point(start.X, start.Y));
-        await Task.Delay(15);
-        _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(start.X, start.Y));
-        await Task.Delay(15);
-        await MoveAsync(hwnd, start, end, MkLButton);
-        if (whileHeld is not null)
+        uint appThread = GetWindowThreadProcessId(hwnd, out _);
+        uint testThread = GetCurrentThreadId();
+        bool attached = appThread != testThread && AttachThreadInput(testThread, appThread, true);
+        try
         {
-            await whileHeld();
-        }
+            _ = SetCapture(hwnd);
+            _ = PostMessage(hwnd, WmMouseMove, 0, Point(start.X, start.Y));
+            await Task.Delay(15);
+            _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(start.X, start.Y));
+            await Task.Delay(15);
+            await MoveAsync(hwnd, start, end, MkLButton);
+            if (whileHeld is not null)
+            {
+                await whileHeld();
+            }
 
-        _ = PostMessage(hwnd, WmLButtonUp, 0, Point(end.X, end.Y));
-        await Task.Delay(400); // the pills' 150 ms slide and the reorder
+            _ = PostMessage(hwnd, WmLButtonUp, 0, Point(end.X, end.Y));
+            await Task.Delay(400); // the pills' 150 ms slide and the reorder
+        }
+        finally
+        {
+            _ = ReleaseCapture();
+            if (attached)
+            {
+                _ = AttachThreadInput(testThread, appThread, false);
+            }
+        }
     }
 
     /// <summary>
@@ -450,7 +516,7 @@ internal sealed class AppDriver : IAsyncDisposable
             X = (int)Math.Round(start.X + dx),
             Y = (int)Math.Round(start.Y + dy),
         };
-        IntPtr hwnd = TopLevelHandle(element);
+        IntPtr hwnd = TopLevelAt(start);
         if (hwnd == IntPtr.Zero)
         {
             hwnd = new IntPtr(Window.Current.NativeWindowHandle);
@@ -464,17 +530,53 @@ internal sealed class AppDriver : IAsyncDisposable
         return (hwnd, start, end);
     }
 
-    /// <summary>The HWND of the top-level window an element is in: the main window or one of its popups.</summary>
-    private static IntPtr TopLevelHandle(AutomationElement element)
+    /// <summary>
+    /// The app's topmost top-level window whose rectangle holds a screen point:
+    /// a drawer row's press must go to the drawer's own popup, not the main
+    /// window underneath it.
+    /// </summary>
+    private IntPtr TopLevelAt(NativePoint point)
     {
-        AutomationElement top = element;
-        while (TreeWalker.RawViewWalker.GetParent(top) is { } parent && parent != AutomationElement.RootElement)
-        {
-            top = parent;
-        }
+        uint mine = (uint)_process.Id;
+        IntPtr found = IntPtr.Zero;
+        _ = EnumWindows(
+            (hwnd, unused) =>
+            {
+                _ = GetWindowThreadProcessId(hwnd, out uint process);
+                if (process != mine || !GetWindowRect(hwnd, out WindowRect rect))
+                {
+                    return true;
+                }
 
-        return new IntPtr(top.Current.NativeWindowHandle);
+                if (!IsWindowVisibleNative(hwnd))
+                {
+                    return true;
+                }
+
+                if (point.X < rect.Left || point.X >= rect.Right || point.Y < rect.Top || point.Y >= rect.Bottom)
+                {
+                    return true;
+                }
+
+                found = hwnd;
+                return false; // EnumWindows walks the z-order from the top
+            },
+            IntPtr.Zero);
+        return found;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hwnd, out WindowRect rect);
 
     /// <summary>Eight moves 15 ms apart from <paramref name="start"/> to <paramref name="end"/>.</summary>
     private static async Task MoveAsync(IntPtr hwnd, NativePoint start, NativePoint end, int buttons)
@@ -518,6 +620,78 @@ internal sealed class AppDriver : IAsyncDisposable
         return AutomationElement.RootElement.FindFirst(TreeScope.Children, condition)
             ?? Window.FindFirst(TreeScope.Descendants, condition);
     }
+
+    /// <summary>
+    /// Fails when any visible top-level window of the app lies above the
+    /// dialog: a sheet's or card's popup must stay behind a system dialog, not
+    /// over it. Walks the z-order from the dialog upward and names the window
+    /// that wins.
+    /// </summary>
+    public async Task AssertDialogOnTopAsync(AutomationElement dialog)
+    {
+        ArgumentNullException.ThrowIfNull(dialog);
+        await Task.Delay(150); // the dialog's title bar and owner settle after it appears
+        IntPtr hwnd = new(dialog.Current.NativeWindowHandle);
+        uint mine = (uint)_process.Id;
+        var above = new List<string>();
+        for (IntPtr walk = GetWindow(hwnd, GwHwndPrev); walk != IntPtr.Zero; walk = GetWindow(walk, GwHwndPrev))
+        {
+            if (!IsWindowVisibleNative(walk))
+            {
+                continue;
+            }
+
+            _ = GetWindowThreadProcessId(walk, out uint process);
+            if (process == mine)
+            {
+                above.Add(DescribeWindow(walk));
+            }
+        }
+
+        Assert.AreEqual(
+            0,
+            above.Count,
+            $"the system dialog {DescribeWindow(hwnd)} is not the app's topmost window; above it: {string.Join(", ", above)}");
+    }
+
+    private string DescribeWindow(IntPtr hwnd)
+    {
+        long exStyle = GetWindowLongPtr(hwnd, GwlExStyle).ToInt64();
+        string topmost = (exStyle & WsExTopmost) != 0 ? ", topmost" : string.Empty;
+        string main = hwnd == new IntPtr(Window.Current.NativeWindowHandle) ? ", main window" : string.Empty;
+        return $"'{WindowClass(hwnd)}' '{WindowTitle(hwnd)}' (0x{hwnd:X}{topmost}{main})";
+    }
+
+    private const int GwlExStyle = -20;
+    private const long WsExTopmost = 0x8;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+
+    private static string WindowClass(IntPtr hwnd)
+    {
+        var name = new char[256];
+        int length = GetClassName(hwnd, name, name.Length);
+        return new string(name, 0, Math.Max(0, length));
+    }
+
+    private static string WindowTitle(IntPtr hwnd)
+    {
+        var text = new char[256];
+        int length = GetWindowText(hwnd, text, text.Length);
+        return new string(text, 0, Math.Max(0, length));
+    }
+
+    private const uint GwHwndPrev = 3;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, [Out] char[] name, int count);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hwnd, [Out] char[] text, int count);
 
     public async Task<AutomationElement> WaitDialogAsync(TimeSpan timeout)
     {
@@ -606,16 +780,17 @@ internal sealed class AppDriver : IAsyncDisposable
     {
         Invoke(browseButton);
         AutomationElement dialog = await WaitDialogAsync(TimeSpan.FromSeconds(10));
+        await AssertDialogOnTopAsync(dialog);
         AutomationElement name = dialog.FindFirst(TreeScope.Descendants, new AndCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
             new PropertyCondition(AutomationElement.AutomationIdProperty, "1148")))
             ?? throw new InvalidOperationException("the file dialog has no file name box");
-        ((ValuePattern)name.GetCurrentPattern(ValuePattern.Pattern)).SetValue(path);
-        // Open is a button, a split button or (while the folder loads) a pane,
-        // depending on the moment: press the dialog's own OK (WM_COMMAND IDOK)
-        // instead, a message to the app's own window.
-        _ = PostMessage(new IntPtr(dialog.Current.NativeWindowHandle), 0x0111, 1, 0);
+        await TypeFileNameAsync(name, path);
+        await CommitDialogAsync(name);
         await WaitAsync(() => Dialog() is null, TimeSpan.FromSeconds(10), "the file dialog to close");
+
+        string shown = browseButton == "ImportBrowseButton" ? Text("ImportPathText") : ComboSelection("KeyPathField");
+        Assert.AreEqual(path, shown, $"the app shows '{shown}' after picking '{path}'");
     }
 
     /// <summary>
@@ -624,13 +799,236 @@ internal sealed class AppDriver : IAsyncDisposable
     /// </summary>
     public async Task SaveAsAsync(string path, string button)
     {
+        string directory = Path.GetDirectoryName(path) ?? Directory_;
+        string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        string fixtureOut = Path.Combine(FixtureHost.RepoRoot, "tests", "sshd", "out");
+        string[] watched = [directory, documents, fixtureOut];
+        Dictionary<string, FileStamp> before = SnapshotFiles(watched);
         Invoke(button);
         AutomationElement dialog = await WaitDialogAsync(TimeSpan.FromSeconds(10));
+        await AssertDialogOnTopAsync(dialog);
         AutomationElement name = await FileNameBoxAsync(dialog, "1001");
-        ((ValuePattern)name.GetCurrentPattern(ValuePattern.Pattern)).SetValue(path);
-        _ = PostMessage(new IntPtr(dialog.Current.NativeWindowHandle), 0x0111, 1, 0);
-        await WaitAsync(() => Dialog() is null, TimeSpan.FromSeconds(10), "the save dialog to close");
+        await TypeFileNameAsync(name, path);
+        string folder = DialogFolder(dialog);
+        await CommitDialogAsync(name);
+
+        // A dialog that keeps its own default name, or ignores the typed name,
+        // must fail here naming what it did save instead. The app writes the
+        // file after the dialog closes, so wait for it.
+        try
+        {
+            await WaitAsync(() => Dialog() is null, TimeSpan.FromSeconds(10), "the save dialog to close");
+            await WaitAsync(() => File.Exists(path), TimeSpan.FromSeconds(10), $"the save dialog to save '{path}'");
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"{ex.Message}{WhereSaved(before, watched, folder)}", ex);
+        }
     }
+
+    /// <summary>
+    /// Puts <paramref name="path"/> into a file dialog's name box the way a
+    /// user does: select all, then one posted <c>WM_CHAR</c> per character.
+    /// Typing raises the edit notifications that update the dialog's own copy
+    /// of the name; setting the value through UI Automation does not do that
+    /// on the build VM's Windows 11 26300, which saved its default name
+    /// instead (2026-11-29).
+    /// </summary>
+    private static async Task TypeFileNameAsync(AutomationElement nameBox, string path)
+    {
+        IntPtr edit = EditWindowOf(nameBox);
+        var value = (ValuePattern)nameBox.GetCurrentPattern(ValuePattern.Pattern);
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            _ = PostMessage(edit, EmSelectAll, 0, -1);
+            await Task.Delay(30);
+            foreach (char character in path)
+            {
+                if (!PostMessage(edit, WmChar, (nint)character, 1))
+                {
+                    throw new InvalidOperationException($"posting '{character}' to the file name box failed");
+                }
+            }
+
+            // Wait for the box to hold it, and keep holding it: a dialog that
+            // fills in its own default a moment later must not win.
+            try
+            {
+                await WaitAsync(() => value.Current.Value == path, TimeSpan.FromMilliseconds(600), "the typed file name");
+                await Task.Delay(200);
+                if (value.Current.Value == path)
+                {
+                    return;
+                }
+            }
+            catch (TimeoutException)
+            {
+                // The dialog replaced the text; select all and type again.
+            }
+        }
+
+        throw new TimeoutException(
+            $"the file name box did not keep '{path}'; it holds '{value.Current.Value}'");
+    }
+
+    /// <summary>
+    /// The window that takes the typed characters: the name box itself, or the
+    /// Edit a combo box hosts (the file name box is a combo box on some builds).
+    /// </summary>
+    private static IntPtr EditWindowOf(AutomationElement nameBox)
+    {
+        IntPtr own = new(nameBox.Current.NativeWindowHandle);
+        if (own != IntPtr.Zero && WindowClass(own) == "Edit")
+        {
+            return own;
+        }
+
+        IntPtr combo = own;
+        if (combo == IntPtr.Zero)
+        {
+            try
+            {
+                AutomationElement? parent = TreeWalker.ControlViewWalker.GetParent(nameBox);
+                if (parent is not null)
+                {
+                    combo = new IntPtr(parent.Current.NativeWindowHandle);
+                }
+            }
+            catch (ElementNotAvailableException)
+            {
+                // The dialog changed under us; the box's own handle follows.
+            }
+        }
+
+        if (combo != IntPtr.Zero)
+        {
+            IntPtr edit = FindWindowEx(combo, IntPtr.Zero, "Edit", null);
+            if (edit != IntPtr.Zero)
+            {
+                return edit;
+            }
+        }
+
+        return own != IntPtr.Zero
+            ? own
+            : throw new InvalidOperationException($"the file name box '{nameBox.Current.Name}' has no window");
+    }
+
+    /// <summary>The folder the dialog is showing, when its address bar exposes it.
+    /// Best effort: an empty string means it could not be read.</summary>
+    private static string DialogFolder(AutomationElement dialog)
+    {
+        try
+        {
+            foreach (AutomationElement edit in dialog.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit)).Cast<AutomationElement>())
+            {
+                if (edit.Current.AutomationId is "1001" or "1148")
+                {
+                    continue;
+                }
+
+                if (edit.TryGetCurrentPattern(ValuePattern.Pattern, out object? pattern) &&
+                    ((ValuePattern)pattern).Current.Value is { Length: > 0 } text &&
+                    (text.Contains(@":\", StringComparison.Ordinal) || text.StartsWith(@"\\", StringComparison.Ordinal)))
+                {
+                    return text;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException)
+        {
+            // The dialog moved on; the saved-file evidence names the folder.
+        }
+
+        return string.Empty;
+    }
+
+    private readonly record struct FileStamp(long Length, DateTime LastWriteUtc);
+
+    private static Dictionary<string, FileStamp> SnapshotFiles(IEnumerable<string> folders)
+    {
+        var files = new Dictionary<string, FileStamp>(StringComparer.OrdinalIgnoreCase);
+        foreach (string folder in folders)
+        {
+            foreach (string file in FilesOrNone(folder))
+            {
+                FileInfo info = new(file);
+                files[file] = new FileStamp(info.Length, info.LastWriteTimeUtc);
+            }
+        }
+
+        return files;
+    }
+
+    private static IEnumerable<string> FilesOrNone(string folder)
+    {
+        try
+        {
+            return Directory.Exists(folder) ? Directory.EnumerateFiles(folder) : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// The timeout's evidence: any new or changed file in the folders a wrong
+    /// save can land in, and the folder the dialog was showing.
+    /// </summary>
+    private static string WhereSaved(
+        IReadOnlyDictionary<string, FileStamp> before,
+        IReadOnlyList<string> folders,
+        string shown)
+    {
+        var changed = new List<string>();
+        foreach (string folder in folders)
+        {
+            foreach (string file in FilesOrNone(folder))
+            {
+                FileInfo info = new(file);
+                if (!before.TryGetValue(file, out FileStamp mark) ||
+                    mark.Length != info.Length ||
+                    mark.LastWriteUtc != info.LastWriteTimeUtc)
+                {
+                    changed.Add($"'{file}' ({info.LastWriteTimeUtc:yyyy-MM-dd HH:mm:ss} UTC)");
+                }
+            }
+        }
+
+        string seen = shown.Length > 0 ? $" · the dialog was in '{shown}'" : string.Empty;
+        return changed.Count > 0
+            ? $"{seen} · it wrote: {string.Join("; ", changed.Take(8))}"
+            : $"{seen} · no file was created or changed in {string.Join(", ", folders)}";
+    }
+
+    /// <summary>
+    /// Commits the file name the way a user does: Enter in the name box, which
+    /// the dialog's own message loop turns into its default button. Clicking
+    /// Open or Save through UI Automation instead takes the list's selected
+    /// item, not the text set through UI Automation, on this Windows build
+    /// (measured 2026-11-28: Open picked the highlighted <c>id_ed25519.pub</c>),
+    /// and a posted WM_COMMAND IDOK is ignored by the build VM's 26300. Enter
+    /// commits the box on both.
+    /// </summary>
+    private static async Task CommitDialogAsync(AutomationElement nameBox)
+    {
+        nameBox.SetFocus();
+        IntPtr hwnd = new(nameBox.Current.NativeWindowHandle);
+        _ = PostMessage(hwnd, 0x0100, 0x0D, 0x001C0001); // WM_KEYDOWN VK_RETURN
+        await Task.Delay(30);
+        _ = PostMessage(hwnd, 0x0101, 0x0D, unchecked((nint)0xC01C0001)); // WM_KEYUP VK_RETURN
+        await Task.Delay(30);
+    }
+
+    private const uint EmSelectAll = 0x00B1; // EM_SETSEL
+    private const uint WmChar = 0x0102;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr childAfter, string? className, string? windowName);
 
     /// <summary>The file name box: id 1001 in a Save dialog, 1148 in an Open dialog.</summary>
     private static async Task<AutomationElement> FileNameBoxAsync(AutomationElement dialog, string automationId)
@@ -746,7 +1144,11 @@ internal sealed class AppDriver : IAsyncDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
-    public void Close() => ((WindowPattern)Window.GetCurrentPattern(WindowPattern.Pattern)).Close();
+    public void Close()
+    {
+        _closing = true;
+        ((WindowPattern)Window.GetCurrentPattern(WindowPattern.Pattern)).Close();
+    }
 
     /// <summary>Bring the app window forward without any OS input.</summary>
     public void BringToFront() => SetForegroundWindow(new IntPtr(Window.Current.NativeWindowHandle));
@@ -824,6 +1226,9 @@ internal sealed class AppDriver : IAsyncDisposable
             throw new Win32Exception(Marshal.GetLastWin32Error());
         }
 
+        // A real click follows a move; WPF's input provider hit-tests from it.
+        _ = PostMessage(hwnd, WmMouseMove, 0, Point(point.X, point.Y));
+        await Task.Delay(15);
         _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(point.X, point.Y));
         await Task.Delay(30);
         _ = PostMessage(hwnd, WmLButtonUp, 0, Point(point.X, point.Y));
@@ -844,9 +1249,13 @@ internal sealed class AppDriver : IAsyncDisposable
         {
             try
             {
-                // WTSINFOEX_LEVEL1: level (4), session id (4), state (4), flags (4).
-                // WTS_SESSIONSTATE_LOCK is 0 (the enum is intentionally inverted).
-                return Marshal.ReadInt32(buffer, 12) == 0;
+                // WTSINFOEXW: Level (4), then the 8-byte-aligned WTSINFOEX_LEVEL1:
+                // 4 bytes of padding, SessionId (offset 8), SessionState (12),
+                // SessionFlags (16). Offset 12 is the connect state, where 0 is
+                // WTSActive: reading it called every active session locked
+                // (measured 2026-11-28 on an unlocked console: 12 = 0, 16 = 1).
+                // WTS_SESSIONSTATE_LOCK is 0 and WTS_SESSIONSTATE_UNLOCK is 1.
+                return Marshal.ReadInt32(buffer, 16) == 0;
             }
             finally
             {
@@ -957,44 +1366,79 @@ internal sealed class AppDriver : IAsyncDisposable
     private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
 
     /// <summary>
-    /// Presses a chord without OS input: the test thread's keyboard state is
-    /// attached to the app UI thread and filled before the posted key. Always
-    /// clears and detaches, even when an assertion fails in between.
+    /// Presses a chord without OS input: one dedicated thread attaches to the
+    /// app's UI thread, sets the modifiers, posts the key, and keeps them set
+    /// until <paramref name="until"/> says the app handled it (then resets and
+    /// detaches). All of that runs on that thread: an <c>await</c> between the
+    /// calls can resume on another pool thread, where the keyboard state and
+    /// the attachment do not exist. The evidence is kept in
+    /// <see cref="LastChordDiagnostics"/> for a timeout.
     /// </summary>
-    public Task ChordAsync(int virtualKey, bool ctrl = false, bool shift = false, bool alt = false) =>
-        HoldModifiersAsync(
-            async () =>
-            {
-                IntPtr target = GetFocus();
-                if (target == IntPtr.Zero)
-                {
-                    target = new IntPtr(Window.Current.NativeWindowHandle);
-                }
-
-                nint scan = (nint)MapVirtualKey((uint)virtualKey, 0);
-                nint down = (nint)(1 | (scan << 16));
-                nint up = (nint)(1 | (scan << 16) | 0xC0000000L);
-                _ = PostMessage(target, 0x100, virtualKey, down);
-                await Task.Delay(400);
-                _ = PostMessage(target, 0x101, virtualKey, up);
-                await Task.Delay(50);
-            },
-            ctrl,
-            shift,
-            alt);
-
-    public async Task HoldModifiersAsync(Func<Task> whileHeld, bool ctrl = false, bool shift = false, bool alt = false)
+    public Task ChordAsync(
+        int virtualKey,
+        bool ctrl = false,
+        bool shift = false,
+        bool alt = false,
+        Func<bool>? until = null,
+        TimeSpan? timeout = null)
     {
-        ArgumentNullException.ThrowIfNull(whileHeld);
-        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
-        uint appThread = GetWindowThreadProcessId(hwnd, out _);
-        uint testThread = GetCurrentThreadId();
+        TimeSpan limit = timeout ?? TimeSpan.FromSeconds(10);
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                ChordOnOneThread(virtualKey, ctrl, shift, alt, until ?? (() => true), limit);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "acceptance chord",
+        };
+        thread.Start();
+        if (!thread.Join(limit + TimeSpan.FromSeconds(10)))
+        {
+            throw new TimeoutException($"the chord thread did not finish; chord evidence: {LastChordDiagnostics}");
+        }
+
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void ChordOnOneThread(
+        int virtualKey,
+        bool ctrl,
+        bool shift,
+        bool alt,
+        Func<bool> until,
+        TimeSpan timeout)
+    {
+        IntPtr main = new(Window.Current.NativeWindowHandle);
+        uint appThread = GetWindowThreadProcessId(main, out _);
+        uint chordThread = GetCurrentThreadId();
+        uint attachThread = chordThread;
+        uint setThread = chordThread;
+        uint readThread = chordThread;
+        uint postThread = chordThread;
+        uint resetThread = chordThread;
+        uint detachThread = chordThread;
         bool attached = false;
+        bool stateSet = false;
+        var evidence = new System.Text.StringBuilder();
         try
         {
-            if (appThread != testThread)
+            if (appThread != chordThread)
             {
-                attached = AttachThreadInput(testThread, appThread, true);
+                attachThread = GetCurrentThreadId();
+                attached = AttachThreadInput(chordThread, appThread, true);
             }
 
             byte[] state = new byte[256];
@@ -1016,16 +1460,310 @@ internal sealed class AppDriver : IAsyncDisposable
                 state[0xA4] = 0x80;
             }
 
-            _ = SetKeyboardState(state);
-            await Task.Delay(50);
-            await whileHeld();
+            setThread = GetCurrentThreadId();
+            stateSet = SetKeyboardState(state);
+            readThread = GetCurrentThreadId();
+            byte[] readBack = new byte[256];
+            _ = GetKeyboardState(readBack);
+            IntPtr target = GetFocus();
+            if (target == IntPtr.Zero)
+            {
+                target = main;
+            }
+
+            evidence.Append(CultureInfo.InvariantCulture,
+                $"testThread={chordThread} appThread={appThread} attach={attached} setState={stateSet} ");
+            evidence.Append(CultureInfo.InvariantCulture,
+                $"state ctrl={(readBack[0x11] & 0x80) != 0} shift={(readBack[0x10] & 0x80) != 0} alt={(readBack[0x12] & 0x80) != 0} ");
+            evidence.Append(CultureInfo.InvariantCulture, $"target=0x{target:X} '{WindowClass(target)}' ");
+
+            // The app's thread filter sees the chord before WPF's input manager
+            // has updated its modifier state. Posting the modifiers to the same
+            // window first makes that state current when the chord key arrives.
+            bool ctrlKey = ctrl && virtualKey != 0x11;
+            bool shiftKey = shift && virtualKey != 0x10;
+            bool altKey = alt && virtualKey != 0x12;
+            if (ctrlKey)
+            {
+                PostVirtualKey(target, 0x11, up: false);
+            }
+
+            if (shiftKey)
+            {
+                PostVirtualKey(target, 0x10, up: false);
+            }
+
+            if (altKey)
+            {
+                PostVirtualKey(target, 0x12, up: false);
+            }
+
+            nint scan = (nint)MapVirtualKey((uint)virtualKey, 0);
+            nint down = (nint)(1 | (scan << 16));
+            nint up = (nint)(1 | (scan << 16) | 0xC0000000L);
+            long beforeTrace = TraceLength();
+            postThread = GetCurrentThreadId();
+            _ = PostMessage(target, 0x100, virtualKey, down);
+            _ = PostMessage(target, 0x101, virtualKey, up);
+
+            var watch = Stopwatch.StartNew();
+            while (!Handled(until))
+            {
+                if (watch.Elapsed >= timeout)
+                {
+                    throw new TimeoutException(
+                        $"timed out after {timeout.TotalSeconds:0} s waiting for the chord to be handled; " +
+                        $"key trace +{TraceLength() - beforeTrace} bytes, {KeySeen(virtualKey)}; chord evidence: {evidence}");
+                }
+
+                Thread.Sleep(20);
+            }
+
+            if (altKey)
+            {
+                PostVirtualKey(target, 0x12, up: true);
+            }
+
+            if (shiftKey)
+            {
+                PostVirtualKey(target, 0x10, up: true);
+            }
+
+            if (ctrlKey)
+            {
+                PostVirtualKey(target, 0x11, up: true);
+            }
+
+            // The marker is queued after the chord key and every modifier
+            // key-up. Its trace line proves the app drained them; the
+            // synchronous no-op then waits for the handler that logged it.
+            long marker = Interlocked.Increment(ref _chordMarker);
+            _ = PostMessage(target, ChordMarkerMessage, (nint)marker, 0);
+            WaitForChordMarker(marker, timeout);
+            // To the same window: the terminal window's thread has then handled
+            // the key-ups too, not only the app's filter.
+            _ = SendMessageTimeout(target, 0, 0, 0, SmtoBlock | SmtoAbortIfHung, 5_000, out _);
+
+            evidence.Append(CultureInfo.InvariantCulture,
+                $"key=0x{virtualKey:X2} handled-in={watch.ElapsedMilliseconds}ms marker={marker} {KeySeen(virtualKey)}");
+        }
+        finally
+        {
+            resetThread = GetCurrentThreadId();
+            _ = SetKeyboardState(new byte[256]);
+            if (attached)
+            {
+                detachThread = GetCurrentThreadId();
+                _ = AttachThreadInput(chordThread, appThread, false);
+            }
+
+            evidence.Append(CultureInfo.InvariantCulture,
+                $" threads attach={attachThread} set={setThread} read={readThread} post={postThread} reset={resetThread} detach={detachThread}");
+            LastChordDiagnostics = evidence.ToString();
+        }
+    }
+
+    /// <summary>A condition read while the chord holds its modifiers; a tree that changed under it is asked again.</summary>
+    private static bool Handled(Func<bool> until)
+    {
+        try
+        {
+            return until();
+        }
+        catch (ElementNotAvailableException)
+        {
+            return false;
+        }
+    }
+
+    private static void PostVirtualKey(IntPtr hwnd, int virtualKey, bool up)
+    {
+        nint scan = (nint)MapVirtualKey((uint)virtualKey, 0);
+        nint key = up
+            ? (nint)(1 | (scan << 16) | 0xC0000000L)
+            : (nint)(1 | (scan << 16));
+        _ = PostMessage(hwnd, up ? 0x101u : 0x100u, virtualKey, key);
+    }
+
+    /// <summary>The byte length of the app's key trace; the app appends one line per key-down.</summary>
+    private long TraceLength()
+    {
+        try
+        {
+            return File.Exists(KeyTracePath) ? new FileInfo(KeyTracePath).Length : 0;
+        }
+        catch (IOException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>Waits for the app's marker line, queued after the chord key and every modifier key-up.</summary>
+    private void WaitForChordMarker(long marker, TimeSpan timeout)
+    {
+        var watch = Stopwatch.StartNew();
+        string needle = $"chord-marker {marker}";
+        while (!TraceContains(needle))
+        {
+            if (watch.Elapsed >= timeout)
+            {
+                throw new TimeoutException(
+                    $"the app did not drain the chord's key-ups within {timeout.TotalSeconds:0} s (marker {marker}); key trace: {KeyTracePath}");
+            }
+
+            Thread.Sleep(5);
+        }
+    }
+
+    private bool TraceContains(string text)
+    {
+        try
+        {
+            if (!File.Exists(KeyTracePath))
+            {
+                return false;
+            }
+
+            using var stream = new FileStream(KeyTracePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd().Contains(text, StringComparison.Ordinal);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>What the last chord saw: threads, attach/state results, focus, and whether its key reached the app.</summary>
+    public string LastChordDiagnostics { get; private set; } = "no chord yet";
+
+    private string KeySeen(int virtualKey)
+    {
+        string path = KeyTracePath;
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return "key not seen by the app";
+            }
+
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd().Contains($"key=0x{virtualKey:X2}", StringComparison.OrdinalIgnoreCase)
+                ? "key reached the app"
+                : "key not seen by the app";
+        }
+        catch (IOException)
+        {
+            return "key trace unreadable";
+        }
+    }
+
+    /// <summary>
+    /// Holds modifiers for a gesture, on one dedicated thread: attach, set the
+    /// state, run <paramref name="whileHeld"/> there, then wait until
+    /// <paramref name="until"/> proves the app handled the gesture. Only then
+    /// reset and detach, on that same thread.
+    /// </summary>
+    public Task HoldModifiersAsync(
+        Action whileHeld,
+        Func<bool>? until = null,
+        bool ctrl = false,
+        bool shift = false,
+        bool alt = false,
+        TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(whileHeld);
+        TimeSpan limit = timeout ?? TimeSpan.FromSeconds(10);
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                HoldOnOneThread(whileHeld, until ?? (() => true), ctrl, shift, alt, limit);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "acceptance held modifiers",
+        };
+        thread.Start();
+        if (!thread.Join(limit + TimeSpan.FromSeconds(10)))
+        {
+            throw new TimeoutException("the held-modifiers thread did not finish");
+        }
+
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void HoldOnOneThread(
+        Action whileHeld,
+        Func<bool> until,
+        bool ctrl,
+        bool shift,
+        bool alt,
+        TimeSpan timeout)
+    {
+        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
+        uint appThread = GetWindowThreadProcessId(hwnd, out _);
+        uint holdThread = GetCurrentThreadId();
+        bool attached = false;
+        bool stateSet = false;
+        try
+        {
+            if (appThread != holdThread)
+            {
+                attached = AttachThreadInput(holdThread, appThread, true);
+            }
+
+            byte[] state = new byte[256];
+            if (ctrl)
+            {
+                state[0x11] = 0x80;
+                state[0xA2] = 0x80;
+            }
+
+            if (shift)
+            {
+                state[0x10] = 0x80;
+                state[0xA0] = 0x80;
+            }
+
+            if (alt)
+            {
+                state[0x12] = 0x80;
+                state[0xA4] = 0x80;
+            }
+
+            stateSet = SetKeyboardState(state);
+            whileHeld();
+            var watch = Stopwatch.StartNew();
+            while (!Handled(until))
+            {
+                if (watch.Elapsed >= timeout)
+                {
+                    throw new TimeoutException(
+                        $"timed out after {timeout.TotalSeconds:0} s holding the modifiers; stateSet={stateSet}");
+                }
+
+                Thread.Sleep(20);
+            }
         }
         finally
         {
             _ = SetKeyboardState(new byte[256]);
             if (attached)
             {
-                _ = AttachThreadInput(testThread, appThread, false);
+                _ = AttachThreadInput(holdThread, appThread, false);
             }
         }
     }
@@ -1067,11 +1805,34 @@ internal sealed class AppDriver : IAsyncDisposable
     [DllImport("user32.dll")]
     private static extern IntPtr GetFocus();
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetCapture(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ReleaseCapture();
+
     [DllImport("kernel32.dll")]
     private static extern uint GetCurrentThreadId();
 
     [DllImport("user32.dll")]
     private static extern uint MapVirtualKey(uint code, uint mapType);
+
+    private const uint SmtoBlock = 0x0001;
+    private const uint SmtoAbortIfHung = 0x0002;
+
+    /// <summary>A no-op message the app traces; it is queued after the chord's last key-up.</summary>
+    private const uint ChordMarkerMessage = 0x8001;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(
+        IntPtr hwnd,
+        uint message,
+        nint wParam,
+        nint lParam,
+        uint flags,
+        uint timeout,
+        out nint result);
 
     private const uint WmMouseMove = 0x200;
     private const uint WmLButtonDown = 0x201;
@@ -1289,7 +2050,18 @@ internal sealed class AppDriver : IAsyncDisposable
             }
         }
 
-        throw new TimeoutException("the session drawer did not stay open");
+        throw new TimeoutException(
+            $"the session drawer did not stay open; last overlay close: {LastOverlayCloseReason()}");
+    }
+
+    /// <summary>
+    /// Why the app last closed a drawer, card or sheet, as the app records it
+    /// on the drawer button's HelpText; <c>none</c> when it has not closed one.
+    /// </summary>
+    public string LastOverlayCloseReason()
+    {
+        string reason = Find("DrawerButton")?.Current.HelpText ?? string.Empty;
+        return reason.Length > 0 ? reason : "none";
     }
 
     /// <summary>Escape closes the drawer, as it does for the user.</summary>
@@ -1333,7 +2105,14 @@ internal sealed class AppDriver : IAsyncDisposable
     {
         await ShowDrawerAsync();
         Invoke("DrawerSettings");
-        await WaitAsync(() => IsShown("SettingsCard"), TimeSpan.FromSeconds(10), "the settings card");
+        try
+        {
+            await WaitAsync(() => IsShown("SettingsCard"), TimeSpan.FromSeconds(10), "the settings card");
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"{ex.Message}; last overlay close: {LastOverlayCloseReason()}", ex);
+        }
     }
 
     /// <summary>The drawer's Import…: the import sheet.</summary>
@@ -1575,6 +2354,14 @@ internal sealed class Term
         await Task.Delay(15);
     }
 
+    /// <summary>One press and release at a cell, through the control's own window.</summary>
+    public async Task ClickAsync(double x, double y)
+    {
+        await MouseAsync(WmMouseMove, x, y, 0);
+        await MouseAsync(WmLButtonDown, x, y, MkLButton);
+        await MouseAsync(WmLButtonUp, x, y, 0);
+    }
+
     /// <param name="quick">The second press and release are posted together, as
     /// a quick hand's are already queued when the app sees the press.</param>
     public async Task DoubleClickAsync(double x, double y, bool shift = false, bool quick = false)
@@ -1593,6 +2380,27 @@ internal sealed class Term
         }
 
         await MouseAsync(WmLButtonUp, x, y, keys);
+    }
+
+    /// <summary>
+    /// The same press, release, press, release on the calling thread, for
+    /// <see cref="AppDriver.HoldModifiersAsync"/>: no await can move its
+    /// continuation to another thread.
+    /// </summary>
+    public void DoubleClickNow(double x, double y, bool shift = false)
+    {
+        int keys = shift ? MkShift : 0;
+        PostMouse(WmMouseMove, x, y, keys);
+        PostMouse(WmLButtonDown, x, y, keys | MkLButton);
+        PostMouse(WmLButtonUp, x, y, keys);
+        PostMouse(WmLButtonDown, x, y, keys | MkLButton);
+        PostMouse(WmLButtonUp, x, y, keys);
+    }
+
+    private void PostMouse(uint message, double x, double y, int keys)
+    {
+        _ = PostMessage(Hwnd, message, keys, Point(x, y));
+        Thread.Sleep(15);
     }
 
     public async Task DoubleClickAndDragAsync(double x, double y, double toX, double toY, bool shift = false)

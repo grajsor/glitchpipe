@@ -1,0 +1,103 @@
+# The full gate on the build VM (TOOLING.md "CI"). The runner on the CI
+# container only drives the VM over SSH; the steps are its own installed copy
+# of ci/runner/gate.sh. Never add a pull_request trigger: the repository is
+# public and the runner reaches the VM and the test fixture.
+name: gate
+
+on:
+  schedule:
+    - cron: '0 1 * * *'   # 02:00 Stockholm in winter (cron is UTC)
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or commit'
+        type: string
+        default: master
+      mode:
+        description: 'full = .\build.ps1 -Acceptance -Full; build-only = .\build.ps1 -NoTest'
+        type: choice
+        options: [full, build-only]
+        default: full
+      publish:
+        description: 'Publish a release when green (the ref must be a YYMMDD.N tag)'
+        type: boolean
+        default: false
+  push:
+    tags:
+      - '[0-9][0-9][0-9][0-9][0-9][0-9].*'
+
+concurrency:
+  group: gate
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: build-vm
+    timeout-minutes: 55
+    steps:
+      - name: What to run
+        id: plan
+        run: /usr/local/lib/shh-ci/gate.sh resolve
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+
+      - name: Start the gate on the build VM
+        if: steps.plan.outputs.skip != 'true'
+        run: /usr/local/lib/shh-ci/gate.sh start
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+          REF: ${{ steps.plan.outputs.ref }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          MODE: ${{ steps.plan.outputs.mode }}
+          SHA: ${{ steps.plan.outputs.sha }}
+
+      - name: Wait for the verdict
+        if: steps.plan.outputs.skip != 'true'
+        run: /usr/local/lib/shh-ci/gate.sh wait
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+          REF: ${{ steps.plan.outputs.ref }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          MODE: ${{ steps.plan.outputs.mode }}
+          SHA: ${{ steps.plan.outputs.sha }}
+
+      - name: Results
+        if: always() && steps.plan.outputs.skip != 'true'
+        run: /usr/local/lib/shh-ci/gate.sh collect
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+          REF: ${{ steps.plan.outputs.ref }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          MODE: ${{ steps.plan.outputs.mode }}
+          SHA: ${{ steps.plan.outputs.sha }}
+
+      - name: Keep the log, test results and screenshots
+        if: always() && steps.plan.outputs.skip != 'true'
+        uses: https://code.forgejo.org/actions/upload-artifact@v3
+        with:
+          name: gate-${{ steps.plan.outputs.id }}
+          path: out/gate-*.zip
+          if-no-files-found: warn
+
+      - name: Publish the release
+        if: success() && steps.plan.outputs.release == 'true'
+        run: /usr/local/lib/shh-ci/gate.sh publish
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+          REF: ${{ steps.plan.outputs.ref }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          MODE: ${{ steps.plan.outputs.mode }}
+          SHA: ${{ steps.plan.outputs.sha }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+
+      - name: Remember the gated nightly
+        if: success() && github.event_name == 'schedule' && steps.plan.outputs.skip != 'true'
+        run: /usr/local/lib/shh-ci/gate.sh nightly-done
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+          REF: ${{ steps.plan.outputs.ref }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          MODE: ${{ steps.plan.outputs.mode }}
+          SHA: ${{ steps.plan.outputs.sha }}

@@ -42,6 +42,7 @@ public sealed class Overlay
     private bool _hiddenWhileMinimized;
     private int _generation;
     private double _nudge;
+    private uint _openedAt;
 
     public Overlay(Window window, FrameworkElement area, FrameworkElement content, OverlayKind kind)
     {
@@ -67,6 +68,15 @@ public sealed class Overlay
     }
 
     public bool IsOpen => _open;
+
+    /// <summary>
+    /// Why the overlay last closed: <c>explicit</c>, <c>Escape</c>, a press in
+    /// the window or the terminal (with its message and handle), the window
+    /// moving, resizing, minimizing or being deactivated. The app puts it on
+    /// the drawer button's HelpText so a test's timeout can say what closed a
+    /// card or drawer.
+    /// </summary>
+    public string LastCloseReason { get; private set; } = string.Empty;
 
     /// <summary>Raised once each time the overlay closes, however it closed.</summary>
     public event Action? Closed;
@@ -129,25 +139,41 @@ public sealed class Overlay
                     EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
                 });
         }
+
+        // A press already queued when the overlay opened belongs to what was
+        // clicked before it (a terminal double-click); it must not close it.
+        // Win32's GetTickCount, not Environment.TickCount: MSG.time is the
+        // former, and .NET 11's TickCount leaves suspended time out (measured
+        // on WSL 2026-11-28: 278 894 664 against the message's 475 286 437).
+        _openedAt = GetTickCount();
+        TraceOverlay($"opened {_kind}");
     }
+
+    /// <summary>Whether a posted message was made before this opening finished.</summary>
+    private bool PressedBeforeOpen(int messageTime) =>
+        messageTime != 0 && unchecked((int)((uint)messageTime - _openedAt)) < 0;
 
     /// <summary>
     /// Closes the overlay. A drawer slides out the way it came, over 150 ms
     /// (at once with Windows' animations off); it is closed from the first
     /// moment, only still visible while it slides.
     /// </summary>
-    public void Close() => Close(slide: true);
+    public void Close() => Close(slide: true, reason: "explicit");
 
     /// <summary>The window moved, resized, minimized or lost activation: gone at once, no slide over another app.</summary>
-    private void CloseNow() => Close(slide: false);
+    private void CloseNow(string reason) => Close(slide: false, reason: reason);
 
-    private void Close(bool slide)
+    /// <summary>A press or Escape closes a drawer or card with a slide when it is a drawer.</summary>
+    private void Close(string reason) => Close(slide: true, reason: reason);
+
+    private void Close(bool slide, string reason)
     {
         if (!_open)
         {
             return;
         }
 
+        LastCloseReason = reason;
         _open = false;
         _hiddenWhileMinimized = false;
         _content.LayoutUpdated -= OnPopupLayout;
@@ -220,8 +246,57 @@ public sealed class Overlay
         if (_open)
         {
             _popupHandle = PresentationSource.FromVisual(_content) is HwndSource source ? source.Handle : IntPtr.Zero;
+            if (_popupHandle != IntPtr.Zero)
+            {
+                StayAboveMain(_popupHandle, new WindowInteropHelper(_window).Handle);
+            }
         }
     }
+
+    /// <summary>
+    /// A WPF Popup is a topmost window by design, so a system dialog opened
+    /// from the overlay (Save As, Browse…) would open beneath it. The overlay
+    /// is placed just above the main window instead, in the normal z-order: a
+    /// dialog owned by the main window and activated later stays above it,
+    /// while the drawer and cards stay above the terminal and the form. Clearing
+    /// only the topmost style would put the popup behind the main window
+    /// (found on the WSL machine, 2026-11-28, when a drawer press landed on the
+    /// window underneath).
+    /// </summary>
+    private static void StayAboveMain(IntPtr hwnd, IntPtr main)
+    {
+        long style = GetWindowLongPtr(hwnd, GwlExStyle).ToInt64();
+        if ((style & WsExTopmost) != 0)
+        {
+            _ = SetWindowLongPtr(hwnd, GwlExStyle, new IntPtr(style & ~WsExTopmost));
+        }
+
+        // Owned by the main window, like the system dialogs it opens: an owned
+        // window stays above its owner, and the dialog, activated later, above
+        // this one. Without the owner the popup falls behind the main window.
+        _ = SetWindowLongPtr(hwnd, GwlpHwndParent, main);
+        _ = SetWindowPos(hwnd, HwndNotTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder);
+        TraceOverlay($"popup 0x{hwnd:X} owner 0x{main:X}, topmost={(style & WsExTopmost) != 0}, prev=0x{GetWindow(hwnd, 3):X}");
+    }
+
+    private static readonly IntPtr HwndNotTopmost = new(-2);
+    private const int GwlExStyle = -20;
+    private const int GwlpHwndParent = -8;
+    private const long WsExTopmost = 0x8;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoActivate = 0x0010;
+    private const uint SwpNoOwnerZOrder = 0x0200;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
     /// <summary>
     /// Gives the popup window the Win32 keyboard focus: WPF would otherwise
@@ -245,7 +320,7 @@ public sealed class Overlay
         }
 
         e.Handled = true;
-        Close();
+        Close("Escape");
     }
 
     private void OnContentPreviewKeyDown(object sender, KeyEventArgs e)
@@ -268,7 +343,37 @@ public sealed class Overlay
             return;
         }
 
-        Close();
+        TraceOverlay($"window press ts={e.Timestamp} opened={_openedAt} kind={_kind}");
+        if (PressedBeforeOpen(e.Timestamp))
+        {
+            TraceOverlay("window press ignored as stale");
+            return; // queued before the overlay opened: it belongs to what was clicked then
+        }
+
+        TraceOverlay("window press closes the overlay");
+        Close("press in the window");
+    }
+
+    private static readonly string? OverlayTracePath =
+        Environment.GetEnvironmentVariable("SSH_PRESS_TRACE") is { Length: > 0 } path ? path : null;
+
+    private static void TraceOverlay(string what)
+    {
+        if (OverlayTracePath is null)
+        {
+            return;
+        }
+
+        try
+        {
+            System.IO.File.AppendAllText(OverlayTracePath, $"{DateTime.Now:O} {what}\n");
+        }
+        catch (System.IO.IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     /// <summary>
@@ -286,6 +391,16 @@ public sealed class Overlay
             return;
         }
 
+        if (PostedMouse.IsPosted(msg.hwnd, msg.message, msg.wParam, msg.lParam))
+        {
+            return; // the app's own synthetic double-click pick, not a press outside
+        }
+
+        if (PressedBeforeOpen(msg.time))
+        {
+            return; // a double-click's press, queued before the overlay opened
+        }
+
         if (_popupHandle == IntPtr.Zero)
         {
             _popupHandle = PresentationSource.FromVisual(_content) is HwndSource source ? source.Handle : IntPtr.Zero;
@@ -297,11 +412,28 @@ public sealed class Overlay
         // used to close the drawer under its own menu (losing Delete's
         // question) and the settings card under its own drop-down.
         IntPtr main = new WindowInteropHelper(_window).Handle;
+        if (msg.hwnd == main && KeepOpenOn is null)
+        {
+            // WPF's input provider can ignore a posted press when the real
+            // pointer is elsewhere; the thread filter still sees it, and a card
+            // closes on the press either way (the click itself still acts).
+            Close($"press in the window ({PressName(msg.message)} hwnd 0x{msg.hwnd:X})");
+            return;
+        }
+
         if (msg.hwnd != main && msg.hwnd != _popupHandle && IsChild(main, msg.hwnd))
         {
-            Close();
+            Close($"press in the terminal ({PressName(msg.message)} hwnd 0x{msg.hwnd:X})");
         }
     }
+
+    private static string PressName(int message) => message switch
+    {
+        0x0201 => "WM_LBUTTONDOWN",
+        0x0204 => "WM_RBUTTONDOWN",
+        0x0207 => "WM_MBUTTONDOWN",
+        _ => $"0x{message:X4}",
+    };
 
     private void OnWindowMoved(object? sender, EventArgs e)
     {
@@ -311,7 +443,7 @@ public sealed class Overlay
             return;
         }
 
-        CloseNow();
+        CloseNow("window moved");
     }
 
     private void OnWindowResized(object sender, SizeChangedEventArgs e)
@@ -322,7 +454,7 @@ public sealed class Overlay
             return;
         }
 
-        CloseNow();
+        CloseNow("window resized");
     }
 
     private void OnWindowStateChanged(object? sender, EventArgs e)
@@ -346,20 +478,40 @@ public sealed class Overlay
             return;
         }
 
-        CloseNow();
+        CloseNow("minimized");
     }
 
     private void OnWindowDeactivated(object? sender, EventArgs e)
     {
         if (_kind != OverlayKind.Sheet)
         {
-            CloseNow();
+            IntPtr foreground = GetForegroundWindow();
+            CloseNow($"window deactivated (foreground '{WindowClass(foreground)}' 0x{foreground:X})");
         }
+    }
+
+    private static string WindowClass(IntPtr hwnd)
+    {
+        var name = new char[256];
+        int length = GetClassName(hwnd, name, name.Length);
+        return new string(name, 0, Math.Max(0, length));
     }
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsChild(IntPtr parent, IntPtr hwnd);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetTickCount();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, [Out] char[] name, int count);
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetFocus(IntPtr hwnd);

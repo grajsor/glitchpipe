@@ -102,6 +102,7 @@ public sealed class TabStripDrag
         _from = index;
         _target = index;
         _start = e.GetPosition(_strip);
+        DragTrace.Write($"tab press index={index} left={Mouse.LeftButton} captured={Mouse.Captured} start={_start}");
     }
 
     private void OnMove(object sender, MouseEventArgs e)
@@ -112,6 +113,7 @@ public sealed class TabStripDrag
         }
 
         double offset = e.GetPosition(_strip).X - _start.X;
+        DragTrace.Write($"tab move offset={offset:0.0} left={Mouse.LeftButton} captured={Mouse.Captured}");
         if (!_dragging)
         {
             if (Math.Abs(offset) <= SystemParameters.MinimumHorizontalDragDistance)
@@ -151,6 +153,8 @@ public sealed class TabStripDrag
             return;
         }
 
+        DragTrace.Write($"tab release dragging={_dragging} left={Mouse.LeftButton}");
+
         // Every release ends the press. A click (no drag) that left it set
         // made the next hover along the strip, no button held, a drag.
         if (!_dragging)
@@ -189,6 +193,8 @@ public sealed class TabStripDrag
 
     private void OnLostCapture(object sender, MouseEventArgs e)
     {
+        DragTrace.Write($"tab lost capture source={e.OriginalSource} dragging={_dragging} left={Mouse.LeftButton}");
+
         // Before a drag, the pill's button losing the capture ends the press
         // (its release, or the press taken away), even when the release itself
         // never reached the strip.
@@ -314,6 +320,7 @@ public sealed class TabStripDrag
         Panel.SetZIndex(containers[_from], 1);
         _dragging = true;
         _ = _strip.CaptureMouse();
+        DragTrace.Write($"tab begin index={_from} capture={_strip.IsMouseCaptured} left={Mouse.LeftButton}");
         return true;
     }
 

@@ -516,7 +516,10 @@ instead of stretched: a resize sets the remote resolution.
   never reports it, such as xrdp) a resize that cannot be done in place waits
   for the logon; it is neither reported blocked nor reconnected. Windows
   connects about a second before its logon, and an in-place resize fails in
-  between.
+  between. An in-place resize accepted before the logon but not applied — the
+  control still reports the old desktop size — is tried again when the logon
+  completes; an unchanged fit is not treated as done while the control's
+  desktop is still the old size.
 - **Connection and events:** a tab is `connecting`, `connected`,
   `reconnecting` (with the control's attempt number: `reconnecting · attempt
   {n}`) or `resizing to {W}×{H} by reconnecting`, and then ends. The control's
@@ -592,9 +595,12 @@ instead of stretched: a resize sets the remote resolution.
   `disconnected reason=n`, `extended-reason n`, `fatal-error code=n`,
   `auto-reconnecting reason=n attempt=k`, `auto-reconnected`,
   `can-auto-reconnect true|false`), the size a connect starts at (`connect
-  {W}x{H}`), the logon wait (`logon assumed`) and the resize attempts
-  (`resize in-place {W}x{H}`, `resize waits-for-logon {W}x{H}`, `resize
-  reconnect-started {W}x{H}`, `resize reconnect-blocked {W}x{H}`). It is off
+  {W}x{H}`), every fit with the control's reported desktop and the visual
+  layout chain (`fit {W}x{H} … control={W}x{H} …`), size changes (`size-changed
+  {W}x{H} …`), the logon wait (`logon assumed`) and the resize attempts
+  (`resize in-place {W}x{H}`, `resize control-stale {W}x{H}`, `resize
+  waits-for-logon {W}x{H}`, `resize reconnect-started {W}x{H}`, `resize
+  reconnect-blocked {W}x{H}`). It is off
   unless set and never writes a password, user or target.
   The append is synchronous on the thread that raises the event; this is the
   one intentional exception to the no-blocking-I/O rule, for an opt-in
@@ -725,6 +731,22 @@ a session: no SSH window-change, no RDP resize. A click in its own row or folder
 menu, or in the settings card's drop-downs, is not outside: those are popup
 windows of their own, and a click there used to close the drawer or the card
 (fixed 2026-11-27).
+
+The drawer, the card and the sheets are popups owned by the main window, not
+topmost windows: a system dialog opened from one (Save As, Open, Browse…)
+appears above it with the keyboard, and the overlay is still there when the
+dialog closes (fixed 2026-11-28; WPF popups are topmost by default).
+
+A terminal click that was already under way when a drawer or card opened does
+not close it, and neither does the synthetic double-click pick the app posts
+itself (it is recognised by its origin, not by when it arrives); a press made
+after it opened does (fixed 2026-11-28), including a press in the window that
+WPF's input provider would ignore because the real pointer is elsewhere — the
+overlay's thread filter sees it too. Every close
+records why: `explicit`, `Escape`, a press in the window or the terminal (with
+its message and handle), the window moving, resizing, minimizing or being
+deactivated. The app puts the last reason on the `Saved sessions` button's
+HelpText, where a test's timeout names it.
 
 - **The tree:** the saved sessions under folder headers, sessions without a
   folder first, then folders by name; a folder header has a chevron, its name
@@ -1029,7 +1051,9 @@ as leaving the page did. A missing or invalid file means the defaults.
   through `FkshhGetSelection`, which does **not** clear the selection, so it
   stays on screen; a press whose release drifted no more than
   `clickDriftPixels` (5 by default) is a click and copies nothing;
-  `Ctrl+Shift+C` does the same. A right press while the
+  a press that follows a drag is a new click even inside the double-click
+  interval — only a press after a click can be the second click of a
+  double-click; `Ctrl+Shift+C` does the same. A right press while the
   marked text is still on screen reads it once more through upstream's
   `TerminalGetSelection` (which clears it), puts it on the clipboard and
   clears the marker: the marker's disappearance confirms the copy, and that

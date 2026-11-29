@@ -289,7 +289,7 @@ public sealed partial class AcceptanceTests
     }
 
     private Task<AppDriver> StartAsync(IDictionary<string, string>? env = null, bool clipboardNoticed = true) =>
-        AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed);
+        AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed, TestContext.TestName);
 
     private void Note(string text) => TestContext.WriteLine(text);
 
@@ -1006,7 +1006,11 @@ public sealed partial class AcceptanceTests
                 "one notch down is still scrolled back");
 
             SetClipboardText("pasted-$((6*7))");
-            await app.ChordAsync(0x56, ctrl: true, shift: true); // Ctrl+Shift+V
+            await app.ChordAsync(
+                0x56,
+                ctrl: true,
+                shift: true,
+                until: () => app.Get("ScrollSeam").Current.HelpText == "terminal"); // Ctrl+Shift+V
             await AppDriver.WaitAsync(
                 () => app.Get("ScrollSeam").Current.HelpText == "terminal",
                 Short,
@@ -1018,7 +1022,10 @@ public sealed partial class AcceptanceTests
                 await page.WheelAsync(up: true, ctrl: false);
             }
 
-            await app.ChordAsync(0x2D, shift: true); // Shift+Insert
+            await app.ChordAsync(
+                0x2D,
+                shift: true,
+                until: () => app.Get("ScrollSeam").Current.HelpText == "terminal"); // Shift+Insert
             await AppDriver.WaitAsync(
                 () => app.Get("ScrollSeam").Current.HelpText == "terminal",
                 Short,
@@ -1031,8 +1038,8 @@ public sealed partial class AcceptanceTests
             }
 
             string scrolled = app.Get("ScrollSeam").Current.HelpText;
-            await app.ChordAsync(0x43, ctrl: true, shift: true); // Ctrl+Shift+C
-            await app.ChordAsync(0x10, shift: true); // Shift alone
+            await app.ChordAsync(0x43, ctrl: true, shift: true, until: () => true); // Ctrl+Shift+C
+            await app.ChordAsync(0x10, shift: true, until: () => true); // Shift alone
             Assert.AreEqual(scrolled, app.Get("ScrollSeam").Current.HelpText, "copy and Shift do not move the view");
 
             await app.OpenSettingsAsync();
@@ -1046,7 +1053,16 @@ public sealed partial class AcceptanceTests
                 await page.WheelAsync(up: true, ctrl: false);
             }
 
-            await app.ChordAsync(0x56, ctrl: true, shift: true);
+            SetClipboardText("kept-scroll-$((4*4))");
+            await AppDriver.WaitAsync(
+                () => ClipboardText() == "kept-scroll-$((4*4))",
+                Short,
+                "the paste payload");
+            await app.ChordAsync(
+                0x56,
+                ctrl: true,
+                shift: true,
+                until: () => page.Text().Contains("kept-scroll-$((4*4))", StringComparison.Ordinal));
             await Task.Delay(300);
             Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal), "off: a paste keeps the view");
             await page.CtrlAsync('U');
@@ -1176,6 +1192,102 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task The_settings_saved_message_has_its_own_row()
+    {
+        await using AppDriver app = await StartAsync();
+        await app.OpenSettingsAsync();
+        app.SetValue("ScrollbackLinesField", "10000");
+        app.Invoke("SaveSettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "saved");
+        Rect message = app.Get("SettingsMessage").Current.BoundingRectangle;
+        Rect field = app.Get("ScrollbackLinesField").Current.BoundingRectangle;
+        Rect save = app.Get("SaveSettingsButton").Current.BoundingRectangle;
+        Assert.IsFalse(
+            message.IntersectsWith(field),
+            $"the saved message {message} overlaps the scrollback field {field} (Save is {save})");
+        Assert.IsTrue(
+            message.Top >= save.Bottom,
+            $"the saved message {message} is not below the Save button {save}");
+    }
+
+    [TestMethod]
+    public async Task A_card_opened_after_a_terminal_double_click_stays_open()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("clear; printf 'alpha beta-gamma delta\\n'");
+            await page.WaitForAsync("alpha beta-gamma delta");
+            (double x, double y) = page.CellCenter("beta-gamma", 5);
+            DataObject? clipboard = SnapshotClipboard();
+            try
+            {
+                // The second press and release are posted together: their
+                // messages can still be queued when the card opens.
+                await page.DoubleClickAsync(x, y, quick: true);
+            }
+            finally
+            {
+                RestoreClipboard(clipboard);
+            }
+
+            await app.OpenSettingsAsync();
+            await Task.Delay(2000);
+            Assert.IsTrue(
+                app.IsShown("SettingsCard"),
+                $"the settings card closed after a terminal double-click; last overlay close: {app.LastOverlayCloseReason()}");
+
+            // A press made after it opened is not queued: it still light-dismisses
+            // the card, as a user's click must.
+            await page.ClickAsync(x, y);
+            await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close on a press in the terminal");
+            StringAssert.Contains(app.LastOverlayCloseReason(), "press in the terminal");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_card_opened_two_seconds_after_a_terminal_double_click_stays_open()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            await page.RunAsync("clear; printf 'alpha beta-gamma delta\\n'");
+            await page.WaitForAsync("alpha beta-gamma delta");
+            (double x, double y) = page.CellCenter("beta-gamma", 5);
+            DataObject? clipboard = SnapshotClipboard();
+            try
+            {
+                await page.DoubleClickAsync(x, y, quick: true);
+            }
+            finally
+            {
+                RestoreClipboard(clipboard);
+            }
+
+            // The control's own pick for the double-click has long arrived: a
+            // later open must not need a timing window to survive it.
+            await Task.Delay(2000);
+            await app.OpenSettingsAsync();
+            await Task.Delay(2000);
+            Assert.IsTrue(
+                app.IsShown("SettingsCard"),
+                $"the settings card closed after a delayed open; last overlay close: {app.LastOverlayCloseReason()}");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_click_in_the_window_outside_a_card_closes_it()
+    {
+        await using AppDriver app = await StartAsync();
+        await app.OpenSettingsAsync();
+        await Task.Delay(1000);
+        var main = new IntPtr(app.Window.Current.NativeWindowHandle);
+        await AppDriver.PostClickAsync(main, app.Get("TabStrip"));
+        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close on a window click");
+        StringAssert.Contains(app.LastOverlayCloseReason(), "press in the window");
+    }
+
+    [TestMethod]
     public async Task Mouse_reporting_double_click_goes_to_the_program_and_shift_selects()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
@@ -1196,7 +1308,10 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("kept-2", ClipboardText(), "a plain double-click does not copy");
             Assert.AreEqual(string.Empty, page.SelectionText(), "a plain double-click does not select");
 
-            await app.HoldModifiersAsync(() => page.DoubleClickAsync(x, y, shift: true), shift: true);
+            await app.HoldModifiersAsync(
+                () => page.DoubleClickNow(x, y, shift: true),
+                until: () => ClipboardText() == "gamma",
+                shift: true);
             await AppDriver.WaitAsync(() => ClipboardText() == "gamma", Short, "Shift+double-click copies gamma");
             Assert.AreEqual("gamma", page.SelectionText());
             Assert.AreEqual(before + 4, Occurrences(page.Text(), "^[[<0;"), "the selection was not reported to the program");
@@ -1265,7 +1380,13 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task The_click_drift_setting_decides_when_a_move_is_a_drag()
     {
-        (AppDriver app, Term page) = await ConnectedAsync();
+        string pressTrace = Path.Combine(_directory, "press-trace.txt");
+        string clipboardTrace = Path.Combine(_directory, "clipboard-trace.txt");
+        (AppDriver app, Term page) = await ConnectedAsync(new Dictionary<string, string>
+        {
+            ["SSH_PRESS_TRACE"] = pressTrace,
+            ["SSH_CLIPBOARD_TRACE"] = clipboardTrace,
+        });
         await using (app)
         {
             await page.RunAsync("clear; printf 'alpha beta\\n'");
@@ -1277,6 +1398,21 @@ public sealed partial class AcceptanceTests
                 await page.MouseAsync(Term.WmLButtonDown, x, y, 1);
                 await page.MouseAsync(Term.WmMouseMove, toX, y, 1);
                 await page.MouseAsync(Term.WmLButtonUp, toX, y, 0);
+            }
+
+            async Task WaitGestureAsync(int beforeGestures, int beforeCopies, string what)
+            {
+                await AppDriver.WaitAsync(
+                    () => TraceCount(pressTrace, "gesture mouse-up") > beforeGestures,
+                    Short,
+                    what);
+                if (LastTraceLine(pressTrace, "gesture mouse-up").Contains("copy=True", StringComparison.Ordinal))
+                {
+                    await AppDriver.WaitAsync(
+                        () => TraceCount(pressTrace, "gesture copy-done") > beforeCopies,
+                        Short,
+                        what + " to copy");
+                }
             }
 
             // Default 5 px: a 20 px move is a drag and copies.
@@ -1296,11 +1432,36 @@ public sealed partial class AcceptanceTests
             await app.EscapeAsync();
             await AppDriver.WaitAsync(() => !app.IsShown("ClickDriftField"), Short, "back to the tab");
 
-            // At 40 px the same move is still a click: the clipboard is left alone.
+            // A real drag at 40 px sets the last gesture to a drag. The 20 px
+            // press that follows at once is still a click; it must not be
+            // counted as a double-click with the drag's press.
             SetClipboardText("kept-drift");
+            int gestures = TraceCount(pressTrace, "gesture mouse-up");
+            int copies = TraceCount(pressTrace, "gesture copy-done");
+            await DragAsync(x + 60);
+            await WaitGestureAsync(gestures, copies, "the 60 px drag");
+            Assert.IsTrue(
+                TraceCount(pressTrace, "gesture copy-done") > copies,
+                "the 60 px drag copied");
+
+            SetClipboardText("kept-drift");
+            gestures = TraceCount(pressTrace, "gesture mouse-up");
+            copies = TraceCount(pressTrace, "gesture copy-done");
             await DragAsync(x + 20);
-            await Task.Delay(300);
-            Assert.AreEqual("kept-drift", ClipboardText());
+            await WaitGestureAsync(gestures, copies, "the 20 px press");
+
+            Assert.AreEqual(
+                "kept-drift",
+                ClipboardText(),
+                $"press trace:\n{TraceText(pressTrace)}\nclipboard trace:\n{TraceText(clipboardTrace)}");
+            StringAssert.Contains(
+                LastTraceLine(pressTrace, "gesture mouse-up"),
+                "copy=False clicks=1 drift=40 distance=20",
+                "the 20 px press was a click, so it did not copy");
+            Assert.AreEqual(
+                copies,
+                TraceCount(pressTrace, "gesture copy-done"),
+                $"the 20 px press copied nothing; clipboard trace:\n{TraceText(clipboardTrace)}");
         }
     }
 
@@ -1316,8 +1477,12 @@ public sealed partial class AcceptanceTests
                 await page.WheelAsync(up: true, ctrl: false);
             }
 
-            SetClipboardText("x");
-            await app.ChordAsync(0x56, ctrl: true, shift: true);
+            SetClipboardText("alt-paste-$((3*3))");
+            await app.ChordAsync(
+                0x56,
+                ctrl: true,
+                shift: true,
+                until: () => page.Text().Contains("alt-paste-$((3*3))", StringComparison.Ordinal));
             await Task.Delay(300);
             await page.RunAsync("printf '\\e[?1049l'");
             StringAssert.StartsWith(app.Text("StatusLine"), "connected");
@@ -1474,14 +1639,35 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         Assert.AreEqual(1, app.Pills().Length, "one tab");
 
-        await app.ChordAsync(0x54, ctrl: true, shift: true); // Ctrl+Shift+T
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the chord opened a tab");
+        await app.ChordAsync(
+            0x54,
+            ctrl: true,
+            shift: true,
+            until: () => app.Pills().Length == 2); // Ctrl+Shift+T
+        await WaitChordAsync(app, () => app.Pills().Length == 2, "the chord opened a tab");
 
-        await app.ChordAsync(0x57, ctrl: true, shift: true); // Ctrl+Shift+W
-        await AppDriver.WaitAsync(
+        await app.ChordAsync(
+            0x57,
+            ctrl: true,
+            shift: true,
+            until: () => app.Pills().Length == 1 || app.IsShown("ConfirmCancelButton")); // Ctrl+Shift+W
+        await WaitChordAsync(
+            app,
             () => app.Pills().Length == 1 || app.IsShown("ConfirmCancelButton"),
-            Short,
             "the chord closed or asked to close the new tab");
+    }
+
+    /// <summary>A chord's wait, with what the chord saw in the timeout.</summary>
+    private static async Task WaitChordAsync(AppDriver app, Func<bool> condition, string what)
+    {
+        try
+        {
+            await AppDriver.WaitAsync(condition, Short, what);
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"{ex.Message}; chord evidence: {app.LastChordDiagnostics}", ex);
+        }
     }
 
     [TestMethod]
@@ -1513,7 +1699,11 @@ public sealed partial class AcceptanceTests
         await first.MouseAsync(Term.WmLButtonDown, 20, 20, 1);
         await first.MouseAsync(Term.WmLButtonUp, 20, 20, 0);
         await AppDriver.WaitAsync(() => app.FocusedHwnd() == first.Hwnd, Short, "the terminal has the keyboard");
-        await app.ChordAsync(0x22, ctrl: true, shift: true); // PageDown
+        await app.ChordAsync(
+            0x22,
+            ctrl: true,
+            shift: true,
+            until: () => string.Join(",", app.PillNames()) == "b tab,a tab,c tab"); // PageDown
         await AppDriver.WaitAsync(
             () => string.Join(",", app.PillNames()) == "b tab,a tab,c tab",
             Short,
@@ -1523,7 +1713,11 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(app.Pills()[1]);
         app.Window.SetFocus();
         await Task.Delay(100);
-        await app.ChordAsync(0x21, ctrl: true, shift: true); // PageUp
+        await app.ChordAsync(
+            0x21,
+            ctrl: true,
+            shift: true,
+            until: () => string.Join(",", app.PillNames()) == "a tab,b tab,c tab"); // PageUp
         await Task.Delay(500);
         TestContext.WriteLine($"after PageUp: {string.Join(",", app.PillNames())}, active status {string.Join(",", app.Pills().Select(p => p.Current.ItemStatus))}");
         await AppDriver.WaitAsync(
@@ -1532,7 +1726,7 @@ public sealed partial class AcceptanceTests
             "PageUp restores the order");
 
         AppDriver.Click(app.Pills()[0]);
-        await app.ChordAsync(0x21, ctrl: true, shift: true);
+        await app.ChordAsync(0x21, ctrl: true, shift: true, until: () => true);
         await Task.Delay(200);
         Assert.AreEqual("a tab,b tab,c tab", string.Join(",", app.PillNames()), "PageUp at the left end changes nothing");
     }
@@ -1545,7 +1739,15 @@ public sealed partial class AcceptanceTests
         {
             string before = page.Text();
             SetClipboardText(new string('x', 2 * 1024 * 1024));
-            await app.ChordAsync(0x56, ctrl: true, shift: true); // Ctrl+Shift+V
+            await AppDriver.WaitAsync(
+                () => ClipboardText() is { Length: 2 * 1024 * 1024 },
+                Short,
+                "the 2 MiB clipboard payload before the paste");
+            await app.ChordAsync(
+                0x56,
+                ctrl: true,
+                shift: true,
+                until: () => app.IsShown("ConfirmText")); // Ctrl+Shift+V
             await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the huge-paste question");
             StringAssert.StartsWith(app.Text("ConfirmText"), "paste 2.0 MiB (");
             await app.WaitFocusAsync("ConfirmCancelButton", "Cancel is the default");
@@ -1557,7 +1759,11 @@ public sealed partial class AcceptanceTests
             await page.RunAsync(
                 "stty -icanon -echo min 1; echo ready-$((2+2)); timeout --foreground 30 head -c 2097152 | wc -c | sed 's/^ */got-/'; stty sane");
             await page.WaitForAsync("ready-4");
-            await app.ChordAsync(0x56, ctrl: true, shift: true);
+            await app.ChordAsync(
+                0x56,
+                ctrl: true,
+                shift: true,
+                until: () => app.IsShown("ConfirmText"));
             await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the huge-paste question again");
             StringAssert.StartsWith(app.Text("ConfirmText"), "paste 2.0 MiB (");
             app.ConfirmYes();
@@ -3149,7 +3355,11 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(page.Hwnd, app.FocusedHwnd(), "an arrow key moved the focus out of the terminal");
 
         // The control's own encoding is kept: application cursor mode sends ESC O A.
-        await page.RunAsync("printf '\\e[?1h'; read -rsn3 k; printf '\\e[?1l'; printf 'app:%q\\n' \"$k\"");
+        // The key waits for app-5, printed after the mode switch: sent before
+        // the terminal has seen \e[?1h, it would still go out as ESC [ A (a race
+        // a slower machine lost, 2026-11-28).
+        await page.RunAsync("printf '\\e[?1h'; echo app-$((2+3)); read -rsn3 k; printf '\\e[?1l'; printf 'app:%q\\n' \"$k\"");
+        await page.WaitForAsync("\napp-5");
         await page.KeyAsync(0x26, 0x48, extended: true);
         await page.WaitForAsync(@"app:$'\EOA'");
 
@@ -3430,8 +3640,18 @@ public sealed partial class AcceptanceTests
             {
                 app.BringToFront();
                 await Task.Delay(150);
-                Rect from = app.DrawerSessionRow("dc")!.Current.BoundingRectangle;
-                Rect to = app.DrawerFolderRow("home")!.Current.BoundingRectangle;
+                AutomationElement? dc = app.DrawerSessionRow("dc");
+                Assert.IsNotNull(
+                    dc,
+                    $"the dc row is gone before the drag; drawer shown={app.IsShown("SessionDrawer")}, " +
+                    $"last overlay close={app.LastOverlayCloseReason()}");
+                AutomationElement? home = app.DrawerFolderRow("home");
+                Assert.IsNotNull(
+                    home,
+                    $"the home folder row is gone before the drag; drawer shown={app.IsShown("SessionDrawer")}, " +
+                    $"last overlay close={app.LastOverlayCloseReason()}");
+                Rect from = dc.Current.BoundingRectangle;
+                Rect to = home.Current.BoundingRectangle;
                 await app.DragAsync(
                     app.DrawerSessionRow("dc")!,
                     (to.X + (to.Width / 2)) - (from.X + (from.Width / 2)),
@@ -3506,7 +3726,8 @@ public sealed partial class AcceptanceTests
                 whileDragging: () => AppDriver.WaitAsync(
                     () => app.IsShown("DrawerNoFolderBar"),
                     TimeSpan.FromSeconds(2),
-                    "the no-folder bar during a drag"));
+                    $"the no-folder bar during a drag (found={app.Find("DrawerNoFolderBar") is not null}, " +
+                    $"drawer={app.IsShown("SessionDrawer")}, close={app.LastOverlayCloseReason()})"));
             await AppDriver.WaitAsync(() => SessionFolder(app, "pi") == string.Empty, Short, "pi out of home through the bar");
                 }
 
@@ -3762,12 +3983,20 @@ public sealed partial class AcceptanceTests
     /// </summary>
     private async Task DragPillUntilAsync(AppDriver app, int index, double dx, string[] expected, string what)
     {
+        string[] before = app.PillNames();
         for (int attempt = 1; attempt <= 3; attempt++)
         {
             app.BringToFront();
             await Task.Delay(150);
             await app.DragAsync(app.Pills()[index], dx);
             if (await OrderReachedAsync(app, expected, TimeSpan.FromSeconds(5)))
+            {
+                return;
+            }
+
+            // Any change means the posted drag reached the strip; only a
+            // drag that moved nothing is the locked/desktop problem.
+            if (!app.PillNames().SequenceEqual(before))
             {
                 return;
             }
@@ -4873,12 +5102,24 @@ public sealed partial class AcceptanceTests
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
         AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
-
-        await using AppDriver app = await StartAsync();
+        string tracePath = Path.Combine(_directory, "rdp-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
         await OpenSavedSessionAsync(app, "xrdp");
         await app.AnswerRdpCertificateAsync(Short);
 
-        (int Width, int Height) = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
+        async Task<(int Width, int Height)> WaitRdpAsync((int, int)? different, TimeSpan timeout, string what)
+        {
+            try
+            {
+                return await WaitForRdpSizeAsync(app, different, timeout);
+            }
+            catch (TimeoutException ex)
+            {
+                throw new TimeoutException($"{ex.Message}; {what} trace:\n{TraceText(tracePath)}", ex);
+            }
+        }
+
+        (int Width, int Height) = await WaitRdpAsync(null, TimeSpan.FromSeconds(30), "first fit");
         Assert.AreEqual(0, Width % 2, "the width is even");
         Assert.AreEqual(0, Height % 2, "the height is even");
         Assert.IsTrue(Width >= 200 && Height >= 200, $"{Width}×{Height} is clamped to at least 200×200");
@@ -4886,7 +5127,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(HasActivityMark(app.Pills()[0]), "an RDP tab has no activity mark");
 
         app.Resize(1100, 800);
-        (int NewWidth, int NewHeight) = await WaitForRdpSizeAsync(app, (Width, Height), TimeSpan.FromSeconds(15));
+        (int NewWidth, int NewHeight) = await WaitRdpAsync((Width, Height), TimeSpan.FromSeconds(15), "resize fit");
         Assert.AreNotEqual((Width, Height), (NewWidth, NewHeight), "a resize changes the remote size");
         Assert.AreEqual($"{NewWidth}x{NewHeight}", Fixture("rdp_size.sh").Trim(), "the remote desktop follows the resize");
         Assert.AreEqual(0, NewWidth % 2);
@@ -4956,11 +5197,20 @@ public sealed partial class AcceptanceTests
         (int, int) connectSize = (
             int.Parse(started.Groups[1].Value, CultureInfo.InvariantCulture),
             int.Parse(started.Groups[2].Value, CultureInfo.InvariantCulture));
-        (int Width, int Height) = await WaitForRdpSizeAsync(app, connectSize, TimeSpan.FromSeconds(30));
+        (int Width, int Height) fit;
+        try
+        {
+            fit = await WaitForRdpSizeAsync(app, connectSize, TimeSpan.FromSeconds(30));
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"{ex.Message}; connect {connectSize} trace:\n{TraceText(tracePath)}", ex);
+        }
+
         string trace = TraceText(tracePath);
-        Note($"connect {connectSize}, fitted {Width}x{Height}, trace:\n{trace}");
-        Assert.AreEqual($"{Width}x{Height}", Fixture("rdp_size.sh").Trim(), "the remote desktop has the fitted size");
-        StringAssert.Contains(trace, $"resize in-place {Width}x{Height}", "the connected desktop was fitted in place");
+        Note($"connect {connectSize}, fitted {fit.Width}x{fit.Height}, trace:\n{trace}");
+        Assert.AreEqual($"{fit.Width}x{fit.Height}", Fixture("rdp_size.sh").Trim(), "the remote desktop has the fitted size");
+        StringAssert.Contains(trace, $"resize in-place {fit.Width}x{fit.Height}", "the connected desktop was fitted in place");
         Assert.IsFalse(trace.Contains("reconnect-blocked", StringComparison.Ordinal),
             $"a resize before the logon waits for it; it is not reported blocked:\n{trace}");
     }
@@ -5229,14 +5479,15 @@ public sealed partial class AcceptanceTests
         }
 
         await AppDriver.WaitAsync(() => app.SavedPassword("rdp:bmr@dc2.lan:3389") is not null, Short, "the moved rdp password");
-        Assert.IsNull(app.SavedPassword("rdp:bmr@dc.lan:3389"), "the old target is forgotten");
+        // The app writes the new target, then forgets the old one: wait for both.
+        await AppDriver.WaitAsync(() => app.SavedPassword("rdp:bmr@dc.lan:3389") is null, Short, "the old target is forgotten");
 
         // A new port takes the SSH session's saved password along; it connects without asking.
         await app.EditSavedAsync("pw");
         app.SetValue("PortField", "2223");
         app.Invoke("SaveSessionButton");
         await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2223") is not null, Short, "the moved password");
-        Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "the old target is forgotten");
+        await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2222") is null, Short, "the old target is forgotten");
         await app.OpenSavedAsync("pw");
         await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connects with the moved password");
@@ -5806,6 +6057,14 @@ public sealed partial class AcceptanceTests
 
     private static string TraceText(string path) => File.Exists(path) ? File.ReadAllText(path) : "(no trace file)";
 
+    private static int TraceCount(string path, string fragment) => TraceText(path)
+        .Split('\n')
+        .Count(line => line.Contains(fragment, StringComparison.Ordinal));
+
+    private static string LastTraceLine(string path, string fragment) => TraceText(path)
+        .Split('\n')
+        .LastOrDefault(line => line.Contains(fragment, StringComparison.Ordinal)) ?? string.Empty;
+
     private static int TraceLineCount(string trace, string line) => trace
         .Split('\n')
         .Count(row => row.TrimEnd('\r').EndsWith(" " + line, StringComparison.Ordinal));
@@ -5874,6 +6133,8 @@ public sealed partial class AcceptanceTests
     {
         var watch = Stopwatch.StartNew();
         string last = string.Empty;
+        string remote = string.Empty;
+        var samples = new List<string>();
         while (watch.Elapsed < timeout)
         {
             app.AnswerRdpCertificateIfShown();
@@ -5881,17 +6142,26 @@ public sealed partial class AcceptanceTests
             Match match = Regex.Match(last, @"connected · rdp · (\d+)×(\d+) @(\d+)%");
             if (match.Success &&
                 int.TryParse(match.Groups[1].Value, out int width) &&
-                int.TryParse(match.Groups[2].Value, out int height) &&
-                differentFrom != (width, height) &&
-                Fixture("rdp_size.sh").Trim() == $"{width}x{height}")
+                int.TryParse(match.Groups[2].Value, out int height))
             {
-                return (width, height);
+                remote = Fixture("rdp_size.sh").Trim();
+                samples.Add($"{width}x{height} remote {remote}");
+                if (samples.Count > 8)
+                {
+                    samples.RemoveAt(0);
+                }
+
+                if (differentFrom != (width, height) && remote == $"{width}x{height}")
+                {
+                    return (width, height);
+                }
             }
 
             await Task.Delay(500);
         }
 
-        throw new TimeoutException($"no stable rdp size within {timeout.TotalSeconds:0} s; status was '{last}'");
+        throw new TimeoutException(
+            $"no stable rdp size within {timeout.TotalSeconds:0} s; status was '{last}', remote was '{remote}', samples: {string.Join("; ", samples)}");
     }
 
     [TestMethod]

@@ -1,0 +1,20 @@
+[Unit]
+Description=Forgejo runner (the SSH gateway to the build VM)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=runner
+Group=runner
+WorkingDirectory=/var/lib/forgejo-runner
+LoadCredential=token:/etc/forgejo-runner/token
+ExecStart=/usr/local/bin/forgejo-runner daemon --config /var/lib/forgejo-runner/config.yml
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/forgejo-runner
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

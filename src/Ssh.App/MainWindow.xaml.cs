@@ -6,6 +6,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using System.Windows.Threading;
@@ -48,6 +49,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = this;
+        TraceKeys();
         _ = new TabStripDrag(TabStrip, MoveTab);
         TabStrip.SizeChanged += (_, _) => RequestStripLayout();
         StripArea.SizeChanged += (_, _) => RequestStripLayout();
@@ -58,6 +60,7 @@ public partial class MainWindow : Window
             KeepOpenOn = IsInsideDrawerButton,
         };
         _drawer.Closed += OnDrawerClosed;
+        _drawer.Closed += () => RememberCloseReason(_drawer);
         _drawerContent.OpenRequested += OpenSaved;
         _drawerContent.OpenInNewTabRequested += OpenSavedInNewTab;
         _drawerContent.EditRequested += EditSaved;
@@ -71,6 +74,54 @@ public partial class MainWindow : Window
             ShowCrashNotice();
             await OpenStartupTabsAsync();
         };
+    }
+
+    /// <summary>
+    /// <c>SSH_KEY_TRACE=&lt;file&gt;</c> logs every key-down the app's UI thread
+    /// sees, so a chord test that does nothing can say whether its key reached
+    /// the app at all (2026-11-28). The driver's marker message is logged too,
+    /// so a chord can end after the app has drained everything it posted.
+    /// </summary>
+    private static void TraceKeys()
+    {
+        string? path = Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } given ? given : null;
+        if (path is null)
+        {
+            return;
+        }
+
+        ComponentDispatcher.ThreadFilterMessage += (ref MSG msg, ref bool handled) =>
+        {
+            if (msg.message == ChordMarkerMessage)
+            {
+                AppendKeyTrace(path, $"chord-marker {(long)msg.wParam}");
+                return;
+            }
+
+            if (msg.message is not (0x0100 or 0x0104)) // WM_KEYDOWN, WM_SYSKEYDOWN
+            {
+                return;
+            }
+
+            AppendKeyTrace(path, $"key=0x{(long)msg.wParam:X2} hwnd=0x{msg.hwnd:X} time={msg.time}");
+        };
+    }
+
+    /// <summary>The driver's no-op message; its trace line proves the posted keys ahead of it were drained.</summary>
+    private const uint ChordMarkerMessage = 0x8001;
+
+    private static void AppendKeyTrace(string path, string line)
+    {
+        try
+        {
+            File.AppendAllText(path, line + "\n");
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     // ---------------------------------------------------------------- drawer
@@ -690,6 +741,7 @@ public partial class MainWindow : Window
         var content = new SettingsPage();
         var card = new Overlay(this, ContentArea, content, OverlayKind.Card) { Shortcuts = HandleAppKey };
         card.Closed += OnOverlayClosed;
+        card.Closed += () => RememberCloseReason(card);
         content.CloseRequested += () => card.Close();
         content.Saved += () =>
         {
@@ -714,6 +766,7 @@ public partial class MainWindow : Window
         var content = new ImportSheet();
         var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
         sheet.Closed += OnOverlayClosed;
+        sheet.Closed += () => RememberCloseReason(sheet);
         content.Done += () => FinishSheet(sheet, content.Result);
         _importContent = content;
         _importSheet = sheet;
@@ -729,6 +782,7 @@ public partial class MainWindow : Window
         var content = new ExportSheet();
         var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
         sheet.Closed += OnOverlayClosed;
+        sheet.Closed += () => RememberCloseReason(sheet);
         content.Done += () => FinishSheet(sheet, content.Result);
         _exportContent = content;
         _exportSheet = sheet;
@@ -815,6 +869,11 @@ public partial class MainWindow : Window
             _active?.RefreshFocus();
         }
     }
+
+    /// <summary>Why an overlay closed, on a control UI Automation always sees: a test's timeout names it.</summary>
+    private void RememberCloseReason(Overlay overlay) =>
+        AutomationProperties.SetHelpText(DrawerButton, overlay.LastCloseReason);
+
     private static SessionView? ViewFromMenu(object sender)
     {
         if (sender is not MenuItem item)
