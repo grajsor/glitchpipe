@@ -22,6 +22,7 @@ namespace Ssh.Tests;
 internal sealed class AppDriver : IAsyncDisposable
 {
     private readonly Process _process;
+    private bool _closing;
 
     private AppDriver(Process process, string directory, AutomationElement window)
     {
@@ -165,27 +166,45 @@ internal sealed class AppDriver : IAsyncDisposable
     public AutomationElement? FindAnywhere(System.Windows.Automation.Condition condition)
     {
         ArgumentNullException.ThrowIfNull(condition);
-        if (Window.FindFirst(TreeScope.Descendants, condition) is { } found)
+        try
         {
-            return found;
-        }
-
-        var mine = new PropertyCondition(AutomationElement.ProcessIdProperty, Window.Current.ProcessId);
-        foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
-        {
-            if (top.Current.NativeWindowHandle == Window.Current.NativeWindowHandle)
+            if (Window.FindFirst(TreeScope.Descendants, condition) is { } found)
             {
-                continue;
+                return found;
             }
 
-            if (top.FindFirst(TreeScope.Subtree, condition) is { } other)
+            var mine = new PropertyCondition(AutomationElement.ProcessIdProperty, Window.Current.ProcessId);
+            foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
             {
-                return other;
-            }
-        }
+                if (top.Current.NativeWindowHandle == Window.Current.NativeWindowHandle)
+                {
+                    continue;
+                }
 
-        return null;
+                if (top.FindFirst(TreeScope.Subtree, condition) is { } other)
+                {
+                    return other;
+                }
+            }
+
+            return null;
+        }
+        catch (InvalidOperationException ex) when (_closing && ex.HResult == CorEInvalidOperation)
+        {
+            // The app has been asked to close and UI Automation is tearing its
+            // windows down: the element is simply not shown any more. Any other
+            // invalid operation still fails with its own message.
+            return null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new InvalidOperationException(
+                $"{ex.Message} (HRESULT 0x{ex.HResult:X8}; exited={_process.HasExited}; closing={_closing})",
+                ex);
+        }
     }
+
+    private const int CorEInvalidOperation = unchecked((int)0x80131509);
 
     public AutomationElement? Find(string automationId) =>
         FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, automationId));
@@ -1102,7 +1121,11 @@ internal sealed class AppDriver : IAsyncDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
-    public void Close() => ((WindowPattern)Window.GetCurrentPattern(WindowPattern.Pattern)).Close();
+    public void Close()
+    {
+        _closing = true;
+        ((WindowPattern)Window.GetCurrentPattern(WindowPattern.Pattern)).Close();
+    }
 
     /// <summary>Bring the app window forward without any OS input.</summary>
     public void BringToFront() => SetForegroundWindow(new IntPtr(Window.Current.NativeWindowHandle));
