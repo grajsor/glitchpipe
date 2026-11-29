@@ -1197,17 +1197,36 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         await app.OpenSettingsAsync();
         app.SetValue("ScrollbackLinesField", "10000");
-        app.Invoke("SaveSettingsButton");
+        app.Invoke("ApplySettingsButton");
         await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "saved");
         Rect message = app.Get("SettingsMessage").Current.BoundingRectangle;
         Rect field = app.Get("ScrollbackLinesField").Current.BoundingRectangle;
-        Rect save = app.Get("SaveSettingsButton").Current.BoundingRectangle;
+        Rect apply = app.Get("ApplySettingsButton").Current.BoundingRectangle;
         Assert.IsFalse(
             message.IntersectsWith(field),
-            $"the saved message {message} overlaps the scrollback field {field} (Save is {save})");
+            $"the saved message {message} overlaps the scrollback field {field} (Apply is {apply})");
+        // DESIGNGUIDE 16.4: the message line sits above the action row, under
+        // the rule, and no field on screen runs into it.
         Assert.IsTrue(
-            message.Top >= save.Bottom,
-            $"the saved message {message} is not below the Save button {save}");
+            message.Bottom <= apply.Top,
+            $"the saved message {message} is not above the action row (Apply is {apply})");
+        foreach (string id in new[]
+        {
+            "InterfaceFontCombo", "TerminalFontCombo", "TerminalFontSizeField", "TabTitleCombo", "TabFontCombo",
+            "TabFontWidthCombo", "KeepAliveDefaultField", "CompressionDefaultCombo", "WordDelimitersField",
+            "ClickDriftField", "RightClickPastesCheck", "EditMultiLinePasteCheck", "ScrollbackLinesField",
+            "ScrollToBottomOnInputCheck", "AgentForwardingCheck",
+        })
+        {
+            AutomationElement element = app.Get(id);
+            if (element.Current.IsOffscreen)
+            {
+                continue;
+            }
+
+            Rect bounds = element.Current.BoundingRectangle;
+            Assert.IsFalse(message.IntersectsWith(bounds), $"the saved message {message} overlaps {id} {bounds}");
+        }
     }
 
     [TestMethod]
