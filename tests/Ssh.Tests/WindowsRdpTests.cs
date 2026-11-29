@@ -96,21 +96,17 @@ public sealed class WindowsRdpTests
         ((TogglePattern)app.Get("PromptSave").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
         app.SetValue("PromptSecret", Password + "-wrong");
         await app.KeyAsync(0x0D);
-        await AppDriver.WaitAsync(
-            () => app.IsShown("PromptSecret") && app.Text("SecretLabel").Contains("refused", StringComparison.Ordinal),
+        Assert.IsTrue(await WatchAsync(
+            app,
             Connect,
+            () => app.IsShown("PromptSecret") && app.Text("SecretLabel").Contains("refused", StringComparison.Ordinal)),
             "the refused password asks again in the bar");
         Assert.IsNull(app.SavedPassword(SavedSession.RdpCredentialTargetOf(User, Host, RdpPort)), "a refused password stores nothing");
 
         app.SetValue("PromptSecret", Password);
         await app.KeyAsync(0x0D);
-        var watch = Stopwatch.StartNew();
-        while (watch.Elapsed < Connect && !TraceText().Contains("login-complete", StringComparison.Ordinal))
-        {
-            await Task.Delay(250);
-        }
-
-        Assert.IsTrue(TraceText().Contains("login-complete", StringComparison.Ordinal), "Windows confirms the logon");
+        Assert.IsTrue(await WatchAsync(app, Connect, () => TraceText().Contains("login-complete", StringComparison.Ordinal)),
+            "Windows confirms the logon");
         Assert.AreEqual(Password, app.SavedPassword(SavedSession.RdpCredentialTargetOf(User, Host, RdpPort)), "the password is saved after the confirmed logon");
     }
 
