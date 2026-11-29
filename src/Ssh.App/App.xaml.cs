@@ -107,7 +107,6 @@ public partial class App : Application
             PlaceOnPrimaryWorkArea(window);
         }
 
-
         window.Show();
 
         // Test seam: fail on purpose after the window is up (TOOLING.md).
