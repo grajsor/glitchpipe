@@ -107,14 +107,6 @@ public partial class App : Application
             PlaceOnPrimaryWorkArea(window);
         }
 
-        // Test seam for the parallel acceptance lanes: a window shown without
-        // activation never sends Deactivated, so one lane's app cannot close the
-        // overlays of another's. Only the tests set it; a user's app activates
-        // as before.
-        if (Environment.GetEnvironmentVariable("SSH_SHOW_NO_ACTIVATE") == "1")
-        {
-            window.ShowActivated = false;
-        }
 
         window.Show();
 
