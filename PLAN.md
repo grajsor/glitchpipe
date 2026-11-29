@@ -516,7 +516,10 @@ instead of stretched: a resize sets the remote resolution.
   never reports it, such as xrdp) a resize that cannot be done in place waits
   for the logon; it is neither reported blocked nor reconnected. Windows
   connects about a second before its logon, and an in-place resize fails in
-  between.
+  between. An in-place resize accepted before the logon but not applied — the
+  control still reports the old desktop size — is tried again when the logon
+  completes; an unchanged fit is not treated as done while the control's
+  desktop is still the old size.
 - **Connection and events:** a tab is `connecting`, `connected`,
   `reconnecting` (with the control's attempt number: `reconnecting · attempt
   {n}`) or `resizing to {W}×{H} by reconnecting`, and then ends. The control's
@@ -592,9 +595,12 @@ instead of stretched: a resize sets the remote resolution.
   `disconnected reason=n`, `extended-reason n`, `fatal-error code=n`,
   `auto-reconnecting reason=n attempt=k`, `auto-reconnected`,
   `can-auto-reconnect true|false`), the size a connect starts at (`connect
-  {W}x{H}`), the logon wait (`logon assumed`) and the resize attempts
-  (`resize in-place {W}x{H}`, `resize waits-for-logon {W}x{H}`, `resize
-  reconnect-started {W}x{H}`, `resize reconnect-blocked {W}x{H}`). It is off
+  {W}x{H}`), every fit with the control's reported desktop and the visual
+  layout chain (`fit {W}x{H} … control={W}x{H} …`), size changes (`size-changed
+  {W}x{H} …`), the logon wait (`logon assumed`) and the resize attempts
+  (`resize in-place {W}x{H}`, `resize control-stale {W}x{H}`, `resize
+  waits-for-logon {W}x{H}`, `resize reconnect-started {W}x{H}`, `resize
+  reconnect-blocked {W}x{H}`). It is off
   unless set and never writes a password, user or target.
   The append is synchronous on the thread that raises the event; this is the
   one intentional exception to the no-blocking-I/O rule, for an opt-in

@@ -5019,12 +5019,24 @@ public sealed partial class AcceptanceTests
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
         AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
-
-        await using AppDriver app = await StartAsync();
+        string tracePath = Path.Combine(_directory, "rdp-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
         await OpenSavedSessionAsync(app, "xrdp");
         await app.AnswerRdpCertificateAsync(Short);
 
-        (int Width, int Height) = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
+        async Task<(int Width, int Height)> WaitRdpAsync((int, int)? different, TimeSpan timeout, string what)
+        {
+            try
+            {
+                return await WaitForRdpSizeAsync(app, different, timeout);
+            }
+            catch (TimeoutException ex)
+            {
+                throw new TimeoutException($"{ex.Message}; {what} trace:\n{TraceText(tracePath)}", ex);
+            }
+        }
+
+        (int Width, int Height) = await WaitRdpAsync(null, TimeSpan.FromSeconds(30), "first fit");
         Assert.AreEqual(0, Width % 2, "the width is even");
         Assert.AreEqual(0, Height % 2, "the height is even");
         Assert.IsTrue(Width >= 200 && Height >= 200, $"{Width}×{Height} is clamped to at least 200×200");
@@ -5032,7 +5044,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(HasActivityMark(app.Pills()[0]), "an RDP tab has no activity mark");
 
         app.Resize(1100, 800);
-        (int NewWidth, int NewHeight) = await WaitForRdpSizeAsync(app, (Width, Height), TimeSpan.FromSeconds(15));
+        (int NewWidth, int NewHeight) = await WaitRdpAsync((Width, Height), TimeSpan.FromSeconds(15), "resize fit");
         Assert.AreNotEqual((Width, Height), (NewWidth, NewHeight), "a resize changes the remote size");
         Assert.AreEqual($"{NewWidth}x{NewHeight}", Fixture("rdp_size.sh").Trim(), "the remote desktop follows the resize");
         Assert.AreEqual(0, NewWidth % 2);
@@ -5102,11 +5114,20 @@ public sealed partial class AcceptanceTests
         (int, int) connectSize = (
             int.Parse(started.Groups[1].Value, CultureInfo.InvariantCulture),
             int.Parse(started.Groups[2].Value, CultureInfo.InvariantCulture));
-        (int Width, int Height) = await WaitForRdpSizeAsync(app, connectSize, TimeSpan.FromSeconds(30));
+        (int Width, int Height) fit;
+        try
+        {
+            fit = await WaitForRdpSizeAsync(app, connectSize, TimeSpan.FromSeconds(30));
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"{ex.Message}; connect {connectSize} trace:\n{TraceText(tracePath)}", ex);
+        }
+
         string trace = TraceText(tracePath);
-        Note($"connect {connectSize}, fitted {Width}x{Height}, trace:\n{trace}");
-        Assert.AreEqual($"{Width}x{Height}", Fixture("rdp_size.sh").Trim(), "the remote desktop has the fitted size");
-        StringAssert.Contains(trace, $"resize in-place {Width}x{Height}", "the connected desktop was fitted in place");
+        Note($"connect {connectSize}, fitted {fit.Width}x{fit.Height}, trace:\n{trace}");
+        Assert.AreEqual($"{fit.Width}x{fit.Height}", Fixture("rdp_size.sh").Trim(), "the remote desktop has the fitted size");
+        StringAssert.Contains(trace, $"resize in-place {fit.Width}x{fit.Height}", "the connected desktop was fitted in place");
         Assert.IsFalse(trace.Contains("reconnect-blocked", StringComparison.Ordinal),
             $"a resize before the logon waits for it; it is not reported blocked:\n{trace}");
     }
@@ -6029,6 +6050,8 @@ public sealed partial class AcceptanceTests
     {
         var watch = Stopwatch.StartNew();
         string last = string.Empty;
+        string remote = string.Empty;
+        var samples = new List<string>();
         while (watch.Elapsed < timeout)
         {
             app.AnswerRdpCertificateIfShown();
@@ -6036,17 +6059,26 @@ public sealed partial class AcceptanceTests
             Match match = Regex.Match(last, @"connected · rdp · (\d+)×(\d+) @(\d+)%");
             if (match.Success &&
                 int.TryParse(match.Groups[1].Value, out int width) &&
-                int.TryParse(match.Groups[2].Value, out int height) &&
-                differentFrom != (width, height) &&
-                Fixture("rdp_size.sh").Trim() == $"{width}x{height}")
+                int.TryParse(match.Groups[2].Value, out int height))
             {
-                return (width, height);
+                remote = Fixture("rdp_size.sh").Trim();
+                samples.Add($"{width}x{height} remote {remote}");
+                if (samples.Count > 8)
+                {
+                    samples.RemoveAt(0);
+                }
+
+                if (differentFrom != (width, height) && remote == $"{width}x{height}")
+                {
+                    return (width, height);
+                }
             }
 
             await Task.Delay(500);
         }
 
-        throw new TimeoutException($"no stable rdp size within {timeout.TotalSeconds:0} s; status was '{last}'");
+        throw new TimeoutException(
+            $"no stable rdp size within {timeout.TotalSeconds:0} s; status was '{last}', remote was '{remote}', samples: {string.Join("; ", samples)}");
     }
 
     [TestMethod]

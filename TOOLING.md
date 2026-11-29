@@ -263,12 +263,10 @@ and finishes first).
 | WSL box (locked) | WSL | `2e57a36` | 11.0 s | 360.4 s phase | 54.1 s | 428.5 s, 427.0 s |
 | WSL box (locked) | container `FIXTURE_HOST` | `d6ecb1d`–`b9ee783` | 10.9–11.0 s | acceptance 5 m 47–50 s; unit/live 55 s–1 m 02 s behind it | 49–50 s | 417.0, 415.9, 421.8, 421.6 s |
 
-Known intermittent failure: in one of the four container gates,
-`Rdp_opens_a_saved_session_and_fits_the_tab` and
-`Rdp_a_resize_while_connecting_is_fitted_once_connected` failed
-`no stable rdp size` (the app reported `1080×708`, where a stable run settles
-at `1080×676`). Both pass alone and in the other gates; the cause is not yet
-found.
+The 32 px RDP-size difference in earlier container gates is fixed: an in-place
+resize accepted before the logon could be left unapplied while the view marked
+the unchanged fit as done; the logon now retries it when the control still
+reports the old desktop (`resize control-stale` in the trace).
 
 ### The fixture
 
