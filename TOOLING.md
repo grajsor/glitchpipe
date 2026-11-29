@@ -262,6 +262,11 @@ and finishes first).
 |---|---|---|---|---|---|---|
 | WSL box (locked) | WSL | `2e57a36` | 11.0 s | 360.4 s phase | 54.1 s | 428.5 s, 427.0 s |
 | WSL box (locked) | container `FIXTURE_HOST` | `d6ecb1d`–`b9ee783` | 10.9–11.0 s | acceptance 5 m 47–50 s; unit/live 55 s–1 m 02 s behind it | 49–50 s | 417.0, 415.9, 421.8, 421.6 s |
+| WSL box (locked) | container `FIXTURE_HOST` | `db10e6c` | 11.6 s | acceptance 6 m 21.6 s (381.6 s phase); unit/live 57 s behind it | 54.6 s | 455.8 s |
+| Build VM `build-vm` (unlocked) | container `FIXTURE_HOST` | `db10e6c` | 16.4 s | acceptance 12 m 44 s (768.6 s); unit/live 1 m 05 s behind it | not run (an earlier phase failed) | 819.3 s, one failure |
+
+The build VM's overlap phase is about twice the WSL box's, spread across the
+suite: the slowest acceptance test was 30.5 s, then 24.7, 24.5 and 22.8 s.
 
 The 32 px RDP-size difference in earlier container gates is fixed: an in-place
 resize accepted before the logon could be left unapplied while the view marked

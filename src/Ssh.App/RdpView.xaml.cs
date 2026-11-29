@@ -189,7 +189,9 @@ public sealed partial class RdpView : UserControl, IDisposable
     {
         base.OnDpiChanged(oldDpi, newDpi);
         ScheduleResize();
-    }    private void ScheduleResize()
+    }
+
+    private void ScheduleResize()
     {
         if (_disposed || !_life.CanResize)
         {
