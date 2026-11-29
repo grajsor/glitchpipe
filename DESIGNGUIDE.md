@@ -1488,7 +1488,9 @@ field's own focus border shows.
 - **The row menu** is 7.12, opened by right-click, the Menu key or
   `Shift+F10`; the drawer asks its questions in the message line, never in a
   system dialog. A session's `Move to` is a submenu of `no folder` and the
-  folders; a folder's menu is `Rename` and `Delete Folder`.
+  folders; a folder's menu is `Rename` and `Delete Folder`. Menus name their
+  shortcuts on the right: `Edit` `F2`, `Delete` `Del`, the pill's `Close Tab`
+  `Ctrl+Shift+W`.
 - **In place:** `New Folder` opens a name field at the top of the tree; a
   folder's `Rename`/`F2` turns its name into a field in the row (Enter saves,
   Escape cancels). Both are ordinary text fields (7.2), one row tall.

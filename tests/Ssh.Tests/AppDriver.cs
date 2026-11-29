@@ -432,9 +432,15 @@ internal sealed class AppDriver : IAsyncDisposable
         return (width, height, [.. shot.Pixels(origin.X, origin.Y, width, height)]);
     }
 
+    /// <summary>The client pixels of one of the app's own top-level windows, as #RRGGBB.</summary>
+    public static (int Width, int Height, IReadOnlyList<string> Pixels) WindowPixels(IntPtr hwnd)
+    {
+        TerminalPixels shot = TerminalPixels.Capture(hwnd, 0, 0, 1, 1);
+        return (shot.Width, shot.Height, [.. shot.Pixels(0, 0, shot.Width, shot.Height)]);
+    }
+
     /// <summary>Title and badge words inside a tab pill, e.g. "sshtest@127.0.0.1 closed".</summary>
-    public static string PillText(AutomationElement pill) => string.Join(
-        ' ',
+    public static string PillText(AutomationElement pill) => string.Join(        ' ',
         pill.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
             .Cast<AutomationElement>()
             .Select(e => e.Current.Name)

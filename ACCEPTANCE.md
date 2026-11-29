@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 89 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 105, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 90 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 106, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -94,6 +94,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Closing a tab while the server floods it keeps the app up, three times over (the session's output is unhooked before the terminal goes) | `Closing_a_flooding_tab_keeps_the_app_up` |
 | The drawer lists folders and their counts, sessions without a folder first and `⚡` for a startup session; Open connects with the session's terminal type | `Drawer_lists_folders_and_opens_with_terminal` |
 | The row menu: Open, Open in New Tab (always a tab), Edit (fills a new tab, does not connect), Duplicate (`NAME (2)`, selected), Delete asked in the drawer's message line with Cancel the default and Escape keeping it | `Drawer_row_menu_acts` |
+| Menus use `Panel`, a `BtnLine` edge, 5 px radius and no shadow; Edit, Delete and Close Tab name `F2`, `Del` and `Ctrl+Shift+W` | `Context_menus_use_the_theme_and_name_their_shortcuts`, `ThemeTests.Theme_defines_implicit_menu_styles` |
 | Save by typing a name into the form | `Save_by_typing_a_name_works` |
 | A connected tab is all terminal: nothing takes the keyboard, so a Tab key press reaches the shell (bash completes `ech`) and the focus stays in the terminal; the arrow keys, Home, End, Page Up and Page Down reach it (`ESC [ A` …, `ESC O A` in application cursor mode, Up recalls the last command) and the focus stays; the window's close question sits at the header's right end, by the caption buttons | `Connected_tab_is_all_terminal_and_tab_completes` |
 | Closing the last tab leaves a fresh tab with an empty form and the host field focused; the app does not quit | `Closing_the_last_tab_leaves_a_fresh_tab` |

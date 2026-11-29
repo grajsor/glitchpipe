@@ -61,6 +61,7 @@
                         Style="{StaticResource BrandButton}"
                         VerticalAlignment="Center"
                         Click="DrawerButton_Click"
+                        ToolTip="saved sessions · Ctrl+Shift+O"
                         automation:AutomationProperties.Name="Saved sessions"
                         automation:AutomationProperties.ItemStatus="off"
                         automation:AutomationProperties.AutomationId="DrawerButton"
@@ -130,8 +131,8 @@
                                                 automation:AutomationProperties.AutomationId="TabPill">
                                             <Button.ContextMenu>
                                                 <ContextMenu>
-                                                    <MenuItem Header="Close tab" Click="CloseTabMenu_Click" />
-                                                    <MenuItem Header="Duplicate tab" Click="DuplicateTabMenu_Click" />
+                                                    <MenuItem Header="Close Tab" InputGestureText="Ctrl+Shift+W" Click="CloseTabMenu_Click" />
+                                                    <MenuItem Header="Duplicate Tab" Click="DuplicateTabMenu_Click" />
                                                 </ContextMenu>
                                             </Button.ContextMenu>
                                             <StackPanel Orientation="Horizontal">
@@ -181,7 +182,7 @@
                                 Style="{StaticResource TabPill}"
                                 shell:WindowChrome.IsHitTestVisibleInChrome="True"
                                 Content="+"
-                                ToolTip="New tab"
+                                ToolTip="new tab · Ctrl+Shift+T"
                                 Click="NewTab_Click"
                                 automation:AutomationProperties.Name="New tab"
                                 automation:AutomationProperties.AutomationId="NewTabButton" />

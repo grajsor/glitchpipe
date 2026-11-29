@@ -2414,6 +2414,37 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Context_menus_use_the_theme_and_name_their_shortcuts()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("a") is not null, Short, "the session row");
+
+        IntPtr[] before = app.TopLevelWindows();
+        await app.OpenContextMenuAsync(app.DrawerSessionRow("a")!);
+        AutomationElement edit = await app.WaitMenuItemAsync("Edit", Short);
+        AutomationElement delete = await app.WaitMenuItemAsync("Delete", Short);
+        Assert.AreEqual("F2", edit.Current.AcceleratorKey, "the row menu names Edit's shortcut");
+        Assert.AreEqual("Del", delete.Current.AcceleratorKey, "the row menu names Delete's shortcut");
+
+        IntPtr menu = await NewWindowAsync(app, before, "the row menu");
+        (int width, _, IReadOnlyList<string> pixels) = AppDriver.WindowPixels(menu);
+        string Pixel(int x, int y) => pixels[(y * width) + x];
+        Assert.AreEqual("#3B4457", Pixel(width / 2, 0), "the menu edge is BtnLine");
+        Assert.AreEqual("#1B1E24", Pixel(width / 2, 2), "the menu band is Panel");
+        AutomationElement menuRoot = AutomationElement.FromHandle(menu);
+        Assert.AreEqual((int)Math.Round(menuRoot.Current.BoundingRectangle.Width), width, "no shadow margin");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "Escape closes the row menu");
+
+        before = app.TopLevelWindows();
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AutomationElement close = await app.WaitMenuItemAsync("Close Tab", Short);
+        Assert.AreEqual("Ctrl+Shift+W", close.Current.AcceleratorKey, "the pill menu names Close Tab's shortcut");
+        await app.EscapeAsync();
+    }
+
+    [TestMethod]
     public async Task Drawer_row_menu_acts()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
@@ -3423,7 +3454,7 @@ public sealed partial class AcceptanceTests
 
             // Duplicate tab connects a second tab like the first.
             await app.OpenContextMenuAsync(app.Pills()[0]);
-            AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate tab", Short);
+            AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
             AppDriver.Click(duplicate);
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
             // The copy has the same target and auth; a password is never kept,
@@ -5652,7 +5683,7 @@ public sealed partial class AcceptanceTests
             "the original rdp tab");
 
         await app.OpenContextMenuAsync(app.Pills()[0]);
-        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate tab", Short));
+        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
         Assert.AreEqual(FixtureHost.Address, app.Value("TargetField"));
         Assert.AreEqual("3390", app.Value("PortField"));
