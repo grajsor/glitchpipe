@@ -1,0 +1,23 @@
+# forgejo-runner configuration for the CI container. install.sh writes it to
+# /var/lib/forgejo-runner/config.yml with @UUID@ replaced by
+# /etc/forgejo-runner/uuid. One job at a time: there is one VM.
+log:
+  level: info
+runner:
+  capacity: 1
+  timeout: 1h
+  fetch_timeout: 5s
+  fetch_interval: 5s
+  labels:
+    - "build-vm:host"
+cache:
+  enabled: false
+host:
+  workdir_parent: /var/lib/forgejo-runner/work
+server:
+  connections:
+    safehex:
+      url: https://scm.safehex.se/
+      uuid: @UUID@
+      # systemd's LoadCredential (forgejo-runner.service) puts the token here.
+      token_url: file:$CREDENTIALS_DIRECTORY/token
