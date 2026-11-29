@@ -36,6 +36,7 @@ public partial class MainWindow : Window
     private IInputElement? _focusBeforeAsk;
     private string _crashNoticed = string.Empty;
     private bool _rdpClipboardNoticed;
+    private readonly IReadOnlyList<CommandTarget> _commandTargets;
 
     /// <summary>
     /// Every pill title's width, set from <see cref="TabStripLayout.TitleWidth"/>
@@ -48,7 +49,13 @@ public partial class MainWindow : Window
         new PropertyMetadata(TabStripLayout.MaxTitle));
 
     public MainWindow()
+        : this([])
     {
+    }
+
+    public MainWindow(IReadOnlyList<CommandTarget> commandTargets)
+    {
+        _commandTargets = commandTargets ?? [];
         InitializeComponent();
         DataContext = this;
         VersionLabel.Text = AppVersion.Current();
@@ -385,6 +392,12 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task OpenStartupTabsAsync()
     {
+        if (_commandTargets.Count > 0)
+        {
+            await OpenCommandTargetsAsync();
+            return;
+        }
+
         List<SavedSession> startup = [.. new SavedSessionStore().Load().Sessions
             .Where(session => session.Startup)
             .OrderBy(session => session.Folder.Length == 0 ? 0 : 1)
@@ -419,6 +432,54 @@ public partial class MainWindow : Window
             {
                 // The tab's own connect path reports the failure; one bad
                 // startup session must not become an unobserved task.
+            }
+        }
+    }
+
+    /// <summary>One tab per command-line target, in order; startup sessions are skipped.</summary>
+    private async Task OpenCommandTargetsAsync()
+    {
+        var starts = new List<Task>();
+        foreach (CommandTarget target in _commandTargets)
+        {
+            if (AddTab(focusTarget: target.Error is not null) is not { } view)
+            {
+                continue;
+            }
+
+            if (target.Error is { } error)
+            {
+                view.ShowStartupError(error);
+                continue;
+            }
+
+            SavedSession session = target.Session ?? new SavedSession
+            {
+                Host = target.Target!.Value.Host,
+                Port = target.Target.Value.Port,
+                User = target.Target.Value.User,
+                Auth = SavedSessionAuth.Key,
+                Terminal = TerminalTypes.Default,
+            };
+            starts.Add(StartupTabAsync(view, session));
+        }
+
+        if (Tabs.Count > 0)
+        {
+            SelectTab(Tabs[0]);
+        }
+
+        await Task.WhenAll(starts);
+
+        static async Task StartupTabAsync(SessionView view, SavedSession session)
+        {
+            try
+            {
+                await view.OpenSavedSessionAsync(session);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+            {
+                // The tab's own connect path reports the failure.
             }
         }
     }

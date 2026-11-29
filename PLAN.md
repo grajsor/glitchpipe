@@ -174,6 +174,17 @@ empties it, in the folder the drawer had selected (4.2). The host field also
 takes `user@host[:port]` and the recent targets (`recent.json`); leaving it,
 or connecting, splits that into host, user and port.
 
+- **From the command line:** up to 16 positional targets, one tab each. A
+  saved session's name wins, ignoring case; otherwise
+  `[ssh://]user@host[:port]` (the scheme in any case, IPv6 bracketed). Startup
+  sessions are skipped when any target is given. A password in the target
+  (`user:pw@host`) is refused with
+  `a password cannot go on the command line · type it in the tab`; an unknown
+  `--option` with `unknown option --x`; either shows in that tab's message
+  line, `Bad`. A typed target connects as the form would (same host-key
+  question and auth default) and has no saved-session name, so no saved
+  password. `--size` and `--screenshot` still work.
+
 - **Connect** uses the form as it stands; unsaved edits are a one-off. A
   saved password is used when the form still has the session's target and the
   password box is empty. A refused saved password says
@@ -294,7 +305,8 @@ are created first and their connections start concurrently, so a slow host
 does not hold the others. A tab that needs the user (no saved password, a
 passphrase, an unknown host key, `login as`) asks in that tab and waits; the
 others carry on. An unknown host key is still a modal message box, so those
-questions come one at a time. With none, one new tab opens.
+questions come one at a time. With none, one new tab opens. **With positional
+targets on the command line, the startup sessions are skipped** (3.1).
 
 ### 3.7 When the connection drops
 

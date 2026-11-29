@@ -288,8 +288,11 @@ public sealed partial class AcceptanceTests
         return command.Result.Trim();
     }
 
-    private Task<AppDriver> StartAsync(IDictionary<string, string>? env = null, bool clipboardNoticed = true) =>
-        AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed, TestContext.TestName);
+    private Task<AppDriver> StartAsync(
+        IDictionary<string, string>? env = null,
+        bool clipboardNoticed = true,
+        IReadOnlyList<string>? args = null) =>
+        AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed, TestContext.TestName, args);
 
     private void Note(string text) => TestContext.WriteLine(text);
 
@@ -2577,6 +2580,58 @@ public sealed partial class AcceptanceTests
         app.Get("UserField").SetFocus();
         (width, height, pixels) = app.ElementPixels(app.Get("UserField"));
         Assert.AreNotEqual("#626B7D", pixels[((height / 2) * width)], "the focused field keeps its focus colour");
+    }
+
+    [TestMethod]
+    public async Task A_saved_session_named_on_the_command_line_connects()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "term", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "boot", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync(args: ["term"]);
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the named session connects");
+        Assert.AreEqual("term", AppDriver.PillText(app.Pills()[0]).Split(' ')[0], "the named session's tab");
+    }
+
+    [TestMethod]
+    public async Task A_target_on_the_command_line_connects_unnamed()
+    {
+        string keys = Path.Combine(_directory, "keys");
+        Directory.CreateDirectory(keys);
+        File.Copy(Out("client_ed25519"), Path.Combine(keys, "id_ed25519"));
+
+        await using AppDriver app = await StartAsync(args: [$"ssh://sshtest@{FixtureHost.Address}:2222"]);
+        await AcceptHostKeyAsync(app);
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the typed target connects");
+        Assert.AreEqual(1, app.Pills().Length);
+        Assert.IsFalse(AppDriver.PillText(app.Pills()[0]).StartsWith("term", StringComparison.Ordinal), "no saved name");
+    }
+
+    [TestMethod]
+    public async Task A_password_on_the_command_line_is_refused()
+    {
+        await using AppDriver app = await StartAsync(args: ["sshtest:pw@127.0.0.1"]);
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine") == "a password cannot go on the command line · type it in the tab",
+            Short,
+            "the refusal in the form");
+        Assert.AreEqual(1, app.Pills().Length);
+        Assert.AreEqual("not connected", app.Text("StatusLine"));
     }
 
     [TestMethod]

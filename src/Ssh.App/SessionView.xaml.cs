@@ -264,6 +264,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     internal void PasteFromMenu() => Paste();
 
+    /// <summary>A command-line target that cannot be used shows in this tab's form.</summary>
+    internal void ShowStartupError(string text)
+    {
+        ShowMessage(text, "Bad");
+        TargetField.Focus();
+    }
+
     /// <summary>Repairs a garbled screen and empties the scrollback; nothing goes to the server.</summary>
     internal void ResetScreen()
     {
