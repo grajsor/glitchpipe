@@ -38,7 +38,27 @@ catch {
 }
 finally {
     if ($fg) { Stop-Job $fg; Remove-Job $fg -Force }
-    $parts = @($log, (Join-Path $artifacts 'faster-suite\trx'), $env:SSH_KEY_TRACE_DIR, (Join-Path $artifacts 'shots')) |
+    # gate-summary.txt is what the CI run prints: the result lines, each failed
+    # test with its message, and the phase table.
+    $summary = Join-Path $artifacts 'gate-summary.txt'
+    $lines = [System.Collections.Generic.List[string]]::new()
+    if (Test-Path $log) {
+        $text = Get-Content $log
+        $text | Where-Object { $_ -match '^(Passed|Failed)!|^\s*\[(ok|update)\]' } | ForEach-Object { $lines.Add($_.Trim()) }
+        Get-ChildItem (Join-Path $artifacts 'faster-suite\trx') -Filter *.trx -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+            $trx = [xml](Get-Content $_.FullName -Raw)
+            foreach ($r in @($trx.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq 'Failed' })) {
+                $lines.Add('')
+                $lines.Add("FAILED $($r.testName) ($($r.duration))")
+                $message = [string]$r.Output.ErrorInfo.Message
+                $message -split '\r?\n' | Select-Object -First 15 | ForEach-Object { $lines.Add("    $_") }
+            }
+        }
+        $start = [Array]::FindLastIndex([string[]]$text, [Predicate[string]] { param($l) $l -match '^phase timings:' })
+        if ($start -ge 0) { $lines.Add(''); $text[$start..($text.Count - 1)] | ForEach-Object { $lines.Add($_) } }
+    }
+    $lines | Out-File $summary -Encoding utf8
+    $parts = @($log, $summary,(Join-Path $artifacts 'faster-suite\trx'), $env:SSH_KEY_TRACE_DIR, (Join-Path $artifacts 'shots')) |
         Where-Object { Test-Path $_ }
     if ($parts) {
         Compress-Archive -Path $parts -DestinationPath (Join-Path $artifacts "gate-$Id.zip") -Force
