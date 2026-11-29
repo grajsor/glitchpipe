@@ -35,7 +35,7 @@ server (`time cat`), so a client that can't keep up slows the transfer down.
 
 | Client | Plain text, 96 MB | Colour output, 21 MB | Client CPU (plain) | Peak memory |
 |---|---:|---:|---:|---:|
-| **fkshh** | **1.91 s** · 50.2 MB/s | **0.23 s** · 93.3 MB/s | **1.42 s** | 271 MB |
+| **fkshh** | **1.91 s** · 50.2 MB/s | **0.23 s** · 93.3 MB/s | 1.2–2.4 s | 271 MB |
 | Windows Terminal 1.25 + ssh.exe | 1.83 s · 52.5 MB/s | 0.28 s · 76.1 MB/s | 2.27 s | 327 MB ¹ |
 | SecureCRT 9.7 | 19.5 s · 4.9 MB/s | 2.38 s · 8.8 MB/s | 19.3 s | 115 MB |
 | PuTTY 0.85 | 46.6 s · 2.1 MB/s | 3.33 s · 6.3 MB/s | 41.7 s | **28 MB** |
@@ -46,10 +46,11 @@ The Mac OS 9 row is a joke, not a measurement. Every other number is the
 median of three runs on one machine; the first four rows were measured in one
 sitting on 2026-11-20, MobaXterm on 2026-11-21 (²); the fkshh row was
 re-measured on 2026-11-29 with our PGO-linked build of the control
-(documentation/BENCHMARKS.md, "End to end with the PGO build").
+(documentation/BENCHMARKS.md, "End to end with the PGO build"). Its CPU is
+the range of those three runs: they spread too widely for one figure.
 
-- **24× faster than PuTTY and 10× faster than SecureCRT** on plain text, with 29×
-  and 14× less CPU. On colour output: 15× and 11×.
+- **24× faster than PuTTY and 10× faster than SecureCRT** on plain text, with
+  17–34× and 8–16× less CPU. On colour output: 15× and 11×.
 - **26× faster than MobaXterm** on plain text and 16× on colour, in its own SSH
   session (it is close to PuTTY, whose SSH engine it builds on).
 - **On plain text it is within 4 % of Windows Terminal + ssh.exe** (50.2 vs
@@ -60,12 +61,15 @@ re-measured on 2026-11-29 with our PGO-linked build of the control
   2026-11-20 fkshh used 24 % less CPU and less memory (table). On 2026-11-21
   it used 1.56–2.69 s of CPU against Windows Terminal's 1.94–2.19 s, and about
   290 MB against 216 MB; about 44 MB of that is the connect screen. On
-  2026-11-29, with the PGO build: 1.42 s against 2.27 s on plain text (37 %
-  less), 0.34 s against 0.55 s on colour (38 % less), 271 MB against 327 MB, and
-  50.2 against 52.5 MB/s plain, 93.3 against 76.1 MB/s colour.
+  2026-11-29, with the PGO build: 1.2–2.4 s against 2.27 s on plain text and
+  0.33–0.55 s against 0.55 s on colour (the runs spread too widely to call it
+  a saving), 271 MB against 327 MB, and 50.2 against 52.5 MB/s plain, 93.3
+  against 76.1 MB/s colour. The PGO build's own gain is measured without ssh
+  in the way: the control parses plain text 21 % and colour 28 % faster, with
+  10–15 % less CPU (documentation/BENCHMARKS.md).
 - **Where it loses:** memory against PuTTY (28 MB), SecureCRT and MobaXterm
   (115 MB each): fkshh carries .NET, WPF and the Windows Terminal renderer in
-  one process. And CPU against MobaXterm (0.88 s against 1.42 s): MobaXterm is
+  one process. And CPU against MobaXterm (0.88 s against 1.2–2.4 s): MobaXterm is
   not working flat out, it takes 49 s to show what fkshh shows in 1.9 s.
 - **Typing:** 0.61 ms from a keystroke to its echo parsed by the terminal
   (0.66 ms with the old control).
