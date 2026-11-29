@@ -138,8 +138,9 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   (`nuget.config` maps it there): upstream 2026.0.1, fetched by commit, with
   `external/sshnet/fkshh.patch` (Kerberos, agent and X11 forwarding; fkshh.2
   also gates a forwarded channel on the request's success reply, so a server
-  that refused forwarding cannot open one). Changing the patch means a new
-  package version in three places (the
+  that refused forwarding cannot open one; fkshh.3 holds a dynamic forward's
+  first server bytes until the SOCKS reply is on the wire). Changing the patch
+  means a new package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
   NuGet caches by id and version. Everything else comes from nuget.org at an
   exact version (MSTest), except the terminal control below.

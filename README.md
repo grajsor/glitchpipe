@@ -538,7 +538,9 @@ upstream's 2026.0.1 tag by commit, applies `external/sshnet/fkshh.patch`
 (Kerberos: `IGssapiContext`, `GssapiWithMicAuthenticationMethod`, the RFC
 4462 messages; agent and X11 forwarding: `SshClient.ForwardAgent` and
 `ForwardX11`, and server-opened channels bound to a stream; a forwarding gate
-opens only on the request's success reply) and packs `SSH.NET 2026.0.1-fkshh.2` into `external/sshnet/packages`
+opens only on the request's success reply, and a dynamic forward holds the
+server's first bytes until the SOCKS reply is written) and packs
+`SSH.NET 2026.0.1-fkshh.3` into `external/sshnet/packages`
 (gitignored), which `nuget.config` makes the only source for SSH.NET. A change
 to the patch needs a new version there and in `Ssh.App.csproj`, because NuGet
 caches packages by version. On Windows the tokens come from SSPI through
