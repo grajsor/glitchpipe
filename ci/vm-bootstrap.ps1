@@ -49,8 +49,8 @@ try {
     $outcome = 'green'
 }
 catch {
-    $outcome = "failed: $(($_.Exception.Message -split "?
-" | Where-Object { $_ }) -join ' / ')"
+    # One line: the runner reads the verdict from the last line alone.
+    $outcome = 'failed: ' + ((($_.Exception.Message -split '\r?\n') | Where-Object { $_.Trim() }) -join ' / ')
 }
 finally {
     Write-Status "gate done $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $outcome"
