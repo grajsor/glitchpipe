@@ -327,6 +327,13 @@ and finishes first).
 | WSL box (locked) | container `FIXTURE_HOST` | `db10e6c` | 11.6 s | acceptance 6 m 21.6 s (381.6 s phase); unit/live 57 s behind it | 54.6 s | 455.8 s |
 | Build VM `build-vm` (unlocked) | container `FIXTURE_HOST` | `db10e6c` | 16.4 s | acceptance 12 m 44 s (768.6 s); unit/live 1 m 05 s behind it | not run (an earlier phase failed) | 819.3 s, one failure |
 | WSL box (locked) | container `FIXTURE_HOST` | `e714be3` | 11.7 s | acceptance 6 m 18 s (379.7 s phase); unit/live 57 s behind it | 54.9 s | 454.3 s |
+| Build VM `build-vm` (CI run #11) | container `FIXTURE_HOST` | `bf98df2` | 18.3 s | acceptance 14 m 59 s (902.4 s phase); unit/live 1 m 13 s behind it | 113.0 s | 1111.2 s |
+| Build VM `build-vm` (CI run #13) | container `FIXTURE_HOST` | `a0bff11` (test speed) | 16.5 s | acceptance 13 m 12 s (794.7 s phase); unit/live 1 m 09 s behind it | 99.8 s | 964.1 s |
+
+The test-speed round (one UI Automation round trip per poll, backed-off waits,
+visible-text polling, one RDP-size probe per stable status) took 107.7 s off
+the VM's overlap phase and 147.1 s off its total (CI #11 against #13, 116
+acceptance tests in both).
 
 The build VM's overlap phase is about twice the WSL box's, spread across the
 suite: the slowest acceptance test was 30.5 s, then 24.7, 24.5 and 22.8 s.
