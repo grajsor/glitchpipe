@@ -49,7 +49,8 @@ try {
     $outcome = 'green'
 }
 catch {
-    $outcome = "failed: $($_.Exception.Message)"
+    $outcome = "failed: $(($_.Exception.Message -split "?
+" | Where-Object { $_ }) -join ' / ')"
 }
 finally {
     Write-Status "gate done $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $outcome"
