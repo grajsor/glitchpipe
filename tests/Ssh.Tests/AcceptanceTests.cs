@@ -6623,10 +6623,19 @@ public sealed partial class AcceptanceTests
                     stableAt = now;
                 }
 
-                if (now - stableAt >= 300)
+                // The first probe after 300 ms of a stable status; after a
+                // disagreement, the next one a second later. The remote desktop
+                // can lag the status while xrdp applies a resize, so a
+                // disagreement is probed again until the timeout, not failed.
+                if (now - stableAt >= (probes.Count == 0 ? 300 : 1000))
                 {
                     string remote = RdpSize();
                     probes.Add(remote);
+                    if (probes.Count > 5)
+                    {
+                        probes.RemoveAt(0);
+                    }
+
                     samples.Add($"{width}x{height} remote {remote}");
                     if (samples.Count > 3)
                     {
@@ -6636,12 +6645,6 @@ public sealed partial class AcceptanceTests
                     if (remote == $"{width}x{height}")
                     {
                         return (width, height, remote);
-                    }
-
-                    // One more stable period and one more probe, then fail.
-                    if (probes.Count >= 2)
-                    {
-                        break;
                     }
 
                     stableAt = now;
