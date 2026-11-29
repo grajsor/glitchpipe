@@ -34,7 +34,7 @@ fix_out_modes() {
 
 # --- 1. packages -----------------------------------------------------------
 missing=()
-for p in openssh-server vim htop tmux python3 krb5-kdc krb5-admin-server krb5-user python3-gssapi xauth x11-utils xrdp xorgxrdp xterm; do
+for p in openssh-server vim htop tmux python3 krb5-kdc krb5-admin-server krb5-user python3-gssapi xauth x11-utils xrdp xorgxrdp xterm libpam-google-authenticator; do
   dpkg -s "$p" >/dev/null 2>&1 || missing+=("$p")
 done
 if ((${#missing[@]})); then
@@ -66,6 +66,51 @@ PY
 fi
 PASS="$(cat "$PASS_FILE")"
 printf 'sshtest:%s\n' "$PASS" | sudo chpasswd
+
+# The second hidden-prompt user (Task 3): password, then a TOTP code.
+if ! id sshtest2fa >/dev/null 2>&1; then
+  say "creating user sshtest2fa"
+  sudo useradd -m -s /bin/bash sshtest2fa
+fi
+printf 'sshtest2fa:%s\n' "$PASS" | sudo chpasswd
+TOTP_SECRET_FILE="$PWD/totp_secret"
+[[ -s $TOTP_SECRET_FILE ]] || die "totp_secret is missing"
+TOTP_SECRET="$(tr -d '[:space:]' <"$TOTP_SECRET_FILE")"
+GA_FILE=/home/sshtest2fa/.google_authenticator
+{
+  printf '%s\n' "$TOTP_SECRET"
+  printf '%s\n' '" TOTP_AUTH'
+  printf '%s\n' '" WINDOW_SIZE 3'
+} >"$OUT/google_authenticator"
+sudo install -o sshtest2fa -g sshtest2fa -m 400 "$OUT/google_authenticator" "$GA_FILE"
+rm -f "$OUT/google_authenticator"
+
+PAM_MARK='# fkshh sshtest2fa'
+if ! sudo grep -qF "$PAM_MARK" /etc/pam.d/sshd; then
+  say "adding the PAM rule for sshtest2fa"
+  grep -q '^@include[[:space:]]\+common-auth' /etc/pam.d/sshd ||
+    die "/etc/pam.d/sshd has no common-auth include"
+  tmp=$(mktemp)
+  awk -v mark="$PAM_MARK" '
+    { print }
+    /^@include[[:space:]]+common-auth[[:space:]]*$/ && !added {
+      print mark
+      print "auth [success=1 default=ignore] pam_succeed_if.so quiet user notin sshtest2fa"
+      print "auth required pam_google_authenticator.so"
+      added = 1
+    }' /etc/pam.d/sshd >"$tmp"
+  sudo install -m 644 "$tmp" /etc/pam.d/sshd
+  rm -f "$tmp"
+fi
+sudo grep -qF 'user notin sshtest2fa' /etc/pam.d/sshd ||
+  die "the PAM rule for sshtest2fa is missing"
+
+# The daemons read PAM per login; this proves every config still parses.
+for conf in modern.conf kbd.conf legacy.conf kerberos.conf; do
+  sudo "$SSHD" -t -f "$conf" || die "sshd -t rejected $conf"
+done
+
+say "sshtest keyboard-interactive is unchanged (the PAM rule excludes it)"
 
 # The fixture's shell must be UTF-8: vim, printf's \u escapes and the
 # wide-character terminal test all depend on it. The containers have no
