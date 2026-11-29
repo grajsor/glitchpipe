@@ -282,12 +282,17 @@ $env:SSH_ACCEPTANCE = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
 dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter "Name=<Test>"
 ```
 
-`AppDriver.WaitAsync` polls at 50, 100, 200, then 250 ms against one
-`Stopwatch` deadline. `SSH_ACCEPTANCE_UIA=1` counts UI Automation queries,
-`GetText` calls and text characters; the run writes the totals to
-`SSH_ACCEPTANCE_UIA_FILE` at assembly cleanup. `Term.WaitForAsync` reads the
-visible rows each poll and the whole buffer every fifth poll (and for its
-failure tail).
+`AppDriver.WaitAsync` checks at once, then polls at 15, 25, 40, 60, 100, 150,
+then 250 ms against one `Stopwatch` deadline. `AppDriver.StartAsync` waits once
+for the process's window that holds a tab strip with a pill; it no longer waits
+for `MainWindowHandle` and then for the first tab separately.
+`SSH_ACCEPTANCE_UIA=1` counts UI Automation queries, `GetText` calls and text
+characters; the run writes the totals to `SSH_ACCEPTANCE_UIA_FILE` at assembly
+cleanup. `SSH_ACCEPTANCE_TIME=1` counts where the suite spends its time (app
+start, `WaitAsync`, terminal waits, connects, posted-input delays) and writes
+the totals to `SSH_ACCEPTANCE_TIME_FILE`; both are off unless set.
+`Term.WaitForAsync` reads the visible rows each poll and the whole buffer every
+fifth poll (and for its failure tail).
 
 The UI tests drive the real exe through UI Automation and messages posted to
 its own windows, never the keyboard or mouse; but their windows take focus,
@@ -317,7 +322,7 @@ picked path.
 
 ### Gate timings
 
-`.\build.ps1 -Acceptance -Full` with 126 acceptance and 629 unit/live tests,
+`.\build.ps1 -Acceptance -Full` with 127 acceptance and 611 unit/live tests,
 hands off. Add a row when a machine or the fixture changes, so the times
 compare like with like. The totals are `build.ps1`'s phase table. The overlap
 column is the `tests (overlap)` phase where it was recorded, otherwise the
@@ -475,6 +480,8 @@ code can already read or replace those files.
 | Variable | Effect |
 |---|---|
 | `SSH_ACCEPTANCE=1`, `SSH_ACCEPTANCE_EXE` | run the UI tests, against that exe |
+| `SSH_ACCEPTANCE_UIA=1`, `SSH_ACCEPTANCE_UIA_FILE` | count UI Automation queries, `GetText` calls and characters; write the totals to that file at assembly cleanup |
+| `SSH_ACCEPTANCE_TIME=1`, `SSH_ACCEPTANCE_TIME_FILE` | count app starts, waits, terminal waits, connects and posted-input delays; write the totals to that file at assembly cleanup |
 | `SSH_TEST_HOST` | replaces `127.0.0.1` for the fixture, if WSL's localhost forwarding is off; `build.ps1` sets it in remote mode |
 | `SSH_FIXTURE_REMOTE=user@host` | run the fixture in the container over ssh instead of WSL |
 | `SSH_TRX` | `1` (or a directory) makes `build.ps1` write TRX for each test phase under `artifacts\faster-suite\trx` (or that directory); the phase table is printed after every run |

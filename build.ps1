@@ -4,8 +4,8 @@
 #   .\build.ps1              # build, the unit/live tests, then publish .\Ssh.App.exe
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-#   .\build.ps1 -Acceptance        # terminal-native, then the 112 non-Regression UI tests (opens windows)
-#   .\build.ps1 -Acceptance -Full  # all 128, with the 16 long-running core tests
+#   .\build.ps1 -Acceptance        # terminal-native, then the 115 non-Regression UI tests (opens windows)
+#   .\build.ps1 -Acceptance -Full  # all 127, with the 12 long-running core tests
 #
 # The terminal-native tests run first alone: their native terminal windows
 # disturb the RDP size tests when concurrent. The other unit/live tests overlap
