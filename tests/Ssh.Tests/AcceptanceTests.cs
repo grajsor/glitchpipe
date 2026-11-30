@@ -2909,7 +2909,7 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(app.CloseTabButtons()[0]);
         _ = await app.WaitConfirmAsync();
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.IsShown("ConnectButton"), Short, "the tab closes");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the tab closes");
         Assert.IsNull(app.SavedPassword($"rdp:sshtest@{FixtureHost.Address}:3390"), "closing the tab stores nothing either");
     }
 
@@ -4553,6 +4553,7 @@ public sealed partial class AcceptanceTests
         app.SelectCombo("JumpCombo", "hop");
         app.Invoke("SaveSessionButton");
         await app.WaitSavedAsync("inner");
+        await app.EditSavedAsync("inner");
 
         // Both first connections ask (hop's key, then inner's); then it is through.
         // (Save cleared the password box: it is typed again, as a user would.)
@@ -5557,6 +5558,7 @@ public sealed partial class AcceptanceTests
             app.SetValue("FormName", "tab-b");
             app.Invoke("SaveSessionButton");
             await app.WaitSavedAsync("tab-b");
+            await app.EditSavedAsync("tab-b");
             app.SetValue("PasswordField", Password);
             StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
             Term second = await VisibleTerminalAsync(app, "the second tab");
