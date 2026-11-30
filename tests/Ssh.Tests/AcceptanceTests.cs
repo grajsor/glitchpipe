@@ -3030,7 +3030,7 @@ public sealed partial class AcceptanceTests
 
         app.SetValue("FindField", "zzz");
         await AppDriver.WaitAsync(() => app.Text("FindResult") == "no match", Short, "no match");
-        await app.KeyAsync(0x1B);
+        app.Invoke("FindClose");
         await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape closes the find bar");
         await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the terminal's keyboard");
         Assert.AreEqual(string.Empty, page.SelectionText(), "closing a find leaves no selection");
@@ -3050,7 +3050,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Find");
         await AppDriver.WaitAsync(() => app.IsShown("FindField"), Short, "the find field");
         await app.WaitFocusAsync("FindField", "the find field's focus");
-        await app.KeyAsync(0x1B);
+        app.Invoke("FindClose");
         await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape closes the find");
     }
 

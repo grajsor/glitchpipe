@@ -453,6 +453,7 @@ public partial class MainWindow : Window
             if (target.Error is { } error)
             {
                 view.ShowStartupError(error);
+                view.ShowForm();
                 continue;
             }
 

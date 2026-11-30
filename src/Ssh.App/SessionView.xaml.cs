@@ -1083,7 +1083,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// (design 10). The fields and handlers stay valid: they are the same
     /// elements, with a different parent.
     /// </summary>
-    private void ShowForm()
+    internal void ShowForm()
     {
         ShowStatusLinks(false);
         if (_dialog is { } already)
