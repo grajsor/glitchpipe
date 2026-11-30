@@ -2458,10 +2458,11 @@ public sealed partial class AcceptanceTests
             version = 3,
             sessions = new object[]
             {
-                new { name = "good", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-                new { name = "bad", folder = "", host = FixtureHost.Address, port = 1, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "a-good", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = true },
+                new { name = "b-bad", folder = "", host = FixtureHost.Address, port = 1, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
             },
         }));
+        AppDriver.SavePasswordFor(_directory, $"sshtest@{FixtureHost.Address}:2222", Password);
 
         await using AppDriver app = await StartAsync();
         bool sawDialog = false;
@@ -2485,7 +2486,7 @@ public sealed partial class AcceptanceTests
 
         AppDriver.Click(app.Pills()[1]);
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the failed tab's links");
-        StringAssert.Contains(app.Text("StatusLine"), "connection refused", "the refusal is on the status line");
+        StringAssert.Contains(app.Text("StatusLine"), "connection refused by", "the refusal is on the status line");
         Assert.IsFalse(app.Find("ConnectDialog") is not null, "still no dialog");
 
         await app.EditSessionAsync();
