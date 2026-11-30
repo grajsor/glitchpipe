@@ -402,8 +402,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void RaiseForwardsChanged()
     {
+        SyncForwardsField();
         TabForwardsChanged?.Invoke();
         UpdateConnectedStatus();
+    }
+
+    /// <summary>The form shows the tab's current set, so a later Connect starts what it displays.</summary>
+    private void SyncForwardsField()
+    {
+        string text = CurrentForwardsText;
+        if (ForwardsField.Text != text)
+        {
+            ForwardsField.Text = text;
+        }
     }
 
     private static string CanonicalForwards(string text) =>
@@ -1961,9 +1972,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         _agentOffInSettings = ForwardAgentCheck.IsChecked == true && !AppSettings.Current.AgentForwarding;
         ConnectOptions options = advanced.OptionsWith(AppSettings.Current) with { Jump = jump };
-        if (_tabForwards is { } tabForwards)
+        if (retrying && _tabForwards is { } tabForwards)
         {
-            // The tab's live set, not the form's text: the card may have changed it.
+            // An automatic retry has no form to ask: it restarts the tab's live set.
             options = options with { Forwards = [.. tabForwards] };
         }
         _forwardAgentAsked = options.ForwardAgent;
@@ -2252,11 +2263,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         _session = session;
         session.ForwardsChanged += OnForwardsChanged;
-        _tabForwards ??= [.. options.Forwards];
+        _tabForwards = [.. options.Forwards];
         if (!_forwardsBaselineSet)
         {
-            _forwardsBaseline = CanonicalForwards(
-                _linkedSession is { Name.Length: > 0 } linked ? linked.Forwards : CurrentForwardsText);
+            // A linked tab's baseline is what the saved session holds on disk;
+            // a Duplicate carries a modified copy in memory but must still see
+            // its live changes as unsaved.
+            string baselineText = _linkedSession is { Name.Length: > 0 } linked
+                ? _savedSessions.FirstOrDefault(saved => string.Equals(saved.Name, linked.Name, StringComparison.OrdinalIgnoreCase))?.Forwards
+                    ?? linked.Forwards
+                : CurrentForwardsText;
+            _forwardsBaseline = CanonicalForwards(baselineText);
             _forwardsBaselineSet = true;
         }
 
@@ -3919,6 +3936,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
             _bridge.Session = null;
             _connected = false;
+            SyncForwardsField();
             TabForwardsChanged?.Invoke();
             ResetActivity();
             RefreshActivityMark();

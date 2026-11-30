@@ -524,6 +524,7 @@ public partial class MainWindow : Window
     {
         CloseDrawer();
         _settingsCard?.Close();
+        _forwardsCard?.Close();
         foreach (SessionView tab in Tabs)
         {
             tab.IsActive = ReferenceEquals(tab, view);

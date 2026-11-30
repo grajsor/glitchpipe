@@ -322,7 +322,8 @@ public partial class ForwardsCard : UserControl
             {
                 ForwardStatus.Listening => "listening",
                 ForwardStatus.Failed => $"failed: {state.Reason}",
-                ForwardStatus.Refused => $"target refused {state.RefusedAt?.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture)}",
+                ForwardStatus.Refused => $"target refused {state.RefusedAt?.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture)}" +
+                    (state.Reason.Length > 0 ? $" · {state.Reason}" : string.Empty),
                 _ => "not connected",
             };
             StateBrush = state.Status switch

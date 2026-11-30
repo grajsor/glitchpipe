@@ -822,6 +822,42 @@ public sealed class LiveTests
         }
     }
 
+    [TestMethod]
+    public async Task A_local_and_a_remote_forward_may_use_the_same_port_number()
+    {
+        int port = FreePort();
+        int here = FreePort();
+        using var listener = new TcpListener(System.Net.IPAddress.Loopback, here);
+        listener.Start();
+        Task answer = Task.Run(async () =>
+        {
+            using TcpClient accepted = await listener.AcceptTcpClientAsync();
+            await accepted.GetStream().WriteAsync("hello-remote\n"u8.ToArray());
+            await Task.Delay(200);
+        });
+
+        Assert.IsTrue(PortForward.TryParse($"L {port}:127.0.0.1:{ModernPort}", out PortForward? local), "the local forward parses");
+        Assert.IsTrue(PortForward.TryParse($"R {port}:127.0.0.1:{here}", out PortForward? remote), "the remote forward parses");
+        (Session session, ShellCapture output) = await OpenWithOptionsAsync(new ConnectOptions());
+        await using (session)
+        {
+            Assert.IsNull(session.AddForward(local), "the local forward starts");
+            Assert.IsNull(session.AddForward(remote), "the remote forward listens on the server, not on this machine");
+            Assert.AreEqual(2, session.Forwards.Count);
+
+            using (var client = new TcpClient())
+            {
+                await client.ConnectAsync(System.Net.IPAddress.Loopback, port);
+                StringAssert.StartsWith(await ReadLineAsync(client.GetStream()), "SSH-2.0-OpenSSH", "through L");
+            }
+
+            await WriteAsync(session, $"exec 3<>/dev/tcp/127.0.0.1/{port} && head -c 12 <&3; echo; echo r-$((20+1))\r");
+            Assert.IsTrue(await output.WaitForAsync("r-21", TimeSpan.FromSeconds(10)), output.Text);
+            StringAssert.Contains(output.Text, "hello-remote", "through R");
+            await answer.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
     // Proxies (PLAN.md 3.8). SOCKS goes through this app's own dynamic forward
     // from a first session; HTTP through HttpConnectProxy. Both end at the
     // fixture's sshd, whose host key is still checked under the target's name.

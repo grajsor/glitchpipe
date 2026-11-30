@@ -1585,7 +1585,7 @@ connect form stays hidden behind a `Dim` target and `Edit Session`.
 `Forwards` in `Bright`, then one row per forward of the tab's current set —
 its sentence in `Fg`, its state to the right in `Dim` (`listening`,
 `not connected`), `Bad` (`failed: <reason>`) or `Warn`
-(`target refused HH:mm:ss`), then `Open in browser` (L forwards only; opens
+(`target refused HH:mm:ss · <reason>`), then `Open in browser` (L forwards only; opens
 `http://localhost:<port>/`) and `Remove`. There is no zebra and no row
 selection; a forward that cannot start shows its reason from `ForwardError`.
 
@@ -1600,9 +1600,12 @@ value shows its reason in 11 px `Bad`. The footer holds
 (when the tab is linked and the set differs), `Close` and `Add` (the default)
 on the right. While the tab is not connected the rows say `not connected`, and
 the fields, `Add` and `Remove` are disabled. Escape or a click outside closes
-it and returns the keyboard to the terminal; the port field has the focus when
-it opens. The number of forwards is capped at 32; adding a second forward on
-the same bind and port is refused with `already forwarded: <line>`.
+it and returns the keyboard to the terminal; switching tabs closes it too. The
+port field has the focus when it opens. The number of forwards is capped at 32;
+adding a second forward on the same bind and port on the same side (L/D here,
+R on the server) is refused with `already forwarded: <display>`. After a
+disconnect the form shows the tab's set, and a manual Connect starts what the
+form shows.
 
 ### 16.7 The paste box
 

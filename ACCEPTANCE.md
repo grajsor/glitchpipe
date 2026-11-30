@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 121 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 137, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 124 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 140, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -103,6 +103,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Menus use `Panel`, a `BtnLine` edge, 5 px radius and no shadow; Edit, Delete and Close Tab name `F2`, `Del` and `Ctrl+Shift+W` | `Context_menus_use_the_theme_and_name_their_shortcuts`, `ThemeTests.Theme_defines_implicit_menu_styles` |
 | The window's one `▾` tab menu acts on the active tab: Duplicate duplicates it, Close closes it, and Enter/Escape work the keyboard | `The_tab_menu_acts_on_the_active_tab` |
 | The tab menu shows only what applies: Paste and Forwards… on a connected SSH tab, Copy with a selection, Select All on a terminal, Reset Screen and Scrollback on a terminal, only the tab items on the connect form and an RDP tab, with no leading, trailing or doubled separator | `The_tab_menu_shows_only_what_applies` |
+| The Forwards card closes when the keyboard switches tabs (Ctrl+Tab), so it never acts on a tab the user is not looking at | `The_forwards_card_closes_when_the_tab_changes` |
 | Select All in the tab menu selects the whole buffer, history and prompt, and Ctrl+Shift+C copies it from the first line to the last | `The_tab_menu_selects_all` |
 | `Ctrl`+click opens only absolute http(s) links (OSC 8 or plain text), never file/UNC/javascript/ms-*, a plain click selects, and a mouse-tracking program keeps its Ctrl+click | `LinkOpenerTests`, `Ctrl_click_opens_a_link_and_nothing_else` |
 | Find (`Ctrl+Shift+F` or the tab menu) shows a focused field, searches after the debounce, counts and steps matches with Enter/Shift+Enter, closes on Escape with no selection and gives the terminal the keyboard; the menu item opens it | `Find_highlights_steps_and_gives_the_keyboard_back`, `The_tab_menu_opens_find` |
@@ -130,8 +131,10 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A connection through a forward whose target refuses says `fwd L <port>: target refused` once in the status line, however many connections fail, with the reason in the tooltip; a later good connection clears it | `A_forward_whose_target_refuses_says_so`, `LiveTests.A_refused_target_is_named_and_cleared_by_a_good_connection`, `LiveTests.Many_refused_connections_name_the_forward_once` |
 | The Forwards card adds a local forward from the direction, port and target fields, shows its line and sentence before Add and `listening` after, carries traffic, opens `http://localhost:<port>/` through the link opener, removes it (the row and listener go, the status line follows) and disables Add when the session ends | `The_forwards_card_adds_removes_and_opens` |
 | Save to session replaces only that session's `forwards` in `sessions.json`; an `environment` edited on disk meanwhile and every other session stay as they were, and the card then hides Save and the unsaved note | `Save_to_session_writes_only_the_forwards` |
+| A duplicated tab starts with the original's live set but still says `changes are for this tab only` against what the saved session holds on disk, and offers Save | `A_duplicated_tab_keeps_its_unsaved_note` |
 | A form-typed tab offers no Save to session after a change but says `changes are for this tab only` | `An_unsaved_tab_offers_no_save` |
-| A reconnect restarts the tab's live set (not the saved one), starts with no refusal, and the new forward carries traffic | `A_reconnect_restarts_the_tabs_set`, `LiveTests.A_local_forward_added_while_connected_carries_traffic_and_removing_closes_it`, `LiveTests.A_remote_forward_added_while_connected_reaches_here`, `LiveTests.Adding_a_taken_port_is_refused_and_changes_nothing` |
+| A reconnect restarts the tab's live set (not the saved one), starts with no refusal, and the new forward carries traffic; the form shows that set after a disconnect, and an edit made there before Connect wins | `A_reconnect_restarts_the_tabs_set`, `Form_edits_after_exit_beat_the_tabs_set`, `LiveTests.A_local_forward_added_while_connected_carries_traffic_and_removing_closes_it`, `LiveTests.A_remote_forward_added_while_connected_reaches_here`, `LiveTests.Adding_a_taken_port_is_refused_and_changes_nothing` |
+| A local and a remote forward may use the same port number: L listens here, R on the server, so neither refuses the other | `LiveTests.A_local_and_a_remote_forward_may_use_the_same_port_number` |
 | The import sheet opens before scanning; an oversized SecureCRT file is skipped with one note | `SecureCRT_skips_an_oversized_file`; sheet-first timing manual/next round |
 | A fatal crash writes one report and exits 3; the next start shows the notice once; no password is in the report | `A_crash_writes_a_report_and_the_next_start_says_so`, `CrashReportTests` |
 | An export with more than 1,000,000 PBKDF2 iterations is refused before deriving; exactly 1,000,000 still decrypts | `An_iteration_count_over_the_ceiling_is_refused_before_deriving`, `The_ceiling_itself_still_decrypts` |

@@ -1560,9 +1560,7 @@ public sealed partial class Session : IAsyncDisposable
                 return $"at most {PortForward.MaxForwards} forwards";
             }
 
-            if (_forwardRuntimes.Any(runtime =>
-                    string.Equals(runtime.Forward.BindHost, forward.BindHost, StringComparison.OrdinalIgnoreCase) &&
-                    runtime.Forward.BindPort == forward.BindPort))
+            if (_forwardRuntimes.Any(runtime => SameListenEndpoint(runtime.Forward, forward)))
             {
                 return $"already forwarded: {forward.Display}";
             }
@@ -1613,6 +1611,12 @@ public sealed partial class Session : IAsyncDisposable
         ForwardsChanged?.Invoke();
         return true;
     }
+
+    /// <summary>L and D listen on this machine, R on the server; only the same machine contends for a port.</summary>
+    private static bool SameListenEndpoint(PortForward first, PortForward second) =>
+        (first.Kind == ForwardKind.Remote) == (second.Kind == ForwardKind.Remote) &&
+        string.Equals(first.BindHost, second.BindHost, StringComparison.OrdinalIgnoreCase) &&
+        first.BindPort == second.BindPort;
 
     private static ForwardedPort CreateForwardedPort(PortForward forward) => forward.Kind switch
     {

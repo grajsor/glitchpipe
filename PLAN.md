@@ -358,9 +358,13 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   differs, and replaces only that session's `forwards` in `sessions.json`
   (every other field and session stays as on disk). Closing the tab without
   saving loses the changes; the card says `changes are for this tab only`
-  while they differ. At most 32; a second forward on the same bind and port is
-  refused with `already forwarded: <line>`. While the tab is not connected the
-  rows say `not connected` and Add and Remove are disabled.
+  while they differ. At most 32; a second forward on the same bind and port on
+  the same side (L/D here, R on the server) is refused with
+  `already forwarded: <display>`. While the tab is not connected the rows say
+  `not connected` and Add and Remove are disabled. Switching tabs closes the
+  card. The form is kept showing the tab's set after a disconnect: a manual
+  Connect starts what the form shows (an edit there wins), while an automatic
+  retry restarts the tab's set.
 
 ### 3.6 Connect at startup
 
