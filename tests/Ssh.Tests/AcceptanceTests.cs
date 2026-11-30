@@ -3365,6 +3365,8 @@ public sealed partial class AcceptanceTests
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "Escape closes the row menu");
 
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a tab for its menu");
         before = app.TopLevelWindows();
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AutomationElement close = await app.WaitMenuItemAsync("Close Tab", Short);
@@ -3390,16 +3392,18 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a new tab");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the second tab connects");
 
-        // Edit on a connected tab opens a new tab, fills the form and does not connect.
+        // Edit opens the dialog filled in; it adds no tab and does not connect.
         AppDriver.Click(app.Pills()[0]);
-        await Task.Delay(200);
         await app.EditSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "the edit tab");
-        Assert.AreEqual("not connected", app.Text("StatusLine"), "Edit does not connect");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the edit dialog");
+        Assert.AreEqual(2, app.Pills().Length, "Edit adds no tab");
         Assert.AreEqual("a", app.Value("FormName"));
         Assert.AreEqual(FixtureHost.Address, app.Value("TargetField"));
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the edit dialog closed");
 
         // Duplicate writes NAME (2) and selects it.
+        await app.ShowDrawerAsync();
         await app.DrawerMenuAsync("a", "Duplicate");
         await app.WaitSavedAsync("a (2)");
         AutomationElement copy = app.DrawerSessionRow("a (2)")
@@ -6025,29 +6029,29 @@ public sealed partial class AcceptanceTests
             Short,
             "the launcher's session to connect");
 
-        // + opens it again; Escape keeps the form empty and the host field focused.
-        app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
+        // + opens the launcher again; it makes no tab before Connect.
+        ((InvokePattern)app.Get("NewTabButton").GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer as launcher again");
         await app.WaitFocusAsync("DrawerFilter", "the filter again");
-        await app.HideDrawerAsync();
-        await WaitHostFieldFocusAsync(app);
-        Assert.AreEqual(string.Empty, app.Value("TargetField"), "the form is empty");
+        Assert.AreEqual(1, app.Pills().Length, "+ adds no tab before Connect");
+        app.Invoke("DrawerButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the launcher closed");
 
         // Enter on a filter with no match does nothing.
-        app.Invoke("NewTabButton");
+        ((InvokePattern)app.Get("NewTabButton").GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer a third time");
         await app.WaitFocusAsync("DrawerFilter", "the filter a third time");
         await app.TypeIntoFocusAsync("zzz", enter: true);
         await Task.Delay(400); // negative window: Enter on no match must open nothing in this time
         Assert.IsTrue(app.IsShown("SessionDrawer"), "Enter on no match keeps the drawer");
-        Assert.AreEqual(3, app.Pills().Length, "and opens nothing");
+        Assert.AreEqual(1, app.Pills().Length, "and opens nothing");
         StringAssert.Contains(app.Text("DrawerEmpty"), "no session matches");
 
-        // New Session closes it and leaves the host field focused.
+        // New Session opens the dialog with the host field focused.
         app.Invoke("DrawerNewSession");
-        await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "New Session to close the drawer");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "New Session opens the dialog");
         await WaitHostFieldFocusAsync(app);
+        Assert.AreEqual(1, app.Pills().Length, "New Session adds no tab");
 
         // With no saved sessions a new tab has no drawer and the host field focused.
         string other = Path.Combine(TempRoot, Guid.NewGuid().ToString("N"));
