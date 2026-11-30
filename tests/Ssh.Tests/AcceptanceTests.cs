@@ -2501,6 +2501,12 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "Duplicate Tab adds a third tab");
         Assert.AreEqual("b", AppDriver.PillText(app.Pills()[2]).Split(' ')[0], "the third tab duplicates the active b");
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes before its action");
+        // The keyboard part below asks for Duplicate Tab on the active tab; a
+        // duplicate that is still connecting has no such item. Wait for it.
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the duplicated tab connects");
 
         Term page = await app.ActiveTerminalAsync();
         IntPtr[] beforeMenu = app.TopLevelWindows();
@@ -7041,6 +7047,12 @@ public sealed partial class AcceptanceTests
                 () => !app.Pills().Any(pill => AppDriver.PillText(pill).Contains("closed", StringComparison.Ordinal)),
                 Short,
                 "both tabs live");
+            // The second tab connects asynchronously; "exit" typed while it is
+            // still connecting is lost. Wait for it like the first tab.
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "the second tab connects");
 
             // Reconnect still uses the linked terminal type.
             Term second = await app.ActiveTerminalAsync();
