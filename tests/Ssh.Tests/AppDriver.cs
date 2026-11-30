@@ -1387,6 +1387,7 @@ internal sealed class AppDriver : IAsyncDisposable
                 string status = Line("StatusLine")?.Current.Name ?? string.Empty;
                 if (status.StartsWith("connected", StringComparison.Ordinal))
                 {
+                    await WaitAsync(() => Find("ConnectDialog") is null, TimeSpan.FromSeconds(10), "the connection dialog to close");
                     return status;
                 }
 
