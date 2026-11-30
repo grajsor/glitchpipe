@@ -792,6 +792,25 @@ is never the full gate; that is CI's, at milestones on `master`.
 .\ci\focus.ps1 -Ref ui-redo -Filter "FullyQualifiedName~Ssh.Tests.LayoutTests." -Catalogue
 ```
 
+**Through Forgejo:** Actions → **focus** → Run workflow, with `ref`, `filter`
+and `catalogue`. It runs the same `shh-focus` task as `ci\focus.ps1`, but
+the run, its log and its timings stay in Forgejo's run list, with the zip
+(log, TRX files, catalogue PNGs) as the run's artifact.
+- **The steps** are the runner's installed `ci/runner/focus.sh`:
+  - `resolve` checks the inputs: by hand only, a filter is required, and
+    the filter may hold only letters, digits, spaces and `_ . ~ = ! & | ( ) , -`;
+  - `start` waits up to 20 minutes while a gate, probe or focus run is on
+    the VM;
+  - `wait` allows at most 50 minutes;
+  - `collect` prints the result lines, each failure with its message, and
+    the phase table, and fails the run unless the verdict is `green`.
+- **It never publishes and never runs `-Full`.**
+- **Example:** the affected set (what `.\build.ps1 -Acceptance` runs) is the
+  filter `TestCategory=Acceptance&TestCategory!=Regression`.
+- **Changing it:** `ci/runner/focus.sh` installs with `ci/runner/install.sh`,
+  as `gate.sh` does. The workflow file must be on `master` to show in
+  Actions; its `ref` input picks the branch to test.
+
 - **What it runs.** `ci\focus.ps1` (development machine) reaches the VM the
   way the runner does, through `ci\vm.ps1`: root on the container with
   `.fixture-host`'s key, then the runner user's key to `build-vm`.

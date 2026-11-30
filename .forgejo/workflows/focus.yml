@@ -1,0 +1,63 @@
+# A focused run on the build VM: only the tests a filter names, never the full
+# gate and never a release (TOOLING.md "Focused runs on the build VM"). The
+# runner only drives the VM over SSH; the steps are its own installed copy of
+# ci/runner/focus.sh. By hand only. Never add a pull_request trigger: the
+# repository is public and the runner reaches the VM and the test fixture.
+name: focus
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or commit'
+        type: string
+        default: master
+      filter:
+        description: 'dotnet test filter, e.g. TestCategory=Acceptance&TestCategory!=Regression or FullyQualifiedName~Ssh.Tests.LayoutTests.'
+        type: string
+        required: true
+      catalogue:
+        description: 'Also render the screen catalogue (PNGs in the artifact)'
+        type: boolean
+        default: false
+
+jobs:
+  focus:
+    runs-on: build-vm
+    # Busy wait (20) + start (1) + run (50) + collect: under the runner's 80.
+    timeout-minutes: 78
+    steps:
+      - name: What to run
+        id: plan
+        run: /usr/local/lib/shh-ci/focus.sh resolve
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_FILTER: ${{ inputs.filter }}
+          INPUT_CATALOGUE: ${{ inputs.catalogue }}
+
+      - name: Start the focused run on the build VM
+        run: /usr/local/lib/shh-ci/focus.sh start
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+          REF: ${{ steps.plan.outputs.ref }}
+          FILTER: ${{ steps.plan.outputs.filter }}
+          CATALOGUE: ${{ steps.plan.outputs.catalogue }}
+
+      - name: Wait for the verdict
+        run: /usr/local/lib/shh-ci/focus.sh wait
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+
+      - name: Results
+        if: always() && steps.plan.outputs.id != ''
+        run: /usr/local/lib/shh-ci/focus.sh collect
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+
+      - name: Keep the log, test results and screenshots
+        if: always() && steps.plan.outputs.id != ''
+        uses: https://code.forgejo.org/actions/upload-artifact@v3
+        with:
+          name: focus-${{ steps.plan.outputs.id }}
+          path: out/focus-*.zip
+          if-no-files-found: warn
