@@ -3933,6 +3933,63 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_forward_changing_state_keeps_the_keyboard_on_its_row()
+    {
+        int port = FreePort();
+        await using AppDriver app = await StartAsync();
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardsField"), Short, "the advanced options");
+        app.SetValue("ForwardsField", $"L {port}:127.0.0.1:1");
+        await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+        await OpenForwardsCardAsync(app);
+
+        string line = $"L {port}:127.0.0.1:1";
+        AutomationElement row = await WaitForwardRowAsync(app, line);
+        await AppDriver.WaitAsync(() => AppDriver.RowText(row).Contains("listening", StringComparison.Ordinal), Short, "the row listens");
+        AutomationElement remove = ForwardButton(row, "ForwardRemove");
+        remove.SetFocus();
+        await AppDriver.WaitAsync(() => remove.Current.HasKeyboardFocus, Short, "the Remove button's focus");
+
+        using (var client = new TcpClient())
+        {
+            await client.ConnectAsync(System.Net.IPAddress.Loopback, port);
+            await AppDriver.WaitAsync(
+                () => ForwardRow(app, line) is { } current && AppDriver.RowText(current).Contains("target refused", StringComparison.Ordinal),
+                Short,
+                "the row says target refused");
+        }
+
+        AutomationElement focused = AutomationElement.FocusedElement
+            ?? throw new InvalidOperationException("no focused element");
+        AutomationElement? now = ForwardRow(app, line);
+        Assert.AreEqual("ForwardRemove", focused.Current.AutomationId, "the keyboard stayed on the row's Remove");
+        Assert.IsTrue(now is not null && IsInsideRow(focused, now), "the keyboard stayed on the row's Remove");
+    }
+
+    private static bool IsInsideRow(AutomationElement child, AutomationElement row)
+    {
+        AutomationElement? current = child;
+        while (current is not null)
+        {
+            if (AutomationElement.Equals(current, row))
+            {
+                return true;
+            }
+
+            try
+            {
+                current = TreeWalker.ControlViewWalker.GetParent(current);
+            }
+            catch (ElementNotAvailableException)
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    [TestMethod]
     public async Task Form_edits_after_exit_beat_the_tabs_set()
     {
         int first = FreePort();

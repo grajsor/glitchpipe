@@ -67,12 +67,46 @@ public partial class ForwardsCard : UserControl
 
     private void Refresh()
     {
-        _rows.Clear();
         string server = _view.ForwardsServer;
         bool editable = _view.CanEditForwards;
-        foreach (ForwardState forward in _view.CardForwards)
+        IReadOnlyList<ForwardState> states = _view.CardForwards;
+
+        // Update rows in place: rebuilding them drops the keyboard from a row's
+        // button, and a browser hitting a refused forward changes the state
+        // several times a second.
+        for (int i = _rows.Count - 1; i >= 0; i--)
         {
-            _rows.Add(new ForwardRow(forward, server, editable, this));
+            if (!states.Any(state => state.Forward == _rows[i].Forward))
+            {
+                _rows.RemoveAt(i);
+            }
+        }
+
+        for (int i = 0; i < states.Count; i++)
+        {
+            ForwardState state = states[i];
+            int index = -1;
+            for (int j = 0; j < _rows.Count; j++)
+            {
+                if (_rows[j].Forward == state.Forward)
+                {
+                    index = j;
+                    break;
+                }
+            }
+
+            if (index < 0)
+            {
+                _rows.Insert(i, new ForwardRow(state, server, editable, this));
+                continue;
+            }
+
+            if (index != i)
+            {
+                _rows.Move(index, i);
+            }
+
+            _rows[i].Update(state, editable, this);
         }
 
         ForwardKindCombo.IsEnabled = editable;
@@ -273,8 +307,10 @@ public partial class ForwardsCard : UserControl
             return;
         }
 
+        row.SetRemoving(true);
         if (!await _view.RemoveForwardAsync(row.Forward))
         {
+            row.SetRemoving(false);
             ShowError("not removed");
         }
     }
@@ -310,14 +346,52 @@ public partial class ForwardsCard : UserControl
 
     private void ShowError(string text) => ForwardError.Text = text;
 
-    /// <summary>One forward in the card's list; rebuilt whenever the set or a state changes.</summary>
-    private sealed class ForwardRow
+    /// <summary>One forward in the card's list, updated in place so its buttons keep the keyboard.</summary>
+    private sealed class ForwardRow : System.ComponentModel.INotifyPropertyChanged
     {
+        private string _stateText;
+        private Brush _stateBrush;
+        private bool _editable;
+        private bool _removing;
+
         public ForwardRow(ForwardState state, string server, bool editable, ForwardsCard card)
         {
             Forward = state.Forward;
             Line = state.Forward.ToLine();
             Sentence = state.Forward.Describe(server);
+            OpenVisibility = state.Forward.Kind == ForwardKind.Local ? Visibility.Visible : Visibility.Collapsed;
+            _stateText = string.Empty;
+            _stateBrush = (Brush)card.FindResource("Dim");
+            Update(state, editable, card);
+        }
+
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+        public PortForward Forward { get; }
+
+        public string Line { get; }
+
+        public string Sentence { get; }
+
+        public Visibility OpenVisibility { get; }
+
+        public string StateText
+        {
+            get => _stateText;
+            private set => Set(ref _stateText, value, nameof(StateText));
+        }
+
+        public Brush StateBrush
+        {
+            get => _stateBrush;
+            private set => Set(ref _stateBrush, value, nameof(StateBrush));
+        }
+
+        /// <summary>False while this row's Remove runs, and while the tab is not connected.</summary>
+        public bool RemoveEnabled => _editable && !_removing;
+
+        public void Update(ForwardState state, bool editable, ForwardsCard card)
+        {
             StateText = state.Status switch
             {
                 ForwardStatus.Listening => "listening",
@@ -332,22 +406,42 @@ public partial class ForwardsCard : UserControl
                 ForwardStatus.Refused => (Brush)card.FindResource("Warn"),
                 _ => (Brush)card.FindResource("Dim"),
             };
-            OpenVisibility = state.Forward.Kind == ForwardKind.Local ? Visibility.Visible : Visibility.Collapsed;
-            RemoveEnabled = editable;
+            SetEditable(editable);
         }
 
-        public PortForward Forward { get; }
+        public void SetRemoving(bool removing)
+        {
+            if (_removing == removing)
+            {
+                return;
+            }
 
-        public string Line { get; }
+            _removing = removing;
+            Notify(nameof(RemoveEnabled));
+        }
 
-        public string Sentence { get; }
+        private void SetEditable(bool editable)
+        {
+            if (_editable == editable)
+            {
+                return;
+            }
 
-        public string StateText { get; }
+            _editable = editable;
+            Notify(nameof(RemoveEnabled));
+        }
 
-        public Brush StateBrush { get; }
+        private void Set<T>(ref T field, T value, string name)
+        {
+            if (EqualityComparer<T>.Default.Equals(field, value))
+            {
+                return;
+            }
 
-        public Visibility OpenVisibility { get; }
+            field = value;
+            Notify(name);
+        }
 
-        public bool RemoveEnabled { get; }
+        private void Notify(string name) => PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(name));
     }
 }
