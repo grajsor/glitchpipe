@@ -174,6 +174,65 @@ public sealed class LayoutTests
         Assert.AreEqual(20, indent, 1, "every key sits one box in, under forward agent");
     }
 
+    [TestMethod]
+    public async Task The_rdp_form_lines_up()
+    {
+        await using AppDriver app = await StartAsync();
+        await EditWithAdvancedAsync(app, "winvm");
+
+        string[] boxes = ["RdpClipboardCheck", "RdpDrivesCheck", "RdpPrintersCheck", "RdpSmartCardsCheck"];
+        AssertStartsAtValueEdge(app, boxes);
+        double row = (Bounds(app, "UserModeCombo").Top - Bounds(app, "UserField").Top) / Scale(app);
+        for (int i = 1; i < boxes.Length; i++)
+        {
+            double gap = (Bounds(app, boxes[i]).Top - Bounds(app, boxes[i - 1]).Top) / Scale(app);
+            Assert.AreEqual(row, gap, 1, $"{boxes[i]} is one form row below {boxes[i - 1]}");
+        }
+
+        AssertSameWidth(app, Choice, "RdpAudioCombo", "RdpKeysCombo");
+    }
+
+    [TestMethod]
+    public async Task Protocol_switch_keeps_the_grid()
+    {
+        await using AppDriver app = await StartAsync();
+        app.Resize(1100, 900);
+        await app.HideDrawerAsync();
+        string[] rdp = ["ProtocolCombo", "TargetField", "UserField", "PasswordField", "RdpClipboardCheck", "RdpDrivesCheck", "RdpPrintersCheck", "RdpSmartCardsCheck", "RdpAudioCombo", "RdpKeysCombo", "FormName"];
+        string[] ssh = ["ProtocolCombo", "TargetField", "UserField", "UserModeCombo", "AuthCombo", "TerminalCombo", "FontCombo", "FormName"];
+
+        foreach ((string protocol, string shown, string[] rows) in new[] { ("rdp", "RdpAudioCombo", rdp), ("ssh", "TerminalCombo", ssh), ("rdp", "RdpAudioCombo", rdp) })
+        {
+            await ChooseAsync(app, "ProtocolCombo", protocol);
+            await AppDriver.WaitAsync(() => app.Find(shown) is not null, Short, $"the {protocol} fields");
+            AssertStartsAtValueEdge(app, rows);
+            double row = (Bounds(app, "UserModeCombo").Top - Bounds(app, "UserField").Top) / Scale(app);
+            double[] tops = [.. rows.Select(id => Bounds(app, id).Top / Scale(app)).Order()];
+            for (int i = 1; i < tops.Length; i++)
+            {
+                Assert.IsTrue(tops[i] - tops[i - 1] >= row - 1, $"{protocol}: no row closer than one row ({row:0.#}) to the one above: {string.Join(", ", tops.Select(top => top.ToString("0.#", CultureInfo.InvariantCulture)))}");
+            }
+        }
+    }
+
+    private static async Task ChooseAsync(AppDriver app, string comboId, string item)
+    {
+        AutomationElement combo = app.Get(comboId);
+        var expand = (ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern);
+        expand.Expand();
+        AutomationElement? choice = null;
+        await AppDriver.WaitAsync(
+            () => (choice = combo.FindFirst(
+                TreeScope.Descendants,
+                new AndCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
+                    new PropertyCondition(AutomationElement.NameProperty, item)))) is not null,
+            Short,
+            $"{item} in {comboId}");
+        ((SelectionItemPattern)choice!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        expand.Collapse();
+    }
+
     internal static Rect Bounds(AppDriver app, string automationId)
     {
         Rect pixels = app.Get(automationId).Current.BoundingRectangle;

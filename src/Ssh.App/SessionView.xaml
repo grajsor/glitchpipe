@@ -182,27 +182,27 @@
                                 <StackPanel x:Name="RdpPanel" Visibility="Collapsed">
                                     <TextBlock Text="RDP" Style="{StaticResource SectionHeading}" />
                                     <CheckBox x:Name="RdpClipboardCheck"
-                                              Margin="128,4,0,0"
+                                              Style="{StaticResource FormCheck}"
                                               Content="clipboard"
                                               IsChecked="True"
                                               automation:AutomationProperties.AutomationId="RdpClipboardCheck" />
                                     <CheckBox x:Name="RdpDrivesCheck"
-                                              Margin="128,4,0,0"
+                                              Style="{StaticResource FormCheck}"
                                               Content="drives"
                                               automation:AutomationProperties.AutomationId="RdpDrivesCheck" />
                                     <CheckBox x:Name="RdpPrintersCheck"
-                                              Margin="128,4,0,0"
+                                              Style="{StaticResource FormCheck}"
                                               Content="printers"
                                               IsChecked="True"
                                               automation:AutomationProperties.AutomationId="RdpPrintersCheck" />
                                     <CheckBox x:Name="RdpSmartCardsCheck"
-                                              Margin="128,4,0,0"
+                                              Style="{StaticResource FormCheck}"
                                               Content="smart cards"
                                               automation:AutomationProperties.AutomationId="RdpSmartCardsCheck" />
                                     <DockPanel Style="{StaticResource FormRow}">
                                         <TextBlock Text="audio" Style="{StaticResource FormLabel}" />
                                         <ComboBox x:Name="RdpAudioCombo"
-                                                  Width="200"
+                                                  Width="{StaticResource ChoiceWidth}"
                                                   HorizontalAlignment="Left"
                                                   SelectedIndex="0"
                                                   automation:AutomationProperties.Name="RDP audio"
@@ -215,7 +215,7 @@
                                     <DockPanel Style="{StaticResource FormRow}">
                                         <TextBlock Text="keys" Style="{StaticResource FormLabel}" />
                                         <ComboBox x:Name="RdpKeysCombo"
-                                                  Width="200"
+                                                  Width="{StaticResource ChoiceWidth}"
                                                   HorizontalAlignment="Left"
                                                   SelectedIndex="1"
                                                   automation:AutomationProperties.Name="RDP keys"
