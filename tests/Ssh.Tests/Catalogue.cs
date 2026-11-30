@@ -62,7 +62,7 @@ public sealed class Catalogue
             Shot(app, "01-new-form");
 
             app.Invoke("AdvancedButton");
-            await AppDriver.WaitAsync(() => app.IsShown("JumpCombo"), TimeSpan.FromSeconds(5), "the advanced options");
+            await AppDriver.WaitAsync(() => app.Find("JumpCombo") is not null, TimeSpan.FromSeconds(5), "the advanced options");
             await TwoShotsAsync(app, "02-new-advanced");
 
             await app.EditSavedAsync("WinCI-PF");
@@ -180,10 +180,12 @@ public sealed class Catalogue
 
     private static async Task ShowAdvancedAsync(AppDriver app)
     {
-        if (!app.IsShown("JumpCombo"))
+        // Editing from the drawer can leave it open over the form.
+        await app.HideDrawerAsync();
+        if (app.Find("JumpCombo") is null)
         {
             app.Invoke("AdvancedButton");
-            await AppDriver.WaitAsync(() => app.IsShown("JumpCombo"), TimeSpan.FromSeconds(5), "the advanced options");
+            await AppDriver.WaitAsync(() => app.Find("JumpCombo") is not null, TimeSpan.FromSeconds(5), "the advanced options");
         }
     }
 
