@@ -47,6 +47,21 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
   Raised by the user on 2026-11-30.
 
+- **Cursor blink and shape as settings.** Today the cursor is always a block:
+  blinking, or steady when Windows animation effects are off (reduced
+  motion), set in the terminal theme and sent again as DECSCUSR
+  (`SessionView.xaml.cs:2936, 2949`) because the control blinks whatever the
+  theme says. A program on the server may still change it (`ESC [ n q`).
+  Idea: a cursor shape (block, underline, bar) and blink on/off in settings,
+  perhaps per session too, with reduced motion still forcing steady.
+  - **To settle when picked up:** whether a server program's DECSCUSR wins
+    over the setting, and whether a reset (the tab's reset sequence at
+    `SessionView.xaml.cs:3947`) goes back to the setting; blink rate (follow
+    Windows' caret blink time?); how the cursor looks when the terminal has
+    no focus (hollow block?).
+
+  Raised by the user on 2026-11-30.
+
 ## Questions
 
 ## Done
