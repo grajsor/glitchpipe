@@ -1443,11 +1443,17 @@ public sealed partial class Session : IAsyncDisposable
         {
             (kerberos as IDisposable)?.Dispose();
             DisposeKeys(keyFiles);
-            client.Dispose();
             _ = connect.ContinueWith(
-                task => { _ = task.Exception; },
+                task =>
+                {
+                    // The background Connect may still finish after the wait was
+                    // cancelled; dispose the client again so a late success cannot
+                    // keep the socket (and a tunnel) open.
+                    _ = task.Exception;
+                    client.Dispose();
+                },
                 CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
             throw;
         }

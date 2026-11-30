@@ -234,13 +234,11 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   same applies to an unexpected RDP end and to giving up a reconnect. A filled
   target box is not focused by a failure.
 - **Cancel while connecting:** the dialog stays while a connect runs and
-  Connect is disabled; its `Cancel` closes the dialog and marks the attempt
-  cancelled. An attempt already in the network is allowed to finish; if it
-  succeeds late it is disposed before any UI uses it and the tab stays ended,
-  with `Reconnect`/`Edit Session…` (3.7). A tab that never connected is
-  removed. A connected tab's dialog just closes. A host-key question already
-  on screen is answered, not cancelled. Closing the tab or the window does the
-  same; the busy row's `Cancel` still aborts the network attempt at once.
+  Connect is disabled; its `Cancel` cancels the attempt (TCP, SSH, agent, shell
+  or jump), closes the dialog and removes a tab that never connected. A
+  connected tab's dialog just closes. A host-key question already on screen is
+  answered, not cancelled. Closing the tab or the window does the same; a
+  connection that succeeds after the cancel is disposed before any UI uses it.
 - **Closing does not wait:** a tab or the window detaches the terminal and
   the event handlers first, then the network teardown runs on the thread pool.
   A frozen socket cannot hold the UI for the channel-close timeout; the

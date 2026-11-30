@@ -107,7 +107,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool _connecting;
     private bool _forwardsUpdatePending;
     private CancellationTokenSource? _connectCancel;
-    private bool _cancelConnectOnDialog;
     private bool _passphraseMode;
     private bool _disposed;
     private ConnectDialog? _dialog;
@@ -161,6 +160,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private int _retryAttempt;
     private bool _awaitingReconnect;
     private TypedSecretKind _typedSecret;
+    private bool _sessionConnectedFromForm;
     private SshConnectException? _retryFailure;
     private string _font = string.Empty;
     private int _fontSize;
@@ -1196,8 +1196,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         if (_connecting)
         {
-            // Let the attempt finish and dispose it if it succeeds late (PLAN.md 3.1).
-            _cancelConnectOnDialog = true;
+            _connectCancel?.Cancel();
         }
 
         HideForm();
@@ -2091,8 +2090,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        _cancelConnectOnDialog = false;
-
         if (IsRdp)
         {
             string formName = FormName.Text.Trim() is { Length: > 0 } typed ? typed : "tab";
@@ -2422,7 +2419,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             StopBusy();
             _barSecret = null;
             _barSaveSecret = null;
-            _cancelConnectOnDialog = false;
             if (retrying)
             {
                 _retryFailure = ex;
@@ -2525,19 +2521,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        if (_cancelConnectOnDialog)
-        {
-            _cancelConnectOnDialog = false;
-            await session.DisposeAsync();
-            SetConnecting(false);
-            if (!_disposed)
-            {
-                ShowEnded("connect cancelled", "closed", DimBrush);
-            }
-
-            return false;
-        }
-
         _session = session;
         session.ForwardsChanged += OnForwardsChanged;
         _tabForwards = [.. options.Forwards];
@@ -2555,6 +2538,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         _bridge.Session = session;
+        _sessionConnectedFromForm = _connectFromForm;
         _connected = true;
         HasConnected = true;
         SetConnecting(false);
@@ -4359,7 +4343,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 // The secret was never kept: ask for the one the session used.
                 StopReconnect();
-                if (!_connectFromForm && _typedSecret != TypedSecretKind.ProxyPassword)
+                if (!_connectFromForm && !_sessionConnectedFromForm && _typedSecret != TypedSecretKind.ProxyPassword)
                 {
                     TypedSecretKind kind = _typedSecret;
                     if (kind == TypedSecretKind.Passphrase)
@@ -4401,7 +4385,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 }
 
                 ShowMessage(message, "Warn");
-                ShowConnectScreen();
+                ShowForm();
                 if (askProxy)
                 {
                     AskIn(ProxyPasswordField);

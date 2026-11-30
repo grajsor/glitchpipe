@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -3779,6 +3780,25 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task R_asks_its_password_in_the_dialog_when_connected_from_the_form()
+    {
+        var env = new Dictionary<string, string> { ["SSH_RECONNECT_INTERVAL"] = "1", ["SSH_RECONNECT_GIVEUP"] = "2" };
+        await using AppDriver app = await StartAsync(env);
+        StringAssert.StartsWith(await app.ConnectAsync(Modern, password: Password), "connected");
+        Term term = await app.ActiveTerminalAsync();
+        await term.RunAsync("kill -9 $PPID");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), TimeSpan.FromSeconds(15), "the ended tab's links");
+
+        await term.TypeAsync("r");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog for r");
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine") == "enter the password to reconnect",
+            Short,
+            "the dialog asks for the password");
+        Assert.IsTrue(app.IsShown("PasswordField"), "the password field is shown");
+        await app.WaitFocusAsync("PasswordField", "the password field has the keyboard");
+    }
+    [TestMethod]
     public async Task Connecting_can_be_cancelled()
     {
         await using var relay = new TcpRelay(2222, holdUpstream: true);
@@ -6832,6 +6852,61 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.IsShown("ConfirmText"), "the default test profile has already noticed the clipboard");
     }
 
+    [TestMethod]
+    public async Task Rdp_reconnect_tries_once()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int accepts = 0;
+        using var stop = new CancellationTokenSource();
+        Task acceptLoop = Task.Run(async () =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                try
+                {
+                    using TcpClient client = await listener.AcceptTcpClientAsync(stop.Token);
+                    Interlocked.Increment(ref accepts);
+                    client.Client.LingerState = new LingerOption(true, 0);
+                }
+                catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
+                {
+                    return;
+                }
+            }
+        });
+
+        try
+        {
+            File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+            {
+                version = 3,
+                sessions = new object[]
+                {
+                    new { name = "fake-rdp", folder = "", host = "127.0.0.1", port, user = "sshtest", auth = "password", protocol = "rdp", rdp = new { }, startup = true },
+                },
+            }));
+            AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:{port}", Password);
+
+            await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RECONNECT_INTERVAL"] = "1" });
+            await AppDriver.WaitAsync(() => app.Pills().Length == 1, TimeSpan.FromSeconds(20), "the startup RDP tab");
+            await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), TimeSpan.FromSeconds(20), "the failed RDP tab's links");
+            int before = Volatile.Read(ref accepts);
+
+            app.Invoke("StatusReconnect");
+            await AppDriver.WaitAsync(() => Volatile.Read(ref accepts) == before + 1, Short, "one reconnect attempt");
+            await Task.Delay(4000); // negative window: no timed retry after the one attempt
+            Assert.AreEqual(before + 1, Volatile.Read(ref accepts), "one attempt, no timed retries");
+            Assert.IsFalse(app.Text("StatusLine").Contains("reconnecting", StringComparison.Ordinal), "the RDP tab never says reconnecting");
+        }
+        finally
+        {
+            stop.Cancel();
+            listener.Stop();
+            await acceptLoop;
+        }
+    }
     [TestMethod]
     public async Task Rdp_opens_a_saved_session_and_fits_the_tab()
     {
