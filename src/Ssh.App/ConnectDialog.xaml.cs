@@ -1,0 +1,149 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Threading;
+
+namespace Ssh.App;
+
+/// <summary>
+/// The connection form as its own modal window (UI redo design 10). The form
+/// is the tab's existing <c>ConnectScreen</c>, re-parented in while the dialog
+/// is open, so every field and handler keeps working; the main window is
+/// disabled while it shows (not ShowDialog, which would nest a message loop
+/// under the connect flow's async code).
+/// </summary>
+public partial class ConnectDialog : Window
+{
+    private readonly Window _owner;
+    private bool _closingForm;
+
+    public ConnectDialog(Window owner, FrameworkElement form, string title)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(form);
+        InitializeComponent();
+        _owner = owner;
+        Owner = owner;
+        TitleText.Text = title;
+        FormHost.Content = form;
+        owner.SizeChanged += OnOwnerChanged;
+        owner.LocationChanged += OnOwnerChanged;
+        Loaded += (_, _) =>
+        {
+            UpdateHeight();
+            Center();
+        };
+        SizeChanged += (_, _) => Center();
+    }
+
+    /// <summary>The ×, Escape or a body Cancel: the owner decides what the cancellation means.</summary>
+    public event Action? Cancelled;
+
+    /// <summary>The form's title changed while the dialog is open.</summary>
+    public void SetTitle(string title) => TitleText.Text = title;
+
+    /// <summary>Shows the modal form: the main window takes no input until it closes.</summary>
+    public void ShowOver()
+    {
+        _owner.IsEnabled = false;
+        Show();
+        UpdateHeight();
+        Center();
+        Activate();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, Center);
+    }
+
+    /// <summary>Asks for a cancellation without closing; the owner closes it through <see cref="CloseForm"/>.</summary>
+    public void RequestCancel()
+    {
+        if (!_closingForm)
+        {
+            Cancelled?.Invoke();
+        }
+    }
+
+    /// <summary>Takes the form out and closes, enabling the owner again. No <see cref="Cancelled"/>.</summary>
+    public void CloseForm()
+    {
+        if (_closingForm)
+        {
+            return;
+        }
+
+        _closingForm = true;
+        _owner.SizeChanged -= OnOwnerChanged;
+        _owner.LocationChanged -= OnOwnerChanged;
+        FormHost.Content = null;
+        _owner.IsEnabled = true;
+        Close();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_closingForm)
+        {
+            // Alt+F4 and the window manager close it like the ×: the owner
+            // decides, then calls CloseForm.
+            e.Cancel = true;
+            RequestCancel();
+            return;
+        }
+
+        base.OnClosing(e);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _owner.IsEnabled = true;
+        base.OnClosed(e);
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            RequestCancel();
+        }
+    }
+
+    private void Close_Click(object sender, RoutedEventArgs e) => RequestCancel();
+
+    private void Caption_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left && e.ClickCount == 1)
+        {
+            DragMove();
+        }
+    }
+
+    private void OnOwnerChanged(object? sender, EventArgs e)
+    {
+        UpdateHeight();
+        Center();
+    }
+
+    private void UpdateHeight()
+    {
+        MaxHeight = Math.Max(0, _owner.ActualHeight - 48);
+
+        // The form's own scroller must get a finite height under SizeToContent,
+        // so a tall form scrolls inside the window rather than growing it.
+        const double caption = 36;
+        const double verticalPadding = 12 + 16 + 2; // FormHost margins and the 1 px border
+        FormHost.MaxHeight = Math.Max(0, _owner.ActualHeight - 48 - caption - verticalPadding);
+    }
+
+    /// <summary>Centres the form over the owner, which it follows on resize and move.</summary>
+    private void Center()
+    {
+        if (!IsLoaded)
+        {
+            return;
+        }
+
+        double height = ActualHeight > 0 ? ActualHeight : Height;
+        Left = _owner.Left + ((_owner.ActualWidth - ActualWidth) / 2);
+        Top = _owner.Top + Math.Max(0, (_owner.ActualHeight - height) / 2);
+    }
+}

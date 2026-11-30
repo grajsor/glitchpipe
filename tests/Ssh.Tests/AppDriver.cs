@@ -176,13 +176,11 @@ internal sealed class AppDriver : IAsyncDisposable
             // No graphical interface (or already gone): the poll below decides.
         }
 
-        // One wait for the window and its first tab: the handle appears before
-        // the first layout, and the tab strip before the tab. The window is the
-        // first top-level window of the process that holds a tab strip with a
-        // pill (a drawer popup is a top-level window too, and has neither).
+        // One wait for the window: the handle appears before the first layout.
+        // A tab is not required: with no sessions the app starts on its empty
+        // state and the form opens in a dialog.
         var mine = new PropertyCondition(AutomationElement.ProcessIdProperty, process.Id);
         var strip = new PropertyCondition(AutomationElement.AutomationIdProperty, "TabStrip");
-        var pill = new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill");
         AutomationElement? window = null;
         try
         {
@@ -197,8 +195,7 @@ internal sealed class AppDriver : IAsyncDisposable
                         // window will do.
                         if (top.Current.ControlType == ControlType.Window &&
                             top.Current.NativeWindowHandle != 0 &&
-                            top.FindFirst(TreeScope.Descendants, strip) is { } found &&
-                            found.FindFirst(TreeScope.Descendants, pill) is not null)
+                            top.FindFirst(TreeScope.Descendants, strip) is not null)
                         {
                             window = top;
                             return true;
@@ -208,7 +205,7 @@ internal sealed class AppDriver : IAsyncDisposable
                     return false;
                 },
                 TimeSpan.FromSeconds(30),
-                "the app's window and first tab");
+                "the app's window");
         }
         catch
         {
@@ -1362,6 +1359,23 @@ internal sealed class AppDriver : IAsyncDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
+    /// <summary>Moves the main window with SetWindowPos (pixels), which works while the form's modal dialog disables it.</summary>
+    public void Move(double x, double y)
+    {
+        const uint NoSizeNoZOrderNoActivate = 0x0001 | 0x0004 | 0x0010;
+        if (!SetWindowPos(
+                new IntPtr(Window.Current.NativeWindowHandle),
+                IntPtr.Zero,
+                (int)Math.Round(x),
+                (int)Math.Round(y),
+                0,
+                0,
+                NoSizeNoZOrderNoActivate))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }
+
     public void Close()
     {
         _closing = true;
@@ -2298,10 +2312,17 @@ internal sealed class AppDriver : IAsyncDisposable
         return reason.Length > 0 ? reason : "none";
     }
 
-    /// <summary>Escape closes the drawer, as it does for the user.</summary>
+    /// <summary>Escape closes the drawer, as it does for the user; a drawer that is not open is left alone.</summary>
     public async Task HideDrawerAsync()
     {
-        await EscapeAsync();
+        if (!IsShown("SessionDrawer"))
+        {
+            return;
+        }
+
+        // The drawer's own header button toggles it closed; Escape's route
+        // into a popup window is not reliable from a test thread.
+        Invoke("DrawerButton");
         await WaitAsync(() => !IsShown("SessionDrawer"), TimeSpan.FromSeconds(10), "the drawer to close");
     }
 

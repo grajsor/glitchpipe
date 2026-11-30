@@ -7,18 +7,17 @@
              FontSize="13"
              Background="Transparent"
              PreviewKeyDown="SessionView_PreviewKeyDown">
-    <Grid>
+    <Grid x:Name="Surface">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- ================= connect screen: every option, before connecting (PLAN.md 3.1) ================= -->
-        <Grid x:Name="ConnectScreen" Grid.Row="0">
+        <Grid x:Name="ConnectScreen" Grid.Row="0" Visibility="Collapsed">
 
             <!-- The connection, every option visible, in sections (DESIGNGUIDE 16.2). -->
-            <Border Style="{StaticResource Card}" Padding="16,12,16,12">
-                <Grid>
+            <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
@@ -414,6 +413,12 @@
                                         Margin="8,0,0,0"
                                         automation:AutomationProperties.AutomationId="SaveConnectButton"
                                         Click="FormSaveConnect_Click" />
+                                <Button x:Name="CancelDialogButton"
+                                        Content="Cancel"
+                                        Margin="8,0,0,0"
+                                        Click="CancelDialog_Click"
+                                        automation:AutomationProperties.Name="Cancel"
+                                        automation:AutomationProperties.AutomationId="CancelDialogButton" />
                             </StackPanel>
 
                             <TextBlock x:Name="MessageText"
@@ -426,7 +431,6 @@
                         </StackPanel>
                     </Border>
                 </Grid>
-            </Border>
         </Grid>
 
         <Grid x:Name="SecretSurface" Grid.Row="0" Visibility="Collapsed">

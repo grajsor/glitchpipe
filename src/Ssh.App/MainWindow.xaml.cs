@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private Overlay? _exportSheet;
     private ExportSheet? _exportContent;
     private SessionView? _active;
+    private SessionView? _pendingView;
     private Action? _onConfirm;
     private Action? _onCancel;
     private Action<string?>? _onAnswer;
@@ -189,20 +190,19 @@ public partial class MainWindow : Window
         OpenInNewTab(session);
     }
 
-    /// <summary>Edit fills the active tab when it is a new one, else a new tab; it does not connect.</summary>
+    /// <summary>Edit fills the pending dialog, filled in; it does not connect.</summary>
     private void EditSaved(SavedSession session)
     {
         CloseDrawer();
-        SessionView? view = _active is { IsNewTab: true } ? _active : AddTab();
-        view?.EditSavedSession(session);
+        OpenNewConnection(session);
     }
 
-    /// <summary>New Session fills the active tab when it is a new one, else a new tab, in the drawer's folder.</summary>
+    /// <summary>New Session opens the dialog empty, in the drawer's folder.</summary>
     private void NewSessionHere(string folder)
     {
         CloseDrawer();
-        SessionView? view = _active is { IsNewTab: true } ? _active : AddTab();
-        view?.StartNewSession(folder);
+        _pendingView ??= NewPendingView();
+        _pendingView.StartNewSession(folder);
     }
 
     /// <summary>Closing drawer never changes a session; the keyboard goes back to the tab.</summary>
@@ -408,7 +408,7 @@ public partial class MainWindow : Window
             .ThenBy(session => session.Name, StringComparer.OrdinalIgnoreCase)];
         if (startup.Count == 0)
         {
-            AddTab(focusTarget: true, launcher: true);
+            OpenLauncherOrDialog();
             return;
         }
 
@@ -494,7 +494,7 @@ public partial class MainWindow : Window
     private SessionView? AddTab(bool focusTarget = false, bool launcher = false)
     {
         CloseDrawer();
-        var view = new SessionView();
+        var view = new SessionView { OwnerWindow = this };
         Tabs.Add(view);
         TabInfos.Add(new TabInfo(view));
         TabHostsGrid.Children.Add(view);
@@ -507,6 +507,7 @@ public partial class MainWindow : Window
         };
         SelectTab(view);
         RequestStripLayout();
+        ShowEmptyState();
 
         if (launcher)
         {
@@ -518,6 +519,57 @@ public partial class MainWindow : Window
         }
 
         return view;
+    }
+
+    /// <summary>No tabs: the quiet empty state with the two ways back in (design 10).</summary>
+    private void ShowEmptyState() =>
+        EmptyState.Visibility = Tabs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>No startup sessions: the drawer launcher when there are saved sessions, else the dialog.</summary>
+    private void OpenLauncherOrDialog()
+    {
+        ShowEmptyState();
+        _drawerContent.Reload();
+        if (_drawerContent.HasSessions)
+        {
+            _drawer.Open();
+            SetDrawerOpen(true);
+            _drawerContent.FocusFilter();
+            return;
+        }
+
+        OpenNewConnection(null);
+    }
+
+    /// <summary>The pending form's dialog: a new empty one, or the drawer's filled-in Edit.</summary>
+    internal void OpenNewConnection(SavedSession? fill)
+    {
+        _pendingView ??= NewPendingView();
+        if (fill is null)
+        {
+            _pendingView.StartNewSession(string.Empty);
+        }
+        else
+        {
+            _pendingView.EditSavedSession(fill);
+        }
+    }
+
+    private SessionView NewPendingView()
+    {
+        var view = new SessionView { OwnerWindow = this };
+        view.FormCancelled += ShowEmptyState;
+        return view;
+    }
+
+    private void EmptyNewConnection_Click(object sender, RoutedEventArgs e) => OpenNewConnection(null);
+
+    private void EmptySavedSessions_Click(object sender, RoutedEventArgs e)
+    {
+        _drawerContent.Reload();
+        _drawer.Open();
+        SetDrawerOpen(true);
+        _drawerContent.FocusFilter();
     }
 
     private void SelectTab(SessionView view)
@@ -1337,6 +1389,7 @@ public partial class MainWindow : Window
         CloseDrawer();
         _settingsCard?.Close();
         _forwardsCard?.Close();
+        _pendingView?.HideForm();
         int connected = Tabs.Count(tab => tab.IsConnected);
         if (connected > 0 && !_closeConfirmed)
         {

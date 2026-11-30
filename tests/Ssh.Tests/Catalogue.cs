@@ -58,20 +58,29 @@ public sealed class Catalogue
             await using AppDriver app = await AppDriver.StartAsync(exe, directory);
             app.Resize(1100, 900);
             await app.HideDrawerAsync();
+            await AppDriver.WaitAsync(() => app.IsShown("EmptyNewConnection"), TimeSpan.FromSeconds(5), "the empty state");
+            app.Invoke("EmptyNewConnection");
+            await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, TimeSpan.FromSeconds(5), "the new-connection dialog");
             await Task.Delay(300);
             Shot(app, "01-new-form");
 
             app.Invoke("AdvancedButton");
             await AppDriver.WaitAsync(() => app.Find("JumpCombo") is not null, TimeSpan.FromSeconds(5), "the advanced options");
             await TwoShotsAsync(app, "02-new-advanced");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, TimeSpan.FromSeconds(5), "the dialog closed");
 
             await app.EditSavedAsync("WinCI-PF");
             await ShowAdvancedAsync(app);
             await TwoShotsAsync(app, "03-ssh-edit");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, TimeSpan.FromSeconds(5), "the dialog closed");
 
             await app.EditSavedAsync("winvm");
             await ShowAdvancedAsync(app);
             await TwoShotsAsync(app, "05-rdp-edit");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, TimeSpan.FromSeconds(5), "the dialog closed");
 
             await app.OpenSettingsAsync();
             await Task.Delay(400);
@@ -84,18 +93,24 @@ public sealed class Catalogue
             Shot(app, "07-drawer");
             await app.HideDrawerAsync();
 
-            app.Invoke("TabMenuButton");
-            await Task.Delay(500);
-            Shot(app, "08-tab-menu");
-            await app.EscapeAsync();
-            await Task.Delay(300);
-
+            // No tab exists before Connect (design 10): the tab menu and pill
+            // shots wait until a session is open; the empty state is the screen
+            // this stage adds.
             AutomationElement pill = app.Window.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill"));
-            await app.OpenContextMenuAsync(pill);
-            await Task.Delay(500);
-            Shot(app, "09-pill-menu");
-            await app.EscapeAsync();
-            await Task.Delay(300);
+            if (pill is not null)
+            {
+                app.Invoke("TabMenuButton");
+                await Task.Delay(500);
+                Shot(app, "08-tab-menu");
+                await app.EscapeAsync();
+                await Task.Delay(300);
+
+                await app.OpenContextMenuAsync(pill);
+                await Task.Delay(500);
+                Shot(app, "09-pill-menu");
+                await app.EscapeAsync();
+                await Task.Delay(300);
+            }
 
             await app.OpenImportAsync();
             await Task.Delay(400);
@@ -111,9 +126,13 @@ public sealed class Catalogue
 
             await app.EditSavedAsync("WinCI-PF");
             await ShowAdvancedAsync(app);
-            app.Resize(900, 520);
+            app.ResizeWhileModal(900, 520);
             await Task.Delay(400);
             await TwoShotsAsync(app, "12-smallest-window");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, TimeSpan.FromSeconds(5), "the dialog closed");
+            await Task.Delay(300);
+            Shot(app, "13-empty-state");
         }
         finally
         {
@@ -202,9 +221,7 @@ public sealed class Catalogue
     /// <summary>Scrolls the connect form's own scroll area: the nearest scrollable ancestor of <c>FormName</c>.</summary>
     private static async Task ScrollFormAsync(AppDriver app, double percent)
     {
-        AutomationElement? current = app.Window.FindFirst(
-            TreeScope.Descendants,
-            new PropertyCondition(AutomationElement.AutomationIdProperty, "FormName"));
+        AutomationElement? current = app.Find("FormName");
         while (current is not null)
         {
             if (current.GetCurrentPropertyValue(AutomationElement.IsScrollPatternAvailableProperty) is true)

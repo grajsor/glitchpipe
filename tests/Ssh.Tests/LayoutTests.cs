@@ -63,6 +63,104 @@ public sealed class LayoutTests
     }
 
     [TestMethod]
+    public async Task The_form_is_a_dialog_over_the_window()
+    {
+        await using AppDriver app = await StartEmptyAsync();
+
+        AutomationElement? dialog = null;
+        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the ConnectDialog");
+        IntPtr dialogHwnd = new(dialog!.Current.NativeWindowHandle);
+        IntPtr mainHwnd = new(app.Window.Current.NativeWindowHandle);
+        Assert.AreEqual(mainHwnd, GetWindow(dialogHwnd, GwOwner), "the dialog is owned by the main window");
+
+        Rect dialogBounds = dialog.Current.BoundingRectangle;
+        Rect main = app.Window.Current.BoundingRectangle;
+        double scale = Scale(app);
+        Assert.AreEqual(784, dialogBounds.Width / scale, 2, "the dialog is 784 wide");
+        Assert.AreEqual(main.Left + (main.Width / 2), dialogBounds.Left + (dialogBounds.Width / 2), 2 * scale, "centred on the main window");
+        Assert.IsTrue(dialogBounds.Top >= main.Top && dialogBounds.Bottom <= main.Bottom, $"the dialog is inside the main window: {dialogBounds} in {main}");
+        Assert.AreEqual("new connection", app.Text("ConnectDialogTitle"), "the dialog's title");
+        Assert.IsFalse(app.Window.Current.IsEnabled, "the main window takes no input while the dialog is open");
+
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+        await AppDriver.WaitAsync(() => app.Window.Current.IsEnabled, Short, "the main window enabled again");
+        Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state after closing it");
+        Assert.IsTrue(app.IsShown("EmptyNewConnection"), "the empty state's New Connection");
+        Assert.IsTrue(app.IsShown("EmptySavedSessions"), "the empty state's Saved Sessions");
+    }
+
+    [TestMethod]
+    public async Task The_dialog_follows_the_window()
+    {
+        await using AppDriver app = await StartEmptyAsync();
+        AutomationElement? dialog = null;
+        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the ConnectDialog");
+        double scale = Scale(app);
+
+        app.ResizeWhileModal(1000, 600);
+        await AppDriver.WaitAsync(
+            () => Math.Abs(app.Window.Current.BoundingRectangle.Width - 1000) <= 2,
+            Short,
+            "the main window resized");
+        await CenterFollowsAsync(app, dialog!, scale);
+
+        Rect before = app.Window.Current.BoundingRectangle;
+        app.Move(before.Left + 100, before.Top + 100);
+        await AppDriver.WaitAsync(
+            () => Math.Abs(app.Window.Current.BoundingRectangle.Left - (before.Left + 100)) <= 2 &&
+                Math.Abs(app.Window.Current.BoundingRectangle.Top - (before.Top + 100)) <= 2,
+            Short,
+            "the main window moved");
+        await CenterFollowsAsync(app, dialog!, scale);
+    }
+
+    private static async Task CenterFollowsAsync(AppDriver app, AutomationElement dialog, double scale)
+    {
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                Rect main = app.Window.Current.BoundingRectangle;
+                Rect bounds = dialog.Current.BoundingRectangle;
+                return Math.Abs(main.Left + (main.Width / 2) - (bounds.Left + (bounds.Width / 2))) <= 2 * scale &&
+                    bounds.Bottom <= main.Bottom + 1;
+            },
+            Short,
+            "the dialog centred on x and inside the window");
+    }
+
+    [TestMethod]
+    public async Task Closing_the_window_closes_the_dialog()
+    {
+        await using AppDriver app = await StartEmptyAsync();
+        AutomationElement? dialog = null;
+        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the ConnectDialog");
+
+        _ = PostMessage(new IntPtr(app.Window.Current.NativeWindowHandle), WmClose, 0, 0);
+        await AppDriver.WaitAsync(() => app.HasExited, Short, "the app to exit");
+        Assert.AreEqual(0, app.ExitCode, "the app closed normally");
+        Assert.AreEqual(0, app.TopLevelWindows().Length, "no window is left, the dialog included");
+    }
+
+    private async Task<AppDriver> StartEmptyAsync()
+    {
+        File.WriteAllText(
+            Path.Combine(_directory, "sessions.json"),
+            """{"version":4,"folders":[],"sessions":[]}""");
+        return await StartAsync();
+    }
+
+    private const uint WmClose = 0x0010;
+    private const uint GwOwner = 4;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
+
+    [TestMethod]
     public async Task The_ssh_form_lines_up()
     {
         await using AppDriver app = await StartAsync();
@@ -90,15 +188,20 @@ public sealed class LayoutTests
     {
         await using AppDriver app = await StartAsync();
         await EditWithAdvancedAsync(app, "WinCI-PF");
-        app.Resize(900, 520);
+        app.ResizeWhileModal(900, 520);
         await AppDriver.WaitAsync(() => app.Window.Current.BoundingRectangle.Width < 1000 * Scale(app), Short, "the smallest window");
 
         AutomationElement scroller = FormScroller(app);
         var scroll = (ScrollPattern)scroller.GetCurrentPattern(ScrollPattern.Pattern);
         Assert.IsFalse(scroll.Current.HorizontallyScrollable, "the form does not scroll sideways");
-        Rect window = app.Window.Current.BoundingRectangle;
+        AutomationElement? dialog = null;
+        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the dialog at the smallest window");
+        Rect bounds = dialog!.Current.BoundingRectangle;
         Rect connect = Bounds(app, "ConnectButton");
-        Assert.IsTrue(window.Contains(connect), $"Connect is in view: {connect} in {window}");
+        Assert.IsTrue(bounds.Contains(connect), $"Connect is in the dialog: {connect} in {bounds}");
+        Assert.IsTrue(
+            bounds.Height <= (app.Window.Current.BoundingRectangle.Height - (48 * Scale(app))) + 1,
+            $"the dialog fits the window's height less 48: {bounds.Height:0} in {app.Window.Current.BoundingRectangle.Height:0}");
         Assert.IsTrue(Bounds(app, "UserField").Right <= scroller.Current.BoundingRectangle.Right, "the widest field ends inside the form");
     }
 
@@ -160,6 +263,10 @@ public sealed class LayoutTests
         Assert.IsNotNull(app.Find("AgentForwardingNote"), "the note says why");
         AssertStartsAtValueEdge(app, "AgentForwardingNote");
 
+        // The dialog is modal: close it before the main window's drawer can be used.
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+
         await app.OpenSettingsAsync();
         ((TogglePattern)app.Get("AgentForwardingCheck").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
         app.Invoke("ApplySettingsButton");
@@ -167,6 +274,7 @@ public sealed class LayoutTests
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => app.Find("SettingsCard") is null, Short, "the settings card closed");
 
+        await EditWithAdvancedAsync(app, "WinCI-PF");
         await AppDriver.WaitAsync(() => app.Find("ForwardAgentCheck") is not null, Short, "forward agent shown once Settings allows it");
         Assert.IsNull(app.Find("AgentAllKeysCheck"), "every key waits for forward agent");
         Assert.IsNull(app.Find("AgentForwardingNote"), "the note goes with the switch on");
@@ -202,6 +310,7 @@ public sealed class LayoutTests
         await using AppDriver app = await StartAsync();
         app.Resize(1100, 900);
         await app.HideDrawerAsync();
+        await app.EditSavedAsync("WinCI-PF");
         string[] rdp = ["ProtocolCombo", "TargetField", "UserField", "PasswordField", "RdpClipboardCheck", "RdpDrivesCheck", "RdpPrintersCheck", "RdpSmartCardsCheck", "RdpAudioCombo", "RdpKeysCombo", "FormName"];
         string[] ssh = ["ProtocolCombo", "TargetField", "UserField", "UserModeCombo", "AuthCombo", "TerminalCombo", "FontCombo", "FormName"];
 

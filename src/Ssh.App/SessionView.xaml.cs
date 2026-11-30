@@ -109,6 +109,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private CancellationTokenSource? _connectCancel;
     private bool _passphraseMode;
     private bool _disposed;
+    private ConnectDialog? _dialog;
+
+    /// <summary>The window the form's dialog is owned by; set before a pending view is shown.</summary>
+    internal Window? OwnerWindow { get; set; }
+
+    /// <summary>True while the form is in its modal dialog (not in the tab).</summary>
+    internal bool IsFormShown => _dialog is not null;
+
+    /// <summary>The dialog was closed by Escape, × or Cancel; the owner decides what that means.</summary>
+    internal event Action? FormCancelled;
 
     // The prompt bar's secret mode (Task 3): the field is never the form's.
     private bool _barSecretOpen;
@@ -223,7 +233,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         TargetField.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, SplitTargetField);
         TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdateForwardsExposure()));
         KeyPathField.ItemsSource = _keys;
-        ShowConnectScreen();
+        ConnectScreen.Visibility = Visibility.Collapsed;
+        TerminalCard.Visibility = Visibility.Collapsed;
+        RdpCard.Visibility = Visibility.Collapsed;
         UpdateAgentForwardingState();
     }
 
@@ -1030,7 +1042,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private static string linkedTarget(string target) => target;
 
-    /// <summary>The connect screen, whenever the tab is not connected.</summary>
+    /// <summary>The connect form, in its modal dialog whenever the tab is not connected.</summary>
     private void ShowConnectScreen()
     {
         if (IsConnected || _connecting)
@@ -1040,20 +1052,94 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         TerminalCard.Visibility = Visibility.Collapsed;
         RdpCard.Visibility = Visibility.Collapsed;
-        ConnectScreen.Visibility = Visibility.Visible;
-        LoadSavedSessions();
+        ShowForm();
     }
+
+    /// <summary>
+    /// Re-parents the tab's existing form into a modal dialog over the window
+    /// (design 10). The fields and handlers stay valid: they are the same
+    /// elements, with a different parent.
+    /// </summary>
+    internal void ShowForm()
+    {
+        if (_dialog is { } already)
+        {
+            already.Activate();
+            return;
+        }
+
+        Window? owner = OwnerWindow ?? Window.GetWindow(this);
+        if (owner is null)
+        {
+            ConnectScreen.Visibility = Visibility.Visible;
+            return;
+        }
+
+        LoadSavedSessions();
+        if (ConnectScreen.Parent is Panel parent)
+        {
+            parent.Children.Remove(ConnectScreen);
+        }
+
+        ConnectScreen.Visibility = Visibility.Visible;
+        var dialog = new ConnectDialog(owner, ConnectScreen, FormTitle.Text);
+        dialog.Cancelled += OnDialogCancelled;
+        _dialog = dialog;
+        dialog.ShowOver();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (IsFormShown && !_disposed)
+            {
+                (FormName.Text.Trim().Length == 0 ? (Control)TargetField : FormName).Focus();
+            }
+        });
+    }
+
+    /// <summary>Takes the form back out of the dialog and hides it in the tab's surface.</summary>
+    internal void HideForm()
+    {
+        ConnectDialog? dialog = _dialog;
+        _dialog = null;
+        if (dialog is not null)
+        {
+            dialog.Cancelled -= OnDialogCancelled;
+            dialog.CloseForm();
+        }
+
+        if (ConnectScreen.Parent is null)
+        {
+            Surface.Children.Insert(0, ConnectScreen);
+        }
+
+        ConnectScreen.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnDialogCancelled()
+    {
+        HideForm();
+        FormCancelled?.Invoke();
+    }
+
+    private void CancelDialog_Click(object sender, RoutedEventArgs e) => _dialog?.RequestCancel();
 
     private void ShowTerminalSurface()
     {
-        ConnectScreen.Visibility = Visibility.Collapsed;
+        if (_dialog is null)
+        {
+            ConnectScreen.Visibility = Visibility.Collapsed;
+        }
+
         RdpCard.Visibility = Visibility.Collapsed;
         TerminalCard.Visibility = Visibility.Visible;
     }
 
     private void ShowRdpSurface(RdpView view)
     {
-        ConnectScreen.Visibility = Visibility.Collapsed;
+        if (_dialog is null)
+        {
+            ConnectScreen.Visibility = Visibility.Collapsed;
+        }
+
         TerminalCard.Visibility = Visibility.Collapsed;
         RdpHost.Content = view;
         RdpCard.Visibility = Visibility.Visible;
@@ -1117,6 +1203,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         RdpAudioCombo.SelectedIndex = (int)session.Rdp.Audio;
         RdpKeysCombo.SelectedIndex = (int)session.Rdp.Keys;
         FormTitle.Text = session.Name.Length > 0 ? session.CardName : "new connection";
+        _dialog?.SetTitle(FormTitle.Text);
         FormName.Text = session.Name;
         FormFolder.Text = session.Folder;
         TargetField.Text = session.Host;
@@ -1179,6 +1266,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         LoadSavedSessions();
         ApplySavedSession(_savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase))
             ?? session);
+        ShowForm();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             FormName.Focus();
@@ -1192,6 +1280,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         LoadSavedSessions();
         ClearForm();
         FormFolder.Text = folder;
+        ShowForm();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => TargetField.Focus());
     }
 
@@ -1732,6 +1821,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public void DisposeSession()
     {
         _disposed = true;
+        HideForm();
         _barSecret = null;
         _barSaveSecret = null;
 
