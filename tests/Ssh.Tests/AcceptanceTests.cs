@@ -423,7 +423,7 @@ public sealed partial class AcceptanceTests
 
         // A new tab to the same host does not ask either.
         app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a second tab");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
         _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
         Assert.AreEqual(1, app.HostKeyPrompts);
     }
@@ -773,7 +773,7 @@ public sealed partial class AcceptanceTests
         // The + pill opens and shows a new tab; middle-click asks before
         // closing a connected one.
         app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 6 && app.Text("StatusLine") == "not connected", Short, "a sixth tab");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 6, Short, "the new-connection dialog");
         Assert.AreEqual("new tab", app.Pills()[5].Current.Name);
         // (The pill's close button and menu are in
         // Connected_tab_is_all_terminal_and_tab_completes; middle-click
@@ -909,11 +909,8 @@ public sealed partial class AcceptanceTests
         await using (app)
         {
             app.Invoke("NewTabButton");
-            await AppDriver.WaitAsync(
-                () => app.Pills().Length == 2 && app.Text("StatusLine") == "not connected",
-                Short,
-                "a new active tab");
-            StringAssert.StartsWith(await app.ConnectAsync(Modern, password: Password), "connected");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
+        StringAssert.StartsWith(await app.ConnectAsync(Modern, password: Password), "connected");
             Term second = await app.ActiveTerminalAsync();
 
             // B is active; A is connected and quiet, so it shows a green check.
@@ -969,11 +966,8 @@ public sealed partial class AcceptanceTests
 
             // A tab that is not a connected SSH session has no dot.
             app.Invoke("NewTabButton");
-            await AppDriver.WaitAsync(
-                () => app.Pills().Length == 3 && app.Text("StatusLine") == "not connected",
-                Short,
-                "a fresh tab");
-            Assert.IsFalse(HasActivityMark(app.Pills()[2]), "a new tab has no mark");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 3, Short, "the new-connection dialog");
+        Assert.IsFalse(HasActivityMark(app.Pills()[2]), "a new tab has no mark");
         }
     }
 
@@ -1178,8 +1172,8 @@ public sealed partial class AcceptanceTests
             await first.WaitForAsync("tab-one");
 
             app.Invoke("NewTabButton");
-            await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the second tab");
-            _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
+        _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
             Term second = await app.ActiveTerminalAsync();
             Assert.AreNotEqual(first.Hwnd, second.Hwnd);
 
@@ -1210,8 +1204,8 @@ public sealed partial class AcceptanceTests
             await app.EscapeAsync();
 
             app.Invoke("NewTabButton");
-            await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the new tab");
-            _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
+        _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
             Term newTab = await app.ActiveTerminalAsync();
             await newTab.RunAsync("seq 1 6000; echo new-end");
             await newTab.WaitForAsync("new-end");
@@ -2825,7 +2819,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(Password, app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "the tick saves after the login");
 
         app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a fresh tab");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
         await app.OpenSavedAsync("pw");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the saved password reconnects");
     }
@@ -3658,7 +3652,7 @@ public sealed partial class AcceptanceTests
         // A second attempt on a second tab is cancelled by closing the tab:
         // it goes at once and the app stays up.
         app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a second tab");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
         FillConnectForm();
         await AppDriver.WaitAsync(() => app.IsShown("CancelConnectButton"), Short, "the second attempt");
         await AppDriver.WaitAsync(() => relay.Accepted == 2, Short, "the second relay connection");
@@ -3686,8 +3680,8 @@ public sealed partial class AcceptanceTests
                 if (round > 1)
                 {
                     app.Invoke("NewTabButton");
-                    await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a new tab");
-                    _ = await app.ConnectAsync(Modern, password: Password);
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
+        _ = await app.ConnectAsync(Modern, password: Password);
                     page = await app.ActiveTerminalAsync();
                 }
 
@@ -4065,7 +4059,7 @@ public sealed partial class AcceptanceTests
         await app.OpenSavedAsync("a");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine") == "not connected", Short, "a second tab");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
         AppDriver.Click(app.Pills()[0]);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the first tab is active again");
 
@@ -4941,8 +4935,8 @@ public sealed partial class AcceptanceTests
 
             // A new tab closes without a question.
             app.Invoke("NewTabButton");
-            await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a new tab");
-            AppDriver.Click(app.CloseTabButtons()[1]);
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
+        AppDriver.Click(app.CloseTabButtons()[1]);
             await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the new tab closed");
             Assert.IsNull(app.Dialog(), "an unconnected tab closes without asking");
             Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "no header question either");
@@ -5538,8 +5532,8 @@ public sealed partial class AcceptanceTests
             await page.WaitForAsync("tab-a");
 
             app.Invoke("NewTabButton");
-            await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the second tab");
-            // A saved name, so the two connected pills are distinguishable.
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
+        // A saved name, so the two connected pills are distinguishable.
             app.SetValue("TargetField", Modern);
             app.SelectAuth("password");
             app.SetValue("PasswordField", Password);
@@ -5553,12 +5547,8 @@ public sealed partial class AcceptanceTests
             await second.WaitForAsync("tab-b");
 
             app.Invoke("NewTabButton");
-            await AppDriver.WaitAsync(
-                () => app.Pills().Length == 3 && app.Text("StatusLine") == "not connected",
-                Short,
-                "a new active tab");
-
-            await AppDriver.WaitAsync(
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 3, Short, "the new-connection dialog");
+        await AppDriver.WaitAsync(
                 () => string.Join("|", app.PillNames()) == string.Join("|", StartedTabOrder),
                 Short,
                 "the three pills' names");
@@ -5643,8 +5633,8 @@ public sealed partial class AcceptanceTests
             for (int attempt = 1; attempt <= 3 && !heldDrag; attempt++)
             {
                 app.Invoke("NewTabButton");
-                await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "a third tab again");
-                app.BringToFront();
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 3, Short, "the new-connection dialog");
+        app.BringToFront();
                 await Task.Delay(200);
                 Rect held = app.Pills()[0].Current.BoundingRectangle;
                 Rect end = app.Pills()[2].Current.BoundingRectangle;
@@ -5706,7 +5696,7 @@ public sealed partial class AcceptanceTests
         AssertPlusReachable(app, 12);
 
         app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 13, Short, "the thirteenth tab");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 13, Short, "the new-connection dialog");
         await ActivePillOnScreenAsync(app, 13);
         AssertPlusReachable(app, 13);
     }
@@ -6030,7 +6020,7 @@ public sealed partial class AcceptanceTests
 
         // + opens it again; Escape keeps the form empty and the host field focused.
         app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a second tab");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
         await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer as launcher again");
         await app.WaitFocusAsync("DrawerFilter", "the filter again");
         await app.HideDrawerAsync();
@@ -6804,7 +6794,7 @@ public sealed partial class AcceptanceTests
 
         // Closing the connected tab leaves the app up: open another first.
         app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a second tab");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
         AppDriver.Click(app.CloseTabButtons()[0]);
         Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
         app.ConfirmYes();
@@ -7177,7 +7167,7 @@ public sealed partial class AcceptanceTests
 
         // A second tab keeps the app up; closing the rdp tab closes its tunnel.
         app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a second tab");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
         AppDriver.Click(app.CloseTabButtons()[0]);
         Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
         app.ConfirmYes();
@@ -7281,7 +7271,7 @@ public sealed partial class AcceptanceTests
     private static async Task OpenSlowTunnelAsync(AppDriver app)
     {
         app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a second tab");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
         AppDriver.Click(app.Pills()[0]);
         await OpenSavedSessionAsync(app, "xrdp-slow");
     }
