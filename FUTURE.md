@@ -64,7 +64,7 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
 - **Open links in full-screen programs that use the mouse (weechat, mc,
   htop).** Today `Ctrl`+click opens an `http(s)` link only while no program
-  tracks the mouse. That is by design (PLAN.md 8, "Links": "A program
+  tracks the mouse. That is by design (PLAN.md 6, "Links": "A program
   tracking the mouse keeps its clicks, `Ctrl` included"), and
   `Ctrl_click_opens_a_link_and_nothing_else` asserts it. WeeChat turns on
   mouse tracking, so its links can't be opened at all. `Shift` bypasses
