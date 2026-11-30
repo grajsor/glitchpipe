@@ -140,7 +140,7 @@ public sealed partial class AcceptanceTests
     /// <summary>
     /// The fixture is a service for the whole class: starting it once is enough,
     /// and every test still fails if it cannot connect. Only
-    /// <see cref="StopFixture"/>/<see cref="StartFixture"/> change it.
+    /// <see cref="StopFixture"/>/<see cref="StartFixtureAsync"/> change it.
     /// </summary>
     private static void EnsureFixture()
     {
@@ -172,7 +172,7 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    /// <summary>Stops the fixture for a test that proves the server going away; <see cref="StartFixture"/> must follow.</summary>
+    /// <summary>Stops the fixture for a test that proves the server going away; <see cref="StartFixtureAsync"/> must follow.</summary>
     private void StopFixture()
     {
         lock (FixtureGate)
@@ -183,11 +183,58 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    private static void StartFixture()
+    /// <summary>
+    /// Starts the fixture and waits until its modern sshd actually answers with
+    /// an SSH banner. up.sh returns while the daemons are still settling (the
+    /// modern log can show a kex closed by the restarting sshd), so a client that
+    /// reconnects immediately can lose the race; the reconnect tests did.
+    /// </summary>
+    private static async Task StartFixtureAsync()
     {
         lock (FixtureGate)
         {
             StringAssert.Contains(Fixture("up.sh"), "fixture is up");
+        }
+
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                try
+                {
+                    using var client = new System.Net.Sockets.TcpClient();
+                    if (!client.ConnectAsync(FixtureHost.Address, 2222).Wait(TimeSpan.FromMilliseconds(500)) ||
+                        !client.Connected)
+                    {
+                        return false;
+                    }
+
+                    client.ReceiveTimeout = 500;
+                    using System.Net.Sockets.NetworkStream stream = client.GetStream();
+                    byte[] banner = new byte[7];
+                    int read = 0;
+                    while (read < banner.Length)
+                    {
+                        int got = stream.Read(banner, read, banner.Length - read);
+                        if (got <= 0)
+                        {
+                            return false;
+                        }
+
+                        read += got;
+                    }
+
+                    return System.Text.Encoding.ASCII.GetString(banner).StartsWith("SSH-2.0", StringComparison.Ordinal);
+                }
+                catch (Exception ex) when (ex is System.Net.Sockets.SocketException or AggregateException or IOException)
+                {
+                    return false;
+                }
+            },
+            TimeSpan.FromSeconds(15),
+            "the fixture's sshd to answer after a restart");
+
+        lock (FixtureGate)
+        {
             fixtureUp = true;
         }
     }
@@ -765,7 +812,7 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            StartFixture();
+            await StartFixtureAsync();
         }
 
         // Reconnecting one tab leaves the others closed. The password is asked
@@ -3427,7 +3474,7 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            StartFixture();
+            await StartFixtureAsync();
         }
 
         await term.TypeAsync("r");
@@ -3584,7 +3631,7 @@ public sealed partial class AcceptanceTests
             await app.WaitFocusAsync("PromptSecret", "the passphrase bar's field has the focus");
 
             app.SetValue("PromptSecret", "fixture-passphrase");
-            StartFixture();
+            await StartFixtureAsync();
             await app.KeyAsync(0x0D);
             await AppDriver.WaitAsync(
                 () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
@@ -3593,7 +3640,7 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            StartFixture();
+            await StartFixtureAsync();
         }
     }
 
@@ -3632,12 +3679,12 @@ public sealed partial class AcceptanceTests
             await app.WaitFocusAsync("ProxyPasswordField", "the proxy password field has the focus");
 
             app.SetValue("ProxyPasswordField", "proxy-pw");
-            StartFixture();
+            await StartFixtureAsync();
             StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
         }
         finally
         {
-            StartFixture();
+            await StartFixtureAsync();
         }
     }
 
