@@ -27,4 +27,14 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   plan written after HARDENING (not added there: that round was already
   running).
 
+- **Order the sessions yourself in the drawer, with auto-sort on/off.** Today
+  the drawer always sorts sessions and folders by name, ignoring case
+  (`SessionTree.cs:59, 69, 148`); dragging only moves a session between
+  folders (`Drawer_drags_sessions_between_folders`). Idea: an `auto-sort`
+  switch, on by default (today's behaviour); off, the drawer keeps the order
+  you give it: drag a session or a folder up or down to place it, and the
+  order is saved in `sessions.json`. Also look at organising more generally
+  (moving several sessions at once, folder order, where new and imported
+  sessions land). Raised by the user on 2026-11-30.
+
 ## Questions
