@@ -777,10 +777,11 @@
         </Setter>
     </Style>
 
-    <!-- A checkbox row: at the value edge, one row high. -->
+    <!-- A checkbox row: at the value edge, 26 apart, tighter than a field row's
+         33 so a group of boxes reads as one group (the user, 2026-11-30). -->
     <Style x:Key="FormCheck" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
-        <Setter Property="Margin" Value="144,3,0,3" />
-        <Setter Property="MinHeight" Value="27" />
+        <Setter Property="Margin" Value="144,2,0,2" />
+        <Setter Property="MinHeight" Value="22" />
         <Setter Property="HorizontalAlignment" Value="Left" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>

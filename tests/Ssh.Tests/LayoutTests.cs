@@ -23,6 +23,10 @@ public sealed class LayoutTests
     private const double Choice = 200;
     private const double Name = 336;
     private const double Line = 592;
+
+    // A checkbox row is tighter than a field row (the user, 2026-11-30: the
+    // four rdp boxes "close together", between the old 19 and a field row's 33).
+    private const double CheckRow = 26;
     private static readonly TimeSpan Short = TimeSpan.FromSeconds(10);
 
     private string _directory = string.Empty;
@@ -186,7 +190,7 @@ public sealed class LayoutTests
         for (int i = 1; i < boxes.Length; i++)
         {
             double gap = (Bounds(app, boxes[i]).Top - Bounds(app, boxes[i - 1]).Top) / Scale(app);
-            Assert.AreEqual(row, gap, 1, $"{boxes[i]} is one form row below {boxes[i - 1]}");
+            Assert.AreEqual(CheckRow, gap, 1, $"{boxes[i]} is one checkbox row below {boxes[i - 1]}");
         }
 
         AssertSameWidth(app, Choice, "RdpAudioCombo", "RdpKeysCombo");
@@ -210,7 +214,7 @@ public sealed class LayoutTests
             double[] tops = [.. rows.Select(id => Bounds(app, id).Top / Scale(app)).Order()];
             for (int i = 1; i < tops.Length; i++)
             {
-                Assert.IsTrue(tops[i] - tops[i - 1] >= row - 1, $"{protocol}: no row closer than one row ({row:0.#}) to the one above: {string.Join(", ", tops.Select(top => top.ToString("0.#", CultureInfo.InvariantCulture)))}");
+                Assert.IsTrue(tops[i] - tops[i - 1] >= CheckRow - 1, $"{protocol}: no row closer than a checkbox row ({CheckRow}) to the one above: {string.Join(", ", tops.Select(top => top.ToString("0.#", CultureInfo.InvariantCulture)))}");
             }
         }
     }
