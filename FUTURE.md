@@ -62,6 +62,29 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
   Raised by the user on 2026-11-30.
 
+- **Open links in full-screen programs that use the mouse (weechat, mc,
+  htop).** Today `Ctrl`+click opens an `http(s)` link only while no program
+  tracks the mouse. That is by design (PLAN.md 8, "Links": "A program
+  tracking the mouse keeps its clicks, `Ctrl` included"), and
+  `Ctrl_click_opens_a_link_and_nothing_else` asserts it. WeeChat turns on
+  mouse tracking, so its links can't be opened at all. `Shift` bypasses
+  tracking for selection, but `Shift`+`Ctrl`+click is excluded from the link
+  check (`SessionView.xaml.cs`, `FilterTerminalMessage`: tracking is checked
+  first, then the link with `!shift`).
+  - **Idea:** `Ctrl`+`Shift`+click opens a link even while a program tracks
+    the mouse, as `Shift` already means "the terminal's, not the
+    program's". This is close to Windows Terminal, where `Shift` overrides
+    mouse mode.
+  - **To settle when picked up:**
+    - whether plain `Ctrl`+click should win over tracking instead, as some
+      terminals do, at the cost of programs that use `Ctrl`+click;
+    - whether weechat's own URL handling (e.g. buffers that wrap or cut a
+      long URL across lines) still gives the terminal a whole URL to detect;
+    - the test: a tracking program keeps a plain `Ctrl`+click, and
+      `Ctrl`+`Shift`+click opens the link.
+
+  Raised by the user on 2026-11-30.
+
 ## Questions
 
 ## Done
