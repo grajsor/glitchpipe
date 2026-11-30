@@ -5817,7 +5817,10 @@ public sealed partial class AcceptanceTests
             await page.WaitForAsync("tab-a");
 
             app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
+        await AppDriver.WaitAsync(
+            () => app.Find("ConnectDialog") is not null && app.Pills().Length == 1,
+            Short,
+            "the dialog from + with one tab");
         // A saved name, so the two connected pills are distinguishable.
             app.SetValue("TargetField", Modern);
             app.SelectAuth("password");
@@ -7415,10 +7418,13 @@ public sealed partial class AcceptanceTests
         // The control starts only after the app has a password, so its
         // certificate dialog proves the domain user's saved password was found.
         await AppDriver.WaitAsync(
-            () => app.Dialog() is not null || app.Text("MessageLine") == "enter password",
+            () => app.Dialog() is not null ||
+            app.Text("MessageLine") == "enter password" ||
+            app.Text("StatusLine") == "enter password",
             Short,
             "the rdp certificate dialog without the password question");
-        Assert.AreNotEqual("enter password", app.Text("MessageLine"),
+        Assert.IsFalse(
+            app.Text("MessageLine") == "enter password" || app.Text("StatusLine") == "enter password",
             "a domain user's saved password is found");
         await app.AnswerRdpCertificateAsync(Short);
 
@@ -7467,10 +7473,13 @@ public sealed partial class AcceptanceTests
 
         await using AppDriver app = await StartAsync();
         await AppDriver.WaitAsync(
-            () => app.Dialog() is not null || app.Text("MessageLine") == "enter password",
+            () => app.Dialog() is not null ||
+            app.Text("MessageLine") == "enter password" ||
+            app.Text("StatusLine") == "enter password",
             TimeSpan.FromSeconds(30),
             "the startup session's certificate dialog");
-        Assert.AreNotEqual("enter password", app.Text("MessageLine"),
+        Assert.IsFalse(
+            app.Text("MessageLine") == "enter password" || app.Text("StatusLine") == "enter password",
             "the startup domain session found its saved password");
         await app.AnswerRdpCertificateAsync(Short);
 
