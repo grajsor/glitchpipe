@@ -612,6 +612,7 @@ saved sessions and the fixture, written to `documentation/images/`).
 | `SSH_ECHO_TRACE=<file>` | appends the time from sending a key to the terminal having parsed its echo, in ms |
 | `SSH_TRACE_BINDINGS=<file>` | WPF data-binding warnings |
 | `Ssh.App.exe --screenshot <png> [--size WxH]` | renders the window to a PNG and exits |
+| `SSH_CATALOGUE_OUT=<folder>` with `SSH_ACCEPTANCE=1` | `dotnet test --filter TestCategory=Catalogue` renders every screen and state of `SSH_ACCEPTANCE_EXE` (made-up sessions, each window and popup captured by its handle) to `<n>-<state>.png`; a form is shot at its top (`-a`) and scrolled to its bottom (`-b`). Every UI change is looked at through it |
 
 ### Hangs
 

@@ -1,0 +1,302 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Ssh.Tests;
+
+/// <summary>
+/// The screen catalogue (UI redo design 8): every screen and state of the real
+/// exe, with made-up sessions, rendered to PNGs in SSH_CATALOGUE_OUT. Each
+/// window is captured by its handle, so popups (menus, the drawer, cards) are
+/// in the picture and nothing depends on what is on screen. Only with
+/// SSH_ACCEPTANCE=1 and SSH_CATALOGUE_OUT set.
+/// </summary>
+[TestClass]
+[TestCategory("Catalogue")]
+public sealed class Catalogue
+{
+    private static string Out => Environment.GetEnvironmentVariable("SSH_CATALOGUE_OUT") ?? string.Empty;
+
+    /// <summary>The sessions every catalogue and layout run starts with.</summary>
+    internal static string SessionsJson() => JsonSerializer.Serialize(new
+    {
+        version = 2,
+        sessions = new object[]
+        {
+            new { name = "WinCI-PF", folder = "CI", host = "BUILD_VM_HOST", port = 22, user = "test", auth = "password", forwards = "L 4096:127.0.0.1:4096\nR 0.0.0.0:9000:127.0.0.1:22" },
+            new { name = "home.host.test ++ home-PC (office)", folder = "home", host = "home.host.test", port = 22, user = "bmr", auth = "key" },
+            new { name = "198.51.100.22 ++ nas-storage", folder = "home", host = "198.51.100.22", port = 22, user = "admin", auth = "password" },
+            new { name = "pi5.local", folder = "home", host = "pi5.local", port = 22, user = "pi", auth = "key" },
+            new { name = "ARM-Oracle ARKO", folder = "work", host = "10.0.0.1", port = 2222, user = "opc", auth = "key", keyPath = "~/.ssh/id_ed25519" },
+            new { name = "winvm", folder = "work", host = "RDP_VM_HOST", port = 3389, user = "test", auth = "password", protocol = "rdp" },
+        },
+    });
+
+    [TestMethod]
+    public async Task Screens()
+    {
+        if (Environment.GetEnvironmentVariable("SSH_ACCEPTANCE") != "1" || Out.Length == 0)
+        {
+            Assert.Inconclusive("set SSH_ACCEPTANCE=1 and SSH_CATALOGUE_OUT to render the screen catalogue");
+        }
+
+        Directory.CreateDirectory(Out);
+        string exe = Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_EXE") is { Length: > 0 } published
+            ? published
+            : throw new InvalidOperationException("SSH_ACCEPTANCE_EXE is not set");
+        string directory = Path.Combine(Path.GetTempPath(), "ssh-catalogue-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "sessions.json"), SessionsJson());
+        try
+        {
+            await using AppDriver app = await AppDriver.StartAsync(exe, directory);
+            app.Resize(1100, 900);
+            await app.HideDrawerAsync();
+            await Task.Delay(300);
+            Shot(app, "01-new-form");
+
+            app.Invoke("AdvancedButton");
+            await AppDriver.WaitAsync(() => app.IsShown("JumpCombo"), TimeSpan.FromSeconds(5), "the advanced options");
+            await TwoShotsAsync(app, "02-new-advanced");
+
+            await app.EditSavedAsync("WinCI-PF");
+            await ShowAdvancedAsync(app);
+            await TwoShotsAsync(app, "03-ssh-edit");
+
+            await app.EditSavedAsync("winvm");
+            await ShowAdvancedAsync(app);
+            await TwoShotsAsync(app, "05-rdp-edit");
+
+            await app.OpenSettingsAsync();
+            await Task.Delay(400);
+            Shot(app, "06-settings");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), TimeSpan.FromSeconds(5), "the settings card closed");
+
+            await app.ShowDrawerAsync();
+            await Task.Delay(400);
+            Shot(app, "07-drawer");
+            await app.HideDrawerAsync();
+
+            app.Invoke("TabMenuButton");
+            await Task.Delay(500);
+            Shot(app, "08-tab-menu");
+            await app.EscapeAsync();
+            await Task.Delay(300);
+
+            AutomationElement pill = app.Window.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill"));
+            await app.OpenContextMenuAsync(pill);
+            await Task.Delay(500);
+            Shot(app, "09-pill-menu");
+            await app.EscapeAsync();
+            await Task.Delay(300);
+
+            await app.OpenImportAsync();
+            await Task.Delay(400);
+            Shot(app, "10-import");
+            app.Invoke("ImportCancelButton");
+            await AppDriver.WaitAsync(() => !app.IsShown("ImportSheet"), TimeSpan.FromSeconds(5), "the import sheet closed");
+
+            await app.OpenExportAsync();
+            await Task.Delay(400);
+            Shot(app, "11-export");
+            app.Invoke("ExportCancelButton");
+            await AppDriver.WaitAsync(() => !app.IsShown("ExportSheet"), TimeSpan.FromSeconds(5), "the export sheet closed");
+
+            await app.EditSavedAsync("WinCI-PF");
+            await ShowAdvancedAsync(app);
+            app.Resize(900, 520);
+            await Task.Delay(400);
+            await TwoShotsAsync(app, "12-smallest-window");
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException)
+            {
+                // The app may still hold a file for a moment; the folder is in %TEMP%.
+            }
+        }
+    }
+
+    /// <summary>
+    /// The main window and every other visible window of the app (menus, the
+    /// drawer and cards are popup windows), each captured with PrintWindow and
+    /// laid out where it sits on screen, into one PNG at <paramref name="path"/>.
+    /// </summary>
+    internal static void CatalogueShot(AppDriver app, string path)
+    {
+        var main = new IntPtr(app.Window.Current.NativeWindowHandle);
+        uint process = (uint)app.Window.Current.ProcessId;
+        var windows = new List<IntPtr> { main };
+        _ = EnumWindows(
+            (window, state) =>
+            {
+                _ = GetWindowThreadProcessId(window, out uint owner);
+                if (owner == process && window != main && IsWindowVisible(window))
+                {
+                    windows.Add(window);
+                }
+
+                return true;
+            },
+            IntPtr.Zero);
+
+        _ = GetWindowRect(main, out NativeRect origin);
+        var visual = new DrawingVisual();
+        using (DrawingContext drawing = visual.RenderOpen())
+        {
+            drawing.DrawRectangle(Brushes.Black, null, new Rect(0, 0, origin.Right - origin.Left, origin.Bottom - origin.Top));
+            foreach (IntPtr window in windows)
+            {
+                if (Print(window) is not { } image)
+                {
+                    continue;
+                }
+
+                _ = GetWindowRect(window, out NativeRect at);
+                drawing.DrawImage(image, new Rect(at.Left - origin.Left, at.Top - origin.Top, image.PixelWidth, image.PixelHeight));
+            }
+        }
+
+        var bitmap = new RenderTargetBitmap(origin.Right - origin.Left, origin.Bottom - origin.Top, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using FileStream file = File.Create(path);
+        encoder.Save(file);
+    }
+
+    private static void Shot(AppDriver app, string name) => CatalogueShot(app, Path.Combine(Out, name + ".png"));
+
+    private static async Task ShowAdvancedAsync(AppDriver app)
+    {
+        if (!app.IsShown("JumpCombo"))
+        {
+            app.Invoke("AdvancedButton");
+            await AppDriver.WaitAsync(() => app.IsShown("JumpCombo"), TimeSpan.FromSeconds(5), "the advanced options");
+        }
+    }
+
+    /// <summary>The form scrolled to its top (<c>-a</c>) and to its bottom (<c>-b</c>).</summary>
+    private static async Task TwoShotsAsync(AppDriver app, string name)
+    {
+        await ScrollFormAsync(app, 0);
+        Shot(app, name + "-a");
+        await ScrollFormAsync(app, 100);
+        Shot(app, name + "-b");
+        await ScrollFormAsync(app, 0);
+    }
+
+    /// <summary>Scrolls the connect form's own scroll area: the nearest scrollable ancestor of <c>FormName</c>.</summary>
+    private static async Task ScrollFormAsync(AppDriver app, double percent)
+    {
+        AutomationElement? current = app.Window.FindFirst(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "FormName"));
+        while (current is not null)
+        {
+            if (current.GetCurrentPropertyValue(AutomationElement.IsScrollPatternAvailableProperty) is true)
+            {
+                var scroll = (ScrollPattern)current.GetCurrentPattern(ScrollPattern.Pattern);
+                // A text box has a scroll pattern of its own: the form's is the
+                // first ancestor that scrolls vertically.
+                if (scroll.Current.VerticallyScrollable)
+                {
+                    scroll.SetScrollPercent(ScrollPattern.NoScroll, percent);
+                    break;
+                }
+            }
+
+            current = TreeWalker.RawViewWalker.GetParent(current);
+        }
+
+        await Task.Delay(300);
+    }
+
+    private static BitmapSource? Print(IntPtr window)
+    {
+        _ = GetWindowRect(window, out NativeRect rect);
+        int width = rect.Right - rect.Left;
+        int height = rect.Bottom - rect.Top;
+        if (width <= 0 || height <= 0)
+        {
+            return null;
+        }
+
+        IntPtr screen = GetDC(IntPtr.Zero);
+        IntPtr memory = CreateCompatibleDC(screen);
+        IntPtr bitmap = CreateCompatibleBitmap(screen, width, height);
+        IntPtr old = SelectObject(memory, bitmap);
+        _ = PrintWindow(window, memory, 2);
+        _ = SelectObject(memory, old);
+        BitmapSource source = Imaging.CreateBitmapSourceFromHBitmap(bitmap, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+        source.Freeze();
+        _ = DeleteObject(bitmap);
+        _ = DeleteDC(memory);
+        _ = ReleaseDC(IntPtr.Zero, screen);
+        return source;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    private delegate bool EnumWindowProc(IntPtr window, IntPtr parameter);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumWindows(EnumWindowProc callback, IntPtr parameter);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr window);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr window, IntPtr dc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr dc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int width, int height);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr dc, IntPtr gdiObject);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteObject(IntPtr gdiObject);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteDC(IntPtr dc);
+}
