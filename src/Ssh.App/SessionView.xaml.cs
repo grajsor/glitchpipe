@@ -1159,6 +1159,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         ConnectScreen.Visibility = Visibility.Visible;
+        FormTitle.Visibility = Visibility.Collapsed;
         var dialog = new ConnectDialog(owner, ConnectScreen, FormTitle.Text);
         dialog.Cancelled += OnDialogCancelled;
         _dialog = dialog;
@@ -1188,6 +1189,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             Surface.Children.Insert(0, ConnectScreen);
         }
 
+        FormTitle.Visibility = Visibility.Visible;
         ConnectScreen.Visibility = Visibility.Collapsed;
     }
 

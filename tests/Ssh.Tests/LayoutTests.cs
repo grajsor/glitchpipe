@@ -80,6 +80,7 @@ public sealed class LayoutTests
         Assert.AreEqual(main.Left + (main.Width / 2), dialogBounds.Left + (dialogBounds.Width / 2), 2 * scale, "centred on the main window");
         Assert.IsTrue(dialogBounds.Top >= main.Top && dialogBounds.Bottom <= main.Bottom, $"the dialog is inside the main window: {dialogBounds} in {main}");
         Assert.AreEqual("new connection", app.Text("ConnectDialogTitle"), "the dialog's title");
+        Assert.IsFalse(app.IsShown("FormTitle"), "the form's own title is hidden in the dialog");
         Assert.IsFalse(app.Window.Current.IsEnabled, "the main window takes no input while the dialog is open");
 
         await app.EscapeAsync();
