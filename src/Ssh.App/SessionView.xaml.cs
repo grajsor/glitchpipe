@@ -2419,16 +2419,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return false;
             }
 
-            // The connect screen comes back first: the field asked for must be
-            // shown before it can take the focus.
-            ShowConnectScreen();
-            if (!IsFormShown)
-            {
-                // No dialog was open: the tab ends with the reason on the status line.
-                EndWithoutDialog(ex.Message);
-                return false;
-            }
-
+            // A session opened outside the form asks for the refused password or
+            // the refused key's password in the status bar, before the tab could
+            // be ended underneath it.
             if (!_connectFromForm && auth.Kind == AuthKind.Password &&
                 ex.Message.StartsWith("authentication failed", StringComparison.Ordinal))
             {
@@ -2454,6 +2447,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                     canSave,
                     canSave ? CredentialTargetOf(_linkedSession!) : null,
                     () => _ = ConnectAsync());
+                return false;
+            }
+
+            // The connect screen comes back first: the field asked for must be
+            // shown before it can take the focus.
+            ShowConnectScreen();
+            if (!IsFormShown)
+            {
+                // No dialog was open: the tab ends with the reason on the status line.
+                EndWithoutDialog(ex.Message);
                 return false;
             }
 

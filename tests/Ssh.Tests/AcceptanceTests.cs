@@ -2483,6 +2483,11 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(sawDialog, "no dialog for a failed startup tab");
         Assert.AreEqual(2, app.Pills().Length, "both startup tabs");
         Assert.IsTrue(app.Pills()[1].Current.ItemStatus.Contains("failed", StringComparison.Ordinal), "the bad tab is failed");
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the good startup tab is connected");
 
         AppDriver.Click(app.Pills()[1]);
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the failed tab's links");
@@ -8007,6 +8012,42 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestMethod]
+    public async Task A_refused_saved_password_on_open_asks_in_the_bar()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        await using AppDriver app = await StartAsync();
+        File.WriteAllText(app.SessionsPath, OneSession("pw", "sshtest", "password"));
+        AppDriver.SavePasswordFor(_directory, $"sshtest@{FixtureHost.Address}:2222", "definitely-wrong");
+        await app.OpenSavedAsync("pw");
+
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the password bar");
+        StringAssert.Contains(app.Text("SecretLabel"), "password for");
+        Assert.IsFalse(app.Find("ConnectDialog") is not null, "no dialog for the opened session");
+        StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "asks", "the pill says asks");
+
+        app.SetValue("PromptSecret", Password);
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the right password connects");
+    }
+
+    [TestMethod]
+    public async Task A_refused_key_on_open_asks_the_password_in_the_bar()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        await using AppDriver app = await StartAsync();
+        File.WriteAllText(app.SessionsPath, OneSession("refused", "sshtest", "key", Out("host_ed25519")));
+        await app.OpenSavedAsync("refused");
+
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the refused key's password bar");
+        StringAssert.Contains(app.Text("SecretLabel"), "password for");
+        Assert.IsFalse(app.Find("ConnectDialog") is not null, "no dialog for the opened session");
+        StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "asks", "the pill says asks");
+
+        app.SetValue("PromptSecret", Password);
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password connects");
+    }
     [TestMethod]
     public async Task Connect_form_key_field_lists_default_and_keys()
     {
