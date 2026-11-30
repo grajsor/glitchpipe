@@ -2213,7 +2213,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 ShowAdvanced(true);
                 ShowMessage(jumpError, "Bad");
-                JumpCombo.Focus();
+                ShowConnectScreen();
+                if (IsFormShown)
+                {
+                    JumpCombo.Focus();
+                }
+
                 return false;
             }
         }
@@ -2305,16 +2310,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             PathKind kind = PathKinds.Of(auth.KeyPath);
             if (kind == PathKind.Device)
             {
-                ShowConnectScreen();
                 ShowMessage($"key path not supported: {auth.KeyPath}", "Bad");
+                ShowConnectScreen();
                 KeyPathField.Focus();
                 return false;
             }
 
             if (kind == PathKind.Network && !await AskNetworkKeyAsync(auth.KeyPath))
             {
-                ShowConnectScreen();
                 ShowMessage("connect cancelled", "Dim");
+                ShowConnectScreen();
                 return false;
             }
         }
@@ -2353,8 +2358,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             SetConnecting(false);
             if (!_disposed)
             {
-                ShowConnectScreen();
                 ShowMessage("connect cancelled", "Dim");
+                ShowConnectScreen();
             }
 
             return false;
@@ -2386,8 +2391,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 SetConnecting(false);
                 if (!_disposed)
                 {
-                    ShowConnectScreen();
                     ShowMessage("connect cancelled", "Dim");
+                    ShowConnectScreen();
                     AfterFailure();
                 }
 
@@ -2403,10 +2408,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return false;
             }
 
-            ShowConnectScreen();
             ClearBadge();
             SetStatus("not connected", DimBrush);
             ShowMessage("connect cancelled", "Dim");
+            ShowConnectScreen();
             AfterFailure();
             return false;
         }
@@ -2594,8 +2599,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (user.Length == 0)
         {
             // RDP has no single sign-on here: an empty user is always asked.
-            ShowConnectScreen();
             ShowMessage("login as: enter the user name", "Warn");
+            ShowConnectScreen();
             AskIn(UserField);
             return false;
         }
@@ -2624,8 +2629,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         if (password.Length == 0)
         {
-            ShowConnectScreen();
             ShowMessage("enter password", "Warn");
+            ShowConnectScreen();
             AskIn(PasswordField);
             return false;
         }
@@ -2644,15 +2649,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             LoadSavedSessions();
             if (_savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Jump, StringComparison.OrdinalIgnoreCase)) is not { } jumpSession)
             {
-                ShowConnectScreen();
                 ShowMessage($"jump host {session.Jump} is not a saved session", "Bad");
+                ShowConnectScreen();
                 return false;
             }
 
             if (!jumpSession.TryAsJump(out jump, out string jumpError) || jump is null)
             {
-                ShowConnectScreen();
                 ShowMessage(jumpError, "Bad");
+                ShowConnectScreen();
                 return false;
             }
         }
@@ -2689,8 +2694,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 ConnectButton.IsEnabled = true;
                 ClearBadge();
                 SetStatus("not connected", DimBrush);
-                ShowConnectScreen();
                 ShowMessage(ex.Message, "Bad");
+                ShowConnectScreen();
                 return false;
             }
         }
@@ -2724,8 +2729,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default);
         if (RdpControl.RdpServerProblem() is { } controlProblem)
         {
-            ShowConnectScreen();
             ShowMessage(controlProblem, "Bad");
+            ShowConnectScreen();
             return false;
         }
 
@@ -4373,24 +4378,37 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                     return;
                 }
 
-                ShowConnectScreen();
+                bool askProxy = false;
+                bool askPassword = false;
+                string message;
                 switch (_typedSecret)
                 {
                     case TypedSecretKind.Passphrase:
                         EnterPassphraseMode();
-                        ShowMessage("enter the key's passphrase to reconnect", "Warn");
+                        message = "enter the key's passphrase to reconnect";
                         break;
 
                     case TypedSecretKind.ProxyPassword:
                         ShowAdvanced(true);
-                        ShowMessage("enter the proxy password to reconnect", "Warn");
-                        AskIn(ProxyPasswordField);
+                        message = "enter the proxy password to reconnect";
+                        askProxy = true;
                         break;
 
                     default:
-                        ShowMessage("enter the password to reconnect", "Warn");
-                        AskIn(PasswordField);
+                        message = "enter the password to reconnect";
+                        askPassword = true;
                         break;
+                }
+
+                ShowMessage(message, "Warn");
+                ShowConnectScreen();
+                if (askProxy)
+                {
+                    AskIn(ProxyPasswordField);
+                }
+                else if (askPassword)
+                {
+                    AskIn(PasswordField);
                 }
             }
             else if (text is "r" or "R")

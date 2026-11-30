@@ -8019,6 +8019,29 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_jump_that_is_not_saved_says_so_on_open()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "jumpy", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", jump = "missing" },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("jumpy");
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 1 && app.Pills()[0].Current.ItemStatus.Contains("failed", StringComparison.Ordinal),
+            Short,
+            "the failed tab");
+        Assert.IsFalse(app.Find("ConnectDialog") is not null, "an opened failure opens no dialog");
+        StringAssert.Contains(app.Text("StatusLine"), "jump host", "the jump is named");
+        StringAssert.Contains(app.Text("StatusLine"), "is not a saved session", "the reason is on the status line");
+    }
+    [TestMethod]
     public async Task A_refused_saved_password_on_open_asks_in_the_bar()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
