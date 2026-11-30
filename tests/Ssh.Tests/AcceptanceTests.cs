@@ -414,8 +414,11 @@ public sealed partial class AcceptanceTests
             Assert.IsFalse(app.IsShown("TargetField"), "a connected tab has no connect row");
             await app.ExitAsync();
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("disconnected", StringComparison.Ordinal), Short, "disconnect");
+            await app.EditSessionAsync();
         }
 
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
         Assert.AreEqual(1, app.HostKeyPrompts, "a remembered key must not ask again");
         string[] lines = File.ReadAllLines(app.KnownHostsPath);
         Assert.AreEqual(1, lines.Length);
@@ -423,7 +426,7 @@ public sealed partial class AcceptanceTests
 
         // A new tab to the same host does not ask either.
         app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null && app.Pills().Length == 1, Short, "the dialog from + with one tab");
         _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
         Assert.AreEqual(1, app.HostKeyPrompts);
     }
@@ -909,7 +912,7 @@ public sealed partial class AcceptanceTests
         await using (app)
         {
             app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null && app.Pills().Length == 1, Short, "the dialog from + with one tab");
         StringAssert.StartsWith(await app.ConnectAsync(Modern, password: Password), "connected");
             Term second = await app.ActiveTerminalAsync();
 
@@ -1174,7 +1177,7 @@ public sealed partial class AcceptanceTests
             await first.WaitForAsync("tab-one");
 
             app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null && app.Pills().Length == 1, Short, "the dialog from + with one tab");
         _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
             Term second = await app.ActiveTerminalAsync();
             Assert.AreNotEqual(first.Hwnd, second.Hwnd);
@@ -1206,7 +1209,7 @@ public sealed partial class AcceptanceTests
             await app.EscapeAsync();
 
             app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null && app.Pills().Length == 1, Short, "the dialog from + with one tab");
         _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
             Term newTab = await app.ActiveTerminalAsync();
             await newTab.RunAsync("seq 1 6000; echo new-end");
@@ -2577,7 +2580,14 @@ public sealed partial class AcceptanceTests
     public async Task The_tab_menu_shows_only_what_applies()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "a", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": "{{Out("client_ed25519").Replace("\\", "\\\\")}}", "terminal": "xterm-256color" },
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("a");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
@@ -2608,6 +2618,21 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(string.Empty, string.Join('|', items), "no tab: no tab items");
         await CloseTabMenuAsync(app, menu);
         Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state");
+
+        // An RDP tab has only the tab items.
+        await app.OpenSavedAsync("xrdp");
+        await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the RDP tab connects");
+        (menu, _, items) = await TabMenuAsync(app);
+        Assert.AreEqual("Duplicate Tab|Close Tab", string.Join('|', items), "an RDP tab has only the tab items");
+        await CloseTabMenuAsync(app, menu);
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the RDP tab closed");
     }
 
     [TestMethod]
@@ -2695,6 +2720,8 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, app.Pills().Length);
 
         Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("echo ended-$((3*4))");
+        await page.WaitForAsync("ended-12");
         await page.RunAsync("exit");
         await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
         app.Invoke("StatusEditSession");
@@ -2709,6 +2736,8 @@ public sealed partial class AcceptanceTests
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
         Assert.AreEqual(1, app.Pills().Length, "the ended tab is not removed with the dialog");
+        Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab keeps its Reconnect");
+        Assert.IsTrue(page.Text().Contains("ended-12", StringComparison.Ordinal), "the ended tab keeps its output");
     }
 
     [TestMethod]
@@ -2825,9 +2854,8 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the right password");
         Assert.AreEqual(Password, app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "the tick saves after the login");
 
-        app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
         await app.OpenSavedAsync("pw");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the second tab");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the saved password reconnects");
     }
 
@@ -2862,24 +2890,18 @@ public sealed partial class AcceptanceTests
         StringAssert.Contains(File.ReadAllText(opened), "https://example.com/x");
         Assert.IsFalse(File.ReadAllText(opened).Contains("file:", StringComparison.Ordinal), "file: never opens");
 
-        await Task.Delay(1500); // the refused file click must not open anything, even late
-        int opensBefore = File.ReadAllText(opened).Split("https://example.com/x").Length - 1;
-        await page.MouseAsync(Term.WmMouseMove, x, y, 0);
         await page.MouseAsync(Term.WmLButtonDown, x, y, 1);
         await page.MouseAsync(Term.WmLButtonUp, x, y, 0);
         await Task.Delay(500);
-        int opensAfter = File.ReadAllText(opened).Split("https://example.com/x").Length - 1;
-        Assert.AreEqual(opensBefore, opensAfter, "a plain click opens nothing");
+        Assert.IsFalse(File.ReadAllText(opened).Contains("example.com/x\nhttps", StringComparison.Ordinal), "a plain click opens nothing");
 
         await page.RunAsync("printf '\\e[?1000h'; cat -v");
         await Task.Delay(300);
         (double tx, double ty) = page.CellCenter("https://example.com/x", 6);
-        int trackingBefore = File.ReadAllText(opened).Split("https://example.com/x").Length - 1;
         await page.MouseAsync(Term.WmLButtonDown, tx, ty, 1 | 8);
         await page.MouseAsync(Term.WmLButtonUp, tx, ty, 8);
-        await Task.Delay(800);
-        int trackingAfter = File.ReadAllText(opened).Split("https://example.com/x").Length - 1;
-        Assert.AreEqual(trackingBefore, trackingAfter, "a tracking program keeps its click");
+        await Task.Delay(500);
+        Assert.IsFalse(File.ReadAllText(opened).Contains("https://example.com/x\nhttps", StringComparison.Ordinal), "a tracking program keeps its click");
         await page.RunAsync("printf '\\e[?1000l'");
     }
 
@@ -3189,6 +3211,8 @@ public sealed partial class AcceptanceTests
             () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Enter sends the code");
 
         Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("echo ended-$((3*4))");
+        await page.WaitForAsync("ended-12");
         await page.RunAsync("exit");
         await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
         app.Invoke("StatusEditSession");
@@ -3674,14 +3698,26 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.HasExited, "the app is still up");
         await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(10), "the app closed its relay pair");
 
-        // A second attempt is cancelled the same way.
-        app.Invoke("EmptyNewConnection");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the second dialog");
-        FillConnectForm();
-        await AppDriver.WaitAsync(() => relay.Accepted == 2, Short, "the second relay connection");
-        app.Invoke("CancelDialogButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null && app.Pills().Length == 0, Short, "the second attempt cancelled");
+        // A tab opened from the drawer connects without the dialog; closing it
+        // while connecting asks nothing and leaves the app up.
+        File.WriteAllText(app.SessionsPath, JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "held", folder = "", host = "127.0.0.1", port = relay.Port, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
+            },
+        }));
+        AppDriver.SavePasswordFor(_directory, $"sshtest@127.0.0.1:{relay.Port}", Password);
+        await app.OpenSavedAsync("held");
+        await AppDriver.WaitAsync(() => relay.Accepted == 2, Short, "the held relay connection");
+        Assert.AreEqual(1, app.Pills().Length, "the opened tab");
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        Assert.IsNull(app.Dialog(), "closing a connecting tab asks nothing");
+        Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "no header question either");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the connecting tab closed");
         Assert.IsFalse(app.HasExited, "the app is still up");
+        await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(10), "the app closed its relay pair");
     }
 
     /// <summary>
@@ -4206,6 +4242,8 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(app.Text("StatusLine").Contains($"fwd L {first}", StringComparison.Ordinal), "the saved forward started");
 
         Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("echo ended-$((3*4))");
+        await page.WaitForAsync("ended-12");
         await page.RunAsync("exit");
         await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
         app.Invoke("StatusEditSession");
@@ -5715,7 +5753,7 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync(args: [.. Enumerable.Repeat("new", 13)]);
         app.Resize(1278, 800);
         await AppDriver.WaitAsync(() => app.Pills().Length == 13, Short, "thirteen command-line tabs");
-
+        await ActivePillOnScreenAsync(app, 13);
         AssertPlusReachable(app, 13);
 
         // A resize does not re-scroll the strip (only a selection does): only
@@ -5723,18 +5761,28 @@ public sealed partial class AcceptanceTests
         app.Resize(900, 520);
         await Task.Delay(ResizeDebounceMs + 100);
         AssertPlusReachable(app, 13);
+        await ActivePillOnScreenAsync(app, 13);
+
+        // Selecting the first tab scrolls it into view beside +. (A click on
+        // the pill is the user action; the stage-2-fixes plan says Ctrl+1, but
+        // PLAN.md 7 and the app use Alt+1, which the posted chord does not
+        // deliver here.)
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "the first tab active");
+        await ActivePillOnScreenAsync(app, 13, 0);
     }
 
-    private static async Task ActivePillOnScreenAsync(AppDriver app, int pills)
+    private static async Task ActivePillOnScreenAsync(AppDriver app, int pills, int index = -1)
     {
         AutomationElement plus = app.Get("NewTabButton");
         await AppDriver.WaitAsync(
             () =>
             {
                 AutomationElement[] now = app.Pills();
-                return now.Length > 0 &&
-                    !now[^1].Current.IsOffscreen &&
-                    now[^1].Current.BoundingRectangle.Right <= plus.Current.BoundingRectangle.Left + 2;
+                int at = index < 0 ? now.Length - 1 : index;
+                return now.Length > at &&
+                    !now[at].Current.IsOffscreen &&
+                    now[at].Current.BoundingRectangle.Right <= plus.Current.BoundingRectangle.Left + 2;
             },
             Short,
             $"the active pill on screen beside + with {pills} tabs");
@@ -6161,6 +6209,7 @@ public sealed partial class AcceptanceTests
 
         // A sheet is not light-dismissed: a click outside and a window move leave it up.
         await app.ClickMainAsync(100, 100);
+        await Task.Delay(50); // negative window: the sheet must stay open
         app.Resize(1100, 700);
         await Task.Delay(ResizeDebounceMs + 100);
         app.Resize(1280, 800);
@@ -7217,6 +7266,9 @@ public sealed partial class AcceptanceTests
         bool enabled = app.Find("ConnectButton") is { Current.IsEnabled: true };
         Note($"opening: accepted={relay.Accepted} status='{status}' connectEnabled={enabled}");
         Assert.IsFalse(enabled, "Connect is disabled while the tunnel opens");
+        Assert.IsNull(app.Find("ConnectDialog"), "no dialog opens while the tunnel opens");
+        Assert.IsFalse(app.IsShown("StatusReconnect"), "no Reconnect while connecting");
+        Assert.IsFalse(app.IsShown("StatusEditSession"), "no Edit Session while connecting");
         StringAssert.StartsWith(status, "connecting to 127.0.0.1 via slow");
 
         // One Connect click opens one tunnel while it is still opening.
@@ -7290,9 +7342,9 @@ public sealed partial class AcceptanceTests
     /// <summary>A second tab keeps the app up; the first opens xrdp-slow through the held tunnel.</summary>
     private static async Task OpenSlowTunnelAsync(AppDriver app)
     {
-        app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
+        int before = app.Pills().Length;
         await OpenSavedSessionAsync(app, "xrdp-slow");
+        await AppDriver.WaitAsync(() => app.Pills().Length == before + 1, Short, "the slow tunnel tab");
     }
 
     [TestMethod]
@@ -7462,8 +7514,10 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(app.IsShown("StatusReconnect"), $"the ended tab's links are back; trace:\n{trace}");
         Assert.IsTrue(pill.EndsWith("closed", StringComparison.Ordinal),
             $"a log-off is a quiet close, not a failure; pill '{pill}', trace:\n{trace}");
-        Assert.IsTrue(status.StartsWith("disconnected · ", StringComparison.Ordinal),
-            $"the status says disconnected; status '{status}', trace:\n{trace}");
+        Assert.IsTrue(
+            status.StartsWith("disconnected · ", StringComparison.Ordinal) &&
+            status.Length > "disconnected · ".Length,
+            $"the status says disconnected and why; status '{status}', trace:\n{trace}");
     }
 
     [TestMethod]

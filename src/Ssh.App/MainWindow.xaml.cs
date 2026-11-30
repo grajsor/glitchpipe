@@ -322,6 +322,12 @@ public partial class MainWindow : Window
         {
             PillTitleWidth = width;
         }
+
+        // A resize or a burst of new tabs keeps the active pill in view.
+        if (_active is not null)
+        {
+            BringPillIntoView(_active);
+        }
     }
 
     /// <summary>The first text in a pill: its title (the badge's text comes after it).</summary>
@@ -471,7 +477,7 @@ public partial class MainWindow : Window
 
         if (Tabs.Count > 0)
         {
-            SelectTab(Tabs[0]);
+            SelectTab(Tabs[^1]);
         }
 
         await Task.WhenAll(starts);

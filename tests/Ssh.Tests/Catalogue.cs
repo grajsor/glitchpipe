@@ -55,12 +55,27 @@ public sealed class Catalogue
         File.WriteAllText(Path.Combine(directory, "sessions.json"), SessionsJson());
         try
         {
-            await using AppDriver app = await AppDriver.StartAsync(exe, directory);
+            await using AppDriver app = await AppDriver.StartAsync(exe, directory, args: ["sshtest@127.0.0.1:1"]);
             app.Resize(1100, 900);
-            await app.HideDrawerAsync();
-            await AppDriver.WaitAsync(() => app.IsShown("EmptyNewConnection"), TimeSpan.FromSeconds(5), "the empty state");
-            app.Invoke("EmptyNewConnection");
-            await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, TimeSpan.FromSeconds(5), "the new-connection dialog");
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 1 && app.IsShown("StatusReconnect"),
+                TimeSpan.FromSeconds(10),
+                "the failed tab");
+            Shot(app, "14-ended-tab");
+
+            app.Invoke("TabMenuButton");
+            await Task.Delay(500);
+            Shot(app, "08-tab-menu");
+            await app.EscapeAsync();
+            await Task.Delay(300);
+
+            await app.OpenContextMenuAsync(app.Pills()[0]);
+            await Task.Delay(500);
+            Shot(app, "09-pill-menu");
+            await app.EscapeAsync();
+            await Task.Delay(300);
+
+            await app.OpenNewConnectionAsync();
             await Task.Delay(300);
             Shot(app, "01-new-form");
 
@@ -93,25 +108,6 @@ public sealed class Catalogue
             Shot(app, "07-drawer");
             await app.HideDrawerAsync();
 
-            // No tab exists before Connect (design 10): the tab menu and pill
-            // shots wait until a session is open; the empty state is the screen
-            // this stage adds.
-            AutomationElement pill = app.Window.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill"));
-            if (pill is not null)
-            {
-                app.Invoke("TabMenuButton");
-                await Task.Delay(500);
-                Shot(app, "08-tab-menu");
-                await app.EscapeAsync();
-                await Task.Delay(300);
-
-                await app.OpenContextMenuAsync(pill);
-                await Task.Delay(500);
-                Shot(app, "09-pill-menu");
-                await app.EscapeAsync();
-                await Task.Delay(300);
-            }
-
             await app.OpenImportAsync();
             await Task.Delay(400);
             Shot(app, "10-import");
@@ -131,6 +127,11 @@ public sealed class Catalogue
             await TwoShotsAsync(app, "12-smallest-window");
             await app.EscapeAsync();
             await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, TimeSpan.FromSeconds(5), "the dialog closed");
+            AppDriver.Click(app.CloseTabButtons()[0]);
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"),
+                TimeSpan.FromSeconds(5),
+                "the empty state");
             await Task.Delay(300);
             Shot(app, "13-empty-state");
         }

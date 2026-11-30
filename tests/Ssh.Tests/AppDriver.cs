@@ -456,7 +456,15 @@ internal sealed class AppDriver : IAsyncDisposable
     {
         GuardFormElement(automationId);
         var element = Get(automationId);
-        ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        try
+        {
+            ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        }
+        catch (ElementNotEnabledException ex)
+        {
+            throw new InvalidOperationException(
+                $"{automationId} is not enabled (dialog={Find("ConnectDialog") is not null}, main enabled={Window.Current.IsEnabled})", ex);
+        }
     }
 
     public bool IsShown(string automationId) => Find(automationId) is { } element && !element.Current.IsOffscreen;
@@ -557,7 +565,6 @@ internal sealed class AppDriver : IAsyncDisposable
         _ = PostMessage(hwnd, 0x0200, 0, Point(x, y));
         _ = PostMessage(hwnd, 0x0201, 1, Point(x, y));
         _ = PostMessage(hwnd, 0x0202, 0, Point(x, y));
-        await Task.Delay(50);
     }
 
     public async Task OpenContextMenuAsync(AutomationElement element)
