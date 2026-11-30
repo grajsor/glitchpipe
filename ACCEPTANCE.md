@@ -384,8 +384,8 @@ keep your own `known_hosts` untouched, start the exe with
       named. *2026-11-26, Windows 11, by the user: Alt+Tab and the Windows key
       act locally with `here`, on the remote with `on the remote`; `full screen
       only` acts like `here`, as the app has no full screen (PLAN.md 3.13).*
-- [x] **RDP wrong password:** the control's message shows, and the tab returns
-      to the connect screen. *2026-11-26, Windows 11: Windows' credential
+- [x] **RDP wrong password:** the control's message shows, and the tab opens
+      the connection dialog with the message. *2026-11-26, Windows 11: Windows' credential
       prompt opened at first; it is now switched off and
       `Wrong_credentials_say_login_failed_with_no_prompt` covers it.*
 - [x] **RDP short drop:** disable the network adapter for ~10 s, then re-enable
@@ -438,4 +438,4 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **RDP through SSH against a real host:** the certificate warning names
       the tunnel; the tunnel closes with the tab (`netstat -ano | findstr`).
 - [ ] **The look** against DESIGNGUIDE.md: header, pills and badges, the
-      connect screen, the drawer, the settings card and the sheets, the busy line.
+      connection dialog, the empty state, the drawer, the settings card and the sheets, the busy line.

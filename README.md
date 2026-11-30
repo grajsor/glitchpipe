@@ -25,7 +25,7 @@ the repository folder; copy it anywhere you like (it needs no installer and no
 .NET runtime on the machine that runs it). Without WSL or the fixture
 container, the tests that need the test server are skipped, not failed.
 
-![The connect screen: saved sessions on the left, every option of the connection on the right](documentation/images/connect-screen.png)
+![The connection form in its dialog over the window; the empty state is behind it](documentation/images/connect-screen.png)
 
 ## How fast
 
@@ -60,7 +60,7 @@ the range of those three runs: they spread too widely for one figure.
 - **CPU and memory against Windows Terminal vary between sittings.** On
   2026-11-20 fkshh used 24 % less CPU and less memory (table). On 2026-11-21
   it used 1.56–2.69 s of CPU against Windows Terminal's 1.94–2.19 s, and about
-  290 MB against 216 MB; about 44 MB of that is the connect screen. On
+  290 MB against 216 MB; about 44 MB of that is the connection dialog. On
   2026-11-29, with the PGO build: 1.2–2.4 s against 2.27 s on plain text and
   0.33–0.55 s against 0.55 s on colour (the runs spread too widely to call it
   a saving), 271 MB against 327 MB, and 50.2 against 52.5 MB/s plain, 93.3
@@ -149,13 +149,14 @@ password and asks for it, the way `ssh` does.
 Give it a **name** (and a **folder** if you like) and press **Save**, or
 **Save & Connect**. It appears on the left, under its folder.
 
-- **Click a saved session** to fill the form; change anything and **Save**
-  again to update it (a new name renames it). **New** empties the form.
+- **Click a saved session** to open the dialog filled in; change anything and
+  **Save** again to update it (a new name renames it). **New** empties the
+  dialog.
 - **Double-click** or Enter connects. **Right-click** (or the Menu key) for
   **Connect**, **Connect in New Tab**, **Duplicate**, **Delete** and
   **Show in Sessions**.
-- **Already connected?** `exit`, and the connect screen comes back filled in;
-  **Save** there keeps it.
+- **Already connected?** `exit` keeps the terminal and shows `Reconnect` and
+  `Edit Session…`; Edit opens the dialog filled in, where **Save** keeps it.
 
 ### Passwords
 
@@ -173,7 +174,7 @@ Tick **connect at startup** on the sessions you always want: a ⚡ marks them.
 When fkshh starts, each opens in its own tab and connects. A session that
 needs you (no saved password, an encrypted key, a new host key, `login as`)
 waits in its tab with the question, and the others carry on. With none ticked,
-fkshh opens one empty tab.
+fkshh opens the connection dialog over the empty state.
 
 ### Advanced options
 
@@ -314,10 +315,11 @@ says so:
 - It tries again every **15 s**. Press `r` to try now.
 - After **5 minutes** of failures it stops and waits:
   `[could not reconnect for 5 minutes: … · press r to retry]`. `r` tries and
-  starts another five minutes; Escape gives up and shows the connect screen.
+  starts another five minutes; Escape gives up to the ended tab, with
+  `Reconnect` and `Edit Session…`.
 - Key, Kerberos and saved-password sessions retry on their own. One that
-  needed a typed password or passphrase waits for `r`, which opens the form
-  and asks for it: fkshh never keeps a typed secret.
+  needed a typed password or passphrase ends in the tab; `r` or Reconnect
+  opens the dialog and asks for it: fkshh never keeps a typed secret.
 - A refused login or a changed host key stops at once with the reason; it is
   never retried.
 
@@ -336,18 +338,20 @@ GSSAPI key exchange is not used, so the host key is still checked first.
 **`>_ ssh`** (top left), or `Ctrl+Shift+O`, slides out the saved sessions over
 whatever you are doing, terminal or remote desktop, without resizing it. They
 are grouped by folder under a filter (`Ctrl+F`; every word must match the name,
-folder, host or user). Double-click or Enter opens a session (in the current
-new tab, else a new tab); right-click one, or press the Menu key, for **Open**,
+folder, host or user). Double-click or Enter opens a session in a new tab;
+right-click one, or press the Menu key, for **Open**,
 **Open in New Tab**, **Edit**, **Duplicate**, **Move to** and **Delete**;
-`F2` edits and `Delete` deletes. **Edit** fills the connect form without
-connecting, and its **Save** writes the session with every field.
+`F2` edits and `Delete` deletes. **Edit** opens the dialog filled in without
+connecting or adding a tab, and its **Save** writes the session with every
+field.
 
 Folders: **New Folder** creates one (empty folders stay), a folder's chevron
 collapses it, its menu (or `F2`) renames it, and **Delete Folder** moves its
 sessions back to the top level — it never deletes a session or its saved
 password. Drag a session onto a folder header to move it there, or use
-**Move to**. A new tab opens the drawer as a launcher when there are saved
-sessions: type to filter, Enter opens the first match.
+**Move to**. `+` opens the drawer as a launcher when there are saved sessions
+(type to filter, Enter opens the first match in a tab); with none it opens the
+connection dialog. No tab is made until Connect.
 
 **Import…** reads sessions from another source without changing it:
 `~/.ssh/config`, an shh export file, PuTTY's saved sessions or SecureCRT's
@@ -384,7 +388,7 @@ only read. Pick the hosts and a folder, and they are imported in one go.
 | Find | `Ctrl+Shift+F` or the tab menu's **Find…**: type, Enter/Shift+Enter step through the matches, Escape or × closes and returns the keyboard |
 | Font size | `Ctrl` with plus/minus (numpad or main row) or `Ctrl`+wheel; `Ctrl+0` resets; per tab, not saved |
 | Tabs | `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch, `Alt+1` … `Alt+9` go to that tab; × on a tab closes it; right-click a tab to duplicate it; the `▾` menu left of the strip acts on the active tab (Copy, Paste, Select All, Reset Screen and Scrollback, Duplicate Tab, Close Tab) |
-| Disconnect | `exit` (the connect screen comes back), or × on the tab |
+| Disconnect | `exit` (the tab keeps its terminal and shows `Reconnect` / `Edit Session…`), or × on the tab |
 
 Every other key goes to the server, `Esc`, `Ctrl+C` and `Alt+…` included.
 Programs that use the mouse (tmux, vim, htop) get it. The status line shows

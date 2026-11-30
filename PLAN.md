@@ -104,7 +104,7 @@ The form's authentication `method` is one of:
   prompt bar** instead of the whole form: the target stays visible with `Edit
   Session`, the bar has the label, a hidden field, `save password` only for a
   password on a saved session with a user, and `Connect`; Enter connects,
-  Escape or `×` gives up to the form with `not connected`. A tab that asks in
+  Escape or `×` opens the connection dialog with `not connected`. A tab that asks in
   the bar while it is in the background puts the cursor in the bar when it is
   shown, and a bar that opens in a tab that is still being laid out takes the
   cursor once the bar is. The password is
@@ -175,12 +175,19 @@ takes leaves it.
 
 ## 3. Connecting
 
-### 3.1 The connect screen
+### 3.1 The connection form is a dialog
 
-A tab that is not connected shows the connect screen in place of the
-terminal: the connection form alone, at full width. The saved sessions are the
-drawer's (4.2), not the form's.
+No tab is made by opening the form. A tab appears only when **Connect** (or
+**Save & Connect**) starts a session; with no tabs the window shows the empty
+state: `no connections`, **New Connection** and **Saved Sessions**.
 
+- **The dialog:** the one connection form shows in a modal dialog over the
+  window: 784 wide, centred, titled like the form and kept centred over the
+  owner as it moves and resizes; it grows to the form up to the owner's height
+  minus 48 and never past it, and its actions
+  (`Connect`, `Save`, `Save & Connect`, `Cancel`) stay pinned. The main window
+  takes no input while it is open. Escape, Cancel or × closes it; closing the
+  owner closes it too and exits the app.
 - **The form:** every option of the connection, in sections, one label column:
   `CONNECTION` (host and port, user, `if empty`), `AUTHENTICATION` (method,
   password with `save password`, key with `Browse…`), `TERMINAL` (type, font
@@ -188,23 +195,29 @@ drawer's (4.2), not the form's.
   Advanced` (3.4, 3.5: `NETWORK`, `FORWARDING`, `ENVIRONMENT`), `Connect`,
   `Save`, `Save & Connect`, and the message line. Rows that do not apply to
   the method are hidden.
-
-The drawer's **Edit** fills the form without connecting; **New Session**
-empties it, in the folder the drawer had selected (4.2). The host field also
-takes `user@host[:port]` and the recent targets (`recent.json`); leaving it,
-or connecting, splits that into host, user and port.
-
+- **Pending:** `+`, `Ctrl+Shift+T`, **New Session** and **Edit** open the
+  dialog for a pending session, which is not in the tab strip: Connect
+  promotes it (the tab appears) and hides the dialog when it connects; a
+  failed connect keeps the dialog and re-enables Connect. Cancel closes it and
+  removes a tab that never connected; an ended tab keeps its terminal and its
+  links. **Save** writes without making a tab and closes a pending dialog; in
+  a connected tab's dialog it stays and says `saved`.
+- **Open, startup and command-line tabs** are made directly and connect; they
+  are not pending. The drawer's **Edit** opens the dialog filled in without
+  connecting; **New Session** empties it, in the folder the drawer had
+  selected (4.2). The host field also takes `user@host[:port]` and the recent
+  targets (`recent.json`); leaving it, or connecting, splits that into host,
+  user and port.
 - **From the command line:** up to 16 positional targets, one tab each. A
   saved session's name wins, ignoring case; otherwise
   `[ssh://]user@host[:port]` (the scheme in any case, IPv6 bracketed). Startup
   sessions are skipped when any target is given. A password in the target
-  (`user:pw@host`) is refused with
+  (`user:pw@host`) is refused, opens the form with
   `a password cannot go on the command line · type it in the tab`; an unknown
-  `--option` with `unknown option --x`; either shows in that tab's message
-  line, `Bad`. A typed target connects as the form would (same host-key
-  question and auth default) and has no saved-session name, so no saved
-  password. `--size` and `--screenshot` still work.
-
+  `--option` opens it with `unknown option --x`. A typed target connects as
+  the form would (same host-key question and auth default) and has no
+  saved-session name, so no saved password. `--size` and `--screenshot` still
+  work.
 - **Connect** uses the form as it stands; unsaved edits are a one-off. A
   saved password is used when the form still has the session's target and the
   password box is empty. A refused saved password says
@@ -216,13 +229,14 @@ or connecting, splits that into host, user and port.
   target moves a saved password, and switching away from password auth forgets
   it (unless another session uses that target).
 - **Save & Connect** saves, then connects with what was typed.
-- **After a failure:** when the form comes back, a field that is waiting for
-  an answer keeps the keyboard; otherwise `Connect` has it, so Enter tries
-  again. The same applies to an unexpected RDP end and to giving up a
-  reconnect. A filled target box is not focused by a failure.
-- **Cancel while connecting:** the status line shows `Cancel` while a connect
-  runs; it cancels the attempt (TCP, SSH, agent, shell or jump) and returns
-  the form with `connect cancelled`. A host-key question already on screen is
+- **After a failure:** the dialog stays; a field that is waiting for an answer
+  keeps the keyboard, otherwise `Connect` has it, so Enter tries again. The
+  same applies to an unexpected RDP end and to giving up a reconnect. A filled
+  target box is not focused by a failure.
+- **Cancel while connecting:** the dialog stays while a connect runs and
+  Connect is disabled; its `Cancel` cancels the attempt (TCP, SSH, agent, shell
+  or jump), closes the dialog and removes a tab that never connected. A
+  connected tab's dialog just closes. A host-key question already on screen is
   answered, not cancelled. Closing the tab or the window does the same; a
   connection that succeeds after the cancel is disposed before any UI uses it.
 - **Closing does not wait:** a tab or the window detaches the terminal and
@@ -235,11 +249,11 @@ or connecting, splits that into host, user and port.
   or with `Ctrl` and `Shift`, dispatched to the terminal itself so its
   encoding is kept (`ESC O A` in application cursor mode); WPF's arrow-key
   focus navigation moved the focus to the header's `Settings` (fixed
-  2026-11-26). `exit` ends the session and shows the connect screen, still filled
-  in, where the form's **Save** keeps it; × on the tab closes it. (The status
-  line's `Save` and `Disconnect` were removed on 2026-11-25: both repeated
-  what the form, `exit` and × already do, and they took Tab from the shell.)
-
+  2026-11-26). `exit` or logout keeps the terminal and scrollback and shows
+  the ended tab's `Reconnect` and `Edit Session…`; × on the tab closes it. (The
+  status line's `Save` and `Disconnect` were removed on 2026-11-25: both
+  repeated what the form, `exit` and × already do, and they took Tab from the
+  shell.)
 ### 3.2 The user
 
 Left empty, `if empty` decides, as PuTTY's "when username is not specified":
@@ -362,7 +376,7 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   the same side (L/D here, R on the server) is refused with
   `already forwarded: <display>`. While the tab is not connected the rows say
   `not connected` and Add and Remove are disabled. Switching tabs closes the
-  card. The form is kept showing the tab's set after a disconnect: a manual
+  card. The tab's set is what a manual Connect and Edit Session… show after a disconnect: a manual
   Connect starts what the form shows (an edit there wins), while an automatic
   retry restarts the tab's set.
 
@@ -374,14 +388,15 @@ are created first and their connections start concurrently, so a slow host
 does not hold the others. A tab that needs the user (no saved password, a
 passphrase, an unknown host key, `login as`) asks in that tab and waits; the
 others carry on. An unknown host key is still a modal message box, so those
-questions come one at a time. With none, one new tab opens. **With positional
+questions come one at a time. With none, the connection dialog opens over the empty state. **With positional
 targets on the command line, the startup sessions are skipped** (3.1).
 
 ### 3.7 When the connection drops
 
 - **A loss, not an ending:** the connection broke (killed, network gone,
   server gone) without the server closing the shell. `exit` and logout
-  are endings and show the connect screen. SSH.NET raises
+  are endings: the tab keeps its terminal and shows `Reconnect` and
+  `Edit Session…`. SSH.NET raises
   `ShellStream.Closed` only for the server's channel close, so a loss is "no
   channel close within 500 ms of the end".
 - **The tab keeps its terminal and scrollback** and writes
@@ -390,21 +405,20 @@ targets on the command line, the startup sessions are skipped** (3.1).
   `[reconnected after N attempts]` below the old output.
 - **After 5 minutes** of failures:
   `[could not reconnect for 5 minutes: reason · press r to retry]`, and the
-  tab waits. `r` tries at once and starts another 5 minutes; Escape gives up
-  and shows the connect screen.
+  tab waits with `Reconnect` and `Edit Session…`. `r` or Reconnect tries at
+  once and starts another 5 minutes; Escape gives up to the same ended tab.
 - **Only what can work later is retried:** an unreachable server, a timeout,
   a cut connection. A refusal (auth, host key, algorithms) stops at once and
-  shows the connect screen with the reason; a changed host key is never
-  retried into.
+  opens the dialog with the reason; a changed host key is never retried into.
 - **A terminal or writer failure ends the tab:** if a `DataReceived` handler
   or the write loop throws, the tab ends `failed` with
-  `terminal handler failed: …` or `cannot send to the server: …` and shows
-  the connect screen. A handler failure is not a network loss and is not
+  `terminal handler failed: …` or `cannot send to the server: …` and opens
+  the dialog with the reason. A handler failure is not a network loss and is not
   retried automatically; a writer failure is retried only if the connection
   itself is gone.
 - **Typed secrets are not kept:** a session that needed a typed password,
-  passphrase or proxy password says `press r to reconnect`, and `r` opens the
-  connect screen asking for that secret: `enter the password to reconnect`,
+  passphrase or proxy password ends in the tab with `Reconnect`, and `r` or
+  Reconnect opens the dialog asking for that secret: `enter the password to reconnect`,
   `enter the key's passphrase to reconnect` (passphrase mode, field visible)
   or `enter the proxy password to reconnect` (Advanced open). Key, Kerberos
   and saved-password sessions retry on their own.
@@ -653,7 +667,7 @@ confirms, so it never saves and keeps the warning while connected.
   `failed`. The exception is a resize reconnect in flight: that `disconnected`
   is the reconnect itself, the tab does not end, and the 30 s guard for the
   first attempt decides. When a disconnect ends the tab, it puts its own
-  description on the message line and returns to the connect screen.
+  description on the status line and shows the ended tab with `Reconnect` and `Edit Session…`.
 - **Measured against the fixture (xrdp 0.10.1, 2026-11-25):** the control
   reports `can-auto-reconnect false` and never fires `LoginComplete`; a
   dropped connection ends at once with reason 2308, with no retry sequence. A
@@ -677,7 +691,7 @@ confirms, so it never saves and keeps the warning while connected.
   control's default, a wrong password opened Windows' own credential prompt,
   and the app did not answer while it was up; the app therefore sets
   `AllowPromptingForCredentials` false, so a wrong password or an unknown
-  user ends the tab `failed` and the form asks again. That is reason 2055,
+  user ends the tab `failed` and the dialog asks again. That is reason 2055,
   for which Windows has no description: the app says `login failed`.
 - **Keyboard:** the control reads keys in its own input window
   (`IHWindowClass`), which runs on the control's own thread, not the app's.
@@ -865,12 +879,11 @@ HelpText, where a test's timeout names it.
   `Delete`; `F2` edits and `Delete` deletes. From the filter, Enter opens the
   first session of the result (nothing when there is none) and Down moves the
   keyboard into the tree.
-  - **Open** connects in the active tab when it is a new one, else in a new
-    tab, with the session's own settings.
+  - **Open** adds a tab and connects with the session's own settings.
   - **Open in New Tab** always adds a tab.
-  - **Edit** fills the form of the active tab when it is a new one, else of a
-    new tab, without connecting, and focuses the name field; the form's `Save`
-    (3.1) writes every field it holds.
+  - **Edit** opens the dialog filled in without adding a tab or connecting,
+    and focuses the name field; the form's `Save` (3.1) writes every field it
+    holds.
   - **Duplicate** saves `NAME (2)`, sharing the target's saved password, and
     selects it.
   - **Delete** asks in the drawer's message line: `delete nas?` with `Delete`
@@ -911,8 +924,8 @@ HelpText, where a test's timeout names it.
   (a click there would close the drawer). **Errors:** a `sessions.json` that
   cannot be read shows its one `Bad` sentence in the drawer and turns off
   everything that writes.
-- **New Session** fills the active tab's form (or a new tab's) with no session
-  but the selected folder, closes the drawer and focuses the host field.
+- **New Session** opens the dialog with no session but the selected folder
+  (no tab), closes the drawer and focuses the host field.
 
 - **The footer:** `New Session` on the left, `New Folder` beside it; on the
   right `Import…`, `Export…` (off when there are no sessions) and `⚙` for the
@@ -1267,7 +1280,7 @@ as leaving the page did. A missing or invalid file means the defaults.
 - **Tab pills** show the tab title (5: the saved session's name by default)
   and a state word (`connecting`, `asks`, `retrying`, `closed`, `failed`); a
   tab linked to a saved session shows its name before it connects, and `new`
-  is only for a truly empty tab. `+` adds a tab; × or middle-click closes one; the pill menu has
+  is only for a truly empty tab. `+` opens the launcher or the dialog; a tab is made only by Connect; × or middle-click closes one; the pill menu has
   `Close Tab` and `Duplicate Tab` (the same target, auth, key and terminal,
   connecting at once or asking for the password). **The tab menu** is one
   `▾` button left of the strip, not one per pill: it acts on the active tab,
@@ -1278,8 +1291,8 @@ as leaving the page did. A missing or invalid file means the defaults.
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the
   active tab one place, and `Alt+1` … `Alt+9` for the tab at that
   place, as SecureCRT (always the app's, so the remote never sees Esc+digit
-  from them). Closing the last tab leaves a fresh one (the connect form,
-  as `+` gives), asking first when it is connected; only the window's own
+  from them). Closing the last tab leaves the empty state (`no connections`,
+  New Connection, Saved Sessions), asking first when it is connected; only the window's own
   close (×, Alt+F4, the taskbar) quits the app, as in SecureCRT. A question
   remembers the keyboard's owner when it appears; Yes, Cancel and a notice's
   action give it back, unless the action itself focused a field. The drawer's
@@ -1324,13 +1337,13 @@ as leaving the page did. A missing or invalid file means the defaults.
   being watched raises nothing at all. Which programs take the alternate
   screen is theirs to decide: htop does, while procps `top` redraws the normal
   screen, so a background `top` lights the mark.
-- **A new tab is a launcher:** a tab made by `+`, `Ctrl+Shift+T`, the app
-  starting without startup sessions, or the last tab closing opens the drawer
-  (4.2) with its filter focused when `sessions.json` reads and has at least one
-  session; the form is behind it, and typing narrows the tree (Enter opens the
-  first match). Otherwise the form's host field has the focus, as before. Tabs
-  made for a purpose do not open it: Open in New Tab, Edit or New Session into
-  a new tab, Duplicate tab, startup sessions.
+- **`+` is a launcher:** `+`, `Ctrl+Shift+T` or the app starting with no
+  startup sessions opens the drawer (4.2) with its filter focused when
+  `sessions.json` reads and has at least one session; typing narrows the tree
+  (Enter opens the first match in a tab). With no saved sessions, `+` (or
+  New Connection on the empty state) opens the connection dialog instead; no
+  tab is made until Connect. Open, Duplicate, startup and command-line tabs
+  are made directly and do not open it.
 - **Screen readers:** the status line and the header question are polite live
   regions (`AutomationProperties.LiveSetting`); one helper raises
   `LiveRegionChanged` when a tab enters `asks`, `failed`, `closed` or
