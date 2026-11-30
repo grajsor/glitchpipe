@@ -216,6 +216,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public SessionView()
     {
         InitializeComponent();
+        LiveForwards = new LiveForwardsTarget(this);
         _findTimer.Tick += (_, _) =>
         {
             _findTimer.Stop();
@@ -332,6 +333,37 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     /// <summary>Raised after the tab's forward set or a forward's state changes.</summary>
     internal event Action? TabForwardsChanged;
+
+    /// <summary>The live tab as the Forwards card's target: one editor, this target.</summary>
+    internal IForwardsTarget LiveForwards { get; }
+
+    /// <summary>The one editor's live half: states, Open and Save to session belong to the tab.</summary>
+    private sealed class LiveForwardsTarget(SessionView view) : IForwardsTarget
+    {
+        public IReadOnlyList<ForwardState> Forwards => view.CardForwards;
+
+        public string Server => view.ForwardsServer;
+
+        public bool CanEdit => view.CanEditForwards;
+
+        public bool IsLive => true;
+
+        public bool CanSave => view.CanSaveForwards;
+
+        public bool DiffersFromSaved => view.ForwardsDifferFromSaved;
+
+        public event Action? Changed
+        {
+            add => view.TabForwardsChanged += value;
+            remove => view.TabForwardsChanged -= value;
+        }
+
+        public Task<string?> AddAsync(PortForward forward) => view.AddForwardAsync(forward);
+
+        public Task<bool> RemoveAsync(PortForward forward) => view.RemoveForwardAsync(forward);
+
+        public Task<string?> SaveAsync() => view.SaveForwardsToSessionAsync();
+    }
 
     private string CurrentForwardsText =>
         string.Join('\n', (_tabForwards ?? []).Select(forward => forward.ToLine()));

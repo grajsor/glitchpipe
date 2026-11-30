@@ -1127,7 +1127,7 @@ public partial class MainWindow : Window
         try
         {
             _forwardsCard?.Close();
-            var content = new ForwardsCard(view);
+            var content = new ForwardsCard(view.LiveForwards);
             var card = new Overlay(this, ContentArea, content, OverlayKind.Card) { Shortcuts = HandleAppKey };
             card.Closed += OnOverlayClosed;
             card.Closed += () => RememberCloseReason(card);

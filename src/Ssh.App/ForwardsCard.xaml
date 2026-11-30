@@ -66,6 +66,7 @@
                             <TextBlock Grid.Column="1"
                                        Text="{Binding StateText}"
                                        Foreground="{Binding StateBrush}"
+                                       Visibility="{Binding LiveVisibility}"
                                        VerticalAlignment="Center"
                                        Margin="0,0,10,0" />
                             <Button Grid.Column="2"
