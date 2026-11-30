@@ -1,7 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:local="clr-namespace:Ssh.App"
-                    xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore">
+                    xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
 
     <!-- ===================== 3.1 core palette ===================== -->
     <SolidColorBrush x:Key="Bg" Color="#14161A" />
@@ -76,10 +77,56 @@
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
-    <!-- 16.2: the connect form's label column; every row lines up on it. -->
+    <!-- The form grid (UI redo design 1, 2): one label column, one value
+         column, and four widths named by what a field holds. Every form-like
+         surface uses these; no view carries a literal width or left margin. -->
+    <GridLength x:Key="LabelColumnWidth">144</GridLength>
+    <GridLength x:Key="ValueColumnWidth">592</GridLength>
+    <Thickness x:Key="ValueEdge">144,0,0,0</Thickness>
+    <!-- number: a port, a size, seconds (5-6 characters). -->
+    <sys:Double x:Key="NumberWidth">72</sys:Double>
+    <!-- choice: a short fixed list (fits "Windows user (bmr)" and the arrow). -->
+    <sys:Double x:Key="ChoiceWidth">200</sys:Double>
+    <!-- name: a session, font, folder or key name, a password (fits 34 characters and the arrow). -->
+    <sys:Double x:Key="NameWidth">336</sys:Double>
+    <!-- line: a host, a user, a proxy, a whole line of text: the value column. -->
+    <sys:Double x:Key="LineWidth">592</sys:Double>
+
+    <!-- The label column; every row lines up on it. -->
     <Style x:Key="FormLabel" TargetType="TextBlock" BasedOn="{StaticResource FieldLabel}">
-        <Setter Property="Width" Value="128" />
+        <Setter Property="Width" Value="144" />
     </Style>
+
+    <!-- One form row: a FormLabel, then its value. -->
+    <Style x:Key="FormRow" TargetType="DockPanel">
+        <Setter Property="Margin" Value="0,3" />
+        <Setter Property="LastChildFill" Value="False" />
+    </Style>
+
+    <!-- A note under a field, at the value edge, wrapped at the value column. -->
+    <Style x:Key="FieldNote" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Foreground" Value="{StaticResource Dim}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Margin" Value="144,2,0,4" />
+        <Setter Property="MaxWidth" Value="736" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+
+    <Style x:Key="FieldWarning" TargetType="TextBlock" BasedOn="{StaticResource FieldNote}">
+        <Setter Property="Foreground" Value="{StaticResource Warn}" />
+    </Style>
+
+    <!-- A hint right of a short field: "<unit>, <what empty means>". -->
+    <Style x:Key="FieldHint" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Foreground" Value="{StaticResource Dim}" />
+        <Setter Property="Margin" Value="8,0,0,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
 
     <!-- H2 eyebrow: write the text uppercase. -->
     <Style x:Key="SectionHeading" TargetType="TextBlock">
@@ -728,6 +775,14 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <!-- A checkbox row: at the value edge, one row high. -->
+    <Style x:Key="FormCheck" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+        <Setter Property="Margin" Value="144,3,0,3" />
+        <Setter Property="MinHeight" Value="27" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
 
     <!-- ===================== 7.6 cards ===================== -->
