@@ -202,10 +202,10 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   (`NETSDK1244`); that is expected. If the bug is fixed in a runtime pack
   update, drop the property and republish, keeping in mind that the cheap
   manifest fix would leave two or three DLLs beside the exe.
-- The folder then holds exactly one file, `Ssh.App.exe` (78.3 MiB on
-  2026-11-29, compressed; 178.4 MiB without compression).
+- The folder then holds exactly one file, `Ssh.App.exe` (78.4 MiB on
+  2026-11-30, compressed; 178.4 MiB without compression).
 - **Single-file compression, measured 2026-11-29:** kept. The exe is
-  82,137,994 bytes (78.3 MiB) in the final build (82,136,976 when measured)
+  82,201,690 bytes (78.4 MiB) in the final build (82,136,976 when measured)
   against 187,035,010 bytes (178.4 MiB) plain, 56.1
   % smaller. The bundle extracts the same 470 files (175,511,563 bytes); its
   ten largest are System.Private.CoreLib.dll 17.4 MiB,
@@ -338,7 +338,7 @@ picked path.
 
 ### Gate timings
 
-`.\build.ps1 -Acceptance -Full` with 131 acceptance and 612 unit/live tests,
+`.\build.ps1 -Acceptance -Full` with 137 acceptance and 644 unit/live tests,
 hands off. Add a row when a machine or the fixture changes, so the times
 compare like with like. The totals are `build.ps1`'s phase table. The overlap
 column is the `tests (overlap)` phase where it was recorded, otherwise the
