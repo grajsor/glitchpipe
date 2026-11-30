@@ -160,7 +160,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private int _retryAttempt;
     private bool _awaitingReconnect;
     private TypedSecretKind _typedSecret;
-    private bool _sessionConnectedFromForm;
     private SshConnectException? _retryFailure;
     private string _font = string.Empty;
     private int _fontSize;
@@ -2550,7 +2549,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         _bridge.Session = session;
-        _sessionConnectedFromForm = _connectFromForm;
         _connected = true;
         HasConnected = true;
         SetConnecting(false);
@@ -4355,7 +4353,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 // The secret was never kept: ask for the one the session used.
                 StopReconnect();
-                if (!_connectFromForm && !_sessionConnectedFromForm && _typedSecret != TypedSecretKind.ProxyPassword)
+                if (_typedSecret != TypedSecretKind.ProxyPassword)
                 {
                     TypedSecretKind kind = _typedSecret;
                     if (kind == TypedSecretKind.Passphrase)

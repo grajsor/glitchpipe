@@ -3780,23 +3780,17 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task R_asks_its_password_in_the_dialog_when_connected_from_the_form()
+    public async Task R_after_exit_asks_its_password_in_the_bar()
     {
-        var env = new Dictionary<string, string> { ["SSH_RECONNECT_INTERVAL"] = "1", ["SSH_RECONNECT_GIVEUP"] = "2" };
-        await using AppDriver app = await StartAsync(env);
+        await using AppDriver app = await StartAsync();
         StringAssert.StartsWith(await app.ConnectAsync(Modern, password: Password), "connected");
         Term term = await app.ActiveTerminalAsync();
-        await term.RunAsync("kill -9 $PPID");
-        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), TimeSpan.FromSeconds(15), "the ended tab's links");
-
+        await app.ExitAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's links");
         await term.TypeAsync("r");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog for r");
-        await AppDriver.WaitAsync(
-            () => app.Text("MessageLine") == "enter the password to reconnect",
-            Short,
-            "the dialog asks for the password");
-        Assert.IsTrue(app.IsShown("PasswordField"), "the password field is shown");
-        await app.WaitFocusAsync("PasswordField", "the password field has the keyboard");
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the password bar");
+        StringAssert.Contains(app.Text("SecretLabel"), "password to reconnect", "the bar asks for the reconnect password");
+        Assert.IsFalse(app.Find("ConnectDialog") is not null, "no dialog for a typed password");
     }
     [TestMethod]
     public async Task Connecting_can_be_cancelled()
