@@ -5820,6 +5820,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Pills().Length == 13, Short, "thirteen command-line tabs");
         await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "the first tab selected at start");
         await ActivePillOnScreenAsync(app, 13, 0);
+        AssertPlusReachable(app, 13);
 
         // Selecting the last tab scrolls its pill into view beside +. A UIA
         // click on the pill also focuses it, which scrolls the strip by itself
@@ -5832,10 +5833,14 @@ public sealed partial class AcceptanceTests
 
         await AppDriver.WaitAsync(() => app.Pills()[^1].Current.ItemStatus == "on", Short, "the last tab selected");
         await ActivePillOnScreenAsync(app, 13);
+        AssertPlusReachable(app, 13);
 
         // A resize does not re-scroll the strip (only a selection does): only
-        // + must still be reachable.
+        // + must still be reachable, at both sizes.
         app.Resize(1278, 800);
+        await Task.Delay(ResizeDebounceMs + 100);
+        AssertPlusReachable(app, 13);
+        app.Resize(900, 520);
         await Task.Delay(ResizeDebounceMs + 100);
         AssertPlusReachable(app, 13);
 
