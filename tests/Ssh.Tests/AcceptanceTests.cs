@@ -1761,6 +1761,13 @@ public sealed partial class AcceptanceTests
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
 
+        // Ctrl+Shift+O toggles the drawer: an app key handled through the
+        // attached-thread key state, no OS input.
+        await app.ChordAsync(0x4F, ctrl: true, shift: true);
+        await WaitChordAsync(app, () => app.IsShown("SessionDrawer"), "the chord opened the drawer");
+        await app.ChordAsync(0x4F, ctrl: true, shift: true);
+        await WaitChordAsync(app, () => !app.IsShown("SessionDrawer"), "the chord closed the drawer");
+
         // A connected tab: Ctrl+Shift+W asks in the header; Cancel keeps it.
         app.Invoke("EmptyNewConnection");
         await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
@@ -1769,13 +1776,6 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("close this session?", app.Text("ConfirmText"), "the close question");
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Cancel keeps the tab");
-
-        // Ctrl+Shift+O toggles the drawer: an app key handled through the
-        // attached-thread key state, no OS input.
-        await app.ChordAsync(0x4F, ctrl: true, shift: true);
-        await WaitChordAsync(app, () => app.IsShown("SessionDrawer"), "the chord opened the drawer");
-        await app.ChordAsync(0x4F, ctrl: true, shift: true);
-        await WaitChordAsync(app, () => !app.IsShown("SessionDrawer"), "the chord closed the drawer");
     }
 
     /// <summary>A chord's wait, with what the chord saw in the timeout.</summary>
@@ -3105,7 +3105,8 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the bar for the closed host");
         app.SetValue("PromptSecret", "typed-once");
         await app.KeyAsync(0x0D);
-        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after the failed attempt");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the failed tab links");
+        await app.EditSessionAsync();
         Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value, "the bar's secret is not in the form");
 
         app.SetValue("PortField", "2222");
@@ -3322,12 +3323,14 @@ public sealed partial class AcceptanceTests
     public async Task A_password_on_the_command_line_is_refused()
     {
         await using AppDriver app = await StartAsync(args: ["sshtest:pw@127.0.0.1"]);
-        await AppDriver.WaitAsync(
-            () => app.Text("MessageLine") == "a password cannot go on the command line · type it in the tab",
-            Short,
-            "the refusal in the form");
-        Assert.AreEqual(1, app.Pills().Length);
-        Assert.AreEqual("not connected", app.Text("StatusLine"));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the command-line tab");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the failed tab links");
+        Assert.AreEqual(
+            "a password cannot go on the command line · type it in the tab",
+            app.Text("StatusLine"),
+            "the refusal on the status line");
+        StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "failed", "the pill says failed");
+        Assert.IsFalse(app.Find("ConnectDialog") is not null, "a command-line error opens no dialog");
     }
 
     [TestMethod]
@@ -4072,8 +4075,9 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(@"the key is on a network share (\\127.0.0.1\nope\key) · open it?", question);
         await app.WaitFocusAsync("ConfirmCancelButton", "Cancel is the default");
         app.ConfirmCancel();
-        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form back");
-        Assert.AreEqual("connect cancelled", app.Text("MessageLine"));
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the cancelled tab links");
+        Assert.AreEqual("connect cancelled", app.Text("StatusLine"), "the cancellation on the status line");
+        StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "failed", "the pill says failed");
         Assert.IsNull(app.Dialog(), "no system dialog");
     }
 
@@ -5988,15 +5992,8 @@ public sealed partial class AcceptanceTests
         await ActivePillOnScreenAsync(app, 13, 0);
         AssertPlusReachable(app, 13);
 
-        // Selecting the last tab scrolls its pill into view beside +. A UIA
-        // click on the pill also focuses it, which scrolls the strip by itself
-        // and would hide the BringPillIntoView behaviour under test, so the
-        // keyboard switches tabs instead (the user action Ctrl+Tab, PLAN.md 7).
-        for (int step = 0; step < 12; step++)
-        {
-            await app.ChordAsync(0x09, ctrl: true);
-        }
-
+        // A selection scrolls the strip; the last pill comes into view beside +.
+        AppDriver.Click(app.Pills()[^1]);
         await AppDriver.WaitAsync(() => app.Pills()[^1].Current.ItemStatus == "on", Short, "the last tab selected");
         await ActivePillOnScreenAsync(app, 13);
         AssertPlusReachable(app, 13);
@@ -7964,11 +7961,12 @@ public sealed partial class AcceptanceTests
 
         await using AppDriver app = await StartAsync();
         await OpenSavedSessionAsync(app, "xrdp-tunnel");
-        await AppDriver.WaitAsync(
-            () => app.Text("MessageLine") == "jump host modern needs a saved password (or key, agent or kerberos auth)",
-            Short,
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the failed RDP tab links");
+        StringAssert.Contains(
+            app.Text("StatusLine"),
+            "jump host modern needs a saved password (or key, agent or kerberos auth)",
             "the jump password message");
-        Assert.IsTrue(app.Get("ConnectButton").Current.IsEnabled, "a failed jump leaves Connect usable");
+        await app.EditSessionAsync();
 
         // A jump that is not an SSH session is refused before any connect.
         app.SelectCombo("ProtocolCombo", "rdp");

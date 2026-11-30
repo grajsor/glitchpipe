@@ -2456,6 +2456,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return false;
             }
 
+            if (!_connectFromForm && auth.Kind == AuthKind.Key && ex.KeyPath is { Length: > 0 })
+            {
+                string barKey = ex.KeyPath;
+                _keyPath = barKey;
+                _passphraseMode = true;
+                AskSecretInBar(
+                    TypedSecretKind.Passphrase,
+                    $"passphrase for {Path.GetFileName(barKey)}",
+                    allowSave: false,
+                    saveTarget: null,
+                    () => _ = ConnectAsync());
+                return false;
+            }
+
             if (!_connectFromForm && auth.Kind == AuthKind.Key && ex.PasswordAllowed)
             {
                 AuthCombo.SelectedIndex = 1;
@@ -2488,9 +2502,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 SetStatus("not connected", DimBrush);
                 AskIn(PasswordField);
             }
-            else if (auth.Kind == AuthKind.Key && ex.KeyPath is { Length: > 0 } encryptedKey)
+            else if (auth.Kind == AuthKind.Key && ex.KeyPath is { Length: > 0 } barKey)
             {
-                _keyPath = encryptedKey;
+                _keyPath = barKey;
                 EnterPassphraseMode();
                 ShowMessage(ex.Message, "Warn");
                 SetBadge("failed", BadBrush);

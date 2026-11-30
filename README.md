@@ -174,7 +174,8 @@ Tick **connect at startup** on the sessions you always want: a ⚡ marks them.
 When fkshh starts, each opens in its own tab and connects. A session that
 needs you (no saved password, an encrypted key, a new host key, `login as`)
 waits in its tab with the question, and the others carry on. With none ticked,
-fkshh opens the connection dialog over the empty state.
+fkshh opens the launcher drawer if there are saved sessions, else the
+connection dialog over the empty state.
 
 ### Advanced options
 
@@ -451,8 +452,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # build, run the unit/live tests, publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 144 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 160, with the 16 long-running core tests
+.\build.ps1 -Acceptance        # then the 154 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 170, with the 16 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
@@ -504,7 +505,7 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 160 acceptance tests (`TestCategory=Acceptance`, only with
+The 170 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The

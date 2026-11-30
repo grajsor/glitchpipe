@@ -4,8 +4,8 @@
 #   .\build.ps1              # build, the unit/live tests, then publish .\Ssh.App.exe
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-#   .\build.ps1 -Acceptance        # terminal-native, then the 144 non-Regression UI tests (opens windows)
-#   .\build.ps1 -Acceptance -Full  # all 160, with the 16 long-running core tests
+#   .\build.ps1 -Acceptance        # terminal-native, then the 154 non-Regression UI tests (opens windows)
+#   .\build.ps1 -Acceptance -Full  # all 170, with the 16 long-running core tests
 #   .\build.ps1 -Acceptance -Only "<filter>"  # build, publish, start the fixture, then only those tests
 #
 # The terminal-native tests run first alone: their native terminal windows

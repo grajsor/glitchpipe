@@ -214,7 +214,8 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   sessions are skipped when any target is given. A password in the target
   (`user:pw@host`) is refused, opens the form with
   `a password cannot go on the command line · type it in the tab`; an unknown
-  `--option` opens it with `unknown option --x`. A typed target connects as
+  `--option` says `unknown option --x`. Each error ends its tab `failed` with
+  the message on the status line, no dialog (the same ruling as 3.7). A typed target connects as
   the form would (same host-key question and auth default) and has no
   saved-session name, so no saved password. `--size` and `--screenshot` still
   work.
@@ -238,7 +239,9 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   or jump), closes the dialog and removes a tab that never connected. A
   connected tab's dialog just closes. A host-key question already on screen is
   answered, not cancelled. Closing the tab or the window does the same; a
-  connection that succeeds after the cancel is disposed before any UI uses it.
+  connection that succeeds after the cancel is disposed before any UI uses it,
+  and the background SSH connect is disposed again when it finishes (a late
+  success cannot leave the socket open).
 - **Closing does not wait:** a tab or the window detaches the terminal and
   the event handlers first, then the network teardown runs on the thread pool.
   A frozen socket cannot hold the UI for the channel-close timeout; the
@@ -392,15 +395,17 @@ without that preparation fails after 15 s with `terminal could not start`; see
 the measurement in `UI-REDO-STAGE-2-FIXES-RESULT.md` (2026-11-30). A tab that needs the user (no saved password, a
 passphrase, an unknown host key, `login as`) asks in that tab and waits; the
 others carry on. An unknown host key is still a modal message box, so those
-questions come one at a time. With none, the connection dialog opens over the empty state. **With positional
-targets on the command line, the startup sessions are skipped** (3.1).
+questions come one at a time. With none, the launcher drawer opens when saved
+sessions exist (else the connection dialog over the empty state). **With
+positional targets on the command line, the startup sessions are skipped**
+(3.1).
 
 ### 3.7 When the connection drops
 
 - **A loss, not an ending:** the connection broke (killed, network gone,
   server gone) without the server closing the shell. `exit` and logout
   are endings: the tab keeps its terminal and shows `Reconnect` and
-  `Edit Session…`. SSH.NET raises
+  `Edit Session…`; `r` in that terminal reconnects, as after a loss. SSH.NET raises
   `ShellStream.Closed` only for the server's channel close, so a loss is "no
   channel close within 500 ms of the end".
 - **The tab keeps its terminal and scrollback** and writes
@@ -413,19 +418,20 @@ targets on the command line, the startup sessions are skipped** (3.1).
   once and starts another 5 minutes; Escape gives up to the same ended tab.
 - **Only what can work later is retried:** an unreachable server, a timeout,
   a cut connection. A refusal (auth, host key, algorithms) stops at once and
-  opens the dialog with the reason; a changed host key is never retried into.
+  ends the tab with the reason on the status line and `Reconnect`/`Edit
+  Session…` (no dialog); a changed host key is never retried into.
 - **A terminal or writer failure ends the tab:** if a `DataReceived` handler
   or the write loop throws, the tab ends `failed` with
-  `terminal handler failed: …` or `cannot send to the server: …` and opens
-  the dialog with the reason. A handler failure is not a network loss and is not
+  `terminal handler failed: …` or `cannot send to the server: …` and ends
+  the tab with the reason and the links (no dialog). A handler failure is not a network loss and is not
   retried automatically; a writer failure is retried only if the connection
   itself is gone.
-- **Typed secrets are not kept:** a session that needed a typed password,
-  passphrase or proxy password ends in the tab with `Reconnect`, and `r` or
-  Reconnect opens the dialog asking for that secret: `enter the password to reconnect`,
-  `enter the key's passphrase to reconnect` (passphrase mode, field visible)
-  or `enter the proxy password to reconnect` (Advanced open). Key, Kerberos
-  and saved-password sessions retry on their own.
+- **Typed secrets are not kept:** a session that needed a typed password or
+  passphrase ends in the tab with `Reconnect`; `r` or Reconnect asks in the
+  status bar (`password to reconnect` / `passphrase to reconnect`), whatever
+  the session was connected from. A typed proxy password opens the dialog with
+  `enter the proxy password to reconnect` (Advanced open). Key, Kerberos and
+  saved-password sessions retry on their own.
 
 ### 3.8 Proxy
 

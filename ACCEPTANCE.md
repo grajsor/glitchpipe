@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 144 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 160, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 154 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 170, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -133,8 +133,13 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A forward bound beyond the default is shown with its bind; the form warns `exposed beyond this machine` for a non-loopback bind, and the status lists it; a loopback alias is shown without the warning | `Forwards_beyond_loopback_are_shown_and_warned`, `PortForwardTests` |
 | The session form is on one grid: every value, checkbox and note starts at the value edge; fields are one of four widths by what they hold (number 72, choice 200, name 336, line 592); host and port end at the value column's edge; no label is clipped, also with a wider interface font (Courier New); a 60-character jump host keeps its width; the form fits 900 × 520 without sideways scrolling and with Connect in view | `The_ssh_form_lines_up`, `Labels_fit_with_a_wider_interface_font`, `A_long_jump_host_keeps_its_width`, `The_form_fits_the_smallest_window` |
 | The connection form is a modal dialog over the window: 784 wide and centred, titled like the form, with Connect/Save/Save & Connect/Cancel pinned; the main window does not take input while it is open; it follows the window's move and resize and closes with Escape, Cancel or × | `LayoutTests.The_form_is_a_dialog_over_the_window`, `The_dialog_follows_the_window`, `Closing_the_window_closes_the_dialog` |
-| A tab is made by Connect, not by +: Connect adds the tab and closes the dialog; a failed Connect keeps it; Cancel removes a tab that never connected and keeps one with history; with no tabs the window shows 
-o connections, New Connection and Saved Sessions | `Connect_from_the_dialog_adds_the_tab_and_closes_it`, `A_failed_connect_keeps_the_dialog_and_cancel_removes_the_tab`, `Cancel_adds_no_tab`, `Cancel_keeps_an_ended_tab` |
+| The dialog centres over the owner's real window rectangle, including a maximized owner, and the title is shown once (the form's own heading is hidden in the dialog) | `LayoutTests.The_dialog_centres_over_a_maximized_window`, `The_form_is_a_dialog_over_the_window` |
+| A background startup tab prepares its terminal while selected, then connects while the first tab is selected; two key-auth startup tabs both connect | `Background_startup_tabs_connect` |
+| A saved password or key refused on an opened (drawer) session asks in the status bar, with pill `asks` and no dialog; the typed password connects | `A_refused_saved_password_on_open_asks_in_the_bar`, `A_refused_key_on_open_asks_the_password_in_the_bar` |
+| An opened session whose jump names a missing session ends `failed` with `jump host … is not a saved session` on the status line and no dialog | `A_jump_that_is_not_saved_says_so_on_open` |
+| The dialog's Cancel on a reconnect closes it and keeps the ended tab (links and terminal output); a late login is disposed when it completes and never reconnects | `Cancel_stops_a_reconnect_from_edit_session` |
+| `r` after `exit` reconnects in the same tab; `r` for a typed password after exit asks in the status bar, no dialog | `An_ended_tab_keeps_its_terminal_and_offers_reconnect`, `R_after_exit_asks_its_password_in_the_bar` |
+| A tab is made by Connect, not by +: Connect adds the tab and closes the dialog; a failed Connect keeps it; Cancel removes a tab that never connected and keeps one with history; with no tabs the window shows `no connections`, New Connection and Saved Sessions | `Connect_from_the_dialog_adds_the_tab_and_closes_it`, `A_failed_connect_keeps_the_dialog_and_cancel_removes_the_tab`, `Cancel_adds_no_tab`, `Cancel_keeps_an_ended_tab` |
 | What does not apply is hidden, never greyed: with agent forwarding off in Settings the form shows only `agent forwarding is off in Settings`; allowing it shows `forward agent` at once; `every key in the agent` appears only while `forward agent` is on, one box in | `Agent_options_are_hidden_not_disabled` |
 | The rdp options are on the same grid, one form row apart, and switching ssh → rdp → ssh keeps every value at the value edge with no rows overlapping | `The_rdp_form_lines_up`, `Protocol_switch_keeps_the_grid` |
 | Every forward line reads back in the form in plain words under the field (the nine shapes: L/R/D, loopback and exposed bind, loopback and reached target, IPv6), and an invalid line hides the readback and shows the parse error | `The_form_reads_each_forward_back`, `PortForwardTests.Describe_reads_each_forward_in_plain_words` |
