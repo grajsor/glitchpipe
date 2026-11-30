@@ -65,9 +65,11 @@ chmod 600 "$HOME_DIR/.ssh/config"
 # The job's steps run this copy, not one from the repository, so a branch's
 # workflow file cannot change what the gateway does.
 install -d -m 755 "$LIB"
-if [ -f "$HERE/gate.sh" ]; then
-    install -m 755 "$HERE/gate.sh" "$LIB/gate.sh"
-fi
+for script in gate.sh focus.sh; do
+    if [ -f "$HERE/$script" ]; then
+        install -m 755 "$HERE/$script" "$LIB/$script"
+    fi
+done
 
 install -m 644 "$HERE/forgejo-runner.service" /etc/systemd/system/forgejo-runner.service
 systemctl daemon-reload
