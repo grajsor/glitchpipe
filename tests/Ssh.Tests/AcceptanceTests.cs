@@ -2603,16 +2603,15 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "a selection adds Copy");
         await CloseTabMenuAsync(app, menu);
 
-        app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a new unconnected tab");
+        // No unconnected tab or RDP form exists any more: the form is a
+        // dialog, and a tab is only made by Connect. Closing the last tab
+        // leaves the empty state, where the tab menu has no tab to act on.
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the last tab closed");
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Close Tab", string.Join('|', items), "the connect form has only the tab items");
+        Assert.AreEqual(string.Empty, string.Join('|', items), "no tab: no tab items");
         await CloseTabMenuAsync(app, menu);
-
-        app.SelectCombo("ProtocolCombo", "rdp");
-        (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Close Tab", string.Join('|', items), "an RDP tab has only the tab items");
-        await CloseTabMenuAsync(app, menu);
+        Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state");
     }
 
     [TestMethod]
@@ -4972,31 +4971,15 @@ public sealed partial class AcceptanceTests
     /// quits the app (PLAN.md 7). Needs no server.
     /// </summary>
     [TestMethod]
-    public async Task Closing_the_last_tab_leaves_a_fresh_tab()
+    public async Task Closing_the_last_tab_leaves_the_empty_state()
     {
         await using AppDriver app = await StartAsync();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the first tab");
-        app.SetValue("TargetField", "typed.example");
-
-        AppDriver.Click(app.CloseTabButtons()[0]);
-        await AppDriver.WaitAsync(
-            () => app.HasExited || app.Pills().Length == 1,
-            Short,
-            "the tab to close into a fresh one");
-
-        Assert.IsFalse(app.HasExited, "closing the last tab does not quit the app");
-        Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "an unconnected tab closes without asking");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "a fresh tab in its place");
-        Assert.AreEqual(string.Empty, app.Value("TargetField"), "the new tab is fresh, not the old form");
-        Assert.IsTrue(app.IsShown("ConnectButton"), "the fresh tab shows the connect form");
-
-        // The host field is an editable combo box: the focus is in its text box.
-        await AppDriver.WaitAsync(
-            () => AutomationElement.FocusedElement is { } focused &&
-                (focused.Current.AutomationId == "TargetField" ||
-                 TreeWalker.ControlViewWalker.GetParent(focused)?.Current.AutomationId == "TargetField"),
-            Short,
-            "the fresh tab's host field to have the focus");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog at start");
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.Find("ConnectDialog") is null, Short, "no tab at start");
+        Assert.IsFalse(app.HasExited, "the app is up");
+        Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state at start");
+        Assert.IsTrue(app.IsShown("EmptyNewConnection") && app.IsShown("EmptySavedSessions"), "its two actions");
     }
 
     /// <summary>
