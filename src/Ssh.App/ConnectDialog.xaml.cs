@@ -53,6 +53,37 @@ public partial class ConnectDialog : Window
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, Center);
     }
 
+    private bool _suspended;
+
+    public bool IsSuspended => _suspended;
+
+    /// <summary>Hides the modal while a header question/bar needs the main window, keeping the form.</summary>
+    public void SuspendForPrompt()
+    {
+        if (_suspended || _closingForm)
+        {
+            return;
+        }
+
+        _suspended = true;
+        _owner.IsEnabled = true;
+        Hide();
+    }
+
+    /// <summary>Shows the modal again and re-disables the main window after the prompt.</summary>
+    public void ResumeAfterPrompt()
+    {
+        if (!_suspended)
+        {
+            return;
+        }
+
+        _suspended = false;
+        Show();
+        _owner.IsEnabled = false;
+        Activate();
+    }
+
     /// <summary>Asks for a cancellation without closing; the owner closes it through <see cref="CloseForm"/>.</summary>
     public void RequestCancel()
     {

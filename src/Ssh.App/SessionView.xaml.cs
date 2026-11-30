@@ -586,6 +586,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void AskSecretInBar(TypedSecretKind kind, string prompt, bool allowSave, string? saveTarget, Action connect)
     {
+        SuspendDialogForPrompt();
         _barSecretOpen = true;
         _barSecretKind = kind;
         _barAllowSave = allowSave;
@@ -647,6 +648,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void CloseBarSecret(bool showForm)
     {
+        ResumeDialogAfterPrompt();
         _barSecretOpen = false;
         SecretBar.Visibility = Visibility.Collapsed;
         SecretSurface.Visibility = Visibility.Collapsed;
@@ -713,6 +715,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// </summary>
     private string? AskKeyboardPrompt(string prompt)
     {
+        SuspendDialogForPrompt();
         MainWindow? window;
         string tab;
         try
@@ -750,7 +753,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             try
             {
-                window.Dispatcher.Invoke(window.CancelKeyboardQuestion);
+                window.Dispatcher.Invoke(() =>
+                {
+                    ResumeDialogAfterPrompt();
+                    window.CancelKeyboardQuestion();
+                });
             }
             catch (InvalidOperationException)
             {
@@ -760,6 +767,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             throw new TimeoutException();
         }
 
+        window.Dispatcher.Invoke(ResumeDialogAfterPrompt);
         return answer;
     }
 
@@ -1083,6 +1091,40 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// (design 10). The fields and handlers stay valid: they are the same
     /// elements, with a different parent.
     /// </summary>
+    private bool _dialogSuspendedForPrompt;
+
+    /// <summary>The modal form steps aside while a header prompt needs the main window.</summary>
+    private void SuspendDialogForPrompt()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.Invoke(SuspendDialogForPrompt);
+            return;
+        }
+
+        if (_dialog is { IsLoaded: true } dialog && !dialog.IsSuspended)
+        {
+            _dialogSuspendedForPrompt = true;
+            dialog.SuspendForPrompt();
+        }
+    }
+
+    private void ResumeDialogAfterPrompt()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.Invoke(ResumeDialogAfterPrompt);
+            return;
+        }
+
+        if (_dialogSuspendedForPrompt)
+        {
+            _dialogSuspendedForPrompt = false;
+            _dialog?.ResumeAfterPrompt();
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => _dialog?.Activate());
+        }
+    }
+
     internal void ShowForm()
     {
         ShowStatusLinks(false);

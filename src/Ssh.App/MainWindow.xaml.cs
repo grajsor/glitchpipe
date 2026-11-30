@@ -86,6 +86,7 @@ public partial class MainWindow : Window
         Loaded += async (_, _) =>
         {
             ShowCrashNotice();
+            await WaitForHeaderQuestionAsync();
             await OpenStartupTabsAsync();
         };
     }
@@ -1001,6 +1002,28 @@ public partial class MainWindow : Window
                     // Explorer not available; the path is in the line.
                 }
             });
+    }
+
+    /// <summary>The crash notice owns the header first; the connection dialog opens after it is answered.</summary>
+    private Task WaitForHeaderQuestionAsync()
+    {
+        if (ConfirmBar.Visibility != Visibility.Visible)
+        {
+            return Task.CompletedTask;
+        }
+
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        DependencyPropertyChangedEventHandler? handler = null;
+        handler = (_, _) =>
+        {
+            if (ConfirmBar.Visibility != Visibility.Visible)
+            {
+                ConfirmBar.IsVisibleChanged -= handler;
+                closed.TrySetResult();
+            }
+        };
+        ConfirmBar.IsVisibleChanged += handler;
+        return closed.Task;
     }
 
     private void EnsureSettings()
