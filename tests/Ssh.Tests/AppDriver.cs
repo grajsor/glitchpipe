@@ -352,8 +352,48 @@ internal sealed class AppDriver : IAsyncDisposable
         return found;
     }
 
-    public AutomationElement Get(string automationId) =>
-        Find(automationId) ?? throw new InvalidOperationException($"{automationId} not found");
+    public AutomationElement Get(string automationId)
+    {
+        EnsureFormFor(automationId);
+        return Find(automationId) ?? throw new InvalidOperationException($"{automationId} not found");
+    }
+
+    /// <summary>The form lives in a dialog: a test reaching for one of its fields opens it the way the empty state does.</summary>
+    private static readonly HashSet<string> FormIds =
+    [
+        "AdvancedButton", "AuthCombo", "CompressionCombo", "ConnectButton", "EnvironmentField", "FontCombo",
+        "FormFolder", "FormName", "ForwardsField", "KeepAliveField", "KeyPathField", "MessageLine", "PasswordField",
+        "PortField", "ProtocolCombo", "ProxyField", "StartupCheck", "TargetField", "TerminalCombo", "UserField",
+        "UserModeCombo", "X11Field",
+    ];
+
+    private void EnsureFormFor(string automationId)
+    {
+        if (!FormIds.Contains(automationId) || Find(automationId) is not null)
+        {
+            return;
+        }
+
+        AutomationElement? opener = IsShown("DrawerNewSession") ? Find("DrawerNewSession")
+            : IsShown("EmptyNewConnection") ? Find("EmptyNewConnection")
+            : null;
+        if (opener is null)
+        {
+            return;
+        }
+
+        try
+        {
+            ((InvokePattern)opener.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ElementNotAvailableException)
+        {
+            return;
+        }
+
+        WaitAsync(() => Find(automationId) is not null, TimeSpan.FromSeconds(10), $"{automationId} in the form")
+            .GetAwaiter().GetResult();
+    }
 
     public string Text(string automationId) => Find(automationId)?.Current.Name ?? string.Empty;
 
@@ -363,6 +403,7 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public void SetValue(string automationId, string value)
     {
+        EnsureFormFor(automationId);
         if (Find(automationId) is null && IsShown("StatusEditSession"))
         {
             Invoke("StatusEditSession");
@@ -390,6 +431,7 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public void Invoke(string automationId)
     {
+        EnsureFormFor(automationId);
         if (automationId == "ConnectButton" && Find(automationId) is null && IsShown("StatusEditSession") &&
             Find("StatusEditSession") is { } edit)
         {
