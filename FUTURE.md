@@ -85,6 +85,31 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
   Raised by the user on 2026-11-30.
 
+- **A slimmer header and status line: each about 20% lower.** Both bars
+  have dead space around their content.
+  - **The header:** a 48 DIP row (`MainWindow.xaml` line 41, caption height
+    42) plus the content area's 6 DIP top margin (line 329). The pills (12,5
+    padding) sit near the top, and the band below them is unused. The
+    user's marked screenshot: https://i.safehex.se/raw/uRbD.png (yellow
+    lines under the pills show where to reclaim it). Target: about 38 DIP.
+  - **The status line:** a row with `MinHeight` 24 and a 4 DIP top margin
+    (`SessionView.xaml`, "status line"), plus the content area's 8 DIP
+    bottom margin. That is a lot of empty space around one line of
+    `Status` text, as in https://i.safehex.se/raw/77x5.png. Target: about
+    20% less.
+  - **To settle when picked up:**
+    - the status row also holds the prompt bar (secret field and buttons),
+      the find bar, `Reconnect`/`Edit Session…` and the busy line's
+      `Cancel`, all `Button.Small` (`MinHeight` 24, padding 8,2); they must
+      still fit, or get a smaller size class;
+    - the header must keep enough caption to drag the window, and the
+      pills, `▾`, `+` and the window buttons must stay vertically centred;
+    - the geometry test (`LayoutTests`) and DESIGNGUIDE get the new heights;
+    - this fits the ui-redo's stage 5 (DESIGNGUIDE from the approved
+      screens), if that has not shipped yet.
+
+  Raised by the user on 2026-11-30.
+
 ## Questions
 
 ## Done
