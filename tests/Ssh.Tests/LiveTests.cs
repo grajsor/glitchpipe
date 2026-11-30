@@ -740,6 +740,88 @@ public sealed class LiveTests
         }
     }
 
+    [TestMethod]
+    public async Task A_local_forward_added_while_connected_carries_traffic_and_removing_closes_it()
+    {
+        int port = FreePort();
+        Assert.IsTrue(PortForward.TryParse($"L {port}:127.0.0.1:{ModernPort}", out PortForward? local), "the forward parses");
+        (Session session, _) = await OpenWithOptionsAsync(new ConnectOptions());
+        await using (session)
+        {
+            Assert.IsNull(session.AddForward(local), "adding it succeeds");
+            Assert.AreEqual(ForwardStatus.Listening, session.Forwards.Single().Status);
+            using (var client = new TcpClient())
+            {
+                await client.ConnectAsync(System.Net.IPAddress.Loopback, port);
+                StringAssert.StartsWith(await ReadLineAsync(client.GetStream()), "SSH-2.0-OpenSSH", "through the added forward");
+            }
+
+            Assert.IsTrue(session.RemoveForward(local), "removing it succeeds");
+            Assert.AreEqual(0, session.Forwards.Count);
+            using var refused = new TcpClient();
+            try
+            {
+                await refused.ConnectAsync(System.Net.IPAddress.Loopback, port);
+                Assert.Fail("the removed forward still listens");
+            }
+            catch (SocketException)
+            {
+                // The listener is gone.
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task A_remote_forward_added_while_connected_reaches_here()
+    {
+        using var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        int here = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        int there = Random.Shared.Next(30000, 40000);
+        Task answer = Task.Run(async () =>
+        {
+            using TcpClient accepted = await listener.AcceptTcpClientAsync();
+            await accepted.GetStream().WriteAsync("hello-remote\n"u8.ToArray());
+            await Task.Delay(500);
+        });
+
+        Assert.IsTrue(PortForward.TryParse($"R {there}:127.0.0.1:{here}", out PortForward? remote), "the forward parses");
+        (Session session, ShellCapture output) = await OpenWithOptionsAsync(new ConnectOptions());
+        await using (session)
+        {
+            Assert.IsNull(session.AddForward(remote), "adding it succeeds");
+            Assert.AreEqual($"R {there}", string.Join(",", session.ActiveForwards), string.Join(",", session.FailedForwards));
+            await WriteAsync(session, $"exec 3<>/dev/tcp/127.0.0.1/{there} && head -c 12 <&3; echo; echo r-$((20+1))\r");
+            Assert.IsTrue(await output.WaitForAsync("r-21", TimeSpan.FromSeconds(10)), output.Text);
+            StringAssert.Contains(output.Text, "hello-remote");
+            await answer.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    [TestMethod]
+    public async Task Adding_a_taken_port_is_refused_and_changes_nothing()
+    {
+        using var held = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        held.Start();
+        int taken = ((System.Net.IPEndPoint)held.LocalEndpoint).Port;
+        Assert.IsTrue(PortForward.TryParse($"L {taken}:127.0.0.1:{ModernPort}", out PortForward? takenForward), "the taken forward parses");
+
+        (Session session, _) = await OpenWithOptionsAsync(new ConnectOptions());
+        await using (session)
+        {
+            string? reason = session.AddForward(takenForward);
+            Assert.IsFalse(string.IsNullOrEmpty(reason), "a port already taken here is refused");
+            Assert.AreEqual(0, session.Forwards.Count, "nothing was added");
+
+            int free = FreePort();
+            Assert.IsTrue(PortForward.TryParse($"L {free}:127.0.0.1:{ModernPort}", out PortForward? freeForward), "the free forward parses");
+            Assert.IsNull(session.AddForward(freeForward), "the first add succeeds");
+            Assert.AreEqual($"already forwarded: L {free}", session.AddForward(freeForward), "the same forward twice is refused");
+            Assert.AreEqual(1, session.Forwards.Count, "still one forward");
+            Assert.IsTrue(session.RemoveForward(freeForward));
+        }
+    }
+
     // Proxies (PLAN.md 3.8). SOCKS goes through this app's own dynamic forward
     // from a first session; HTTP through HttpConnectProxy. Both end at the
     // fixture's sshd, whose host key is still checked under the target's name.
