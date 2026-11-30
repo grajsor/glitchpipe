@@ -24,6 +24,29 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   (moving several sessions at once, folder order, where new and imported
   sessions land). Raised by the user on 2026-11-30.
 
+- **Duplicate an SSH tab the way OpenSSH multiplexing does: a new shell on the
+  same connection, not a new connection.** Today `Duplicate Tab` (PLAN.md
+  4.2) opens a brand new connection with the same target, auth, key and
+  terminal. That means a new login: a password or 2FA asked again, a jump
+  host crossed again, and a new connection's setup time.
+  - **Idea:** like OpenSSH's `ControlMaster`, open a second session channel
+    with its own pty on the tab's connected `SshClient`. `Session.cs:1716`
+    already makes the one shell with `CreateShellStream`, and SSH.NET can
+    open more on the same client.
+  - **To settle when picked up:**
+    - the two tabs share one connection, so ending the connection (or the
+      first tab) ends both. Who owns it, and does closing the first tab
+      keep the connection while the second lives?
+    - a server's `MaxSessions` (OpenSSH default 10) caps it; past that, fall
+      back to a new connection, with a word in the status line;
+    - the forwards, agent and X11 belong to the connection, not the tab:
+      the second tab shares them, and its Forwards card shows the same set;
+    - what the tab pill or status line says, so a shared connection is
+      visible;
+    - RDP tabs keep today's Duplicate.
+
+  Raised by the user on 2026-11-30.
+
 ## Questions
 
 ## Done
