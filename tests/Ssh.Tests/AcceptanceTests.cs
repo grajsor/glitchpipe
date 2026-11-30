@@ -6896,9 +6896,16 @@ public sealed partial class AcceptanceTests
 
             app.Invoke("StatusReconnect");
             await AppDriver.WaitAsync(() => Volatile.Read(ref accepts) == before + 1, Short, "one reconnect attempt");
-            await Task.Delay(4000); // negative window: no timed retry after the one attempt
+            bool reconnecting = false;
+            var watch = Stopwatch.StartNew();
+            while (watch.Elapsed < TimeSpan.FromSeconds(4)) // negative window: no timed retry and no retry wording
+            {
+                reconnecting |= app.Text("StatusLine").Contains("reconnecting", StringComparison.Ordinal);
+                await Task.Delay(50);
+            }
+
             Assert.AreEqual(before + 1, Volatile.Read(ref accepts), "one attempt, no timed retries");
-            Assert.IsFalse(app.Text("StatusLine").Contains("reconnecting", StringComparison.Ordinal), "the RDP tab never says reconnecting");
+            Assert.IsFalse(reconnecting, "the RDP tab never says reconnecting");
         }
         finally
         {

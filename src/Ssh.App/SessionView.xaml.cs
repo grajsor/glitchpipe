@@ -1245,6 +1245,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _awaitingReconnect = true;
         _lostAt = DateTime.UtcNow;
         _retryAttempt = 0;
+        if (IsRdp)
+        {
+            // An RDP tab reconnects once; its control owns any retry policy.
+            if (_rdpSession is { } rdpSession)
+            {
+                ShowStatusLinks(false);
+                _ = await ConnectRdpAsync(rdpSession);
+            }
+
+            return;
+        }
+
         await RetryAsync();
     }
 
