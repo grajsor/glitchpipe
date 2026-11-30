@@ -395,7 +395,7 @@ internal sealed class AppDriver : IAsyncDisposable
     private static readonly HashSet<string> FormElementIds =
     [
         "AdvancedButton", "AuthCombo", "CancelDialogButton", "CompressionCombo", "ConnectButton",
-        "EnvironmentField", "FontCombo", "FormFolder", "FormName", "FormTitle", "ForwardsField", "KeepAliveField",
+        "EnvironmentField", "FontCombo", "EditForwardsButton", "FormFolder", "FormName", "FormTitle", "KeepAliveField",
         "KeyPathField", "MessageLine", "PasswordField", "PortField", "ProtocolCombo", "ProxyField",
         "SaveSessionButton", "StartupCheck", "TargetField", "TerminalCombo", "UserField", "UserModeCombo", "X11Field",
     ];
@@ -1071,6 +1071,73 @@ internal sealed class AppDriver : IAsyncDisposable
             }
         }
     }
+
+    /// <summary>
+    /// Sets the form's forwards the way a user does: Show Advanced if needed,
+    /// the editor, Remove every existing row, add each line, Done. Throws with
+    /// ForwardError's text when an Add is refused.
+    /// </summary>
+    public async Task SetFormForwardsAsync(params string[] lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        GuardFormElement("EditForwardsButton");
+        if (Find("EditForwardsButton") is null)
+        {
+            Invoke("AdvancedButton");
+            await WaitAsync(() => IsShown("EditForwardsButton"), TimeSpan.FromSeconds(10), "the advanced options");
+        }
+
+        Invoke("EditForwardsButton");
+        await WaitAsync(() => Find("ForwardRows") is not null, TimeSpan.FromSeconds(10), "the forwards editor");
+
+        while (CardRowCount() > 0)
+        {
+            int before = CardRowCount();
+            AutomationElement remove = Get("ForwardRows").FindFirst(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.AutomationIdProperty, "ForwardRemove"))
+                ?? throw new InvalidOperationException("every row has its Remove");
+            ((InvokePattern)remove.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            await WaitAsync(() => CardRowCount() < before, TimeSpan.FromSeconds(10), "the removed row");
+        }
+
+        foreach (string line in lines)
+        {
+            int before = CardRowCount();
+            SetValue("ForwardLineField", line);
+            Invoke("ForwardAdd");
+            try
+            {
+                await WaitAsync(() => CardRowCount() == before + 1, TimeSpan.FromSeconds(10), $"the row for {line}");
+            }
+            catch (TimeoutException)
+            {
+                throw new InvalidOperationException(Text("ForwardError"));
+            }
+        }
+
+        Invoke("ForwardDone");
+        await WaitAsync(() => Find("ForwardRows") is null, TimeSpan.FromSeconds(10), "the form back after Done");
+        await WaitAsync(() => FormForwardRows().Length == lines.Length, TimeSpan.FromSeconds(10), "the form's rows");
+    }
+
+    /// <summary>The form's forward rows, in order.</summary>
+    public AutomationElement[] FormForwardRows() =>
+        [.. Get("FormForwardsList").FindAll(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "FormForwardRow"))
+            .Cast<AutomationElement>()];
+
+    /// <summary>The card's rows, in order; empty while the card is not shown.</summary>
+    public AutomationElement[] CardRows() =>
+        Find("ForwardRows") is { } list
+            ? [.. list.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.AutomationIdProperty, "ForwardRow"))
+                .Cast<AutomationElement>()]
+            : [];
+
+    private int CardRowCount() => CardRows().Length;
 
     /// <summary>
     /// Fills the connect row, presses Connect and answers a host-key prompt

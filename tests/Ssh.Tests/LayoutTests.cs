@@ -262,7 +262,7 @@ public sealed class LayoutTests
 
         AutomationElement[] rows = [];
         await AppDriver.WaitAsync(
-            () => (rows = FormForwardRows(app)).Length == 2,
+            () => (rows = app.FormForwardRows()).Length == 2,
             Short,
             "the form's two forwards");
         Assert.AreEqual("L 4096:127.0.0.1:4096", rows[0].Current.Name, "the first row is named by its line");
@@ -287,7 +287,7 @@ public sealed class LayoutTests
         await EditWithAdvancedAsync(app, "pi5.local");
         await AppDriver.WaitAsync(() => app.IsShown("FormForwardsNone"), Short, "the none line");
         Assert.AreEqual("none", app.Text("FormForwardsNone"), "a session without forwards says none");
-        Assert.AreEqual(0, FormForwardRows(app).Length, "and lists no row");
+        Assert.AreEqual(0, app.FormForwardRows().Length, "and lists no row");
         Assert.IsFalse(app.IsShown("ForwardsExposure"), "and exposes nothing");
     }
 
@@ -323,7 +323,7 @@ public sealed class LayoutTests
             "the parse error in Bad");
         Assert.IsTrue(app.IsShown("FormForwardsError"), "the error is shown");
         Assert.IsFalse(app.IsShown("FormForwardsNone"), "an unreadable value is not none");
-        Assert.AreEqual(0, FormForwardRows(app).Length, "an unreadable value lists no row");
+        Assert.AreEqual(0, app.FormForwardRows().Length, "an unreadable value lists no row");
 
         app.Invoke("SaveSessionButton");
         string saved = string.Empty;
@@ -338,12 +338,6 @@ public sealed class LayoutTests
         StringAssert.Contains(saved, "\"forwards\": \"L nonsense\"");
     }
 
-    /// <summary>The form's forward rows, in order.</summary>
-    internal static AutomationElement[] FormForwardRows(AppDriver app) =>
-        [.. app.Get("FormForwardsList").FindAll(
-            TreeScope.Descendants,
-            new PropertyCondition(AutomationElement.AutomationIdProperty, "FormForwardRow"))
-            .Cast<AutomationElement>()];
 
     /// <summary>One of a row's two text lines, 0 the sentence and 1 the OpenSSH line.</summary>
     private static string RowText(AutomationElement row, int index) =>
@@ -365,31 +359,31 @@ public sealed class LayoutTests
             "the editor's title");
         Assert.AreEqual(1, app.ConnectDialogCount(), "the editor is the dialog, not a second window");
         AutomationElement[] rows = [];
-        await AppDriver.WaitAsync(() => (rows = CardRows(app)).Length == 2, Short, "the card's two rows");
+        await AppDriver.WaitAsync(() => (rows = app.CardRows()).Length == 2, Short, "the card's two rows");
         Assert.AreEqual("L 4096:127.0.0.1:4096", rows[0].Current.Name, "the first row's line");
         Assert.AreEqual("R 0.0.0.0:9000:127.0.0.1:22", rows[1].Current.Name, "the second row's line");
         Assert.IsFalse(app.IsShown("ForwardOpen"), "a saved list has no Open in browser");
 
         app.SetValue("ForwardLineField", "L 5000:127.0.0.1:5000");
         app.Invoke("ForwardAdd");
-        await AppDriver.WaitAsync(() => CardRows(app).Length == 3, Short, "three rows in the editor");
+        await AppDriver.WaitAsync(() => app.CardRows().Length == 3, Short, "three rows in the editor");
         app.Invoke("ForwardClose");
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "Cancel goes back to the form");
-        Assert.AreEqual(2, FormForwardRows(app).Length, "Cancel keeps the form's list");
+        Assert.AreEqual(2, app.FormForwardRows().Length, "Cancel keeps the form's list");
 
         app.Invoke("EditForwardsButton");
-        await AppDriver.WaitAsync(() => CardRows(app).Length == 2, Short, "the editor again");
+        await AppDriver.WaitAsync(() => app.CardRows().Length == 2, Short, "the editor again");
         app.SetValue("ForwardLineField", "L 5000:127.0.0.1:5000");
         app.Invoke("ForwardAdd");
-        await AppDriver.WaitAsync(() => CardRows(app).Length == 3, Short, "three rows again");
+        await AppDriver.WaitAsync(() => app.CardRows().Length == 3, Short, "three rows again");
         app.Invoke("ForwardDone");
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "Done goes back to the form");
-        string[] lines = [.. FormForwardRows(app).Select(row => row.Current.Name)];
+        string[] lines = [.. app.FormForwardRows().Select(row => row.Current.Name)];
         string[] expected = ["L 4096:127.0.0.1:4096", "R 0.0.0.0:9000:127.0.0.1:22", "L 5000:127.0.0.1:5000"];
         CollectionAssert.AreEqual(expected, lines, "Done copies the working list back");
 
         app.Invoke("EditForwardsButton");
-        await AppDriver.WaitAsync(() => CardRows(app).Length == 3, Short, "the editor with three rows");
+        await AppDriver.WaitAsync(() => app.CardRows().Length == 3, Short, "the editor with three rows");
         app.SetValue("ForwardLineField", "L 5000:127.0.0.1:6000");
         app.Invoke("ForwardAdd");
         await AppDriver.WaitAsync(
@@ -401,7 +395,7 @@ public sealed class LayoutTests
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "Escape goes back to the form");
         Assert.AreNotEqual(0, app.ConnectDialogCount(), "Escape leaves the dialog open");
         Assert.IsTrue(app.IsShown("EditForwardsButton"), "the form is back");
-        Assert.AreEqual(3, FormForwardRows(app).Length, "Escape keeps the list");
+        Assert.AreEqual(3, app.FormForwardRows().Length, "Escape keeps the list");
 
         app.Invoke("SaveSessionButton");
         string saved = string.Empty;
@@ -427,7 +421,7 @@ public sealed class LayoutTests
         await AppDriver.WaitAsync(() => app.Find("ForwardRows") is not null, Short, "the editor");
 
         AutomationElement[] rows = [];
-        await AppDriver.WaitAsync(() => (rows = CardRows(app)).Length == 2, Short, "the card's two rows");
+        await AppDriver.WaitAsync(() => (rows = app.CardRows()).Length == 2, Short, "the card's two rows");
         Rect list = Bounds(app, "ForwardRows");
         double scale = Scale(app);
         foreach (AutomationElement row in rows)
@@ -481,14 +475,6 @@ public sealed class LayoutTests
         return (ScrollPattern)host.GetCurrentPattern(ScrollPattern.Pattern);
     }
 
-    /// <summary>The Forwards card's rows.</summary>
-    private static AutomationElement[] CardRows(AppDriver app) =>
-        app.Find("ForwardRows") is { } list
-            ? [.. list.FindAll(
-                TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.AutomationIdProperty, "ForwardRow"))
-                .Cast<AutomationElement>()]
-            : [];
 
     [TestMethod]
     public async Task The_ssh_form_lines_up()
@@ -500,12 +486,12 @@ public sealed class LayoutTests
             app,
             "ProtocolCombo", "TargetField", "UserField", "UserModeCombo", "AuthCombo", "PasswordField",
             "TerminalCombo", "FontCombo", "FormName", "FormFolder", "StartupCheck", "JumpCombo",
-            "KeepAliveField", "CompressionCombo", "ProxyField", "ProxyPasswordField", "ForwardsField",
-            "ForwardsReadback", "ForwardsExposure", "X11Field", "EnvironmentField");
+            "KeepAliveField", "CompressionCombo", "ProxyField", "ProxyPasswordField", "FormForwardsList",
+            "EditForwardsButton", "ForwardsExposure", "X11Field", "EnvironmentField");
         AssertSameWidth(app, Choice, "ProtocolCombo", "UserModeCombo", "AuthCombo", "TerminalCombo", "CompressionCombo");
         AssertSameWidth(app, Name, "FontCombo", "FormFolder", "PasswordField", "ProxyPasswordField", "JumpCombo");
         AssertSameWidth(app, Number, "PortField", "FontSizeField", "KeepAliveField");
-        AssertSameWidth(app, Line, "UserField", "FormName", "ProxyField", "ForwardsField", "EnvironmentField");
+        AssertSameWidth(app, Line, "UserField", "FormName", "ProxyField", "FormForwardsList", "EnvironmentField");
 
         double right = Bounds(app, "UserField").Right;
         Assert.AreEqual(right, Bounds(app, "PortField").Right, 1, "host and port end at the value column's edge");

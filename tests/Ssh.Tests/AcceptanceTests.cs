@@ -2140,7 +2140,7 @@ public sealed partial class AcceptanceTests
         using var taken = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         taken.Start();
         int takenPort = ((System.Net.IPEndPoint)taken.LocalEndpoint).Port;
-        app.SetValue("ForwardsField", $"L {takenPort}:127.0.0.1:2222");
+        await app.SetFormForwardsAsync($"L {takenPort}:127.0.0.1:2222");
         _ = await app.ConnectAsync(Modern, password: Password);
         {
             // UI Automation works in physical pixels; the window minimum is in DIPs.
@@ -4097,8 +4097,8 @@ public sealed partial class AcceptanceTests
         int refusedPort = FreePort();
         await using AppDriver app = await StartAsync();
         app.Invoke("AdvancedButton");
-        await AppDriver.WaitAsync(() => app.IsShown("ForwardsField"), Short, "the advanced options");
-        app.SetValue("ForwardsField", $"L {refusedPort}:127.0.0.1:1");
+        await AppDriver.WaitAsync(() => app.IsShown("EditForwardsButton"), Short, "the advanced options");
+        await app.SetFormForwardsAsync($"L {refusedPort}:127.0.0.1:1");
 
         string status = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
         StringAssert.Contains(status, $"fwd L {refusedPort}", "the forward is listening");
@@ -4182,19 +4182,33 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         app.SetValue("TargetField", $"sshtest@{FixtureHost.Address}:2222");
         app.Invoke("AdvancedButton");
-        await AppDriver.WaitAsync(() => app.IsShown("ForwardsField"), Short, "the advanced options");
+        await AppDriver.WaitAsync(() => app.IsShown("EditForwardsButton"), Short, "the advanced options");
 
-        app.SetValue("ForwardsField", "L 4096:127.0.0.1:4096\nR 0.0.0.0:4097:127.0.0.1:4097");
-        string expected =
-            $"localhost:4096 here → 127.0.0.1:4096 on {FixtureHost.Address}\n" +
-            $"port 4097 on {FixtureHost.Address}, open to its network → 127.0.0.1:4097 here";
+        await app.SetFormForwardsAsync("L 4096:127.0.0.1:4096", "R 0.0.0.0:4097:127.0.0.1:4097");
+        string[] expected =
+        [
+            $"localhost:4096 here → 127.0.0.1:4096 on {FixtureHost.Address}",
+            $"port 4097 on {FixtureHost.Address}, open to its network → 127.0.0.1:4097 here",
+        ];
+        string[] sentences = [];
         await AppDriver.WaitAsync(
-            () => app.IsShown("ForwardsReadback") && app.Text("ForwardsReadback") == expected,
+            () => (sentences = [.. app.FormForwardRows().Select(FormRowSentence)]).SequenceEqual(expected),
             Short,
             "the sentences for both forwards");
 
-        app.SetValue("ForwardsField", "L nonsense");
-        await AppDriver.WaitAsync(() => !app.IsShown("ForwardsReadback"), Short, "the readback for an invalid line");
+        // An invalid line is refused by the editor and adds no row; Cancel keeps the form's two.
+        app.Invoke("EditForwardsButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardRows"), Short, "the editor");
+        app.SetValue("ForwardLineField", "L nonsense");
+        app.Invoke("ForwardAdd");
+        await AppDriver.WaitAsync(
+            () => app.Text("ForwardError") == "forward: L nonsense is not L/R [bind:]port:host:port or D [bind:]port",
+            Short,
+            "the parse error for an invalid line");
+        Assert.AreEqual(2, app.CardRows().Length, "no row for an invalid line");
+        app.Invoke("ForwardClose");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardRows"), Short, "Cancel goes back to the form");
+        Assert.AreEqual(2, app.FormForwardRows().Length, "Cancel keeps the form's list");
     }
 
     [TestMethod]
@@ -4299,8 +4313,8 @@ public sealed partial class AcceptanceTests
         int port = FreePort();
         await using AppDriver app = await StartAsync();
         app.Invoke("AdvancedButton");
-        await AppDriver.WaitAsync(() => app.IsShown("ForwardsField"), Short, "the advanced options");
-        app.SetValue("ForwardsField", $"L {port}:127.0.0.1:1");
+        await AppDriver.WaitAsync(() => app.IsShown("EditForwardsButton"), Short, "the advanced options");
+        await app.SetFormForwardsAsync($"L {port}:127.0.0.1:1");
         await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
         await OpenForwardsCardAsync(app);
 
@@ -4332,13 +4346,19 @@ public sealed partial class AcceptanceTests
     {
         int port = FreePort();
         string line = $"L {port}:127.0.0.1:2222";
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new[]
+            {
+                new { name = "s", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", forwards = $"{line}\n{line}" },
+            },
+        }));
         await using AppDriver app = await StartAsync();
-        app.Invoke("AdvancedButton");
-        await AppDriver.WaitAsync(() => app.IsShown("ForwardsField"), Short, "the advanced options");
-        app.SetValue("ForwardsField", $"{line}\n{line}");
-
-        string status = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
-        StringAssert.Contains(status, "fwd failed", "the second cannot listen");
+        await app.OpenSavedAsync("s");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        StringAssert.Contains(app.Text("StatusLine"), "fwd failed", "the second cannot listen");
 
         try
         {
@@ -4365,6 +4385,11 @@ public sealed partial class AcceptanceTests
         app.Invoke("ForwardClose");
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
     }
+
+    /// <summary>A form forward row's sentence: the first of its two text lines.</summary>
+    private static string FormRowSentence(AutomationElement row) =>
+        row.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
+            ?.Current.Name ?? string.Empty;
 
     /// <summary>Every row for one line, scoped to the card's list (one equal pair is two rows).</summary>
     private static AutomationElement[] ForwardRows(AppDriver app, string line) =>
@@ -4416,7 +4441,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("StatusEditSession");
         await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after Edit Session");
         string line = $"L {edited}:127.0.0.1:2222";
-        app.SetValue("ForwardsField", line);
+        await app.SetFormForwardsAsync(line);
         app.Invoke("ConnectButton");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the edited set connects");
         string status = app.Text("StatusLine");
@@ -4601,23 +4626,23 @@ public sealed partial class AcceptanceTests
     {
         await using AppDriver app = await StartAsync();
         app.Invoke("AdvancedButton");
-        await AppDriver.WaitAsync(() => app.IsShown("ForwardsField"), Short, "the advanced options");
+        await AppDriver.WaitAsync(() => app.IsShown("EditForwardsButton"), Short, "the advanced options");
 
-        app.SetValue("ForwardsField", "L 0.0.0.0:12345:127.0.0.1:2222");
+        await app.SetFormForwardsAsync("L 0.0.0.0:12345:127.0.0.1:2222");
         await AppDriver.WaitAsync(
             () => app.IsShown("ForwardsExposure") &&
                 app.Text("ForwardsExposure") == "exposed beyond this machine: L 0.0.0.0:12345",
             Short,
             "the exposed forward note");
 
-        app.SetValue("ForwardsField", "L 127.0.0.2:12345:127.0.0.1:2222");
+        await app.SetFormForwardsAsync("L 127.0.0.2:12345:127.0.0.1:2222");
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardsExposure"), Short, "the note for a loopback bind");
 
         var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Parse("127.0.0.2"), 0);
         probe.Start();
         int port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
         probe.Stop();
-        app.SetValue("ForwardsField", $"L 127.0.0.2:{port}:127.0.0.1:2222");
+        await app.SetFormForwardsAsync($"L 127.0.0.2:{port}:127.0.0.1:2222");
         string status = await app.ConnectAsync(Modern, password: Password);
         StringAssert.Contains(status, $" · fwd L 127.0.0.2:{port}");
         Assert.IsFalse(status.Contains("exposed beyond this machine", StringComparison.Ordinal), "a loopback bind is not exposed");
@@ -4650,7 +4675,7 @@ public sealed partial class AcceptanceTests
             forward = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
         }
 
-        app.SetValue("ForwardsField", $"L {forward}:127.0.0.1:2222");
+        await app.SetFormForwardsAsync($"L {forward}:127.0.0.1:2222");
         using var x = new FakeXServer();
         app.SetValue("X11Field", $"127.0.0.1:{x.Number}");
         string status = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
@@ -4691,7 +4716,9 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("10", app.Value("KeepAliveField"));
         Assert.AreEqual("zlib", app.ComboSelection("CompressionCombo"));
         Assert.AreEqual("LC_FKSHH_UI=from the form\nFKSHH_NOT_ACCEPTED=1", app.Value("EnvironmentField"));
-        Assert.AreEqual($"L {forward}:127.0.0.1:2222", app.Value("ForwardsField"));
+        AutomationElement[] forwards = app.FormForwardRows();
+        Assert.AreEqual(1, forwards.Length, "the form's one forward");
+        Assert.AreEqual($"L {forward}:127.0.0.1:2222", forwards[0].Current.Name, "the form's forward");
         Assert.AreEqual($"127.0.0.1:{x.Number}", app.Value("X11Field"));
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
         JsonElement row = document.RootElement.GetProperty("sessions").EnumerateArray().Single();
@@ -7211,7 +7238,8 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.IsShown("TerminalCombo"), "rdp has no terminal type");
         Assert.IsFalse(app.IsShown("FontCombo"), "rdp has no font");
         Assert.IsFalse(app.IsShown("EnvironmentField"), "rdp has no environment");
-        Assert.IsFalse(app.IsShown("ForwardsField"), "rdp has no forwards");
+        Assert.IsFalse(app.IsShown("EditForwardsButton"), "rdp has no forwards");
+        Assert.IsFalse(app.IsShown("FormForwardsList"), "rdp has no forwards");
         Assert.IsFalse(app.IsShown("ProxyField"), "rdp has no proxy");
         Assert.IsFalse(app.IsShown("X11Field"), "rdp has no X11");
         Assert.IsFalse(app.IsShown("ForwardAgentCheck"), "rdp has no agent forwarding");
