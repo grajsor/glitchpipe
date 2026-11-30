@@ -353,6 +353,81 @@ public sealed class LayoutTests
             .Current.Name;
 
     [TestMethod]
+    public async Task Edit_forwards_opens_the_editor_in_the_dialog()
+    {
+        await using AppDriver app = await StartAsync();
+        await EditWithAdvancedAsync(app, "WinCI-PF");
+        app.Invoke("EditForwardsButton");
+
+        await AppDriver.WaitAsync(
+            () => app.Text("ConnectDialogTitle") == "forwards · CI / WinCI-PF",
+            Short,
+            "the editor's title");
+        Assert.AreEqual(1, app.ConnectDialogCount(), "the editor is the dialog, not a second window");
+        AutomationElement[] rows = [];
+        await AppDriver.WaitAsync(() => (rows = CardRows(app)).Length == 2, Short, "the card's two rows");
+        Assert.AreEqual("L 4096:127.0.0.1:4096", rows[0].Current.Name, "the first row's line");
+        Assert.AreEqual("R 0.0.0.0:9000:127.0.0.1:22", rows[1].Current.Name, "the second row's line");
+        Assert.IsFalse(app.IsShown("ForwardOpen"), "a saved list has no Open in browser");
+
+        app.SetValue("ForwardLineField", "L 5000:127.0.0.1:5000");
+        app.Invoke("ForwardAdd");
+        await AppDriver.WaitAsync(() => CardRows(app).Length == 3, Short, "three rows in the editor");
+        app.Invoke("ForwardClose");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "Cancel goes back to the form");
+        Assert.AreEqual(2, FormForwardRows(app).Length, "Cancel keeps the form's list");
+
+        app.Invoke("EditForwardsButton");
+        await AppDriver.WaitAsync(() => CardRows(app).Length == 2, Short, "the editor again");
+        app.SetValue("ForwardLineField", "L 5000:127.0.0.1:5000");
+        app.Invoke("ForwardAdd");
+        await AppDriver.WaitAsync(() => CardRows(app).Length == 3, Short, "three rows again");
+        app.Invoke("ForwardDone");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "Done goes back to the form");
+        string[] lines = [.. FormForwardRows(app).Select(row => row.Current.Name)];
+        string[] expected = ["L 4096:127.0.0.1:4096", "R 0.0.0.0:9000:127.0.0.1:22", "L 5000:127.0.0.1:5000"];
+        CollectionAssert.AreEqual(expected, lines, "Done copies the working list back");
+
+        app.Invoke("EditForwardsButton");
+        await AppDriver.WaitAsync(() => CardRows(app).Length == 3, Short, "the editor with three rows");
+        app.SetValue("ForwardLineField", "L 5000:127.0.0.1:6000");
+        app.Invoke("ForwardAdd");
+        await AppDriver.WaitAsync(
+            () => app.Text("ForwardError").StartsWith("already forwarded: ", StringComparison.Ordinal),
+            Short,
+            "the duplicate refusal");
+        StringAssert.Contains(app.Text("ForwardError"), "already forwarded: L 5000", "the live tab's copy");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "Escape goes back to the form");
+        Assert.AreNotEqual(0, app.ConnectDialogCount(), "Escape leaves the dialog open");
+        Assert.IsTrue(app.IsShown("EditForwardsButton"), "the form is back");
+        Assert.AreEqual(3, FormForwardRows(app).Length, "Escape keeps the list");
+
+        app.Invoke("SaveSessionButton");
+        string saved = string.Empty;
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                saved = File.ReadAllText(Path.Combine(_directory, "sessions.json"));
+                return saved.Contains(
+                    "\"forwards\": \"L 4096:127.0.0.1:4096\\nR 0.0.0.0:9000:127.0.0.1:22\\nL 5000:127.0.0.1:5000\"",
+                    StringComparison.Ordinal);
+            },
+            Short,
+            "the three lines saved");
+        StringAssert.Contains(saved, "\"name\": \"WinCI-PF\"");
+    }
+
+    /// <summary>The Forwards card's rows.</summary>
+    private static AutomationElement[] CardRows(AppDriver app) =>
+        app.Find("ForwardRows") is { } list
+            ? [.. list.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.AutomationIdProperty, "ForwardRow"))
+                .Cast<AutomationElement>()]
+            : [];
+
+    [TestMethod]
     public async Task The_ssh_form_lines_up()
     {
         await using AppDriver app = await StartAsync();

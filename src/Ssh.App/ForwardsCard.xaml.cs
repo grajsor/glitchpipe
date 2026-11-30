@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -28,12 +29,16 @@ public partial class ForwardsCard : UserControl
         ForwardRows.ItemsSource = _rows;
         _target.Changed += OnTabChanged;
         Unloaded += (_, _) => _target.Changed -= OnTabChanged;
+        ApplyMode();
         ApplyKind();
         UpdatePreview();
     }
 
     /// <summary>Raised by the card's Close button; the window closes its overlay.</summary>
     public event Action? CloseRequested;
+
+    /// <summary>Raised by Done in saved mode; the form takes the working list.</summary>
+    public event Action? DoneRequested;
 
     /// <summary>The overlay closed: stop listening to the target.</summary>
     public void Detach() => _target.Changed -= OnTabChanged;
@@ -53,6 +58,15 @@ public partial class ForwardsCard : UserControl
                 ForwardClose.Focus();
             }
         });
+    }
+
+    /// <summary>Saved mode: Cancel and Done; live: Close, and no Done.</summary>
+    private void ApplyMode()
+    {
+        bool live = _target.IsLive;
+        ForwardClose.Content = live ? "Close" : "Cancel";
+        AutomationProperties.SetName(ForwardClose, live ? "Close forwards" : "Cancel forwards");
+        ForwardDone.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OnTabChanged()
@@ -344,6 +358,8 @@ public partial class ForwardsCard : UserControl
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
+
+    private void Done_Click(object sender, RoutedEventArgs e) => DoneRequested?.Invoke();
 
     private void ShowError(string text) => ForwardError.Text = text;
 

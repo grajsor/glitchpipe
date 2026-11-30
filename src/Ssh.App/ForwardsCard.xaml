@@ -193,6 +193,13 @@
                             Click="Close_Click"
                             automation:AutomationProperties.Name="Close forwards"
                             automation:AutomationProperties.AutomationId="ForwardClose" />
+                    <Button x:Name="ForwardDone"
+                            Content="Done"
+                            Margin="8,0,0,0"
+                            Visibility="Collapsed"
+                            Click="Done_Click"
+                            automation:AutomationProperties.Name="Done editing forwards"
+                            automation:AutomationProperties.AutomationId="ForwardDone" />
                     <Button x:Name="ForwardAdd"
                             Content="Add"
                             Margin="8,0,0,0"

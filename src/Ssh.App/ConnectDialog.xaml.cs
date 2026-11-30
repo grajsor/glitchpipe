@@ -18,6 +18,9 @@ namespace Ssh.App;
 public partial class ConnectDialog : Window
 {
     private readonly Window _owner;
+    private readonly FrameworkElement _form;
+    private string _formTitle;
+    private FrameworkElement? _page;
     private bool _closingForm;
 
     public ConnectDialog(Window owner, FrameworkElement form, string title)
@@ -26,6 +29,8 @@ public partial class ConnectDialog : Window
         ArgumentNullException.ThrowIfNull(form);
         InitializeComponent();
         _owner = owner;
+        _form = form;
+        _formTitle = title;
         Owner = owner;
         TitleText.Text = title;
         FormHost.Content = form;
@@ -42,8 +47,45 @@ public partial class ConnectDialog : Window
     /// <summary>The ×, Escape or a body Cancel: the owner decides what the cancellation means.</summary>
     public event Action? Cancelled;
 
+    /// <summary>A page asks to go back to the form (Escape); the form does not close.</summary>
+    public event Action? PageBackRequested;
+
     /// <summary>The form's title changed while the dialog is open.</summary>
-    public void SetTitle(string title) => TitleText.Text = title;
+    public void SetTitle(string title)
+    {
+        _formTitle = title;
+        if (_page is null)
+        {
+            TitleText.Text = title;
+        }
+    }
+
+    /// <summary>Shows a page of the form instead of the form (the forwards editor).</summary>
+    public void ShowPage(FrameworkElement page, string title)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        _page = page;
+        FormHost.Content = page;
+        TitleText.Text = title;
+        UpdateHeight();
+        Center();
+    }
+
+    /// <summary>Puts the form back after a page.</summary>
+    public void ShowForm()
+    {
+        if (_page is null)
+        {
+            return;
+        }
+
+        _page = null;
+        FormHost.Content = _form;
+        TitleText.Text = _formTitle;
+        UpdateHeight();
+        Center();
+        Activate();
+    }
 
     /// <summary>Shows the modal form: the main window takes no input until it closes.</summary>
     public void ShowOver()
@@ -107,6 +149,7 @@ public partial class ConnectDialog : Window
         _closingForm = true;
         _owner.SizeChanged -= OnOwnerChanged;
         _owner.LocationChanged -= OnOwnerChanged;
+        _page = null;
         FormHost.Content = null;
         _owner.IsEnabled = true;
         _owner.Activate();
@@ -138,6 +181,13 @@ public partial class ConnectDialog : Window
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
+            if (_page is not null)
+            {
+                // Escape on a page goes back to the form; it never closes the dialog.
+                PageBackRequested?.Invoke();
+                return;
+            }
+
             RequestCancel();
         }
     }

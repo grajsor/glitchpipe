@@ -339,6 +339,7 @@
                                                         Style="{StaticResource Button.Small}"
                                                         HorizontalAlignment="Left"
                                                         Margin="0,6,0,0"
+                                                        Click="EditForwardsButton_Click"
                                                         automation:AutomationProperties.Name="Edit forwards"
                                                         automation:AutomationProperties.AutomationId="EditForwardsButton" />
                                                 <TextBlock x:Name="ForwardsExposure"

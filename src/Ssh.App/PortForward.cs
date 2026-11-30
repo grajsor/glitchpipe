@@ -72,6 +72,16 @@ public sealed record PortForward(ForwardKind Kind, string BindHost, int BindPort
             System.Net.IPAddress.IsLoopback(address);
     }
 
+    /// <summary>L and D listen on this machine, R on the server; only the same machine contends for a port.</summary>
+    public static bool SameListenEndpoint(PortForward first, PortForward second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+        return (first.Kind == ForwardKind.Remote) == (second.Kind == ForwardKind.Remote) &&
+            string.Equals(first.BindHost, second.BindHost, StringComparison.OrdinalIgnoreCase) &&
+            first.BindPort == second.BindPort;
+    }
+
     private string BindPart() => BindHost == "127.0.0.1" ? string.Empty : $"{Bracket(BindHost)}:";
 
     /// <summary>The line as it would be typed.</summary>

@@ -173,6 +173,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private List<PortForward>? _tabForwards;
     private readonly List<PortForward> _formForwards = [];
     private string? _formForwardsRaw;
+    private ForwardsCard? _editorCard;
+    private SavedForwardsTarget? _editorTarget;
+    private Action _editorBack = static () => { };
+    private Action _editorDone = static () => { };
     private string _forwardsBaseline = string.Empty;
     private bool _forwardsBaselineSet;
     private string _titleUser = string.Empty;
@@ -561,6 +565,56 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     /// <summary>The lines the form would save: the list, or the unreadable saved value it still shows.</summary>
     private string FormForwardsText => _formForwardsRaw ?? string.Join('\n', _formForwards.Select(forward => forward.ToLine()));
+
+    /// <summary>
+    /// Edit forwards…: the one editor as a page of the connection dialog, on a
+    /// working copy of the form's list (UI redo design 9, stage 3).
+    /// </summary>
+    private void EditForwardsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_dialog is not { } dialog || _editorCard is not null)
+        {
+            return;
+        }
+
+        var target = new SavedForwardsTarget(_formForwards, ForwardsServerName());
+        var card = new ForwardsCard(target);
+        _editorTarget = target;
+        _editorCard = card;
+        _editorBack = () => EndForwardsEditor(dialog, card, done: false);
+        _editorDone = () => EndForwardsEditor(dialog, card, done: true);
+        dialog.PageBackRequested += _editorBack;
+        card.CloseRequested += _editorBack;
+        card.DoneRequested += _editorDone;
+        dialog.ShowPage(card, $"forwards · {FormTitle.Text}");
+        card.Open();
+    }
+
+    /// <summary>Done takes the working list; Cancel and Escape go back with the form's list unchanged.</summary>
+    private void EndForwardsEditor(ConnectDialog dialog, ForwardsCard card, bool done)
+    {
+        if (!ReferenceEquals(_editorCard, card))
+        {
+            return;
+        }
+
+        if (done && _editorTarget is { } target)
+        {
+            _formForwards.Clear();
+            _formForwards.AddRange(target.Lines);
+            _formForwardsRaw = null;
+            FormForwardsError.Text = string.Empty;
+            RenderFormForwards();
+        }
+
+        dialog.PageBackRequested -= _editorBack;
+        card.CloseRequested -= _editorBack;
+        card.DoneRequested -= _editorDone;
+        _editorCard = null;
+        _editorTarget = null;
+        dialog.ShowForm();
+        EditForwardsButton.Focus();
+    }
 
     private static string CanonicalForwards(string text) =>
         PortForward.TryParseAll(text, out IReadOnlyList<PortForward> forwards, out _)
@@ -1301,6 +1355,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _dialog = null;
         if (dialog is not null)
         {
+            if (_editorCard is { } card)
+            {
+                EndForwardsEditor(dialog, card, done: false);
+            }
+
             dialog.Cancelled -= OnDialogCancelled;
             dialog.CloseForm();
         }
