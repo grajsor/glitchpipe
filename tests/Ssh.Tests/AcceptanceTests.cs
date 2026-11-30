@@ -2824,6 +2824,9 @@ public sealed partial class AcceptanceTests
         await app.PickKeyAsync(Out("client_ed25519"));
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
 
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("echo cancel-keep-$((6*7))");
+        await page.WaitForAsync("cancel-keep-42");
         await app.ExitAsync();
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's links");
         relay.HoldNext();
@@ -2833,11 +2836,14 @@ public sealed partial class AcceptanceTests
 
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
-        await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(10), "the relay pair closed");
         Assert.AreEqual(1, app.Pills().Length, "the ended tab is still there");
         Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab still offers Reconnect");
+        StringAssert.Contains(page.Text(), "cancel-keep-42", "the ended tab keeps its pre-exit output");
 
+        // The held login is allowed to complete late: the cancelled attempt is
+        // disposed when it succeeds instead of being kept (PLAN.md 3.1).
         relay.Release();
+        await AppDriver.WaitAsync(() => relay.Open == 0, Short, "the cancelled connection disposed after the late success");
         await Task.Delay(3000); // negative window: a cancelled connect never comes back
         Assert.IsFalse(app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), "no connection after Cancel");
     }

@@ -107,6 +107,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool _connecting;
     private bool _forwardsUpdatePending;
     private CancellationTokenSource? _connectCancel;
+    private bool _cancelConnectOnDialog;
     private bool _passphraseMode;
     private bool _disposed;
     private ConnectDialog? _dialog;
@@ -1195,7 +1196,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         if (_connecting)
         {
-            _connectCancel?.Cancel();
+            // Let the attempt finish and dispose it if it succeeds late (PLAN.md 3.1).
+            _cancelConnectOnDialog = true;
         }
 
         HideForm();
@@ -2089,6 +2091,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
+        _cancelConnectOnDialog = false;
+
         if (IsRdp)
         {
             string formName = FormName.Text.Trim() is { Length: > 0 } typed ? typed : "tab";
@@ -2413,6 +2417,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             StopBusy();
             _barSecret = null;
             _barSaveSecret = null;
+            _cancelConnectOnDialog = false;
             if (retrying)
             {
                 _retryFailure = ex;
@@ -2512,6 +2517,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ShowMessage(ex.Message, "Bad");
             ShowConnectScreen();
             AfterFailure();
+            return false;
+        }
+
+        if (_cancelConnectOnDialog)
+        {
+            _cancelConnectOnDialog = false;
+            await session.DisposeAsync();
+            SetConnecting(false);
+            if (!_disposed)
+            {
+                ShowEnded("connect cancelled", "closed", DimBrush);
+            }
+
             return false;
         }
 
