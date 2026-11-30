@@ -5992,8 +5992,16 @@ public sealed partial class AcceptanceTests
         await ActivePillOnScreenAsync(app, 13, 0);
         AssertPlusReachable(app, 13);
 
-        // A selection scrolls the strip; the last pill comes into view beside +.
-        AppDriver.Click(app.Pills()[^1]);
+        // Selecting the last tab scrolls its pill into view beside +. A UIA
+        // click on the pill also focuses it, which scrolls the strip by itself
+        // and would hide the BringPillIntoView behaviour under test, so the
+        // keyboard switches tabs instead (the user action Ctrl+Tab, PLAN.md 7).
+        for (int step = 0; step < 12; step++)
+        {
+            await app.ChordAsync(0x09, ctrl: true);
+        }
+
+        Note($"after 12 Ctrl+Tab: pills={string.Join(",", app.Pills().Select(p => p.Current.ItemStatus))}; chord={app.LastChordDiagnostics}");
         await AppDriver.WaitAsync(() => app.Pills()[^1].Current.ItemStatus == "on", Short, "the last tab selected");
         await ActivePillOnScreenAsync(app, 13);
         AssertPlusReachable(app, 13);
