@@ -271,6 +271,9 @@ public static class TerminalNative
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern void TerminalUserScroll(IntPtr terminal, int viewTop);
 
+    // The export returns a C++ bool (one byte); unmarked, .NET reads a four-byte
+    // BOOL and the three bytes left in the register can make "no selection" true.
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.I1)]
     private static extern bool TerminalIsSelectionActive(IntPtr terminal);
 }
