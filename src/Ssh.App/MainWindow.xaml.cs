@@ -565,6 +565,7 @@ public partial class MainWindow : Window
     /// <summary>The pending form's dialog: a new empty one, or the drawer's filled-in Edit.</summary>
     internal void OpenNewConnection(SavedSession? fill)
     {
+        ShowEmptyState();
         _pendingView ??= NewPendingView();
         if (fill is null)
         {

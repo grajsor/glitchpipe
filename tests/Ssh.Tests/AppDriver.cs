@@ -224,6 +224,18 @@ internal sealed class AppDriver : IAsyncDisposable
             throw;
         }
 
+        // The startup screen is ready: a tab, the dialog, the launcher drawer
+        // or the empty state. Without this, a test can reach the form before
+        // the window's Loaded work has opened it.
+        var started = new OrCondition(
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill"),
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "EmptyNewConnection"),
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "ConfirmText"));
+        await WaitAsync(
+            () => window!.FindFirst(TreeScope.Descendants, started) is not null,
+            TimeSpan.FromSeconds(15),
+            "the first screen");
+
         var driver = new AppDriver(process, directory, window!, keyTracePath);
         Elapsed();
         return driver;

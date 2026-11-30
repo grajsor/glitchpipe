@@ -3191,6 +3191,8 @@ public sealed partial class AcceptanceTests
 
         page = await app.ActiveTerminalAsync();
         await page.RunAsync("exit");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links again");
+        app.Invoke("StatusEditSession");
         await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form before the third login");
         app.SetValue("PasswordField", Password);
         app.Invoke("ConnectButton");
