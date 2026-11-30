@@ -442,7 +442,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         PromptSave.Visibility = allowSave ? Visibility.Visible : Visibility.Collapsed;
         SetBadge("asks", WarnBrush);
         SetStatus(prompt, WarnBrush);
-        _ = PromptSecret.Focus();
+        // The bar can open in a tab that has not been laid out yet (a duplicate,
+        // a new tab), where a synchronous Focus() lands nowhere. Defer it like
+        // AskIn does; a background tab shown later is handled by RefreshFocus.
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (_disposed || !IsActive || !_barSecretOpen)
+            {
+                return;
+            }
+
+            _ = FocusAsked(PromptSecret);
+        });
     }
 
     private void SubmitBarSecret()

@@ -111,7 +111,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Focus comes back after Yes, Cancel, a notice's action and a drawer answer, without stealing it from a field the action focused | `Focus_returns_after_a_question_or_a_notice` |
 | Copy and Paste in the tab menu use the active terminal's selection and clipboard | `The_tab_menu_copies_and_pastes` |
 | Save by typing a name into the form | `Save_by_typing_a_name_works` |
-| A connected tab is all terminal: nothing takes the keyboard, so a Tab key press reaches the shell (bash completes `ech`) and the focus stays in the terminal; the arrow keys, Home, End, Page Up and Page Down reach it (`ESC [ A` …, `ESC O A` in application cursor mode, Up recalls the last command) and the focus stays; the window's close question sits at the header's right end, by the caption buttons | `Connected_tab_is_all_terminal_and_tab_completes` |
+| A connected tab is all terminal: nothing takes the keyboard, so a Tab key press reaches the shell (bash completes `ech`) and the focus stays in the terminal; the arrow keys, Home, End, Page Up and Page Down reach it (`ESC [ A` …, `ESC O A` in application cursor mode, Up recalls the last command) and the focus stays; the window's close question sits at the header's right end, by the caption buttons; a duplicated tab asks in the bar, whose field has the keyboard, and the copy connects | `Connected_tab_is_all_terminal_and_tab_completes` |
 | Closing the last tab leaves a fresh tab with an empty form and the host field focused; the app does not quit | `Closing_the_last_tab_leaves_a_fresh_tab` |
 | Dragging a pill reorders the tabs and the window's own order (closing picks the new neighbour); past the end it lands first or last; a drag does not select; a press on × that moves reorders nothing; a click and then a hover along the strip drags nothing; a tab closed while a pill is held ends the drag with nothing moved and the app up | `Tab_pills_reorder_by_dragging` |
 | Many tabs: the pill titles shrink evenly down to 40 DIP and the strip then scrolls, keeping the active pill in view; `+` stays on screen inside the window and left of the caption buttons at 12 and 13 tabs, at 1278 × 800 and at 900 × 520 | `Many_tabs_keep_the_new_tab_button_reachable` |
@@ -180,7 +180,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A failed write leaves the old file and no temporary; two parallel writers leave one complete file; a lock held by another window gives up after its timeout with `another window is saving …`; a lock whose owner ended is taken over | `SafeFileTests` |
 | The drawer's rows and the filter come from the model: sessions without a folder first, folders by name with their counts, a filter over name, folder, host and user, collapsed folders opened by a match, drop targets | `SessionTreeTests` |
 | An RDP startup session connects in its own tab | `An_rdp_startup_session_connects_in_its_own_tab` |
-| Duplicating an RDP tab fills the form and asks for the password | `Duplicate_tab_of_an_rdp_tab` |
+| Duplicating an RDP tab fills the form and asks for the password, and the bar takes the keyboard | `Duplicate_tab_of_an_rdp_tab` |
 | The xrdp fixture listens on 3390 | `LiveTests.The_xrdp_fixture_listens` |
 | Save a password and a key session, restart, edit one, delete the other (Cancel, then Delete) | **R** `Saved_sessions_round_trip_edit_and_delete` |
 | The drawer over a connected RDP tab opens and closes without the status size changing and never `resizing` | `Rdp_opens_a_saved_session_and_fits_the_tab` |

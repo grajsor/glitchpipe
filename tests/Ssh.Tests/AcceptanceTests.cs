@@ -4269,6 +4269,7 @@ public sealed partial class AcceptanceTests
             AppDriver.Click(duplicate);
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
             await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the duplicated tab's password bar");
+            await app.WaitFocusAsync("PromptSecret", "the duplicated tab's password bar has the focus");
             Assert.AreEqual($"password for sshtest@{FixtureHost.Address}", app.Text("SecretLabel"));
             StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
             app.Invoke("PromptCancel");
@@ -4278,7 +4279,7 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("sshtest", app.Value("UserField"));
             Assert.AreEqual("not connected", app.Text("StatusLine"));
             app.SetValue("PasswordField", Password);
-            await app.PressConnectAsync();
+            StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
             Term copy = await app.ActiveTerminalAsync();
             await copy.RunAsync("echo copy-$((1+1))");
             await copy.WaitForAsync("copy-2");
@@ -6502,6 +6503,7 @@ public sealed partial class AcceptanceTests
         // A copy asks for the RDP password in the prompt bar (PLAN.md 3.13);
         // Cancel gives up to the form, which holds the copied settings.
         await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the duplicate's rdp password bar");
+        await app.WaitFocusAsync("PromptSecret", "the duplicate's rdp password bar has the focus");
         Assert.AreEqual($"password for sshtest@{FixtureHost.Address}", app.Text("SecretLabel"));
         StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
         app.Invoke("PromptCancel");
