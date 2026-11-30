@@ -14,19 +14,6 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   rework how the global switch, the per-session `forward agent` box and the
   scoped/all-keys choice read together in the form and in settings.
 
-- **`check-updates.ps1` checks upstream SSH.NET.** Today it filters SSH.NET
-  out of `dotnet list package --outdated` (`check-updates.ps1:161-166`: an
-  `fkshh` prerelease always sorts below nuget.org's stable), and nothing else
-  looks for a newer upstream release. Add a section like the terminal
-  control's: the base version from `$Version` in `external/sshnet/build.ps1`
-  (before `-fkshh`) against the newest stable on
-  `https://api.nuget.org/v3-flatcontainer/ssh.net/index.json`. A newer one
-  gives an `[update]` line: move `$Commit` to the new tag, check that
-  `fkshh.patch` still applies, and bump to `<new>-fkshh.1` in the three pins.
-  On 2026-11-29 the latest stable was 2026.0.1, our base. Goes into the next
-  plan written after HARDENING (not added there: that round was already
-  running).
-
 - **Order the sessions yourself in the drawer, with auto-sort on/off.** Today
   the drawer always sorts sessions and folders by name, ignoring case
   (`SessionTree.cs:59, 69, 148`); dragging only moves a session between
@@ -38,3 +25,9 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   sessions land). Raised by the user on 2026-11-30.
 
 ## Questions
+
+## Done
+
+- **`check-updates.ps1` checks upstream SSH.NET** (on master in `649cf20`,
+  the tab-menu round): the base version in `external/sshnet/build.ps1` against
+  the newest stable on nuget.org, with an `[update]` line and the steps.
