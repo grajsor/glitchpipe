@@ -3307,6 +3307,9 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the crash notice");
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the notice action dismisses it");
+            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the launcher after the notice");
+            app.Invoke("DrawerNewSession");
+            await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog from New Session");
             await WaitHostFieldFocusAsync(app);
         }
     }
@@ -4515,6 +4518,8 @@ public sealed partial class AcceptanceTests
 
         // Again, with the box empty: the saved password.
         await app.ExitAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
+        app.Invoke("StatusEditSession");
         await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the connect screen");
         Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("ProxyPasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value, "the box was cleared");
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
@@ -4578,6 +4583,7 @@ public sealed partial class AcceptanceTests
         app.SetValue("FormName", "via-agent");
         app.Invoke("SaveSessionButton");
         await app.WaitSavedAsync("via-agent");
+        await app.EditSavedAsync("via-agent");
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
         Assert.AreEqual("ssh-ed25519", agent.Signed.Single(), "the agent signed, once");
         StringAssert.Contains(File.ReadAllText(app.SessionsPath), "\"auth\": \"agent\"");
@@ -4585,11 +4591,14 @@ public sealed partial class AcceptanceTests
 
         // Forwarding it: the status line says so, and the server sees the agent's key.
         await app.ExitAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
+        app.Invoke("StatusEditSession");
         await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the connect screen");
         app.Invoke("AdvancedButton");
         await AppDriver.WaitAsync(() => app.IsShown("ForwardAgentCheck"), Short, "the advanced options");
         Toggle(app, "ForwardAgentCheck");
         app.Invoke("SaveSessionButton");
+        await app.EditSavedAsync("via-agent");
         StringAssert.Contains(await app.PressConnectAsync(), " · agent forwarded");
         Term term = await app.ActiveTerminalAsync();
         await term.RunAsync("ssh-add -l | grep -c fixture | sed 's/^/keys-/'");
