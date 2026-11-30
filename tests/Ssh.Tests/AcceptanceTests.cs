@@ -4059,7 +4059,9 @@ public sealed partial class AcceptanceTests
         await app.OpenSavedAsync("a");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the new-connection dialog");
+        await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the second tab connects");
         AppDriver.Click(app.Pills()[0]);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the first tab is active again");
 
@@ -5679,11 +5681,14 @@ public sealed partial class AcceptanceTests
     {
         await using AppDriver app = await StartAsync();
         app.Resize(1278, 800);
+        await app.ConnectAsync(Modern, password: Password);
         await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the first tab");
 
         for (int count = 2; count <= 12; count++)
         {
             app.Invoke("NewTabButton");
+            await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the new-connection dialog");
+            await app.ConnectAsync(Modern, password: Password);
             await AppDriver.WaitAsync(() => app.Pills().Length == count, Short, $"tab {count}");
             await ActivePillOnScreenAsync(app, count);
             AssertPlusReachable(app, count);
@@ -5696,7 +5701,9 @@ public sealed partial class AcceptanceTests
         AssertPlusReachable(app, 12);
 
         app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 13, Short, "the new-connection dialog");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the new-connection dialog");
+        await app.ConnectAsync(Modern, password: Password);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 13, Short, "tab 13");
         await ActivePillOnScreenAsync(app, 13);
         AssertPlusReachable(app, 13);
     }
