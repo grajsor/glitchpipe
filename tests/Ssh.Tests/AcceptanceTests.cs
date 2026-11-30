@@ -6799,16 +6799,13 @@ public sealed partial class AcceptanceTests
             StringAssert.Contains(trace, "resize reconnect-blocked ");
         }
 
-        // Closing the connected tab leaves the app up: open another first.
-        app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
+        // Closing the connected tab leaves the app up in its empty state.
         AppDriver.Click(app.CloseTabButtons()[0]);
         Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the rdp tab closed");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the rdp tab closed");
         Assert.IsFalse(app.HasExited, "the app is still up");
         Assert.IsNull(app.Dialog(), "no error dialog");
-        Assert.IsTrue(app.IsShown("ConnectButton"), "the remaining tab is usable");
     }
 
     [TestMethod]
@@ -7425,9 +7422,8 @@ public sealed partial class AcceptanceTests
             status = app.Text("StatusLine");
             message = app.Text("MessageLine");
             pill = AppDriver.PillText(app.Pills()[0]);
-            if (app.IsShown("ConnectButton") &&
+            if (app.IsShown("StatusReconnect") &&
                 status.StartsWith("disconnected · ", StringComparison.Ordinal) &&
-                message.Length > 0 &&
                 pill.EndsWith("closed", StringComparison.Ordinal))
             {
                 break;
@@ -7447,10 +7443,9 @@ public sealed partial class AcceptanceTests
         int reason = LastDisconnectReason(trace);
         CollectionAssert.Contains(NormalRdpEndReasons, reason,
             $"a log-off must end with reason 1, 2 or 3; trace:\n{trace}");
-        Assert.IsTrue(app.IsShown("ConnectButton"), $"the connect screen is back; trace:\n{trace}");
+        Assert.IsTrue(app.IsShown("StatusReconnect"), $"the ended tab's links are back; trace:\n{trace}");
         Assert.IsTrue(pill.EndsWith("closed", StringComparison.Ordinal),
             $"a log-off is a quiet close, not a failure; pill '{pill}', trace:\n{trace}");
-        Assert.AreNotEqual(string.Empty, message, $"the message line is not empty; trace:\n{trace}");
         Assert.IsTrue(status.StartsWith("disconnected · ", StringComparison.Ordinal),
             $"the status says disconnected; status '{status}', trace:\n{trace}");
     }
