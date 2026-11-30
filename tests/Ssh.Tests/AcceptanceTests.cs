@@ -2599,6 +2599,8 @@ public sealed partial class AcceptanceTests
         // dialog, and a tab is only made by Connect. Closing the last tab
         // leaves the empty state, where the tab menu has no tab to act on.
         AppDriver.Click(app.CloseTabButtons()[0]);
+        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+        app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the last tab closed");
         (menu, _, items) = await TabMenuAsync(app);
         Assert.AreEqual(string.Empty, string.Join('|', items), "no tab: no tab items");
@@ -4953,12 +4955,12 @@ public sealed partial class AcceptanceTests
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the closed tab");
 
-            // A new tab closes without a question.
+            // + opens the dialog; no unconnected tab is made.
             app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
-        AppDriver.Click(app.CloseTabButtons()[1]);
-            await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the new tab closed");
-            Assert.IsNull(app.Dialog(), "an unconnected tab closes without asking");
+            await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the new-connection dialog");
+            app.Invoke("CancelDialogButton");
+            await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+            Assert.AreEqual(1, app.Pills().Length, "no tab was added");
             Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "no header question either");
 
             // Closing the window asks in the header with the count; Cancel keeps it.
