@@ -85,6 +85,40 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
   Raised by the user on 2026-11-30.
 
+- **A bundled X server, so X11 works without installing one.** Today X11
+  forwarding (PLAN.md 3.11) hands remote windows to an X server the user runs
+  separately (VcXsrv, X410) at `localhost:0`; with none running, remote X
+  programs just fail. Candidate: **VcXsrv**, the native Windows build of the
+  X.org server (open source, maintained). Cygwin/X needs the Cygwin runtime,
+  the free Xming is old, and X410 is commercial.
+  1. **Ship it and run it as a helper process.** VcXsrv lives in the app's
+     folder. The app starts it, multiwindow, on a free display number with
+     the session's cookie, when a session with X11 connects, and stops it
+     when no session needs it. Remote programs open as ordinary Windows
+     windows. Together with it: when X11 is on and nothing answers at the
+     display, say so plainly (`no X server on this PC …`) instead of the
+     remote program failing. About one or two rounds.
+  2. **Later, maybe: an X11 desktop in a tab.** VcXsrv runs as one
+     fixed-size desktop window that the app puts inside a tab, as the RDP tab
+     hosts its control. About three or four rounds, with real risk:
+     - moving another process's window into the tab brings focus and
+       keyboard quirks, the RDP input-window problem across two processes;
+     - resizing the tab means resizing the X screen, which VcXsrv supports
+       only in part;
+     - remote programs need a window manager inside that desktop.
+  - **To settle when picked up:**
+    - **VcXsrv's licence first:** it is believed to be GPL as a whole, so it
+      stays a separate process, never linked into the app. Ship its licence
+      text and a pointer to its source;
+    - the download grows by about 30–40 MB; `check-updates.ps1` watches
+      for new VcXsrv releases;
+    - per-session display numbers, and the X server's own access control
+      (today the local server must accept clients without a cookie, 3.11);
+    - option 1 first; option 2 only if X sessions as tabs turn out to be
+      wanted.
+
+  Raised by the user on 2026-11-30.
+
 ## Questions
 
 ## Done
