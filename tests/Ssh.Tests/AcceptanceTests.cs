@@ -2803,6 +2803,40 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Cancel_stops_a_reconnect_from_edit_session()
+    {
+        await using var relay = new TcpRelay(2222);
+        string[] hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ');
+        File.WriteAllText(
+            Path.Combine(_directory, "known_hosts"),
+            $"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog at start");
+        app.SetValue("TargetField", "127.0.0.1");
+        app.SetValue("PortField", relay.Port.ToString(CultureInfo.InvariantCulture));
+        app.SetValue("UserField", "sshtest");
+        app.SelectAuth("key");
+        await app.PickKeyAsync(Out("client_ed25519"));
+        StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+
+        await app.ExitAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's links");
+        relay.HoldNext();
+        await app.EditSessionAsync();
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => relay.Accepted == 2, Short, "the held second connection");
+
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+        await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(10), "the relay pair closed");
+        Assert.AreEqual(1, app.Pills().Length, "the ended tab is still there");
+        Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab still offers Reconnect");
+
+        relay.Release();
+        await Task.Delay(3000); // negative window: a cancelled connect never comes back
+        Assert.IsFalse(app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), "no connection after Cancel");
+    }
+    [TestMethod]
     public async Task An_ended_tab_keeps_its_terminal_and_offers_reconnect()
     {
         await using AppDriver app = await StartAsync();

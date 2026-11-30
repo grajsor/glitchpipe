@@ -18,6 +18,8 @@ public sealed class TcpRelay : IAsyncDisposable
     private readonly bool _holdUpstream;
     private readonly TcpListener _listener;
     private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource? _nextHold;
+    private readonly List<TaskCompletionSource> _held = [];
     private readonly List<Pair> _pairs = [];
     private readonly List<Task> _work = [];
     private readonly object _gate = new();
@@ -82,7 +84,25 @@ public sealed class TcpRelay : IAsyncDisposable
     }
 
     /// <summary>Lets a <c>holdUpstream</c> relay pass the server's bytes on.</summary>
-    public void Release() => _released.TrySetResult();
+    public void Release()
+    {
+        _released.TrySetResult();
+        Interlocked.Exchange(ref _nextHold, null)?.TrySetResult();
+        TaskCompletionSource[] held;
+        lock (_held)
+        {
+            held = [.. _held];
+            _held.Clear();
+        }
+
+        foreach (TaskCompletionSource hold in held)
+        {
+            hold.TrySetResult();
+        }
+    }
+
+    /// <summary>Holds the next pair upstream bytes until <see cref="Release"/>.</summary>
+    public void HoldNext() => _nextHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>
     /// Stops copying in both directions while keeping every socket open: the
@@ -162,8 +182,18 @@ public sealed class TcpRelay : IAsyncDisposable
                 pair.Counted = true;
             }
 
-            Task toUpstream = PumpAsync(pair, client, upstream, gate: false);
-            Task toClient = PumpAsync(pair, upstream, client, gate: _holdUpstream);
+            TaskCompletionSource? hold = Interlocked.Exchange(ref _nextHold, null);
+            if (hold is not null)
+            {
+                lock (_held)
+                {
+                    _held.Add(hold);
+                }
+            }
+
+            Task? gate = hold?.Task ?? (_holdUpstream ? _released.Task : null);
+            Task toUpstream = PumpAsync(pair, client, upstream, gate: null);
+            Task toClient = PumpAsync(pair, upstream, client, gate);
             await Task.WhenAll(toUpstream, toClient).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is SocketException or IOException or ObjectDisposedException)
@@ -188,13 +218,13 @@ public sealed class TcpRelay : IAsyncDisposable
         }
     }
 
-    private async Task PumpAsync(Pair pair, TcpClient from, TcpClient to, bool gate)
+    private async Task PumpAsync(Pair pair, TcpClient from, TcpClient to, Task? gate)
     {
         try
         {
-            if (gate)
+            if (gate is not null)
             {
-                _ = await Task.WhenAny(_released.Task, pair.Closed.Task).ConfigureAwait(false);
+                _ = await Task.WhenAny(gate, pair.Closed.Task).ConfigureAwait(false);
                 if (pair.Closed.Task.IsCompleted)
                 {
                     return;

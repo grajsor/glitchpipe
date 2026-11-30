@@ -1193,6 +1193,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void OnDialogCancelled()
     {
+        if (_connecting)
+        {
+            _connectCancel?.Cancel();
+        }
+
         HideForm();
         if (!IsConnected && HasConnected && _terminal is not null)
         {
