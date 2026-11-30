@@ -3576,16 +3576,20 @@ public sealed partial class AcceptanceTests
         {
             await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
             await term.TypeAsync("r");
-            await AppDriver.WaitAsync(
-                () => app.Text("MessageLine") == "enter the key's passphrase to reconnect",
-                Short,
-                "the passphrase prompt");
-            Assert.IsTrue(app.IsShown("PasswordField"), "the passphrase field is visible");
-            await app.WaitFocusAsync("PasswordField", "the passphrase field has the focus");
+            // A typed passphrase on a tab that is not in the form is asked again
+            // in the status prompt bar (PLAN.md 3.5); the proxy password is the
+            // exception and stays in the form (see the test above).
+            await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the passphrase bar");
+            Assert.AreEqual("passphrase to reconnect", app.Text("SecretLabel"));
+            await app.WaitFocusAsync("PromptSecret", "the passphrase bar's field has the focus");
 
-            app.SetValue("PasswordField", "fixture-passphrase");
+            app.SetValue("PromptSecret", "fixture-passphrase");
             StartFixture();
-            StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "reconnected with the passphrase");
         }
         finally
         {
