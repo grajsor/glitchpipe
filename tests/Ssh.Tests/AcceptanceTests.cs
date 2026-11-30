@@ -1746,24 +1746,15 @@ public sealed partial class AcceptanceTests
     public async Task A_chord_reaches_the_app_without_os_input()
     {
         await using AppDriver app = await StartAsync();
-        Assert.AreEqual(1, app.Pills().Length, "one tab");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog at start");
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
 
-        await app.ChordAsync(
-            0x54,
-            ctrl: true,
-            shift: true,
-            until: () => app.Pills().Length == 2); // Ctrl+Shift+T
-        await WaitChordAsync(app, () => app.Pills().Length == 2, "the chord opened a tab");
-
-        await app.ChordAsync(
-            0x57,
-            ctrl: true,
-            shift: true,
-            until: () => app.Pills().Length == 1 || app.IsShown("ConfirmCancelButton")); // Ctrl+Shift+W
-        await WaitChordAsync(
-            app,
-            () => app.Pills().Length == 1 || app.IsShown("ConfirmCancelButton"),
-            "the chord closed or asked to close the new tab");
+        await app.ChordAsync(0x54, ctrl: true, shift: true); // Ctrl+Shift+T
+        await WaitChordAsync(app, () => app.Find("ConnectDialog") is not null, "the chord opened the dialog");
+        Assert.AreEqual(0, app.Pills().Length, "no tab is made before Connect");
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed again");
     }
 
     /// <summary>A chord's wait, with what the chord saw in the timeout.</summary>
@@ -2166,7 +2157,9 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(help.Length > status.Length, "the whole line is in HelpText");
 
             await app.ExitAsync();
-            await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the connect row after exit");
+            await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
+        app.Invoke("StatusEditSession");
+        await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the connect row in the dialog");
             Inside("TargetField", "AuthCombo", "ConnectButton", "SaveSessionButton", "StatusLine");
         }
     }
@@ -3560,6 +3553,8 @@ public sealed partial class AcceptanceTests
 
         // Kerberos needs neither key nor password; SSPI has no ticket for the
         // fixture realm, so the message comes from the Kerberos step.
+        await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
+        app.Invoke("StatusEditSession");
         await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the connect screen");
         app.SetValue("TargetField", $"{FixtureHost.Address}:2225");
         app.SelectAuth("kerberos");
@@ -4451,6 +4446,8 @@ public sealed partial class AcceptanceTests
         await term.RunAsync("echo \"ui-$LC_FKSHH_UI\"");
         await term.WaitForAsync("ui-from the form");
         await app.ExitAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
+        app.Invoke("StatusEditSession");
         await AppDriver.WaitAsync(() => app.IsShown("SaveSessionButton"), Short, "the connect screen");
 
         // Saved with the session; a folder move, then Edit: every advanced field is in the form.
