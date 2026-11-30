@@ -1606,6 +1606,12 @@ internal sealed class AppDriver : IAsyncDisposable
     /// answers in a locked session, so the session's own lock flag is asked
     /// first and the cursor is the fallback.
     /// </summary>
+    /// <summary>Posted mouse input cannot reach a locked desktop or a remote terminal-server session.</summary>
+    public static bool PostedMouseCannotReach() => DesktopIsLocked() || GetSystemMetrics(0x1000) != 0;
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+
     public static bool DesktopIsLocked()
     {
         if (WTSQuerySessionInformation(IntPtr.Zero, -1, WTSSessionInfoEx, out IntPtr buffer, out _))

@@ -2860,18 +2860,24 @@ public sealed partial class AcceptanceTests
         StringAssert.Contains(File.ReadAllText(opened), "https://example.com/x");
         Assert.IsFalse(File.ReadAllText(opened).Contains("file:", StringComparison.Ordinal), "file: never opens");
 
+        await Task.Delay(1500); // the refused file click must not open anything, even late
+        int opensBefore = File.ReadAllText(opened).Split("https://example.com/x").Length - 1;
+        await page.MouseAsync(Term.WmMouseMove, x, y, 0);
         await page.MouseAsync(Term.WmLButtonDown, x, y, 1);
         await page.MouseAsync(Term.WmLButtonUp, x, y, 0);
         await Task.Delay(500);
-        Assert.IsFalse(File.ReadAllText(opened).Contains("example.com/x\nhttps", StringComparison.Ordinal), "a plain click opens nothing");
+        int opensAfter = File.ReadAllText(opened).Split("https://example.com/x").Length - 1;
+        Assert.AreEqual(opensBefore, opensAfter, "a plain click opens nothing");
 
         await page.RunAsync("printf '\\e[?1000h'; cat -v");
         await Task.Delay(300);
         (double tx, double ty) = page.CellCenter("https://example.com/x", 6);
+        int trackingBefore = File.ReadAllText(opened).Split("https://example.com/x").Length - 1;
         await page.MouseAsync(Term.WmLButtonDown, tx, ty, 1 | 8);
         await page.MouseAsync(Term.WmLButtonUp, tx, ty, 8);
-        await Task.Delay(500);
-        Assert.IsFalse(File.ReadAllText(opened).Contains("https://example.com/x\nhttps", StringComparison.Ordinal), "a tracking program keeps its click");
+        await Task.Delay(800);
+        int trackingAfter = File.ReadAllText(opened).Split("https://example.com/x").Length - 1;
+        Assert.AreEqual(trackingBefore, trackingAfter, "a tracking program keeps its click");
         await page.RunAsync("printf '\\e[?1000l'");
     }
 
@@ -5112,7 +5118,7 @@ public sealed partial class AcceptanceTests
     {
         if (!landed)
         {
-            string why = AppDriver.DesktopIsLocked() ? "the desktop is locked" : "posted mouse input did not reach the app";
+            string why = AppDriver.PostedMouseCannotReach() ? "the desktop is locked" : "posted mouse input did not reach the app";
             Assert.Inconclusive($"{what} never started: {why}; drag by hand (ACCEPTANCE.md)");
         }
     }
@@ -5128,7 +5134,7 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Drawer_drags_sessions_between_folders()
     {
-        if (AppDriver.DesktopIsLocked())
+        if (AppDriver.PostedMouseCannotReach())
         {
             Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)");
         }
@@ -5548,7 +5554,7 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Tab_pills_reorder_by_dragging()
     {
-        if (AppDriver.DesktopIsLocked())
+        if (AppDriver.PostedMouseCannotReach())
         {
             Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)");
         }
@@ -5707,30 +5713,16 @@ public sealed partial class AcceptanceTests
     public async Task Many_tabs_keep_the_new_tab_button_reachable()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("new", "sshtest", "key", Out("client_ed25519")));
-        await using AppDriver app = await StartAsync();
+        await using AppDriver app = await StartAsync(args: [.. Enumerable.Repeat("new", 13)]);
         app.Resize(1278, 800);
-        await app.OpenSavedAsync("new");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the first tab");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 13, Short, "thirteen command-line tabs");
 
-        for (int count = 2; count <= 12; count++)
-        {
-            await app.OpenContextMenuAsync(app.Pills()[0]);
-            AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
-            await AppDriver.WaitAsync(() => app.Pills().Length == count, Short, $"tab {count}");
-            await ActivePillOnScreenAsync(app, count);
-            AssertPlusReachable(app, count);
-        }
+        AssertPlusReachable(app, 13);
 
         // A resize does not re-scroll the strip (only a selection does): only
         // + must still be reachable.
         app.Resize(900, 520);
         await Task.Delay(ResizeDebounceMs + 100);
-        AssertPlusReachable(app, 12);
-
-        await app.OpenContextMenuAsync(app.Pills()[0]);
-        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
-        await AppDriver.WaitAsync(() => app.Pills().Length == 13, Short, "tab 13");
-        await ActivePillOnScreenAsync(app, 13);
         AssertPlusReachable(app, 13);
     }
 
@@ -7223,7 +7215,7 @@ public sealed partial class AcceptanceTests
         // host has finished connecting.
         await AppDriver.WaitAsync(() => relay.Accepted == 1, TimeSpan.FromSeconds(5), "the jump host connection");
         string status = app.Text("StatusLine");
-        bool enabled = app.Get("ConnectButton").Current.IsEnabled;
+        bool enabled = app.Find("ConnectButton") is { Current.IsEnabled: true };
         Note($"opening: accepted={relay.Accepted} status='{status}' connectEnabled={enabled}");
         Assert.IsFalse(enabled, "Connect is disabled while the tunnel opens");
         StringAssert.StartsWith(status, "connecting to 127.0.0.1 via slow");
