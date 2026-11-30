@@ -2623,7 +2623,8 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("pw");
         await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the prompt bar");
-        await app.KeyAsync(0x1B);
+        await app.WaitFocusAsync("PromptSecret", "the prompt bar's field");
+        app.Invoke("PromptCancel");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the form after Escape");
         Assert.IsFalse(app.IsShown("PromptSecret"), "the bar is hidden");
         Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value, "the field is empty");

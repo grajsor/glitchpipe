@@ -655,7 +655,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             ClearBadge();
             SetStatus("not connected", DimBrush);
-            ShowConnectScreen();
+            // Deferred: the Escape that cancelled the bar must finish its key
+            // route before the dialog takes the keyboard, or the same key can
+            // cancel the dialog it just opened.
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, ShowConnectScreen);
         }
     }
 
