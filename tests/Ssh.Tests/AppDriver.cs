@@ -900,10 +900,17 @@ internal sealed class AppDriver : IAsyncDisposable
                 }
 
                 Query();
-                AutomationElement window = AutomationElement.FromHandle(top);
-                if (window.Current.ClassName == "#32770")
+                try
                 {
-                    return window;
+                    AutomationElement window = AutomationElement.FromHandle(top);
+                    if (window.Current.ClassName == "#32770")
+                    {
+                        return window;
+                    }
+                }
+                catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException)
+                {
+                    // The window closed between enumeration and the handle query.
                 }
             }
         }

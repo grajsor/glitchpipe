@@ -817,7 +817,7 @@ public sealed partial class AcceptanceTests
 
         // Reconnecting one tab leaves the others closed. The password is asked
         // again in the tab's prompt bar: it is never kept.
-        StringAssert.Contains(app.Text("StatusLine"), "press r to reconnect");
+        Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab offers Reconnect");
         await pages[0].TypeAsync("r");
         await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the reconnect prompt bar");
         StringAssert.Contains(app.Text("SecretLabel"), "password to reconnect");
@@ -3619,7 +3619,7 @@ public sealed partial class AcceptanceTests
         try
         {
             await term.WaitForAsync("[could not reconnect for 2 s: ", TimeSpan.FromSeconds(30));
-            StringAssert.Contains(app.Text("StatusLine"), "press r to reconnect");
+            Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab offers Reconnect");
             StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "closed", "the given-up tab says closed");
             Assert.IsFalse(app.IsShown("ConnectButton"), "the terminal stays, not the connect screen");
         }
@@ -4626,6 +4626,9 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.IsShown("PasswordField"), "no passphrase was asked for");
 
         await app.ExitAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
+        app.Invoke("StatusEditSession");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form for the key");
         await app.PickKeyAsync(Out("client_ed25519_enc"));
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected", app.Text("MessageLine"));
         Assert.AreEqual(2, agent.Signed.Count, "a chosen key file the agent holds: the agent again");
@@ -4703,6 +4706,8 @@ public sealed partial class AcceptanceTests
 
         // A session's own size wins over the default, and is saved with it.
         await app.ExitAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
+        app.Invoke("StatusEditSession");
         await AppDriver.WaitAsync(() => app.IsShown("FontSizeField"), Short, "the connect screen");
         app.SetValue("FontSizeField", "8");
         StringAssert.StartsWith(await app.ConnectAsync(Modern, Password), "connected");

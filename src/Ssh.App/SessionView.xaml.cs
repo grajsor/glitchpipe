@@ -1075,14 +1075,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         TerminalCard.Visibility = Visibility.Collapsed;
         RdpCard.Visibility = Visibility.Collapsed;
-        if (_dialog is null && !IsPending)
-        {
-            // A saved session opened to connect has no dialog: a before-login
-            // failure asks in the status bar or ends the tab, it must not put
-            // a modal window over the bar.
-            return;
-        }
-
         ShowForm();
     }
 
