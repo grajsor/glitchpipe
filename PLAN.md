@@ -104,7 +104,10 @@ The form's authentication `method` is one of:
   prompt bar** instead of the whole form: the target stays visible with `Edit
   Session`, the bar has the label, a hidden field, `save password` only for a
   password on a saved session with a user, and `Connect`; Enter connects,
-  Escape or `×` gives up to the form with `not connected`. The password is
+  Escape or `×` gives up to the form with `not connected`. A tab that asks in
+  the bar while it is in the background puts the cursor in the bar when it is
+  shown, and a bar that opens in a tab that is still being laid out takes the
+  cursor once the bar is. The password is
   written to Credential Manager only when the tick is on **and that login
   succeeded**; a passphrase never has the tick and is never stored. The form
   keeps the question when Connect was pressed there, and the proxy password

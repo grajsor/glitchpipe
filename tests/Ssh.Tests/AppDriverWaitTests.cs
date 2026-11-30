@@ -17,6 +17,11 @@ public sealed class AppDriverWaitTests
         {
             File.WriteAllText(path, AppDriver.UiaCounters);
         }
+
+        if (Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_TIME_FILE") is { Length: > 0 } timing)
+        {
+            File.WriteAllText(timing, AppDriver.TimeCounters);
+        }
     }
 
     [TestMethod]

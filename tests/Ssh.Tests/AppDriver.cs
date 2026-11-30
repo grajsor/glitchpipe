@@ -25,12 +25,40 @@ internal sealed class AppDriver : IAsyncDisposable
     private static int _chordMarker;
     private static readonly bool CountUia =
         Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_UIA") == "1";
-    private static long _queries;
-    private static long _getTextCalls;
-    private static long _textChars;
+    // Where the acceptance suite spends its time, for the test-speed work:
+    // SSH_ACCEPTANCE_TIME=1 collects it, AppDriverWaitTests writes it out.
+    internal static readonly bool CountTime =
+        Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_TIME") == "1";
+    internal static long _queries;
+    internal static long _getTextCalls;
+    internal static long _textChars;
+    internal static long _waitMs;
+    internal static long _waitCount;
+    internal static long _terminalWaitMs;
+    internal static long _terminalWaitCount;
+    internal static long _connectMs;
+    internal static long _connectCount;
+    internal static long _startMs;
+    internal static long _startCount;
+    internal static long _inputDelayMs;
+    internal static long _inputDelayCount;
 
     public static string UiaCounters =>
         $"uia-queries={_queries} get-text={_getTextCalls} text-chars={_textChars}";
+
+    public static string TimeCounters =>
+        $"start={_startMs}ms/{_startCount} wait={_waitMs}ms/{_waitCount} " +
+        $"terminal-wait={_terminalWaitMs}ms/{_terminalWaitCount} connect={_connectMs}ms/{_connectCount} " +
+        $"input-delay={_inputDelayMs}ms/{_inputDelayCount}";
+
+    internal static void AddTime(ref long total, ref long count, long elapsed)
+    {
+        if (CountTime)
+        {
+            Interlocked.Add(ref total, elapsed);
+            Interlocked.Increment(ref count);
+        }
+    }
 
     private static void Query()
     {
@@ -91,6 +119,8 @@ internal sealed class AppDriver : IAsyncDisposable
         string? testName = null,
         IReadOnlyList<string>? args = null)
     {
+        long began = AppDriver.CountTime ? Stopwatch.GetTimestamp() : 0;
+        void Elapsed() => AddTime(ref _startMs, ref _startCount, (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds);
         var info = new ProcessStartInfo(exe) { UseShellExecute = false };
         foreach (string argument in args ?? [])
         {
@@ -135,8 +165,8 @@ internal sealed class AppDriver : IAsyncDisposable
 
         Process process = Process.Start(info) ?? throw new InvalidOperationException("app did not start");
         // The app answers its message queue before the first window is up; that
-        // is sooner than a 250 ms poll would notice, and the 50 ms poll then
-        // catches the window without adding a quarter second to every test.
+        // is sooner than a 250 ms poll would notice, and the short first poll
+        // then catches the window without adding a quarter second to every test.
         try
         {
             _ = process.WaitForInputIdle(5_000);
@@ -146,22 +176,59 @@ internal sealed class AppDriver : IAsyncDisposable
             // No graphical interface (or already gone): the poll below decides.
         }
 
-        for (int i = 0; i < 600 && process.MainWindowHandle == IntPtr.Zero && !process.HasExited; i++)
+        // One wait for the window and its first tab: the handle appears before
+        // the first layout, and the tab strip before the tab. The window is the
+        // first top-level window of the process that holds a tab strip with a
+        // pill (a drawer popup is a top-level window too, and has neither).
+        var mine = new PropertyCondition(AutomationElement.ProcessIdProperty, process.Id);
+        var strip = new PropertyCondition(AutomationElement.AutomationIdProperty, "TabStrip");
+        var pill = new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill");
+        AutomationElement? window = null;
+        try
         {
-            await Task.Delay(50);
-            process.Refresh();
+            await WaitAsync(
+                () =>
+                {
+                    foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
+                    {
+                        // Early in startup UI Automation can list a pane inside
+                        // the window (the tab strip's scroller, no window handle
+                        // of its own) as a top-level element; only a real
+                        // window will do.
+                        if (top.Current.ControlType == ControlType.Window &&
+                            top.Current.NativeWindowHandle != 0 &&
+                            top.FindFirst(TreeScope.Descendants, strip) is { } found &&
+                            found.FindFirst(TreeScope.Descendants, pill) is not null)
+                        {
+                            window = top;
+                            return true;
+                        }
+                    }
+
+                    return false;
+                },
+                TimeSpan.FromSeconds(30),
+                "the app's window and first tab");
+        }
+        catch
+        {
+            // A failed start must not leave the app (and its children) running.
+            Elapsed();
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+                // Already gone.
+            }
+
+            process.Dispose();
+            throw;
         }
 
-        if (process.MainWindowHandle == IntPtr.Zero)
-        {
-            process.Kill();
-            throw new InvalidOperationException("no main window within 30 s");
-        }
-
-        var driver = new AppDriver(process, directory, await MainWindowAsync(process), keyTracePath);
-        // The handle exists before the first layout; wait for a tab (startup
-        // sessions may already be connected, without a connect screen).
-        await WaitAsync(() => driver.Find("StatusLine") is not null, TimeSpan.FromSeconds(15), "the first tab");
+        var driver = new AppDriver(process, directory, window!, keyTracePath);
+        Elapsed();
         return driver;
     }
 
@@ -177,36 +244,6 @@ internal sealed class AppDriver : IAsyncDisposable
         string name = string.Concat((testName is { Length: > 0 } ? testName : "app")
             .Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
         return Path.Combine(traceDir, $"{name}-{Interlocked.Increment(ref _traceCounter)}.txt");
-    }
-
-    /// <summary>
-    /// The app's own window. <see cref="Process.MainWindowHandle"/> is the first
-    /// top-level window the OS reports, which can be the drawer's popup when a
-    /// new tab opens it as a launcher (a popup is a top-level window too), so
-    /// the window is found by its tab strip instead.
-    /// </summary>
-    private static async Task<AutomationElement> MainWindowAsync(Process process)
-    {
-        var mine = new PropertyCondition(AutomationElement.ProcessIdProperty, process.Id);
-        var strip = new PropertyCondition(AutomationElement.AutomationIdProperty, "TabStrip");
-        AutomationElement? window = null;
-        await WaitAsync(
-            () =>
-            {
-                foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
-                {
-                    if (top.FindFirst(TreeScope.Descendants, strip) is not null)
-                    {
-                        window = top;
-                        return true;
-                    }
-                }
-
-                return false;
-            },
-            TimeSpan.FromSeconds(30),
-            "the app's window");
-        return window!;
     }
 
     // ------------------------------------------------------------------ WPF
@@ -268,8 +305,55 @@ internal sealed class AppDriver : IAsyncDisposable
 
     private const int CorEInvalidOperation = unchecked((int)0x80131509);
 
-    public AutomationElement? Find(string automationId) =>
-        FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, automationId));
+    /// <summary>
+    /// The three controls every wait and every connect reads over and over. A
+    /// whole-window descendant lookup costs ~35 ms (measured under a locked
+    /// desktop); a found element's property read is a fraction of a millisecond.
+    /// Only an element that is on screen is reused: a fresh lookup returns the
+    /// first *visible* match (the active tab's status line, not a background
+    /// tab's), so a cached element that went off screen is dropped and looked up
+    /// again. Nothing else is cached: writes and overlays keep a fresh lookup.
+    /// </summary>
+    private readonly Dictionary<string, AutomationElement> _stable = new(StringComparer.Ordinal);
+
+    private static readonly bool UseStableCache =
+        Environment.GetEnvironmentVariable("SSH_NO_STABLE_CACHE") != "1";
+
+    private static bool IsStable(string automationId) =>
+        UseStableCache && (automationId is "StatusLine" or "MessageLine" or "ConnectButton");
+
+    public AutomationElement? Find(string automationId)
+    {
+        if (IsStable(automationId) && _stable.TryGetValue(automationId, out AutomationElement? cached))
+        {
+            try
+            {
+                if (!cached.Current.IsOffscreen)
+                {
+                    return cached;
+                }
+            }
+            catch (ElementNotAvailableException)
+            {
+                // Destroyed with its tab or form; look it up again.
+            }
+            catch (InvalidOperationException)
+            {
+                // The tree is being rebuilt (a closing app); look it up again.
+            }
+
+            _stable.Remove(automationId);
+        }
+
+        AutomationElement? found =
+            FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, automationId));
+        if (found is not null && IsStable(automationId))
+        {
+            _stable[automationId] = found;
+        }
+
+        return found;
+    }
 
     public AutomationElement Get(string automationId) =>
         Find(automationId) ?? throw new InvalidOperationException($"{automationId} not found");
@@ -425,12 +509,41 @@ internal sealed class AppDriver : IAsyncDisposable
 
     /// <summary>The tab pills. The window always has one, so an empty answer
     /// means the tree was being rebuilt: ask again.</summary>
+    /// <summary>The tab pills. The window always has one, so an empty answer
+    /// means the tree was being rebuilt: ask again. The search is scoped to the
+    /// tab strip, whose element never changes: a whole-window FindAll costs
+    /// ~35 ms (measured under a locked desktop) against ~2 ms in the strip, and
+    /// waits ask for the pills over and over.</summary>
     public AutomationElement[] Pills()
     {
         for (int attempt = 0; ; attempt++)
         {
-            AutomationElement[] pills =
-                [.. Window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill")).Cast<AutomationElement>()];
+            AutomationElement? strip = _tabStrip;
+            if (strip is null)
+            {
+                try
+                {
+                    strip = _tabStrip = Get("TabStrip");
+                }
+                catch (InvalidOperationException)
+                {
+                    // The window is between layouts; the retry below asks again.
+                }
+            }
+
+            AutomationElement[] pills = [];
+            if (strip is not null)
+            {
+                try
+                {
+                    pills = [.. strip.FindAll(TreeScope.Descendants, TabPillCondition).Cast<AutomationElement>()];
+                }
+                catch (ElementNotAvailableException)
+                {
+                    _tabStrip = null;
+                }
+            }
+
             if (pills.Length > 0 || attempt == 40)
             {
                 return pills;
@@ -439,6 +552,11 @@ internal sealed class AppDriver : IAsyncDisposable
             Thread.Sleep(50);
         }
     }
+
+    private AutomationElement? _tabStrip;
+
+    private static readonly PropertyCondition TabPillCondition =
+        new(AutomationElement.AutomationIdProperty, "TabPill");
 
     /// <summary>
     /// The pixels of one UI Automation element, in its bounding rectangle, as
@@ -796,27 +914,38 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public static async Task WaitAsync(Func<bool> condition, TimeSpan timeout, string what)
     {
-        var watch = Stopwatch.StartNew();
-        int[] delays = [50, 100, 200, 250];
-        int poll = 0;
-        while (watch.Elapsed < timeout)
+        long began = AppDriver.CountTime ? Stopwatch.GetTimestamp() : 0;
+        try
         {
-            try
+            var watch = Stopwatch.StartNew();
+            int[] delays = [15, 25, 40, 60, 100, 150, 250];
+            int poll = 0;
+            while (watch.Elapsed < timeout)
             {
-                if (condition())
+                try
                 {
-                    return;
+                    if (condition())
+                    {
+                        return;
+                    }
                 }
-            }
-            catch (ElementNotAvailableException)
-            {
-                // The tree changed under us; ask again.
+                catch (ElementNotAvailableException)
+                {
+                    // The tree changed under us; ask again.
+                }
+
+                await Task.Delay(delays[Math.Min(poll++, delays.Length - 1)]);
             }
 
-            await Task.Delay(delays[Math.Min(poll++, delays.Length - 1)]);
+            throw new TimeoutException($"timed out after {timeout.TotalSeconds:0} s waiting for {what}");
         }
-
-        throw new TimeoutException($"timed out after {timeout.TotalSeconds:0} s waiting for {what}");
+        finally
+        {
+            if (CountTime)
+            {
+                AddTime(ref _waitMs, ref _waitCount, (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+            }
+        }
     }
 
     /// <summary>
@@ -1152,50 +1281,61 @@ internal sealed class AppDriver : IAsyncDisposable
     /// </summary>
     public async Task<string> PressConnectAsync(bool expectConnected = true, string target = "")
     {
-        string before = Text("MessageLine");
-        Invoke("ConnectButton");
-        var watch = Stopwatch.StartNew();
-        while (watch.Elapsed < TimeSpan.FromSeconds(20))
+        long began = AppDriver.CountTime ? Stopwatch.GetTimestamp() : 0;
+        try
         {
-            // Only an ordinary first-connection prompt is accepted here. Any
-            // other dialog (e.g. a new key type for a known host) is left for
-            // the test to read and answer.
-            if (Dialog() is { } dialog && DialogText(dialog).Contains("first connection to", StringComparison.Ordinal))
+            string before = Text("MessageLine");
+            Invoke("ConnectButton");
+            var watch = Stopwatch.StartNew();
+            while (watch.Elapsed < TimeSpan.FromSeconds(20))
             {
-                Click(DialogButton(dialog, "Yes"));
-                HostKeyPrompts++;
-                await Task.Delay(200);
-                continue;
+                // Only an ordinary first-connection prompt is accepted here. Any
+                // other dialog (e.g. a new key type for a known host) is left for
+                // the test to read and answer.
+                if (Dialog() is { } dialog && DialogText(dialog).Contains("first connection to", StringComparison.Ordinal))
+                {
+                    Click(DialogButton(dialog, "Yes"));
+                    HostKeyPrompts++;
+                    await Task.Delay(200);
+                    continue;
+                }
+
+                Query();
+                AutomationElement[] hits =
+                [
+                    .. Window.FindAll(TreeScope.Descendants, new OrCondition(
+                        new PropertyCondition(AutomationElement.AutomationIdProperty, "StatusLine"),
+                        new PropertyCondition(AutomationElement.AutomationIdProperty, "MessageLine"),
+                        new PropertyCondition(AutomationElement.AutomationIdProperty, "ConnectButton"))).Cast<AutomationElement>()
+                ];
+                AutomationElement? Line(string id) =>
+                    hits.FirstOrDefault(element => element.Current.AutomationId == id);
+                string status = Line("StatusLine")?.Current.Name ?? string.Empty;
+                if (status.StartsWith("connected", StringComparison.Ordinal))
+                {
+                    return status;
+                }
+
+                string message = Line("MessageLine")?.Current.Name ?? string.Empty;
+                bool settled = Line("ConnectButton") is { Current.IsEnabled: true };
+                if (!expectConnected && settled && message.Length > 0 &&
+                    (message != before || watch.Elapsed > TimeSpan.FromSeconds(3)))
+                {
+                    return status;
+                }
+
+                await Task.Delay(50);
             }
 
-            Query();
-            AutomationElement[] hits =
-            [
-                .. Window.FindAll(TreeScope.Descendants, new OrCondition(
-                    new PropertyCondition(AutomationElement.AutomationIdProperty, "StatusLine"),
-                    new PropertyCondition(AutomationElement.AutomationIdProperty, "MessageLine"),
-                    new PropertyCondition(AutomationElement.AutomationIdProperty, "ConnectButton"))).Cast<AutomationElement>()
-            ];
-            AutomationElement? Line(string id) =>
-                hits.FirstOrDefault(element => element.Current.AutomationId == id);
-            string status = Line("StatusLine")?.Current.Name ?? string.Empty;
-            if (status.StartsWith("connected", StringComparison.Ordinal))
-            {
-                return status;
-            }
-
-            string message = Line("MessageLine")?.Current.Name ?? string.Empty;
-            bool settled = Line("ConnectButton") is { Current.IsEnabled: true };
-            if (!expectConnected && settled && message.Length > 0 &&
-                (message != before || watch.Elapsed > TimeSpan.FromSeconds(3)))
-            {
-                return status;
-            }
-
-            await Task.Delay(50);
+            throw new TimeoutException($"connect to {target} did not settle: status '{Text("StatusLine")}', message '{Text("MessageLine")}'");
         }
-
-        throw new TimeoutException($"connect to {target} did not settle: status '{Text("StatusLine")}', message '{Text("MessageLine")}'");
+        finally
+        {
+            if (CountTime)
+            {
+                AddTime(ref _connectMs, ref _connectCount, (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+            }
+        }
     }
 
     public void Resize(double width, double height)
@@ -1443,6 +1583,7 @@ internal sealed class AppDriver : IAsyncDisposable
         nint up = (nint)(0xC0000001L | ((long)virtualKey << 16));
         _ = PostMessage(hwnd, 0x100, virtualKey, down);
         _ = PostMessage(hwnd, 0x101, virtualKey, up);
+        AddTime(ref AppDriver._inputDelayMs, ref AppDriver._inputDelayCount, 30);
         return Task.Delay(30);
     }
 
@@ -2394,28 +2535,40 @@ internal sealed class Term
 
     public async Task WaitForAsync(string marker, TimeSpan? timeout = null)
     {
-        var watch = Stopwatch.StartNew();
-        TimeSpan limit = timeout ?? TimeSpan.FromSeconds(15);
-        int poll = 0;
-        while (watch.Elapsed < limit)
+        long began = AppDriver.CountTime ? Stopwatch.GetTimestamp() : 0;
+        try
         {
-            bool found = VisibleText().Contains(marker, StringComparison.Ordinal);
-            if (!found && poll % 5 == 0)
+            var watch = Stopwatch.StartNew();
+            TimeSpan limit = timeout ?? TimeSpan.FromSeconds(15);
+            int[] delays = [15, 25, 40, 60, 100, 150, 250];
+            int poll = 0;
+            while (watch.Elapsed < limit)
             {
-                found = Text().Contains(marker, StringComparison.Ordinal);
+                bool found = VisibleText().Contains(marker, StringComparison.Ordinal);
+                if (!found && poll % 5 == 0)
+                {
+                    found = Text().Contains(marker, StringComparison.Ordinal);
+                }
+
+                if (found)
+                {
+                    return;
+                }
+
+                poll++;
+                await Task.Delay(delays[Math.Min(poll - 1, delays.Length - 1)]);
             }
 
-            if (found)
-            {
-                return;
-            }
-
-            poll++;
-            await Task.Delay(50);
+            string tail = string.Join('\n', Text().TrimEnd().Split('\n').TakeLast(15));
+            throw new TimeoutException($"'{marker}' not in the terminal after {limit.TotalSeconds:0} s. Tail:\n{tail}");
         }
-
-        string tail = string.Join('\n', Text().TrimEnd().Split('\n').TakeLast(15));
-        throw new TimeoutException($"'{marker}' not in the terminal after {limit.TotalSeconds:0} s. Tail:\n{tail}");
+        finally
+        {
+            if (AppDriver.CountTime)
+            {
+                AppDriver.AddTime(ref AppDriver._terminalWaitMs, ref AppDriver._terminalWaitCount, (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+            }
+        }
     }
 
     // ------------------------------------------------------------- input
@@ -2427,6 +2580,7 @@ internal sealed class Term
             _ = PostMessage(Hwnd, WmChar, c, 1);
         }
 
+        AppDriver.AddTime(ref AppDriver._inputDelayMs, ref AppDriver._inputDelayCount, 30);
         return Task.Delay(30);
     }
 
@@ -2453,6 +2607,7 @@ internal sealed class Term
         long down = 1 | ((long)scanCode << 16) | (extended ? 1L << 24 : 0);
         _ = PostMessage(Hwnd, WmKeyDown, virtualKey, (nint)down);
         _ = PostMessage(Hwnd, WmKeyUp, virtualKey, (nint)(down | 0xC0000000L));
+        AppDriver.AddTime(ref AppDriver._inputDelayMs, ref AppDriver._inputDelayCount, 30);
         return Task.Delay(30);
     }
 

@@ -82,7 +82,14 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    private static string TempRoot => Path.Combine(Path.GetTempPath(), "ssh-acceptance");
+    /// <summary>
+    /// Per process, so one acceptance lane's class cleanup cannot delete a
+    /// directory another lane is still using.
+    /// </summary>
+    private static string TempRoot => Path.Combine(
+        Path.GetTempPath(),
+        "ssh-acceptance",
+        Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
 
     [ClassCleanup]
     public static void ClassCleanup()
@@ -133,7 +140,7 @@ public sealed partial class AcceptanceTests
     /// <summary>
     /// The fixture is a service for the whole class: starting it once is enough,
     /// and every test still fails if it cannot connect. Only
-    /// <see cref="StopFixture"/>/<see cref="StartFixture"/> change it.
+    /// <see cref="StopFixture"/>/<see cref="StartFixtureAsync"/> change it.
     /// </summary>
     private static void EnsureFixture()
     {
@@ -165,7 +172,7 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    /// <summary>Stops the fixture for a test that proves the server going away; <see cref="StartFixture"/> must follow.</summary>
+    /// <summary>Stops the fixture for a test that proves the server going away; <see cref="StartFixtureAsync"/> must follow.</summary>
     private void StopFixture()
     {
         lock (FixtureGate)
@@ -176,11 +183,58 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    private static void StartFixture()
+    /// <summary>
+    /// Starts the fixture and waits until its modern sshd actually answers with
+    /// an SSH banner. up.sh returns while the daemons are still settling (the
+    /// modern log can show a kex closed by the restarting sshd), so a client that
+    /// reconnects immediately can lose the race; the reconnect tests did.
+    /// </summary>
+    private static async Task StartFixtureAsync()
     {
         lock (FixtureGate)
         {
             StringAssert.Contains(Fixture("up.sh"), "fixture is up");
+        }
+
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                try
+                {
+                    using var client = new System.Net.Sockets.TcpClient();
+                    if (!client.ConnectAsync(FixtureHost.Address, 2222).Wait(TimeSpan.FromMilliseconds(500)) ||
+                        !client.Connected)
+                    {
+                        return false;
+                    }
+
+                    client.ReceiveTimeout = 500;
+                    using System.Net.Sockets.NetworkStream stream = client.GetStream();
+                    byte[] banner = new byte[7];
+                    int read = 0;
+                    while (read < banner.Length)
+                    {
+                        int got = stream.Read(banner, read, banner.Length - read);
+                        if (got <= 0)
+                        {
+                            return false;
+                        }
+
+                        read += got;
+                    }
+
+                    return System.Text.Encoding.ASCII.GetString(banner).StartsWith("SSH-2.0", StringComparison.Ordinal);
+                }
+                catch (Exception ex) when (ex is System.Net.Sockets.SocketException or AggregateException or IOException)
+                {
+                    return false;
+                }
+            },
+            TimeSpan.FromSeconds(15),
+            "the fixture's sshd to answer after a restart");
+
+        lock (FixtureGate)
+        {
             fixtureUp = true;
         }
     }
@@ -288,15 +342,39 @@ public sealed partial class AcceptanceTests
         return command.Result.Trim();
     }
 
+    /// <summary>
+    /// Starts the app, with the fixture's host key trusted first unless the test
+    /// is about the host-key question. The native prompt it would otherwise get
+    /// costs a dialog and a 200 ms wait in every test that connects, and the
+    /// question has its own tests (Host_key_prompt_and_every_key_type,
+    /// A_new_key_type_for_a_known_host_is_announced_with_no_as_default,
+    /// A_jump_host_is_another_saved_session, Five_tabs_and_a_server_going_away).
+    /// A test that has written its own known_hosts keeps it.
+    /// </summary>
     private Task<AppDriver> StartAsync(
         IDictionary<string, string>? env = null,
         bool clipboardNoticed = true,
-        IReadOnlyList<string>? args = null) =>
-        AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed, TestContext.TestName, args);
+        IReadOnlyList<string>? args = null,
+        bool trustFixtureHost = true)
+    {
+        if (trustFixtureHost)
+        {
+            string knownHosts = Path.Combine(_directory, "known_hosts");
+            if (!File.Exists(knownHosts))
+            {
+                File.WriteAllText(knownHosts, string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
+            }
+        }
+
+        return AppDriver.StartAsync(Exe, _directory, env, clipboardNoticed, TestContext.TestName, args);
+    }
 
     private void Note(string text) => TestContext.WriteLine(text);
 
     private static readonly TimeSpan Short = TimeSpan.FromSeconds(15);
+
+    /// <summary>The fixture's sshd ports, trusted up front unless a test says otherwise.</summary>
+    private static readonly int[] FixturePorts = [2222, 2223, 2224, 2225];
     private const int ResizeDebounceMs = 300; // RdpView.ResizeDebounce; waits add a margin past it (the timer starts when the resize arrives).
 
     /// <summary>The control's own reasons that mean the session ended normally.</summary>
@@ -308,7 +386,8 @@ public sealed partial class AcceptanceTests
     [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Host_key_prompt_and_every_key_type()
     {
-        await using AppDriver app = await StartAsync();
+        // This test is about the host-key question itself.
+        await using AppDriver app = await StartAsync(trustFixtureHost: false);
 
         // First connection asks, No is the default, No leaves nothing behind.
         app.SetValue("TargetField", Modern);
@@ -639,7 +718,8 @@ public sealed partial class AcceptanceTests
     [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Five_tabs_and_a_server_going_away()
     {
-        await using AppDriver app = await StartAsync();
+        // This test answers the one host-key prompt itself and counts it.
+        await using AppDriver app = await StartAsync(trustFixtureHost: false);
         var pages = new List<Term>();
         for (int i = 0; i < 5; i++)
         {
@@ -715,6 +795,13 @@ public sealed partial class AcceptanceTests
             StringAssert.EndsWith(AppDriver.PillText(app.Pills()[0]), "closed", "a typed password waits for r");
             StringAssert.EndsWith(AppDriver.PillText(app.Pills()[1]), "retrying", "a key tab retries on its own");
             AppDriver.Click(app.Pills()[0]);
+            // The click and the tab switch are separate UI Automation steps; on a
+            // slow (locked) desktop the read can still see the previous tab's
+            // "not connected". Wait for the state the assertion is about.
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").StartsWith("disconnected · ", StringComparison.Ordinal),
+                Short,
+                "the first tab's disconnected status");
             StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · ");
             // Tab 1 was in vim (alternate screen) when the server went away: the
             // tab must return to the normal screen, where the scrollback is.
@@ -725,7 +812,7 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            StartFixture();
+            await StartFixtureAsync();
         }
 
         // Reconnecting one tab leaves the others closed. The password is asked
@@ -2112,14 +2199,6 @@ public sealed partial class AcceptanceTests
         return JsonSerializer.Serialize(new { version = 2, sessions = new[] { Session(first), Session(second) } });
     }
 
-    private static async Task AcceptHostKeyAsync(AppDriver app)
-    {
-        if (await app.WaitDialogAsync(Short) is { } dialog && AppDriver.DialogText(dialog).Contains("first connection to", StringComparison.Ordinal))
-        {
-            AppDriver.Click(AppDriver.DialogButton(dialog, "Yes"));
-        }
-    }
-
     /// <summary>The fixture's known host line, so a test that connects at startup is not asked.</summary>
     private static string KnownHostLine(int port = 2222)
     {
@@ -2356,7 +2435,6 @@ public sealed partial class AcceptanceTests
 
         // Connect uses it without asking.
         app.Invoke("ConnectButton");
-        await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected with the saved password");
         await app.ExitAsync();
 
@@ -2470,6 +2548,12 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "Duplicate Tab adds a third tab");
         Assert.AreEqual("b", AppDriver.PillText(app.Pills()[2]).Split(' ')[0], "the third tab duplicates the active b");
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes before its action");
+        // The keyboard part below asks for Duplicate Tab on the active tab; a
+        // duplicate that is still connecting has no such item. Wait for it.
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the duplicated tab connects");
 
         Term page = await app.ActiveTerminalAsync();
         IntPtr[] beforeMenu = app.TopLevelWindows();
@@ -2918,7 +3002,6 @@ public sealed partial class AcceptanceTests
         File.Copy(Out("client_ed25519"), Path.Combine(keys, "id_ed25519"));
 
         await using AppDriver app = await StartAsync(args: [$"ssh://sshtest@{FixtureHost.Address}:2222"]);
-        await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
             Short,
@@ -3249,7 +3332,6 @@ public sealed partial class AcceptanceTests
         Toggle(app, "SavePasswordCheck");
         app.SelectCombo("TerminalCombo", "xterm");
         app.Invoke("SaveConnectButton");
-        await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Save & Connect");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
@@ -3392,7 +3474,7 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            StartFixture();
+            await StartFixtureAsync();
         }
 
         await term.TypeAsync("r");
@@ -3467,7 +3549,12 @@ public sealed partial class AcceptanceTests
                 }
 
                 await page.RunAsync("cat /dev/urandom | base64");
-                await Task.Delay(1500);
+                // Closing while the server is still flooding it: wait until the
+                // screen is full of output instead of guessing 1.5 s.
+                await AppDriver.WaitAsync(
+                    () => page.VisibleText().Length > 2000,
+                    TimeSpan.FromSeconds(5),
+                    "the flood to fill the screen");
                 AppDriver.Click(app.CloseTabButtons()[^1]);
                 Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
                 app.ConfirmYes();
@@ -3536,20 +3623,24 @@ public sealed partial class AcceptanceTests
         {
             await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
             await term.TypeAsync("r");
-            await AppDriver.WaitAsync(
-                () => app.Text("MessageLine") == "enter the key's passphrase to reconnect",
-                Short,
-                "the passphrase prompt");
-            Assert.IsTrue(app.IsShown("PasswordField"), "the passphrase field is visible");
-            await app.WaitFocusAsync("PasswordField", "the passphrase field has the focus");
+            // A typed passphrase on a tab that is not in the form is asked again
+            // in the status prompt bar (PLAN.md 3.5); the proxy password is the
+            // exception and stays in the form (see the test above).
+            await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the passphrase bar");
+            Assert.AreEqual("passphrase to reconnect", app.Text("SecretLabel"));
+            await app.WaitFocusAsync("PromptSecret", "the passphrase bar's field has the focus");
 
-            app.SetValue("PasswordField", "fixture-passphrase");
-            StartFixture();
-            StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+            app.SetValue("PromptSecret", "fixture-passphrase");
+            await StartFixtureAsync();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "reconnected with the passphrase");
         }
         finally
         {
-            StartFixture();
+            await StartFixtureAsync();
         }
     }
 
@@ -3572,7 +3663,6 @@ public sealed partial class AcceptanceTests
             "the proxy password asked for");
         app.SetValue("ProxyPasswordField", "proxy-pw");
         app.Invoke("ConnectButton");
-        await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected through the proxy");
         Term term = await app.ActiveTerminalAsync();
 
@@ -3589,12 +3679,12 @@ public sealed partial class AcceptanceTests
             await app.WaitFocusAsync("ProxyPasswordField", "the proxy password field has the focus");
 
             app.SetValue("ProxyPasswordField", "proxy-pw");
-            StartFixture();
+            await StartFixtureAsync();
             StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
         }
         finally
         {
-            StartFixture();
+            await StartFixtureAsync();
         }
     }
 
@@ -3764,7 +3854,6 @@ public sealed partial class AcceptanceTests
 
         app.SetValue("ProxyPasswordField", "proxy-pw");
         app.Invoke("SaveConnectButton");
-        await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected through the proxy");
         StringAssert.Contains(app.Text("StatusLine"), $" · via http 127.0.0.1:{proxy.Port}");
         Assert.AreEqual($"{FixtureHost.Address}:2222", proxy.LastTarget);
@@ -3786,7 +3875,8 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task A_jump_host_is_another_saved_session()
     {
-        await using AppDriver app = await StartAsync();
+        // This test answers the two host-key prompts itself and counts them.
+        await using AppDriver app = await StartAsync(trustFixtureHost: false);
         app.SetValue("TargetField", Modern);
         app.SelectAuth("key");
         await app.PickKeyAsync(Out("client_ed25519"));
@@ -4077,9 +4167,18 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("c-ask tab", app.Pills()[2].Current.Name, "the asking session is titled by its name before it connects");
             StringAssert.Contains(app.Pills()[2].Current.ItemStatus, "asks", "the asking tab says asks");
             ((InvokePattern)app.Pills()[2].GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-            await AppDriver.WaitAsync(() => app.Text("MessageLine") == "enter password", Short, "c-ask asks for its password");
-            await app.WaitFocusAsync("PasswordField", "the background tab's password box has the focus when shown");
+            // c-ask was not in the form, so its password is asked in the status
+            // prompt bar (PLAN.md 3.5); Cancel gives up to the form, which still
+            // holds the startup session's port.
+            await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "c-ask asks for its password in the bar");
+            Note($"focused before the bar focus check: '{AutomationElement.FocusedElement?.Current.AutomationId}'");
+            await app.WaitFocusAsync("PromptSecret", "the background tab's password bar has the focus when shown");
+            StringAssert.Contains(app.Text("SecretLabel"), "password for sshtest@");
+            StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
+            app.Invoke("PromptCancel");
+            await AppDriver.WaitAsync(() => app.IsShown("PasswordField"), Short, "the form after Cancel");
             Assert.AreEqual("2223", app.Value("PortField"));
+            Assert.AreEqual("not connected", app.Text("StatusLine"));
             app.SetValue("PasswordField", Password);
             StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
             await AppDriver.WaitAsync(
@@ -4161,18 +4260,24 @@ public sealed partial class AcceptanceTests
 
             await ArrowKeysReachTheShellAsync(app, page);
 
-            // Duplicate tab connects a second tab like the first.
+            // Duplicate tab connects a second tab like the first. The copy has
+            // the same target and auth; a password is never kept, so a
+            // connected tab asks in the status prompt bar (PLAN.md 3.5). Escape
+            // gives up to the form, which still holds the copied fields.
             await app.OpenContextMenuAsync(app.Pills()[0]);
             AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
             AppDriver.Click(duplicate);
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
-            // The copy has the same target and auth; a password is never kept,
-            // so it asks for it in place.
+            await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the duplicated tab's password bar");
+            await app.WaitFocusAsync("PromptSecret", "the duplicated tab's password bar has the focus");
+            Assert.AreEqual($"password for sshtest@{FixtureHost.Address}", app.Text("SecretLabel"));
+            StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
+            app.Invoke("PromptCancel");
+            await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the form after Cancel");
             Assert.AreEqual(FixtureHost.Address, app.Value("TargetField"));
             Assert.AreEqual("2222", app.Value("PortField"));
             Assert.AreEqual("sshtest", app.Value("UserField"));
-            Assert.AreEqual("enter password", app.Text("MessageLine"));
-            await app.WaitFocusAsync("PasswordField", "the duplicated tab's password box has the focus");
+            Assert.AreEqual("not connected", app.Text("StatusLine"));
             app.SetValue("PasswordField", Password);
             StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
             Term copy = await app.ActiveTerminalAsync();
@@ -5091,8 +5196,10 @@ public sealed partial class AcceptanceTests
 
         // Words over name, folder, host and user.
         app.SetValue("DrawerFilter", "pi");
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("work1") is null, Short, "the filter to narrow");
-        Assert.IsNotNull(app.DrawerSessionRow("pi"));
+        await AppDriver.WaitAsync(
+            () => app.DrawerSessionRow("work1") is null && app.DrawerSessionRow("pi") is not null,
+            Short,
+            "the filter to narrow to pi");
         Assert.IsNull(app.DrawerFolderRow("work"), "a folder without matches hides");
         Assert.IsNull(app.DrawerFolderRow("misc"), "a folder without matches hides");
 
@@ -6248,7 +6355,6 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2223") is not null, Short, "the moved password");
         await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2222") is null, Short, "the old target is forgotten");
         await app.OpenSavedAsync("pw");
-        await AcceptHostKeyAsync(app);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connects with the moved password");
 
         // Switching to key auth forgets it.
@@ -6394,12 +6500,19 @@ public sealed partial class AcceptanceTests
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
+        // A copy asks for the RDP password in the prompt bar (PLAN.md 3.13);
+        // Cancel gives up to the form, which holds the copied settings.
+        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the duplicate's rdp password bar");
+        await app.WaitFocusAsync("PromptSecret", "the duplicate's rdp password bar has the focus");
+        Assert.AreEqual($"password for sshtest@{FixtureHost.Address}", app.Text("SecretLabel"));
+        StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
+        app.Invoke("PromptCancel");
+        await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the form after Cancel");
         Assert.AreEqual(FixtureHost.Address, app.Value("TargetField"));
         Assert.AreEqual("3390", app.Value("PortField"));
         Assert.AreEqual("sshtest", app.Value("UserField"));
         Assert.AreEqual("rdp", app.ComboSelection("ProtocolCombo"));
-        Assert.AreEqual("enter password", app.Text("MessageLine"), "a copy asks for the rdp password");
-        await app.WaitFocusAsync("PasswordField", "the duplicated tab's password box");
+        Assert.AreEqual("not connected", app.Text("StatusLine"), "a copy that gave up its password is not connected");
     }
 
     [TestMethod]
@@ -6418,7 +6531,6 @@ public sealed partial class AcceptanceTests
 
         await using AppDriver app = await StartAsync();
         await OpenSavedSessionAsync(app, "xrdp-tunnel");
-        await AcceptHostKeyAsync(app);
         await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
@@ -6734,7 +6846,6 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
 
         await OpenSavedSessionAsync(app, "xrdp-tunnel");
-        await AcceptHostKeyAsync(app);
         await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
@@ -6977,8 +7088,7 @@ public sealed partial class AcceptanceTests
         {
             File.WriteAllText(app.SessionsPath, sessionJson);
             await app.OpenSavedAsync("term");
-            await AcceptHostKeyAsync(app);
-            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the opened tab");
+                await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the opened tab");
             await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closes");
             Term page = await app.ActiveTerminalAsync();
             await page.RunAsync("echo term-$TERM");
@@ -6992,6 +7102,12 @@ public sealed partial class AcceptanceTests
                 () => !app.Pills().Any(pill => AppDriver.PillText(pill).Contains("closed", StringComparison.Ordinal)),
                 Short,
                 "both tabs live");
+            // The second tab connects asynchronously; "exit" typed while it is
+            // still connecting is lost. Wait for it like the first tab.
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "the second tab connects");
 
             // Reconnect still uses the linked terminal type.
             Term second = await app.ActiveTerminalAsync();
@@ -7013,9 +7129,13 @@ public sealed partial class AcceptanceTests
         await using (AppDriver app = await StartAsync(env))
         {
             await app.OpenSavedAsync("pw");
-            await AppDriver.WaitAsync(() => app.IsShown("PasswordField"), Short, "the password box");
-            app.SetValue("PasswordField", Password);
-            _ = await app.PressConnectAsync();
+            // A saved session opened outside the form asks in the status prompt
+            // bar (PLAN.md 3.5).
+            await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the password bar");
+            Assert.AreEqual($"password for sshtest@{FixtureHost.Address}", app.Text("SecretLabel"));
+            await app.WaitFocusAsync("PromptSecret", "the password bar's focus");
+            app.SetValue("PromptSecret", Password);
+            await app.KeyAsync(0x0D);
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "password session");
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
             string[] properties = document.RootElement.GetProperty("sessions")[0]

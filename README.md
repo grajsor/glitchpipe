@@ -443,8 +443,8 @@ builds the solution, runs the unit/live tests, then publishes the single-file
 exe and copies it to the repository root as `Ssh.App.exe` (gitignored). With
 `-Acceptance` the terminal-native tests run first on their own (their native
 terminal windows disturbed the RDP size tests when concurrent), then the rest
-of the unit/live suite runs behind the UI tests; the two tests that stop the
-fixture run last in their own process. After that, a plain
+of the unit/live suite runs behind the UI tests; the four tests that stop and
+restart the fixture run last in their own process. After that, a plain
 `dotnet build ssh.slnx -c Release` works too. The build has no warnings:
 warnings are errors. What each step does, publishing by hand and the
 dependency report are in [TOOLING.md](TOOLING.md).
@@ -469,7 +469,7 @@ provide four sshd instances (2222–2225), an xrdp server (3390) and a Kerberos
 realm. Its instances, keys and password, the test switches and how to run a
 single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 629 unit and live tests cover `known_hosts`, the allow-list as
+The 630 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
