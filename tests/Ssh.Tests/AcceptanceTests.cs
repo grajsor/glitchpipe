@@ -6540,7 +6540,7 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(app.CloseTabButtons()[0]);
         Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "a fresh tab");
+        await AppDriver.WaitAsync(() => app.IsShown("EmptyNewConnection"), Short, "the empty state after the last tab");
 
         await OpenSavedSessionAsync(app, "xrdp");
         try
@@ -6649,10 +6649,10 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(app.CloseTabButtons()[0]);
         Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton") && app.Pills().Length == 1, Short, "a fresh tab");
+        await AppDriver.WaitAsync(() => app.IsShown("EmptyNewConnection") && app.Pills().Length == 0, Short, "the empty state after the last tab");
         Assert.IsFalse(app.HasExited, "the app is still up");
         Assert.IsNull(app.Dialog(), "no error dialog");
-        Assert.AreEqual(string.Empty, app.Value("TargetField"), "the fresh tab's form is empty");
+        app.Invoke("EmptyNewConnection"); await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog from the empty state"); Assert.AreEqual(string.Empty, app.Value("TargetField"), "the fresh form is empty");
     }
 
     /// <summary>
@@ -6909,7 +6909,7 @@ public sealed partial class AcceptanceTests
         app.SelectCombo("RdpAudioCombo", "off");
         app.SelectCombo("RdpKeysCombo", "full screen only");
         app.Invoke("SaveSessionButton");
-        await AppDriver.WaitAsync(() => app.Text("MessageLine") == "saved dc", Short, "the saved rdp session");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed after Save");
 
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
@@ -6923,6 +6923,7 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("fullScreen", rdp.GetProperty("keys").GetString());
         }
 
+        await app.EditSavedAsync("dc");
         Assert.AreEqual("off", app.ComboSelection("RdpAudioCombo"), "re-selecting the session refills audio");
         Assert.AreEqual("full screen only", app.ComboSelection("RdpKeysCombo"), "and keys");
         Assert.AreEqual(ToggleState.Off,
@@ -7172,13 +7173,11 @@ public sealed partial class AcceptanceTests
         int tunnelPort = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
         Assert.IsTrue(IsPortOpen(tunnelPort), "the tunnel is listening while the tab is open");
 
-        // A second tab keeps the app up; closing the rdp tab closes its tunnel.
-        app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
+        // Closing the rdp tab closes its tunnel; the empty state keeps the app up.
         AppDriver.Click(app.CloseTabButtons()[0]);
         Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the rdp tab closed");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the rdp tab closed");
         for (int i = 0; i < 50 && IsPortOpen(tunnelPort); i++)
         {
             await Task.Delay(100);
