@@ -418,6 +418,15 @@ Three runs each, `Terminal_this_app` and `Terminal_keystroke_echo_latency`.
 | new | 3 | 1.91 s | 50.2 | 1.42 s | 271 MB | 0.23 s | 93.3 | 0.34 s | 258 MB |
 | **new median** | | **1.91 s** | **50.2** | **1.42 s** | **271 MB** | **0.23 s** | **93.3** | **0.34 s** | **258 MB** |
 
+**Read the CPU columns as ranges, not medians.** The client CPU of the runs
+spreads from 1.45 to 2.67 s (old) and from 1.22 to 2.36 s (new) on plain text,
+and from 0.48 to 0.66 s and 0.33 to 0.55 s on colour. The ranges overlap, so
+these three runs cannot rank the two DLLs on CPU, and the medians' 2.58 → 1.42 s
+is not a measured saving. Throughput (+3 % plain, +2 % colour) and the echo
+are steady. The control's own CPU saving is the in-process measurement above
+("The control linked with Microsoft's PGO profile"): 10–15 % less, where
+nothing else is in the way.
+
 Keystroke echo, the app's own clock (key sent → echo parsed by the control):
 
 | DLL | Run | Median | p90 |

@@ -162,7 +162,8 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   them. To move to a new release (`check-updates.ps1` reports one), set `$Tag`
   and `$Commit` in `external/terminal/build.ps1`, run it, check that the patch
   still applies, run the whole suite, and commit `bin/`. The control is linked
-  with Microsoft's PGO profile for the release branch (`$PgoDatabase`, pinned by
+  with Microsoft's PGO profile for the release branch (`$PgoDatabase`, passed to
+  that one link by the patch's `FkshhPgd` property in `TerminalControl.vcxproj`; pinned by
   SHA-256; move it with `$Tag` to the newest `PGODatabase` for that branch), and
   the script fails if the linker used it for under 90 % of the functions. The
   script takes about
