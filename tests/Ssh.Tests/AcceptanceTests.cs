@@ -6160,7 +6160,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("ImportList"), Short, "the import preview");
 
         // A sheet is not light-dismissed: a click outside and a window move leave it up.
-        AppDriver.Click(app.Pills()[0]);
+        await app.ClickMainAsync(100, 100);
         app.Resize(1100, 700);
         await Task.Delay(ResizeDebounceMs + 100);
         app.Resize(1280, 800);

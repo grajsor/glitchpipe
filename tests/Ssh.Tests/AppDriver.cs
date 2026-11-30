@@ -262,6 +262,24 @@ internal sealed class AppDriver : IAsyncDisposable
     /// a top-level window of its own, so UI Automation finds it under the
     /// desktop root, not under the main window.
     /// </summary>
+    /// <summary>The top-level window the element is in: the main window or the dialog.</summary>
+    private IntPtr WindowOf(AutomationElement element)
+    {
+        Rect bounds = element.Current.BoundingRectangle;
+        double x = bounds.Left + (bounds.Width / 2);
+        double y = bounds.Top + (bounds.Height / 2);
+        foreach (IntPtr top in TopLevelWindows())
+        {
+            Rect window = AutomationElement.FromHandle(top).Current.BoundingRectangle;
+            if (window.Contains(x, y))
+            {
+                return top;
+            }
+        }
+
+        return new IntPtr(Window.Current.NativeWindowHandle);
+    }
+
     public AutomationElement? FindAnywhere(System.Windows.Automation.Condition condition)
     {
         ArgumentNullException.ThrowIfNull(condition);
@@ -556,6 +574,16 @@ internal sealed class AppDriver : IAsyncDisposable
     /// Opens an element's context menu with the Menu key, posted to the app's
     /// own window after UI Automation focuses the element (no OS input).
     /// </summary>
+    /// <summary>A real press-and-release posted to the main window, for a click on a screen that has no invokable control.</summary>
+    public async Task ClickMainAsync(double x, double y)
+    {
+        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
+        _ = PostMessage(hwnd, 0x0200, 0, Point(x, y));
+        _ = PostMessage(hwnd, 0x0201, 1, Point(x, y));
+        _ = PostMessage(hwnd, 0x0202, 0, Point(x, y));
+        await Task.Delay(50);
+    }
+
     public async Task OpenContextMenuAsync(AutomationElement element)
     {
         element.SetFocus();
@@ -654,7 +682,7 @@ internal sealed class AppDriver : IAsyncDisposable
             throw new InvalidOperationException($"element has no pixels: {bounds}");
         }
 
-        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
+        IntPtr hwnd = WindowOf(element);
         var origin = new NativePoint
         {
             X = (int)Math.Round(bounds.X),
