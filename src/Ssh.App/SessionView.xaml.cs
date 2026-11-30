@@ -772,11 +772,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     /// <summary>A command-line target that cannot be used shows in this tab's form.</summary>
-    internal void ShowStartupError(string text)
-    {
-        ShowMessage(text, "Bad");
-        TargetField.Focus();
-    }
+    internal void ShowStartupError(string text) => EndWithoutDialog(text);
 
     /// <summary>Repairs a garbled screen and empties the scrollback; nothing goes to the server.</summary>
     internal void ResetScreen()
@@ -1073,9 +1069,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
+        if (_dialog is null)
+        {
+            EndWithoutDialog();
+            return;
+        }
+
         TerminalCard.Visibility = Visibility.Collapsed;
         RdpCard.Visibility = Visibility.Collapsed;
         ShowForm();
+    }
+
+    /// <summary>A failure outside the dialog ends the tab: failed pill, the reason on the status line and the two ways on.</summary>
+    private void EndWithoutDialog(string? message = null)
+    {
+        string text = message ?? MessageText.Text;
+        if (text.Length == 0)
+        {
+            text = "connection failed";
+        }
+
+        ConnectScreen.Visibility = Visibility.Collapsed;
+        TerminalCard.Visibility = Visibility.Visible;
+        RdpCard.Visibility = Visibility.Collapsed;
+        SetBadge("failed", BadBrush);
+        SetStatus(text, BadBrush);
+        ShowStatusLinks(true);
     }
 
     /// <summary>

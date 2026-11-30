@@ -467,6 +467,28 @@ internal sealed class AppDriver : IAsyncDisposable
         }
     }
 
+    /// <summary>How many connection-dialog top-level windows exist.</summary>
+    public int ConnectDialogCount()
+    {
+        int count = 0;
+        foreach (IntPtr hwnd in TopLevelWindows())
+        {
+            try
+            {
+                if (AutomationElement.FromHandle(hwnd).Current.AutomationId == "ConnectDialog")
+                {
+                    count++;
+                }
+            }
+            catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException)
+            {
+                // closed while counting
+            }
+        }
+
+        return count;
+    }
+
     public bool IsShown(string automationId) => Find(automationId) is { } element && !element.Current.IsOffscreen;
 
     public string AllText() => string.Join('\n', Window

@@ -454,7 +454,6 @@ public partial class MainWindow : Window
             if (target.Error is { } error)
             {
                 view.ShowStartupError(error);
-                view.ShowForm();
                 continue;
             }
 
@@ -560,6 +559,17 @@ public partial class MainWindow : Window
         }
 
         OpenNewConnection(null);
+    }
+
+    /// <summary>At most one connection dialog exists in the app.</summary>
+    internal bool CanOpenDialog(SessionView view)
+    {
+        if (_pendingView is { IsFormShown: true } pending && !ReferenceEquals(pending, view))
+        {
+            return false;
+        }
+
+        return !Tabs.Any(tab => !ReferenceEquals(tab, view) && tab.IsFormShown);
     }
 
     /// <summary>The pending form's dialog: a new empty one, or the drawer's filled-in Edit.</summary>

@@ -2449,6 +2449,66 @@ public sealed partial class AcceptanceTests
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
     }
 
+    [TestMethod]
+    public async Task A_failed_startup_tab_opens_no_dialog()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 3,
+            sessions = new object[]
+            {
+                new { name = "good", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "bad", folder = "", host = FixtureHost.Address, port = 1, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        bool sawDialog = false;
+        for (int i = 0; i < 300; i++)
+        {
+            sawDialog |= app.Find("ConnectDialog") is not null;
+            AutomationElement[] pills = app.Pills();
+            if (pills.Length == 2 &&
+                pills[0].Current.ItemStatus.Contains("connected", StringComparison.Ordinal) &&
+                pills[1].Current.ItemStatus.Contains("failed", StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            await Task.Delay(100);
+        }
+
+        Assert.IsFalse(sawDialog, "no dialog for a failed startup tab");
+        Assert.AreEqual(2, app.Pills().Length, "both startup tabs");
+        Assert.IsTrue(app.Pills()[1].Current.ItemStatus.Contains("failed", StringComparison.Ordinal), "the bad tab is failed");
+
+        AppDriver.Click(app.Pills()[1]);
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the failed tab's links");
+        StringAssert.Contains(app.Text("StatusLine"), "connection refused", "the refusal is on the status line");
+        Assert.IsFalse(app.Find("ConnectDialog") is not null, "still no dialog");
+
+        await app.EditSessionAsync();
+        Assert.AreEqual(1, app.ConnectDialogCount(), "exactly one connection dialog");
+    }
+
+    [TestMethod]
+    public async Task Command_line_errors_end_their_tabs_without_dialogs()
+    {
+        await using AppDriver app = await StartAsync(args: ["user:pw@example.invalid", "--bogus"]);
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 2 && app.Pills().All(pill => pill.Current.ItemStatus.Contains("failed", StringComparison.Ordinal)),
+            Short,
+            "two failed command-line tabs");
+
+        Assert.AreEqual(0, app.ConnectDialogCount(), "no dialog for a command-line error");
+        AppDriver.Click(app.Pills()[0]);
+        StringAssert.Contains(app.Text("StatusLine"), "a password cannot go on the command line · type it in the tab", "the first message");
+        Assert.IsTrue(app.IsShown("StatusReconnect"), "the first tab offers Reconnect");
+        AppDriver.Click(app.Pills()[1]);
+        StringAssert.Contains(app.Text("StatusLine"), "unknown option --bogus", "the second message");
+        Assert.IsTrue(app.IsShown("StatusReconnect"), "the second tab offers Reconnect");
+    }
     private static void Select(AutomationElement item) =>
         ((SelectionItemPattern)item.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
 
