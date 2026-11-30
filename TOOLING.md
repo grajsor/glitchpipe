@@ -286,7 +286,11 @@ dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter "Nam
 `AppDriver.WaitAsync` checks at once, then polls at 15, 25, 40, 60, 100, 150,
 then 250 ms against one `Stopwatch` deadline. `AppDriver.StartAsync` waits once
 for the process's window that holds a tab strip with a pill; it no longer waits
-for `MainWindowHandle` and then for the first tab separately.
+for `MainWindowHandle` and then for the first tab separately. The window must be
+a real one (`ControlType.Window` with a window handle): early in startup UI
+Automation can list a pane inside it (the tab strip's scroller) as a top-level
+element, and on the build VM the driver took that pane for the window (39 of the
+40 failures in CI run #15).
 `SSH_ACCEPTANCE_UIA=1` counts UI Automation queries, `GetText` calls and text
 characters; the run writes the totals to `SSH_ACCEPTANCE_UIA_FILE` at assembly
 cleanup. `SSH_ACCEPTANCE_TIME=1` counts where the suite spends its time (app
@@ -349,17 +353,20 @@ and finishes first).
 | Build VM `build-vm` (CI run #11) | container `FIXTURE_HOST` | `bf98df2` | 18.3 s | acceptance 14 m 59 s (902.4 s phase); unit/live 1 m 13 s behind it | 113.0 s | 1111.2 s |
 | Build VM `build-vm` (CI run #13) | container `FIXTURE_HOST` | `a0bff11` (test speed) | 16.5 s | acceptance 13 m 12 s (794.7 s phase); unit/live 1 m 09 s behind it | 99.8 s | 964.1 s |
 | WSL box (reconnected) | WSL | `4c32661` (test speed 2) | 16.4 s | acceptance 6 m 41 s (402.8 s phase); unit/live 1 m 03 s behind it | 53.3 s | 480.4 s |
+| Build VM `build-vm` (CI run #17) | container `FIXTURE_HOST` | `ebec7d9` (test speed 2) | 18.9 s | acceptance 12 m 21 s (743.8 s phase); unit/live 1 m 07 s behind it | 87.9 s | 883.2 s |
 
 The test-speed round (one UI Automation round trip per poll, backed-off waits,
 visible-text polling, one RDP-size probe per stable status) took 107.7 s off
 the VM's overlap phase and 147.1 s off its total (CI #11 against #13, 116
 acceptance tests in both).
 
-Test speed 2 on the WSL box (2026-11-30 07:19, `4c32661`): 131 acceptance tests
-green in 480.4 s total, with 127 in the overlap at 402.8 s and 4 fixture tests at
-53.3 s. The same 115 non-Regression tests summed 395.2 s at the start of the
-round and 346.8 s at the end (-12.3 %); the 127-test overlap was 467.7 s with
-five failures in the 22:05 baseline.
+Test speed 2 (faster polls, one start wait, the fixture host trusted up front,
+cached lookups) measured on the build VM, CI #13 against #17: the overlap phase
+went from 794.7 to 743.8 s (−50.9 s) while the acceptance tests in it went from
+116 to 127, the fixture tests from 99.8 to 87.9 s, the total from 964.1 to
+883.2 s (−80.9 s, −8 %). The round's own WSL figures (480.4 s, a −12.3 %
+per-test sum) were measured across an input stall and against a baseline with
+five failing tests; they are not a prediction for the VM.
 
 The build VM's overlap phase is about twice the WSL box's, spread across the
 suite: the slowest acceptance test was 30.5 s, then 24.7, 24.5 and 22.8 s.
