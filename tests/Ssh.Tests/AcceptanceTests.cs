@@ -502,7 +502,6 @@ public sealed partial class AcceptanceTests
 
     private async Task<(AppDriver App, Term Page)> ConnectedAsync(IDictionary<string, string>? env = null)
     {
-
         AppDriver app = await StartAsync(env);
         _ = await app.ConnectAsync(Modern, password: Password);
         Term page = await app.ActiveTerminalAsync();
@@ -672,7 +671,7 @@ public sealed partial class AcceptanceTests
     [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Five_tabs_and_a_server_going_away()
     {
-        // This test is about the host-key question itself.
+        // This test answers the one host-key prompt itself and counts it.
         await using AppDriver app = await StartAsync(trustFixtureHost: false);
         var pages = new List<Term>();
         for (int i = 0; i < 5; i++)
@@ -2152,7 +2151,6 @@ public sealed partial class AcceptanceTests
 
         return JsonSerializer.Serialize(new { version = 2, sessions = new[] { Session(first), Session(second) } });
     }
-
 
     /// <summary>The fixture's known host line, so a test that connects at startup is not asked.</summary>
     private static string KnownHostLine(int port = 2222)
@@ -3820,7 +3818,7 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task A_jump_host_is_another_saved_session()
     {
-        // This test is about the host-key question itself.
+        // This test answers the two host-key prompts itself and counts them.
         await using AppDriver app = await StartAsync(trustFixtureHost: false);
         app.SetValue("TargetField", Modern);
         app.SelectAuth("key");
@@ -4113,7 +4111,7 @@ public sealed partial class AcceptanceTests
             StringAssert.Contains(app.Pills()[2].Current.ItemStatus, "asks", "the asking tab says asks");
             ((InvokePattern)app.Pills()[2].GetCurrentPattern(InvokePattern.Pattern)).Invoke();
             // c-ask was not in the form, so its password is asked in the status
-            // prompt bar (PLAN.md 3.5); Escape gives up to the form, which still
+            // prompt bar (PLAN.md 3.5); Cancel gives up to the form, which still
             // holds the startup session's port.
             await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "c-ask asks for its password in the bar");
             StringAssert.Contains(app.Text("SecretLabel"), "password for sshtest@");
@@ -6443,7 +6441,7 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
         // A copy asks for the RDP password in the prompt bar (PLAN.md 3.13);
-        // Escape gives up to the form, which holds the copied settings.
+        // Cancel gives up to the form, which holds the copied settings.
         await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the duplicate's rdp password bar");
         Assert.AreEqual($"password for sshtest@{FixtureHost.Address}", app.Text("SecretLabel"));
         StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
