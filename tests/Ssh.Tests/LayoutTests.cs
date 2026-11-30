@@ -145,6 +145,35 @@ public sealed class LayoutTests
         AssertSameWidth(app, Name, "JumpCombo");
     }
 
+    [TestMethod]
+    public async Task Agent_options_are_hidden_not_disabled()
+    {
+        await using AppDriver app = await StartAsync();
+        await EditWithAdvancedAsync(app, "WinCI-PF");
+
+        Assert.IsNull(app.Find("ForwardAgentCheck"), "the global switch is off: no greyed forward agent");
+        Assert.IsNull(app.Find("AgentAllKeysCheck"), "the global switch is off: no greyed every key");
+        Assert.IsNotNull(app.Find("AgentForwardingNote"), "the note says why");
+        AssertStartsAtValueEdge(app, "AgentForwardingNote");
+
+        await app.OpenSettingsAsync();
+        ((TogglePattern)app.Get("AgentForwardingCheck").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+        app.Invoke("ApplySettingsButton");
+        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "agent forwarding saved");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("SettingsCard") is null, Short, "the settings card closed");
+
+        await AppDriver.WaitAsync(() => app.Find("ForwardAgentCheck") is not null, Short, "forward agent shown once Settings allows it");
+        Assert.IsNull(app.Find("AgentAllKeysCheck"), "every key waits for forward agent");
+        Assert.IsNull(app.Find("AgentForwardingNote"), "the note goes with the switch on");
+        AssertStartsAtValueEdge(app, "ForwardAgentCheck");
+
+        ((TogglePattern)app.Get("ForwardAgentCheck").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+        await AppDriver.WaitAsync(() => app.Find("AgentAllKeysCheck") is not null, Short, "every key shown under forward agent");
+        double indent = (Bounds(app, "AgentAllKeysCheck").Left - Bounds(app, "ForwardAgentCheck").Left) / Scale(app);
+        Assert.AreEqual(20, indent, 1, "every key sits one box in, under forward agent");
+    }
+
     internal static Rect Bounds(AppDriver app, string automationId)
     {
         Rect pixels = app.Get(automationId).Current.BoundingRectangle;

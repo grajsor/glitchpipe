@@ -4212,10 +4212,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
+        // Hidden, never greyed (UI redo design 3): what does not apply is not shown.
         bool global = AppSettings.Current.AgentForwarding;
         bool on = ForwardAgentCheck.IsChecked == true;
-        ForwardAgentCheck.IsEnabled = global;
-        AgentAllKeysCheck.IsEnabled = global && on;
+        ForwardAgentCheck.Visibility = global ? Visibility.Visible : Visibility.Collapsed;
+        AgentAllKeysCheck.Visibility = global && on ? Visibility.Visible : Visibility.Collapsed;
         AgentForwardingNote.Visibility = global ? Visibility.Collapsed : Visibility.Visible;
         if (!on)
         {
