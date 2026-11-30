@@ -3731,6 +3731,27 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task The_form_reads_each_forward_back()
+    {
+        await using AppDriver app = await StartAsync();
+        app.SetValue("TargetField", $"sshtest@{FixtureHost.Address}:2222");
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardsField"), Short, "the advanced options");
+
+        app.SetValue("ForwardsField", "L 4096:127.0.0.1:4096\nR 0.0.0.0:4097:127.0.0.1:4097");
+        string expected =
+            $"localhost:4096 here → 127.0.0.1:4096 on {FixtureHost.Address}\n" +
+            $"port 4097 on {FixtureHost.Address}, open to its network → 127.0.0.1:4097 here";
+        await AppDriver.WaitAsync(
+            () => app.IsShown("ForwardsReadback") && app.Text("ForwardsReadback") == expected,
+            Short,
+            "the sentences for both forwards");
+
+        app.SetValue("ForwardsField", "L nonsense");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardsReadback"), Short, "the readback for an invalid line");
+    }
+
+    [TestMethod]
     public async Task Forwards_beyond_loopback_are_shown_and_warned()
     {
         await using AppDriver app = await StartAsync();

@@ -217,6 +217,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         KeyPathField.SelectedIndex = 0;
         TargetField.ItemsSource = _recent;
         TargetField.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, SplitTargetField);
+        TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdateForwardsExposure()));
         KeyPathField.ItemsSource = _keys;
         ShowConnectScreen();
         UpdateAgentForwardingState();
@@ -4032,14 +4033,39 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (!PortForward.TryParseAll(ForwardsField.Text, out IReadOnlyList<PortForward> forwards, out _))
         {
             ForwardsExposure.Visibility = Visibility.Collapsed;
+            ForwardsReadback.Visibility = Visibility.Collapsed;
             return;
         }
+
+        string server = ForwardsServerName();
+        ForwardsReadback.Text = string.Join('\n', forwards.Select(forward => forward.Describe(server)));
+        ForwardsReadback.Visibility = forwards.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
         string[] exposed = [.. forwards
             .Where(forward => !PortForward.IsLoopback(forward.BindHost))
             .Select(forward => forward.Display)];
         ForwardsExposure.Text = exposed.Length == 0 ? string.Empty : $"exposed beyond this machine: {string.Join(", ", exposed)}";
         ForwardsExposure.Visibility = exposed.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>The host in the target field, as the sentences name the server.</summary>
+    private string ForwardsServerName()
+    {
+        string text = TargetField.Text.Trim();
+        if (text.Length == 0)
+        {
+            return "the server";
+        }
+
+        try
+        {
+            (_, string host, _) = Session.ParseTarget(text.Contains('@', StringComparison.Ordinal) ? text : "user@" + text);
+            return host;
+        }
+        catch (Exception ex) when (ex is ArgumentException or SshConnectException)
+        {
+            return text;
+        }
     }
 
     private void SetStatus(string text, Brush brush, string? full = null)

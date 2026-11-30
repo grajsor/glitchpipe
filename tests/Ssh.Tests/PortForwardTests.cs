@@ -43,6 +43,22 @@ public sealed class PortForwardTests
     }
 
     [TestMethod]
+    [DataRow("L 4096:127.0.0.1:4096", "localhost:4096 here → 127.0.0.1:4096 on BUILD_VM_HOST")]
+    [DataRow("L 0.0.0.0:8080:intranet:80", "port 8080 here, open to your network → intranet:80, reached from BUILD_VM_HOST")]
+    [DataRow("L 8080:localhost:80", "localhost:8080 here → localhost:80 on BUILD_VM_HOST")]
+    [DataRow("R 4096:127.0.0.1:4096", "localhost:4096 on BUILD_VM_HOST → 127.0.0.1:4096 here")]
+    [DataRow("R 0.0.0.0:4096:127.0.0.1:4096", "port 4096 on BUILD_VM_HOST, open to its network → 127.0.0.1:4096 here")]
+    [DataRow("R 9000:build.lan:22", "localhost:9000 on BUILD_VM_HOST → build.lan:22, reached from here")]
+    [DataRow("D 1080", "SOCKS proxy at localhost:1080 here, out through BUILD_VM_HOST")]
+    [DataRow("D 0.0.0.0:1080", "SOCKS proxy at port 1080 here, open to your network, out through BUILD_VM_HOST")]
+    [DataRow("L [::1]:8080:[::1]:80", "localhost:8080 here → [::1]:80 on BUILD_VM_HOST")]
+    public void Describe_reads_each_forward_in_plain_words(string line, string expected)
+    {
+        Assert.IsTrue(PortForward.TryParse(line, out PortForward? forward), line);
+        Assert.AreEqual(expected, forward.Describe("BUILD_VM_HOST"));
+    }
+
+    [TestMethod]
     public void Display_names_a_bind_that_is_not_the_loopback_default()
     {
         Assert.AreEqual("L 8080", new PortForward(ForwardKind.Local, "127.0.0.1", 8080, "host", 80).Display);
