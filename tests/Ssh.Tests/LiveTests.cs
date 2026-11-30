@@ -721,14 +721,24 @@ public sealed class LiveTests
                         byte[] one = new byte[1];
                         return await client.GetStream().ReadAsync(one).AsTask().WaitAsync(TimeSpan.FromSeconds(10)) == 0;
                     }
-                    catch (Exception ex) when (ex is IOException or SocketException or TimeoutException)
+                    catch (TimeoutException)
+                    {
+                        return false;
+                    }
+                    catch (Exception ex) when (ex is IOException or SocketException)
                     {
                         return true;
                     }
                 })];
-                Assert.IsTrue((await Task.WhenAll(closed)).All(closedNow => closedNow), "every refused connection was closed");
+                Assert.IsTrue((await Task.WhenAll(closed)).All(closedNow => closedNow), "a refused connection stayed open");
+
+                // SSH.NET closes the client socket before it raises the forward's
+                // Exception; the last RequestReceived can clear it again first.
+                await AppDriver.WaitAsync(
+                    () => session.Forwards.Any(forward => forward.Status == ForwardStatus.Refused),
+                    TimeSpan.FromSeconds(5),
+                    "the forward reads Refused");
                 Assert.AreEqual(1, session.Forwards.Count, "one entry for the forward");
-                Assert.AreEqual(ForwardStatus.Refused, session.Forwards[0].Status);
             }
             finally
             {

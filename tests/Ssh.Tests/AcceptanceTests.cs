@@ -3751,14 +3751,6 @@ public sealed partial class AcceptanceTests
                 "the refusal in the status line");
         }
 
-        await OpenForwardsCardAsync(app);
-        AutomationElement refusedRow = await WaitForwardRowAsync(app, $"L {refusedPort}:127.0.0.1:1");
-        string rowText = AppDriver.RowText(refusedRow);
-        StringAssert.Contains(rowText, "target refused", "the row's state");
-        StringAssert.Contains(rowText, " · ", "the row carries the refusal reason");
-        app.Invoke("ForwardClose");
-        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
-
         var clients = new List<TcpClient>();
         try
         {
@@ -3776,12 +3768,16 @@ public sealed partial class AcceptanceTests
                     byte[] one = new byte[1];
                     return await client.GetStream().ReadAsync(one).AsTask().WaitAsync(TimeSpan.FromSeconds(10)) == 0;
                 }
-                catch (Exception ex) when (ex is IOException or SocketException or TimeoutException)
+                catch (TimeoutException)
+                {
+                    return false;
+                }
+                catch (Exception ex) when (ex is IOException or SocketException)
                 {
                     return true;
                 }
             })];
-            Assert.IsTrue((await Task.WhenAll(closed)).All(closedNow => closedNow), "every refused connection was closed");
+            Assert.IsTrue((await Task.WhenAll(closed)).All(closedNow => closedNow), "a refused connection stayed open");
         }
         finally
         {
@@ -3791,11 +3787,26 @@ public sealed partial class AcceptanceTests
             }
         }
 
+        // SSH.NET closes the client socket before it raises the forward's
+        // Exception; the last RequestReceived can clear it again first.
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains($"fwd L {refusedPort}: target refused", StringComparison.Ordinal),
+            Short,
+            "the refusal after the closes");
+
         string line = app.Text("StatusLine");
         int at = line.IndexOf($"fwd L {refusedPort}: target refused", StringComparison.Ordinal);
         Assert.IsTrue(at >= 0, line);
         Assert.AreEqual(-1, line.IndexOf($"fwd L {refusedPort}: target refused", at + 1, StringComparison.Ordinal), "named once, not once per connection");
         StringAssert.Contains(app.Get("StatusLine").Current.HelpText, ": target refused (", "the full reason is in the tooltip");
+
+        await OpenForwardsCardAsync(app);
+        AutomationElement refusedRow = await WaitForwardRowAsync(app, $"L {refusedPort}:127.0.0.1:1");
+        string rowText = AppDriver.RowText(refusedRow);
+        StringAssert.Contains(rowText, "target refused", "the row's state");
+        StringAssert.Contains(rowText, " · ", "the row carries the refusal reason");
+        app.Invoke("ForwardClose");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
     }
 
     private static int FreePort()
