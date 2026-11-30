@@ -192,7 +192,8 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   `CONNECTION` (host and port, user, `if empty`), `AUTHENTICATION` (method,
   password with `save password`, key with `Browse…`), `TERMINAL` (type, font
   and size), `SAVED SESSION` (name, folder, `connect at startup`); then `Show
-  Advanced` (3.4, 3.5: `NETWORK`, `FORWARDING`, `ENVIRONMENT`), `Connect`,
+  Advanced` (3.4, 3.5: `NETWORK`; `FORWARDING`, the session's forwards as a
+  list under `ports` with `Edit forwards…`; `ENVIRONMENT`), `Connect`,
   `Save`, `Save & Connect`, and the message line. Rows that do not apply to
   the method are hidden.
 - **Pending:** `+`, `Ctrl+Shift+T`, **New Session** and **Edit** open the
@@ -326,10 +327,15 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   `D [::]:1080`); one outside loopback (127.0.0.0/8, `::1`, `localhost`) is
   listed among the status line's warnings as
   `exposed beyond this machine: …` and turns it `Warn`, and the form shows
-  `exposed beyond this machine: …` under the forwards field.
-- Each line reads back in one sentence under the form's field, in a neutral
-  note just above the exposure warning (which stays as it is). `here` is this
-  machine; the server is the host as typed in the session. A loopback target is
+  `exposed beyond this machine: …` under the forwards list.
+- **In the form** the session's forwards are a list in the `FORWARDING` row
+  under the label `ports`: one row per forward with its sentence in 13 px and
+  its OpenSSH line in 11 px `Dim` under it, a 1 px rule between rows, the
+  sentence reading as the table below; `none` when there are none; the parse
+  error in `Bad` when the saved value cannot be read. `Edit forwards…` under
+  the rows opens the editor, the one control below.
+- Each line reads back in one sentence as the table below; `here` is this
+  machine and the server is the host as typed in the session. A loopback target is
   reached on the server (`on <server>`, L) or here (`here`, R); another target
   adds `reached from <server>` / `reached from here`; a non-loopback bind says
   `open to your network` (L, D) or `open to its network` (R):
@@ -347,7 +353,7 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   | `L [::1]:8080:[::1]:80` | `localhost:8080 here → [::1]:80 on BUILD_VM_HOST` |
 
 - They start after login, off the UI thread, and again after a reconnect (the
-  tab's current set; see the card below).
+  tab's current set; see the editor below).
 - One that cannot listen (port taken, server refuses) is named in the status
   line (`fwd failed: L 8080 (…)`, `Warn`) and the session stays; active ones
   show as `fwd L 8080, D 1080`.
@@ -355,33 +361,50 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   connection and names the forward once in the status line
   (`fwd L 8080: target refused`, `Warn`), however many connections fail. The
   full reason (`127.0.0.1:4096 refused on BUILD_VM_HOST`, or SSH.NET's message)
-  is in the tooltip and the card. A later connection that succeeds clears it.
+  is in the tooltip and the editor. A later connection that succeeds clears it.
   The signal is SSH.NET's: `RequestReceived` comes before the channel opens, so
   it clears, and (with patch `fkshh.5`) an open failure raises `Exception` with
   the server's reason, so it sets again at once. No timer.
-- **The Forwards card** (tab menu `Forwards…`, connected SSH tabs only; spec
-  2026-11-30) opens over the tab, one row per forward in the tab's current set:
-  its sentence, its state (`listening`, `failed: <reason>`,
-  `target refused HH:mm:ss`, `not connected`), `Open in browser` for `L`
-  (`http://localhost:<port>/` through `LinkOpener`) and `Remove`. The Add row
-  takes a direction (`a port here → the server side`,
-  `a port on the server → this side`, `SOCKS proxy here`), a port and a target
-  (prefilled `127.0.0.1:<port>`, hidden for SOCKS), or a whole OpenSSH line in
-  an advanced box (when not empty it wins); the line and its sentence show
-  before `Add`. Add and Remove act on the connected client at once and the
-  status line follows. The tab's set is what a reconnect restarts, including
-  Duplicate Tab's copy; it belongs to the tab until `Save to session`, which is
-  offered only for a tab opened from a saved session and only while the set
-  differs, and replaces only that session's `forwards` in `sessions.json`
-  (every other field and session stays as on disk). Closing the tab without
-  saving loses the changes; the card says `changes are for this tab only`
-  while they differ. At most 32; a second forward on the same bind and port on
-  the same side (L/D here, R on the server) is refused with
+- **The Forwards editor** is one control with one look, live and saved (spec
+  2026-11-30, section 4): each row is its sentence and, under it, its OpenSSH
+  line in 11 px, with `Remove` at the right and vertically centred on the pair,
+  a 1 px rule between rows, and the list never scrolls sideways. Live rows add
+  the state after ` · ` in its colour and `Open in browser` for `L`. Its add
+  grid has `direction` (`a port here → the server side`,
+  `a port on the server → this side`, `SOCKS proxy here`), `port`, then ` to `
+  and the target (prefilled `127.0.0.1:<port>`, hidden for SOCKS), or `or a
+  line`, a whole OpenSSH line (when not empty it wins); the line and its
+  sentence show before `Add`, which is the default button. In the main window
+  the card is as wide as the connection dialog.
+- **Live** (tab menu `Forwards…`, connected SSH tabs only) it edits the tab's
+  current set: Add and Remove act on the client at once and the status line
+  follows. At most 32; a second forward on the same bind and port on the same
+  side (L/D here, R on the server) is refused with
   `already forwarded: <display>`. While the tab is not connected the rows say
   `not connected` and Add and Remove are disabled. Switching tabs closes the
-  card. The tab's set is what a manual Connect and Edit Session… show after a disconnect: a manual
-  Connect starts what the form shows (an edit there wins), while an automatic
-  retry restarts the tab's set.
+  card. The tab's set is what a reconnect restarts, including Duplicate Tab's
+  copy; it belongs to the tab until `Save to session`, which is offered only
+  for a tab opened from a saved session and only while the set differs, and
+  replaces only that session's `forwards` in `sessions.json` (every other field
+  and session stays as on disk). Closing the tab without saving loses the
+  changes; the card says `changes are for this tab only` while they differ. The
+  tab's set is what a manual Connect and Edit Session… show after a disconnect:
+  a manual Connect starts what the form shows (an edit there wins), while an
+  automatic retry restarts the tab's set.
+- **Saved** (`Edit forwards…` in the connection dialog) it is a page of the
+  dialog, titled `forwards · <form title>`, editing a working copy of the
+  form's list: no state and no `Open in browser`, no `Save to session` and no
+  unsaved note. `Add` applies the live rules with no connection (one forward
+  per Add, a parse error in the editor, at most 32, the duplicate refusal).
+  `Done` copies the working list into the form — the list and the exposure
+  warning follow, and nothing is written until the form's `Save`; `Cancel` or
+  Escape returns to the form with the list unchanged, and Escape on the page
+  never closes the dialog. The keyboard starts on the port field and comes back
+  on `Edit forwards…`.
+- A saved `forwards` value the form cannot parse stays as typed, its parse
+  error shows, and the editor's `Done` replaces it. (The store refuses a
+  `sessions.json` whose forwards do not parse, so today the form meets one only
+  from code: stage 3 result, OPEN.)
 
 ### 3.6 Connect at startup
 
