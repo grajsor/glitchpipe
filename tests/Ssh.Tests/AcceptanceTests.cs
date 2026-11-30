@@ -5144,13 +5144,26 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Closing_the_last_tab_leaves_the_empty_state()
     {
-        await using AppDriver app = await StartAsync();
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog at start");
-        app.Invoke("CancelDialogButton");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.Find("ConnectDialog") is null, Short, "no tab at start");
+        await using AppDriver app = await StartAsync(args: ["sshtest@127.0.0.1:1"]);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the command-line tab");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the failed tab's links");
+        Assert.IsFalse(app.Find("ConnectDialog") is not null, "a command-line failure opens no dialog");
+
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        Assert.IsNull(app.Dialog(), "closing a failed tab asks nothing");
+        Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "no header question either");
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"),
+            Short,
+            "the empty state after the last tab");
         Assert.IsFalse(app.HasExited, "the app is up");
-        Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state at start");
-        Assert.IsTrue(app.IsShown("EmptyNewConnection") && app.IsShown("EmptySavedSessions"), "its two actions");
+        Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state");
+        Assert.IsTrue(app.IsShown("EmptySavedSessions"), "its Saved Sessions action");
+
+        app.Invoke("EmptyNewConnection");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog from New Connection");
+        await WaitHostFieldFocusAsync(app);
+        Assert.AreEqual(string.Empty, app.Value("TargetField"), "the new form is empty");
     }
 
     /// <summary>

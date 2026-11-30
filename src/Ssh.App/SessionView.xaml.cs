@@ -2417,6 +2417,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             // The connect screen comes back first: the field asked for must be
             // shown before it can take the focus.
             ShowConnectScreen();
+            if (!IsFormShown)
+            {
+                // No dialog was open: the tab ends with the reason on the status line.
+                EndWithoutDialog(ex.Message);
+                return false;
+            }
+
             if (!_connectFromForm && auth.Kind == AuthKind.Password &&
                 ex.Message.StartsWith("authentication failed", StringComparison.Ordinal))
             {
