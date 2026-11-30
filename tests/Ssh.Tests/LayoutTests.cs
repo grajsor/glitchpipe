@@ -418,6 +418,69 @@ public sealed class LayoutTests
         StringAssert.Contains(saved, "\"name\": \"WinCI-PF\"");
     }
 
+    [TestMethod]
+    public async Task The_forwards_editor_lines_up()
+    {
+        await using AppDriver app = await StartAsync();
+        await EditWithAdvancedAsync(app, "WinCI-PF");
+        app.Invoke("EditForwardsButton");
+        await AppDriver.WaitAsync(() => app.Find("ForwardRows") is not null, Short, "the editor");
+
+        AutomationElement[] rows = [];
+        await AppDriver.WaitAsync(() => (rows = CardRows(app)).Length == 2, Short, "the card's two rows");
+        Rect list = Bounds(app, "ForwardRows");
+        double scale = Scale(app);
+        foreach (AutomationElement row in rows)
+        {
+            AutomationElement remove = row.FindFirst(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.AutomationIdProperty, "ForwardRemove"))
+                ?? throw new AssertFailedException("a row has no Remove button");
+            Rect bounds = remove.Current.BoundingRectangle;
+            Assert.IsTrue(
+                bounds.Left >= list.Left - scale && bounds.Right <= list.Right + scale &&
+                bounds.Top >= list.Top - scale && bounds.Bottom <= list.Bottom + scale,
+                $"Remove at {bounds} lies inside the list at {list}");
+        }
+
+        ScrollPattern scroll = ScrollOf(app, "ForwardRows");
+        Assert.IsFalse(scroll.Current.HorizontallyScrollable, "ForwardRows does not scroll sideways");
+
+        Rect line = Bounds(app, "ForwardLineField");
+        AutomationElement dialog = app.Get("ConnectDialog");
+        foreach (string label in new[] { "direction", "port", "or a line" })
+        {
+            AutomationElement text = dialog.FindFirst(
+                TreeScope.Descendants,
+                new AndCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text),
+                    new PropertyCondition(AutomationElement.NameProperty, label)))
+                ?? throw new AssertFailedException($"the {label} label is shown");
+            Rect bounds = text.Current.BoundingRectangle;
+            Assert.IsTrue(
+                bounds.Right <= line.Left + scale,
+                $"the {label} label fits its column: it ends {(bounds.Right - line.Left) / scale:0.#} past the value edge");
+        }
+
+        Assert.AreEqual(line.Right, Bounds(app, "ForwardTargetField").Right, scale, "the target and the line end at the value edge");
+    }
+
+    /// <summary>The element of a list that scrolls, either the list itself or the scroller inside it.</summary>
+    private static ScrollPattern ScrollOf(AppDriver app, string automationId)
+    {
+        AutomationElement element = app.Get(automationId);
+        if (element.TryGetCurrentPattern(ScrollPattern.Pattern, out object? own))
+        {
+            return (ScrollPattern)own;
+        }
+
+        AutomationElement host = element.FindFirst(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.IsScrollPatternAvailableProperty, true))
+            ?? throw new AssertFailedException($"{automationId} has no scroller");
+        return (ScrollPattern)host.GetCurrentPattern(ScrollPattern.Pattern);
+    }
+
     /// <summary>The Forwards card's rows.</summary>
     private static AutomationElement[] CardRows(AppDriver app) =>
         app.Find("ForwardRows") is { } list

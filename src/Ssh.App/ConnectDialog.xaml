@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
-        Width="784"
+        Width="{StaticResource DialogWidth}"
         SizeToContent="Height"
         WindowStyle="None"
         ResizeMode="NoResize"

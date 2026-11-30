@@ -124,6 +124,11 @@ public partial class ForwardsCard : UserControl
             _rows.RemoveAt(_rows.Count - 1);
         }
 
+        for (int i = 0; i < _rows.Count; i++)
+        {
+            _rows[i].SetRule(i > 0);
+        }
+
         ForwardKindCombo.IsEnabled = editable;
         ForwardPortField.IsEnabled = editable;
         ForwardTargetField.IsEnabled = editable;
@@ -366,17 +371,19 @@ public partial class ForwardsCard : UserControl
     /// <summary>One forward in the card's list, updated in place so its buttons keep the keyboard.</summary>
     private sealed class ForwardRow : System.ComponentModel.INotifyPropertyChanged
     {
+        private readonly bool _live;
         private string _stateText;
         private Brush _stateBrush;
         private bool _editable;
         private bool _removing;
+        private Visibility _ruleVisibility = Visibility.Collapsed;
 
         public ForwardRow(ForwardState state, string server, bool editable, bool live, ForwardsCard card)
         {
             Forward = state.Forward;
             Line = state.Forward.ToLine();
             Sentence = state.Forward.Describe(server);
-            LiveVisibility = live ? Visibility.Visible : Visibility.Collapsed;
+            _live = live;
             OpenVisibility = live && state.Forward.Kind == ForwardKind.Local ? Visibility.Visible : Visibility.Collapsed;
             _stateText = string.Empty;
             _stateBrush = (Brush)card.FindResource("Dim");
@@ -391,10 +398,17 @@ public partial class ForwardsCard : UserControl
 
         public string Sentence { get; }
 
-        /// <summary>A saved list has no state: the row shows its sentence and line only.</summary>
-        public Visibility LiveVisibility { get; }
-
         public Visibility OpenVisibility { get; }
+
+        /// <summary>A 1 px rule between rows: shown above every row but the first.</summary>
+        public Visibility RuleVisibility
+        {
+            get => _ruleVisibility;
+            private set => Set(ref _ruleVisibility, value, nameof(RuleVisibility));
+        }
+
+        /// <summary>The live tab's state follows " · " on the line; a saved list has none.</summary>
+        public string StateSeparator => _live ? " · " : string.Empty;
 
         public string StateText
         {
@@ -413,7 +427,7 @@ public partial class ForwardsCard : UserControl
 
         public void Update(ForwardState state, bool editable, ForwardsCard card)
         {
-            StateText = state.Status switch
+            StateText = !_live ? string.Empty : state.Status switch
             {
                 ForwardStatus.Listening => "listening",
                 ForwardStatus.Failed => $"failed: {state.Reason}",
@@ -429,6 +443,9 @@ public partial class ForwardsCard : UserControl
             };
             SetEditable(editable);
         }
+
+        /// <summary>Rows after the first carry the rule that separates them.</summary>
+        public void SetRule(bool ruleAbove) => RuleVisibility = ruleAbove ? Visibility.Visible : Visibility.Collapsed;
 
         public void SetRemoving(bool removing)
         {

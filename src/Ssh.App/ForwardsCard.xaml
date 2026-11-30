@@ -7,9 +7,9 @@
              Focusable="True"
              automation:AutomationProperties.Name="Forwards"
              automation:AutomationProperties.AutomationId="ForwardsCard">
-    <!-- PLAN.md 3.5, DESIGNGUIDE 7.6 and 16.6: the connected tab's forwards,
-         each in plain words; add, remove, open and save without a reconnect. -->
-    <Border Style="{StaticResource Card}" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="16,12" Width="650">
+    <!-- PLAN.md 3.5, DESIGNGUIDE 7.6 and 16.6, UI redo design 4 and 9: the one
+         forwards editor, on a live tab or on the form's saved list. -->
+    <Border Style="{StaticResource Card}" HorizontalAlignment="Stretch" VerticalAlignment="Top" Padding="16,12">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -30,6 +30,7 @@
                      BorderThickness="0"
                      Focusable="False"
                      ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      automation:AutomationProperties.Name="Forwards list"
                      automation:AutomationProperties.AutomationId="ForwardRows">
                 <ListBox.ItemContainerStyle>
@@ -52,38 +53,50 @@
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <Grid Margin="0,4">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="{Binding Sentence}"
-                                       Foreground="{StaticResource Fg}"
-                                       TextWrapping="Wrap"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,12,0" />
-                            <TextBlock Grid.Column="1"
-                                       Text="{Binding StateText}"
-                                       Foreground="{Binding StateBrush}"
-                                       Visibility="{Binding LiveVisibility}"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,10,0" />
-                            <Button Grid.Column="2"
-                                    Content="Open in browser"
-                                    Margin="0,0,6,0"
-                                    Tag="{Binding}"
-                                    Click="Open_Click"
-                                    Visibility="{Binding OpenVisibility}"
-                                    automation:AutomationProperties.Name="Open in browser"
-                                    automation:AutomationProperties.AutomationId="ForwardOpen" />
-                            <Button Grid.Column="3"
-                                    Content="Remove"
-                                    Tag="{Binding}"
-                                    Click="Remove_Click"
-                                    IsEnabled="{Binding RemoveEnabled}"
-                                    automation:AutomationProperties.Name="Remove forward"
-                                    automation:AutomationProperties.AutomationId="ForwardRemove" />
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Border Grid.Row="0"
+                                    Height="1"
+                                    Background="{StaticResource Line}"
+                                    Margin="0,0,0,6"
+                                    Visibility="{Binding RuleVisibility}" />
+                            <Grid Grid.Row="1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Sentence}"
+                                               FontSize="13"
+                                               Foreground="{StaticResource Fg}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock FontSize="11"
+                                               TextWrapping="Wrap"
+                                               Margin="0,2,0,0">
+                                        <Run Text="{Binding Line, Mode=OneWay}" Foreground="{StaticResource Dim}" /><Run Text="{Binding StateSeparator, Mode=OneWay}" Foreground="{StaticResource Dim}" /><Run Text="{Binding StateText, Mode=OneWay}" Foreground="{Binding StateBrush}" />
+                                    </TextBlock>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1"
+                                            Orientation="Horizontal"
+                                            VerticalAlignment="Center"
+                                            Margin="12,0,0,0">
+                                    <Button Content="Open in browser"
+                                            Margin="0,0,6,0"
+                                            Tag="{Binding}"
+                                            Click="Open_Click"
+                                            Visibility="{Binding OpenVisibility}"
+                                            automation:AutomationProperties.Name="Open in browser"
+                                            automation:AutomationProperties.AutomationId="ForwardOpen" />
+                                    <Button Content="Remove"
+                                            Tag="{Binding}"
+                                            Click="Remove_Click"
+                                            IsEnabled="{Binding RemoveEnabled}"
+                                            automation:AutomationProperties.Name="Remove forward"
+                                            automation:AutomationProperties.AutomationId="ForwardRemove" />
+                                </StackPanel>
+                            </Grid>
                         </Grid>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
@@ -98,13 +111,13 @@
                     <TextBlock Text="ADD" Style="{StaticResource SectionHeading}" />
                     <Grid Margin="0,3">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="100" />
+                            <ColumnDefinition Width="{StaticResource LabelColumnWidth}" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="direction" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
                         <ComboBox x:Name="ForwardKindCombo"
                                   Grid.Column="1"
-                                  Width="280"
+                                  Width="{StaticResource ChoiceWidth}"
                                   HorizontalAlignment="Left"
                                   SelectedIndex="0"
                                   SelectionChanged="Kind_Changed"
@@ -117,27 +130,36 @@
                     </Grid>
                     <Grid Margin="0,3">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="100" />
+                            <ColumnDefinition Width="{StaticResource LabelColumnWidth}" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="port and target" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <TextBlock Text="port" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
+                        <Grid Grid.Column="1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
                             <TextBox x:Name="ForwardPortField"
-                                     Width="80"
+                                     Width="{StaticResource NumberWidth}"
                                      TextChanged="Port_Changed"
                                      automation:AutomationProperties.Name="Forward port"
                                      automation:AutomationProperties.AutomationId="ForwardPortField" />
+                            <TextBlock Grid.Column="1"
+                                       Text=" to "
+                                       Foreground="{StaticResource Dim}"
+                                       VerticalAlignment="Center" />
                             <TextBox x:Name="ForwardTargetField"
-                                     Width="230"
+                                     Grid.Column="2"
                                      Margin="8,0,0,0"
                                      TextChanged="Target_Changed"
                                      automation:AutomationProperties.Name="Forward target"
                                      automation:AutomationProperties.AutomationId="ForwardTargetField" />
-                        </StackPanel>
+                        </Grid>
                     </Grid>
                     <Grid Margin="0,3">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="100" />
+                            <ColumnDefinition Width="{StaticResource LabelColumnWidth}" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="or a line" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
@@ -149,14 +171,14 @@
                                  automation:AutomationProperties.AutomationId="ForwardLineField" />
                     </Grid>
                     <TextBlock x:Name="ForwardPreview"
-                               Margin="100,4,0,0"
+                               Margin="144,4,0,0"
                                Foreground="{StaticResource Dim}"
                                FontSize="11"
                                TextWrapping="Wrap"
                                Visibility="Collapsed"
                                automation:AutomationProperties.AutomationId="ForwardPreview" />
                     <TextBlock x:Name="ForwardError"
-                               Margin="100,4,0,0"
+                               Margin="144,4,0,0"
                                Foreground="{StaticResource Bad}"
                                FontSize="11"
                                TextWrapping="Wrap"

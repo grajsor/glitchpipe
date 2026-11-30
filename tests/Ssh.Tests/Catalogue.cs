@@ -88,6 +88,14 @@ public sealed class Catalogue
             await app.EditSavedAsync("WinCI-PF");
             await ShowAdvancedAsync(app);
             await TwoShotsAsync(app, "03-ssh-edit");
+            await ScrollFormAsync(app, 100);
+            Shot(app, "15-form-forwards");
+            app.Invoke("EditForwardsButton");
+            await AppDriver.WaitAsync(() => app.Find("ForwardRows") is not null, TimeSpan.FromSeconds(5), "the forwards editor");
+            await Task.Delay(300);
+            Shot(app, "16-forwards-editor");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => app.Find("ForwardRows") is null, TimeSpan.FromSeconds(5), "the form back");
             await app.EscapeAsync();
             await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, TimeSpan.FromSeconds(5), "the dialog closed");
 

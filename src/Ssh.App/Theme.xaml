@@ -91,6 +91,10 @@
     <sys:Double x:Key="NameWidth">336</sys:Double>
     <!-- line: a host, a user, a proxy, a whole line of text: the value column. -->
     <sys:Double x:Key="LineWidth">592</sys:Double>
+    <!-- The connection dialog: 16 padding, the label and value columns, a 14
+         scroll gutter, 16 padding and a 1 px border each side. The Forwards
+         card takes it in the main window so both modes look the same. -->
+    <sys:Double x:Key="DialogWidth">784</sys:Double>
 
     <!-- The label column; every row lines up on it. -->
     <Style x:Key="FormLabel" TargetType="TextBlock" BasedOn="{StaticResource FieldLabel}">
