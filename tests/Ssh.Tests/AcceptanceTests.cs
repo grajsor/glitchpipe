@@ -2419,6 +2419,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("SaveSessionButton");
         await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2222") == Password, Short, "the saved password");
         Assert.IsFalse(File.ReadAllText(app.SessionsPath).Contains(Password, StringComparison.Ordinal), "the password never reaches sessions.json");
+        await app.EditSavedAsync("pw"); // Save closed the dialog
         StringAssert.StartsWith(app.Text("PasswordState"), "saved");
 
         // Connect uses it without asking.
@@ -3640,27 +3641,26 @@ public sealed partial class AcceptanceTests
         }
 
         FillConnectForm();
-        await AppDriver.WaitAsync(() => app.IsShown("CancelConnectButton"), Short, "Cancel while connecting");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog stays while connecting");
         await AppDriver.WaitAsync(() => relay.Accepted == 1, Short, "the relay connection");
-        Assert.IsFalse(app.IsShown("ConnectButton"), "the form is hidden while connecting");
+        Assert.IsTrue(app.IsShown("CancelConnectButton"), "Cancel while connecting");
 
-        app.Invoke("CancelConnectButton");
-        await AppDriver.WaitAsync(() => app.Text("MessageLine") == "connect cancelled", Short, "the cancel message");
-        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton") && app.Get("ConnectButton").Current.IsEnabled, Short, "the connect form back");
-        Assert.IsFalse(app.IsShown("CancelConnectButton"), "Cancel is gone after the attempt");
-
-        // A second attempt on a second tab is cancelled by closing the tab:
-        // it goes at once and the app stays up.
-        app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 2, Short, "the new-connection dialog");
-        FillConnectForm();
-        await AppDriver.WaitAsync(() => app.IsShown("CancelConnectButton"), Short, "the second attempt");
-        await AppDriver.WaitAsync(() => relay.Accepted == 2, Short, "the second relay connection");
-        AppDriver.Click(app.CloseTabButtons()[1]);
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the connecting tab closed");
-        Assert.IsNull(app.Dialog(), "closing a connecting tab does not ask");
+        // The dialog's Cancel cancels the attempt and takes the tab it added.
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the connecting tab removed");
+        Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state");
         Assert.IsFalse(app.HasExited, "the app is still up");
         await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(10), "the app closed its relay pair");
+
+        // A second attempt is cancelled the same way.
+        app.Invoke("EmptyNewConnection");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the second dialog");
+        FillConnectForm();
+        await AppDriver.WaitAsync(() => relay.Accepted == 2, Short, "the second relay connection");
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null && app.Pills().Length == 0, Short, "the second attempt cancelled");
+        Assert.IsFalse(app.HasExited, "the app is still up");
     }
 
     /// <summary>

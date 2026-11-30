@@ -658,7 +658,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             // Deferred: the Escape that cancelled the bar must finish its key
             // route before the dialog takes the keyboard, or the same key can
             // cancel the dialog it just opened.
-            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, ShowConnectScreen);
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, ShowForm);
         }
     }
 
@@ -1067,6 +1067,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         TerminalCard.Visibility = Visibility.Collapsed;
         RdpCard.Visibility = Visibility.Collapsed;
+        if (_dialog is null && !IsPending)
+        {
+            // A saved session opened to connect has no dialog: a before-login
+            // failure asks in the status bar or ends the tab, it must not put
+            // a modal window over the bar.
+            return;
+        }
+
         ShowForm();
     }
 
