@@ -1393,8 +1393,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         CompressionDefaultItem.Content = $"default ({(AppSettings.Current.Compression ? "zlib" : "off")})";
         KeepAliveHint.Text = AppSettings.Current.KeepAliveSeconds > 0
-            ? $"empty: {AppSettings.Current.KeepAliveSeconds} s"
-            : "empty: off";
+            ? $"seconds, empty for {AppSettings.Current.KeepAliveSeconds}"
+            : "seconds, empty is off";
     }
 
     /// <summary>The settings saved: new defaults for the form and the terminal font.</summary>

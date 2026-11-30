@@ -26,7 +26,7 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" MaxWidth="720" />
+                                <ColumnDefinition Width="*" MaxWidth="736" />
                             </Grid.ColumnDefinitions>
                             <StackPanel x:Name="FormPanel">
                                 <TextBlock x:Name="FormTitle"
@@ -37,10 +37,10 @@
 
                                 <!-- ======== connection ======== -->
                                 <TextBlock Text="CONNECTION" Style="{StaticResource SectionHeading}" Margin="0,12,0,8" />
-                                <DockPanel Margin="0,3">
+                                <DockPanel Style="{StaticResource FormRow}">
                                     <TextBlock Text="protocol" Style="{StaticResource FormLabel}" />
                                     <ComboBox x:Name="ProtocolCombo"
-                                              Width="160"
+                                              Width="{StaticResource ChoiceWidth}"
                                               HorizontalAlignment="Left"
                                               SelectedIndex="0"
                                               SelectionChanged="ProtocolCombo_SelectionChanged"
@@ -50,11 +50,13 @@
                                         <ComboBoxItem Content="rdp" />
                                     </ComboBox>
                                 </DockPanel>
-                                <DockPanel Margin="0,3">
+                                <DockPanel Style="{StaticResource FormRow}">
                                     <TextBlock Text="host" Style="{StaticResource FormLabel}" />
+                                    <!-- A line field with its port: the pair ends at the value column's edge. -->
+                                    <DockPanel Width="{StaticResource LineWidth}" HorizontalAlignment="Left">
                                     <TextBox x:Name="PortField"
                                              DockPanel.Dock="Right"
-                                             Width="64"
+                                             Width="{StaticResource NumberWidth}"
                                              Text="22"
                                              automation:AutomationProperties.Name="Port"
                                              automation:AutomationProperties.AutomationId="PortField" />
@@ -67,18 +69,21 @@
                                               ToolTip="host name or address; user@host[:port] also works"
                                               automation:AutomationProperties.Name="Host"
                                               automation:AutomationProperties.AutomationId="TargetField" />
+                                    </DockPanel>
                                 </DockPanel>
-                                <DockPanel Margin="0,3">
+                                <DockPanel Style="{StaticResource FormRow}">
                                     <TextBlock Text="user" Style="{StaticResource FormLabel}" />
                                     <TextBox x:Name="UserField"
+                                             Width="{StaticResource LineWidth}"
+                                             HorizontalAlignment="Left"
                                              automation:AutomationProperties.Name="User"
                                              automation:AutomationProperties.AutomationId="UserField" />
                                 </DockPanel>
-                                <DockPanel Margin="0,3">
+                                <DockPanel Style="{StaticResource FormRow}">
                                     <TextBlock Text="if empty" Style="{StaticResource FormLabel}" />
                                     <!-- PuTTY's "when username is not specified" (PLAN.md 3.2). -->
                                     <ComboBox x:Name="UserModeCombo"
-                                              MinWidth="200"
+                                              Width="{StaticResource ChoiceWidth}"
                                               HorizontalAlignment="Left"
                                               SelectedIndex="0"
                                               automation:AutomationProperties.Name="If the user is empty"
@@ -90,10 +95,10 @@
 
                                 <!-- ======== authentication ======== -->
                                 <TextBlock Text="AUTHENTICATION" Style="{StaticResource SectionHeading}" />
-                                <DockPanel x:Name="AuthRow" Margin="0,3">
+                                <DockPanel x:Name="AuthRow" Style="{StaticResource FormRow}">
                                     <TextBlock Text="method" Style="{StaticResource FormLabel}" />
                                     <ComboBox x:Name="AuthCombo"
-                                              Width="160"
+                                              Width="{StaticResource ChoiceWidth}"
                                               HorizontalAlignment="Left"
                                               SelectedIndex="0"
                                               automation:AutomationProperties.Name="Authentication"
@@ -105,12 +110,12 @@
                                         <ComboBoxItem Content="agent" />
                                     </ComboBox>
                                 </DockPanel>
-                                <DockPanel x:Name="PasswordRow" Margin="0,3">
+                                <DockPanel x:Name="PasswordRow" Style="{StaticResource FormRow}">
                                     <TextBlock x:Name="PasswordLabel" Text="password" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
                                             <PasswordBox x:Name="PasswordField"
-                                                         Width="240"
+                                                         Width="{StaticResource NameWidth}"
                                                          automation:AutomationProperties.Name="Password"
                                                          automation:AutomationProperties.AutomationId="PasswordField" />
                                             <CheckBox x:Name="SavePasswordCheck"
@@ -126,25 +131,25 @@
                                                    automation:AutomationProperties.AutomationId="PasswordState" />
                                     </StackPanel>
                                 </DockPanel>
-                                <DockPanel x:Name="KeyRow" Margin="0,3">
+                                <DockPanel x:Name="KeyRow" Style="{StaticResource FormRow}">
                                     <TextBlock x:Name="KeyLabel" Text="key" Style="{StaticResource FormLabel}" />
-                                    <Button DockPanel.Dock="Right"
-                                            Content="Browse…"
-                                            Margin="8,0,0,0"
-                                            Click="BrowseKey_Click"
-                                            automation:AutomationProperties.AutomationId="BrowseKeyButton" />
                                     <ComboBox x:Name="KeyPathField"
+                                              Width="{StaticResource NameWidth}"
                                               ToolTip="default: the keys OpenSSH tries in ~/.ssh; Browse… picks any other key file"
                                               automation:AutomationProperties.Name="Key path"
                                               automation:AutomationProperties.AutomationId="KeyPathField" />
+                                    <Button Content="Browse…"
+                                            Margin="8,0,0,0"
+                                            Click="BrowseKey_Click"
+                                            automation:AutomationProperties.AutomationId="BrowseKeyButton" />
                                 </DockPanel>
 
                                 <!-- ======== terminal ======== -->
                                 <TextBlock x:Name="TerminalHeading" Text="TERMINAL" Style="{StaticResource SectionHeading}" />
-                                <DockPanel x:Name="TerminalRow" Margin="0,3">
+                                <DockPanel x:Name="TerminalRow" Style="{StaticResource FormRow}">
                                     <TextBlock Text="type" Style="{StaticResource FormLabel}" />
                                     <ComboBox x:Name="TerminalCombo"
-                                              Width="160"
+                                              Width="{StaticResource ChoiceWidth}"
                                               HorizontalAlignment="Left"
                                               SelectedIndex="0"
                                               SelectionChanged="TerminalCombo_SelectionChanged"
@@ -155,18 +160,18 @@
                                         <ComboBoxItem Content="xterm" />
                                     </ComboBox>
                                 </DockPanel>
-                                <DockPanel x:Name="FontRow" Margin="0,3">
+                                <DockPanel x:Name="FontRow" Style="{StaticResource FormRow}">
                                     <TextBlock Text="font" Style="{StaticResource FormLabel}" />
                                     <StackPanel Orientation="Horizontal">
                                         <!-- default (the settings'), or a monospace family (PLAN.md 3.3). -->
                                         <ComboBox x:Name="FontCombo"
-                                                  Width="200"
+                                                  Width="{StaticResource NameWidth}"
                                                   SelectedIndex="0"
                                                   automation:AutomationProperties.Name="Terminal font"
                                                   automation:AutomationProperties.AutomationId="FontCombo" />
                                         <TextBlock Text="size" Style="{StaticResource FieldLabel}" Margin="12,0,8,0" />
                                         <TextBox x:Name="FontSizeField"
-                                                 Width="48"
+                                                 Width="{StaticResource NumberWidth}"
                                                  ToolTip="points; empty uses the default size"
                                                  automation:AutomationProperties.Name="Terminal font size"
                                                  automation:AutomationProperties.AutomationId="FontSizeField" />
@@ -194,7 +199,7 @@
                                               Margin="128,4,0,0"
                                               Content="smart cards"
                                               automation:AutomationProperties.AutomationId="RdpSmartCardsCheck" />
-                                    <DockPanel Margin="0,3">
+                                    <DockPanel Style="{StaticResource FormRow}">
                                         <TextBlock Text="audio" Style="{StaticResource FormLabel}" />
                                         <ComboBox x:Name="RdpAudioCombo"
                                                   Width="200"
@@ -207,7 +212,7 @@
                                             <ComboBoxItem Content="off" />
                                         </ComboBox>
                                     </DockPanel>
-                                    <DockPanel Margin="0,3">
+                                    <DockPanel Style="{StaticResource FormRow}">
                                         <TextBlock Text="keys" Style="{StaticResource FormLabel}" />
                                         <ComboBox x:Name="RdpKeysCombo"
                                                   Width="200"
@@ -224,23 +229,27 @@
 
                                 <!-- ======== saved session ======== -->
                                 <TextBlock Text="SAVED SESSION" Style="{StaticResource SectionHeading}" />
-                                <DockPanel Margin="0,3">
+                                <DockPanel Style="{StaticResource FormRow}">
                                     <TextBlock Text="name" Style="{StaticResource FormLabel}" />
                                     <TextBox x:Name="FormName"
+                                             Width="{StaticResource LineWidth}"
+                                             HorizontalAlignment="Left"
                                              ToolTip="the saved session's name"
                                              automation:AutomationProperties.Name="Session name"
                                              automation:AutomationProperties.AutomationId="FormName" />
                                 </DockPanel>
-                                <DockPanel Margin="0,3">
+                                <DockPanel Style="{StaticResource FormRow}">
                                     <TextBlock Text="folder" Style="{StaticResource FormLabel}" />
                                     <ComboBox x:Name="FormFolder"
+                                              Width="{StaticResource NameWidth}"
+                                              HorizontalAlignment="Left"
                                               IsEditable="True"
                                               IsTextSearchEnabled="False"
                                               automation:AutomationProperties.Name="Folder"
                                               automation:AutomationProperties.AutomationId="FormFolder" />
                                 </DockPanel>
                                 <CheckBox x:Name="StartupCheck"
-                                          Margin="128,8,0,0"
+                                          Style="{StaticResource FormCheck}"
                                           Content="connect at startup"
                                           ToolTip="opens in its own tab and connects when fkshh starts"
                                           automation:AutomationProperties.AutomationId="StartupCheck" />
@@ -255,31 +264,31 @@
                                 <StackPanel x:Name="AdvancedPanel" Visibility="Collapsed">
                                     <TextBlock Text="NETWORK" Style="{StaticResource SectionHeading}" />
                                     <!-- The jump host applies to both protocols, so it stays visible for rdp. -->
-                                    <DockPanel Margin="0,3">
+                                    <DockPanel Style="{StaticResource FormRow}">
                                         <TextBlock Text="jump host" Style="{StaticResource FormLabel}" />
                                         <ComboBox x:Name="JumpCombo"
-                                                  Width="240"
+                                                  Width="{StaticResource NameWidth}"
                                                   HorizontalAlignment="Left"
                                                   ToolTip="a saved session to go through; it must connect without asking (key, kerberos or a saved password)"
                                                   automation:AutomationProperties.Name="Jump host"
                                                   automation:AutomationProperties.AutomationId="JumpCombo" />
                                     </DockPanel>
                                     <StackPanel x:Name="SshOnlyAdvancedPanel">
-                                        <DockPanel Margin="0,3">
+                                        <DockPanel Style="{StaticResource FormRow}">
                                             <TextBlock Text="keepalive" Style="{StaticResource FormLabel}" />
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBox x:Name="KeepAliveField"
-                                                         Width="64"
+                                                         Width="{StaticResource NumberWidth}"
                                                          ToolTip="seconds between keepalives; 0 is off, empty is the default"
                                                          automation:AutomationProperties.Name="Keepalive seconds"
                                                          automation:AutomationProperties.AutomationId="KeepAliveField" />
-                                                <TextBlock x:Name="KeepAliveHint" Style="{StaticResource Status}" VerticalAlignment="Center" Margin="10,0,0,0" />
+                                                <TextBlock x:Name="KeepAliveHint" Style="{StaticResource FieldHint}" />
                                             </StackPanel>
                                         </DockPanel>
-                                        <DockPanel Margin="0,3">
+                                        <DockPanel Style="{StaticResource FormRow}">
                                             <TextBlock Text="compression" Style="{StaticResource FormLabel}" />
                                             <ComboBox x:Name="CompressionCombo"
-                                                      Width="160"
+                                                      Width="{StaticResource ChoiceWidth}"
                                                       HorizontalAlignment="Left"
                                                       SelectedIndex="0"
                                                       automation:AutomationProperties.Name="Compression"
@@ -289,17 +298,19 @@
                                                 <ComboBoxItem Content="off" />
                                             </ComboBox>
                                         </DockPanel>
-                                        <DockPanel Margin="0,3">
+                                        <DockPanel Style="{StaticResource FormRow}">
                                             <TextBlock Text="proxy" Style="{StaticResource FormLabel}" />
                                             <TextBox x:Name="ProxyField"
+                                                     Width="{StaticResource LineWidth}"
+                                                     HorizontalAlignment="Left"
                                                      ToolTip="socks5://host:1080, socks4://host:1080 or http://[user@]host:3128; empty connects directly"
                                                      automation:AutomationProperties.Name="Proxy"
                                                      automation:AutomationProperties.AutomationId="ProxyField" />
                                         </DockPanel>
-                                        <DockPanel Margin="0,3">
+                                        <DockPanel Style="{StaticResource FormRow}">
                                             <TextBlock Text="proxy password" Style="{StaticResource FormLabel}" />
                                             <PasswordBox x:Name="ProxyPasswordField"
-                                                         Width="240"
+                                                         Width="{StaticResource NameWidth}"
                                                          HorizontalAlignment="Left"
                                                          ToolTip="only for a proxy with a user; Save keeps it in Windows Credential Manager"
                                                          automation:AutomationProperties.Name="Proxy password"
@@ -307,9 +318,11 @@
                                         </DockPanel>
 
                                         <TextBlock Text="FORWARDING" Style="{StaticResource SectionHeading}" />
-                                        <DockPanel Margin="0,3">
+                                        <DockPanel Style="{StaticResource FormRow}">
                                             <TextBlock Text="forwards" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
                                             <TextBox x:Name="ForwardsField"
+                                                     Width="{StaticResource LineWidth}"
+                                                     HorizontalAlignment="Left"
                                                      MinHeight="54"
                                                      AcceptsReturn="True"
                                                      VerticalScrollBarVisibility="Auto"
@@ -319,58 +332,54 @@
                                                      automation:AutomationProperties.AutomationId="ForwardsField" />
                                         </DockPanel>
                                         <TextBlock x:Name="ForwardsReadback"
-                                                   Margin="0,0,0,4"
-                                                   Foreground="{StaticResource Dim}"
-                                                   FontSize="11"
-                                                   TextWrapping="Wrap"
+                                                   Style="{StaticResource FieldNote}"
                                                    Visibility="Collapsed"
                                                    automation:AutomationProperties.AutomationId="ForwardsReadback" />
                                         <TextBlock x:Name="ForwardsExposure"
-                                                   Margin="0,0,0,4"
-                                                   Foreground="{StaticResource Warn}"
-                                                   FontSize="11"
-                                                   TextWrapping="Wrap"
+                                                   Style="{StaticResource FieldWarning}"
                                                    Visibility="Collapsed"
                                                    automation:AutomationProperties.AutomationId="ForwardsExposure" />
-                                        <DockPanel Margin="0,3">
+                                        <DockPanel Style="{StaticResource FormRow}">
                                             <TextBlock Text="X11 display" Style="{StaticResource FormLabel}" />
                                             <TextBox x:Name="X11Field"
-                                                     Width="160"
+                                                     Width="{StaticResource ChoiceWidth}"
                                                      HorizontalAlignment="Left"
                                                      ToolTip="the X server on this PC to show the server's X11 programs on (localhost:0 for VcXsrv or X410); empty is off"
                                                      automation:AutomationProperties.Name="X11 display"
                                                      automation:AutomationProperties.AutomationId="X11Field" />
                                         </DockPanel>
                                         <CheckBox x:Name="ForwardAgentCheck"
-                                                  Margin="128,8,0,0"
+                                                  Style="{StaticResource FormCheck}"
                                                   Content="forward agent"
                                                   ToolTip="lends this server your SSH agent: anyone with root there can sign with your keys while you are connected"
                                                   Checked="ForwardAgent_Changed"
                                                   Unchecked="ForwardAgent_Changed"
                                                   automation:AutomationProperties.AutomationId="ForwardAgentCheck" />
+                                        <!-- Under forward agent, one box in (20); shown only while it is on. -->
                                         <CheckBox x:Name="AgentAllKeysCheck"
-                                                  Margin="290,8,0,0"
+                                                  Style="{StaticResource FormCheck}"
+                                                  Margin="164,3,0,3"
                                                   Content="every key in the agent"
-                                                  IsEnabled="False"
+                                                  Visibility="Collapsed"
                                                   ToolTip="off: the server sees only the key this session logged in with; on: every key your agent holds"
                                                   automation:AutomationProperties.AutomationId="AgentAllKeysCheck" />
                                         <TextBlock x:Name="AgentForwardingNote"
-                                                   Margin="128,2,0,0"
-                                                   Foreground="{StaticResource Warn}"
-                                                   FontSize="11"
+                                                   Style="{StaticResource FieldWarning}"
                                                    Text="agent forwarding is off in Settings"
                                                    Visibility="Collapsed"
                                                    automation:AutomationProperties.AutomationId="AgentForwardingNote" />
                                         <CheckBox x:Name="DelegateKerberosCheck"
-                                                  Margin="128,6,0,0"
+                                                  Style="{StaticResource FormCheck}"
                                                   Content="delegate kerberos ticket"
                                                   ToolTip="for kerberos auth: gives the server a copy of your Kerberos ticket, so it can reach other Kerberos services as you while the ticket lasts"
                                                   automation:AutomationProperties.AutomationId="DelegateKerberosCheck" />
 
                                         <TextBlock Text="ENVIRONMENT" Style="{StaticResource SectionHeading}" />
-                                        <DockPanel Margin="0,3">
+                                        <DockPanel Style="{StaticResource FormRow}">
                                             <TextBlock Text="variables" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
                                             <TextBox x:Name="EnvironmentField"
+                                                     Width="{StaticResource LineWidth}"
+                                                     HorizontalAlignment="Left"
                                                      MinHeight="54"
                                                      AcceptsReturn="True"
                                                      VerticalScrollBarVisibility="Auto"

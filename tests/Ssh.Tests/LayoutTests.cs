@@ -1,0 +1,265 @@
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Media;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Ssh.Tests;
+
+/// <summary>
+/// The form grid (UI redo design 1-3), checked through UI Automation bounding
+/// rectangles: every value starts at one edge, a width class is one width, no
+/// label is clipped, nothing scrolls sideways. These need no ssh fixture, only
+/// the published exe, so they run wherever a desktop does.
+/// </summary>
+[TestClass]
+[TestCategory("Acceptance")]
+public sealed class LayoutTests
+{
+    private const double Number = 72;
+    private const double Choice = 200;
+    private const double Name = 336;
+    private const double Line = 592;
+    private static readonly TimeSpan Short = TimeSpan.FromSeconds(10);
+
+    private string _directory = string.Empty;
+
+    public TestContext TestContext { get; set; } = null!;
+
+    [TestInitialize]
+    public void Setup()
+    {
+        if (Environment.GetEnvironmentVariable("SSH_ACCEPTANCE") != "1")
+        {
+            Assert.Inconclusive("set SSH_ACCEPTANCE=1 to run the layout tests (they open windows)");
+        }
+
+        _directory = Path.Combine(Path.GetTempPath(), "ssh-layout-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), Catalogue.SessionsJson());
+    }
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        try
+        {
+            if (_directory.Length > 0)
+            {
+                Directory.Delete(_directory, recursive: true);
+            }
+        }
+        catch (IOException)
+        {
+            // The app may hold a file a moment longer; the folder is in %TEMP%.
+        }
+    }
+
+    [TestMethod]
+    public async Task The_ssh_form_lines_up()
+    {
+        await using AppDriver app = await StartAsync();
+        await EditWithAdvancedAsync(app, "WinCI-PF");
+
+        AssertStartsAtValueEdge(
+            app,
+            "ProtocolCombo", "TargetField", "UserField", "UserModeCombo", "AuthCombo", "PasswordField",
+            "TerminalCombo", "FontCombo", "FormName", "FormFolder", "StartupCheck", "JumpCombo",
+            "KeepAliveField", "CompressionCombo", "ProxyField", "ProxyPasswordField", "ForwardsField",
+            "ForwardsReadback", "ForwardsExposure", "X11Field", "EnvironmentField");
+        AssertSameWidth(app, Choice, "ProtocolCombo", "UserModeCombo", "AuthCombo", "TerminalCombo", "CompressionCombo");
+        AssertSameWidth(app, Name, "FontCombo", "FormFolder", "PasswordField", "ProxyPasswordField", "JumpCombo");
+        AssertSameWidth(app, Number, "PortField", "FontSizeField", "KeepAliveField");
+        AssertSameWidth(app, Line, "UserField", "FormName", "ProxyField", "ForwardsField", "EnvironmentField");
+
+        double right = Bounds(app, "UserField").Right;
+        Assert.AreEqual(right, Bounds(app, "PortField").Right, 1, "host and port end at the value column's edge");
+
+        AssertLabelsNotClipped(app, "Cascadia Mono");
+    }
+
+    [TestMethod]
+    public async Task The_form_fits_the_smallest_window()
+    {
+        await using AppDriver app = await StartAsync();
+        await EditWithAdvancedAsync(app, "WinCI-PF");
+        app.Resize(900, 520);
+        await AppDriver.WaitAsync(() => app.Window.Current.BoundingRectangle.Width < 1000 * Scale(app), Short, "the smallest window");
+
+        AutomationElement scroller = FormScroller(app);
+        var scroll = (ScrollPattern)scroller.GetCurrentPattern(ScrollPattern.Pattern);
+        Assert.IsFalse(scroll.Current.HorizontallyScrollable, "the form does not scroll sideways");
+        Rect window = app.Window.Current.BoundingRectangle;
+        Rect connect = Bounds(app, "ConnectButton");
+        Assert.IsTrue(window.Contains(connect), $"Connect is in view: {connect} in {window}");
+        Assert.IsTrue(Bounds(app, "UserField").Right <= scroller.Current.BoundingRectangle.Right, "the widest field ends inside the form");
+    }
+
+    [TestMethod]
+    public async Task Labels_fit_with_a_wider_interface_font()
+    {
+        File.WriteAllText(
+            Path.Combine(_directory, "settings.json"),
+            JsonSerializer.Serialize(new { interfaceFont = "Courier New" }));
+        await using AppDriver app = await StartAsync();
+        await EditWithAdvancedAsync(app, "WinCI-PF");
+
+        AssertLabelsNotClipped(app, "Courier New");
+    }
+
+    [TestMethod]
+    public async Task A_long_jump_host_keeps_its_width()
+    {
+        string longName = "a-very-long-saved-session-name-for-the-jump-host-list-0123456"[..60];
+        string sessions = Catalogue.SessionsJson().Replace(
+            "\"name\":\"pi5.local\"",
+            $"\"name\":\"{longName}\"",
+            StringComparison.Ordinal);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), sessions);
+        await using AppDriver app = await StartAsync();
+        await EditWithAdvancedAsync(app, "WinCI-PF");
+
+        AutomationElement combo = app.Get("JumpCombo");
+        var expand = (ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern);
+        expand.Expand();
+        AutomationElement? item = null;
+        await AppDriver.WaitAsync(
+            () => (item = combo.FindFirst(
+                TreeScope.Descendants,
+                new AndCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
+                    new PropertyCondition(AutomationElement.NameProperty, longName)))) is not null,
+            Short,
+            "the long name in the jump list");
+        ((SelectionItemPattern)item!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        expand.Collapse();
+        await AppDriver.WaitAsync(
+            () => ((SelectionPattern)combo.GetCurrentPattern(SelectionPattern.Pattern)).Current.GetSelection() is [{ } chosen] &&
+                chosen.Current.Name == longName,
+            Short,
+            "the long name chosen");
+
+        AssertSameWidth(app, Name, "JumpCombo");
+    }
+
+    internal static Rect Bounds(AppDriver app, string automationId)
+    {
+        Rect pixels = app.Get(automationId).Current.BoundingRectangle;
+        Assert.IsFalse(pixels.IsEmpty, $"{automationId} has no bounds (not shown?)");
+        return pixels;
+    }
+
+    /// <summary>Device pixels per layout unit (1.25 at 125 % scaling).</summary>
+    internal static double Scale(AppDriver app) =>
+        GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+
+    /// <summary>The value edge, in device pixels: the left of the user field.</summary>
+    internal static double ValueEdgeX(AppDriver app) => Bounds(app, "UserField").Left;
+
+    internal static void AssertStartsAtValueEdge(AppDriver app, params string[] ids)
+    {
+        double edge = ValueEdgeX(app);
+        double tolerance = Scale(app);
+        string[] off = [.. ids
+            .Select(id => (id, left: Bounds(app, id).Left))
+            .Where(item => Math.Abs(item.left - edge) > tolerance)
+            .Select(item => $"{item.id} at {(item.left - edge) / Scale(app):0.#}")];
+        Assert.AreEqual(0, off.Length, $"every value starts at the value edge; off by layout units: {string.Join(", ", off)}");
+    }
+
+    internal static void AssertSameWidth(AppDriver app, double width, params string[] ids)
+    {
+        double scale = Scale(app);
+        string[] off = [.. ids
+            .Select(id => (id, width: Bounds(app, id).Width / scale))
+            .Where(item => Math.Abs(item.width - width) > 1)
+            .Select(item => $"{item.id} {item.width:0.#}")];
+        Assert.AreEqual(0, off.Length, $"the {width} class is {width} wide; not: {string.Join(", ", off)}");
+    }
+
+    /// <summary>
+    /// Every label (a lowercase text starting in the label column) fits its
+    /// column: set in <paramref name="font"/> at 13 px, its text and a 4-unit
+    /// gap fit between the label's left and the value edge, and it does not
+    /// run past the value edge. A TextBlock that overflows its width reports
+    /// its text's full extent, so the second check sees an overflow directly.
+    /// </summary>
+    internal static void AssertLabelsNotClipped(AppDriver app, string font)
+    {
+        double edge = ValueEdgeX(app);
+        double scale = Scale(app);
+        AutomationElement scroller = FormScroller(app);
+        var typeface = new Typeface(new FontFamily(font), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        var clipped = new List<string>();
+        var measured = new List<string>();
+        foreach (AutomationElement text in scroller.FindAll(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text)))
+        {
+            Rect bounds = text.Current.BoundingRectangle;
+            string words = text.Current.Name;
+            if (bounds.IsEmpty || words.Length == 0 || bounds.Left >= edge - scale || !words.Any(char.IsLower) ||
+                text.Current.AutomationId.Length > 0 ||
+                TreeWalker.ControlViewWalker.GetParent(text)?.Current.ControlType == ControlType.Button)
+            {
+                // Not a label: a heading, the form's title (FormTitle), or a button's text.
+                continue;
+            }
+
+            double column = (edge - bounds.Left) / scale;
+            double natural = new FormattedText(words, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 13, Brushes.Black, 1).WidthIncludingTrailingWhitespace;
+            measured.Add($"{words}={natural:0.#}/{column:0.#}");
+            if (natural + 4 > column || bounds.Right > edge + scale)
+            {
+                clipped.Add($"{words} ({natural:0.#} + 4 > {column:0.#}, or ends at {(bounds.Right - edge) / scale:0.#} past the edge)");
+            }
+        }
+
+        Assert.IsTrue(measured.Count >= 10, $"the form's labels were measured: {string.Join(", ", measured)}");
+        Assert.AreEqual(0, clipped.Count, $"no label is clipped: {string.Join(", ", clipped)}");
+    }
+
+    /// <summary>The connect form's scroll area: the first ancestor of FormName that scrolls vertically.</summary>
+    internal static AutomationElement FormScroller(AppDriver app)
+    {
+        AutomationElement? current = app.Get("FormName");
+        while (current is not null)
+        {
+            if (current.GetCurrentPropertyValue(AutomationElement.IsScrollPatternAvailableProperty) is true &&
+                ((ScrollPattern)current.GetCurrentPattern(ScrollPattern.Pattern)).Current.VerticallyScrollable)
+            {
+                return current;
+            }
+
+            current = TreeWalker.RawViewWalker.GetParent(current);
+        }
+
+        throw new AssertFailedException("the form's scroll area was not found");
+    }
+
+    private Task<AppDriver> StartAsync() =>
+        AppDriver.StartAsync(
+            Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_EXE") is { Length: > 0 } exe
+                ? exe
+                : throw new InvalidOperationException("SSH_ACCEPTANCE_EXE is not set"),
+            _directory,
+            testName: TestContext.TestName);
+
+    private static async Task EditWithAdvancedAsync(AppDriver app, string session)
+    {
+        app.Resize(1100, 900);
+        await app.EditSavedAsync(session);
+        await app.HideDrawerAsync();
+        if (app.Find("JumpCombo") is null)
+        {
+            app.Invoke("AdvancedButton");
+            await AppDriver.WaitAsync(() => app.Find("JumpCombo") is not null, Short, "the advanced options");
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr window);
+}

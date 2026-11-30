@@ -1717,8 +1717,7 @@ public sealed partial class AcceptanceTests
 
         await using AppDriver app = await StartAsync();
         await app.EditSavedAsync("agent-pw");
-        Assert.AreEqual(ToggleState.On, ToggleOf(app, "ForwardAgentCheck"));
-        Assert.IsFalse(app.Get("ForwardAgentCheck").Current.IsEnabled, "the global switch is off");
+        Assert.IsFalse(app.IsShown("ForwardAgentCheck"), "the global switch is off: the choice is hidden, not greyed");
         Assert.IsTrue(app.IsShown("AgentForwardingNote"), "the form says why");
 
         await OpenSavedSessionAsync(app, "agent-pw");
@@ -1923,10 +1922,10 @@ public sealed partial class AcceptanceTests
         await EnableAgentForwardingAsync(app);
         app.Invoke("AdvancedButton");
         await AppDriver.WaitAsync(() => app.IsShown("ForwardAgentCheck"), Short, "the advanced options");
-        Assert.IsFalse(app.Get("AgentAllKeysCheck").Current.IsEnabled, "the every-key choice needs forwarding first");
+        Assert.IsFalse(app.IsShown("AgentAllKeysCheck"), "the every-key choice needs forwarding first");
 
         Toggle(app, "ForwardAgentCheck");
-        await AppDriver.WaitAsync(() => app.Get("AgentAllKeysCheck").Current.IsEnabled, Short, "the every-key choice enabled");
+        await AppDriver.WaitAsync(() => app.IsShown("AgentAllKeysCheck"), Short, "the every-key choice shown");
         Toggle(app, "AgentAllKeysCheck");
 
         app.SetValue("TargetField", FixtureHost.Address);
@@ -4267,7 +4266,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("AdvancedButton");
         await AppDriver.WaitAsync(() => app.IsShown("EnvironmentField"), Short, "the advanced options");
         Assert.AreEqual("default (off)", app.ComboSelection("CompressionCombo"));
-        Assert.AreEqual("empty: 30 s", app.Text("KeepAliveHint"));
+        Assert.AreEqual("seconds, empty for 30", app.Text("KeepAliveHint"));
 
         app.SetValue("EnvironmentField", "no equals here");
         app.SetValue("TargetField", Modern);
