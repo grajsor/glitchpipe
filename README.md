@@ -4,7 +4,7 @@
 a real xterm-compatible terminal (the Windows Terminal control), or in Windows'
 own Remote Desktop control for `rdp` sessions; saved sessions in folders, with
 passwords kept in Windows Credential Manager; Kerberos single sign-on; port
-forwarding, proxies and jump hosts; RDP through an SSH session, fitted to the
+forwarding you can read and change while connected, proxies and jump hosts; RDP through an SSH session, fitted to the
 tab; automatic reconnect; your choice of fonts; and a deliberately modern
 algorithm allow-list. One self-contained `.exe`, nothing to install.
 
@@ -205,8 +205,21 @@ Every forward listens on 127.0.0.1 (this machine's for `L` and `D`, the
 server's for `R`) unless you type an address. Active forwards show in the
 status line (`fwd L 8080, D 1080`). One that can't listen (the port is taken,
 or the server refuses) is named there (`fwd failed: L 8080 (…)`) and the
-session carries on; if the target behind a forward is down, only that one
-connection closes. Forwards come back by themselves after a reconnect.
+session carries on. Each line reads back in the form in plain words, and a
+connection whose target is down names its forward once in the status line
+(`fwd L 8080: target refused`, with the reason in the tooltip) while only that
+connection closes; a good connection clears it.
+
+While connected, **Forwards…** in the tab menu opens the Forwards card over
+the tab: each forward's sentence and state (`listening`, `failed: …`,
+`target refused HH:mm:ss`, `not connected`), **Open in browser** for local
+forwards (`http://localhost:<port>/`) and **Remove**; the add row takes a
+direction, a port and a target, or a whole OpenSSH line, and shows the line and
+sentence before **Add**. Changes act on the connection at once and belong to
+the tab; a reconnect restarts that set, and **Save to session** (only for a tab
+opened from a saved session, while it differs) writes it into that session's
+`forwards` in `sessions.json`, replacing nothing else. The card says
+`changes are for this tab only` while they are unsaved.
 
 **A proxy** carries the connection to the server and nothing more: the host
 key and the login are still the server's. A proxy with a user needs a
@@ -434,8 +447,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # build, run the unit/live tests, publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 115 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 131, with the 16 long-running core tests
+.\build.ps1 -Acceptance        # then the 126 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 142, with the 16 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
@@ -469,7 +482,7 @@ provide four sshd instances (2222–2225), an xrdp server (3390) and a Kerberos
 realm. Its instances, keys and password, the test switches and how to run a
 single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 630 unit and live tests cover `known_hosts`, the allow-list as
+The 645 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
@@ -487,7 +500,7 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 131 acceptance tests (`TestCategory=Acceptance`, only with
+The 142 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The
@@ -570,8 +583,10 @@ upstream's 2026.0.1 tag by commit, applies `external/sshnet/fkshh.patch`
 4462 messages; agent and X11 forwarding: `SshClient.ForwardAgent` and
 `ForwardX11`, and server-opened channels bound to a stream; a forwarding gate
 opens only on the request's success reply, and a dynamic forward holds the
-server's first bytes until the SOCKS reply is written) and packs
-`SSH.NET 2026.0.1-fkshh.4` into `external/sshnet/packages`
+server's first bytes until the SOCKS reply is written; fkshh.5 raises the
+server's open-failure reason for a direct-tcpip channel, so a refused forward
+target is reported) and packs
+`SSH.NET 2026.0.1-fkshh.5` into `external/sshnet/packages`
 (gitignored), which `nuget.config` makes the only source for SSH.NET. A change
 to the patch needs a new version there and in `Ssh.App.csproj`, because NuGet
 caches packages by version. On Windows the tokens come from SSPI through

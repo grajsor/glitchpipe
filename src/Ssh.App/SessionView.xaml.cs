@@ -105,6 +105,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     private bool _connecting;
+    private bool _forwardsUpdatePending;
     private CancellationTokenSource? _connectCancel;
     private bool _passphraseMode;
     private bool _disposed;
@@ -147,6 +148,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private uint _columns = 120;
     private uint _rows = 40;
     private SavedSession? _linkedSession;
+    private List<PortForward>? _tabForwards;
+    private string _forwardsBaseline = string.Empty;
+    private bool _forwardsBaselineSet;
     private string _titleUser = string.Empty;
     private string _titleHost = string.Empty;
     private string _titleName = string.Empty;
@@ -217,6 +221,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         KeyPathField.SelectedIndex = 0;
         TargetField.ItemsSource = _recent;
         TargetField.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, SplitTargetField);
+        TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdateForwardsExposure()));
         KeyPathField.ItemsSource = _keys;
         ShowConnectScreen();
         UpdateAgentForwardingState();
@@ -279,6 +284,143 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     /// <summary>The SSH terminal is showing, connected or after the connection was lost.</summary>
     internal bool TerminalShowing => _terminal is not null;
+
+    /// <summary>Forwards can be changed while the SSH session is connected.</summary>
+    internal bool CanEditForwards => IsConnected && TerminalShowing;
+
+    /// <summary>The tab menu's Forwards… is only for a connected SSH tab.</summary>
+    internal bool HasForwardsMenu => IsConnected && TerminalShowing;
+
+    /// <summary>The card's rows: the live set, or the tab's set with no session.</summary>
+    internal IReadOnlyList<ForwardState> CardForwards =>
+        IsConnected && _session is { } session
+            ? session.Forwards
+            : [.. (_tabForwards ?? []).Select(forward => new ForwardState(forward, ForwardStatus.NotConnected, string.Empty, null))];
+
+    /// <summary>The server's name in the card's sentences: the connected host, else the form's.</summary>
+    internal string ForwardsServer => _session?.Host is { Length: > 0 } host ? host : ForwardsServerName();
+
+    /// <summary>True when the tab's set differs from what its saved session holds (or from the form's first set).</summary>
+    internal bool ForwardsDifferFromSaved => _forwardsBaselineSet && CurrentForwardsText != _forwardsBaseline;
+
+    /// <summary>Save to session is offered only for a tab opened from a saved session with unsaved changes.</summary>
+    internal bool CanSaveForwards => _linkedSession is { Name.Length: > 0 } && ForwardsDifferFromSaved;
+
+    /// <summary>Raised after the tab's forward set or a forward's state changes.</summary>
+    internal event Action? TabForwardsChanged;
+
+    private string CurrentForwardsText =>
+        string.Join('\n', (_tabForwards ?? []).Select(forward => forward.ToLine()));
+
+    /// <summary>Adds a forward to the live session, then to the tab's set; null means it listens.</summary>
+    internal async Task<string?> AddForwardAsync(PortForward forward)
+    {
+        if (_session is not { } session)
+        {
+            return "not connected";
+        }
+
+        string? reason = await Task.Run(() => session.AddForward(forward));
+        if (reason is null)
+        {
+            _tabForwards ??= [];
+            _tabForwards.Add(forward);
+            RaiseForwardsChanged();
+        }
+
+        return reason;
+    }
+
+    /// <summary>Removes a forward from the live session and the tab's set.</summary>
+    internal async Task<bool> RemoveForwardAsync(PortForward forward)
+    {
+        Session? session = _session;
+        bool removed = await Task.Run(() => session?.RemoveForward(forward) ?? false);
+        if (removed)
+        {
+            _tabForwards?.Remove(forward);
+            RaiseForwardsChanged();
+        }
+
+        return removed;
+    }
+
+    /// <summary>
+    /// Writes the tab's set into its saved session, replacing only that
+    /// session's forwards; every other session and field stays as on disk.
+    /// </summary>
+    internal async Task<string?> SaveForwardsToSessionAsync()
+    {
+        if (_linkedSession is not { Name.Length: > 0 } linked)
+        {
+            return "not linked to a saved session";
+        }
+
+        string text = CurrentForwardsText;
+        string? error = await Task.Run(() =>
+        {
+            var store = new SavedSessionStore();
+            SavedSessionLoadResult loaded = store.Load();
+            if (loaded.Error is { Length: > 0 } problem)
+            {
+                return problem;
+            }
+
+            var sessions = loaded.Sessions.ToList();
+            int index = sessions.FindIndex(session => string.Equals(session.Name, linked.Name, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                return $"saved session {linked.Name} is gone";
+            }
+
+            sessions[index] = sessions[index] with { Forwards = text };
+            try
+            {
+                store.Save(sessions);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                return $"could not save: {ex.Message}";
+            }
+
+            return (string?)null;
+        });
+
+        if (error is not null)
+        {
+            return error;
+        }
+
+        _linkedSession = linked with { Forwards = text };
+        _forwardsBaseline = text;
+        _forwardsBaselineSet = true;
+        ForwardsField.Text = text;
+        _savedStore.Load();
+        RaiseForwardsChanged();
+        return null;
+    }
+
+    private void RaiseForwardsChanged()
+    {
+        SyncForwardsField();
+        TabForwardsChanged?.Invoke();
+        UpdateConnectedStatus();
+    }
+
+    /// <summary>The form shows the tab's current set, so a later Connect starts what it displays.</summary>
+    private void SyncForwardsField()
+    {
+        string text = CurrentForwardsText;
+        if (ForwardsField.Text != text)
+        {
+            ForwardsField.Text = text;
+        }
+    }
+
+    private static string CanonicalForwards(string text) =>
+        PortForward.TryParseAll(text, out IReadOnlyList<PortForward> forwards, out _)
+            ? string.Join('\n', forwards.Select(forward => forward.ToLine()))
+            : text.Trim();
 
     /// <summary>The terminal has a selection the Copy item can take.</summary>
     internal bool TerminalHasSelection => _terminal is not null && TerminalNative.IsSelectionActive(_terminal);
@@ -789,6 +931,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return session with { Name = string.Empty };
         }
 
+        if (_tabForwards is { } tabForwards)
+        {
+            // The copy starts with the tab's live set, not the saved session's.
+            session = session with { Forwards = string.Join('\n', tabForwards.Select(forward => forward.ToLine())) };
+        }
+
         bool same = _linkedSession is { } linked &&
             string.Equals(linked.Target, session.Target, StringComparison.OrdinalIgnoreCase);
         return session with { Name = same ? _linkedSession!.Name : string.Empty };
@@ -1018,6 +1166,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         ApplySavedSession(new SavedSession());
         _linkedSession = null;
+        _tabForwards = null;
+        _forwardsBaseline = string.Empty;
+        _forwardsBaselineSet = false;
         ShowMessage(string.Empty, "Dim");
     }
 
@@ -1593,6 +1744,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             live.DataReceived -= _bridge.Output;
             live.Closed -= OnSessionClosed;
+            live.ForwardsChanged -= OnForwardsChanged;
         }
 
         _connectCancel?.Cancel();
@@ -1820,6 +1972,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         _agentOffInSettings = ForwardAgentCheck.IsChecked == true && !AppSettings.Current.AgentForwarding;
         ConnectOptions options = advanced.OptionsWith(AppSettings.Current) with { Jump = jump };
+        if (retrying && _tabForwards is { } tabForwards)
+        {
+            // An automatic retry has no form to ask: it restarts the tab's live set.
+            options = options with { Forwards = [.. tabForwards] };
+        }
         _forwardAgentAsked = options.ForwardAgent;
         _x11Asked = options.X11;
 
@@ -2105,6 +2262,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         _session = session;
+        session.ForwardsChanged += OnForwardsChanged;
+        _tabForwards = [.. options.Forwards];
+        if (!_forwardsBaselineSet)
+        {
+            // A linked tab's baseline is what the saved session holds on disk;
+            // a Duplicate carries a modified copy in memory but must still see
+            // its live changes as unsaved.
+            string baselineText = _linkedSession is { Name.Length: > 0 } linked
+                ? _savedSessions.FirstOrDefault(saved => string.Equals(saved.Name, linked.Name, StringComparison.OrdinalIgnoreCase))?.Forwards
+                    ?? linked.Forwards
+                : CurrentForwardsText;
+            _forwardsBaseline = CanonicalForwards(baselineText);
+            _forwardsBaselineSet = true;
+        }
+
         _bridge.Session = session;
         _connected = true;
         SetConnecting(false);
@@ -2120,6 +2292,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ShowMessage(string.Empty, "Dim");
         AddRecent(target);
         UpdateConnectedStatus();
+        TabForwardsChanged?.Invoke();
         FocusTerminal();
         // What a lost connection must ask for before it can retry (PLAN.md 3.7).
         _typedSecret = auth.Passphrase is not null
@@ -3756,8 +3929,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
             Session? session = _session;
             _session = null;
+            if (session is not null)
+            {
+                session.ForwardsChanged -= OnForwardsChanged;
+            }
+
             _bridge.Session = null;
             _connected = false;
+            SyncForwardsField();
+            TabForwardsChanged?.Invoke();
             ResetActivity();
             RefreshActivityMark();
             if (session is not null)
@@ -3966,6 +4146,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         string warnings =
             (session.RefusedEnvironment.Count > 0 ? $" · env not accepted: {string.Join(", ", session.RefusedEnvironment)}" : string.Empty) +
             (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +
+            string.Concat(session.Forwards
+                .Where(forward => forward.Status == ForwardStatus.Refused)
+                .Select(forward => $" · fwd {forward.Forward.Display}: target refused")) +
             (session.ExposedForwards.Count > 0 ? $" · exposed beyond this machine: {string.Join(", ", session.ExposedForwards)}" : string.Empty) +
             (session.AgentForwarded && session.AgentForwardedAllKeys ? " · agent forwarded · every key" : string.Empty) +
             (_agentOffInSettings ? " · agent forwarding off in settings" : string.Empty) +
@@ -3985,13 +4168,33 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         string visible =
             $"connected{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
             $"{hostKey} {ShortFingerprint(session.HostKeyFingerprint)} · {session.TerminalType} · {_columns}×{_rows}{details}";
+        string refusalReasons = string.Concat(session.Forwards
+            .Where(forward => forward.Status == ForwardStatus.Refused)
+            .Select(forward => $" · fwd {forward.Forward.Display}: target refused ({forward.Reason})"));
         string full =
             $"connected{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
-            $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}{details}";
+            $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}{details}{refusalReasons}";
         Brush brush = warnings.Length > 0 || _forwardAgentAsked || _x11Asked is not null || _delegationAsked
             ? WarnBrush
             : DimBrush;
         SetStatus(visible, brush, full);
+    }
+
+    /// <summary>One rebuild per burst of refusals: a browser opens many connections at once.</summary>
+    private void OnForwardsChanged()
+    {
+        if (_disposed || _forwardsUpdatePending)
+        {
+            return;
+        }
+
+        _forwardsUpdatePending = true;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+        {
+            _forwardsUpdatePending = false;
+            UpdateConnectedStatus();
+            TabForwardsChanged?.Invoke();
+        });
     }
 
     /// <summary>SHA256: plus four fingerprint characters, an ellipsis and the last three.</summary>
@@ -4032,14 +4235,39 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (!PortForward.TryParseAll(ForwardsField.Text, out IReadOnlyList<PortForward> forwards, out _))
         {
             ForwardsExposure.Visibility = Visibility.Collapsed;
+            ForwardsReadback.Visibility = Visibility.Collapsed;
             return;
         }
+
+        string server = ForwardsServerName();
+        ForwardsReadback.Text = string.Join('\n', forwards.Select(forward => forward.Describe(server)));
+        ForwardsReadback.Visibility = forwards.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
         string[] exposed = [.. forwards
             .Where(forward => !PortForward.IsLoopback(forward.BindHost))
             .Select(forward => forward.Display)];
         ForwardsExposure.Text = exposed.Length == 0 ? string.Empty : $"exposed beyond this machine: {string.Join(", ", exposed)}";
         ForwardsExposure.Visibility = exposed.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>The host in the target field, as the sentences name the server.</summary>
+    private string ForwardsServerName()
+    {
+        string text = TargetField.Text.Trim();
+        if (text.Length == 0)
+        {
+            return "the server";
+        }
+
+        try
+        {
+            (_, string host, _) = Session.ParseTarget(text.Contains('@', StringComparison.Ordinal) ? text : "user@" + text);
+            return host;
+        }
+        catch (Exception ex) when (ex is ArgumentException or SshConnectException)
+        {
+            return text;
+        }
     }
 
     private void SetStatus(string text, Brush brush, string? full = null)

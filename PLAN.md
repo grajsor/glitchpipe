@@ -150,7 +150,9 @@ forwarding request opens the gate before any later message; a dynamic
 forward's channel holds the server's first bytes until the SOCKS reply is
 written; fkshh.4 bounds a forwarded channel's reads at 32 KiB, refuses a
 server channel with packet size 0, and runs forwarded channels on their own
-threads), as package `SSH.NET 2026.0.1-fkshh.4`, the only source for SSH.NET
+threads; fkshh.5 raises the server's open-failure reason for a direct-tcpip
+channel, so a forward can report a refused target), as package
+`SSH.NET 2026.0.1-fkshh.5`, the only source for SSH.NET
 (`nuget.config`). The patch is written to be offered upstream; what upstream
 takes leaves it.
 
@@ -308,12 +310,61 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   listed among the status line's warnings as
   `exposed beyond this machine: …` and turns it `Warn`, and the form shows
   `exposed beyond this machine: …` under the forwards field.
-- They start after login, off the UI thread, and again after a reconnect.
+- Each line reads back in one sentence under the form's field, in a neutral
+  note just above the exposure warning (which stays as it is). `here` is this
+  machine; the server is the host as typed in the session. A loopback target is
+  reached on the server (`on <server>`, L) or here (`here`, R); another target
+  adds `reached from <server>` / `reached from here`; a non-loopback bind says
+  `open to your network` (L, D) or `open to its network` (R):
+
+  | Line | Reads |
+  |---|---|
+  | `L 4096:127.0.0.1:4096` | `localhost:4096 here → 127.0.0.1:4096 on BUILD_VM_HOST` |
+  | `L 0.0.0.0:8080:intranet:80` | `port 8080 here, open to your network → intranet:80, reached from BUILD_VM_HOST` |
+  | `L 8080:localhost:80` | `localhost:8080 here → localhost:80 on BUILD_VM_HOST` |
+  | `R 4096:127.0.0.1:4096` | `localhost:4096 on BUILD_VM_HOST → 127.0.0.1:4096 here` |
+  | `R 0.0.0.0:4096:127.0.0.1:4096` | `port 4096 on BUILD_VM_HOST, open to its network → 127.0.0.1:4096 here` |
+  | `R 9000:build.lan:22` | `localhost:9000 on BUILD_VM_HOST → build.lan:22, reached from here` |
+  | `D 1080` | `SOCKS proxy at localhost:1080 here, out through BUILD_VM_HOST` |
+  | `D 0.0.0.0:1080` | `SOCKS proxy at port 1080 here, open to your network, out through BUILD_VM_HOST` |
+  | `L [::1]:8080:[::1]:80` | `localhost:8080 here → [::1]:80 on BUILD_VM_HOST` |
+
+- They start after login, off the UI thread, and again after a reconnect (the
+  tab's current set; see the card below).
 - One that cannot listen (port taken, server refuses) is named in the status
   line (`fwd failed: L 8080 (…)`, `Warn`) and the session stays; active ones
   show as `fwd L 8080, D 1080`.
 - A connection through a forward whose target is down closes only that
-  connection.
+  connection and names the forward once in the status line
+  (`fwd L 8080: target refused`, `Warn`), however many connections fail. The
+  full reason (`127.0.0.1:4096 refused on BUILD_VM_HOST`, or SSH.NET's message)
+  is in the tooltip and the card. A later connection that succeeds clears it.
+  The signal is SSH.NET's: `RequestReceived` comes before the channel opens, so
+  it clears, and (with patch `fkshh.5`) an open failure raises `Exception` with
+  the server's reason, so it sets again at once. No timer.
+- **The Forwards card** (tab menu `Forwards…`, connected SSH tabs only; spec
+  2026-11-30) opens over the tab, one row per forward in the tab's current set:
+  its sentence, its state (`listening`, `failed: <reason>`,
+  `target refused HH:mm:ss`, `not connected`), `Open in browser` for `L`
+  (`http://localhost:<port>/` through `LinkOpener`) and `Remove`. The Add row
+  takes a direction (`a port here → the server side`,
+  `a port on the server → this side`, `SOCKS proxy here`), a port and a target
+  (prefilled `127.0.0.1:<port>`, hidden for SOCKS), or a whole OpenSSH line in
+  an advanced box (when not empty it wins); the line and its sentence show
+  before `Add`. Add and Remove act on the connected client at once and the
+  status line follows. The tab's set is what a reconnect restarts, including
+  Duplicate Tab's copy; it belongs to the tab until `Save to session`, which is
+  offered only for a tab opened from a saved session and only while the set
+  differs, and replaces only that session's `forwards` in `sessions.json`
+  (every other field and session stays as on disk). Closing the tab without
+  saving loses the changes; the card says `changes are for this tab only`
+  while they differ. At most 32; a second forward on the same bind and port on
+  the same side (L/D here, R on the server) is refused with
+  `already forwarded: <display>`. While the tab is not connected the rows say
+  `not connected` and Add and Remove are disabled. Switching tabs closes the
+  card. The form is kept showing the tab's set after a disconnect: a manual
+  Connect starts what the form shows (an edit there wins), while an automatic
+  retry restarts the tab's set.
 
 ### 3.6 Connect at startup
 

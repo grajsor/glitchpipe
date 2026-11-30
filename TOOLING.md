@@ -141,7 +141,9 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   that refused forwarding cannot open one; fkshh.3 holds a dynamic forward's
   first server bytes until the SOCKS reply is on the wire; fkshh.4 bounds
   forwarded reads at 32 KiB, refuses a server channel with packet size 0, and
-  runs forwarded channels on their own threads). Changing the patch
+  runs forwarded channels on their own threads; fkshh.5 raises the server's
+  open-failure reason for a direct-tcpip channel, so a refused forward target
+  is reported). Changing the patch
   means a new package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
   NuGet caches by id and version. When the script packs, it also writes
@@ -200,10 +202,10 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   (`NETSDK1244`); that is expected. If the bug is fixed in a runtime pack
   update, drop the property and republish, keeping in mind that the cheap
   manifest fix would leave two or three DLLs beside the exe.
-- The folder then holds exactly one file, `Ssh.App.exe` (78.3 MiB on
-  2026-11-29, compressed; 178.4 MiB without compression).
+- The folder then holds exactly one file, `Ssh.App.exe` (78.4 MiB on
+  2026-11-30, compressed; 178.4 MiB without compression).
 - **Single-file compression, measured 2026-11-29:** kept. The exe is
-  82,137,994 bytes (78.3 MiB) in the final build (82,136,976 when measured)
+  82,202,195 bytes (78.4 MiB) in the final build (82,136,976 when measured)
   against 187,035,010 bytes (178.4 MiB) plain, 56.1
   % smaller. The bundle extracts the same 470 files (175,511,563 bytes); its
   ten largest are System.Private.CoreLib.dll 17.4 MiB,
@@ -336,7 +338,7 @@ picked path.
 
 ### Gate timings
 
-`.\build.ps1 -Acceptance -Full` with 131 acceptance and 612 unit/live tests,
+`.\build.ps1 -Acceptance -Full` with 142 acceptance and 645 unit/live tests,
 hands off. Add a row when a machine or the fixture changes, so the times
 compare like with like. The totals are `build.ps1`'s phase table. The overlap
 column is the `tests (overlap)` phase where it was recorded, otherwise the

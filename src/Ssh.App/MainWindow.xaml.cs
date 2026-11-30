@@ -22,6 +22,8 @@ public partial class MainWindow : Window
     private readonly Overlay _drawer;
     private readonly SessionDrawer _drawerContent;
     private Overlay? _settingsCard;
+    private Overlay? _forwardsCard;
+    private ForwardsCard? _forwardsContent;
     private SettingsPage? _settingsContent;
     private Overlay? _importSheet;
     private ImportSheet? _importContent;
@@ -522,6 +524,7 @@ public partial class MainWindow : Window
     {
         CloseDrawer();
         _settingsCard?.Close();
+        _forwardsCard?.Close();
         foreach (SessionView tab in Tabs)
         {
             tab.IsActive = ReferenceEquals(tab, view);
@@ -966,6 +969,38 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>The tab menu's Forwards…: the connected tab's live set, over that tab.</summary>
+    private void OpenForwards(SessionView view)
+    {
+        _openingOverlay = true;
+        try
+        {
+            _forwardsCard?.Close();
+            var content = new ForwardsCard(view);
+            var card = new Overlay(this, ContentArea, content, OverlayKind.Card) { Shortcuts = HandleAppKey };
+            card.Closed += OnOverlayClosed;
+            card.Closed += () => RememberCloseReason(card);
+            card.Closed += () =>
+            {
+                content.Detach();
+                if (ReferenceEquals(_forwardsCard, card))
+                {
+                    _forwardsCard = null;
+                    _forwardsContent = null;
+                }
+            };
+            content.CloseRequested += () => card.Close();
+            _forwardsCard = card;
+            _forwardsContent = content;
+            card.Open();
+            content.Open();
+        }
+        finally
+        {
+            _openingOverlay = false;
+        }
+    }
+
     private void OpenImport()
     {
         _openingOverlay = true;
@@ -1065,6 +1100,7 @@ public partial class MainWindow : Window
         bool paste = view?.IsConnected == true && view.TerminalShowing;
         bool selectAll = view?.TerminalShowing == true;
         bool find = view?.TerminalShowing == true;
+        bool forwards = view?.HasForwardsMenu == true;
         bool reset = view?.TerminalShowing == true;
         bool tab = view is not null;
 
@@ -1072,9 +1108,10 @@ public partial class MainWindow : Window
         Show(TabMenuPaste, paste);
         Show(TabMenuSelectAll, selectAll);
         Show(TabMenuFind, find);
+        Show(TabMenuForwards, forwards);
         Show(TabMenuReset, reset);
-        Show(TabMenuSeparator1, (copy || paste || selectAll || find) && reset);
-        Show(TabMenuSeparator2, copy || paste || selectAll || find || reset);
+        Show(TabMenuSeparator1, (copy || paste || selectAll || find || forwards) && reset);
+        Show(TabMenuSeparator2, copy || paste || selectAll || find || forwards || reset);
         Show(TabMenuDuplicate, tab);
         Show(TabMenuClose, tab);
     }
@@ -1105,6 +1142,14 @@ public partial class MainWindow : Window
     private void TabMenuSelectAll_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.SelectAllFromMenu();
 
     private void TabMenuFind_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.OpenFind();
+
+    private void TabMenuForwards_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewFromMenu(sender) is { HasForwardsMenu: true } view)
+        {
+            OpenForwards(view);
+        }
+    }
 
     private void TabMenuReset_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.ResetScreen();
 
@@ -1291,6 +1336,7 @@ public partial class MainWindow : Window
     {
         CloseDrawer();
         _settingsCard?.Close();
+        _forwardsCard?.Close();
         int connected = Tabs.Count(tab => tab.IsConnected);
         if (connected > 0 && !_closeConfirmed)
         {

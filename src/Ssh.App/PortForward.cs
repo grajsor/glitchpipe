@@ -22,6 +22,43 @@ public sealed record PortForward(ForwardKind Kind, string BindHost, int BindPort
     /// <summary>Short form for the status line; a non-default bind is kept: <c>L 0.0.0.0:8080</c>.</summary>
     public string Display => $"{Kind.ToString()[0]} {BindPart()}{BindPort}";
 
+    /// <summary>
+    /// The line as ssh(1) writes it: a loopback bind is left out, as the form's
+    /// compact lines are. <see cref="ToString"/> keeps the bind for a canonical
+    /// round trip.
+    /// </summary>
+    public string ToLine() => Kind == ForwardKind.Dynamic
+        ? $"D {BindPart()}{BindPort}"
+        : $"{Kind.ToString()[0]} {BindPart()}{BindPort}:{Bracket(Host)}:{HostPort}";
+
+    /// <summary>
+    /// The forward in plain words (spec 1), naming the server the way it is
+    /// typed in the session. "here" is this machine.
+    /// </summary>
+    public string Describe(string server)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        bool loopbackBind = IsLoopback(BindHost);
+        string bind = loopbackBind ? $"localhost:{BindPort}" : $"port {BindPort}";
+        string exposure = loopbackBind
+            ? string.Empty
+            : Kind == ForwardKind.Remote ? ", open to its network" : ", open to your network";
+        if (Kind == ForwardKind.Dynamic)
+        {
+            return $"SOCKS proxy at {bind} here{exposure}, out through {server}";
+        }
+
+        string target = $"{Bracket(Host)}:{HostPort}";
+        bool targetHere = IsLoopback(Host);
+        return Kind == ForwardKind.Local
+            ? targetHere
+                ? $"{bind} here{exposure} → {target} on {server}"
+                : $"{bind} here{exposure} → {target}, reached from {server}"
+            : targetHere
+                ? $"{bind} on {server}{exposure} → {target} here"
+                : $"{bind} on {server}{exposure} → {target}, reached from here";
+    }
+
     /// <summary>True for 127.0.0.0/8, ::1 and localhost; everything else is exposed.</summary>
     public static bool IsLoopback(string bindHost)
     {

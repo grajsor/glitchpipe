@@ -318,6 +318,13 @@
                                                      automation:AutomationProperties.Name="Port forwards"
                                                      automation:AutomationProperties.AutomationId="ForwardsField" />
                                         </DockPanel>
+                                        <TextBlock x:Name="ForwardsReadback"
+                                                   Margin="0,0,0,4"
+                                                   Foreground="{StaticResource Dim}"
+                                                   FontSize="11"
+                                                   TextWrapping="Wrap"
+                                                   Visibility="Collapsed"
+                                                   automation:AutomationProperties.AutomationId="ForwardsReadback" />
                                         <TextBlock x:Name="ForwardsExposure"
                                                    Margin="0,0,0,4"
                                                    Foreground="{StaticResource Warn}"

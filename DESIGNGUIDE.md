@@ -1344,7 +1344,7 @@ follows sections 1–13.
 
 | # | Area | Decision |
 |---|---|---|
-| 1 | Terminal keys | Inside the terminal every key goes to the remote, including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`. Copy is at once, as SecureCRT: a double-click or `Shift`+click copies a word, a drag what it selected, `Ctrl+Shift+C` the selection; a right press with the marked text still on screen copies it and clears the marker, and the next press pastes; paste is a plain right-click (by default), `Shift`+right-click, `Ctrl+Shift+V` or `Shift+Insert`, bracketed when the remote asked for it, and a multi-line paste opens the paste box (16.6). |
+| 1 | Terminal keys | Inside the terminal every key goes to the remote, including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`. Copy is at once, as SecureCRT: a double-click or `Shift`+click copies a word, a drag what it selected, `Ctrl+Shift+C` the selection; a right press with the marked text still on screen copies it and clears the marker, and the next press pastes; paste is a plain right-click (by default), `Shift`+right-click, `Ctrl+Shift+V` or `Shift+Insert`, bracketed when the remote asked for it, and a multi-line paste opens the paste box (16.7). |
 | 2 | Terminal colours | The ANSI palette from section 3.8, not design tokens; 256-colour and 24-bit escapes pass through unchanged. |
 | 3 | Tab pills | Header pills per 6.2 with a state word (`connecting`, `asks`, `retrying`, `closed`, `failed`); a tab linked to a saved session shows its name before it connects, and `new` is only for an empty tab; names shrink with `…`; the trailing `+` is an action, not a view. Colour reinforces the word, never replaces it. A pill title shrinks evenly with the strip from 120 px to 40 px and a truncated one scrolls on hover (8); past the 40 px floor the strip scrolls sideways with no scroll bar (wheel and scroll-into-view only) and `+` stays visible. A pill can be dragged to reorder; the others slide aside in 150 ms (none with reduced motion). A connected SSH tab has a 10 px status mark 4 px from the pill's left edge and 4 px before its title: an `Ok` checkmark while quiet, an `Acc` exclamation point when the tab is not active and remote output reached its normal screen. The shapes and colours say the state without depending on hue. |
 | 4 | Questions | Asked in the header bar over the tab pills (16.5), never in a system dialog, with **Cancel** as the default. The one native dialog is the unknown host-key prompt, Yes/No with **No** as the default. Changed host keys never prompt. |
@@ -1375,7 +1375,9 @@ appears, and is cleared and collapsed whenever the bar closes.
 
 The `▾` button left of the strip is the window's one tab menu (7.12); it acts
 on the active tab, is in the header's Tab order, and Escape closes it and
-returns the keyboard to the terminal. `Settings` and `Sessions` are header
+returns the keyboard to the terminal. Its items, only those that apply:
+`Copy`, `Paste`, `Select All`, `Find…`, `Forwards…` (a connected SSH tab),
+`Reset Screen and Scrollback`, `Duplicate Tab`, `Close Tab`. `Settings` and `Sessions` are header
 pills (6.2) in the fixed right cluster,
 before the caption buttons; the one whose page is shown is the active pill,
 and then no tab pill is. The `>_ ssh` corner is the drawer's button: it shows
@@ -1447,7 +1449,9 @@ saved sessions are the drawer's (16.3).
   64 px field and a `Dim` hint of the default, `empty: 30 s`; `compression`, a
   combo whose first item names the default, `default (off)`; `proxy`, `proxy
   password`, `jump host`), `FORWARDING` (`forwards`, a multi-line field of at
-  least three lines; `X11 display`; `forward agent` (then `every key in the
+  least three lines, with each valid line's sentence in `Dim` just under it
+  and the `exposed beyond this machine: …` warning `Warn` below that; `X11
+  display`; `forward agent` (then `every key in the
 agent`, enabled only with it, and both only while Settings' **Allow agent
 forwarding** is on — the disabled form says `agent forwarding is off in
 Settings`); `delegate kerberos
@@ -1575,7 +1579,35 @@ passphrase prompt uses the same row: the label, a hidden password field,
 `save password` only where saving is allowed, `Connect` and `×`; the
 connect form stays hidden behind a `Dim` target and `Edit Session`.
 
-### 16.6 The paste box
+### 16.6 The Forwards card
+
+`Forwards…` in the tab menu opens a 650 px card over the tab (7.6): title
+`Forwards` in `Bright`, then one row per forward of the tab's current set —
+its sentence in `Fg`, its state to the right in `Dim` (`listening`,
+`not connected`), `Bad` (`failed: <reason>`) or `Warn`
+(`target refused HH:mm:ss · <reason>`), then `Open in browser` (L forwards only; opens
+`http://localhost:<port>/`) and `Remove`. There is no zebra and no row
+selection; a forward that cannot start shows its reason from `ForwardError`.
+
+A `Line` rule and `ADD` section heading separate the add row: `direction` (a
+combo: `a port here → the server side`, `a port on the server → this side`,
+`SOCKS proxy here`), `port and target` (the target prefilled
+`127.0.0.1:<port>` until edited, hidden for SOCKS), `or a line` (a whole
+OpenSSH line; when not empty it wins over the fields). Under them the line as
+OpenSSH writes it and its sentence, 11 px `Dim`, appear before `Add`; a refused
+value shows its reason in 11 px `Bad`. The footer holds
+`changes are for this tab only` in `Dim` and `Save to session` on the left
+(when the tab is linked and the set differs), `Close` and `Add` (the default)
+on the right. While the tab is not connected the rows say `not connected`, and
+the fields, `Add` and `Remove` are disabled. Escape or a click outside closes
+it and returns the keyboard to the terminal; switching tabs closes it too. The
+port field has the focus when it opens. The number of forwards is capped at 32;
+adding a second forward on the same bind and port on the same side (L/D here,
+R on the server) is refused with `already forwarded: <display>`. After a
+disconnect the form shows the tab's set, and a manual Connect starts what the
+form shows.
+
+### 16.7 The paste box
 
 A paste with a line break opens a 560 px card at the pointer (top left for a
 keyboard paste): `paste 3 lines · edit if you like, then Paste (Ctrl+Enter)`
@@ -1584,7 +1616,7 @@ in 12 px `Dim`, the text in a multi-line field (3 to about 12 lines), then
 window, so it can sit over the native terminal; Escape, a click in the
 terminal, another tab or the window losing focus cancel it.
 
-### 16.7 Do not
+### 16.8 Do not
 
 - Do not show a password or passphrase in a list, a table or a message, and do
   not offer to store a passphrase.
