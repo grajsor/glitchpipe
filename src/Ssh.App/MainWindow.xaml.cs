@@ -413,17 +413,27 @@ public partial class MainWindow : Window
             return;
         }
 
-        var starts = new List<Task>();
+        // Prepare every terminal while its tab is selected; only then select the
+        // first tab and start the connects together (PLAN.md 3.6).
+        var pending = new List<(SessionView View, SavedSession Session)>();
         foreach (SavedSession session in startup)
         {
             if (AddTab() is { } view)
             {
-                SavedSession started = session;
-                starts.Add(StartupTabAsync(view, started));
+                try
+                {
+                    await view.PrepareTerminalAsync();
+                    pending.Add((view, session));
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
+                {
+                    view.ShowStartupError($"terminal could not start: {ex.Message}");
+                }
             }
         }
 
         SelectTab(Tabs[0]);
+        var starts = pending.Select(pair => StartupTabAsync(pair.View, pair.Session)).ToList();
         await Task.WhenAll(starts);
 
         static async Task StartupTabAsync(SessionView view, SavedSession session)
@@ -443,7 +453,9 @@ public partial class MainWindow : Window
     /// <summary>One tab per command-line target, in order; startup sessions are skipped.</summary>
     private async Task OpenCommandTargetsAsync()
     {
-        var starts = new List<Task>();
+        // Prepare every terminal while its tab is selected; only then select the
+        // first tab and start the connects together (PLAN.md 3.6).
+        var pending = new List<(SessionView View, SavedSession Session)>();
         foreach (CommandTarget target in _commandTargets)
         {
             if (AddTab(focusTarget: target.Error is not null) is not { } view)
@@ -465,7 +477,15 @@ public partial class MainWindow : Window
                 Auth = SavedSessionAuth.Key,
                 Terminal = TerminalTypes.Default,
             };
-            starts.Add(StartupTabAsync(view, session));
+            try
+            {
+                await view.PrepareTerminalAsync();
+                pending.Add((view, session));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
+            {
+                view.ShowStartupError($"terminal could not start: {ex.Message}");
+            }
         }
 
         if (Tabs.Count > 0)
@@ -473,6 +493,7 @@ public partial class MainWindow : Window
             SelectTab(Tabs[0]);
         }
 
+        var starts = pending.Select(pair => StartupTabAsync(pair.View, pair.Session)).ToList();
         await Task.WhenAll(starts);
 
         static async Task StartupTabAsync(SessionView view, SavedSession session)

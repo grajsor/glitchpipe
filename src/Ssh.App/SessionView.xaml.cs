@@ -2325,7 +2325,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         try
         {
-            await EnsureTerminalAsync();
+            await PrepareTerminalAsync();
             ApplyTerminalFont();
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or COMException or TimeoutException)
@@ -3008,8 +3008,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         KeyRow.Visibility = key ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private async Task EnsureTerminalAsync()
+    /// <summary>Starts the native terminal; call it while the tab is selected, so a background startup tab can load it.</summary>
+    internal async Task PrepareTerminalAsync()
     {
+        ShowTerminalSurface();
         if (_terminal is not null)
         {
             return;

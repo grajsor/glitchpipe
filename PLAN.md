@@ -383,9 +383,13 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 ### 3.6 Connect at startup
 
 `connect at startup` is a session field. When the app starts, each such
-session opens in its own tab, in folder and name order, and connects; the tabs
-are created first and their connections start concurrently, so a slow host
-does not hold the others. A tab that needs the user (no saved password, a
+session opens in its own tab, in folder and name order: each tab is selected
+while its native terminal is prepared (a terminal created while its tab is in
+the background never gets WPF's `Loaded`), then the first tab is selected and
+all connections start concurrently, so a slow host does not hold the others.
+Command-line targets are opened the same way. A background terminal created
+without that preparation fails after 15 s with `terminal could not start`; see
+the measurement in `UI-REDO-STAGE-2-FIXES-RESULT.md` (2026-11-30). A tab that needs the user (no saved password, a
 passphrase, an unknown host key, `login as`) asks in that tab and waits; the
 others carry on. An unknown host key is still a modal message box, so those
 questions come one at a time. With none, the connection dialog opens over the empty state. **With positional

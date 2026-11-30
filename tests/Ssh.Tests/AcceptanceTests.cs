@@ -4910,6 +4910,48 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Background_startup_tabs_connect()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "a-key", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "b-key", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "both startup tabs");
+
+        // Negative window: past the 15 s terminal deadline, before selecting the
+        // background tab (a selection would let its terminal load and hide the bug).
+        var settle = Stopwatch.StartNew();
+        while (settle.Elapsed < TimeSpan.FromSeconds(16))
+        {
+            if (app.Pills()[1].Current.ItemStatus.Contains("failed", StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            await Task.Delay(100);
+        }
+
+        Assert.IsFalse(
+            app.Pills()[1].Current.ItemStatus.Contains("failed", StringComparison.Ordinal),
+            "the background startup tab connects without being selected");
+        foreach (AutomationElement pill in app.Pills())
+        {
+            AppDriver.Click(pill);
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                $"the tab '{pill.Current.Name}' connects");
+        }
+    }
+    [TestMethod]
     public async Task Startup_sessions_connect_in_their_own_tabs()
     {
         // Known host key, so no prompt; one key session, one password session
