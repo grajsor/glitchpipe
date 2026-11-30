@@ -75,6 +75,7 @@ public partial class ConnectDialog : Window
         _owner.LocationChanged -= OnOwnerChanged;
         FormHost.Content = null;
         _owner.IsEnabled = true;
+        _owner.Activate();
         Close();
     }
 

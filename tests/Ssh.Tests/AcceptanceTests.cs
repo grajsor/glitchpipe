@@ -1749,12 +1749,14 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog at start");
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+        Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state");
 
-        await app.ChordAsync(0x54, ctrl: true, shift: true); // Ctrl+Shift+T
-        await WaitChordAsync(app, () => app.Find("ConnectDialog") is not null, "the chord opened the dialog");
-        Assert.AreEqual(0, app.Pills().Length, "no tab is made before Connect");
-        app.Invoke("CancelDialogButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed again");
+        // Ctrl+Shift+O toggles the drawer: an app key handled through the
+        // attached-thread key state, no OS input.
+        await app.ChordAsync(0x4F, ctrl: true, shift: true);
+        await WaitChordAsync(app, () => app.IsShown("SessionDrawer"), "the chord opened the drawer");
+        await app.ChordAsync(0x4F, ctrl: true, shift: true);
+        await WaitChordAsync(app, () => !app.IsShown("SessionDrawer"), "the chord closed the drawer");
     }
 
     /// <summary>A chord's wait, with what the chord saw in the timeout.</summary>

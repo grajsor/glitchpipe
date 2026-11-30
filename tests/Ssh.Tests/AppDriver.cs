@@ -440,7 +440,17 @@ internal sealed class AppDriver : IAsyncDisposable
                 .GetAwaiter().GetResult();
         }
 
-        ((InvokePattern)Get(automationId).GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        var element = Get(automationId);
+        ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+
+        // With saved sessions + is the drawer launcher; a test that asked for a
+        // new tab wants the form, which is the drawer's New Session.
+        if (automationId == "NewTabButton" && IsShown("SessionDrawer") && Find("DrawerNewSession") is { } newSession)
+        {
+            ((InvokePattern)newSession.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            WaitAsync(() => IsShown("ConnectDialog"), TimeSpan.FromSeconds(10), "the dialog from New Session")
+                .GetAwaiter().GetResult();
+        }
     }
 
     public bool IsShown(string automationId) => Find(automationId) is { } element && !element.Current.IsOffscreen;
