@@ -2624,10 +2624,155 @@ public sealed partial class AcceptanceTests
         await app.OpenSavedAsync("pw");
         await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the prompt bar");
         await app.KeyAsync(0x1B);
-        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after Escape");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the form after Escape");
         Assert.IsFalse(app.IsShown("PromptSecret"), "the bar is hidden");
         Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value, "the field is empty");
         Assert.AreEqual("not connected", app.Text("StatusLine"));
+    }
+
+    [TestMethod]
+    public async Task Connect_from_the_dialog_adds_the_tab_and_closes_it()
+    {
+        await using var relay = new TcpRelay(2222, holdUpstream: true);
+        string[] hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ');
+        File.WriteAllText(
+            Path.Combine(_directory, "known_hosts"),
+            $"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+        await using AppDriver app = await StartAsync();
+        AutomationElement? dialog = null;
+        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the dialog at start");
+
+        app.SetValue("TargetField", $"sshtest@127.0.0.1:{relay.Port}");
+        app.SetValue("PortField", relay.Port.ToString(CultureInfo.InvariantCulture));
+        app.SetValue("UserField", "sshtest");
+        app.SelectAuth("key");
+        await app.PickKeyAsync(Out("client_ed25519"));
+        app.Invoke("ConnectButton");
+
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the tab appears at once");
+        await AppDriver.WaitAsync(
+            () => app.Find("ConnectDialog") is not null && app.IsShown("CancelConnectButton"),
+            Short,
+            "the dialog stays with its busy line while connecting");
+        relay.Release();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal) && app.Find("ConnectDialog") is null,
+            Short,
+            "the dialog closes once connected");
+    }
+
+    [TestMethod]
+    public async Task A_failed_connect_keeps_the_dialog_and_cancel_removes_the_tab()
+    {
+        await using AppDriver app = await StartAsync();
+        AutomationElement? dialog = null;
+        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the dialog at start");
+
+        app.SetValue("TargetField", Modern);
+        app.SetValue("PortField", "2222");
+        app.SetValue("UserField", "sshtest");
+        app.SelectAuth("password");
+        app.SetValue("PasswordField", "definitely-wrong");
+        app.Invoke("ConnectButton");
+
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the tab appears for the attempt");
+        await AppDriver.WaitAsync(
+            () => app.Find("ConnectDialog") is not null &&
+                app.Text("MessageLine").StartsWith("authentication failed", StringComparison.Ordinal),
+            Short,
+            "the dialog keeps the failure");
+        StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "failed", "the pill says the connect failed");
+
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "Cancel removes the tab it added");
+        Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state");
+    }
+
+    [TestMethod]
+    public async Task Cancel_keeps_an_ended_tab()
+    {
+        await using AppDriver app = await StartAsync();
+        AutomationElement? dialog = null;
+        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the dialog at start");
+        await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+        Assert.AreEqual(1, app.Pills().Length);
+
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("exit");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
+        app.Invoke("StatusEditSession");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog from Edit Session");
+        app.SetValue("PortField", "1");
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(
+            () => app.Text("MessageLine").Length > 0 && app.Find("ConnectDialog") is not null,
+            Short,
+            "the failed connect keeps the dialog");
+
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+        Assert.AreEqual(1, app.Pills().Length, "the ended tab is not removed with the dialog");
+    }
+
+    [TestMethod]
+    public async Task An_ended_tab_keeps_its_terminal_and_offers_reconnect()
+    {
+        await using AppDriver app = await StartAsync();
+        AutomationElement? dialog = null;
+        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the dialog at start");
+        await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("echo kept-$((6*7))");
+        await page.WaitForAsync("kept-42");
+
+        await page.RunAsync("exit");
+        await AppDriver.WaitAsync(
+            () => app.IsShown("StatusReconnect") && app.Find("ConnectDialog") is null,
+            Short,
+            "the ended tab's Reconnect and no dialog");
+        Assert.IsTrue(app.IsShown("StatusEditSession"), "Edit Session is offered");
+        StringAssert.Contains(page.Text(), "kept-42", "the terminal keeps its output");
+        Assert.AreEqual(1, app.Pills().Length, "the tab stays");
+
+        app.Invoke("StatusReconnect");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "Reconnect reconnects in the same tab");
+        Assert.AreEqual(1, app.Pills().Length, "the same tab, no new pill");
+    }
+
+    [TestMethod]
+    public async Task A_background_tab_ending_opens_no_dialog()
+    {
+        await using AppDriver app = await StartAsync();
+        AutomationElement? dialog = null;
+        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the dialog at start");
+        await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+
+        app.Invoke("NewTabButton");
+        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the second tab's dialog");
+        await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "two connected tabs");
+        Term second = await app.ActiveTerminalAsync();
+
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the first tab active");
+        Term first = await app.ActiveTerminalAsync();
+        await second.RunAsync("exit");
+
+        await AppDriver.WaitAsync(
+            () => AppDriver.PillText(app.Pills()[1]).Contains("closed", StringComparison.Ordinal) ||
+                AppDriver.PillText(app.Pills()[1]).Contains("retrying", StringComparison.Ordinal),
+            Short,
+            "the background tab ended");
+        Assert.IsNull(app.Find("ConnectDialog"), "a background tab ending opens no dialog");
+        Assert.IsTrue(app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), "the active tab still shows its session");
+        Assert.AreEqual(app.FocusedHwnd(), first.Hwnd, "the first tab still has the keyboard");
     }
 
     [TestMethod]
@@ -3043,7 +3188,9 @@ public sealed partial class AcceptanceTests
 
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync("exit");
-        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after exit");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
+        app.Invoke("StatusEditSession");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after Edit Session");
         app.SetValue("PasswordField", Password);
         app.Invoke("ConnectButton");
         await AppDriver.WaitAsync(() => app.IsShown("ConfirmAnswer"), Short, "the question after a reconnect");
@@ -3481,7 +3628,7 @@ public sealed partial class AcceptanceTests
 
         // exit is not a loss: the connect screen, no retry.
         await term.RunAsync("exit");
-        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the connect screen after exit");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab Reconnect");
         StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · connection closed");
     }
 
@@ -4047,7 +4194,9 @@ public sealed partial class AcceptanceTests
 
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync("exit");
-        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after exit");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
+        app.Invoke("StatusEditSession");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after Edit Session");
         string line = $"L {edited}:127.0.0.1:2222";
         app.SetValue("ForwardsField", line);
         app.Invoke("ConnectButton");
@@ -4161,8 +4310,8 @@ public sealed partial class AcceptanceTests
 
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync("exit");
-        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after exit");
-        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab Reconnect");
+        app.Invoke("StatusReconnect");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the reconnect");
         string status = app.Text("StatusLine");
         StringAssert.Contains(status, $"fwd L {second}", "the tab's set restarted");

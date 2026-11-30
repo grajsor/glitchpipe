@@ -120,6 +120,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// <summary>The dialog was closed by Escape, × or Cancel; the owner decides what that means.</summary>
     internal event Action? FormCancelled;
 
+    /// <summary>The pending form's Connect: the owner makes the tab, then calls <see cref="StartConnectAsync"/>.</summary>
+    internal event Action? ConnectRequested;
+
+    /// <summary>The pending form's Save succeeded and the dialog closed; no tab was made.</summary>
+    internal event Action? SavedPending;
+
+    /// <summary>True for the form before it becomes a tab.</summary>
+    internal bool IsPending { get; set; }
+
+    /// <summary>True once this tab has had a live session; an ended tab is not discarded by Cancel.</summary>
+    internal bool HasConnected { get; private set; }
+
     // The prompt bar's secret mode (Task 3): the field is never the form's.
     private bool _barSecretOpen;
     private TypedSecretKind _barSecretKind;
@@ -1060,8 +1072,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// (design 10). The fields and handlers stay valid: they are the same
     /// elements, with a different parent.
     /// </summary>
-    internal void ShowForm()
+    private void ShowForm()
     {
+        ShowStatusLinks(false);
         if (_dialog is { } already)
         {
             already.Activate();
@@ -1117,13 +1130,59 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void OnDialogCancelled()
     {
         HideForm();
+        if (!IsConnected && HasConnected && _terminal is not null)
+        {
+            ShowStatusLinks(true);
+        }
+
         FormCancelled?.Invoke();
     }
 
     private void CancelDialog_Click(object sender, RoutedEventArgs e) => _dialog?.RequestCancel();
 
+    /// <summary>An ended tab's status row: Reconnect and Edit Session… (design 10).</summary>
+    private void ShowStatusLinks(bool show) =>
+        StatusLinks.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>The session ended but the surface stays: the status says why and offers the two ways on.</summary>
+    private void ShowEnded(string reason, string badge, Brush brush)
+    {
+        StopReconnect();
+        _awaitingReconnect = true; // the status buttons (and r) may start again
+        SetBadge(badge, brush);
+        SetStatus($"disconnected · {reason}", brush);
+        ShowStatusLinks(true);
+        if (_terminal is not null)
+        {
+            FocusTerminal();
+        }
+    }
+
+    private async void StatusReconnect_Click(object sender, RoutedEventArgs e)
+    {
+        if (_connecting || IsConnected)
+        {
+            return;
+        }
+
+        ShowStatusLinks(false);
+        if (_typedSecret != TypedSecretKind.None)
+        {
+            OnInputWithoutSession("r");
+            return;
+        }
+
+        _awaitingReconnect = true;
+        _lostAt = DateTime.UtcNow;
+        _retryAttempt = 0;
+        await RetryAsync();
+    }
+
+    private void StatusEditSession_Click(object sender, RoutedEventArgs e) => ShowForm();
+
     private void ShowTerminalSurface()
     {
+        ShowStatusLinks(false);
         if (_dialog is null)
         {
             ConnectScreen.Visibility = Visibility.Collapsed;
@@ -1572,12 +1631,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ApplyTerminalFont();
     }
 
-    private void FormSave_Click(object sender, RoutedEventArgs e) => _ = SaveForm(keepPassword: false);
+    private void FormSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (SaveForm(keepPassword: false) && IsPending)
+        {
+            HideForm();
+            SavedPending?.Invoke();
+        }
+    }
 
     private async void FormSaveConnect_Click(object sender, RoutedEventArgs e)
     {
         if (SaveForm(keepPassword: true))
         {
+            if (IsPending)
+            {
+                ConnectRequested?.Invoke();
+                return;
+            }
+
             _ = await ConnectAsync();
         }
     }
@@ -1906,10 +1978,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private async void ConnectButton_Click(object sender, RoutedEventArgs e)
     {
         _connectFromForm = true;
+        if (IsPending)
+        {
+            ConnectRequested?.Invoke();
+            return;
+        }
+
         if (!IsConnected)
         {
             _ = await ConnectAsync();
         }
+    }
+
+    /// <summary>The owner made this view a tab: connect now, the dialog staying open meanwhile.</summary>
+    internal Task StartConnectAsync()
+    {
+        _connectFromForm = true;
+        return ConnectAsync();
     }
 
     private void CancelConnect_Click(object sender, RoutedEventArgs e)
@@ -2369,6 +2454,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         _bridge.Session = session;
         _connected = true;
+        HasConnected = true;
         SetConnecting(false);
         ResetActivity();
         RefreshActivityMark();
@@ -2383,6 +2469,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         AddRecent(target);
         UpdateConnectedStatus();
         TabForwardsChanged?.Invoke();
+        HideForm();
         FocusTerminal();
         // What a lost connection must ask for before it can retry (PLAN.md 3.7).
         _typedSecret = auth.Passphrase is not null
@@ -2590,7 +2677,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (text.StartsWith("connected · rdp", StringComparison.Ordinal))
         {
             _connected = true;
+            HasConnected = true;
             _connecting = false;
+            HideForm();
             ResetActivity();
             RefreshActivityMark();
             ConnectButton.IsEnabled = true;
@@ -2698,7 +2787,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         SetStatus($"disconnected · {end.Message}", end.Failed ? BadBrush : DimBrush);
-        ShowConnectScreen();
+        _awaitingReconnect = true;
+        ShowStatusLinks(true);
         DisposeRdpTunnel();
         DisposeRdpView();
         if (refused && saveRefused && refusedSession is not null && !_connectFromForm)
@@ -2712,7 +2802,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             PromptSave.IsChecked = saveRefused;
             return;
         }
-        AfterFailure();
     }
 
     /// <summary>
@@ -4044,12 +4133,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
             bool localFailure = reason.StartsWith("terminal handler failed:", StringComparison.Ordinal) ||
                 reason.StartsWith("cannot send to the server:", StringComparison.Ordinal);
-            SetBadge(localFailure ? "failed" : "closed", localFailure ? BadBrush : DimBrush);
-            SetStatus(
-                $"disconnected · {reason}",
+            ShowEnded(
+                reason,
+                localFailure ? "failed" : "closed",
                 !localFailure && reason.Contains("closed", StringComparison.OrdinalIgnoreCase) ? DimBrush : BadBrush);
-            ShowConnectScreen();
-            AfterFailure();
+            ShowMessage(string.Empty, "Dim");
         });
     }
 
@@ -4073,6 +4161,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _connectFromForm = false;
         _lostAt = DateTime.UtcNow;
         _retryAttempt = 0;
+        ShowStatusLinks(true);
         SetBadge(
             _typedSecret != TypedSecretKind.None ? "closed" : "retrying",
             _typedSecret != TypedSecretKind.None ? BadBrush : AccBrush);
@@ -4123,17 +4212,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             // Refused (auth, host key): another try would only fail again.
             StopReconnect();
             _bridge.Show($"[reconnect refused: {why}]\r\n");
-            SetBadge("failed", BadBrush);
-            ShowConnectScreen();
-            ShowMessage(why, "Bad");
+            ShowEnded(why, "failed", BadBrush);
             return;
         }
 
         if (DateTime.UtcNow - _lostAt >= RetryGiveUp)
         {
             _bridge.Show($"[could not reconnect for {Describe(RetryGiveUp)}: {why} · press r to retry]\r\n");
-            SetBadge("closed", BadBrush);
-            SetStatus($"disconnected · {why} · press r to reconnect", BadBrush);
+            ShowEnded(why, "closed", BadBrush);
             return; // waits for r
         }
 
@@ -4162,7 +4248,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 StopReconnect();
                 SetBadge("closed", DimBrush);
-                ShowConnectScreen();
+                ShowStatusLinks(true);
                 AfterFailure();
             }
             else if (text is "r" or "R" && _typedSecret != TypedSecretKind.None)

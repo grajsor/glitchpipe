@@ -631,6 +631,25 @@
                         automation:AutomationProperties.AutomationId="PromptCancel"
                         Click="PromptCancel_Click" />
             </StackPanel>
+            <StackPanel x:Name="StatusLinks"
+                        Grid.Column="1"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                <Button x:Name="StatusReconnect"
+                        Content="Reconnect"
+                        Style="{StaticResource Button.Small}"
+                        Click="StatusReconnect_Click"
+                        automation:AutomationProperties.Name="Reconnect"
+                        automation:AutomationProperties.AutomationId="StatusReconnect" />
+                <Button x:Name="StatusEditSession"
+                        Content="Edit Session…"
+                        Style="{StaticResource Button.Small}"
+                        Margin="6,0,0,0"
+                        Click="StatusEditSession_Click"
+                        automation:AutomationProperties.Name="Edit Session"
+                        automation:AutomationProperties.AutomationId="StatusEditSession" />
+            </StackPanel>
             <Button x:Name="CancelConnectButton"
                     Grid.Column="1"
                     Content="Cancel"

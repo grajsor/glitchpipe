@@ -361,8 +361,17 @@ internal sealed class AppDriver : IAsyncDisposable
     public Task WaitFocusAsync(string automationId, string what) =>
         WaitAsync(() => Find(automationId)?.Current.HasKeyboardFocus == true, TimeSpan.FromSeconds(5), what);
 
-    public void SetValue(string automationId, string value) =>
+    public void SetValue(string automationId, string value)
+    {
+        if (Find(automationId) is null && IsShown("StatusEditSession"))
+        {
+            Invoke("StatusEditSession");
+            WaitAsync(() => Find(automationId) is not null, TimeSpan.FromSeconds(10), $"{automationId} in the reopened form")
+                .GetAwaiter().GetResult();
+        }
+
         ((ValuePattern)Get(automationId).GetCurrentPattern(ValuePattern.Pattern)).SetValue(value);
+    }
 
     public string Value(string automationId) =>
         ((ValuePattern)Get(automationId).GetCurrentPattern(ValuePattern.Pattern)).Current.Value;
@@ -379,8 +388,18 @@ internal sealed class AppDriver : IAsyncDisposable
         return selected.Length > 0 ? selected[0].Current.Name : string.Empty;
     }
 
-    public void Invoke(string automationId) =>
+    public void Invoke(string automationId)
+    {
+        if (automationId == "ConnectButton" && Find(automationId) is null && IsShown("StatusEditSession") &&
+            Find("StatusEditSession") is { } edit)
+        {
+            ((InvokePattern)edit.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            WaitAsync(() => Find(automationId) is not null, TimeSpan.FromSeconds(10), "the form after Edit Session")
+                .GetAwaiter().GetResult();
+        }
+
         ((InvokePattern)Get(automationId).GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+    }
 
     public bool IsShown(string automationId) => Find(automationId) is { } element && !element.Current.IsOffscreen;
 
@@ -1281,6 +1300,12 @@ internal sealed class AppDriver : IAsyncDisposable
         long began = AppDriver.CountTime ? Stopwatch.GetTimestamp() : 0;
         try
         {
+            if (Find("ConnectButton") is null && IsShown("StatusEditSession"))
+            {
+                Invoke("StatusEditSession");
+                await WaitAsync(() => Find("ConnectButton") is not null, TimeSpan.FromSeconds(10), "the form after Edit Session");
+            }
+
             string before = Text("MessageLine");
             Invoke("ConnectButton");
             var watch = Stopwatch.StartNew();
@@ -1415,12 +1440,12 @@ internal sealed class AppDriver : IAsyncDisposable
         return Task.Delay(30);
     }
 
-    /// <summary>Ends the active tab's session the way a user does: `exit` in the shell, then the connect screen.</summary>
+    /// <summary>Ends the active tab's session the way a user does: `exit` in the shell, then the ended tab's links.</summary>
     public async Task ExitAsync()
     {
         Term term = await ActiveTerminalAsync();
         await term.RunAsync("exit");
-        await WaitAsync(() => IsShown("ConnectButton"), TimeSpan.FromSeconds(10), "the connect screen after exit");
+        await WaitAsync(() => IsShown("StatusReconnect"), TimeSpan.FromSeconds(10), "the ended tab's Reconnect");
     }
 
     /// <summary>
@@ -2280,6 +2305,14 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>The drawer is up: the saved sessions are reachable.</summary>
     public async Task ShowDrawerAsync()
     {
+        // The form's dialog is modal: a test that wants the drawer dismisses it
+        // the way a person would, with the form's Cancel.
+        if (Find("ConnectDialog") is not null)
+        {
+            Invoke("CancelDialogButton");
+            await WaitAsync(() => Find("ConnectDialog") is null, TimeSpan.FromSeconds(10), "the dialog closed for the drawer");
+        }
+
         for (int attempt = 0; attempt < 4; attempt++)
         {
             if (!IsShown("SessionDrawer"))

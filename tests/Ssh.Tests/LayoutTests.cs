@@ -161,6 +161,59 @@ public sealed class LayoutTests
     private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
 
     [TestMethod]
+    public async Task Cancel_adds_no_tab()
+    {
+        await using AppDriver app = await StartEmptyAsync();
+        AutomationElement? dialog = null;
+        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the dialog at start");
+
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+        Assert.AreEqual(0, app.Pills().Length, "no tab pill after Cancel");
+        Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state");
+
+        app.Invoke("EmptyNewConnection");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog from New Connection");
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the second dialog closed");
+        Assert.AreEqual(0, app.Pills().Length, "still no tab pill");
+    }
+
+    [TestMethod]
+    public async Task Plus_opens_the_launcher_or_the_dialog()
+    {
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the launcher drawer");
+        await AppDriver.WaitAsync(
+            () => app.Find("DrawerFilter")?.Current.HasKeyboardFocus == true,
+            Short,
+            "the drawer filter's focus");
+        Assert.AreEqual(0, app.Pills().Length, "the launcher adds no tab");
+
+        app.Invoke("DrawerNewSession");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog from New Session");
+        Assert.AreEqual(0, app.Pills().Length, "New Session adds no tab");
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """{"version":4,"folders":[],"sessions":[]}""");
+        app.Invoke("NewTabButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog from + with no saved sessions");
+        Assert.AreEqual(0, app.Pills().Length, "+ adds no tab before Connect");
+    }
+
+    [TestMethod]
+    public async Task Edit_opens_the_dialog_filled_in()
+    {
+        await using AppDriver app = await StartAsync();
+        await app.EditSavedAsync("WinCI-PF");
+
+        Assert.AreEqual("CI / WinCI-PF", app.Text("ConnectDialogTitle"), "the dialog's title");
+        Assert.AreEqual("test", app.Value("UserField"), "the session's user");
+        Assert.AreEqual(0, app.Pills().Length, "Edit adds no tab");
+    }
+
+    [TestMethod]
     public async Task The_ssh_form_lines_up()
     {
         await using AppDriver app = await StartAsync();

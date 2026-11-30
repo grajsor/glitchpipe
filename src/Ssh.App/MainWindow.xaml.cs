@@ -495,6 +495,23 @@ public partial class MainWindow : Window
     {
         CloseDrawer();
         var view = new SessionView { OwnerWindow = this };
+        RegisterTab(view);
+
+        if (launcher)
+        {
+            OpenDrawerLauncher(view);
+        }
+        else if (focusTarget)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, view.FocusTarget);
+        }
+
+        return view;
+    }
+
+    /// <summary>A view becomes a tab: its pill, its host, selected, and the empty state goes.</summary>
+    private void RegisterTab(SessionView view)
+    {
         Tabs.Add(view);
         TabInfos.Add(new TabInfo(view));
         TabHostsGrid.Children.Add(view);
@@ -508,17 +525,19 @@ public partial class MainWindow : Window
         SelectTab(view);
         RequestStripLayout();
         ShowEmptyState();
+    }
 
-        if (launcher)
+    /// <summary>Tabs appear on Connect: the pending form's view becomes a tab, then connects.</summary>
+    private void PromotePending(SessionView view)
+    {
+        if (!ReferenceEquals(_pendingView, view))
         {
-            OpenDrawerLauncher(view);
-        }
-        else if (focusTarget)
-        {
-            Dispatcher.BeginInvoke(DispatcherPriority.Input, view.FocusTarget);
+            return;
         }
 
-        return view;
+        _pendingView = null;
+        view.IsPending = false;
+        RegisterTab(view);
     }
 
     /// <summary>No tabs: the quiet empty state with the two ways back in (design 10).</summary>
@@ -557,9 +576,44 @@ public partial class MainWindow : Window
 
     private SessionView NewPendingView()
     {
-        var view = new SessionView { OwnerWindow = this };
-        view.FormCancelled += ShowEmptyState;
+        var view = new SessionView { OwnerWindow = this, IsPending = true };
+        view.FormCancelled += () => OnFormCancelled(view);
+        view.ConnectRequested += () => OnPendingConnect(view);
+        view.SavedPending += () =>
+        {
+            if (ReferenceEquals(_pendingView, view))
+            {
+                _pendingView = null;
+            }
+
+            ShowEmptyState();
+        };
         return view;
+    }
+
+    /// <summary>
+    /// Cancel closes the dialog. A tab this dialog added but never connected
+    /// goes with it; an ended tab (it has connected before) stays.
+    /// </summary>
+    private void OnFormCancelled(SessionView view)
+    {
+        if (!view.IsPending && !view.HasConnected && Tabs.Contains(view))
+        {
+            RemoveTab(view);
+        }
+
+        ShowEmptyState();
+    }
+
+    private async void OnPendingConnect(SessionView view)
+    {
+        if (!ReferenceEquals(_pendingView, view))
+        {
+            return;
+        }
+
+        PromotePending(view);
+        await view.StartConnectAsync();
     }
 
     private void EmptyNewConnection_Click(object sender, RoutedEventArgs e) => OpenNewConnection(null);
@@ -650,7 +704,7 @@ public partial class MainWindow : Window
 
         if (Tabs.Count == 0)
         {
-            AddTab(focusTarget: true, launcher: true);
+            ShowEmptyState();
             return;
         }
 
@@ -855,11 +909,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private void NewTab_Click(object sender, RoutedEventArgs e) => AddTab(focusTarget: true, launcher: true);
+    private void NewTab_Click(object sender, RoutedEventArgs e) => OpenLauncherOrDialog();
 
     private async void OpenSavedSession(SavedSession session)
     {
-        if ((_active is { IsNewTab: true } ? _active : AddTab()) is not { } view)
+        if (AddTab() is not { } view)
         {
             return;
         }
@@ -1293,7 +1347,7 @@ public partial class MainWindow : Window
 
         if (shift && e.Key == Key.T)
         {
-            AddTab(focusTarget: true, launcher: true);
+            OpenLauncherOrDialog();
             e.Handled = true;
             return true;
         }
