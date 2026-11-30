@@ -729,8 +729,7 @@ public sealed partial class AcceptanceTests
         {
             if (i > 0)
             {
-                app.Invoke("NewTabButton");
-                await AppDriver.WaitAsync(() => app.Pills().Length == i + 1, Short, $"tab {i + 1}");
+                await app.OpenNewConnectionAsync();
             }
 
             _ = i % 2 == 0
@@ -774,11 +773,16 @@ public sealed partial class AcceptanceTests
         await WaitActiveAsync(app, pages[0]);
         Assert.IsTrue(await pages[0].ContainsAsync("\n~\n"), "vim is still there");
 
-        // The + pill opens and shows a new tab; middle-click asks before
-        // closing a connected one.
+        // The + pill opens the dialog, not a sixth tab; middle-click asks
+        // before closing a connected one.
         app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 6, Short, "the new-connection dialog");
-        Assert.AreEqual("new tab", app.Pills()[5].Current.Name);
+        await AppDriver.WaitAsync(
+            () => app.Find("ConnectDialog") is not null && app.Pills().Length == 5,
+            Short,
+            "the new-connection dialog with five tabs");
+        Assert.AreEqual("new connection", app.Text("ConnectDialogTitle"), "the dialog title");
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
         // (The pill's close button and menu are in
         // Connected_tab_is_all_terminal_and_tab_completes; middle-click
         // and Ctrl+Shift+W need real input. Closing the window is below.)
@@ -1750,6 +1754,21 @@ public sealed partial class AcceptanceTests
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
         Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state");
+
+        // Ctrl+Shift+T opens the dialog from the empty state.
+        await app.ChordAsync(0x54, ctrl: true, shift: true);
+        await WaitChordAsync(app, () => app.Find("ConnectDialog") is not null, "the chord opened the dialog");
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+
+        // A connected tab: Ctrl+Shift+W asks in the header; Cancel keeps it.
+        app.Invoke("EmptyNewConnection");
+        await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+        await app.ChordAsync(0x57, ctrl: true, shift: true);
+        await WaitChordAsync(app, () => app.IsShown("ConfirmText"), "the chord asked to close the tab");
+        Assert.AreEqual("close this session?", app.Text("ConfirmText"), "the close question");
+        app.ConfirmCancel();
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Cancel keeps the tab");
 
         // Ctrl+Shift+O toggles the drawer: an app key handled through the
         // attached-thread key state, no OS input.
@@ -2874,6 +2893,17 @@ public sealed partial class AcceptanceTests
             Short,
             "Reconnect reconnects in the same tab");
         Assert.AreEqual(1, app.Pills().Length, "the same tab, no new pill");
+
+        // r after exit reconnects in the same tab, as after a loss.
+        Term reconnected = await app.ActiveTerminalAsync();
+        await reconnected.RunAsync("exit");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab again");
+        await reconnected.TypeAsync("r");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "r reconnects after exit");
+        Assert.AreEqual(1, app.Pills().Length, "still the same tab");
     }
 
     [TestMethod]
@@ -5711,8 +5741,8 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    private static readonly string[] StartedTabOrder = [$"sshtest@{FixtureHost.Address} tab", "tab-b tab", "new tab"];
-    private static readonly string[] TabOrderAfterDragging = ["tab-b tab", "new tab", $"sshtest@{FixtureHost.Address} tab"];
+    private static readonly string[] StartedTabOrder = [$"sshtest@{FixtureHost.Address} tab", "tab-b tab", "tab-c tab"];
+    private static readonly string[] TabOrderAfterDragging = ["tab-b tab", "tab-c tab", $"sshtest@{FixtureHost.Address} tab"];
     private static readonly string[] TabOrderAfterClosing = [$"sshtest@{FixtureHost.Address} tab", "tab-b tab"];
 
     /// <summary>
@@ -5798,15 +5828,23 @@ public sealed partial class AcceptanceTests
             await second.RunAsync("echo tab-b");
             await second.WaitForAsync("tab-b");
 
-            app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 3, Short, "the new-connection dialog");
-        await AppDriver.WaitAsync(
+            await app.OpenNewConnectionAsync();
+            app.SetValue("TargetField", Modern);
+            app.SelectAuth("password");
+            app.SetValue("PasswordField", Password);
+            app.SetValue("FormName", "tab-c");
+            app.Invoke("SaveSessionButton");
+            await app.WaitSavedAsync("tab-c");
+            await app.EditSavedAsync("tab-c");
+            app.SetValue("PasswordField", Password);
+            StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+            await AppDriver.WaitAsync(
                 () => string.Join("|", app.PillNames()) == string.Join("|", StartedTabOrder),
                 Short,
                 "the three pills' names");
             string[] names = app.PillNames();
             CollectionAssert.AreEqual(StartedTabOrder, names, $"after the third tab: [{string.Join(" | ", names)}]");
-            Assert.AreEqual("not connected", app.Text("StatusLine"), "the new tab is the active one");
+            StringAssert.StartsWith(app.Text("StatusLine"), "connected", "the third tab is the active one");
 
             // Posted mouse input needs the app's own window in front; a real
             // press would activate it, a posted one cannot.
@@ -5835,7 +5873,7 @@ public sealed partial class AcceptanceTests
                 "the dragged pill to land last");
             names = app.PillNames();
             CollectionAssert.AreEqual(TabOrderAfterDragging, names, $"after the past-the-end drag: [{string.Join(" | ", names)}]");
-            Assert.AreEqual("not connected", app.Text("StatusLine"), "the drag did not select a tab");
+            StringAssert.StartsWith(app.Text("StatusLine"), "connected", "the drag did not select a tab");
 
             // A click, then the hand moves along the strip with no button held
             // (on its way to Settings, say): nothing is dragged. Once the
@@ -5859,6 +5897,8 @@ public sealed partial class AcceptanceTests
             AppDriver.Click(app.Pills()[1]);
             await Task.Delay(200);
             AppDriver.Click(app.CloseTabButtons()[1]);
+            Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+            app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the middle tab to close");
             Term shown = await VisibleTerminalAsync(app, "the tab after closing");
             Assert.IsTrue(await shown.ContainsAsync("tab-a"), "closing picked the tab now at the same index");
@@ -5884,9 +5924,14 @@ public sealed partial class AcceptanceTests
             bool heldDrag = false;
             for (int attempt = 1; attempt <= 3 && !heldDrag; attempt++)
             {
-                app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null || app.Pills().Length == 3, Short, "the new-connection dialog");
-        app.BringToFront();
+                if (app.Pills().Length < 3)
+                {
+                    await app.OpenNewConnectionAsync();
+                    await app.ConnectAsync(Modern, password: Password);
+                    await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "the third tab again");
+                }
+
+                app.BringToFront();
                 await Task.Delay(200);
                 Rect held = app.Pills()[0].Current.BoundingRectangle;
                 Rect end = app.Pills()[2].Current.BoundingRectangle;
@@ -5909,6 +5954,12 @@ public sealed partial class AcceptanceTests
                         }
 
                         AppDriver.Click(app.CloseTabButtons()[2]);
+                        if (app.IsShown("ConfirmCancelButton"))
+                        {
+                            Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+                            app.ConfirmYes();
+                        }
+
                         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the third tab to close mid-drag");
                     });
                 Assert.IsFalse(app.HasExited, "closing a tab mid-drag ended the app");
@@ -7645,7 +7696,9 @@ public sealed partial class AcceptanceTests
                 break;
             }
 
-            if (app.IsShown("ConnectButton") && message.Length > 0 && pill.EndsWith("failed", StringComparison.Ordinal))
+            if (app.IsShown("StatusReconnect") &&
+                status.StartsWith("disconnected · ", StringComparison.Ordinal) &&
+                pill.EndsWith("failed", StringComparison.Ordinal))
             {
                 ended = true;
                 break;
@@ -7835,10 +7888,10 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(status.StartsWith("reconnecting", StringComparison.Ordinal),
             $"the tab was still on 'reconnecting' at the deadline; trace:\n{trace}");
         Assert.IsTrue(portClosed, $"the tunnel port {tunnelPort} is closed after the tab ended; trace:\n{trace}");
-        Assert.IsTrue(app.IsShown("ConnectButton"), $"the connect screen is back; trace:\n{trace}");
+        Assert.IsTrue(app.IsShown("StatusReconnect"), $"the ended tab links are back; trace:\n{trace}");
         Assert.IsTrue(pill.EndsWith("failed", StringComparison.Ordinal),
             $"the drop is a failure; pill '{pill}', trace:\n{trace}");
-        StringAssert.StartsWith(message, "jump host modern: ");
+        StringAssert.Contains(status, "jump host modern: ", "the jump is named in the status");
         Assert.IsTrue(disconnects <= 1, $"the control reports the dead tunnel at most once; trace:\n{trace}");
         Assert.IsFalse(app.HasExited, "the app is still up");
     }
