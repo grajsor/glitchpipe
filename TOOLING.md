@@ -141,7 +141,9 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   that refused forwarding cannot open one; fkshh.3 holds a dynamic forward's
   first server bytes until the SOCKS reply is on the wire; fkshh.4 bounds
   forwarded reads at 32 KiB, refuses a server channel with packet size 0, and
-  runs forwarded channels on their own threads). Changing the patch
+  runs forwarded channels on their own threads; fkshh.5 raises the server's
+  open-failure reason for a direct-tcpip channel, so a refused forward target
+  is reported). Changing the patch
   means a new package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
   NuGet caches by id and version. When the script packs, it also writes

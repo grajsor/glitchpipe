@@ -105,6 +105,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     private bool _connecting;
+    private bool _forwardsUpdatePending;
     private CancellationTokenSource? _connectCancel;
     private bool _passphraseMode;
     private bool _disposed;
@@ -1594,6 +1595,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             live.DataReceived -= _bridge.Output;
             live.Closed -= OnSessionClosed;
+            live.ForwardsChanged -= OnForwardsChanged;
         }
 
         _connectCancel?.Cancel();
@@ -2106,6 +2108,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         _session = session;
+        session.ForwardsChanged += OnForwardsChanged;
         _bridge.Session = session;
         _connected = true;
         SetConnecting(false);
@@ -3757,6 +3760,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
             Session? session = _session;
             _session = null;
+            if (session is not null)
+            {
+                session.ForwardsChanged -= OnForwardsChanged;
+            }
+
             _bridge.Session = null;
             _connected = false;
             ResetActivity();
@@ -3967,6 +3975,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         string warnings =
             (session.RefusedEnvironment.Count > 0 ? $" · env not accepted: {string.Join(", ", session.RefusedEnvironment)}" : string.Empty) +
             (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +
+            string.Concat(session.Forwards
+                .Where(forward => forward.Status == ForwardStatus.Refused)
+                .Select(forward => $" · fwd {forward.Forward.Display}: target refused")) +
             (session.ExposedForwards.Count > 0 ? $" · exposed beyond this machine: {string.Join(", ", session.ExposedForwards)}" : string.Empty) +
             (session.AgentForwarded && session.AgentForwardedAllKeys ? " · agent forwarded · every key" : string.Empty) +
             (_agentOffInSettings ? " · agent forwarding off in settings" : string.Empty) +
@@ -3986,13 +3997,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         string visible =
             $"connected{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
             $"{hostKey} {ShortFingerprint(session.HostKeyFingerprint)} · {session.TerminalType} · {_columns}×{_rows}{details}";
+        string refusalReasons = string.Concat(session.Forwards
+            .Where(forward => forward.Status == ForwardStatus.Refused)
+            .Select(forward => $" · fwd {forward.Forward.Display}: target refused ({forward.Reason})"));
         string full =
             $"connected{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
-            $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}{details}";
+            $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}{details}{refusalReasons}";
         Brush brush = warnings.Length > 0 || _forwardAgentAsked || _x11Asked is not null || _delegationAsked
             ? WarnBrush
             : DimBrush;
         SetStatus(visible, brush, full);
+    }
+
+    /// <summary>One rebuild per burst of refusals: a browser opens many connections at once.</summary>
+    private void OnForwardsChanged()
+    {
+        if (_disposed || _forwardsUpdatePending)
+        {
+            return;
+        }
+
+        _forwardsUpdatePending = true;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+        {
+            _forwardsUpdatePending = false;
+            UpdateConnectedStatus();
+        });
     }
 
     /// <summary>SHA256: plus four fingerprint characters, an ellipsis and the last three.</summary>

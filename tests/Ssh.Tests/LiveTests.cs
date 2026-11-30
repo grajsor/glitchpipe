@@ -658,6 +658,88 @@ public sealed class LiveTests
         }
     }
 
+    [TestMethod]
+    public async Task A_refused_target_is_named_and_cleared_by_a_good_connection()
+    {
+        int refusedPort = FreePort();
+        Assert.IsTrue(PortForward.TryParse($"L {refusedPort}:127.0.0.1:1", out PortForward? refused), "the forward parses");
+        (Session session, _) = await OpenWithOptionsAsync(new ConnectOptions { Forwards = [refused] });
+        await using (session)
+        {
+            Assert.AreEqual(1, session.Forwards.Count);
+            Assert.AreEqual(ForwardStatus.Listening, session.Forwards[0].Status);
+
+            using (var client = new TcpClient())
+            {
+                await client.ConnectAsync(System.Net.IPAddress.Loopback, refusedPort);
+                await AppDriver.WaitAsync(
+                    () => session.Forwards is [{ Status: ForwardStatus.Refused, Reason.Length: > 0 }],
+                    TimeSpan.FromSeconds(10),
+                    "the refused target");
+            }
+
+            Assert.IsTrue(session.RemoveForward(refused), "the refused forward is removed");
+            int goodPort = FreePort();
+            Assert.IsTrue(PortForward.TryParse($"L {goodPort}:127.0.0.1:{ModernPort}", out PortForward? good), "the good forward parses");
+            Assert.IsNull(session.AddForward(good), "adding the good forward succeeds");
+            using (var client = new TcpClient())
+            {
+                await client.ConnectAsync(System.Net.IPAddress.Loopback, goodPort);
+                StringAssert.StartsWith(await ReadLineAsync(client.GetStream()), "SSH-2.0-OpenSSH", "through the added forward");
+            }
+
+            await AppDriver.WaitAsync(
+                () => session.Forwards is [{ Status: ForwardStatus.Listening }],
+                TimeSpan.FromSeconds(10),
+                "the good connection to clear the refusal");
+        }
+    }
+
+    [TestMethod]
+    public async Task Many_refused_connections_name_the_forward_once()
+    {
+        int refusedPort = FreePort();
+        Assert.IsTrue(PortForward.TryParse($"L {refusedPort}:127.0.0.1:1", out PortForward? refused), "the forward parses");
+        (Session session, _) = await OpenWithOptionsAsync(new ConnectOptions { Forwards = [refused] });
+        await using (session)
+        {
+            Assert.AreEqual(1, session.Forwards.Count);
+            var clients = new List<TcpClient>();
+            try
+            {
+                for (int i = 0; i < 20; i++)
+                {
+                    var client = new TcpClient();
+                    await client.ConnectAsync(System.Net.IPAddress.Loopback, refusedPort);
+                    clients.Add(client);
+                }
+
+                Task<bool>[] closed = [.. clients.Select(async client =>
+                {
+                    try
+                    {
+                        byte[] one = new byte[1];
+                        return await client.GetStream().ReadAsync(one).AsTask().WaitAsync(TimeSpan.FromSeconds(10)) == 0;
+                    }
+                    catch (Exception ex) when (ex is IOException or SocketException or TimeoutException)
+                    {
+                        return true;
+                    }
+                })];
+                Assert.IsTrue((await Task.WhenAll(closed)).All(closedNow => closedNow), "every refused connection was closed");
+                Assert.AreEqual(1, session.Forwards.Count, "one entry for the forward");
+                Assert.AreEqual(ForwardStatus.Refused, session.Forwards[0].Status);
+            }
+            finally
+            {
+                foreach (TcpClient client in clients)
+                {
+                    client.Dispose();
+                }
+            }
+        }
+    }
+
     // Proxies (PLAN.md 3.8). SOCKS goes through this app's own dynamic forward
     // from a first session; HTTP through HttpConnectProxy. Both end at the
     // fixture's sshd, whose host key is still checked under the target's name.

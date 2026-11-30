@@ -150,7 +150,9 @@ forwarding request opens the gate before any later message; a dynamic
 forward's channel holds the server's first bytes until the SOCKS reply is
 written; fkshh.4 bounds a forwarded channel's reads at 32 KiB, refuses a
 server channel with packet size 0, and runs forwarded channels on their own
-threads), as package `SSH.NET 2026.0.1-fkshh.4`, the only source for SSH.NET
+threads; fkshh.5 raises the server's open-failure reason for a direct-tcpip
+channel, so a forward can report a refused target), as package
+`SSH.NET 2026.0.1-fkshh.5`, the only source for SSH.NET
 (`nuget.config`). The patch is written to be offered upstream; what upstream
 takes leaves it.
 

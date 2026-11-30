@@ -3731,6 +3731,73 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_forward_whose_target_refuses_says_so()
+    {
+        int refusedPort = FreePort();
+        await using AppDriver app = await StartAsync();
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardsField"), Short, "the advanced options");
+        app.SetValue("ForwardsField", $"L {refusedPort}:127.0.0.1:1");
+
+        string status = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+        StringAssert.Contains(status, $"fwd L {refusedPort}", "the forward is listening");
+
+        using (var client = new TcpClient())
+        {
+            await client.ConnectAsync(System.Net.IPAddress.Loopback, refusedPort);
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").Contains($"fwd L {refusedPort}: target refused", StringComparison.Ordinal),
+                Short,
+                "the refusal in the status line");
+        }
+
+        var clients = new List<TcpClient>();
+        try
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                var client = new TcpClient();
+                await client.ConnectAsync(System.Net.IPAddress.Loopback, refusedPort);
+                clients.Add(client);
+            }
+
+            Task<bool>[] closed = [.. clients.Select(async client =>
+            {
+                try
+                {
+                    byte[] one = new byte[1];
+                    return await client.GetStream().ReadAsync(one).AsTask().WaitAsync(TimeSpan.FromSeconds(10)) == 0;
+                }
+                catch (Exception ex) when (ex is IOException or SocketException or TimeoutException)
+                {
+                    return true;
+                }
+            })];
+            Assert.IsTrue((await Task.WhenAll(closed)).All(closedNow => closedNow), "every refused connection was closed");
+        }
+        finally
+        {
+            foreach (TcpClient client in clients)
+            {
+                client.Dispose();
+            }
+        }
+
+        string line = app.Text("StatusLine");
+        int at = line.IndexOf($"fwd L {refusedPort}: target refused", StringComparison.Ordinal);
+        Assert.IsTrue(at >= 0, line);
+        Assert.AreEqual(-1, line.IndexOf($"fwd L {refusedPort}: target refused", at + 1, StringComparison.Ordinal), "named once, not once per connection");
+        StringAssert.Contains(app.Get("StatusLine").Current.HelpText, ": target refused (", "the full reason is in the tooltip");
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    [TestMethod]
     public async Task The_form_reads_each_forward_back()
     {
         await using AppDriver app = await StartAsync();

@@ -32,7 +32,7 @@ index 0000000..c450b2a
 +    }
 +}
 diff --git a/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs b/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
-index d14e027..f5df7e0 100644
+index d14e027..67f0c01 100644
 --- a/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
 +++ b/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
 @@ -1,4 +1,5 @@
@@ -42,7 +42,7 @@ index d14e027..f5df7e0 100644
  using System.Net;
  using System.Net.Sockets;
  using System.Threading;
-@@ -18,10 +19,12 @@ internal sealed class ChannelDirectTcpip : ClientChannel, IChannelDirectTcpip
+@@ -18,10 +19,13 @@ internal sealed class ChannelDirectTcpip : ClientChannel, IChannelDirectTcpip
      {
          private readonly Lock _socketLock = new Lock();
          private readonly ILogger _logger;
@@ -52,10 +52,11 @@ index d14e027..f5df7e0 100644
          private IForwardedPort _forwardedPort;
          private Socket _socket;
 +        private bool _holdData;
++        private string _openFailure = string.Empty;
  
          /// <summary>
          /// Initializes a new instance of the <see cref="ChannelDirectTcpip"/> class.
-@@ -47,7 +50,7 @@ public override ChannelTypes ChannelType
+@@ -47,7 +51,7 @@ public override ChannelTypes ChannelType
              get { return ChannelTypes.DirectTcpip; }
          }
  
@@ -64,7 +65,7 @@ index d14e027..f5df7e0 100644
          {
              if (IsOpen)
              {
-@@ -59,6 +62,7 @@ public void Open(string remoteHost, uint port, IForwardedPort forwardedPort, Soc
+@@ -59,6 +63,7 @@ public void Open(string remoteHost, uint port, IForwardedPort forwardedPort, Soc
                  throw new SshException("Session is not connected.");
              }
  
@@ -72,7 +73,25 @@ index d14e027..f5df7e0 100644
              _socket = socket;
              _forwardedPort = forwardedPort;
              _forwardedPort.Closing += ForwardedPort_Closing;
-@@ -89,6 +93,24 @@ private void ForwardedPort_Closing(object sender, EventArgs eventArgs)
+@@ -71,8 +76,16 @@ public void Open(string remoteHost, uint port, IForwardedPort forwardedPort, Soc
+                                                LocalPacketSize,
+                                                new DirectTcpipChannelInfo(remoteHost, port, ep.Address.ToString(), (uint)ep.Port)));
+ 
+-            // Wait for channel to open
++            // Wait for channel to open. The server signals an open failure by
++            // setting the handle without opening the channel; raise the reason
++            // it sent so a forward can report the refused target.
+             WaitOnHandle(_channelOpen);
++            if (!IsOpen)
++            {
++                throw new SshException(string.IsNullOrEmpty(_openFailure)
++                    ? "the server refused to open the forwarded channel"
++                    : _openFailure);
++            }
+         }
+ 
+         /// <summary>
+@@ -89,6 +102,24 @@ private void ForwardedPort_Closing(object sender, EventArgs eventArgs)
              CloseSocket();
          }
  
@@ -97,7 +116,7 @@ index d14e027..f5df7e0 100644
          /// <summary>
          /// Binds channel to remote host.
          /// </summary>
-@@ -100,7 +122,7 @@ public void Bind()
+@@ -100,7 +131,7 @@ public void Bind()
                  return;
              }
  
@@ -106,7 +125,7 @@ index d14e027..f5df7e0 100644
  
              SocketAbstraction.ReadContinuous(_socket, buffer, 0, buffer.Length, SendData);
  
-@@ -198,15 +220,25 @@ protected override void OnData(ArraySegment<byte> data)
+@@ -198,15 +229,25 @@ protected override void OnData(ArraySegment<byte> data)
          {
              base.OnData(data);
  
@@ -136,6 +155,14 @@ index d14e027..f5df7e0 100644
 +            {
 +                SocketAbstraction.Send(_socket, data, offset, count);
              }
+         }
+ 
+@@ -225,6 +266,7 @@ protected override void OnOpenConfirmation(uint remoteChannelNumber, uint initia
+ 
+         protected override void OnOpenFailure(uint reasonCode, string description, string language)
+         {
++            _openFailure = description;
+             _ = _channelOpen.Set();
          }
  
 diff --git a/src/Renci.SshNet/Channels/ChannelForwardedTcpip.cs b/src/Renci.SshNet/Channels/ChannelForwardedTcpip.cs
@@ -1450,14 +1477,14 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/version.json b/version.json
-index 47fd8a1..7cd115e 100644
+index 47fd8a1..ecdd63a 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.4",
++  "version": "2026.0.1-fkshh.5",
    "assemblyVersion": {
      "precision": "revision"
    },

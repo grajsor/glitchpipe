@@ -167,6 +167,8 @@ public sealed partial class Session : IAsyncDisposable
     private const uint CellPixelHeight = 17;
 
     private readonly Lock _gate = new();
+    private readonly Lock _forwardsGate = new();
+    private readonly List<ForwardRuntime> _forwardRuntimes = [];
     private SshClient? _client;
     private ShellStream? _shell;
     private List<PrivateKeyFile>? _keyFiles;
@@ -251,14 +253,40 @@ public sealed partial class Session : IAsyncDisposable
     /// <summary>The session's environment variables the server did not accept.</summary>
     public IReadOnlyList<string> RefusedEnvironment { get; private set; } = [];
 
+    /// <summary>
+    /// The session's forwards, one entry per configured line, in the order
+    /// they started. A snapshot; safe to read from any thread.
+    /// </summary>
+    public IReadOnlyList<ForwardState> Forwards
+    {
+        get
+        {
+            lock (_forwardsGate)
+            {
+                return [.. _forwardRuntimes.Select(runtime =>
+                    new ForwardState(runtime.Forward, runtime.Status, runtime.Reason, runtime.RefusedAt))];
+            }
+        }
+    }
+
+    /// <summary>Raised on any thread after a forward starts, stops, refuses or recovers.</summary>
+    public event Action? ForwardsChanged;
+
     /// <summary>The forwards that are listening, short form (<c>L 8080</c>).</summary>
-    public IReadOnlyList<string> ActiveForwards { get; private set; } = [];
+    public IReadOnlyList<string> ActiveForwards =>
+        [.. Forwards.Where(forward => forward.Status is ForwardStatus.Listening or ForwardStatus.Refused)
+            .Select(forward => forward.Forward.Display)];
 
     /// <summary>The forwards that could not start, with the reason.</summary>
-    public IReadOnlyList<string> FailedForwards { get; private set; } = [];
+    public IReadOnlyList<string> FailedForwards =>
+        [.. Forwards.Where(forward => forward.Status == ForwardStatus.Failed)
+            .Select(forward => $"{forward.Forward.Display} ({forward.Reason})")];
 
     /// <summary>Active forwards whose bind is not loopback: the status line must say so.</summary>
-    public IReadOnlyList<string> ExposedForwards { get; private set; } = [];
+    public IReadOnlyList<string> ExposedForwards =>
+        [.. Forwards.Where(forward => forward.Status is ForwardStatus.Listening or ForwardStatus.Refused &&
+                !PortForward.IsLoopback(forward.Forward.BindHost))
+            .Select(forward => forward.Forward.Display)];
 
     private readonly ForwardedChannelBudget _x11Budget = new(16);
 
@@ -1467,54 +1495,229 @@ public sealed partial class Session : IAsyncDisposable
 
     private void StartForwards(SshClient client)
     {
-        var active = new List<string>();
-        var failed = new List<string>();
-        var exposed = new List<string>();
+        var runtimes = new List<ForwardRuntime>(_options.Forwards.Count);
         foreach (PortForward forward in _options.Forwards)
         {
-            ForwardedPort? port = null;
+            var runtime = new ForwardRuntime(forward);
             try
             {
-                port = forward.Kind switch
-                {
-                    ForwardKind.Local => new ForwardedPortLocal(forward.BindHost, (uint)forward.BindPort, forward.Host, (uint)forward.HostPort),
-                    ForwardKind.Remote => new ForwardedPortRemote(forward.BindHost, (uint)forward.BindPort, forward.Host, (uint)forward.HostPort),
-                    _ => new ForwardedPortDynamic(forward.BindHost, (uint)forward.BindPort),
-                };
-
-                // One connection through a forward failing (target down) is not
-                // the forward failing; ssh(1) prints it, here it is dropped.
-                port.Exception += (_, _) => { };
-                client.AddForwardedPort(port);
-                port.Start();
-                active.Add(forward.Display);
-                if (!PortForward.IsLoopback(forward.BindHost))
-                {
-                    exposed.Add(forward.Display);
-                }
+                runtime.Port = CreateForwardedPort(forward);
+                Attach(runtime);
+                client.AddForwardedPort(runtime.Port);
+                runtime.Port.Start();
+                runtime.Status = ForwardStatus.Listening;
             }
             catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException or ArgumentException)
             {
-                failed.Add($"{forward.Display} ({OneLine(ex.Message)})");
-                if (port is not null)
+                runtime.Status = ForwardStatus.Failed;
+                runtime.Reason = OneLine(ex.Message);
+                if (runtime.Port is not null)
                 {
                     try
                     {
-                        client.RemoveForwardedPort(port);
+                        client.RemoveForwardedPort(runtime.Port);
                     }
                     catch (Exception remove) when (remove is SshException or InvalidOperationException or ObjectDisposedException)
                     {
                         // It never started; nothing to undo.
                     }
 
-                    port.Dispose();
+                    runtime.Port.Dispose();
+                    runtime.Port = null;
                 }
+            }
+
+            runtimes.Add(runtime);
+        }
+
+        lock (_forwardsGate)
+        {
+            _forwardRuntimes.Clear();
+            _forwardRuntimes.AddRange(runtimes);
+        }
+
+        ForwardsChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Adds a started forward to the connected session. The caller runs this
+    /// off the UI thread (like <see cref="StartForwards"/>); null means it is
+    /// listening, else the reason it could not start and the set is unchanged.
+    /// </summary>
+    public string? AddForward(PortForward forward)
+    {
+        ArgumentNullException.ThrowIfNull(forward);
+        SshClient? client = _client;
+        if (client is not { IsConnected: true })
+        {
+            return "not connected";
+        }
+
+        lock (_forwardsGate)
+        {
+            if (_forwardRuntimes.Count >= PortForward.MaxForwards)
+            {
+                return $"at most {PortForward.MaxForwards} forwards";
+            }
+
+            if (_forwardRuntimes.Any(runtime =>
+                    string.Equals(runtime.Forward.BindHost, forward.BindHost, StringComparison.OrdinalIgnoreCase) &&
+                    runtime.Forward.BindPort == forward.BindPort))
+            {
+                return $"already forwarded: {forward.Display}";
             }
         }
 
-        ActiveForwards = active;
-        FailedForwards = failed;
-        ExposedForwards = exposed;
+        var runtime = new ForwardRuntime(forward);
+        try
+        {
+            runtime.Port = CreateForwardedPort(forward);
+            Attach(runtime);
+            client.AddForwardedPort(runtime.Port);
+            runtime.Port.Start();
+            runtime.Status = ForwardStatus.Listening;
+        }
+        catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException or ArgumentException)
+        {
+            Detach(client, runtime);
+            return OneLine(ex.Message);
+        }
+
+        lock (_forwardsGate)
+        {
+            _forwardRuntimes.Add(runtime);
+        }
+
+        ForwardsChanged?.Invoke();
+        return null;
+    }
+
+    /// <summary>Stops and forgets a forward; the caller runs this off the UI thread.</summary>
+    public bool RemoveForward(PortForward forward)
+    {
+        ArgumentNullException.ThrowIfNull(forward);
+        ForwardRuntime? runtime;
+        lock (_forwardsGate)
+        {
+            int index = _forwardRuntimes.FindIndex(candidate => candidate.Forward == forward);
+            if (index < 0)
+            {
+                return false;
+            }
+
+            runtime = _forwardRuntimes[index];
+            _forwardRuntimes.RemoveAt(index);
+        }
+
+        StopForward(_client, runtime);
+        ForwardsChanged?.Invoke();
+        return true;
+    }
+
+    private static ForwardedPort CreateForwardedPort(PortForward forward) => forward.Kind switch
+    {
+        ForwardKind.Local => new ForwardedPortLocal(forward.BindHost, (uint)forward.BindPort, forward.Host, (uint)forward.HostPort),
+        ForwardKind.Remote => new ForwardedPortRemote(forward.BindHost, (uint)forward.BindPort, forward.Host, (uint)forward.HostPort),
+        _ => new ForwardedPortDynamic(forward.BindHost, (uint)forward.BindPort),
+    };
+
+    /// <summary>
+    /// The refusal signal (spec 2): RequestReceived comes before the channel
+    /// opens and, with fkshh.5, the server's open failure raises Exception, so
+    /// a good connection clears and a refused one sets it again at once. No
+    /// timer.
+    /// </summary>
+    private void Attach(ForwardRuntime runtime)
+    {
+        runtime.Port!.RequestReceived += (_, _) => ClearRefused(runtime);
+        runtime.Port.Exception += (_, e) => SetRefused(runtime, e.Exception);
+    }
+
+    private void ClearRefused(ForwardRuntime runtime)
+    {
+        bool changed;
+        lock (_forwardsGate)
+        {
+            changed = runtime.Status == ForwardStatus.Refused;
+            if (changed)
+            {
+                runtime.Status = ForwardStatus.Listening;
+                runtime.Reason = string.Empty;
+                runtime.RefusedAt = null;
+            }
+        }
+
+        if (changed)
+        {
+            ForwardsChanged?.Invoke();
+        }
+    }
+
+    private void SetRefused(ForwardRuntime runtime, Exception exception)
+    {
+        string reason = OneLine(exception.Message);
+        lock (_forwardsGate)
+        {
+            runtime.Status = ForwardStatus.Refused;
+            runtime.Reason = reason;
+            runtime.RefusedAt = DateTimeOffset.Now;
+        }
+
+        ForwardsChanged?.Invoke();
+    }
+
+    private static void Detach(SshClient client, ForwardRuntime runtime)
+    {
+        if (runtime.Port is not { } port)
+        {
+            return;
+        }
+
+        runtime.Port = null;
+        try
+        {
+            client.RemoveForwardedPort(port);
+        }
+        catch (Exception ex) when (ex is SshException or InvalidOperationException or ObjectDisposedException or SocketException)
+        {
+            // It never started; nothing to undo.
+        }
+
+        port.Dispose();
+    }
+
+    private static void StopForward(SshClient? client, ForwardRuntime runtime)
+    {
+        if (runtime.Port is not { } port)
+        {
+            return;
+        }
+
+        runtime.Port = null;
+        try
+        {
+            client?.RemoveForwardedPort(port);
+        }
+        catch (Exception ex) when (ex is SshException or InvalidOperationException or ObjectDisposedException or SocketException or IOException)
+        {
+            // The connection is already going away; the port is disposed anyway.
+        }
+
+        port.Dispose();
+    }
+
+    /// <summary>One configured forward and its live port; guarded by <see cref="_forwardsGate"/>.</summary>
+    private sealed class ForwardRuntime(PortForward forward)
+    {
+        public PortForward Forward { get; } = forward;
+
+        public ForwardedPort? Port { get; set; }
+
+        public ForwardStatus Status { get; set; } = ForwardStatus.Failed;
+
+        public string Reason { get; set; } = string.Empty;
+
+        public DateTimeOffset? RefusedAt { get; set; }
     }
 
     /// <summary>Unreachable, timed out or cut off: worth another try. Never a host-key or auth refusal.</summary>
