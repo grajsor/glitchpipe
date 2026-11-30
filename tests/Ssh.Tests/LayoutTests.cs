@@ -255,6 +255,104 @@ public sealed class LayoutTests
     }
 
     [TestMethod]
+    public async Task The_form_lists_its_forwards()
+    {
+        await using AppDriver app = await StartAsync();
+        await EditWithAdvancedAsync(app, "WinCI-PF");
+
+        AutomationElement[] rows = [];
+        await AppDriver.WaitAsync(
+            () => (rows = FormForwardRows(app)).Length == 2,
+            Short,
+            "the form's two forwards");
+        Assert.AreEqual("L 4096:127.0.0.1:4096", rows[0].Current.Name, "the first row is named by its line");
+        Assert.AreEqual("R 0.0.0.0:9000:127.0.0.1:22", rows[1].Current.Name, "the second row is named by its line");
+        Assert.AreEqual(
+            "localhost:4096 here → 127.0.0.1:4096 on BUILD_VM_HOST",
+            RowText(rows[0], 0),
+            "the first row's sentence");
+        Assert.AreEqual("L 4096:127.0.0.1:4096", RowText(rows[0], 1), "the first row's OpenSSH line");
+        Assert.AreEqual(
+            "port 9000 on BUILD_VM_HOST, open to its network → 127.0.0.1:22 here",
+            RowText(rows[1], 0),
+            "the second row's sentence");
+        Assert.AreEqual(
+            "exposed beyond this machine: R 0.0.0.0:9000",
+            app.Text("ForwardsExposure"),
+            "the exposure warning");
+
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+
+        await EditWithAdvancedAsync(app, "pi5.local");
+        await AppDriver.WaitAsync(() => app.IsShown("FormForwardsNone"), Short, "the none line");
+        Assert.AreEqual("none", app.Text("FormForwardsNone"), "a session without forwards says none");
+        Assert.AreEqual(0, FormForwardRows(app).Length, "and lists no row");
+        Assert.IsFalse(app.IsShown("ForwardsExposure"), "and exposes nothing");
+    }
+
+    [TestMethod]
+    public async Task An_unreadable_saved_forward_is_kept()
+    {
+        File.WriteAllText(
+            Path.Combine(_directory, "sessions.json"),
+            JsonSerializer.Serialize(new
+            {
+                version = 4,
+                sessions = new[]
+                {
+                    new
+                    {
+                        name = "broken",
+                        folder = "",
+                        host = "BUILD_VM_HOST",
+                        port = 22,
+                        user = "test",
+                        auth = "password",
+                        terminal = "xterm-256color",
+                        forwards = "L nonsense",
+                    },
+                },
+            }));
+        await using AppDriver app = await StartAsync();
+        await EditWithAdvancedAsync(app, "broken");
+
+        Assert.AreEqual(
+            "forward: L nonsense is not L/R [bind:]port:host:port or D [bind:]port",
+            app.Text("FormForwardsError"),
+            "the parse error in Bad");
+        Assert.IsTrue(app.IsShown("FormForwardsError"), "the error is shown");
+        Assert.IsFalse(app.IsShown("FormForwardsNone"), "an unreadable value is not none");
+        Assert.AreEqual(0, FormForwardRows(app).Length, "an unreadable value lists no row");
+
+        app.Invoke("SaveSessionButton");
+        string saved = string.Empty;
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                saved = File.ReadAllText(Path.Combine(_directory, "sessions.json"));
+                return saved.Contains("\"forwards\": \"L nonsense\"", StringComparison.Ordinal);
+            },
+            Short,
+            "the unreadable value saved unchanged");
+        StringAssert.Contains(saved, "\"forwards\": \"L nonsense\"");
+    }
+
+    /// <summary>The form's forward rows, in order.</summary>
+    internal static AutomationElement[] FormForwardRows(AppDriver app) =>
+        [.. app.Get("FormForwardsList").FindAll(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "FormForwardRow"))
+            .Cast<AutomationElement>()];
+
+    /// <summary>One of a row's two text lines, 0 the sentence and 1 the OpenSSH line.</summary>
+    private static string RowText(AutomationElement row, int index) =>
+        row.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
+            .Cast<AutomationElement>()
+            .ElementAt(index)
+            .Current.Name;
+
+    [TestMethod]
     public async Task The_ssh_form_lines_up()
     {
         await using AppDriver app = await StartAsync();

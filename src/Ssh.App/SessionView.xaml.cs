@@ -171,6 +171,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private uint _rows = 40;
     private SavedSession? _linkedSession;
     private List<PortForward>? _tabForwards;
+    private readonly List<PortForward> _formForwards = [];
+    private string? _formForwardsRaw;
     private string _forwardsBaseline = string.Empty;
     private bool _forwardsBaselineSet;
     private string _titleUser = string.Empty;
@@ -244,7 +246,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         KeyPathField.SelectedIndex = 0;
         TargetField.ItemsSource = _recent;
         TargetField.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, SplitTargetField);
-        TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdateForwardsExposure()));
+        TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => RenderFormForwards()));
         KeyPathField.ItemsSource = _keys;
         ConnectScreen.Visibility = Visibility.Collapsed;
         TerminalCard.Visibility = Visibility.Collapsed;
@@ -450,7 +452,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _linkedSession = linked with { Forwards = text };
         _forwardsBaseline = text;
         _forwardsBaselineSet = true;
-        ForwardsField.Text = text;
         _savedStore.Load();
         RaiseForwardsChanged();
         return null;
@@ -458,20 +459,108 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void RaiseForwardsChanged()
     {
-        SyncForwardsField();
+        SyncFormForwards();
         TabForwardsChanged?.Invoke();
         UpdateConnectedStatus();
     }
 
     /// <summary>The form shows the tab's current set, so a later Connect starts what it displays.</summary>
-    private void SyncForwardsField()
+    private void SyncFormForwards() => SetFormForwards(CurrentForwardsText);
+
+    /// <summary>
+    /// The form's list from a saved value. A value the parse refuses is kept as
+    /// it is, shown as its error, and written back by Save until the list is
+    /// edited (UI redo design 9, stage 3).
+    /// </summary>
+    private void SetFormForwards(string text)
     {
-        string text = CurrentForwardsText;
-        if (ForwardsField.Text != text)
+        _formForwards.Clear();
+        _formForwardsRaw = null;
+        if (PortForward.TryParseAll(text, out IReadOnlyList<PortForward> forwards, out string error))
         {
-            ForwardsField.Text = text;
+            _formForwards.AddRange(forwards);
+            FormForwardsError.Text = string.Empty;
         }
+        else
+        {
+            _formForwardsRaw = text;
+            FormForwardsError.Text = error;
+        }
+
+        RenderFormForwards();
     }
+
+    /// <summary>The form's list: the rows, "none" or the parse error, and the exposure warning.</summary>
+    private void RenderFormForwards()
+    {
+        if (FormForwardsList is null)
+        {
+            return;
+        }
+
+        string server = ForwardsServerName();
+        FormForwardsList.Items.Clear();
+        for (int i = 0; i < _formForwards.Count; i++)
+        {
+            _ = FormForwardsList.Items.Add(FormForwardRowElement(_formForwards[i], server, ruleAbove: i > 0));
+        }
+
+        bool error = FormForwardsError.Text.Length > 0;
+        FormForwardsError.Visibility = error ? Visibility.Visible : Visibility.Collapsed;
+        FormForwardsNone.Visibility = !error && _formForwards.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        string[] exposed = [.. _formForwards
+            .Where(forward => !PortForward.IsLoopback(forward.BindHost))
+            .Select(forward => forward.Display)];
+        ForwardsExposure.Text = exposed.Length == 0 ? string.Empty : $"exposed beyond this machine: {string.Join(", ", exposed)}";
+        ForwardsExposure.Visibility = exposed.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>One form row: the sentence in 13 px Fg over the OpenSSH line in 11 px Dim.</summary>
+    private FormForwardRow FormForwardRowElement(PortForward forward, string server, bool ruleAbove)
+    {
+        var row = new FormForwardRow
+        {
+            Margin = new Thickness(0, 0, 0, 6),
+        };
+        AutomationProperties.SetAutomationId(row, "FormForwardRow");
+        if (ruleAbove)
+        {
+            row.Children.Add(new Border
+            {
+                Height = 1,
+                Background = (Brush)FindResource("Line"),
+                Margin = new Thickness(0, 0, 0, 6),
+            });
+        }
+
+        row.Children.Add(new TextBlock
+        {
+            Text = forward.Describe(server),
+            FontSize = 13,
+            Foreground = (Brush)FindResource("Fg"),
+            TextWrapping = TextWrapping.Wrap,
+        });
+        string line = forward.ToLine();
+        row.Children.Add(new TextBlock
+        {
+            Text = line,
+            FontSize = 11,
+            Foreground = (Brush)FindResource("Dim"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 2, 0, 0),
+        });
+        AutomationProperties.SetName(row, line);
+        return row;
+    }
+
+    /// <summary>A stack panel has no automation element; a layout test reads each row's id and name.</summary>
+    private sealed class FormForwardRow : StackPanel
+    {
+        protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
+    }
+
+    /// <summary>The lines the form would save: the list, or the unreadable saved value it still shows.</summary>
+    private string FormForwardsText => _formForwardsRaw ?? string.Join('\n', _formForwards.Select(forward => forward.ToLine()));
 
     private static string CanonicalForwards(string text) =>
         PortForward.TryParseAll(text, out IReadOnlyList<PortForward> forwards, out _)
@@ -1399,8 +1488,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         KeepAliveField.Text = session.KeepAlive?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
         CompressionCombo.SelectedIndex = session.Compression switch { null => 0, true => 1, false => 2 };
         EnvironmentField.Text = session.Environment;
-        ForwardsField.Text = session.Forwards;
-        UpdateForwardsExposure();
+        SetFormForwards(session.Forwards);
         ProxyField.Text = session.Proxy;
         ProxyPasswordField.Clear();
         ShowJumpChoices(session.Name, session.Jump);
@@ -1558,7 +1646,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             KeepAlive = rdp ? null : FormKeepAlive(),
             Compression = rdp ? null : FormCompression(),
             Environment = rdp ? string.Empty : EnvironmentField.Text,
-            Forwards = rdp ? string.Empty : ForwardsField.Text,
+            Forwards = rdp ? string.Empty : FormForwardsText,
             Proxy = rdp ? string.Empty : ProxyField.Text,
             Jump = FormJump(),
             ForwardAgent = !rdp && ForwardAgentCheck.IsChecked == true,
@@ -2175,7 +2263,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             KeepAlive = FormKeepAlive(),
             Compression = FormCompression(),
             Environment = EnvironmentField.Text,
-            Forwards = ForwardsField.Text,
+            Forwards = FormForwardsText,
             Proxy = ProxyField.Text,
             ForwardAgent = AppSettings.Current.AgentForwarding && ForwardAgentCheck.IsChecked == true,
             ForwardAllAgentKeys = AppSettings.Current.AgentForwarding && ForwardAgentCheck.IsChecked == true && AgentAllKeysCheck.IsChecked == true,
@@ -2201,7 +2289,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             ShowAdvanced(true);
             ShowMessage(forwardError, "Bad");
-            ForwardsField.Focus();
+            EditForwardsButton.Focus();
             return false;
         }
 
@@ -4261,7 +4349,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
             _bridge.Session = null;
             _connected = false;
-            SyncForwardsField();
+            SyncFormForwards();
             TabForwardsChanged?.Invoke();
             ResetActivity();
             RefreshActivityMark();
@@ -4557,33 +4645,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             AgentAllKeysCheck.IsChecked = false;
         }
-    }
-
-    private void ForwardsField_TextChanged(object sender, TextChangedEventArgs e) => UpdateForwardsExposure();
-
-    private void UpdateForwardsExposure()
-    {
-        if (ForwardsExposure is null)
-        {
-            return;
-        }
-
-        if (!PortForward.TryParseAll(ForwardsField.Text, out IReadOnlyList<PortForward> forwards, out _))
-        {
-            ForwardsExposure.Visibility = Visibility.Collapsed;
-            ForwardsReadback.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        string server = ForwardsServerName();
-        ForwardsReadback.Text = string.Join('\n', forwards.Select(forward => forward.Describe(server)));
-        ForwardsReadback.Visibility = forwards.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-
-        string[] exposed = [.. forwards
-            .Where(forward => !PortForward.IsLoopback(forward.BindHost))
-            .Select(forward => forward.Display)];
-        ForwardsExposure.Text = exposed.Length == 0 ? string.Empty : $"exposed beyond this machine: {string.Join(", ", exposed)}";
-        ForwardsExposure.Visibility = exposed.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>The host in the target field, as the sentences name the server.</summary>

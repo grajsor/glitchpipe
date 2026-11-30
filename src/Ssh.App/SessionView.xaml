@@ -318,26 +318,36 @@
 
                                         <TextBlock Text="FORWARDING" Style="{StaticResource SectionHeading}" />
                                         <DockPanel Style="{StaticResource FormRow}">
-                                            <TextBlock Text="forwards" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
-                                            <TextBox x:Name="ForwardsField"
-                                                     Width="{StaticResource LineWidth}"
-                                                     HorizontalAlignment="Left"
-                                                     MinHeight="54"
-                                                     AcceptsReturn="True"
-                                                     VerticalScrollBarVisibility="Auto"
-                                                     TextChanged="ForwardsField_TextChanged"
-                                                     ToolTip="one per line: L 8080:host:80 (local), R 9000:localhost:22 (remote), D 1080 (SOCKS); [bind:] first to listen elsewhere than 127.0.0.1"
-                                                     automation:AutomationProperties.Name="Port forwards"
-                                                     automation:AutomationProperties.AutomationId="ForwardsField" />
+                                            <TextBlock Text="ports" Style="{StaticResource FormLabel}" VerticalAlignment="Top" />
+                                            <StackPanel Width="{StaticResource LineWidth}" HorizontalAlignment="Left">
+                                                <ItemsControl x:Name="FormForwardsList"
+                                                              Focusable="False"
+                                                              automation:AutomationProperties.Name="Port forwards"
+                                                              automation:AutomationProperties.AutomationId="FormForwardsList" />
+                                                <TextBlock x:Name="FormForwardsNone"
+                                                           Text="none"
+                                                           Style="{StaticResource FieldNote}"
+                                                           Margin="0,0,0,0"
+                                                           automation:AutomationProperties.AutomationId="FormForwardsNone" />
+                                                <TextBlock x:Name="FormForwardsError"
+                                                           Style="{StaticResource FieldWarning}"
+                                                           Margin="0,2,0,0"
+                                                           Visibility="Collapsed"
+                                                           automation:AutomationProperties.AutomationId="FormForwardsError" />
+                                                <Button x:Name="EditForwardsButton"
+                                                        Content="Edit forwards…"
+                                                        Style="{StaticResource Button.Small}"
+                                                        HorizontalAlignment="Left"
+                                                        Margin="0,6,0,0"
+                                                        automation:AutomationProperties.Name="Edit forwards"
+                                                        automation:AutomationProperties.AutomationId="EditForwardsButton" />
+                                                <TextBlock x:Name="ForwardsExposure"
+                                                           Style="{StaticResource FieldWarning}"
+                                                           Margin="0,6,0,0"
+                                                           Visibility="Collapsed"
+                                                           automation:AutomationProperties.AutomationId="ForwardsExposure" />
+                                            </StackPanel>
                                         </DockPanel>
-                                        <TextBlock x:Name="ForwardsReadback"
-                                                   Style="{StaticResource FieldNote}"
-                                                   Visibility="Collapsed"
-                                                   automation:AutomationProperties.AutomationId="ForwardsReadback" />
-                                        <TextBlock x:Name="ForwardsExposure"
-                                                   Style="{StaticResource FieldWarning}"
-                                                   Visibility="Collapsed"
-                                                   automation:AutomationProperties.AutomationId="ForwardsExposure" />
                                         <DockPanel Style="{StaticResource FormRow}">
                                             <TextBlock Text="X11 display" Style="{StaticResource FormLabel}" />
                                             <TextBox x:Name="X11Field"
