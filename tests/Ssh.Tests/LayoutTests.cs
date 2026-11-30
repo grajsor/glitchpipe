@@ -130,6 +130,37 @@ public sealed class LayoutTests
     }
 
     [TestMethod]
+    public async Task The_dialog_centres_over_a_maximized_window()
+    {
+        await using AppDriver app = await StartEmptyAsync();
+        AutomationElement? dialog = null;
+        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the ConnectDialog");
+        double scale = Scale(app);
+        IntPtr main = new(app.Window.Current.NativeWindowHandle);
+        _ = ShowWindow(main, SwMaximize);
+        await AppDriver.WaitAsync(() => IsZoomed(main), Short, "the maximized window");
+        await CenteredOverMaximizedAsync(app, dialog!, scale, "the first dialog");
+
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+        app.Invoke("EmptyNewConnection");
+        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the dialog from New Connection");
+        await CenteredOverMaximizedAsync(app, dialog!, scale, "the dialog opened over the maximized window");
+    }
+
+    private static Task CenteredOverMaximizedAsync(AppDriver app, AutomationElement dialog, double scale, string what) =>
+        AppDriver.WaitAsync(
+            () =>
+            {
+                Rect main = app.Window.Current.BoundingRectangle;
+                Rect bounds = dialog.Current.BoundingRectangle;
+                return Math.Abs(main.Left + (main.Width / 2) - (bounds.Left + (bounds.Width / 2))) <= 2 * scale &&
+                    bounds.Top >= main.Top - 1 &&
+                    bounds.Bottom <= main.Bottom + 1;
+            },
+            Short,
+            $"{what}: centred over the maximized window");
+    [TestMethod]
     public async Task Closing_the_window_closes_the_dialog()
     {
         await using AppDriver app = await StartEmptyAsync();
@@ -151,6 +182,15 @@ public sealed class LayoutTests
     }
 
     private const uint WmClose = 0x0010;
+    private const int SwMaximize = 3;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(IntPtr hwnd, int command);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsZoomed(IntPtr hwnd);
     private const uint GwOwner = 4;
 
     [DllImport("user32.dll")]

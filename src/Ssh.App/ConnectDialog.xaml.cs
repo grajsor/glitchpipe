@@ -1,5 +1,8 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Input;
 using System.Windows.Threading;
 
@@ -157,13 +160,14 @@ public partial class ConnectDialog : Window
 
     private void UpdateHeight()
     {
-        MaxHeight = Math.Max(0, _owner.ActualHeight - 48);
+        double ownerHeight = OwnerRect().Height;
+        MaxHeight = Math.Max(0, ownerHeight - 48);
 
         // The form's own scroller must get a finite height under SizeToContent,
         // so a tall form scrolls inside the window rather than growing it.
         const double caption = 36;
         const double verticalPadding = 12 + 16 + 2; // FormHost margins and the 1 px border
-        FormHost.MaxHeight = Math.Max(0, _owner.ActualHeight - 48 - caption - verticalPadding);
+        FormHost.MaxHeight = Math.Max(0, ownerHeight - 48 - caption - verticalPadding);
     }
 
     /// <summary>Centres the form over the owner, which it follows on resize and move.</summary>
@@ -175,7 +179,37 @@ public partial class ConnectDialog : Window
         }
 
         double height = ActualHeight > 0 ? ActualHeight : Height;
-        Left = _owner.Left + ((_owner.ActualWidth - ActualWidth) / 2);
-        Top = _owner.Top + Math.Max(0, (_owner.ActualHeight - height) / 2);
+        Rect owner = OwnerRect();
+        Left = owner.Left + ((owner.Width - ActualWidth) / 2);
+        Top = owner.Top + Math.Max(0, (owner.Height - height) / 2);
     }
+
+    /// <summary>The owner's real window rectangle in DIPs; Left/Top are wrong when it is maximized.</summary>
+    private Rect OwnerRect()
+    {
+        IntPtr hwnd = new WindowInteropHelper(_owner).Handle;
+        if (hwnd != IntPtr.Zero && GetWindowRect(hwnd, out NativeRect native))
+        {
+            Matrix toDip = PresentationSource.FromVisual(_owner)?.CompositionTarget?.TransformFromDevice
+                ?? Matrix.Identity;
+            Point topLeft = toDip.Transform(new Point(native.Left, native.Top));
+            Point bottomRight = toDip.Transform(new Point(native.Right, native.Bottom));
+            return new Rect(topLeft, bottomRight);
+        }
+
+        return new Rect(_owner.Left, _owner.Top, _owner.ActualWidth, _owner.ActualHeight);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
 }
