@@ -4171,6 +4171,8 @@ public sealed partial class AcceptanceTests
             // prompt bar (PLAN.md 3.5); Cancel gives up to the form, which still
             // holds the startup session's port.
             await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "c-ask asks for its password in the bar");
+            Note($"focused before the bar focus check: '{AutomationElement.FocusedElement?.Current.AutomationId}'");
+            await app.WaitFocusAsync("PromptSecret", "the background tab's password bar has the focus when shown");
             StringAssert.Contains(app.Text("SecretLabel"), "password for sshtest@");
             StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
             app.Invoke("PromptCancel");

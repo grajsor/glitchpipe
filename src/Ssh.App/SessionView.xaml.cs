@@ -839,6 +839,24 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             LoadSavedSessions();
         }
 
+        // A tab that asked for a password in the status prompt bar while it was
+        // in the background puts the keyboard in the bar when it is shown
+        // (PLAN.md 3.5). AskSecretInBar's own focus ran while the tab was
+        // hidden; do it again now that the bar is laid out and shown.
+        if (_barSecretOpen)
+        {
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (_disposed || !IsActive || !_barSecretOpen)
+                {
+                    return;
+                }
+
+                _ = FocusAsked(PromptSecret);
+            });
+            return;
+        }
+
         TargetField.Focus();
 
         // A tab that asked for a password while in the background still waits

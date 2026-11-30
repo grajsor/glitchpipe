@@ -119,7 +119,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The drawer opens from the `>_ ssh` corner over the running session (its left edge, below the header, 300 DIP wide, as tall as the content area) and closes with Escape and with the corner; the terminal has the keyboard again; a new tab closes it; the session keeps its size and the server sees no WINCH | `Drawer_opens_over_a_session_without_resizing_it` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
-| Startup sessions open in their own tabs, titled by their sessions' names before they connect; one without a saved password waits with the `asks` state word | `Startup_sessions_connect_in_their_own_tabs` |
+| Startup sessions open in their own tabs, titled by their sessions' names before they connect; one without a saved password waits with the `asks` state word, and its bar takes the keyboard when the tab is shown | `Startup_sessions_connect_in_their_own_tabs` |
 | A held startup host does not block the next startup tab connecting | `Startup_does_not_wait_for_an_unreachable_host` |
 | The tab title follows the setting (name by default, user@name, host, user@host) on an open tab when saved; a typed connection shows user@host; a condensed tab font makes the title narrower | `Tab_titles_and_the_tab_font_follow_the_settings`, `TabTitlesTests` |
 | Every terminal type reaches `$TERM`; `COLORTERM=truecolor` is advertised | `LiveTests` |
