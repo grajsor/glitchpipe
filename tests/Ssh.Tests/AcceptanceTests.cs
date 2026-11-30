@@ -2590,7 +2590,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Paste|Select All|Find…|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "the connected tab's items");
+        Assert.AreEqual("Paste|Select All|Find…|Forwards…|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "the connected tab's items");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
         Assert.AreEqual(2, separators, "separators around Reset");
         await CloseTabMenuAsync(app, menu);
@@ -2601,7 +2601,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "a selection adds Copy");
         await CloseTabMenuAsync(app, menu);
 
         app.Invoke("NewTabButton");
@@ -3817,6 +3817,205 @@ public sealed partial class AcceptanceTests
         app.SetValue("ForwardsField", "L nonsense");
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardsReadback"), Short, "the readback for an invalid line");
     }
+
+    [TestMethod]
+    public async Task The_forwards_card_adds_removes_and_opens()
+    {
+        string opened = Path.Combine(_directory, "opened-forward.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_OPEN_URI"] = opened });
+        string status = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+        Assert.IsFalse(status.Contains("fwd L ", StringComparison.Ordinal), "no forward yet");
+
+        await OpenForwardsCardAsync(app);
+        int port = FreePort();
+        string line = $"L {port}:127.0.0.1:2222";
+        string sentence = $"localhost:{port} here → 127.0.0.1:2222 on {FixtureHost.Address}";
+        app.SelectCombo("ForwardKindCombo", "a port here → the server side");
+        app.SetValue("ForwardPortField", port.ToString(CultureInfo.InvariantCulture));
+        app.SetValue("ForwardTargetField", "127.0.0.1:2222");
+        await AppDriver.WaitAsync(
+            () => app.Text("ForwardPreview").Contains(line, StringComparison.Ordinal) &&
+                app.Text("ForwardPreview").Contains(sentence, StringComparison.Ordinal),
+            Short,
+            "the line and its sentence before Add");
+
+        app.Invoke("ForwardAdd");
+        AutomationElement row = await WaitForwardRowAsync(app, line);
+        await AppDriver.WaitAsync(() => AppDriver.RowText(row).Contains("listening", StringComparison.Ordinal), Short, "the row's state");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains($"fwd L {port}", StringComparison.Ordinal), Short, "the status line");
+        using (var client = new TcpClient())
+        {
+            await client.ConnectAsync(System.Net.IPAddress.Loopback, port);
+            byte[] banner = new byte[7];
+            await client.GetStream().ReadExactlyAsync(banner);
+            Assert.AreEqual("SSH-2.0", Encoding.ASCII.GetString(banner), "the added forward carries traffic");
+        }
+
+        AppDriver.Click(ForwardButton(row, "ForwardOpen"));
+        await AppDriver.WaitAsync(
+            () => File.Exists(opened) && File.ReadAllText(opened).TrimEnd('\n') == $"http://localhost:{port}/",
+            Short,
+            "Open in browser");
+
+        AppDriver.Click(ForwardButton(row, "ForwardRemove"));
+        await AppDriver.WaitAsync(() => ForwardRow(app, line) is null, Short, "the removed row");
+        await AppDriver.WaitAsync(() => !app.Text("StatusLine").Contains($"fwd L {port}", StringComparison.Ordinal), Short, "the status without it");
+        using (var refused = new TcpClient())
+        {
+            try
+            {
+                await refused.ConnectAsync(System.Net.IPAddress.Loopback, port);
+                Assert.Fail("the removed forward still listens");
+            }
+            catch (SocketException)
+            {
+                // The listener is gone.
+            }
+        }
+
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("exit");
+        await AppDriver.WaitAsync(() => app.Get("ForwardAdd").Current.IsEnabled == false, Short, "Add disabled after the session ended");
+    }
+
+    [TestMethod]
+    public async Task Save_to_session_writes_only_the_forwards()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), ForwardSessionsJson("KEEP=1"));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("s");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await OpenForwardsCardAsync(app);
+
+        int port = FreePort();
+        string line = $"L {port}:127.0.0.1:2222";
+        AddLocalForward(app, port);
+        await WaitForwardRowAsync(app, line);
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardUnsaved"), Short, "the unsaved note");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardSave"), Short, "Save to session");
+
+        // Another tab edits the same session on disk meanwhile.
+        File.WriteAllText(app.SessionsPath, ForwardSessionsJson("CHANGED=2"));
+        app.Invoke("ForwardSave");
+        await AppDriver.WaitAsync(
+            () => File.ReadAllText(app.SessionsPath).Contains(line, StringComparison.Ordinal),
+            Short,
+            "the forwards written to sessions.json");
+        using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
+        {
+            JsonElement[] rows = [.. document.RootElement.GetProperty("sessions").EnumerateArray()];
+            JsonElement saved = rows.Single(row => row.GetProperty("name").GetString() == "s");
+            Assert.AreEqual(line, saved.GetProperty("forwards").GetString(), "only the forwards were replaced");
+            Assert.AreEqual("CHANGED=2", saved.GetProperty("environment").GetString(), "the disk edit survives");
+            Assert.AreEqual("OTHER=1", rows.Single(row => row.GetProperty("name").GetString() == "other")
+                .GetProperty("environment").GetString(), "the other session is untouched");
+        }
+
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardSave") && !app.IsShown("ForwardUnsaved"), Short, "the saved tab is clean");
+    }
+
+    [TestMethod]
+    public async Task An_unsaved_tab_offers_no_save()
+    {
+        await using AppDriver app = await StartAsync();
+        await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+        await OpenForwardsCardAsync(app);
+        int port = FreePort();
+        AddLocalForward(app, port);
+        await WaitForwardRowAsync(app, $"L {port}:127.0.0.1:2222");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardUnsaved"), Short, "the unsaved note");
+        Assert.IsFalse(app.IsShown("ForwardSave"), "a form-typed tab has no saved session to save into");
+    }
+
+    [TestMethod]
+    public async Task A_reconnect_restarts_the_tabs_set()
+    {
+        int first = FreePort();
+        int second = FreePort();
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), ReconnectSessionJson(first));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("s");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Assert.IsTrue(app.Text("StatusLine").Contains($"fwd L {first}", StringComparison.Ordinal), "the saved forward started");
+
+        await OpenForwardsCardAsync(app);
+        AddLocalForward(app, second);
+        await WaitForwardRowAsync(app, $"L {second}:127.0.0.1:2222");
+        AutomationElement savedRow = await WaitForwardRowAsync(app, $"L {first}:127.0.0.1:1");
+        AppDriver.Click(ForwardButton(savedRow, "ForwardRemove"));
+        await AppDriver.WaitAsync(() => ForwardRow(app, $"L {first}:127.0.0.1:1") is null, Short, "the saved forward removed");
+        app.Invoke("ForwardClose");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
+
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync("exit");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after exit");
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the reconnect");
+        string status = app.Text("StatusLine");
+        StringAssert.Contains(status, $"fwd L {second}", "the tab's set restarted");
+        Assert.IsFalse(status.Contains($"fwd L {first}", StringComparison.Ordinal), "the saved forward is not restarted");
+        Assert.IsFalse(status.Contains("target refused", StringComparison.Ordinal), "the reconnect starts with no refusal");
+        using (var client = new TcpClient())
+        {
+            await client.ConnectAsync(System.Net.IPAddress.Loopback, second);
+            byte[] banner = new byte[7];
+            await client.GetStream().ReadExactlyAsync(banner);
+            Assert.AreEqual("SSH-2.0", Encoding.ASCII.GetString(banner), "the restarted forward carries traffic");
+        }
+    }
+
+    private static async Task OpenForwardsCardAsync(AppDriver app)
+    {
+        (IntPtr menu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Forwards…", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the tab menu closes");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardAdd"), Short, "the Forwards card");
+    }
+
+    private static AutomationElement? ForwardRow(AppDriver app, string line) => app.FindAnywhere(new AndCondition(
+        new PropertyCondition(AutomationElement.AutomationIdProperty, "ForwardRow"),
+        new PropertyCondition(AutomationElement.NameProperty, line)));
+
+    private static async Task<AutomationElement> WaitForwardRowAsync(AppDriver app, string line)
+    {
+        AutomationElement? row = null;
+        await AppDriver.WaitAsync(() => (row = ForwardRow(app, line)) is not null, Short, $"the forward row {line}");
+        return row!;
+    }
+
+    private static AutomationElement ForwardButton(AutomationElement row, string automationId) =>
+        row.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, automationId))
+        ?? throw new InvalidOperationException($"the forward row has no {automationId}");
+
+    private static void AddLocalForward(AppDriver app, int port)
+    {
+        app.SelectCombo("ForwardKindCombo", "a port here → the server side");
+        app.SetValue("ForwardPortField", port.ToString(CultureInfo.InvariantCulture));
+        app.SetValue("ForwardTargetField", "127.0.0.1:2222");
+        app.Invoke("ForwardAdd");
+    }
+
+    private static string ForwardSessionsJson(string environment) => JsonSerializer.Serialize(new
+    {
+        version = 4,
+        folders = Array.Empty<string>(),
+        sessions = new object[]
+        {
+            new { name = "s", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", forwards = string.Empty, environment },
+            new { name = "other", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", forwards = string.Empty, environment = "OTHER=1" },
+        },
+    });
+
+    private static string ReconnectSessionJson(int first) => JsonSerializer.Serialize(new
+    {
+        version = 4,
+        folders = Array.Empty<string>(),
+        sessions = new[]
+        {
+            new { name = "s", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", forwards = $"L {first}:127.0.0.1:1" },
+        },
+    });
 
     [TestMethod]
     public async Task Forwards_beyond_loopback_are_shown_and_warned()

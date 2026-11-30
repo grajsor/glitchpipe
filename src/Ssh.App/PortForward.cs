@@ -23,6 +23,15 @@ public sealed record PortForward(ForwardKind Kind, string BindHost, int BindPort
     public string Display => $"{Kind.ToString()[0]} {BindPart()}{BindPort}";
 
     /// <summary>
+    /// The line as ssh(1) writes it: a loopback bind is left out, as the form's
+    /// compact lines are. <see cref="ToString"/> keeps the bind for a canonical
+    /// round trip.
+    /// </summary>
+    public string ToLine() => Kind == ForwardKind.Dynamic
+        ? $"D {BindPart()}{BindPort}"
+        : $"{Kind.ToString()[0]} {BindPart()}{BindPort}:{Bracket(Host)}:{HostPort}";
+
+    /// <summary>
     /// The forward in plain words (spec 1), naming the server the way it is
     /// typed in the session. "here" is this machine.
     /// </summary>
