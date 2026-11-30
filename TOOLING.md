@@ -338,7 +338,7 @@ picked path.
 
 ### Gate timings
 
-`.\build.ps1 -Acceptance -Full` with 142 acceptance and 645 unit/live tests,
+`.\build.ps1 -Acceptance -Full` with 149 acceptance and 646 unit/live tests,
 hands off. Add a row when a machine or the fixture changes, so the times
 compare like with like. The totals are `build.ps1`'s phase table. The overlap
 column is the `tests (overlap)` phase where it was recorded, otherwise the
@@ -779,6 +779,39 @@ After changing the script, copy it to the VM again.
 their messages. For more, download the artifact: `gate.log` is the whole
 `build.ps1` output. Forgejo's own e-mail on a failed scheduled run is not
 verified yet: check the run list after a red nightly until it is.
+
+### Focused runs on the build VM
+
+A focused run is a few named tests (and, if asked, the screen catalogue) on
+the build VM's console session against the fixture container. It is how a
+branch's changed UI tests run when this machine cannot run the fixture. It
+is never the full gate; that is CI's, at milestones on `master`.
+
+```powershell
+.\ci\focus.ps1 -Install          # once, and after changing ci\vm-focus.ps1
+.\ci\focus.ps1 -Ref ui-redo -Filter "FullyQualifiedName~Ssh.Tests.LayoutTests." -Catalogue
+```
+
+- **What it runs.** `ci\focus.ps1` (development machine) reaches the VM the
+  way the runner does, through `ci\vm.ps1`: root on the container with
+  `.fixture-host`'s key, then the runner user's key to `build-vm`.
+- **Refuses while busy.** It refuses to start while `shh-gate` or
+  `shh-focus` runs.
+- **Starting the run.** It writes `C:\Users\test\focus-request.json` and
+  starts the Interactive scheduled task `shh-focus`. That task is set up like
+  `shh-gate` (user `test`, one hour limit) and runs `C:\Users\test\focus.ps1`,
+  a copy of `ci\vm-focus.ps1`.
+- **On the VM.** The task checks the pushed ref out and runs
+  `.\build.ps1 -Acceptance -Only <filter>`: build, publish, the fixture
+  phase, then only those tests. `-Catalogue` adds the catalogue
+  (`SSH_CATALOGUE_OUT`).
+- **The verdict.** `ci\focus.ps1` polls `artifacts\focus.status` every
+  30 s, for at most 30 minutes. It unpacks `focus-<id>.zip` (`focus.log`,
+  TRX files, `catalogue\*.png`) into `artifacts\focus-<id>` and prints the
+  result lines and the verdict.
+- **`ci\vm.ps1 '<PowerShell>'`** runs one command there. Example: check
+  `(Get-ScheduledTask -TaskName shh-gate).State` before starting anything by
+  hand.
 
 ## Release checklist
 

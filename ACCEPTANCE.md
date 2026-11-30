@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 126 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 142, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 133 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 149, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -129,6 +129,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A new default terminal size reaches a connected tab at once; a session's own size wins; the interface font is applied in place; a size of 99 is refused; `Ctrl`+wheel zooms | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | `Show Advanced`: a bad environment line is refused; zlib, keepalive, a local forward and X11 reach the server; the status line shows `zlib`, the forward, X11 and the refused variable; a Move to then Edit keeps all of it in the form | `Advanced_options_reach_the_server_and_are_kept` |
 | A forward bound beyond the default is shown with its bind; the form warns `exposed beyond this machine` for a non-loopback bind, and the status lists it; a loopback alias is shown without the warning | `Forwards_beyond_loopback_are_shown_and_warned`, `PortForwardTests` |
+| The session form is on one grid: every value, checkbox and note starts at the value edge; fields are one of four widths by what they hold (number 72, choice 200, name 336, line 592); host and port end at the value column's edge; no label is clipped, also with a wider interface font (Courier New); a 60-character jump host keeps its width; the form fits 900 × 520 without sideways scrolling and with Connect in view | `The_ssh_form_lines_up`, `Labels_fit_with_a_wider_interface_font`, `A_long_jump_host_keeps_its_width`, `The_form_fits_the_smallest_window` |
+| What does not apply is hidden, never greyed: with agent forwarding off in Settings the form shows only `agent forwarding is off in Settings`; allowing it shows `forward agent` at once; `every key in the agent` appears only while `forward agent` is on, one box in | `Agent_options_are_hidden_not_disabled` |
+| The rdp options are on the same grid, one form row apart, and switching ssh → rdp → ssh keeps every value at the value edge with no rows overlapping | `The_rdp_form_lines_up`, `Protocol_switch_keeps_the_grid` |
 | Every forward line reads back in the form in plain words under the field (the nine shapes: L/R/D, loopback and exposed bind, loopback and reached target, IPv6), and an invalid line hides the readback and shows the parse error | `The_form_reads_each_forward_back`, `PortForwardTests.Describe_reads_each_forward_in_plain_words` |
 | A connection through a forward whose target refuses says `fwd L <port>: target refused` once in the status line, however many connections fail, with the reason in the tooltip; a later good connection clears it | `A_forward_whose_target_refuses_says_so`, `LiveTests.A_refused_target_is_named_and_cleared_by_a_good_connection`, `LiveTests.Many_refused_connections_name_the_forward_once` |
 | The Forwards card adds a local forward from the direction, port and target fields, shows its line and sentence before Add and `listening` after, carries traffic, opens `http://localhost:<port>/` through the link opener, removes it (the row and listener go, the status line follows) and disables Add when the session ends | `The_forwards_card_adds_removes_and_opens` |
