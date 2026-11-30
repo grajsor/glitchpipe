@@ -3476,16 +3476,26 @@ public sealed partial class AcceptanceTests
         }
 
         string crashDirectory = Path.Combine(_directory, "crash");
+        string openedFolder = Path.Combine(_directory, "opened-folder.txt");
         await using (AppDriver crashed = await StartAsync(new Dictionary<string, string> { ["SSH_TEST_CRASH"] = "ui", ["SSH_CRASH_DIR"] = crashDirectory }))
         {
             await AppDriver.WaitAsync(() => crashed.HasExited, TimeSpan.FromSeconds(10), "the crash to end the app");
         }
 
-        await using (AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_CRASH_DIR"] = crashDirectory }))
+        await using (AppDriver app = await StartAsync(new Dictionary<string, string>
+        {
+            ["SSH_CRASH_DIR"] = crashDirectory,
+            ["SSH_OPEN_FOLDER"] = openedFolder,
+        }))
         {
             await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the crash notice");
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the notice action dismisses it");
+            string newest = Directory.GetFiles(crashDirectory, "crash-*.txt")
+                .OrderByDescending(path => path, StringComparer.Ordinal)
+                .First();
+            Assert.IsTrue(File.Exists(openedFolder), "the notice's action wrote the seam file, not Explorer");
+            Assert.AreEqual(newest + "\n", File.ReadAllText(openedFolder), "the action showed the newest report");
             await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the launcher after the notice");
             app.Invoke("DrawerNewSession");
             await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog from New Session");

@@ -143,6 +143,10 @@ internal sealed class AppDriver : IAsyncDisposable
         // gate keeps it.
         string keyTracePath = KeyTracePathFor(directory, testName);
         info.Environment["SSH_KEY_TRACE"] = keyTracePath;
+        // A crash belongs to the test that caused it: without its own folder,
+        // the next test's app would show "the last session ended with an error"
+        // for a report another test wrote.
+        info.Environment["SSH_CRASH_DIR"] = Path.Combine(directory, "crash");
         Directory.CreateDirectory(Path.Combine(directory, "keys"));
         string windowPath = Path.Combine(directory, "window.json");
         if (!File.Exists(windowPath))

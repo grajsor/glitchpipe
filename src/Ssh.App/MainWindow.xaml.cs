@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -1023,17 +1022,7 @@ public partial class MainWindow : Window
         AskNotice(
             $"the last session ended with an error · report in {report}",
             "Open Folder",
-            () =>
-            {
-                try
-                {
-                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{report}\"") { UseShellExecute = true });
-                }
-                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-                {
-                    // Explorer not available; the path is in the line.
-                }
-            });
+            () => ExplorerOpener.SelectFile(report));
     }
 
     /// <summary>The crash notice owns the header first; the connection dialog opens after it is answered.</summary>
