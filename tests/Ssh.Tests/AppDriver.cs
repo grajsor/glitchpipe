@@ -384,45 +384,45 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public AutomationElement Get(string automationId)
     {
-        EnsureFormFor(automationId);
+        GuardFormElement(automationId);
         return Find(automationId) ?? throw new InvalidOperationException($"{automationId} not found");
     }
 
-    /// <summary>The form lives in a dialog: a test reaching for one of its fields opens it the way the empty state does.</summary>
-    private static readonly HashSet<string> FormIds =
+    private static readonly HashSet<string> FormElementIds =
     [
-        "AdvancedButton", "AuthCombo", "CompressionCombo", "ConnectButton", "EnvironmentField", "FontCombo",
-        "FormFolder", "FormName", "ForwardsField", "KeepAliveField", "KeyPathField", "MessageLine", "PasswordField",
-        "PortField", "ProtocolCombo", "ProxyField", "StartupCheck", "TargetField", "TerminalCombo", "UserField",
-        "UserModeCombo", "X11Field",
+        "AdvancedButton", "AuthCombo", "CancelDialogButton", "CompressionCombo", "ConnectButton",
+        "EnvironmentField", "FontCombo", "FormFolder", "FormName", "FormTitle", "ForwardsField", "KeepAliveField",
+        "KeyPathField", "MessageLine", "PasswordField", "PortField", "ProtocolCombo", "ProxyField",
+        "SaveSessionButton", "StartupCheck", "TargetField", "TerminalCombo", "UserField", "UserModeCombo", "X11Field",
     ];
 
-    private void EnsureFormFor(string automationId)
+    /// <summary>A test may only touch a form element while its dialog is open; nothing opens it implicitly.</summary>
+    private void GuardFormElement(string automationId)
     {
-        if (!FormIds.Contains(automationId) || Find(automationId) is not null)
+        if (FormElementIds.Contains(automationId) && Find("ConnectDialog") is null)
         {
-            return;
+            throw new InvalidOperationException($"{automationId}: the connection dialog is not open");
+        }
+    }
+
+    /// <summary>The user's route to a new connection: + then the drawer's New Session when there are sessions.</summary>
+    public async Task OpenNewConnectionAsync()
+    {
+        Invoke("NewTabButton");
+        if (IsShown("SessionDrawer"))
+        {
+            await WaitAsync(() => IsShown("DrawerNewSession"), TimeSpan.FromSeconds(5), "the drawer's New Session");
+            Invoke("DrawerNewSession");
         }
 
-        AutomationElement? opener = IsShown("DrawerNewSession") ? Find("DrawerNewSession")
-            : IsShown("EmptyNewConnection") ? Find("EmptyNewConnection")
-            : null;
-        if (opener is null)
-        {
-            return;
-        }
+        await WaitAsync(() => Find("ConnectDialog") is not null, TimeSpan.FromSeconds(10), "the connection dialog");
+    }
 
-        try
-        {
-            ((InvokePattern)opener.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or ElementNotAvailableException)
-        {
-            return;
-        }
-
-        WaitAsync(() => Find(automationId) is not null, TimeSpan.FromSeconds(10), $"{automationId} in the form")
-            .GetAwaiter().GetResult();
+    /// <summary>The status line's Edit Session… opens the dialog for an ended tab.</summary>
+    public async Task EditSessionAsync()
+    {
+        Invoke("StatusEditSession");
+        await WaitAsync(() => Find("ConnectDialog") is not null, TimeSpan.FromSeconds(10), "the dialog from Edit Session");
     }
 
     public string Text(string automationId) => Find(automationId)?.Current.Name ?? string.Empty;
@@ -433,14 +433,7 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public void SetValue(string automationId, string value)
     {
-        EnsureFormFor(automationId);
-        if (Find(automationId) is null && IsShown("StatusEditSession"))
-        {
-            Invoke("StatusEditSession");
-            WaitAsync(() => Find(automationId) is not null, TimeSpan.FromSeconds(10), $"{automationId} in the reopened form")
-                .GetAwaiter().GetResult();
-        }
-
+        GuardFormElement(automationId);
         ((ValuePattern)Get(automationId).GetCurrentPattern(ValuePattern.Pattern)).SetValue(value);
     }
 
@@ -461,26 +454,9 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public void Invoke(string automationId)
     {
-        EnsureFormFor(automationId);
-        if (automationId == "ConnectButton" && Find(automationId) is null && IsShown("StatusEditSession") &&
-            Find("StatusEditSession") is { } edit)
-        {
-            ((InvokePattern)edit.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-            WaitAsync(() => Find(automationId) is not null, TimeSpan.FromSeconds(10), "the form after Edit Session")
-                .GetAwaiter().GetResult();
-        }
-
+        GuardFormElement(automationId);
         var element = Get(automationId);
         ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-
-        // With saved sessions + is the drawer launcher; a test that asked for a
-        // new tab wants the form, which is the drawer's New Session.
-        if (automationId == "NewTabButton" && IsShown("SessionDrawer") && Find("DrawerNewSession") is { } newSession)
-        {
-            ((InvokePattern)newSession.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-            WaitAsync(() => IsShown("ConnectDialog"), TimeSpan.FromSeconds(10), "the dialog from New Session")
-                .GetAwaiter().GetResult();
-        }
     }
 
     public bool IsShown(string automationId) => Find(automationId) is { } element && !element.Current.IsOffscreen;
@@ -1399,12 +1375,6 @@ internal sealed class AppDriver : IAsyncDisposable
         long began = AppDriver.CountTime ? Stopwatch.GetTimestamp() : 0;
         try
         {
-            if (Find("ConnectButton") is null && IsShown("StatusEditSession"))
-            {
-                Invoke("StatusEditSession");
-                await WaitAsync(() => Find("ConnectButton") is not null, TimeSpan.FromSeconds(10), "the form after Edit Session");
-            }
-
             string before = Text("MessageLine");
             Invoke("ConnectButton");
             var watch = Stopwatch.StartNew();
@@ -1606,12 +1576,6 @@ internal sealed class AppDriver : IAsyncDisposable
     /// answers in a locked session, so the session's own lock flag is asked
     /// first and the cursor is the fallback.
     /// </summary>
-    /// <summary>Posted mouse input cannot reach a locked desktop or a remote terminal-server session.</summary>
-    public static bool PostedMouseCannotReach() => DesktopIsLocked() || GetSystemMetrics(0x1000) != 0;
-
-    [DllImport("user32.dll")]
-    private static extern int GetSystemMetrics(int index);
-
     public static bool DesktopIsLocked()
     {
         if (WTSQuerySessionInformation(IntPtr.Zero, -1, WTSSessionInfoEx, out IntPtr buffer, out _))

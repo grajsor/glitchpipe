@@ -1909,6 +1909,7 @@ public sealed partial class AcceptanceTests
     {
         await using AppDriver app = await StartAsync();
         await EnableAgentForwardingAsync(app);
+        await app.OpenNewConnectionAsync();
         app.Invoke("AdvancedButton");
         await AppDriver.WaitAsync(() => app.IsShown("ForwardAgentCheck"), Short, "the advanced options");
         Assert.IsFalse(app.IsShown("AgentAllKeysCheck"), "the every-key choice needs forwarding first");
@@ -2435,6 +2436,7 @@ public sealed partial class AcceptanceTests
         app.SetValue("PasswordField", "definitely-wrong");
         app.Invoke("SaveSessionButton");
         await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2222") == "definitely-wrong", Short, "the wrong password saved");
+        await app.EditSavedAsync("pw"); // Save closed the dialog
         app.Invoke("ConnectButton");
         await AppDriver.WaitAsync(
             () => app.Text("MessageLine") == "authentication failed: the server refused the saved password",
@@ -4077,8 +4079,7 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("a");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
-        app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the new-connection dialog");
+        await app.OpenNewConnectionAsync();
         await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the second tab connects");
         AppDriver.Click(app.Pills()[0]);
@@ -4587,6 +4588,7 @@ public sealed partial class AcceptanceTests
         using var agent = new TestAgent(new Renci.SshNet.PrivateKeyFile(Out("client_ed25519")));
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_AUTH_SOCK"] = agent.PipePath });
         await EnableAgentForwardingAsync(app);
+        await app.OpenNewConnectionAsync();
         app.SetValue("TargetField", Modern);
         app.SelectAuth("agent");
         Assert.IsFalse(app.IsShown("KeyPathField"), "the agent has the keys");
@@ -4602,9 +4604,7 @@ public sealed partial class AcceptanceTests
 
         // Forwarding it: the status line says so, and the server sees the agent's key.
         await app.ExitAsync();
-        await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
-        app.Invoke("StatusEditSession");
-        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the connect screen");
+        await app.EditSessionAsync();
         app.Invoke("AdvancedButton");
         await AppDriver.WaitAsync(() => app.IsShown("ForwardAgentCheck"), Short, "the advanced options");
         Toggle(app, "ForwardAgentCheck");
@@ -4786,8 +4786,7 @@ public sealed partial class AcceptanceTests
 
         // A tab with no saved session falls back to user@host in the name modes.
         await ChooseAsync("name");
-        app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.IsShown("TargetField"), wait, "a new tab's form");
+        await app.OpenNewConnectionAsync();
         await connectTyped();
         await AppDriver.WaitAsync(() => Active() == $"{user}@{host} tab", wait, "a typed connection titled user@host");
     }
@@ -5118,7 +5117,7 @@ public sealed partial class AcceptanceTests
     {
         if (!landed)
         {
-            string why = AppDriver.PostedMouseCannotReach() ? "the desktop is locked" : "posted mouse input did not reach the app";
+            string why = AppDriver.DesktopIsLocked() ? "the desktop is locked" : "posted mouse input did not reach the app";
             Assert.Inconclusive($"{what} never started: {why}; drag by hand (ACCEPTANCE.md)");
         }
     }
@@ -5134,7 +5133,7 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Drawer_drags_sessions_between_folders()
     {
-        if (AppDriver.PostedMouseCannotReach())
+        if (AppDriver.DesktopIsLocked())
         {
             Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)");
         }
@@ -5554,7 +5553,7 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Tab_pills_reorder_by_dragging()
     {
-        if (AppDriver.PostedMouseCannotReach())
+        if (AppDriver.DesktopIsLocked())
         {
             Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; drag by hand (ACCEPTANCE.md)");
         }
@@ -7752,6 +7751,7 @@ public sealed partial class AcceptanceTests
             Term second = await app.ActiveTerminalAsync();
             await second.RunAsync("exit");
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("disconnected", StringComparison.Ordinal), Short, "exit");
+            await app.EditSessionAsync();
             app.Invoke("ConnectButton");
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "reconnect");
             Term reconnected = await app.ActiveTerminalAsync();
