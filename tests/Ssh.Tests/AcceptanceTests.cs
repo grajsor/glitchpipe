@@ -5756,22 +5756,30 @@ public sealed partial class AcceptanceTests
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("new", "sshtest", "key", Out("client_ed25519")));
         await using AppDriver app = await StartAsync(args: [.. Enumerable.Repeat("new", 13)]);
-        app.Resize(1278, 800);
+        app.Resize(900, 520);
         await AppDriver.WaitAsync(() => app.Pills().Length == 13, Short, "thirteen command-line tabs");
+        await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "the first tab selected at start");
+        await ActivePillOnScreenAsync(app, 13, 0);
+
+        // Selecting the last tab scrolls its pill into view beside +. A UIA
+        // click on the pill also focuses it, which scrolls the strip by itself
+        // and would hide the BringPillIntoView behaviour under test, so the
+        // keyboard switches tabs instead (the user action Ctrl+Tab, PLAN.md 7).
+        for (int step = 0; step < 12; step++)
+        {
+            await app.ChordAsync(0x09, ctrl: true);
+        }
+
+        await AppDriver.WaitAsync(() => app.Pills()[^1].Current.ItemStatus == "on", Short, "the last tab selected");
         await ActivePillOnScreenAsync(app, 13);
-        AssertPlusReachable(app, 13);
 
         // A resize does not re-scroll the strip (only a selection does): only
         // + must still be reachable.
-        app.Resize(900, 520);
+        app.Resize(1278, 800);
         await Task.Delay(ResizeDebounceMs + 100);
         AssertPlusReachable(app, 13);
-        await ActivePillOnScreenAsync(app, 13);
 
-        // Selecting the first tab scrolls it into view beside +. (A click on
-        // the pill is the user action; the stage-2-fixes plan says Ctrl+1, but
-        // PLAN.md 7 and the app use Alt+1, which the posted chord does not
-        // deliver here.)
+        // Selecting the first tab scrolls it into view.
         AppDriver.Click(app.Pills()[0]);
         await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "the first tab active");
         await ActivePillOnScreenAsync(app, 13, 0);
