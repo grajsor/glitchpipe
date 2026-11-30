@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 125 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 141, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 126 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 142, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -105,6 +105,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The tab menu shows only what applies: Paste and Forwards… on a connected SSH tab, Copy with a selection, Select All on a terminal, Reset Screen and Scrollback on a terminal, only the tab items on the connect form and an RDP tab, with no leading, trailing or doubled separator | `The_tab_menu_shows_only_what_applies` |
 | The Forwards card closes when the keyboard switches tabs (Ctrl+Tab), so it never acts on a tab the user is not looking at | `The_forwards_card_closes_when_the_tab_changes` |
 | The Forwards card updates a row in place when its state changes: with that row's Remove focused, the row turning `target refused` keeps the keyboard on the same Remove. Remove also disables itself while its removal runs (code only: UI Automation cannot order two clicks against the first removal's completion, so no test) | `A_forward_changing_state_keeps_the_keyboard_on_its_row` |
+| A forward line listed twice in the form shows two rows in the card (one `listening`, one `failed: …`), and the card still adds and closes after a refresh carrying the pair; opening it no longer closes the app | `A_forward_listed_twice_shows_two_rows` |
 | Select All in the tab menu selects the whole buffer, history and prompt, and Ctrl+Shift+C copies it from the first line to the last | `The_tab_menu_selects_all` |
 | `Ctrl`+click opens only absolute http(s) links (OSC 8 or plain text), never file/UNC/javascript/ms-*, a plain click selects, and a mouse-tracking program keeps its Ctrl+click | `LinkOpenerTests`, `Ctrl_click_opens_a_link_and_nothing_else` |
 | Find (`Ctrl+Shift+F` or the tab menu) shows a focused field, searches after the debounce, counts and steps matches with Enter/Shift+Enter, closes on Escape with no selection and gives the terminal the keyboard; the menu item opens it | `Find_highlights_steps_and_gives_the_keyboard_back`, `The_tab_menu_opens_find` |

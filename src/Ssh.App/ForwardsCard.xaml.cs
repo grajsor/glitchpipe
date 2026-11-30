@@ -73,20 +73,14 @@ public partial class ForwardsCard : UserControl
 
         // Update rows in place: rebuilding them drops the keyboard from a row's
         // button, and a browser hitting a refused forward changes the state
-        // several times a second.
-        for (int i = _rows.Count - 1; i >= 0; i--)
-        {
-            if (!states.Any(state => state.Forward == _rows[i].Forward))
-            {
-                _rows.RemoveAt(i);
-            }
-        }
-
+        // several times a second. Rows pair with states one-to-one from the
+        // state's own position on, so two equal forwards get two rows; the
+        // tail that no state claimed is removed.
         for (int i = 0; i < states.Count; i++)
         {
             ForwardState state = states[i];
             int index = -1;
-            for (int j = 0; j < _rows.Count; j++)
+            for (int j = i; j < _rows.Count; j++)
             {
                 if (_rows[j].Forward == state.Forward)
                 {
@@ -107,6 +101,11 @@ public partial class ForwardsCard : UserControl
             }
 
             _rows[i].Update(state, editable, this);
+        }
+
+        while (_rows.Count > states.Count)
+        {
+            _rows.RemoveAt(_rows.Count - 1);
         }
 
         ForwardKindCombo.IsEnabled = editable;

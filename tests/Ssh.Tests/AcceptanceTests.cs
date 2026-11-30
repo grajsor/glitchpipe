@@ -3789,12 +3789,11 @@ public sealed partial class AcceptanceTests
 
         // SSH.NET closes the client socket before it raises the forward's
         // Exception; the last RequestReceived can clear it again first.
+        string line = string.Empty;
         await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").Contains($"fwd L {refusedPort}: target refused", StringComparison.Ordinal),
+            () => (line = app.Text("StatusLine")).Contains($"fwd L {refusedPort}: target refused", StringComparison.Ordinal),
             Short,
             "the refusal after the closes");
-
-        string line = app.Text("StatusLine");
         int at = line.IndexOf($"fwd L {refusedPort}: target refused", StringComparison.Ordinal);
         Assert.IsTrue(at >= 0, line);
         Assert.AreEqual(-1, line.IndexOf($"fwd L {refusedPort}: target refused", at + 1, StringComparison.Ordinal), "named once, not once per connection");
@@ -3965,6 +3964,53 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("ForwardRemove", focused.Current.AutomationId, "the keyboard stayed on the row's Remove");
         Assert.IsTrue(now is not null && IsInsideRow(focused, now), "the keyboard stayed on the row's Remove");
     }
+
+    [TestMethod]
+    public async Task A_forward_listed_twice_shows_two_rows()
+    {
+        int port = FreePort();
+        string line = $"L {port}:127.0.0.1:2222";
+        await using AppDriver app = await StartAsync();
+        app.Invoke("AdvancedButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardsField"), Short, "the advanced options");
+        app.SetValue("ForwardsField", $"{line}\n{line}");
+
+        string status = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+        StringAssert.Contains(status, "fwd failed", "the second cannot listen");
+
+        try
+        {
+            await OpenForwardsCardAsync(app);
+        }
+        catch (TimeoutException) when (app.HasExited)
+        {
+            Assert.Fail($"the app closed (exit {app.ExitCode}) while the card opened");
+        }
+
+        AutomationElement[] rows = [];
+        await AppDriver.WaitAsync(
+            () => (rows = ForwardRows(app, line)).Length == 2,
+            Short,
+            "two rows for the line listed twice");
+        string[] texts = [.. rows.Select(AppDriver.RowText)];
+        Assert.IsTrue(texts.Any(text => text.Contains("listening", StringComparison.Ordinal)), "one listens, one failed");
+        Assert.IsTrue(texts.Any(text => text.Contains("failed:", StringComparison.Ordinal)), "one listens, one failed");
+
+        // The card still works after a refresh that carries the pair.
+        int added = FreePort();
+        AddLocalForward(app, added);
+        await WaitForwardRowAsync(app, $"L {added}:127.0.0.1:2222");
+        app.Invoke("ForwardClose");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
+    }
+
+    /// <summary>Every row for one line, scoped to the card's list (one equal pair is two rows).</summary>
+    private static AutomationElement[] ForwardRows(AppDriver app, string line) =>
+        [.. app.Get("ForwardRows").FindAll(
+            TreeScope.Descendants,
+            new AndCondition(
+                new PropertyCondition(AutomationElement.AutomationIdProperty, "ForwardRow"),
+                new PropertyCondition(AutomationElement.NameProperty, line))).Cast<AutomationElement>()];
 
     private static bool IsInsideRow(AutomationElement child, AutomationElement row)
     {
