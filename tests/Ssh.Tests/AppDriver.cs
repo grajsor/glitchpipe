@@ -191,7 +191,13 @@ internal sealed class AppDriver : IAsyncDisposable
                 {
                     foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
                     {
-                        if (top.FindFirst(TreeScope.Descendants, strip) is { } found &&
+                        // Early in startup UI Automation can list a pane inside
+                        // the window (the tab strip's scroller, no window handle
+                        // of its own) as a top-level element; only a real
+                        // window will do.
+                        if (top.Current.ControlType == ControlType.Window &&
+                            top.Current.NativeWindowHandle != 0 &&
+                            top.FindFirst(TreeScope.Descendants, strip) is { } found &&
                             found.FindFirst(TreeScope.Descendants, pill) is not null)
                         {
                             window = top;
