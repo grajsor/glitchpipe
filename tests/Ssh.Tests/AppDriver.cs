@@ -1498,6 +1498,31 @@ internal sealed class AppDriver : IAsyncDisposable
     public static bool IsWindowVisible(IntPtr hwnd) => IsWindowVisibleNative(hwnd);
 
     /// <summary>Escape goes to the window with the keyboard focus, a popup included.</summary>
+    public IntPtr LastPostedWindow { get; private set; }
+
+    /// <summary>Where the keyboard is and where the last posted key went, for an Escape diagnosis.</summary>
+    public string FocusDiagnosis()
+    {
+        string id = "(none)";
+        string elementWindow = "(none)";
+        try
+        {
+            AutomationElement? element = AutomationElement.FocusedElement;
+            if (element is not null)
+            {
+                id = element.Current.AutomationId;
+                IntPtr hwnd = new(element.Current.NativeWindowHandle);
+                elementWindow = hwnd == IntPtr.Zero ? "(none)" : $"0x{hwnd:X}";
+            }
+        }
+        catch (ElementNotAvailableException)
+        {
+            id = "(gone)";
+        }
+
+        return $"focused=0x{FocusedHwnd():X} element={id} elementWindow={elementWindow} posted=0x{LastPostedWindow:X}";
+    }
+
     public Task EscapeAsync()
     {
         IntPtr hwnd = FocusedHwnd();
@@ -1506,6 +1531,7 @@ internal sealed class AppDriver : IAsyncDisposable
             hwnd = new IntPtr(Window.Current.NativeWindowHandle);
         }
 
+        LastPostedWindow = hwnd;
         return EscapeWindowAsync(hwnd);
     }
 
@@ -1697,6 +1723,7 @@ internal sealed class AppDriver : IAsyncDisposable
 
         nint down = (nint)(0x00000001 | ((long)virtualKey << 16));
         nint up = (nint)(0xC0000001L | ((long)virtualKey << 16));
+        LastPostedWindow = hwnd;
         _ = PostMessage(hwnd, 0x100, virtualKey, down);
         _ = PostMessage(hwnd, 0x101, virtualKey, up);
         AddTime(ref AppDriver._inputDelayMs, ref AppDriver._inputDelayCount, 30);
@@ -2430,9 +2457,7 @@ internal sealed class AppDriver : IAsyncDisposable
             return;
         }
 
-        // The drawer's own header button toggles it closed; Escape's route
-        // into a popup window is not reliable from a test thread.
-        Invoke("DrawerButton");
+        await EscapeAsync();
         await WaitAsync(() => !IsShown("SessionDrawer"), TimeSpan.FromSeconds(10), "the drawer to close");
     }
 

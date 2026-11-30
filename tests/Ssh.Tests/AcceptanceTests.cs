@@ -2644,7 +2644,8 @@ public sealed partial class AcceptanceTests
         await app.OpenSavedAsync("pw");
         await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the prompt bar");
         await app.WaitFocusAsync("PromptSecret", "the prompt bar's field");
-        app.Invoke("PromptCancel");
+        Note(app.FocusDiagnosis());
+        await app.KeyAsync(0x1B);
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the form after Escape");
         Assert.IsFalse(app.IsShown("PromptSecret"), "the bar is hidden");
         Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value, "the field is empty");
@@ -3064,7 +3065,8 @@ public sealed partial class AcceptanceTests
 
         app.SetValue("FindField", "zzz");
         await AppDriver.WaitAsync(() => app.Text("FindResult") == "no match", Short, "no match");
-        app.Invoke("FindClose");
+        Note(app.FocusDiagnosis());
+        await app.KeyAsync(0x1B);
         await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape closes the find bar");
         await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the terminal's keyboard");
         Assert.AreEqual(string.Empty, page.SelectionText(), "closing a find leaves no selection");
@@ -3084,7 +3086,8 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Find");
         await AppDriver.WaitAsync(() => app.IsShown("FindField"), Short, "the find field");
         await app.WaitFocusAsync("FindField", "the find field's focus");
-        app.Invoke("FindClose");
+        Note(app.FocusDiagnosis());
+        await app.KeyAsync(0x1B);
         await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape closes the find");
     }
 
@@ -4886,7 +4889,8 @@ public sealed partial class AcceptanceTests
             await app.WaitFocusAsync("PromptSecret", "the background tab's password bar has the focus when shown");
             StringAssert.Contains(app.Text("SecretLabel"), "password for sshtest@");
             StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
-            app.Invoke("PromptCancel");
+            Note(app.FocusDiagnosis());
+        await app.KeyAsync(0x1B);
             await AppDriver.WaitAsync(() => app.IsShown("PasswordField"), Short, "the form after Cancel");
             Assert.AreEqual("2223", app.Value("PortField"));
             Assert.AreEqual("not connected", app.Text("StatusLine"));
@@ -4983,7 +4987,8 @@ public sealed partial class AcceptanceTests
             await app.WaitFocusAsync("PromptSecret", "the duplicated tab's password bar has the focus");
             Assert.AreEqual($"password for sshtest@{FixtureHost.Address}", app.Text("SecretLabel"));
             StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
-            app.Invoke("PromptCancel");
+            Note(app.FocusDiagnosis());
+        await app.KeyAsync(0x1B);
             await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the form after Cancel");
             Assert.AreEqual(FixtureHost.Address, app.Value("TargetField"));
             Assert.AreEqual("2222", app.Value("PortField"));
@@ -7198,7 +7203,8 @@ public sealed partial class AcceptanceTests
         await app.WaitFocusAsync("PromptSecret", "the duplicate's rdp password bar has the focus");
         Assert.AreEqual($"password for sshtest@{FixtureHost.Address}", app.Text("SecretLabel"));
         StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
-        app.Invoke("PromptCancel");
+        Note(app.FocusDiagnosis());
+        await app.KeyAsync(0x1B);
         await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the form after Cancel");
         Assert.AreEqual(FixtureHost.Address, app.Value("TargetField"));
         Assert.AreEqual("3390", app.Value("PortField"));
