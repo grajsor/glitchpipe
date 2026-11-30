@@ -6,6 +6,7 @@
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 #   .\build.ps1 -Acceptance        # terminal-native, then the 126 non-Regression UI tests (opens windows)
 #   .\build.ps1 -Acceptance -Full  # all 142, with the 16 long-running core tests
+#   .\build.ps1 -Acceptance -Only "<filter>"  # build, publish, start the fixture, then only those tests
 #
 # The terminal-native tests run first alone: their native terminal windows
 # disturb the RDP size tests when concurrent. The other unit/live tests overlap
@@ -24,6 +25,10 @@ param(
     [switch]$NoTest,
     [switch]$Acceptance,
     [switch]$Full,
+    # With -Acceptance: after the fixture phase, run only the tests this
+    # dotnet test filter selects (any category) instead of the suites. A
+    # focused run, never a gate (TOOLING.md "Focused runs on the build VM").
+    [string]$Only,
     [switch]$NoUpdateCheck,
     [string]$Version,
     [switch]$Release
@@ -243,6 +248,14 @@ if ($Acceptance) {
                 "$filter&Name!=Reconnect_asks_for_the_passphrase&Name!=Reconnect_asks_for_the_proxy_password"
             }
 
+            if ($Only) {
+                Invoke-Phase 'only' {
+                    $trx = @(Get-TestArgs 'only')
+                    dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter $Only @trx
+                    if ($LASTEXITCODE -ne 0) { throw "the focused tests failed ($LASTEXITCODE)" }
+                }
+            }
+            else {
             Invoke-Phase 'terminal native' {
                 $nativeTrx = @(Get-TestArgs 'terminal-native')
                 dotnet test ssh.slnx -c Release --no-build --filter 'FullyQualifiedName~TerminalNativeTests' @nativeTrx
@@ -276,6 +289,7 @@ if ($Acceptance) {
                     dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter $restartFilter @trx
                     if ($LASTEXITCODE -ne 0) { throw "the fixture tests failed ($LASTEXITCODE)" }
                 }
+            }
             }
         }
     }

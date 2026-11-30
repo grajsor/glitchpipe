@@ -1,0 +1,89 @@
+#!/usr/bin/env pwsh
+# focus.ps1 - a focused test run on the build VM, from the development machine:
+# only the tests a filter names, against the fixture container, in the VM's
+# unlocked console session. Never the full gate (that is CI's, TOOLING.md "CI").
+#
+#   .\ci\focus.ps1 -Install                      # once, and after changing ci\vm-focus.ps1
+#   .\ci\focus.ps1 -Ref ui-redo -Filter "FullyQualifiedName~Ssh.Tests.LayoutTests." [-Catalogue]
+#
+# The ref must be pushed. It refuses to start while shh-gate or shh-focus runs,
+# waits for the verdict (at most 30 minutes), and unpacks the run's zip (log,
+# TRX files, catalogue PNGs) into -Out, default artifacts\focus-<id>.
+[CmdletBinding(DefaultParameterSetName = 'Run')]
+param(
+    [Parameter(ParameterSetName = 'Install', Mandatory)][switch]$Install,
+    [Parameter(ParameterSetName = 'Run', Mandatory)][string]$Ref,
+    [Parameter(ParameterSetName = 'Run', Mandatory)][string]$Filter,
+    [Parameter(ParameterSetName = 'Run')][switch]$Catalogue,
+    [Parameter(ParameterSetName = 'Run')][string]$Out
+)
+
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot
+$vm = Join-Path $PSScriptRoot 'vm.ps1'
+
+function Invoke-Vm([string]$Command) {
+    $lines = & $vm $Command
+    if ($LASTEXITCODE -ne 0) { throw "on the VM: $($lines -join ' / ')" }
+    return $lines
+}
+
+function ConvertTo-Base64([string]$Text) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Text)) }
+
+if ($Install) {
+    # Too long for a command line: copy the file through the container instead.
+    $key = Join-Path $repo '.fixture-host\id_ed25519'
+    $known = Join-Path $repo '.fixture-host\known_hosts'
+    $sshArgs = @('-i', $key, '-o', 'IdentitiesOnly=yes', '-o', "UserKnownHostsFile=$known", '-o', 'BatchMode=yes')
+    & scp.exe @sshArgs (Join-Path $PSScriptRoot 'vm-focus.ps1') 'root@FIXTURE_HOST:/tmp/shh-focus.ps1'
+    if ($LASTEXITCODE -ne 0) { throw "copying vm-focus.ps1 to the container failed ($LASTEXITCODE)" }
+    & ssh.exe @sshArgs root@FIXTURE_HOST 'chmod 644 /tmp/shh-focus.ps1; u=$(stat -c %U /var/lib/forgejo-runner); sudo -u $u -H scp -q /tmp/shh-focus.ps1 build-vm:C:/Users/test/focus.ps1; rc=$?; rm -f /tmp/shh-focus.ps1; exit $rc'
+    if ($LASTEXITCODE -ne 0) { throw "copying vm-focus.ps1 to the VM failed ($LASTEXITCODE)" }
+    Invoke-Vm @"
+if (-not (Get-ScheduledTask -TaskName shh-focus -ErrorAction SilentlyContinue)) {
+    `$gate = Get-ScheduledTask -TaskName shh-gate
+    `$action = New-ScheduledTaskAction -Execute `$gate.Actions[0].Execute -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\Users\test\focus.ps1' -WorkingDirectory 'C:\Users\test\repos\shh'
+    `$principal = New-ScheduledTaskPrincipal -UserId test -LogonType Interactive -RunLevel Limited
+    `$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 1) -MultipleInstances IgnoreNew
+    Register-ScheduledTask -TaskName shh-focus -Action `$action -Principal `$principal -Settings `$settings | Out-Null
+}
+"shh-focus: " + (Get-ScheduledTask -TaskName shh-focus).State
+"@
+    return
+}
+
+$busy = Invoke-Vm "(Get-ScheduledTask -TaskName shh-gate).State; (Get-ScheduledTask -TaskName shh-focus).State"
+if ($busy -contains 'Running') { throw "the build VM is busy (shh-gate or shh-focus is running): $($busy -join ', ')" }
+
+$id = 'f' + (Get-Date -Format 'yyyyMMddHHmmss')
+$request = ConvertTo-Base64 (@{ id = $id; ref = $Ref; filter = $Filter; catalogue = [bool]$Catalogue } | ConvertTo-Json -Compress)
+Invoke-Vm "[IO.File]::WriteAllBytes('C:\Users\test\focus-request.json', [Convert]::FromBase64String('$request')); Start-ScheduledTask -TaskName shh-focus" | Out-Null
+Write-Host "focus $id started on the build VM: $Ref, $Filter"
+
+$statusPath = 'C:\Users\test\repos\shh\artifacts\focus.status'
+$deadline = (Get-Date).AddMinutes(30)
+$last = ''
+do {
+    Start-Sleep -Seconds 30
+    $last = (Invoke-Vm "if (Test-Path '$statusPath') { Get-Content '$statusPath' -Tail 1 }") -join ''
+    if ($last -notmatch "^$id ") { $last = '' }
+} until ($last -match "^$id focus done" -or (Get-Date) -gt $deadline)
+if ($last -notmatch "^$id focus done") { throw "no verdict for $id after 30 minutes (last: '$last')" }
+
+if (-not $Out) { $Out = Join-Path $repo "artifacts\focus-$id" }
+New-Item -ItemType Directory -Force $Out | Out-Null
+$zip = "C:\Users\test\repos\shh\artifacts\focus-$id.zip"
+$bytes = (Invoke-Vm "if (Test-Path '$zip') { [Convert]::ToBase64String([IO.File]::ReadAllBytes('$zip')) }") -join ''
+if ($bytes) {
+    $local = Join-Path $Out "focus-$id.zip"
+    [IO.File]::WriteAllBytes($local, [Convert]::FromBase64String($bytes))
+    Expand-Archive $local -DestinationPath $Out -Force
+}
+
+$log = Join-Path $Out 'focus.log'
+if (Test-Path $log) {
+    Get-Content $log | Where-Object { $_ -match '^\s*(Passed|Failed)!|^\s+Failed |Error Message|^phase timings' } | ForEach-Object { Write-Host $_ }
+}
+Write-Host $last
+Write-Host "results: $Out"
+if ($last -notmatch ' green$') { exit 1 }

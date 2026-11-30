@@ -1,0 +1,73 @@
+#!/usr/bin/env pwsh
+# vm-focus.ps1 - the build VM's C:\Users\test\focus.ps1, run by the Interactive
+# scheduled task shh-focus in the unlocked console session (like shh-gate).
+# A focused run: only the tests a filter names, never the full gate.
+#
+# It reads C:\Users\test\focus-request.json, written by ci\focus.ps1:
+#   { "id": "<run id>", "ref": "<branch or commit>", "filter": "<dotnet test filter>", "catalogue": true|false }
+# checks the ref out and runs .\build.ps1 -Acceptance -Only <filter> against the
+# fixture container. With "catalogue", Catalogue.Screens is added to the filter
+# and its PNGs land in artifacts\focus\catalogue. Every status line starts with
+# the id; the last is "<id> focus done <time> green|failed: <why>", and
+# artifacts\focus-<id>.zip holds the log, the TRX files and the catalogue.
+#
+# This copy in the repo is the source: after changing it, copy it to
+# C:\Users\test\focus.ps1 on the VM (TOOLING.md "Focused runs on the build VM").
+$ErrorActionPreference = 'Stop'
+$repo = 'C:\Users\test\repos\shh'
+$requestPath = 'C:\Users\test\focus-request.json'
+$status = Join-Path $repo 'artifacts\focus.status'
+New-Item -ItemType Directory -Force (Split-Path $status) | Out-Null
+
+$id = '-'
+function Write-Status([string]$text) {
+    "$id $text" | Out-File $status -Append -Encoding utf8
+}
+
+$outcome = 'failed: unknown'
+$out = Join-Path $repo 'artifacts\focus'
+try {
+    if (-not (Test-Path $requestPath)) { throw 'no request' }
+    $request = Get-Content $requestPath -Raw | ConvertFrom-Json
+    $id = [string]$request.id
+    if ($id -notmatch '^[\w.-]+$') { $id = '-'; throw 'bad request id' }
+    "$id focus started $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" | Out-File $status -Encoding utf8
+
+    Set-Location $repo
+    git fetch -q --tags --force origin 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'git fetch failed' }
+    $ref = [string]$request.ref
+    $target = (git rev-parse -q --verify "origin/$ref^{commit}" 2>$null)
+    if (-not $target) { $target = (git rev-parse -q --verify "$ref^{commit}" 2>$null) }
+    if (-not $target) { throw "no such ref '$ref'" }
+    git checkout -q --force --detach $target 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "git checkout $ref failed" }
+    git clean -q -xfd -e .fixture-host -e artifacts/focus.status 2>&1 | Out-Null
+    Write-Status "commit $(git log --oneline -1)"
+
+    $filter = [string]$request.filter
+    if (-not $filter) { throw 'no filter' }
+    New-Item -ItemType Directory -Force $out | Out-Null
+    $env:SSH_FIXTURE_REMOTE = 'root@FIXTURE_HOST'
+    $env:SSH_TRX = Join-Path $out 'trx'
+    if ($request.catalogue) {
+        $env:SSH_CATALOGUE_OUT = Join-Path $out 'catalogue'
+        $filter = "($filter)|FullyQualifiedName~Ssh.Tests.Catalogue."
+    }
+
+    $global:LASTEXITCODE = 0
+    & (Join-Path $repo 'build.ps1') -Acceptance -Only $filter -NoUpdateCheck *>&1 |
+        Tee-Object (Join-Path $out 'focus.log')
+    if ($LASTEXITCODE -ne 0) { throw "build.ps1 exited with $LASTEXITCODE" }
+    $outcome = 'green'
+}
+catch {
+    $outcome = 'failed: ' + ((($_.Exception.Message -split '\r?\n') | Where-Object { $_.Trim() }) -join ' / ')
+}
+finally {
+    if (Test-Path $out) {
+        Compress-Archive -Path (Join-Path $out '*') -DestinationPath (Join-Path $repo "artifacts\focus-$id.zip") -Force
+    }
+    Write-Status "focus done $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $outcome"
+    Remove-Item $requestPath -ErrorAction SilentlyContinue
+}
