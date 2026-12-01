@@ -109,7 +109,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private CancellationTokenSource? _connectCancel;
     private bool _passphraseMode;
     private bool _disposed;
-    private ConnectDialog? _dialog;
+    private ModalDialog? _dialog;
 
     /// <summary>The window the form's dialog is owned by; set before a pending view is shown.</summary>
     internal Window? OwnerWindow { get; set; }
@@ -582,7 +582,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     /// <summary>Done takes the working list; Cancel and Escape go back with the form's list unchanged.</summary>
-    private void EndForwardsEditor(ConnectDialog dialog, ForwardsCard card, bool done)
+    private void EndForwardsEditor(ModalDialog dialog, ForwardsCard card, bool done)
     {
         if (!ReferenceEquals(_editorCard, card))
         {
@@ -1324,7 +1324,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         ConnectScreen.Visibility = Visibility.Visible;
         FormTitle.Visibility = Visibility.Collapsed;
-        var dialog = new ConnectDialog(owner, ConnectScreen, FormTitle.Text);
+        var dialog = new ModalDialog(owner, ConnectScreen, FormTitle.Text, "ConnectDialog");
         dialog.Cancelled += OnDialogCancelled;
         _dialog = dialog;
         dialog.ShowOver();
@@ -1340,7 +1340,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// <summary>Takes the form back out of the dialog and hides it in the tab's surface.</summary>
     internal void HideForm()
     {
-        ConnectDialog? dialog = _dialog;
+        ModalDialog? dialog = _dialog;
         _dialog = null;
         if (dialog is not null)
         {
