@@ -858,11 +858,12 @@ Catalogue: not captured this round (it needs a connected tab); the paste box is
 its own popup over the terminal.
 
 A paste with a line break opens a 560 px card at the pointer (top left for a
-keyboard paste): `paste 3 lines · edit if you like, then Paste (Ctrl+Enter)` in
+keyboard paste): `paste 3 lines · Enter pastes · click the text to edit` in
 12 px `Dim`, the text in a multi-line field (3 to about 12 lines), then `Paste`
-and `Cancel`. Enter adds a line; `Ctrl+Enter` pastes. It is its own window, so
-it can sit over the native terminal; Escape, a click in the terminal, another
-tab or the window losing focus cancel it.
+(pre-selected) and `Cancel`. Enter pastes and Escape cancels; in the text Enter
+adds a line and `Ctrl+Enter` pastes. It is its own window, so it can sit over
+the native terminal; Escape, a click in the terminal, another tab or the window
+losing focus cancel it.
 
 ---
 
@@ -874,6 +875,7 @@ tab or the window losing focus cancel it.
 | Press | the darker fill (`BtnDown`); no scale or bounce |
 | Focus | a 1 px `Acc` border; never removed without a replacement |
 | Selection | `RowSel`; no animation |
+| Ctrl+click a link | opens it in the default browser, even in a program tracking the mouse; a Ctrl+click anywhere else goes to the program |
 | Busy | a 2 px `Acc` line: a 180 px segment sweeping the terminal card's top every 1.1 s; no spinner |
 | Hover delay for a truncated tab title | 0.7 s before it scrolls |
 | Title scroll | 60 px/s; a 1 s pause at each end; reverse; stop when the pointer leaves or the pill is pressed |

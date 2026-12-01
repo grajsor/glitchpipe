@@ -1235,8 +1235,9 @@ defaults.
 - **Links:** `Ctrl`+click on an OSC 8 link or a plain-text URL opens it in the
   default browser; URL detection is on for every terminal. Only absolute
   `http`/`https` URIs open — `file:`, UNC, `javascript:`, `ms-*:`, `mailto:`
-  and relative text do nothing. A program tracking the mouse keeps its clicks,
-  `Ctrl` included; a plain click still starts a selection. A refused open says
+  and relative text do nothing. A program tracking the mouse gets every click
+  except a `Ctrl`+click on a link, which opens the link; a plain click still
+  starts a selection. A refused open says
   `cannot open the link` in the status line, `Bad`.
 - **Zoom:** `Ctrl` with plus or minus (numpad or main row) or `Ctrl`+wheel
   makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back
@@ -1275,9 +1276,11 @@ defaults.
   lines asks first in the header: `paste 2.3 MiB (41,000 lines) into this
   session?`, action `Paste`, Cancel focused. Text with a line break first opens
   the **paste box** (unless `editMultiLinePaste` is off): a popup with the
-  text to edit, `paste N lines`, `Paste` (`Ctrl+Enter`) and `Cancel`; Escape,
-  a click in the terminal, another tab or the window losing focus cancel it.
-  It is a popup, so it can sit over the native terminal.
+  text to edit titled `paste N lines · Enter pastes · click the text to edit`,
+  `Paste` pre-selected and `Cancel`; Enter pastes, Escape cancels, and in the
+  text Enter adds a line and `Ctrl+Enter` pastes. A click in the terminal,
+  another tab or the window losing focus cancels it too. It is a popup, so it
+  can sit over the native terminal.
 - **Mouse** is reported to programs that ask (tmux, vim, htop), SGR or
   legacy encoding.
 - **Status line:** `connected`, then any warnings first (`env not accepted`,
