@@ -350,12 +350,6 @@
                                                            Style="{StaticResource FieldNote}"
                                                            Margin="0,0,0,0"
                                                            automation:AutomationProperties.AutomationId="FormForwardsNone" />
-                                                <TextBlock x:Name="FormForwardsError"
-                                                           Style="{StaticResource FieldWarning}"
-                                                           Foreground="{StaticResource Bad}"
-                                                           Margin="0,2,0,0"
-                                                           Visibility="Collapsed"
-                                                           automation:AutomationProperties.AutomationId="FormForwardsError" />
                                                 <Button x:Name="EditForwardsButton"
                                                         Content="Edit forwards…"
                                                         Style="{StaticResource Button.Small}"

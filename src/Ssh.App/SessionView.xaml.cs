@@ -172,7 +172,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private SavedSession? _linkedSession;
     private List<PortForward>? _tabForwards;
     private readonly List<PortForward> _formForwards = [];
-    private string? _formForwardsRaw;
     private ForwardsCard? _editorCard;
     private SavedForwardsTarget? _editorTarget;
     private Action _editorBack = static () => { };
@@ -472,29 +471,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void SyncFormForwards() => SetFormForwards(CurrentForwardsText);
 
     /// <summary>
-    /// The form's list from a saved value. A value the parse refuses is kept as
-    /// it is, shown as its error, and written back by Save until the list is
-    /// edited (UI redo design 9, stage 3).
+    /// The form's list from a saved value. Both callers pass what the store or
+    /// the tab already validated; a value the parse refuses here is a bug, never
+    /// a value to drop quietly (stage 4, Task 1).
     /// </summary>
     private void SetFormForwards(string text)
     {
-        _formForwards.Clear();
-        _formForwardsRaw = null;
-        if (PortForward.TryParseAll(text, out IReadOnlyList<PortForward> forwards, out string error))
+        if (!PortForward.TryParseAll(text, out IReadOnlyList<PortForward> forwards, out string error))
         {
-            _formForwards.AddRange(forwards);
-            FormForwardsError.Text = string.Empty;
-        }
-        else
-        {
-            _formForwardsRaw = text;
-            FormForwardsError.Text = error;
+            throw new InvalidOperationException($"forwards were validated on load: {error}");
         }
 
+        _formForwards.Clear();
+        _formForwards.AddRange(forwards);
         RenderFormForwards();
     }
 
-    /// <summary>The form's list: the rows, "none" or the parse error, and the exposure warning.</summary>
+    /// <summary>The form's list: the rows, "none" and the exposure warning.</summary>
     private void RenderFormForwards()
     {
         if (FormForwardsList is null)
@@ -509,9 +502,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _ = FormForwardsList.Items.Add(FormForwardRowElement(_formForwards[i], server, ruleAbove: i > 0));
         }
 
-        bool error = FormForwardsError.Text.Length > 0;
-        FormForwardsError.Visibility = error ? Visibility.Visible : Visibility.Collapsed;
-        FormForwardsNone.Visibility = !error && _formForwards.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        FormForwardsNone.Visibility = _formForwards.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         string[] exposed = [.. _formForwards
             .Where(forward => !PortForward.IsLoopback(forward.BindHost))
             .Select(forward => forward.Display)];
@@ -563,8 +554,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
     }
 
-    /// <summary>The lines the form would save: the list, or the unreadable saved value it still shows.</summary>
-    private string FormForwardsText => _formForwardsRaw ?? string.Join('\n', _formForwards.Select(forward => forward.ToLine()));
+    /// <summary>The lines the form would save.</summary>
+    private string FormForwardsText => string.Join('\n', _formForwards.Select(forward => forward.ToLine()));
 
     /// <summary>
     /// Edit forwards…: the one editor as a page of the connection dialog, on a
@@ -602,8 +593,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             _formForwards.Clear();
             _formForwards.AddRange(target.Lines);
-            _formForwardsRaw = null;
-            FormForwardsError.Text = string.Empty;
             RenderFormForwards();
         }
 

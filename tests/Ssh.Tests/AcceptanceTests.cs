@@ -4228,7 +4228,7 @@ public sealed partial class AcceptanceTests
         int port = FreePort();
         string line = $"L {port}:127.0.0.1:2222";
         string sentence = $"localhost:{port} here → 127.0.0.1:2222 on 127.0.0.1";
-        app.SelectCombo("ForwardKindCombo", "a port here → the server side");
+        app.SelectCombo("ForwardKindCombo", "local → server");
         app.SetValue("ForwardPortField", port.ToString(CultureInfo.InvariantCulture));
         app.SetValue("ForwardTargetField", "127.0.0.1:2222");
         await AppDriver.WaitAsync(
@@ -4594,7 +4594,7 @@ public sealed partial class AcceptanceTests
 
     private static void AddLocalForward(AppDriver app, int port)
     {
-        app.SelectCombo("ForwardKindCombo", "a port here → the server side");
+        app.SelectCombo("ForwardKindCombo", "local → server");
         app.SetValue("ForwardPortField", port.ToString(CultureInfo.InvariantCulture));
         app.SetValue("ForwardTargetField", "127.0.0.1:2222");
         app.Invoke("ForwardAdd");

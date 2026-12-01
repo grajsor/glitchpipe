@@ -16,6 +16,10 @@ namespace Ssh.App;
 /// </summary>
 public partial class ForwardsCard : UserControl
 {
+    /// <summary>What an OpenSSH line is, for `or a line` and its field (stage 4, Task 1).</summary>
+    private const string LineTooltip =
+        "a forward in OpenSSH's notation, as ssh -L, -R and -D take it: L 8080:host:80 (a port here to the server side), R 9000:localhost:22 (a port on the server to this side), D 1080 (a SOCKS proxy here); [bind:] first listens elsewhere than 127.0.0.1";
+
     private readonly IForwardsTarget _target;
     private readonly ObservableCollection<ForwardRow> _rows = [];
     private bool _settingTarget;
@@ -67,6 +71,21 @@ public partial class ForwardsCard : UserControl
         ForwardClose.Content = live ? "Close" : "Cancel";
         AutomationProperties.SetName(ForwardClose, live ? "Close forwards" : "Cancel forwards");
         ForwardDone.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
+
+        // In the dialog the page has no card of its own: no background, border or
+        // padding, and no heading, since the dialog's title names the page
+        // (stage 4, Task 1). Its label column then starts where the form's does.
+        ForwardsTitle.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+        if (!live)
+        {
+            CardBorder.Background = Brushes.Transparent;
+            CardBorder.BorderThickness = new Thickness(0);
+            CardBorder.Padding = new Thickness(0);
+        }
+
+        // The line field says what a line is, in both modes (the user's stage 3 look).
+        ForwardLineField.ToolTip = LineTooltip;
+        ForwardLineLabel.ToolTip = LineTooltip;
     }
 
     private void OnTabChanged()

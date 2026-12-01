@@ -37,6 +37,13 @@ public sealed class LayoutTests
     private const double CheckRow = 26;
     private static readonly TimeSpan Short = TimeSpan.FromSeconds(10);
 
+    /// <summary>The forwards line field's tooltip (stage 4, Task 1: it says what a line is).</summary>
+    private const string ForwardLineTooltip =
+        "a forward in OpenSSH's notation, as ssh -L, -R and -D take it: L 8080:host:80 (a port here to the server side), R 9000:localhost:22 (a port on the server to this side), D 1080 (a SOCKS proxy here); [bind:] first listens elsewhere than 127.0.0.1";
+
+    /// <summary>The note under the forwards line field.</summary>
+    private const string ForwardLineNote = "OpenSSH notation: L 8080:host:80 · R 9000:localhost:22 · D 1080";
+
     private string _directory = string.Empty;
 
     public TestContext TestContext { get; set; } = null!;
@@ -299,54 +306,6 @@ public sealed class LayoutTests
         Assert.IsFalse(app.IsShown("ForwardsExposure"), "and exposes nothing");
     }
 
-    [TestMethod]
-    public async Task An_unreadable_saved_forward_is_kept()
-    {
-        File.WriteAllText(
-            Path.Combine(_directory, "sessions.json"),
-            JsonSerializer.Serialize(new
-            {
-                version = 4,
-                sessions = new[]
-                {
-                    new
-                    {
-                        name = "broken",
-                        folder = "",
-                        host = "BUILD_VM_HOST",
-                        port = 22,
-                        user = "test",
-                        auth = "password",
-                        terminal = "xterm-256color",
-                        forwards = "L nonsense",
-                    },
-                },
-            }));
-        await using AppDriver app = await StartAsync();
-        await EditWithAdvancedAsync(app, "broken");
-
-        Assert.AreEqual(
-            "forward: L nonsense is not L/R [bind:]port:host:port or D [bind:]port",
-            app.Text("FormForwardsError"),
-            "the parse error in Bad");
-        Assert.IsTrue(app.IsShown("FormForwardsError"), "the error is shown");
-        Assert.IsFalse(app.IsShown("FormForwardsNone"), "an unreadable value is not none");
-        Assert.AreEqual(0, app.FormForwardRows().Length, "an unreadable value lists no row");
-
-        app.Invoke("SaveSessionButton");
-        string saved = string.Empty;
-        await AppDriver.WaitAsync(
-            () =>
-            {
-                saved = File.ReadAllText(Path.Combine(_directory, "sessions.json"));
-                return saved.Contains("\"forwards\": \"L nonsense\"", StringComparison.Ordinal);
-            },
-            Short,
-            "the unreadable value saved unchanged");
-        StringAssert.Contains(saved, "\"forwards\": \"L nonsense\"");
-    }
-
-
     /// <summary>One of a row's two text lines, 0 the sentence and 1 the OpenSSH line.</summary>
     private static string RowText(AutomationElement row, int index) =>
         row.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
@@ -465,6 +424,57 @@ public sealed class LayoutTests
         }
 
         Assert.AreEqual(line.Right, Bounds(app, "ForwardTargetField").Right, scale, "the target and the line end at the value edge");
+
+        // The dialog's title names the page: the editor has no heading or card of its own (Task 1).
+        Assert.IsFalse(app.IsShown("ForwardsTitle"), "the dialog's title names the page; no heading");
+
+        // The editor's grid is the form's: its label column starts at the dialog's value edge.
+        double edge = DialogValueEdgeX(app, "ConnectDialog");
+        Assert.AreEqual(edge, line.Left, scale, "the editor's value edge is the form's");
+
+        // The direction choice says which side in the choice width (Task 1's shorter wording).
+        string[] directions = await ComboItemsAsync(app, "ForwardKindCombo");
+        var typeface = new Typeface(new FontFamily("Cascadia Mono"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        double comboWidth = Bounds(app, "ForwardKindCombo").Width / scale;
+        foreach (string direction in directions)
+        {
+            double natural = new FormattedText(direction, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 13, Brushes.Black, 1).WidthIncludingTrailingWhitespace;
+            Assert.IsTrue(
+                natural + 30 <= comboWidth,
+                $"{direction} fits the direction choice: {natural:0.#} + 30 > {comboWidth:0.#}");
+        }
+
+        // The line field says what a line is, and the note under it spells the notation out.
+        Assert.AreEqual(
+            ForwardLineTooltip,
+            app.Get("ForwardLineField").Current.HelpText,
+            "the line field says what a line is");
+        Assert.AreEqual(ForwardLineNote, app.Text("ForwardLineNote"), "the note under the line");
+        Rect note = Bounds(app, "ForwardLineNote");
+        Assert.AreEqual(edge, note.Left, scale, "the note starts at the editor's value edge");
+        Assert.IsTrue(note.Top >= line.Bottom, $"the note is under the line field: {note.Top:0} above {line.Bottom:0}");
+    }
+
+    /// <summary>A dialog's value edge: its 1 px border, its 16 px content margin and the 144 label column.</summary>
+    internal static double DialogValueEdgeX(AppDriver app, string dialogId) =>
+        Bounds(app, dialogId).Left + ((1 + 16 + 144) * Scale(app));
+
+    /// <summary>A combo's item names, read by expanding it with its own arrow.</summary>
+    private static async Task<string[]> ComboItemsAsync(AppDriver app, string comboId)
+    {
+        AutomationElement combo = app.Get(comboId);
+        var expand = (ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern);
+        expand.Expand();
+        AutomationElement[] items = [];
+        await AppDriver.WaitAsync(
+            () => (items = [.. combo.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
+                .Cast<AutomationElement>()]).Length > 0,
+            Short,
+            $"{comboId}'s items");
+        expand.Collapse();
+        return [.. items.Select(item => item.Current.Name)];
     }
 
     /// <summary>The element of a list that scrolls, either the list itself or the scroller inside it.</summary>
@@ -608,6 +618,7 @@ public sealed class LayoutTests
         Assert.AreEqual(right, Bounds(app, "PortField").Right, 1, "host and port end at the value column's edge");
         Assert.AreEqual(right, Bounds(app, "FontSizeField").Right, 1, "font and size end at the value column's edge");
         Assert.AreEqual(right, Bounds(app, "FormForwardsList").Right, 1, "the forwards list is the value column");
+        Assert.AreEqual(DialogValueEdgeX(app, "ConnectDialog"), Bounds(app, "TargetField").Left, Scale(app), "the form's value edge");
         app.SelectAuth("key");
         await AppDriver.WaitAsync(() => app.Find("BrowseKeyButton") is not null, Short, "the key row");
         Assert.AreEqual(right, Bounds(app, "BrowseKeyButton").Right, 1, "key and Browse… end at the value column's edge");

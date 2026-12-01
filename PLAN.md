@@ -334,9 +334,8 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 - **In the form** the session's forwards are a list in the `FORWARDING` row
   under the label `ports`: one row per forward with its sentence in 13 px and
   its OpenSSH line in 11 px `Dim` under it, a 1 px rule between rows, the
-  sentence reading as the table below; `none` when there are none; the parse
-  error in `Bad` when the saved value cannot be read. `Edit forwards…` under
-  the rows opens the editor, the one control below.
+  sentence reading as the table below; `none` when there are none. `Edit
+  forwards…` under the rows opens the editor, the one control below.
 - Each line reads back in one sentence as the table below; `here` is this
   machine and the server is the host as typed in the session. A loopback target is
   reached on the server (`on <server>`, L) or here (`here`, R); another target
@@ -373,12 +372,14 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   line in 11 px, with `Remove` at the right and vertically centred on the pair,
   a 1 px rule between rows, and the list never scrolls sideways. Live rows add
   the state after ` · ` in its colour and `Open in browser` for `L`. Its add
-  grid has `direction` (`a port here → the server side`,
-  `a port on the server → this side`, `SOCKS proxy here`), `port`, then ` to `
+  grid has `direction` (`local → server`, `server → local`, `SOCKS proxy`),
+  `port`, then ` to `
   and the target (prefilled `127.0.0.1:<port>`, hidden for SOCKS), or `or a
-  line`, a whole OpenSSH line (when not empty it wins); the line and its
-  sentence show before `Add`, which is the default button. In the main window
-  the card is as wide as the connection dialog.
+  line`, a whole OpenSSH line (when not empty it wins), with one line under it
+  naming the notation: `OpenSSH notation: L 8080:host:80 · R
+  9000:localhost:22 · D 1080`; the line and its sentence show before `Add`,
+  which is the default button. In the main window the card is as wide as the
+  connection dialog.
 - **Live** (tab menu `Forwards…`, connected SSH tabs only) it edits the tab's
   current set: Add and Remove act on the client at once and the status line
   follows. At most 32; a second forward on the same bind and port on the same
@@ -404,10 +405,7 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   Escape returns to the form with the list unchanged, and Escape on the page
   never closes the dialog. The keyboard starts on the port field and comes back
   on `Edit forwards…`.
-- A saved `forwards` value the form cannot parse stays as typed, its parse
-  error shows, and the editor's `Done` replaces it. (The store refuses a
-  `sessions.json` whose forwards do not parse, so today the form meets one only
-  from code: stage 3 result, OPEN.)
+
 
 ### 3.6 Connect at startup
 
