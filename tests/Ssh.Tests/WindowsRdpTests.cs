@@ -325,6 +325,12 @@ public sealed class WindowsRdpTests
         });
         Assert.IsFalse(asked, "the saved password under the domain user's target is found");
         Assert.IsTrue(IsConnected(app), $"the domain user connects: {Status(app)}");
+
+        // A session closed between "connected" and the logon is aborted on the
+        // host, and the VM then signs that account out for about a minute:
+        // the next test's connection is accepted and signed out before its
+        // logon. Let this one log on, as a user's session does.
+        await LoggedOnAsync(app);
     }
 
     /// <summary>A log-off or disconnect from inside the session is a normal end, worded by the app.</summary>
