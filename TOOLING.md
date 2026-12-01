@@ -61,7 +61,7 @@ and [README.md](README.md) is for people using the app.
   exempt. Publish with `.\build.ps1 -NoTest -NoUpdateCheck` before anything
   that leaves the machine.
 - **Test hosts on the LAN:** a Windows 11 Enterprise VM (`RDP_VM_HOST`,
-  computer `DESKTOP-V4HE6KQ`, a local test account) for the
+  computer `wintest`, a local test account) for the
   [Windows host tests](#windows-host-tests), and a Raspberry Pi (user `bmr`,
   key login) that reaches the VM and serves as an SSH jump host or an ad-hoc
   server. The Pi has a different address on each machine's network:
