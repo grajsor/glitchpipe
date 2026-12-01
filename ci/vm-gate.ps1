@@ -19,6 +19,16 @@ $env:SSH_FIXTURE_REMOTE = 'root@FIXTURE_HOST'
 $env:SSH_TRX = '1'
 $env:SSH_KEY_TRACE_DIR = Join-Path $artifacts 'key-traces'
 New-Item -ItemType Directory -Force $env:SSH_KEY_TRACE_DIR | Out-Null
+# The runner shows the run as stages from build.ps1's phase lines in the status
+# file, and each test's line from the log as it finishes (TOOLING.md "CI").
+$status = Join-Path $artifacts 'gate.status'
+$env:SSH_PHASE_STATUS = $status
+$env:SSH_PHASE_ID = $Id
+$env:SSH_TEST_VERBOSE = '1'
+# The last green full gate's phases, beside which the next run's are printed.
+$baseline = 'C:\Users\test\gate-last-green.json'
+$watch = [System.Diagnostics.Stopwatch]::StartNew()
+$green = $false
 
 $buildArgs = if ($Mode -eq 'build-only') { @{ NoTest = $true } } else { @{ Acceptance = $true; Full = $true } }
 if ($Version) { $buildArgs.Version = $Version }
@@ -31,6 +41,7 @@ try {
     $global:LASTEXITCODE = 0
     & (Join-Path $repo 'build.ps1') @buildArgs *>&1 | Tee-Object $log
     if ($LASTEXITCODE -ne 0) { throw "build.ps1 exited with $LASTEXITCODE" }
+    $green = $true
 }
 catch {
     "$($_.Exception.Message)" | Out-File $log -Append -Encoding utf8
@@ -38,27 +49,23 @@ catch {
 }
 finally {
     if ($fg) { Stop-Job $fg; Remove-Job $fg -Force }
-    # gate-summary.txt is what the CI run prints: the result lines, each failed
-    # test with its message, and the phase table.
+    $watch.Stop()
+    # gate-summary.txt is what the CI run prints (ci\run-summary.ps1): the
+    # results, each failed test with its message, the phases beside the last
+    # green full gate's, the slowest tests and the time per test class.
     $summary = Join-Path $artifacts 'gate-summary.txt'
-    $lines = [System.Collections.Generic.List[string]]::new()
-    if (Test-Path $log) {
-        $text = Get-Content $log
-        $text | Where-Object { $_ -match '^(Passed|Failed)!|^\s*\[(ok|update)\]' } | ForEach-Object { $lines.Add($_.Trim()) }
-        Get-ChildItem (Join-Path $artifacts 'faster-suite\trx') -Filter *.trx -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
-            $trx = [xml](Get-Content $_.FullName -Raw)
-            foreach ($r in @($trx.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq 'Failed' })) {
-                $lines.Add('')
-                $lines.Add("FAILED $($r.testName) ($($r.duration))")
-                $message = [string]$r.Output.ErrorInfo.Message
-                $message -split '\r?\n' | Select-Object -First 15 | ForEach-Object { $lines.Add("    $_") }
-            }
-        }
-        $start = [Array]::FindLastIndex([string[]]$text, [Predicate[string]] { param($l) $l -match '^phase timings:' })
-        if ($start -ge 0) { $lines.Add(''); $text[$start..($text.Count - 1)] | ForEach-Object { $lines.Add($_) } }
+    $csv = Join-Path $artifacts 'test-timings.csv'
+    try {
+        & (Join-Path $repo 'ci\run-summary.ps1') -Id $Id -Log $log -Status $status `
+            -TrxDir (Join-Path $artifacts 'faster-suite\trx') -Summary $summary -Csv $csv `
+            -Baseline $baseline -SaveBaseline:($green -and $Mode -ne 'build-only') `
+            -Label "$(git log --oneline -1 --no-decorate)" -Seconds $watch.Elapsed.TotalSeconds
     }
-    $lines | Out-File $summary -Encoding utf8
-    $parts = @($log, $summary,(Join-Path $artifacts 'faster-suite\trx'), $env:SSH_KEY_TRACE_DIR, (Join-Path $artifacts 'shots')) |
+    catch {
+        "the summary failed: $($_.Exception.Message)" | Out-File $summary -Encoding utf8
+    }
+    $parts = @($log, $summary, $csv, (Join-Path $artifacts 'faster-suite\trx'),
+        (Join-Path $artifacts 'faster-suite\unit-live.console.log'), $env:SSH_KEY_TRACE_DIR, (Join-Path $artifacts 'shots')) |
         Where-Object { Test-Path $_ }
     if ($parts) {
         Compress-Archive -Path $parts -DestinationPath (Join-Path $artifacts "gate-$Id.zip") -Force

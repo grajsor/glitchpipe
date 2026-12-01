@@ -4,7 +4,8 @@
 #
 #   gate.sh resolve   what to run: ref, version, mode, release, skip, id
 #   gate.sh start     fail fast if the VM is away or busy; write the request; start shh-gate
-#   gate.sh wait      until "<id> gate done", at most 45 minutes
+#   gate.sh stage P   print the log until phase P of build.ps1 ends; fail if it fails
+#   gate.sh wait      print the log until "<id> gate done"; the whole run has at most 45 minutes
 #   gate.sh collect   copy the zip back and print the summary; fail unless green
 #   gate.sh publish   copy the exe back and make the release (RELEASE_TOKEN)
 #   gate.sh nightly-done   remember the commit a green nightly ran
@@ -15,6 +16,9 @@ set -eu
 VM=build-vm
 REPO_DIR='C:\Users\test\repos\shh'
 STATUS="$REPO_DIR\\artifacts\\gate.status"
+LOG="$REPO_DIR\\artifacts\\gate.log"
+TASK=shh-gate
+KIND=gate
 SERVER=https://scm.safehex.se
 REPO=bmr/shh
 NIGHTLY_FILE="$HOME/last-green-nightly"
@@ -41,6 +45,9 @@ vmps() {
     fi
 }
 vm() { printf '%s\n' "$1" | vmps; }
+
+# follow, follow_reset and stream_log: the run's log and phases as it runs.
+. "$(dirname "$0")/follow.sh"
 
 # YYMMDD.N with a real date and N from 1 to 65535.
 is_release_tag() {
@@ -113,6 +120,7 @@ start() {
         echo "the build VM is free"
     fi
 
+    follow_reset
     vmps >/dev/null <<EOF
 @{ id = '$ID'; ref = '$REF'; version = '${VERSION:-}'; mode = '$MODE' } | ConvertTo-Json | Set-Content C:\\Users\\test\\gate-request.json
 Start-ScheduledTask -TaskName shh-gate
@@ -132,40 +140,21 @@ status() {
     printf '%s\n' "$s" | tr -d '\r'
 }
 
-wait_done() {
-    : "${ID:?}"
-    deadline=$(( $(date +%s) + WAIT_MINUTES * 60 ))
-    seen=
-    quiet=0
-    while [ "$(date +%s)" -lt "$deadline" ]; do
-        if s=$(status 2>/dev/null); then
-            quiet=0
-            new=$(printf '%s\n' "$s" | grep "^$ID " || true)
-            [ "$new" != "$seen" ] && printf '%s\n' "$new" | grep -vxF -- "$seen" || true
-            seen=$new
-            if printf '%s\n' "$new" | grep -q "^$ID gate done"; then return 0; fi
-            if state=$(vm '(Get-ScheduledTask -TaskName shh-gate).State' 2>/dev/null) &&
-                [ "$(printf '%s' "$state" | tr -d '\r\n')" != Running ]; then
-                sleep 10
-                status | grep -q "^$ID gate done" && return 0
-                die "shh-gate stopped without a verdict for $ID"
-            fi
-        else
-            quiet=$((quiet + 1))
-            [ $quiet -ge 10 ] && die "lost the build VM for 5 minutes"
-        fi
-        sleep 30
-    done
-    vm 'Stop-ScheduledTask -TaskName shh-gate' >/dev/null 2>&1 || true
-    die "no verdict after $WAIT_MINUTES minutes; shh-gate was stopped"
-}
+wait_done() { : "${ID:?}"; follow; }
+
+stage() { : "${ID:?}"; [ -n "${1:-}" ] || die "stage needs a phase name"; follow "$1"; }
 
 collect() {
     : "${ID:?}"
     mkdir -p out
     scp -q "$VM:C:/Users/test/repos/shh/artifacts/gate-$ID.zip" "out/gate-$ID.zip" 2>/dev/null \
         || echo "no result zip from the VM"
-    vm "Get-Content '$REPO_DIR\\artifacts\\gate-summary.txt' -ErrorAction SilentlyContinue" | tr -d '\r' || true
+    # Folded sections (::group::): results, failures, phases, slowest tests,
+    # time per class (ci/run-summary.ps1).
+    vmps <<EOF | tr -d '\r' || true
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Get-Content '$REPO_DIR\\artifacts\\gate-summary.txt' -Encoding utf8 -ErrorAction SilentlyContinue
+EOF
     verdict=$(status | grep "^$ID gate done" | tail -n1)
     echo
     echo "$verdict"
@@ -199,9 +188,10 @@ nightly_done() { : "${SHA:?}"; printf '%s' "$SHA" > "$NIGHTLY_FILE"; echo "remem
 case ${1:-} in
     resolve) resolve ;;
     start) start ;;
+    stage) shift; stage "$*" ;;
     wait) wait_done ;;
     collect) collect ;;
     publish) publish ;;
     nightly-done) nightly_done ;;
-    *) die "usage: gate.sh resolve|start|wait|collect|publish|nightly-done" ;;
+    *) die "usage: gate.sh resolve|start|stage <phase>|wait|collect|publish|nightly-done" ;;
 esac
