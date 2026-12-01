@@ -51,6 +51,9 @@ try {
     New-Item -ItemType Directory -Force $out | Out-Null
     $env:SSH_FIXTURE_REMOTE = 'root@FIXTURE_HOST'
     $env:SSH_TRX = Join-Path $out 'trx'
+    # Each test app's key trace (and the traces beside it) outlives its test
+    # directory and goes into the run's zip, as in the gate.
+    $env:SSH_KEY_TRACE_DIR = Join-Path $out 'key-traces'
     if ($request.catalogue) {
         $env:SSH_CATALOGUE_OUT = Join-Path $out 'catalogue'
         $filter = "($filter)|FullyQualifiedName~Ssh.Tests.Catalogue."
