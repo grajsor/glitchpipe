@@ -438,11 +438,11 @@
     </Style>
 
     <!-- ===================== the bars (spec 9, stage 4) ===================== -->
-    <!-- The header is 38 (was 48) and the status line is a 20 row (was 24), each
+    <!-- The header is 32 (was 48; 38 in stage 4, then lower at the user's look) and the status line is a 20 row (was 24), each
          about 20% lower; the buttons and fields on the status line get a
          bar-sized class so they fit the row. -->
-    <sys:Double x:Key="HeaderHeight">38</sys:Double>
-    <GridLength x:Key="HeaderRowHeight">38</GridLength>
+    <sys:Double x:Key="HeaderHeight">32</sys:Double>
+    <GridLength x:Key="HeaderRowHeight">32</GridLength>
     <sys:Double x:Key="StatusBarHeight">20</sys:Double>
     <Thickness x:Key="StatusBarMargin">0,3,0,0</Thickness>
 

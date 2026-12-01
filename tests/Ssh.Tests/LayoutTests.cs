@@ -829,7 +829,7 @@ public sealed class LayoutTests
             await AppDriver.WaitAsync(() => app.IsShown("EmptyState"), Short, "the empty state");
             double scale = Scale(app);
             Rect maximize = Bounds(app, "MaximizeButton");
-            Assert.AreEqual(38, maximize.Height / scale, 1, "the header is 38");
+            Assert.AreEqual(32, maximize.Height / scale, 1, "the header is 32");
             double centre = maximize.Top + (maximize.Height / 2);
             foreach (string id in new[] { "NewTabButton", "TabMenuButton" })
             {

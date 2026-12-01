@@ -1402,7 +1402,7 @@ defaults.
   `retrying`, and when a question appears, only for a changed announcement.
   Never per output chunk; there is no setting to turn it off this round.
 - **The bars** are slimmer than stage 3's, about 20% each (spec 9): the header
-  is a 38 DIP row (was 48) with a 32 DIP caption, and the status line a 20 DIP
+  is a 32 DIP row (was 48) with a 26 DIP caption, and the status line a 20 DIP
   row with a 3 DIP top margin (was a 24 DIP row with 4), its buttons on a
   bar-sized class and its find and prompt fields 20 DIP high.
 - **Questions are asked in the app:** deleting a saved session, closing a

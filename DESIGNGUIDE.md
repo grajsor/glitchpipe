@@ -48,7 +48,7 @@ else is a thin frame around it.
 6. **Monospace everywhere.** `Cascadia Mono` first, then `Consolas`, then
    `Courier New`. It is what makes columns, ports, versions and messages line
    up. The one exception is a tab pill's title font (section 3).
-7. **Compact but not cramped.** The header is a 38 px row, the status line 20;
+7. **Compact but not cramped.** The header is a 32 px row, the status line 20;
    a form row is about 27 px with 6 px between rows, a checkbox row 26 px
    apart, a table row 28 px, and the content area's margins are `8,6,8,6`.
 8. **Quiet motion.** Almost none: a 2 px busy line, a 150 ms drawer slide and
@@ -249,7 +249,7 @@ column is 144 (16 characters), a number field 72 (5–6), a choice 200, a name
 ### Units
 
 Every number is a device-independent pixel (WPF's DIP, 1/96 inch). The system's
-scale factor turns it into device pixels; at 125 % a 38 px header is 47.5 device
+scale factor turns it into device pixels; at 125 % a 32 px header is 40 device
 pixels and the 1280 × 840 window 1600 × 1050. Fixed logical sizes are
 deliberate: a bigger window shows more rows, not bigger rows. The layout is
 relative; the components are not.
@@ -280,7 +280,7 @@ Use these values, or sums of them: `2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 24`.
 
 - Default **1280 × 840**; minimum **900 × 520**.
 - Maximized: an 8 px inset around the root.
-- The header is a **38 px** row; the caption area is **32 px** (the 6 px
+- The header is a **32 px** row; the caption area is **26 px** (the 6 px
   difference is the content area's top margin).
 - The content area sits below the header with `8,6,8,6`.
 - The status line is a **20 px** row with a **3 px** top margin, inside each
@@ -425,7 +425,7 @@ arrived.
 **Tab close** (`TabClose`) — 18 × 18, transparent, `Dim` `×`, margin
 `8,0,-6,0`; hover `BtnHover` + `Bright`; pressed `BtnDown`.
 
-**Caption buttons** (`CaptionButton`, `CaptionButtonClose`) — 46 wide × 38
+**Caption buttons** (`CaptionButton`, `CaptionButtonClose`) — 46 wide × 32
 high, transparent, a 10 × 10 glyph with a 1 px stroke in `Dim`; hover `BtnBg` +
 `Bright`; pressed `BtnDown`. Close is the one red control: hover
 `CloseHover`, pressed `CloseDown`. They are out of the tab order.
@@ -561,7 +561,7 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- A **38 px** row, `Panel`, a 1 px `Line` bottom, padding `14,0,8,0`.
+- A **32 px** row, `Panel`, a 1 px `Line` bottom, padding `14,0,8,0`.
 - Left: the brand button (20 × 20 mark, `ssh`, version), the `▾` tab menu, then
   the pill strip, then `+`.
 - Pills: a title (at most 120 px, shrinking to 40 with the strip), an optional
@@ -926,7 +926,7 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
   changed, non-empty message is announced once; terminal output is never
   announced.
 - **Targets:** buttons at least 20 px high on the status line and 24 px
-  elsewhere (`Button.Small`), caption buttons 46 × 38, table rows 28 px,
+  elsewhere (`Button.Small`), caption buttons 46 × 32, table rows 28 px,
   checkbox 14 px plus its full text label as the hit area.
 - **Type:** 13 px is the minimum for body text; 11 px is for labels, notes,
   badges and metadata, never a paragraph.
@@ -1045,7 +1045,7 @@ bounding rectangles (they need the published exe, not the fixture):
   source and folder are the right classes, the export note and passphrase do
   too, the table headers have no bright pixel (no white resize handle), and the
   `passwords` label sits in the label column, centred on its checkbox.
-- **`The_bars_are_slim`** — the header is 38 with everything centred in it; the
+- **`The_bars_are_slim`** — the header is 32 with everything centred in it; the
   status line's `Reconnect` fits 20 and sits at the window's bottom.
 
 When a change moves a number, update the test with it in the same change; never
