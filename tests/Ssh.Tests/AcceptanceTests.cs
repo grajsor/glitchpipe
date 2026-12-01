@@ -474,6 +474,14 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual(string.Empty, app.Text("MessageLine"), "a success clears the message");
             await app.ExitAsync();
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("disconnected", StringComparison.Ordinal), Short, "disconnect");
+
+            // The ended tab keeps its terminal (UI redo stage 2); the next target
+            // starts as a user would: close the tab, then New Connection in the
+            // empty window. Its tab is again the only one, so Pills()[0] is it.
+            AppDriver.Click(app.CloseTabButtons()[0]);
+            await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the ended tab closed");
+            app.Invoke("EmptyNewConnection");
+            await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog from New Connection");
         }
     }
 
