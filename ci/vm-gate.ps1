@@ -6,7 +6,8 @@
 param(
     [Parameter(Mandatory)][string]$Id,
     [string]$Version,
-    [ValidateSet('full', 'build-only', '')][string]$Mode = 'full'
+    # nightly = full plus the dormant real-Windows RDP tests (-WindowsRdp).
+    [ValidateSet('full', 'build-only', 'nightly', '')][string]$Mode = 'full'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,6 +32,7 @@ $watch = [System.Diagnostics.Stopwatch]::StartNew()
 $green = $false
 
 $buildArgs = if ($Mode -eq 'build-only') { @{ NoTest = $true } } else { @{ Acceptance = $true; Full = $true } }
+if ($Mode -eq 'nightly') { $buildArgs.WindowsRdp = $true }
 if ($Version) { $buildArgs.Version = $Version }
 
 # The foreground logger (C:\Users\test\fg.ps1, if present) records which window

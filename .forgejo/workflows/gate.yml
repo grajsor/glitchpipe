@@ -64,25 +64,25 @@ jobs:
           ID: ${{ steps.plan.outputs.id }}
 
       - name: Fixture
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode == 'full'
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode != 'build-only'
         run: /usr/local/lib/shh-ci/gate.sh stage fixture
         env:
           ID: ${{ steps.plan.outputs.id }}
 
       - name: Terminal-native tests
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode == 'full'
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode != 'build-only'
         run: /usr/local/lib/shh-ci/gate.sh stage terminal native
         env:
           ID: ${{ steps.plan.outputs.id }}
 
       - name: Acceptance and unit/live tests
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode == 'full'
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode != 'build-only'
         run: /usr/local/lib/shh-ci/gate.sh stage 'tests (overlap)'
         env:
           ID: ${{ steps.plan.outputs.id }}
 
       - name: Fixture-restart tests
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode == 'full'
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode != 'build-only'
         run: /usr/local/lib/shh-ci/gate.sh stage fixture tests
         env:
           ID: ${{ steps.plan.outputs.id }}
@@ -90,7 +90,7 @@ jobs:
       # Against the real Windows 11 VM; only where the build VM's user
       # environment names it (SSH_WINRDP_HOST), otherwise "did not run".
       - name: Windows host tests
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode == 'full'
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode != 'build-only'
         run: /usr/local/lib/shh-ci/gate.sh stage windows rdp
         env:
           ID: ${{ steps.plan.outputs.id }}

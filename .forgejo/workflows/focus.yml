@@ -20,6 +20,10 @@ on:
         description: 'Also render the screen catalogue (PNGs in the artifact)'
         type: boolean
         default: false
+      windows_rdp:
+        description: 'Also allow the real-Windows RDP tests (TestCategory=WindowsRdp, against the Windows VM); off, the filter cannot reach them'
+        type: boolean
+        default: false
 
 jobs:
   focus:
@@ -34,6 +38,7 @@ jobs:
           INPUT_REF: ${{ inputs.ref }}
           INPUT_FILTER: ${{ inputs.filter }}
           INPUT_CATALOGUE: ${{ inputs.catalogue }}
+          INPUT_WINDOWS_RDP: ${{ inputs.windows_rdp }}
 
       - name: Start the focused run on the build VM
         run: /usr/local/lib/shh-ci/focus.sh start
@@ -42,6 +47,7 @@ jobs:
           REF: ${{ steps.plan.outputs.ref }}
           FILTER: ${{ steps.plan.outputs.filter }}
           CATALOGUE: ${{ steps.plan.outputs.catalogue }}
+          WINDOWS_RDP: ${{ steps.plan.outputs.windows_rdp }}
 
       # One step per build.ps1 phase (see gate.yml): each prints the log as it grows.
       - name: Build and publish

@@ -563,15 +563,31 @@ $env:SSH_WINRDP_OUT = '<folder>'                                   # optional: l
 dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter TestCategory=WindowsRdp
 ```
 
-The whole set takes about 3½ minutes (3 m 18 s in the 2026-11-26 gate); the
-long direct drop takes most of it, and the jump-host drop now ends within
-15 s. Run only the tests a change touches while working, the whole set before
+The whole set takes about 5 minutes (4 m 35 s in the 2026-12-01 round,
+14 tests); the long direct drop takes most of it (1 m 23 s), and the
+jump-host drop ends within 15 s. A session closed before its logon is
+aborted on the host, which then signs that account out for about a minute;
+a connection made in that window is accepted and signed out before its
+logon, so every test that logs on waits for its logon before it ends (the
+account test included; the wrong-credential rows never log on).
+Run only the tests a change touches while working, the whole set before
 a release. Each test writes `test.log` (every status change) and
 `rdp-trace.txt` under `SSH_WINRDP_OUT`.
 
-**In the gate (since 2026-12-01).** `build.ps1 -Acceptance -Full` runs the set
-as its own phase, `windows rdp`, after the fixture tests, whenever
-`SSH_WINRDP_HOST` is set; the unit/live run always leaves the category out, so
+**Nightly only (since 2026-12-01, late).** The user's ruling: these tests are
+slow, and the fixture's xrdp tests on `FIXTURE_HOST` already cover RDP fast,
+so only the nightly runs them, or a run told to explicitly: `build.ps1
+-WindowsRdp`, or the focus workflow's `windows_rdp` input. Without that,
+`build.ps1` forgets `SSH_WINRDP_HOST` for its run, so no filter (however
+broad) reaches them; they skip. The scheduled gate resolves to mode `nightly`
+(`ci/runner/gate.sh`), which `ci/vm-gate.ps1` turns into `build.ps1
+-Acceptance -Full -WindowsRdp`; a dispatched or tag gate (mode `full`) leaves
+them out. To run them on purpose elsewhere: `-WindowsRdp` with the host named,
+or the `dotnet test` command above.
+
+**In the nightly.** `build.ps1 -Acceptance -Full -WindowsRdp` runs the set as
+its own phase, `windows rdp`, after the fixture tests, when `SSH_WINRDP_HOST`
+is set; the unit/live run always leaves the category out, so
 these windows never overlap the acceptance tests. The build VM has the values
 as user environment variables of `build-vm\test` (`SSH_WINRDP_HOST`,
 `_USER`, `_PASSWORD`, `_DOMAIN_USER`), kept out of this public repository, and

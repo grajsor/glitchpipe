@@ -54,6 +54,7 @@ resolve() {
     ref=${INPUT_REF:-}
     filter=${INPUT_FILTER:-}
     catalogue=${INPUT_CATALOGUE:-false}
+    windows_rdp=${INPUT_WINDOWS_RDP:-false}
     [ -n "$ref" ] || die "no ref"
     printf '%s' "$ref" | grep -Eq '^[A-Za-z0-9._/-]+$' || die "bad ref '$ref'"
     [ -n "$filter" ] || die "no filter: a focused run names its tests"
@@ -62,12 +63,13 @@ resolve() {
     printf '%s' "$filter" | grep -Eq '^[A-Za-z0-9_.~=!&|(), -]+$' \
         || die "the filter may only hold letters, digits and _ . ~ = ! & | ( ) , - and spaces"
     case $catalogue in true|false) ;; *) die "catalogue must be true or false" ;; esac
+    case $windows_rdp in true|false) ;; *) die "windows_rdp must be true or false" ;; esac
 
     sha=$(git ls-remote "$SERVER/$REPO.git" "refs/heads/$ref" "refs/tags/$ref" | head -n1 | cut -f1)
     id="f${GITHUB_RUN_ID:-local}-$(date +%s)"
-    echo "ref=$ref sha=${sha:-?} catalogue=$catalogue id=$id"
+    echo "ref=$ref sha=${sha:-?} catalogue=$catalogue windows_rdp=$windows_rdp id=$id"
     echo "filter=$filter"
-    out ref "$ref"; out filter "$filter"; out catalogue "$catalogue"; out id "$id"
+    out ref "$ref"; out filter "$filter"; out catalogue "$catalogue"; out windows_rdp "$windows_rdp"; out id "$id"
 }
 
 busy() {
@@ -92,9 +94,10 @@ start() {
     fi
 
     [ "$CATALOGUE" = true ] && cat=true || cat=false
+    if [ "${WINDOWS_RDP:-false}" = true ]; then rdp=true; else rdp=false; fi
     follow_reset
     vmps >/dev/null <<EOF
-@{ id = '$ID'; ref = '$REF'; filter = '$FILTER'; catalogue = \$$cat; heartbeat = \$true } | ConvertTo-Json | Set-Content C:\\Users\\test\\focus-request.json
+@{ id = '$ID'; ref = '$REF'; filter = '$FILTER'; catalogue = \$$cat; windowsRdp = \$$rdp; heartbeat = \$true } | ConvertTo-Json | Set-Content C:\\Users\\test\\focus-request.json
 Start-ScheduledTask -TaskName shh-focus
 EOF
     i=0

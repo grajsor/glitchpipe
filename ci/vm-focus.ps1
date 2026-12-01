@@ -4,7 +4,7 @@
 # A focused run: only the tests a filter names, never the full gate.
 #
 # It reads C:\Users\test\focus-request.json, written by ci\focus.ps1:
-#   { "id": "<run id>", "ref": "<branch or commit>", "filter": "<dotnet test filter>", "catalogue": true|false }
+#   { "id": "<run id>", "ref": "<branch or commit>", "filter": "<dotnet test filter>", "catalogue": true|false, "windowsRdp": true|false }
 # checks the ref out and runs .\build.ps1 -Acceptance -Only <filter> against the
 # fixture container. With "catalogue", Catalogue.Screens is added to the filter
 # and its PNGs land in artifacts\focus\catalogue. Every status line starts with
@@ -88,8 +88,13 @@ try {
     $env:SSH_PHASE_ID = $id
     $env:SSH_TEST_VERBOSE = '1'
 
+    # The real-Windows RDP tests only when the run asks for them
+    # (windows_rdp); otherwise build.ps1 forgets the host and they skip.
+    $buildArgs = @{ Acceptance = $true; Only = $filter; NoUpdateCheck = $true }
+    if ($request.PSObject.Properties['windowsRdp'] -and $request.windowsRdp) { $buildArgs.WindowsRdp = $true }
+
     $global:LASTEXITCODE = 0
-    & (Join-Path $repo 'build.ps1') -Acceptance -Only $filter -NoUpdateCheck *>&1 |
+    & (Join-Path $repo 'build.ps1') @buildArgs *>&1 |
         Tee-Object (Join-Path $out 'focus.log')
     if ($LASTEXITCODE -ne 0) { throw "build.ps1 exited with $LASTEXITCODE" }
     $outcome = 'green'

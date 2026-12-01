@@ -3,7 +3,7 @@
 # Interactive scheduled task shh-gate in the unlocked console session.
 #
 # It reads C:\Users\test\gate-request.json, written by the CI runner:
-#   { "id": "<run id>", "ref": "<branch, tag or commit>", "version": "<YYMMDD.N or empty>", "mode": "full|build-only" }
+#   { "id": "<run id>", "ref": "<branch, tag or commit>", "version": "<YYMMDD.N or empty>", "mode": "full|build-only|nightly" }
 # checks the ref out, and runs that ref's own ci\vm-gate.ps1. Every line of
 # artifacts\gate.status starts with the id, so a runner never reads an older
 # run's verdict; the last line is "<id> gate done <time> green|failed: <why>".
