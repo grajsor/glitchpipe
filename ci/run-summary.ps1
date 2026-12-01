@@ -66,7 +66,10 @@ $tests | Sort-Object Suite, Class, Test |
 # --- results and failures -----------------------------------------------------
 Add '::group::results'
 $text = if (Test-Path $Log) { @(Get-Content $Log) } else { @() }
-$text | Where-Object { $_ -match '^(Passed|Failed)!|^\s*\[(ok|update)\]' } | ForEach-Object { Add $_.Trim() }
+# dotnet test's own summary: "Passed!  - Failed: 0, ..." at the default detail,
+# "Test Run Successful." with "Total tests: 3" and the counts at CI's (normal).
+$text | Where-Object { $_ -match '^(Passed|Failed)!|^Test Run (Successful|Failed|Aborted)|^\s*(Total tests|Passed|Failed|Skipped|Total time):|^\s*\[(ok|update)\]' } |
+    ForEach-Object { Add $_.Trim() }
 foreach ($group in $tests | Group-Object Suite | Sort-Object Name) {
     $counts = $group.Group | Group-Object Outcome | ForEach-Object { "$($_.Name.ToLowerInvariant()) $($_.Count)" }
     $sum = ($group.Group | Measure-Object Seconds -Sum).Sum

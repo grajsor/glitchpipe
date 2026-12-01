@@ -82,7 +82,7 @@ if ($bytes) {
 
 $log = Join-Path $Out 'focus.log'
 if (Test-Path $log) {
-    Get-Content $log | Where-Object { $_ -match '^\s*(Passed|Failed)!|^\s+Failed |Error Message|^phase timings' } | ForEach-Object { Write-Host $_ }
+    Get-Content $log | Where-Object { $_ -match '^\s*(Passed|Failed)!|^Test Run (Successful|Failed|Aborted)|^\s*(Total tests|Passed|Failed|Skipped):|^\s+Failed |Error Message|^phase timings' } | ForEach-Object { Write-Host $_ }
 }
 Write-Host $last
 Write-Host "results: $Out"
