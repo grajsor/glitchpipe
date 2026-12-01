@@ -287,7 +287,17 @@ if ($Acceptance) {
                 $acceptanceCode = $LASTEXITCODE
 
                 $unit.WaitForExit()
-                Get-Content $unitOut -Tail 3 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+                # The unit/live run's own output: in CI (SSH_TEST_VERBOSE) all of
+                # it, one line per test, so the log has every test's time; it
+                # comes as one block here because the run overlapped the above.
+                if ($env:SSH_TEST_VERBOSE -eq '1') {
+                    Write-Host ''
+                    Write-Host '-- unit/live tests (ran beside the acceptance tests) --'
+                    Get-Content $unitOut -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+                }
+                else {
+                    Get-Content $unitOut -Tail 3 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+                }
                 Get-Content $unitErr -Tail 6 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
                 if ($unit.ExitCode -ne 0) { throw "unit/live tests failed ($($unit.ExitCode))" }
                 if ($acceptanceCode -ne 0) { throw "acceptance tests failed ($acceptanceCode)" }
