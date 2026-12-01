@@ -191,6 +191,32 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
   Raised by the user on 2026-12-01.
 
+- **Redo the title bar again: match the user's PowerShell tabs (Windows
+  Terminal) in height and font.** Reference screenshot from the user:
+  <https://i.safehex.se/raw/SWDQ.png>. Windows Terminal's tab strip is on the
+  left, the shh header on the right.
+  - **Today:** the ui-redo lowered the header to 32 with the pills at
+    padding 3 (`The_bars_are_slim` checks the air). Next to Windows Terminal
+    the strips are about the same height, but the shh pills are small chips
+    floating in the bar: about 25 px of 31 in the screenshot. Their text is
+    smaller than Windows Terminal's tab titles.
+  - **The idea:** the tab pills take the strip's height and the same font
+    (family, size, weight) as Windows Terminal's tabs, so that a PowerShell
+    window and shh side by side look like one family. Windows Terminal's tabs
+    have rounded top corners and sit on the content edge; the selected one
+    takes the content's colour.
+  - **To settle when picked up:**
+    - measure Windows Terminal at 100% scaling on this machine: the strip's
+      height, the tab height, the font and its size (the screenshot may be
+      scaled);
+    - whether the pills become tabs in shape (joined to the content), or only
+      grow to the height and font;
+    - the `ssh` mark, the version, `▾` and `+` follow the same height;
+    - update `The_bars_are_slim`'s numbers, DESIGNGUIDE.md, and a pixel or
+      geometry test; the user looks before the merge.
+
+  Raised by the user on 2026-12-01.
+
 ## Questions
 
 ## Done
