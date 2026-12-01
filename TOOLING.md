@@ -569,6 +569,17 @@ long direct drop takes most of it, and the jump-host drop now ends within
 a release. Each test writes `test.log` (every status change) and
 `rdp-trace.txt` under `SSH_WINRDP_OUT`.
 
+**In the gate (since 2026-12-01).** `build.ps1 -Acceptance -Full` runs the set
+as its own phase, `windows rdp`, after the fixture tests, whenever
+`SSH_WINRDP_HOST` is set; the unit/live run always leaves the category out, so
+these windows never overlap the acceptance tests. The build VM has the values
+as user environment variables of `build-vm\test` (`SSH_WINRDP_HOST`,
+`_USER`, `_PASSWORD`, `_DOMAIN_USER`), kept out of this public repository, and
+trusts the Windows VM's certificate for `RDP_VM_HOST` (its `CertHash` under
+`HKCU\Software\Microsoft\Terminal Server Client\Servers`). No jump host is set
+there, so the jump-host test skips. The gate's step is "Windows host tests";
+where the host isn't named, it says the phase did not run.
+
 **Where the RDP host is, through a jump.** The RDP host is always
 `SSH_WINRDP_HOST`: on this LAN the Windows 11 VM, `RDP_VM_HOST:3389`. The
 jump host (the Pi, `SIGNER_HOST` from the WSL machine) is only ever an SSH

@@ -175,7 +175,7 @@ if (-not $NoTest) {
         Invoke-Phase 'unit/live' {
             Remove-Item Env:SSH_ACCEPTANCE -ErrorAction SilentlyContinue
             $testArgs = @(Get-TestArgs 'unit-live')
-            Invoke-DotnetTest 'ssh.slnx' 'TestCategory!=Acceptance' (@('--no-build') + $testArgs)
+            Invoke-DotnetTest 'ssh.slnx' 'TestCategory!=Acceptance&TestCategory!=WindowsRdp' (@('--no-build') + $testArgs)
             if ($LASTEXITCODE -ne 0) { throw "unit/live tests failed ($LASTEXITCODE)" }
         }
     }
@@ -330,7 +330,7 @@ if ($Acceptance) {
                 $unitOut = Join-Path $consoleDir 'unit-live.console.log'
                 $unitErr = Join-Path $consoleDir 'unit-live.console.err'
                 $unitTrx = @(Get-TestArgs 'unit-live')
-                $unitArgs = @('test', 'ssh.slnx', '-c', 'Release', '--no-build', '--filter', 'TestCategory!=Acceptance&FullyQualifiedName!~TerminalNativeTests') + $unitTrx
+                $unitArgs = @('test', 'ssh.slnx', '-c', 'Release', '--no-build', '--filter', 'TestCategory!=Acceptance&TestCategory!=WindowsRdp&FullyQualifiedName!~TerminalNativeTests') + $unitTrx
                 $unit = Start-Process dotnet -ArgumentList $unitArgs -WorkingDirectory $PSScriptRoot `
                     -NoNewWindow -PassThru -RedirectStandardOutput $unitOut -RedirectStandardError $unitErr
 
@@ -362,6 +362,18 @@ if ($Acceptance) {
                     $trx = @(Get-TestArgs 'fixture-tests')
                     Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $restartFilter (@('--no-build') + $trx)
                     if ($LASTEXITCODE -ne 0) { throw "the fixture tests failed ($LASTEXITCODE)" }
+                }
+
+                # The real Windows host tests drive the exe and open windows, so
+                # they run alone, after every other UI test. Only on a machine
+                # that names the host (the build VM's user environment); without
+                # it the run is as before.
+                if ($env:SSH_WINRDP_HOST) {
+                    Invoke-Phase 'windows rdp' {
+                        $trx = @(Get-TestArgs 'windows-rdp')
+                        Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' 'TestCategory=WindowsRdp' (@('--no-build') + $trx)
+                        if ($LASTEXITCODE -ne 0) { throw "the Windows host tests failed ($LASTEXITCODE)" }
+                    }
                 }
             }
             }

@@ -87,6 +87,14 @@ jobs:
         env:
           ID: ${{ steps.plan.outputs.id }}
 
+      # Against the real Windows 11 VM; only where the build VM's user
+      # environment names it (SSH_WINRDP_HOST), otherwise "did not run".
+      - name: Windows host tests
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode == 'full'
+        run: /usr/local/lib/shh-ci/gate.sh stage windows rdp
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+
       - name: Finish
         if: steps.plan.outputs.skip != 'true'
         run: /usr/local/lib/shh-ci/gate.sh wait
