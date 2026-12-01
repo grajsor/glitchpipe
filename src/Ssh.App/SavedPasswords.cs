@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
 
 namespace Ssh.App;
@@ -23,9 +25,12 @@ public static class SavedPasswords
         ArgumentNullException.ThrowIfNull(target);
         if (!CredRead(Prefix + target, CredTypeGeneric, 0, out IntPtr pointer))
         {
+            int error = Marshal.GetLastWin32Error();
+            Trace("read", target, Result(error));
             return null;
         }
 
+        Trace("read", target, "ok");
         try
         {
             NativeCredential credential = Marshal.PtrToStructure<NativeCredential>(pointer);
@@ -59,8 +64,12 @@ public static class SavedPasswords
             };
             if (!CredWrite(ref credential, 0))
             {
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "the password could not be saved in Credential Manager");
+                int error = Marshal.GetLastWin32Error();
+                Trace("write", target, Result(error));
+                throw new Win32Exception(error, "the password could not be saved in Credential Manager");
             }
+
+            Trace("write", target, "ok");
         }
         finally
         {
@@ -71,11 +80,51 @@ public static class SavedPasswords
     public static void Delete(string target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (!CredDelete(Prefix + target, CredTypeGeneric, 0) && Marshal.GetLastWin32Error() != ErrorNotFound)
+        if (!CredDelete(Prefix + target, CredTypeGeneric, 0))
         {
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "the saved password could not be removed");
+            int error = Marshal.GetLastWin32Error();
+            Trace("delete", target, Result(error));
+            if (error != ErrorNotFound)
+            {
+                throw new Win32Exception(error, "the saved password could not be removed");
+            }
+
+            return;
+        }
+
+        Trace("delete", target, "ok");
+    }
+
+    /// <summary>
+    /// <c>SSH_CREDENTIAL_TRACE=&lt;file&gt;</c>: one line per Credential Manager
+    /// call, naming only the target and the result. A failed delete that a test
+    /// never saw is what leaves the old target behind (2026-12-01); no secret
+    /// is ever written.
+    /// </summary>
+    private static void Trace(string what, string target, string result)
+    {
+        if (Environment.GetEnvironmentVariable("SSH_CREDENTIAL_TRACE") is not { Length: > 0 } path)
+        {
+            return;
+        }
+
+        try
+        {
+            File.AppendAllText(
+                path,
+                string.Create(CultureInfo.InvariantCulture, $"{DateTime.UtcNow:O} {what} {target} {result}\n"));
+        }
+        catch (IOException)
+        {
+            // A trace that cannot be written must not break credential handling.
+        }
+        catch (UnauthorizedAccessException)
+        {
         }
     }
+
+    private static string Result(int error) =>
+        error == ErrorNotFound ? "not-found" : string.Create(CultureInfo.InvariantCulture, $"error {error}");
 
     /// <summary>
     /// After an edit saved <paramref name="original"/> as <paramref name="updated"/>:
