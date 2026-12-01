@@ -119,6 +119,45 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
   Raised by the user on 2026-11-30.
 
+- **A taskbar jump list: the five latest connections, plus Session Manager and
+  Quick Connect.** Right-clicking the app's taskbar icon (or its pinned icon,
+  with the app not running) shows:
+  - **Recent:** the five most recently connected sessions; one click connects
+    it in a new tab;
+  - **Tasks:** `Saved Sessions` (opens the drawer) and `Quick Connect` (opens
+    the connection dialog, empty).
+  - **How:** WPF has it built in (`System.Windows.Shell.JumpList`, with
+    `JumpTask` items in a custom `Recent` category and in the tasks). Each item
+    starts `Ssh.App.exe` with arguments, so the app needs:
+    - **a single-instance handoff:** today a second start opens a second
+      window. A started copy that finds a running one (a named mutex) hands it
+      the arguments over a named pipe and exits, and the running window opens
+      the tab and comes to the front. With no copy running it simply starts.
+    - **arguments for a saved session and for the two tasks:** the command
+      line takes positional connection targets today (PLAN.md 3.6), not a saved
+      session by name. Something like `--session "<folder/name>"`,
+      `--sessions` and `--new`.
+    - **the list itself:** the five latest *connected* sessions, kept in order
+      (the app already keeps `recent.json` for the form's target list, which is
+      targets, not sessions). It is updated on each connect, and the jump list is
+      rebuilt then (`JumpList.Apply`).
+  - **To settle when picked up:**
+    - saved sessions only, or also quick-connect targets that were never saved
+      (they would have no name to show);
+    - a renamed or deleted session drops out of the list;
+    - a password session from the jump list asks in its tab, as an Open from
+      the drawer does;
+    - Windows hides `Recent` items the user removes from the list (the
+      `JumpItemsRemovedByUser` event): don't add them back;
+    - the AppUserModelID and the icon the jump list shows for a single-file exe
+      (check that pinning keeps the list);
+    - the tests: a unit test for the argument parsing and the recent order;
+      the handoff as an acceptance test (start a second copy with
+      `--session`, and the first window gains the tab). The jump list's own
+      menu is the shell's, so it gets a manual check.
+
+  Raised by the user on 2026-12-01.
+
 ## Questions
 
 ## Done
