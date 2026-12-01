@@ -105,16 +105,21 @@ public static class TerminalNative
 
     /// <summary>
     /// Underlines the link under the pointer, as Windows Terminal does on hover:
-    /// the renderer draws it until the hovered cell changes. True when the
-    /// visible cell (zero-based) holds a link. <see cref="ClearHoveredCell"/>
-    /// takes the underline away.
+    /// the renderer draws it until the hovered cell changes. Says what the
+    /// visible cell (zero-based) holds. <see cref="ClearHoveredCell"/> takes
+    /// the underline away.
     /// </summary>
-    public static bool SetHoveredCell(TerminalControl control, int column, int row)
+    public static HoveredLink SetHoveredCell(TerminalControl control, int column, int row)
     {
         ArgumentNullException.ThrowIfNull(control);
         ArgumentOutOfRangeException.ThrowIfNegative(column);
         ArgumentOutOfRangeException.ThrowIfNegative(row);
-        return FkshhSetHoveredCell(Handle(control), column, row);
+        return FkshhSetHoveredCell(Handle(control), column, row) switch
+        {
+            1 => HoveredLink.Detected,
+            2 => HoveredLink.Osc8,
+            _ => HoveredLink.None,
+        };
     }
 
     /// <summary>No hovered link: the pointer left, a key was typed or the view scrolled.</summary>
@@ -286,10 +291,9 @@ public static class TerminalNative
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     private static extern IntPtr FkshhGetHyperlinkAt(IntPtr terminal, int column, int row);
 
-    // A C++ bool (one byte), as TerminalIsSelectionActive's below.
+    // 0 no link, 1 a detected URL, 2 an OSC 8 link.
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
-    [return: MarshalAs(UnmanagedType.U1)]
-    private static extern bool FkshhSetHoveredCell(IntPtr terminal, int column, int row);
+    private static extern int FkshhSetHoveredCell(IntPtr terminal, int column, int row);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     private static extern IntPtr TerminalGetSelection(IntPtr terminal);
@@ -302,4 +306,17 @@ public static class TerminalNative
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.I1)]
     private static extern bool TerminalIsSelectionActive(IntPtr terminal);
+}
+
+/// <summary>What the hovered cell holds (<see cref="TerminalNative.SetHoveredCell"/>).</summary>
+public enum HoveredLink
+{
+    /// <summary>No link.</summary>
+    None,
+
+    /// <summary>A plain-text URL found by detection: its text is the link.</summary>
+    Detected,
+
+    /// <summary>An OSC 8 link: its text may differ from where it goes.</summary>
+    Osc8,
 }

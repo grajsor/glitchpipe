@@ -178,13 +178,13 @@ public sealed class TerminalNativeTests
         WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
         host.Invoke(() => TerminalNative.SetUrlDetection(host.Control, true));
 
-        Assert.IsTrue(host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 6, 0)), "a detected URL under the pointer is a link");
-        Assert.IsTrue(host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 24, 0)), "its last cell too, the same link");
-        Assert.IsTrue(host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 2, 1)), "an OSC 8 link under the pointer");
-        Assert.IsFalse(host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 1, 0)), "a plain word is not a link");
-        Assert.IsFalse(host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 8, 1)), "nor the text after the OSC 8 link");
+        Assert.AreEqual(HoveredLink.Detected, host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 6, 0)), "a detected URL under the pointer is a link");
+        Assert.AreEqual(HoveredLink.Detected, host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 24, 0)), "its last cell too, the same link");
+        Assert.AreEqual(HoveredLink.Osc8, host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 2, 1)), "an OSC 8 link under the pointer");
+        Assert.AreEqual(HoveredLink.None, host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 1, 0)), "a plain word is not a link");
+        Assert.AreEqual(HoveredLink.None, host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 8, 1)), "nor the text after the OSC 8 link");
 
-        Assert.IsTrue(host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 6, 0)), "back on the URL");
+        Assert.AreEqual(HoveredLink.Detected, host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 6, 0)), "back on the URL");
         host.Invoke(() => TerminalNative.ClearHoveredCell(host.Control));
         Assert.AreEqual("https://example.com/x", host.Invoke(() => TerminalNative.HyperlinkAt(host.Control, 6, 0)), "clearing the hover leaves the link itself");
     }
