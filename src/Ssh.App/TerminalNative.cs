@@ -103,6 +103,27 @@ public static class TerminalNative
         Marshal.ThrowExceptionForHR(FkshhSetUrlDetection(Handle(control), enabled));
     }
 
+    /// <summary>
+    /// Underlines the link under the pointer, as Windows Terminal does on hover:
+    /// the renderer draws it until the hovered cell changes. True when the
+    /// visible cell (zero-based) holds a link. <see cref="ClearHoveredCell"/>
+    /// takes the underline away.
+    /// </summary>
+    public static bool SetHoveredCell(TerminalControl control, int column, int row)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentOutOfRangeException.ThrowIfNegative(column);
+        ArgumentOutOfRangeException.ThrowIfNegative(row);
+        return FkshhSetHoveredCell(Handle(control), column, row);
+    }
+
+    /// <summary>No hovered link: the pointer left, a key was typed or the view scrolled.</summary>
+    public static void ClearHoveredCell(TerminalControl control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        _ = FkshhSetHoveredCell(Handle(control), -1, -1);
+    }
+
     /// <summary>The link at a visible cell (zero-based), or null: an OSC 8 link or a detected URL.</summary>
     public static string? HyperlinkAt(TerminalControl control, int column, int row)
     {
@@ -264,6 +285,11 @@ public static class TerminalNative
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     private static extern IntPtr FkshhGetHyperlinkAt(IntPtr terminal, int column, int row);
+
+    // A C++ bool (one byte), as TerminalIsSelectionActive's below.
+    [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool FkshhSetHoveredCell(IntPtr terminal, int column, int row);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     private static extern IntPtr TerminalGetSelection(IntPtr terminal);
