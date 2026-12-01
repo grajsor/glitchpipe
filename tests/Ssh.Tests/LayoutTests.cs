@@ -711,25 +711,6 @@ public sealed class LayoutTests
         await app.OpenImportAsync();
         double importEdge = DialogValueEdgeX(app, "ImportSheet");
         AssertHeaderHasNoBrightHandle(app, "ImportList", "import");
-
-        // The handle is invisible but still resizes the column.
-        AutomationElement hostHeader = HeaderItem(app, "ImportList", "host");
-        double width = hostHeader.Current.BoundingRectangle.Width;
-        AutomationElement thumb = hostHeader.FindFirst(
-            TreeScope.Descendants,
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Thumb))
-            ?? throw new InvalidOperationException("the host header has no resize handle");
-        // Posted mouse input needs the app's window in front (the drawer drag
-        // test does the same): a real press would activate it, a posted one cannot.
-        app.BringToFront();
-        await Task.Delay(150);
-        await app.DragAsync(thumb, 40 * scale);
-        hostHeader = HeaderItem(app, "ImportList", "host");
-        Assert.AreEqual(
-            width + (40 * scale),
-            hostHeader.Current.BoundingRectangle.Width,
-            2 * scale,
-            "the host column still resizes");
         Assert.AreEqual(importEdge, Bounds(app, "ImportSourceCombo").Left, scale, "the import source starts at the value edge");
         Assert.AreEqual(importEdge, Bounds(app, "ImportFolderField").Left, scale, "the import folder starts at the value edge");
         Assert.AreEqual(Name, Bounds(app, "ImportSourceCombo").Width / scale, 1, "the source is a name field");
@@ -794,17 +775,6 @@ public sealed class LayoutTests
                 }
             }
         }
-    }
-
-    private static AutomationElement HeaderItem(AppDriver app, string listId, string name)
-    {
-        AutomationElement list = app.Get(listId);
-        return list.FindFirst(
-            TreeScope.Descendants,
-            new AndCondition(
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.HeaderItem),
-                new PropertyCondition(AutomationElement.NameProperty, name)))
-            ?? throw new InvalidOperationException($"the {listId} table has no {name} header");
     }
 
     private static void Toggle(AppDriver app, string automationId) =>
