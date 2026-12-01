@@ -879,7 +879,7 @@ the terminal), opening a session or starting an edit or New Session, a tab
 selection or a new or closed tab, Settings, Import… or Export… opening, and the
 window moving, resizing, minimizing or losing activation. None of these changes
 a session: no SSH window-change, no RDP resize. A click in its own row or folder
-menu, or in the settings card's drop-downs, is not outside: those are popup
+menu, or in the Settings dialog's drop-downs, is not outside: those are popup
 windows of their own, and a click there used to close the drawer or the card
 (fixed 2026-11-27).
 
@@ -969,13 +969,17 @@ HelpText, where a test's timeout names it.
   first` and its action off. Nothing is written and no session is offered.
 
 The drawer is the one place for saved sessions; there is no Sessions page, and
-the header's right cluster holds only the caption buttons. The settings card
+the header's right cluster holds only the caption buttons. The settings page
 and the import/export sheets are 4.2's siblings: 5, 4.3 and 4.4.
 
 ### 4.3 Import
 
 `Import…` in the drawer closes it and opens a **sheet** over the content area
-with a source picker (`IMPORT FROM [source ▾]`). A sheet is not
+on the form's grid: an `IMPORT` heading, then a `from` row (`from` label, the
+source picker, `Browse…` when the source needs a file, then the path), the
+preview table, the notes at the value edge, the `passwords` row (its checkbox
+and the passphrase field) and the `folder` row with the message and the two
+actions. A sheet is not
 light-dismissed: only `Cancel`, Escape outside a field, or the import closes
 it, so a stray click never loses the preview. It follows the window when it
 moves or resizes and hides while the window is minimized. After it closes, a
@@ -1124,10 +1128,13 @@ else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
 ### 4.4 Export
 
 `Export…` in the drawer closes it and opens a **sheet** like the import's over
-the content area; it lists every saved session with a checkbox, all ticked.
+the content area, on the same grid: an `EXPORT` heading, the table, the
+`include saved passwords` checkbox at the value edge, its `passphrase` row (the
+two boxes with `again` between them) when ticked, the note at the value edge and
+the message with the two actions. It lists every saved session with a checkbox,
+all ticked.
 Notes say `has saved password` and, when a ticked session's jump host is
-unticked, `jump host bastion not exported`. `include saved passwords` (off)
-shows the passphrase boxes. `Export N sessions…` opens a Save dialog
+unticked, `jump host bastion not exported`. `Export N sessions…` opens a Save dialog
 (`shh-sessions-YYYY-MM-DD.json`); the file is written through a temporary
 file, and the passphrase boxes are cleared afterwards. The sheet is never
 light-dismissed, follows the window and hides with it minimized; closing it
@@ -1136,8 +1143,10 @@ file was written.
 
 ## 5. Settings
 
-`⚙` in the drawer closes it and opens a **card** at the content area's top-left
-(a popup, like the drawer), written to `%APPDATA%\ssh\settings.json`:
+`⚙` in the drawer closes it and opens the **Settings dialog**: the same modal
+window as the connection form (3.1, 10), as wide as it, with the form's 144 + 500
+grid and its styles; the main window takes no input while it is open. The
+settings are written to `%APPDATA%\ssh\settings.json`:
 
 | Setting | Default | Rule |
 |---|---|---|
@@ -1162,8 +1171,8 @@ default on the primary work area, and a size below 900 × 520 is raised to it.
 A missing or bad file means the default; `--size` still wins. The test seam is
 `SSH_WINDOW`.
 
-The settings card, import sheet and export sheet are created on first open;
-the drawer stays eager. A new tab's font field carries the default and the
+The Settings dialog's page, import sheet and export sheet are created on first
+open; the drawer stays eager. A new tab's font field carries the default and the
 current family only; the installed monospace list fills on the dropdown's
 first open. The form's saved-session read uses a stamp cache
 (`SavedSessionStore.LoadIfChanged`) and rereads only when the file changes.
@@ -1172,11 +1181,13 @@ first open. The form's saved-session read uses a stamp cache
 dynamic `Mono` resource, the terminal default to every tab without its own,
 the tab title and tab font to every tab (`TabFont`, `TabFontStretch`), copy and
 paste to every tab, the keepalive and compression defaults to the
-next connection. `OK` does the same and closes the card. `Defaults` fills the
-built-in values without writing them; Apply or OK then saves them. `Cancel`,
-Escape, a click outside the card, or the window moving,
-resizing, minimizing or losing activation closes it and drops unsaved edits,
-as leaving the page did. A missing or invalid file means the defaults.
+next connection. `Apply` stays open; `OK` does the same and closes the dialog.
+`Defaults` fills the built-in values without writing them; Apply or OK then
+saves them. `Cancel`, Escape and the dialog's × close it without saving, as does
+closing the main window; a click in the main window cannot, since the modal
+disables it. The keyboard starts on the interface font field and goes back to
+the active terminal when the dialog closes. A missing or invalid file means the
+defaults.
 
 ## 6. Terminal
 
@@ -1316,12 +1327,17 @@ as leaving the page did. A missing or invalid file means the defaults.
   tab linked to a saved session shows its name before it connects, and `new`
   is only for a truly empty tab. `+` opens the launcher or the dialog; a tab is made only by Connect; × or middle-click closes one; the pill menu has
   `Close Tab` and `Duplicate Tab` (the same target, auth, key and terminal,
-  connecting at once or asking for the password). **The tab menu** is one
-  `▾` button left of the strip, not one per pill: it acts on the active tab,
-  with Copy (a selection), Paste (connected), Select All (a terminal), Find…
-  (a terminal, 6), Duplicate Tab and Close Tab.
-  Inapplicable items are collapsed, and separators collapse with the items
-  around them. `Ctrl+Shift+T/W`,
+  connecting at once or asking for the password). **The tab menu** is one menu,
+  not one per pill (spec 5): `▾` left of the strip opens it for the active tab,
+  and a pill's right-click or menu key opens the same menu for that pill's tab
+  (whether or not it is active). It has Copy (a selection), Paste (connected),
+  Select All (a terminal), Find… (a terminal, 6), Forwards… (a connected SSH
+  tab, 3.5), a separator, Reset Screen and Scrollback (a terminal), a separator,
+  Duplicate Tab and Close Tab. Inapplicable items are collapsed, and separators
+  collapse with the items around them. The items about what a tab shows (Copy,
+  Paste, Select All, Find…, Forwards…, Reset Screen and Scrollback) make that
+  tab active first; Duplicate Tab and Close Tab act on it without switching.
+  Escape closes either menu and gives the active terminal the keyboard. `Ctrl+Shift+T/W`,
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the
   active tab one place, and `Alt+1` … `Alt+9` for the tab at that
   place, as SecureCRT (always the app's, so the remote never sees Esc+digit
@@ -1383,6 +1399,10 @@ as leaving the page did. A missing or invalid file means the defaults.
   `LiveRegionChanged` when a tab enters `asks`, `failed`, `closed` or
   `retrying`, and when a question appears, only for a changed announcement.
   Never per output chunk; there is no setting to turn it off this round.
+- **The bars** are slimmer than stage 3's, about 20% each (spec 9): the header
+  is a 38 DIP row (was 48) with a 32 DIP caption, and the status line a 20 DIP
+  row with a 3 DIP top margin (was a 24 DIP row with 4), its buttons on a
+  bar-sized class and its find and prompt fields 20 DIP high.
 - **Questions are asked in the app:** deleting a saved session, closing a
   connected tab and closing the window with connected tabs ask in the
   **header bar**, over the tab pills, at its right end by the caption

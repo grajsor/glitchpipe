@@ -981,10 +981,14 @@ public sealed class LayoutTests
         GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
 
     internal static void AssertStartsAtValueEdge(AppDriver app, params string[] ids) =>
-        AssertStartsAtValueEdge(app, "ConnectDialog", ids);
+        AssertStartsAtValueEdgeIn(app, "ConnectDialog", ids);
 
-    /// <summary>Every value of a dialog's form starts at that dialog's value edge.</summary>
-    internal static void AssertStartsAtValueEdge(AppDriver app, string dialogId, params string[] ids)
+    /// <summary>
+    /// Every value of a dialog's form starts at that dialog's value edge. A
+    /// distinct name, not an optional parameter: an optional one silently takes
+    /// the first field's id as the dialog's (it did, and the form test went red).
+    /// </summary>
+    internal static void AssertStartsAtValueEdgeIn(AppDriver app, string dialogId, params string[] ids)
     {
         double edge = DialogValueEdgeX(app, dialogId);
         double tolerance = Scale(app);

@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 161 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 177, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 166 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 182, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -104,6 +104,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Menus use `Panel`, a `BtnLine` edge, 5 px radius and no shadow; Edit, Delete and Close Tab name `F2`, `Del` and `Ctrl+Shift+W` | `Context_menus_use_the_theme_and_name_their_shortcuts`, `ThemeTests.Theme_defines_implicit_menu_styles` |
 | The window's one `▾` tab menu acts on the active tab: Duplicate duplicates it, Close closes it, and Enter/Escape work the keyboard | `The_tab_menu_acts_on_the_active_tab` |
 | The tab menu shows only what applies: Paste and Forwards… on a connected SSH tab, Copy with a selection, Select All on a terminal, Reset Screen and Scrollback on a terminal, only the tab items on an RDP tab, and no items at all when there is no tab, with no leading, trailing or doubled separator | `The_tab_menu_shows_only_what_applies` |
+| A pill's menu key opens the one tab menu (the same items and two separators as ▾); Duplicate Tab acts on the pill's tab without switching to it, and Forwards… makes that tab active and shows its forwards | `The_pill_menu_is_the_tab_menu` |
 | The Forwards card closes when the keyboard switches tabs (Ctrl+Tab), so it never acts on a tab the user is not looking at | `The_forwards_card_closes_when_the_tab_changes` |
 | The Forwards card updates a row in place when its state changes: with that row's Remove focused, the row turning `target refused` keeps the keyboard on the same Remove. Remove also disables itself while its removal runs (code only: UI Automation cannot order two clicks against the first removal's completion, so no test) | `A_forward_changing_state_keeps_the_keyboard_on_its_row` |
 | A saved session whose `forwards` holds a line twice shows two rows in the card (one `listening`, one `failed: …`), and the card still adds and closes after a refresh carrying the pair; opening it no longer closes the app | `A_forward_listed_twice_shows_two_rows` |
@@ -134,6 +135,11 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The session form is on one grid: every value, checkbox and note starts at the value edge, except the inline `if empty` after the user field; fields are one of three widths by what they hold (number 72, choice 200, name 336); the value column is 500, and host with port, font with size, key with `Browse…` and the forwards list end there; `if empty` shares the user field's row, right of it; no form field runs under the form's scroll bar, at 1100 × 900 and at 900 × 520; no label is clipped, also with a wider interface font (Courier New); a 60-character jump host keeps its width; the form fits 900 × 520 without sideways scrolling and with Connect in view | `The_ssh_form_lines_up`, `User_and_if_empty_share_a_row`, `The_form_fields_stay_left_of_the_scroll_bar`, `Labels_fit_with_a_wider_interface_font`, `A_long_jump_host_keeps_its_width`, `The_form_fits_the_smallest_window` |
 | The connection form is a modal dialog over the window: as wide as the form grid, its scroll bar's gutter and its padding (about 695) and centred, titled like the form, with Connect/Save/Save & Connect/Cancel pinned; the main window does not take input while it is open; it follows the window's move and resize and closes with Escape, Cancel or × | `LayoutTests.The_form_is_a_dialog_over_the_window`, `The_dialog_follows_the_window`, `Closing_the_window_closes_the_dialog` |
 | The dialog centres over the owner's real window rectangle, including a maximized owner, and the title is shown once (the form's own heading is hidden in the dialog) | `LayoutTests.The_dialog_centres_over_a_maximized_window`, `The_form_is_a_dialog_over_the_window` |
+| Settings is a modal dialog over the window, the connection dialog's width and centred, titled `settings`, with the main window taking no input; Escape closes it without saving; a posted click in the main window leaves it open | `Settings_is_a_dialog_over_the_window` |
+| The Settings form is on the same grid: every value starts at the dialog's value edge, the name/choice/number widths hold, the number fields, the tab width and `Default` end at the value edge, the two copy checkboxes are a checkbox row apart, and no label is clipped | `The_settings_form_lines_up` |
+| The drawer's filter is a form field's height; its five footer buttons are one height on two rows each sharing a top, the second 6 below the first, with 14 to the drawer's edges and every button inside it | `The_drawer_lines_up` |
+| Import and Export are on the form's grid: the source (name) and folder (choice) start at the sheet's value edge, the export passwords box and note do too, and the two passphrase boxes are choice-wide from that edge | `Import_and_export_line_up` |
+| The bars are slimmer: a 38 header (caption 32) with `+` and `▾` centred and below the window's top edge; on an ended tab `Reconnect` fits 20, sits at the window's bottom and is centred with the status line | `The_bars_are_slim` |
 | A background startup tab prepares its terminal while selected, then connects while the first tab is selected; two key-auth startup tabs both connect | `Background_startup_tabs_connect` |
 | A saved password or key refused on an opened (drawer) session asks in the status bar, with pill `asks` and no dialog; the typed password connects | `A_refused_saved_password_on_open_asks_in_the_bar`, `A_refused_key_on_open_asks_the_password_in_the_bar` |
 | An opened session whose jump names a missing session ends `failed` with `jump host … is not a saved session` on the status line and no dialog | `A_jump_that_is_not_saved_says_so_on_open` |
@@ -215,10 +221,10 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Edit fills the form and Save writes it (folder kept); a bad port is refused and nothing is written; New Session takes the selected folder; an empty host and a taken name say so | `Edit_from_the_drawer_saves_through_the_form` |
 | The form's key field lists `default` and the `id_*` files (not `.pub`); a picked key is saved; password auth forgets it | `Connect_form_key_field_lists_default_and_keys` |
 | Duplicate at 100 sessions says `100 saved sessions is the limit` in the drawer's message line | `Drawer_row_menu_acts` |
-| A click in the drawer's row menu or in the settings card's drop-down keeps the drawer or the card open (they are popup windows of their own) | `Clicks_in_the_drawers_menus_and_the_cards_drop_downs_keep_them_open` |
-| A settings card opened right after a terminal double-click stays open (the app's own pick is ignored by origin); a press made after it opened closes it; the last close reason is readable | `A_card_opened_after_a_terminal_double_click_stays_open` |
-| A card opened 2 s after a terminal double-click stays open: the origin filter needs no timing window | `A_card_opened_two_seconds_after_a_terminal_double_click_stays_open` |
-| A click in the main window outside the settings card closes it with `press in the window`, including a posted press WPF's input provider would ignore | `A_click_in_the_window_outside_a_card_closes_it` |
+| A click in the drawer's row menu or in the Settings drop-down keeps the drawer or the dialog open (they are popup windows of their own) | `Clicks_in_the_drawers_menus_and_the_cards_drop_downs_keep_them_open` |
+| The Forwards card opened right after a terminal double-click stays open (the app's own pick is ignored by origin); a press made after it opened closes it; the last close reason is readable | `A_card_opened_after_a_terminal_double_click_stays_open` |
+| The Forwards card opened 2 s after a terminal double-click stays open: the origin filter needs no timing window | `A_card_opened_two_seconds_after_a_terminal_double_click_stays_open` |
+| A click in the main window outside the Forwards card closes it with `press in the window`, including a posted press WPF's input provider would ignore | `A_click_in_the_window_outside_a_card_closes_it` |
 | A drag let go anywhere but a row or the no-folder bar (the empty space below the rows, the footer, the terminal) moves nothing; the bar, or a session without a folder, takes it out of its folder | `SessionTreeTests.Letting_go_outside_the_tree_moves_nothing`, `SessionTreeTests.The_no_folder_bar_takes_a_session_out_of_its_folder`, `Drawer_drags_sessions_between_folders` |
 | A drag held within 40 DIP of the drawer list's top or bottom edge scrolls it a row at a time, faster deeper in (150 ms to 40 ms a row); not between the zones or off the list | `SessionRowDragTests` |
 | Dragging in the drawer: a row onto a header moves it; released where it started or below the rows, nothing moves; onto the no-folder bar (shown only during a drag), it leaves its folder. The posted drag captures the drawer's popup; skipped when it still never starts (a locked desktop) | `Drawer_drags_sessions_between_folders` |
@@ -227,10 +233,10 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The drawer's filter matches words over name, folder, host and user; a folder without matches hides, a collapsed one with a match opens, clearing restores the collapse state; `no session matches “zzz”` | `Drawer_filter_narrows_the_tree` |
 | `+` is a launcher: it opens the drawer with the filter focused when there are saved sessions (typed Enter opens the first match in a new tab); New Session opens the dialog; Enter on no match does nothing; with no saved sessions `+` opens the dialog and no drawer | `A_new_tab_opens_the_drawer_as_a_launcher` |
 | Folders: an empty one is created and survives a restart; an existing name selects that folder; a 41-character name is refused; Move to moves a session; rename (F2 and the menu, typed and Enter, as a keyboard does) and merge; Delete Folder ungroups without a question and loses no session or saved password; a collapsed folder stays collapsed when the drawer closes and opens | `Drawer_folders_create_move_rename_and_ungroup` |
-| Every control in the drawer, the settings card and both sheets has an accessible name; Up/Down/Left/Right/Enter/F2/Delete work in the tree; the drawer fits at 900 × 520 | `Drawer_keyboard_and_names` |
+| Every control in the drawer, the Settings dialog and both sheets has an accessible name; Up/Down/Left/Right/Enter/F2/Delete work in the tree; the drawer fits at 900 × 520 | `Drawer_keyboard_and_names` |
 | The status line, the header question and every message line (connection, drawer, settings, import, export) are polite live regions, announced once per changed text; the WPF peer reads `Polite`; a form error reaches the connection message line | `AccessibilityTests.Message_lines_are_polite_live_regions`, `AccessibilityTests.LiveSetting_polite_is_read_by_the_wpf_peer`, `A_form_error_reaches_the_message_line`; manual NVDA item |
 | Settings, import and export open on first use from a fresh start (lazy overlays) | `Settings_import_and_export_open_on_first_use` |
-| The settings card at 900 × 520 scrolls its fields and keeps Apply, Cancel and the message row on screen; the last row comes into view at the bottom | `Settings_card_keeps_its_actions_in_view` |
+| The Settings dialog at 900 × 520 scrolls its fields and keeps Apply, Cancel and the message row on screen; the last row comes into view at the bottom | `Settings_card_keeps_its_actions_in_view` |
 | Settings: `OK` saves and closes; `Apply` saves and stays; `Cancel` closes without saving; `Defaults` fills the built-in values without writing; a refused value keeps the card open with its message and the field; Escape closes | `Settings_ok_apply_cancel_and_defaults` |
 | `~/.ssh/config` is parsed like OpenSSH (agrees with `ssh -G`); `Match exec` never runs | `SshConfigTests` |
 | The import preview: notes, refusals, duplicates, one write, the config untouched | `Import_from_ssh_config` |
@@ -360,13 +366,13 @@ keep your own `known_hosts` untouched, start the exe with
       clipboard opens it at the top left; Enter adds a line, `Ctrl+Enter`
       pastes, Escape cancels.
 - [ ] **Keyboard only:** Tab order through the form and the drawer (filter,
-      tree, footer buttons), the settings card and both sheets, Enter
+      tree, footer buttons), the Settings dialog and both sheets, Enter
       connects, focus goes into the terminal and back to the host field after
       `exit`; `Ctrl+F` in the drawer focuses its filter, `Ctrl+Shift+O` opens
       it from a terminal, and a real keystroke typed into the open drawer
       reaches it rather than the shell.
 - [ ] **150 % DPI** and moving between monitors with different scaling: text
-      and 1 px borders stay crisp, fonts from the settings card included.
+      and 1 px borders stay crisp, fonts from the Settings dialog included.
 - [ ] **The activity mark's look at 100 % and 150 %:** 10 px, an `Ok` checkmark while quiet, an `Acc` exclamation point for new output, 4 px from the pill's left edge and 4 px before the title; both shapes are legible against a quiet and the active pill.
 - [ ] **A truncated tab title's hover scroll:** after 0.7 s it runs left at 60 px/s to the end, pauses 1 s, runs back, pauses, and repeats while the pointer stays; leaving the pill or pressing or dragging it stops at once and restores the `…`; a title that fits never moves; after a tab is dragged to a new place its title still scrolls; it scrolls the same with Windows' animation effects off (as in a Remote Desktop session), and the pill has no tooltip.
 - [ ] **A screen reader** reads the folder, row and field names.
@@ -446,4 +452,4 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **RDP through SSH against a real host:** the certificate warning names
       the tunnel; the tunnel closes with the tab (`netstat -ano | findstr`).
 - [ ] **The look** against DESIGNGUIDE.md: header, pills and badges, the
-      connection dialog, the empty state, the drawer, the settings card and the sheets, the busy line.
+      connection dialog, the empty state, the drawer, the Settings dialog and the sheets, the busy line.

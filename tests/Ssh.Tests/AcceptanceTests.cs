@@ -5391,11 +5391,11 @@ public sealed partial class AcceptanceTests
                 drawer.Left - window.Left <= 16,
                 $"the drawer starts at the content area's left edge, {drawer.Left - window.Left:0} px in");
             Assert.IsTrue(
-                drawer.Top >= window.Top + (48 * scale),
+                drawer.Top >= window.Top + (44 * scale),
                 $"the drawer starts below the header, {drawer.Top - window.Top:0} px down");
             Assert.AreEqual(300, drawer.Width / scale, 2, "the drawer is 300 DIP wide");
             Assert.IsTrue(
-                Math.Abs((window.Bottom - drawer.Bottom) / scale - 8) <= 3,
+                Math.Abs((window.Bottom - drawer.Bottom) / scale - 6) <= 3,
                 $"the drawer reaches the content area's bottom, {(window.Bottom - drawer.Bottom) / scale:0} DIP above it");
 
             await Task.Delay(ResizeDebounceMs + 500); // past the 300 ms resize debounce
