@@ -367,6 +367,10 @@ keep your own `known_hosts` untouched, start the exe with
       `Shift`+click and `Shift`+double-click copy instead of going to tmux.
       The first `Shift`+right-click with the marker still on screen clears
       it (the text is already copied) and sends nothing; the next pastes.
+- [ ] **Link hover with a real pointer:** resting on a plain URL or an OSC 8
+      link underlines the whole link and shows a hand; an OSC 8 link shows its
+      address tip after half a second; leaving, a non-modifier key or a scroll
+      takes both away.
 - [ ] **Keyboard only:** Tab order through the form and the drawer (filter,
       tree, footer buttons), the Settings dialog and both sheets, Enter
       connects, focus goes into the terminal and back to the host field after

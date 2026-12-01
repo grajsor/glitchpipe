@@ -161,6 +161,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private HwndSource? _pasteBoxSource;
     private (int Column, int Row)? _hoverCell;
     private HoveredLink _hoverLink;
+    private bool _hoverOpenable;
     private IntPtr _hoverPoint;
     private DateTime _lostAt;
     private int _retryAttempt;
@@ -306,6 +307,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 if (!value)
                 {
                     PasteBox.IsOpen = false;
+                    ClearHover();
                 }
 
                 // Watched, its output is seen as it arrives and raises nothing;
@@ -3734,25 +3736,34 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         _hoverCell = null;
         _hoverLink = HoveredLink.None;
+        _hoverOpenable = false;
         HideLinkTip();
     }
 
     private void HideLinkTip()
     {
+        if (Window.GetWindow(this) is { } window)
+        {
+            window.Deactivated -= HideLinkTipOnDeactivated;
+        }
+
         _linkTipTimer.Stop();
         LinkTip.IsOpen = false;
     }
 
+    private void HideLinkTipOnDeactivated(object? sender, EventArgs e) => HideLinkTip();
+
     private void ShowLinkTip()
     {
         _linkTipTimer.Stop();
-        if (_hoverLink != HoveredLink.Osc8 || _hoverCell is not { } cell || _terminal is null)
+        if (_hoverLink != HoveredLink.Osc8 || !_hoverOpenable ||
+            _hoverCell is not { } cell || _terminal is null)
         {
             return;
         }
 
         string? address = TerminalNative.HyperlinkAt(_terminal, cell.Column, cell.Row);
-        if (address is null)
+        if (address is null || !LinkOpener.IsOpenable(address))
         {
             return;
         }
@@ -3776,6 +3787,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         LinkTip.HorizontalOffset = left;
         LinkTip.VerticalOffset = Math.Max(0, top);
         LinkTip.IsOpen = true;
+        if (Window.GetWindow(this) is { } window)
+        {
+            window.Deactivated -= HideLinkTipOnDeactivated;
+            window.Deactivated += HideLinkTipOnDeactivated;
+        }
     }
 
     private static bool IsModifierKey(int virtualKey) =>
@@ -3793,7 +3809,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return IntPtr.Zero;
         }
 
-        if (_hoverLink != HoveredLink.None)
+        if (_hoverLink != HoveredLink.None && _hoverOpenable)
         {
             _ = SetCursor(LoadCursor(IntPtr.Zero, (IntPtr)IdcHand));
             TraceHover("cursor hand");
@@ -3934,18 +3950,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (msg.message == WmMouseMove && _terminal is not null)
         {
             (int column, int row) = CellAt(msg);
+            _hoverPoint = msg.lParam;
             if (_hoverCell != (column, row))
             {
-                _hoverPoint = msg.lParam;
                 HideLinkTip();
                 _hoverCell = (column, row);
                 _hoverLink = TerminalNative.SetHoveredCell(_terminal, column, row);
-                if (_hoverLink == HoveredLink.Osc8)
+                _hoverOpenable = _hoverLink != HoveredLink.None &&
+                    LinkOpener.IsOpenable(TerminalNative.HyperlinkAt(_terminal, column, row));
+                if (_hoverLink == HoveredLink.Osc8 && _hoverOpenable)
                 {
                     _linkTipTimer.Start();
                 }
 
-                if (_hoverLink != HoveredLink.None && PointerOverTerminal())
+                if (_hoverLink != HoveredLink.None && _hoverOpenable && PointerOverTerminal())
                 {
                     var track = new TrackMouseEventStruct
                     {

@@ -3412,16 +3412,18 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task An_osc8_link_says_where_it_goes()
     {
+        string hoverTrace = Path.Combine(_directory, "hover.txt");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
-        await using AppDriver app = await StartAsync();
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_HOVER_TRACE"] = hoverTrace });
         await app.OpenSavedAsync("a");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync(
             "printf 'see https://example.com/x now\\n'; " +
-            "printf '\\e]8;;https://osc.example/y\\e\\\\click here\\e]8;;\\e\\\\ plain\\n'");
-        await page.WaitForAsync("click here plain");
+            "printf '\\e]8;;https://osc.example/y\\e\\\\click here\\e]8;;\\e\\\\ plain\\n'; " +
+            "printf '\\e]8;;file:///C:/x.txt\\e\\\\file link\\e]8;;\\e\\\\ tail\\n'");
+        await page.WaitForAsync("file link tail");
 
         (double ox, double oy) = page.CellCenter("click here", 3);
         await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
@@ -3450,11 +3452,36 @@ public sealed partial class AcceptanceTests
         await Task.Delay(1000); // negative window: twice the tip's delay
         Assert.IsNull(app.Find("LinkTip"), "a detected URL has no tooltip");
 
+        (double fx, double fy) = page.CellCenter("file link", 5);
+        await page.MouseAsync(Term.WmMouseMove, fx, fy, 0);
+        page.AskCursor();
+        await AppDriver.WaitAsync(
+            () => LastTraceLine(hoverTrace) == "cursor default",
+            Short,
+            "a link that cannot open has no hand");
+        await Task.Delay(1000); // negative window: twice the tip's delay
+        Assert.IsNull(app.Find("LinkTip"), "a link that cannot open has no tooltip");
+
         (ox, oy) = page.CellCenter("click here", 3);
         await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
         await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "the tip comes back");
         await page.MouseAsync(0x2A3, 0, 0, 0); // WM_MOUSELEAVE
         await AppDriver.WaitAsync(() => app.Find("LinkTip") is null, Short, "leaving hides the tip");
+
+        (ox, oy) = page.CellCenter("click here", 3);
+        await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
+        await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "the tip before the tab change");
+
+        await app.OpenNewConnectionAsync();
+        _ = await app.ConnectAsync(Modern, password: Password);
+        Term second = await app.ActiveTerminalAsync();
+        Assert.AreNotEqual(page.Hwnd, second.Hwnd, "the second tab has its own terminal");
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the first tab is back");
+        await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
+        await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "the tip on the first tab again");
+        AppDriver.Click(app.Pills()[1]);
+        await AppDriver.WaitAsync(() => app.Find("LinkTip") is null, Short, "changing the tab hides the tip");
     }
 
     private static TerminalPixels Shot(Term page, string reference) =>
@@ -3476,7 +3503,9 @@ public sealed partial class AcceptanceTests
         }
 
         return walk.Current.BoundingRectangle;
-    }    private static string[] CellPixels(TerminalPixels shot, int column) => [.. shot.CellPixels(column, 0)];
+    }
+
+    private static string[] CellPixels(TerminalPixels shot, int column) => [.. shot.CellPixels(column, 0)];
 
     private static string[][] CellsOf(TerminalPixels shot, int[] columns) =>
         [.. columns.Select(column => CellPixels(shot, column))];
