@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 168 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 184, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 171 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 187, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -263,6 +263,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Copy and paste as SecureCRT: `Shift`+click, `Shift`+double-click and `Shift`+drag copy at once, split at the default delimiters (a quick double-click, its release already queued, does not swallow the next drag's release); a right press on the marked text copies it and clears the marker without pasting, a plain right-click pastes by default and not with the setting off, and `Shift`+right-click always pastes once nothing is selected; a multi-line paste opens the paste box, edited text is sent bracketed, Cancel sends nothing; the three settings are saved and apply at once (a space-only delimiter, plain right-click paste after the selection is cleared, multi-line sent straight) | `Copy_and_paste_work_like_securecrt` |
 | `Ctrl+Shift+V` with two lines opens the paste box with the keyboard: its window has the focus, `Paste` is pre-selected, Enter pastes once, and in the text Enter adds a line while `Ctrl+Enter` pastes the edited text | `The_paste_box_takes_the_keyboard` |
 | Escape closes the paste box by keyboard, sends nothing, and the terminal has the keyboard again | `Escape_cancels_the_paste_box_by_keyboard` |
+| The link under the pointer is underlined across the whole link and the pointer becomes a hand; moving off restores every cell; an OSC 8 link behaves the same | `Hovering_a_link_underlines_it_and_shows_the_hand` |
+| The underline survives Ctrl but goes on `WM_MOUSELEAVE`, on a key, and when the view scrolls | `The_link_underline_goes_on_leave_key_and_scroll` |
+| An OSC 8 link shows `<address> · Ctrl+click to open` after half a second, inside the terminal and not over the link; a detected URL shows no tip; moving off or leaving hides it | `An_osc8_link_says_where_it_goes` |
 | Words end at the delimiters (whitespace always) | `TerminalBridgeTests.Words_split_at_the_delimiters` |
 | `Ctrl`+wheel zooms the font (a plain wheel does not) and the server gets the new grid | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | **R** `Cursor_blink_follows_the_windows_animation_setting` |

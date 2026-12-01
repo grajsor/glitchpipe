@@ -1237,7 +1237,11 @@ defaults.
   `http`/`https` URIs open — `file:`, UNC, `javascript:`, `ms-*:`, `mailto:`
   and relative text do nothing. A program tracking the mouse gets every click
   except a `Ctrl`+click on a link, which opens the link; a plain click still
-  starts a selection. A refused open says
+  starts a selection. The link under the pointer is underlined and the pointer
+  becomes a hand; an OSC 8 link also shows
+  `<address> · Ctrl+click to open` after half a second. The underline and the
+  tip go when the pointer leaves, a key other than a modifier is pressed, or
+  the view scrolls. A refused open says
   `cannot open the link` in the status line, `Bad`.
 - **Zoom:** `Ctrl` with plus or minus (numpad or main row) or `Ctrl`+wheel
   makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back
