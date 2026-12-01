@@ -158,6 +158,38 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
   Raised by the user on 2026-12-01.
 
+- **Underline a link when the pointer moves over it, as Windows Terminal does.**
+  Today a link is only found when you Ctrl+click it (PLAN.md 6, "Links": an
+  OSC 8 link or a plain-text `http(s)://` URL, through
+  `TerminalNative.HyperlinkAt`, our fork's `FkshhGetHyperlinkAt` export). Nothing
+  shows that the text under the pointer is a link until you click.
+  - **The idea:** while the pointer is over a link, underline the whole link (all
+    its cells, across a line wrap) and show the hand pointer. The underline goes
+    when the pointer leaves, a key is typed or the screen scrolls. Windows
+    Terminal does this in its control core (the hovered hyperlink range the
+    renderer underlines).
+  - **How:**
+    - on a mouse move over the terminal, the app asks for the link at that cell
+      (the existing export);
+    - the underline itself is drawn by the native renderer, so the fork needs a
+      new export to set and clear the hovered range (Windows Terminal's
+      renderer already supports one). That is a native terminal rebuild, a
+      development-machine round of its own (TOOLING.md, the native build);
+    - a mouse-tracking program (weechat with its mouse on) gets its mouse
+      moves as today. Whether it gets the underline should follow the queued
+      Ctrl+click decision (links open even in mouse-tracking programs).
+  - **To settle when picked up:**
+    - always, or only while `Ctrl` is held (Windows Terminal underlines on
+      plain hover);
+    - a tooltip with the URL, as Windows Terminal shows for OSC 8 links whose
+      text is not the URL;
+    - cost: a link lookup per mouse move (throttle it to cell changes);
+    - tests: a posted mouse move over a printed URL, then the renderer's
+      hovered range (through the new export) covers the URL's cells; a move
+      away clears it.
+
+  Raised by the user on 2026-12-01.
+
 ## Questions
 
 ## Done
