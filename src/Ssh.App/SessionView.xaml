@@ -571,7 +571,7 @@
         </Border>
 
         <!-- ======= status line ======= -->
-        <Grid Grid.Row="1" Margin="0,4,0,0" MinHeight="24">
+        <Grid Grid.Row="1" Margin="{StaticResource StatusBarMargin}" MinHeight="{StaticResource StatusBarHeight}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -590,21 +590,21 @@
                         Visibility="Collapsed">
                 <TextBox x:Name="FindField"
                          Width="220"
-                         Height="22"
+                         Style="{StaticResource BarField}"
                          automation:AutomationProperties.Name="Find"
                          automation:AutomationProperties.AutomationId="FindField"
                          TextChanged="FindField_TextChanged"
                          PreviewKeyDown="FindField_PreviewKeyDown" />
                 <Button x:Name="FindPrev"
                         Content="↑"
-                        Style="{StaticResource Button.Small}"
+                        Style="{StaticResource Button.Bar}"
                         Margin="4,0,0,0"
                         automation:AutomationProperties.Name="Previous match"
                         automation:AutomationProperties.AutomationId="FindPrev"
                         Click="FindPrev_Click" />
                 <Button x:Name="FindNext"
                         Content="↓"
-                        Style="{StaticResource Button.Small}"
+                        Style="{StaticResource Button.Bar}"
                         Margin="4,0,0,0"
                         automation:AutomationProperties.Name="Next match"
                         automation:AutomationProperties.AutomationId="FindNext"
@@ -616,7 +616,7 @@
                            automation:AutomationProperties.AutomationId="FindResult" />
                 <Button x:Name="FindClose"
                         Content="×"
-                        Style="{StaticResource Button.Small}"
+                        Style="{StaticResource Button.Bar}"
                         Margin="6,0,0,0"
                         automation:AutomationProperties.Name="Close find"
                         automation:AutomationProperties.AutomationId="FindClose"
@@ -633,7 +633,7 @@
                            automation:AutomationProperties.AutomationId="SecretLabel" />
                 <PasswordBox x:Name="PromptSecret"
                              Width="200"
-                             Height="22"
+                             Style="{StaticResource BarSecret}"
                              Margin="8,0,0,0"
                              automation:AutomationProperties.Name="Secret"
                              automation:AutomationProperties.AutomationId="PromptSecret"
@@ -646,13 +646,13 @@
                           automation:AutomationProperties.AutomationId="PromptSave" />
                 <Button x:Name="PromptGo"
                         Content="Connect"
-                        Style="{StaticResource Button.Small}"
+                        Style="{StaticResource Button.Bar}"
                         Margin="8,0,0,0"
                         automation:AutomationProperties.AutomationId="PromptGo"
                         Click="PromptGo_Click" />
                 <Button x:Name="PromptCancel"
                         Content="×"
-                        Style="{StaticResource Button.Small}"
+                        Style="{StaticResource Button.Bar}"
                         Margin="6,0,0,0"
                         automation:AutomationProperties.Name="Cancel"
                         automation:AutomationProperties.AutomationId="PromptCancel"
@@ -665,13 +665,13 @@
                         Visibility="Collapsed">
                 <Button x:Name="StatusReconnect"
                         Content="Reconnect"
-                        Style="{StaticResource Button.Small}"
+                        Style="{StaticResource Button.Bar}"
                         Click="StatusReconnect_Click"
                         automation:AutomationProperties.Name="Reconnect"
                         automation:AutomationProperties.AutomationId="StatusReconnect" />
                 <Button x:Name="StatusEditSession"
                         Content="Edit Session…"
-                        Style="{StaticResource Button.Small}"
+                        Style="{StaticResource Button.Bar}"
                         Margin="6,0,0,0"
                         Click="StatusEditSession_Click"
                         automation:AutomationProperties.Name="Edit Session"
@@ -680,8 +680,8 @@
             <Button x:Name="CancelConnectButton"
                     Grid.Column="1"
                     Content="Cancel"
+                    Style="{StaticResource Button.Bar}"
                     MinWidth="80"
-                    Padding="14,3"
                     Margin="8,0,0,0"
                     VerticalAlignment="Center"
                     Visibility="Collapsed"

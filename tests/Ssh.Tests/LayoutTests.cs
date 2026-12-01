@@ -732,6 +732,52 @@ public sealed class LayoutTests
         ((TogglePattern)app.Get(automationId).GetCurrentPattern(TogglePattern.Pattern)).Toggle();
 
     [TestMethod]
+    public async Task The_bars_are_slim()
+    {
+        // The header, in the empty state.
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """{"version":4,"folders":[],"sessions":[]}""");
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("EmptyState"), Short, "the empty state");
+            double scale = Scale(app);
+            Rect maximize = Bounds(app, "MaximizeButton");
+            Assert.AreEqual(38, maximize.Height / scale, 1, "the header is 38");
+            double centre = maximize.Top + (maximize.Height / 2);
+            foreach (string id in new[] { "NewTabButton", "TabMenuButton" })
+            {
+                Rect bounds = Bounds(app, id);
+                Assert.AreEqual(centre, bounds.Top + (bounds.Height / 2), scale, $"{id} is centred in the header");
+            }
+
+            Rect window = app.Window.Current.BoundingRectangle;
+            Assert.IsTrue(Bounds(app, "NewTabButton").Top >= window.Top + (2 * scale), "the + is below the window's top edge");
+        }
+
+        // The status line, on an ended tab (the catalogue's 14-ended-tab shot).
+        await using (AppDriver app = await AppDriver.StartAsync(
+            Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_EXE")!,
+            _directory,
+            args: ["sshtest@127.0.0.1:1"],
+            testName: TestContext.TestName))
+        {
+            await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.IsShown("StatusReconnect"), Short, "the ended tab");
+            double scale = Scale(app);
+            Rect reconnect = Bounds(app, "StatusReconnect");
+            Assert.IsTrue(reconnect.Height / scale <= 20, $"the bar's buttons fit 20: {reconnect.Height / scale:0.#}");
+            Rect window = app.Window.Current.BoundingRectangle;
+            Assert.IsTrue(
+                window.Bottom - reconnect.Bottom <= ((6 + 1 + 2) * scale),
+                $"Reconnect sits at the window's bottom: {window.Bottom - reconnect.Bottom:0} px below it");
+            Rect line = Bounds(app, "StatusLine");
+            Assert.AreEqual(
+                line.Top + (line.Height / 2),
+                reconnect.Top + (reconnect.Height / 2),
+                scale,
+                "the status line and Reconnect are centred together");
+        }
+    }
+
+    [TestMethod]
     public async Task The_ssh_form_lines_up()
     {
         await using AppDriver app = await StartAsync();

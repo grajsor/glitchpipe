@@ -24,7 +24,7 @@
         automation:AutomationProperties.Name="ssh">
 
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="42"
+        <shell:WindowChrome CaptionHeight="32"
                             ResizeBorderThickness="6"
                             CornerRadius="0"
                             GlassFrameThickness="0"
@@ -78,7 +78,7 @@
 
     <Grid x:Name="Root">
         <Grid.RowDefinitions>
-            <RowDefinition Height="48" />
+            <RowDefinition Height="{StaticResource HeaderRowHeight}" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -327,7 +327,7 @@
         </Border>
 
         <!-- ================================ content ================================ -->
-        <Grid x:Name="ContentArea" Grid.Row="1" Margin="8,6,8,8">
+        <Grid x:Name="ContentArea" Grid.Row="1" Margin="8,6,8,6">
             <Grid x:Name="TabHostsGrid" />
             <Grid x:Name="EmptyState"
                   HorizontalAlignment="Center"

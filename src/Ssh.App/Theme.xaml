@@ -437,10 +437,39 @@
         <Setter Property="MinHeight" Value="24" />
     </Style>
 
+    <!-- ===================== the bars (spec 9, stage 4) ===================== -->
+    <!-- The header is 38 (was 48) and the status line is a 20 row (was 24), each
+         about 20% lower; the buttons and fields on the status line get a
+         bar-sized class so they fit the row. -->
+    <sys:Double x:Key="HeaderHeight">38</sys:Double>
+    <GridLength x:Key="HeaderRowHeight">38</GridLength>
+    <sys:Double x:Key="StatusBarHeight">20</sys:Double>
+    <Thickness x:Key="StatusBarMargin">0,3,0,0</Thickness>
+
+    <Style x:Key="Button.Bar" TargetType="Button" BasedOn="{StaticResource Button.Small}">
+        <Setter Property="MinHeight" Value="{StaticResource StatusBarHeight}" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="FontSize" Value="11" />
+    </Style>
+
+    <Style x:Key="BarField" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+        <Setter Property="Height" Value="{StaticResource StatusBarHeight}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="4,0" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="BarSecret" TargetType="PasswordBox" BasedOn="{StaticResource {x:Type PasswordBox}}">
+        <Setter Property="Height" Value="{StaticResource StatusBarHeight}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="4,0" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
     <!-- ===================== 6.1 caption buttons ===================== -->
     <Style x:Key="CaptionButton" TargetType="Button">
         <Setter Property="Width" Value="46" />
-        <Setter Property="Height" Value="48" />
+        <Setter Property="Height" Value="{StaticResource HeaderHeight}" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
         <Setter Property="Focusable" Value="False" />
