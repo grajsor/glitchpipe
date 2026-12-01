@@ -1073,12 +1073,6 @@ internal sealed class AppDriver : IAsyncDisposable
                 {
                     // The tree changed under us; ask again.
                 }
-                catch (System.Runtime.InteropServices.COMException ex) when (ex.HResult == unchecked((int)0x8000FFFF))
-                {
-                    // E_UNEXPECTED: since the build VM's 2026-12-01 update UI
-                    // Automation sometimes fails a search while a window is
-                    // still coming up; like a changed tree, ask again.
-                }
 
                 await Task.Delay(delays[Math.Min(poll++, delays.Length - 1)]);
             }
