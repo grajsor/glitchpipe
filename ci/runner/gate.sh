@@ -17,6 +17,7 @@ VM=build-vm
 REPO_DIR='C:\Users\test\repos\shh'
 STATUS="$REPO_DIR\\artifacts\\gate.status"
 LOG="$REPO_DIR\\artifacts\\gate.log"
+HEARTBEAT='C:\Users\test\gate-heartbeat.txt'
 TASK=shh-gate
 KIND=gate
 SERVER=https://scm.safehex.se
@@ -124,7 +125,7 @@ start() {
 
     follow_reset
     vmps >/dev/null <<EOF
-@{ id = '$ID'; ref = '$REF'; version = '${VERSION:-}'; mode = '$MODE' } | ConvertTo-Json | Set-Content C:\\Users\\test\\gate-request.json
+@{ id = '$ID'; ref = '$REF'; version = '${VERSION:-}'; mode = '$MODE'; heartbeat = \$true } | ConvertTo-Json | Set-Content C:\\Users\\test\\gate-request.json
 Start-ScheduledTask -TaskName shh-gate
 EOF
     i=0
@@ -137,8 +138,11 @@ EOF
 }
 
 # Fails when the VM can't be asked, so wait can tell a lost VM from a quiet one.
+# Every status poll also writes the heartbeat the VM task watches: with no
+# word from the runner for 3 minutes (the job was cancelled, or the runner
+# died), the task stops its run itself (ci/vm-bootstrap.ps1).
 status() {
-    s=$(vm "Get-Content '$STATUS' -ErrorAction SilentlyContinue") || return 1
+    s=$(vm "Set-Content -Path '$HEARTBEAT' -Value (Get-Date -Format o); Get-Content '$STATUS' -ErrorAction SilentlyContinue") || return 1
     printf '%s\n' "$s" | tr -d '\r'
 }
 

@@ -19,6 +19,7 @@ REPO_DIR='C:\Users\test\repos\shh'
 STATUS="$REPO_DIR\\artifacts\\focus.status"
 LOG="$REPO_DIR\\artifacts\\focus\\focus.log"
 SUMMARY="$REPO_DIR\\artifacts\\focus\\focus-summary.txt"
+HEARTBEAT='C:\Users\test\focus-heartbeat.txt'
 TASK=shh-focus
 KIND=focus
 SERVER=https://scm.safehex.se
@@ -93,7 +94,7 @@ start() {
     [ "$CATALOGUE" = true ] && cat=true || cat=false
     follow_reset
     vmps >/dev/null <<EOF
-@{ id = '$ID'; ref = '$REF'; filter = '$FILTER'; catalogue = \$$cat } | ConvertTo-Json | Set-Content C:\\Users\\test\\focus-request.json
+@{ id = '$ID'; ref = '$REF'; filter = '$FILTER'; catalogue = \$$cat; heartbeat = \$true } | ConvertTo-Json | Set-Content C:\\Users\\test\\focus-request.json
 Start-ScheduledTask -TaskName shh-focus
 EOF
     i=0
@@ -105,8 +106,11 @@ EOF
     die "shh-focus did not start the run within 60 s"
 }
 
+# Every status poll also writes the heartbeat the VM task watches: with no
+# word from the runner for 3 minutes (the job was cancelled, or the runner
+# died), the task stops its run itself (ci/vm-focus.ps1).
 status() {
-    s=$(vm "Get-Content '$STATUS' -ErrorAction SilentlyContinue") || return 1
+    s=$(vm "Set-Content -Path '$HEARTBEAT' -Value (Get-Date -Format o); Get-Content '$STATUS' -ErrorAction SilentlyContinue") || return 1
     printf '%s\n' "$s" | tr -d '\r'
 }
 
