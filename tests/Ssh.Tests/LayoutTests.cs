@@ -661,6 +661,47 @@ public sealed class LayoutTests
     }
 
     [TestMethod]
+    public async Task The_drawer_lines_up()
+    {
+        await using AppDriver app = await StartAsync();
+
+        // A form field's height, measured on the connection form.
+        await app.OpenNewConnectionAsync();
+        await AppDriver.WaitAsync(() => app.Find("TargetField") is not null, Short, "the connection form");
+        double field = Bounds(app, "TargetField").Height;
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closed");
+
+        await app.ShowDrawerAsync();
+        double scale = Scale(app);
+        Rect drawer = Bounds(app, "SessionDrawer");
+        Assert.AreEqual(field, Bounds(app, "DrawerFilter").Height, scale, "the filter is a form field's height");
+
+        string[] buttons = ["DrawerNewSession", "DrawerNewFolder", "DrawerImport", "DrawerExport", "DrawerSettings"];
+        double height = Bounds(app, "DrawerNewSession").Height;
+        foreach (string id in buttons)
+        {
+            Assert.AreEqual(height, Bounds(app, id).Height, scale, $"{id} is a footer button's height");
+        }
+
+        Assert.AreEqual(Bounds(app, "DrawerNewSession").Top, Bounds(app, "DrawerNewFolder").Top, scale, "New Session and New Folder share a top");
+        Assert.AreEqual(Bounds(app, "DrawerImport").Top, Bounds(app, "DrawerExport").Top, scale, "Import… and Export… share a top");
+        Assert.AreEqual(Bounds(app, "DrawerExport").Top, Bounds(app, "DrawerSettings").Top, scale, "Export… and ⚙ share a top");
+        Assert.AreEqual(
+            6 * scale,
+            Bounds(app, "DrawerImport").Top - Bounds(app, "DrawerNewSession").Bottom,
+            scale,
+            "the second footer row is 6 below the first");
+        Assert.AreEqual(drawer.Left + (14 * scale), Bounds(app, "DrawerNewSession").Left, scale, "New Session sits 14 from the drawer's left");
+        Assert.AreEqual(drawer.Right - ((1 + 14) * scale), Bounds(app, "DrawerSettings").Right, scale, "⚙ sits 14 from the drawer's border");
+        foreach (string id in buttons)
+        {
+            Rect bounds = Bounds(app, id);
+            Assert.IsTrue(drawer.Contains(bounds), $"{id} at {bounds} lies inside the drawer {drawer}");
+        }
+    }
+
+    [TestMethod]
     public async Task The_ssh_form_lines_up()
     {
         await using AppDriver app = await StartAsync();
