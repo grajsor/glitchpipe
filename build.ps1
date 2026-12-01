@@ -7,6 +7,7 @@
 #   .\build.ps1 -Acceptance        # terminal-native, then the 171 non-Regression UI tests (opens windows)
 #   .\build.ps1 -Acceptance -Full  # all 187, with the 16 long-running core tests
 #   .\build.ps1 -Acceptance -Only "<filter>"  # build, publish, start the fixture, then only those tests
+#   .\build.ps1 -Acceptance -Full -WindowsRdp  # also the dormant real-Windows RDP tests (needs SSH_WINRDP_HOST)
 #
 # The terminal-native tests run first alone: their native terminal windows
 # disturb the RDP size tests when concurrent. The other unit/live tests overlap
@@ -31,7 +32,11 @@ param(
     [string]$Only,
     [switch]$NoUpdateCheck,
     [string]$Version,
-    [switch]$Release
+    [switch]$Release,
+    # With -Acceptance -Full: also the real Windows host tests (TestCategory=
+    # WindowsRdp, against SSH_WINRDP_HOST). Dormant: the gate never passes it;
+    # the fixture's xrdp tests cover RDP (TOOLING.md "Windows host tests").
+    [switch]$WindowsRdp
 )
 
 Set-StrictMode -Version Latest
@@ -365,10 +370,11 @@ if ($Acceptance) {
                 }
 
                 # The real Windows host tests drive the exe and open windows, so
-                # they run alone, after every other UI test. Only on a machine
-                # that names the host (the build VM's user environment); without
-                # it the run is as before.
-                if ($env:SSH_WINRDP_HOST) {
+                # they run alone, after every other UI test. Dormant: only when
+                # asked for with -WindowsRdp and the host is named; the gate
+                # never asks (the user, 2026-12-01: slow, and the fixture's
+                # xrdp tests already cover RDP).
+                if ($WindowsRdp -and $env:SSH_WINRDP_HOST) {
                     Invoke-Phase 'windows rdp' {
                         $trx = @(Get-TestArgs 'windows-rdp')
                         Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' 'TestCategory=WindowsRdp' (@('--no-build') + $trx)
