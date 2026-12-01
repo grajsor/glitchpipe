@@ -140,7 +140,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The drawer's filter is a form field's height; its five footer buttons are one height on two rows each sharing a top, the second 6 below the first, with 14 to the drawer's edges and every button inside it | `The_drawer_lines_up` |
 | Import and Export are on the form's grid: the source (name) and folder (choice) start at the sheet's value edge, the export passwords box, its `passwords` label and the note do too, the two passphrase boxes are choice-wide from that edge, and the table header has no bright pixel (no white resize handle) | `Import_and_export_line_up` |
 | The header matches Windows Terminal's tab strip: 40 high (caption 34), the `ssh` mark, a tab, `+` and `▾` 32 high on its bottom edge and below the window's top; the first tab close to the mark, then `+`, then `▾`, left of the caption buttons, no scroll arrows for one tab; the tab menu opens below the header; on an ended tab `Reconnect` fits 20, sits at the window's bottom and is centred with the status line | `The_bars_are_slim` |
-| More tabs than fit: `‹` `›` appear left of `+` and `▾`; the arrows walk the strip to either end, each disabled there, and none of the four buttons moves | `Many_tabs_scroll_with_fixed_arrows` |
+| More tabs than fit: `‹` `›` appear left of `+` and `▾`; the arrows walk the strip to either end, each dimmed there but still enabled (a disabled arrow passed a double-click to the header, which maximized the window), and none of the four buttons moves | `Many_tabs_scroll_with_fixed_arrows` |
 | A background startup tab prepares its terminal while selected, then connects while the first tab is selected; two key-auth startup tabs both connect | `Background_startup_tabs_connect` |
 | A saved password or key refused on an opened (drawer) session asks in the status bar, with pill `asks` and no dialog; the typed password connects | `A_refused_saved_password_on_open_asks_in_the_bar`, `A_refused_key_on_open_asks_the_password_in_the_bar` |
 | An opened session whose jump names a missing session ends `failed` with `jump host … is not a saved session` on the status line and no dialog | `A_jump_that_is_not_saved_says_so_on_open` |
@@ -322,6 +322,7 @@ paths under `tests\sshd\out\` (they are not in the `~/.ssh/id_*` list). To
 keep your own `known_hosts` untouched, start the exe with
 `$env:SSH_KNOWN_HOSTS = "$env:TEMP\ssh-manual-known_hosts"`.
 
+- [ ] **A double-click on `‹` or `›` at its end** (a small window, many tabs): the window does not maximize. Posted clicks do not reach WPF's buttons, so this is checked by hand; the test checks the arrow stays enabled.
 - [ ] **+ twice fast** (about 0.2 s apart) with saved sessions: the drawer stays open against the window's left edge, never halfway across the window. A posted press does not reproduce the old fault (a reopen during the slide-out), so this is checked by hand.
 - [ ] **A real host of yours,** key or password: the first connection asks
       with its fingerprint and appends one line; a host known under another

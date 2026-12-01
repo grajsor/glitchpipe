@@ -373,7 +373,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// The scroll arrows show while the tabs overflow the strip and go once
     /// they would fit without them (so showing them never makes them go);
-    /// each is enabled only while there is somewhere to scroll.
+    /// each is dimmed while there is nowhere to scroll its way.
     /// </summary>
     private void TabStripScroller_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
@@ -390,8 +390,21 @@ public partial class MainWindow : Window
             RequestStripLayout();
         }
 
-        TabScrollLeft.IsEnabled = TabStripScroller.HorizontalOffset > 0.5;
-        TabScrollRight.IsEnabled = TabStripScroller.HorizontalOffset < TabStripScroller.ScrollableWidth - 0.5;
+        SetArrowAtEnd(TabScrollLeft, TabStripScroller.HorizontalOffset <= 0.5);
+        SetArrowAtEnd(TabScrollRight, TabStripScroller.HorizontalOffset >= TabStripScroller.ScrollableWidth - 0.5);
+    }
+
+    /// <summary>
+    /// An arrow at its end is dimmed (Tag "end", ItemStatus "end") but stays
+    /// enabled: a disabled button passes its clicks to the header, whose
+    /// double-click maximizes the window (the user's look). A press there
+    /// scrolls nowhere.
+    /// </summary>
+    private static void SetArrowAtEnd(Button arrow, bool atEnd)
+    {
+        string state = atEnd ? "end" : string.Empty;
+        arrow.Tag = state;
+        AutomationProperties.SetItemStatus(arrow, state);
     }
 
     private void TabScrollLeft_Click(object sender, RoutedEventArgs e) =>

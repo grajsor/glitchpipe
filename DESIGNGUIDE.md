@@ -582,7 +582,7 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 - Pills: a title (at most 120 px, shrinking to 40 with the strip), an optional
   activity mark, a badge and a `×`; active `Bg`/`Bright` (joined to the
   content), others transparent/`Dim`, no borders. The strip scrolls sideways once the titles are at
-  40 px: the wheel, `‹` `›` (120 px a press, each disabled at its end) and a
+  40 px: the wheel, `‹` `›` (120 px a press, each dimmed to 0.45 at its end but still enabled, so its clicks never fall through to the header's double-click maximize) and a
   selection.
 - A truncated title scrolls on hover: 0.7 s delay, 60 px/s, a 1 s pause at each
   end, stopping when the pointer leaves or the pill is pressed.
@@ -1079,7 +1079,7 @@ bounding rectangles (they need the published exe, not the fixture):
   `+` at most 8 after the last tab, then `▾`; one tab shows no arrows; the tab
   menu opens below the header;
 - **`Many_tabs_scroll_with_fixed_arrows`** — 16 tabs: `‹ › + ▾` in that order
-  left of the caption buttons, the arrows walk to either end (disabled there)
+  left of the caption buttons, the arrows walk to either end (dimmed there, still enabled)
   and none of the four moves; the
   status line's `Reconnect` fits 20 and sits at the window's bottom.
 

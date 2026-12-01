@@ -927,19 +927,19 @@ public sealed class LayoutTests
             $"the order is < > + menu, then the caption buttons: {left} {right} {plus} {tabMenu} {minimize}");
 
         // To the left end: the first tab shows beside the ssh mark, < is disabled.
-        await PressUntilDisabledAsync(app, "TabScrollLeft", count);
+        await PressUntilAtEndAsync(app, "TabScrollLeft", count);
         AutomationElement first = app.Pills()[0];
         Assert.IsFalse(first.Current.IsOffscreen, "the first tab shows at the left end");
         Assert.IsTrue(first.Current.BoundingRectangle.Left >= Bounds(app, "DrawerButton").Right, "the first tab is right of the ssh mark");
-        Assert.IsTrue(app.Get("TabScrollRight").Current.IsEnabled, "> is enabled at the left end");
+        Assert.AreEqual(string.Empty, app.Get("TabScrollRight").Current.ItemStatus, "> is live at the left end");
 
         // To the right end: the last tab ends before the arrows, > is disabled.
-        await PressUntilDisabledAsync(app, "TabScrollRight", count);
+        await PressUntilAtEndAsync(app, "TabScrollRight", count);
         AutomationElement last = app.Pills()[^1];
         Assert.IsFalse(last.Current.IsOffscreen, "the last tab shows at the right end");
         Assert.IsTrue(last.Current.BoundingRectangle.Right <= Bounds(app, "TabScrollLeft").Left + scale,
             $"the last tab ends before the arrows: {last.Current.BoundingRectangle} and {Bounds(app, "TabScrollLeft")}");
-        Assert.IsTrue(app.Get("TabScrollLeft").Current.IsEnabled, "< is enabled at the right end");
+        Assert.AreEqual(string.Empty, app.Get("TabScrollLeft").Current.ItemStatus, "< is live at the right end");
 
         // None of the fixed buttons moved while the tabs scrolled.
         foreach ((string id, Rect before) in new[] { ("TabScrollLeft", left), ("TabScrollRight", right), ("NewTabButton", plus), ("TabMenuButton", tabMenu) })
@@ -948,10 +948,10 @@ public sealed class LayoutTests
         }
     }
 
-    /// <summary>Presses a scroll arrow until it is disabled (at most <paramref name="limit"/> times), each press moving the strip.</summary>
-    private static async Task PressUntilDisabledAsync(AppDriver app, string id, int limit)
+    /// <summary>Presses a scroll arrow until it is dimmed at its end (at most <paramref name="limit"/> times), each press moving the strip.</summary>
+    private static async Task PressUntilAtEndAsync(AppDriver app, string id, int limit)
     {
-        for (int press = 0; press < limit && app.Get(id).Current.IsEnabled; press++)
+        for (int press = 0; press < limit && app.Get(id).Current.ItemStatus != "end"; press++)
         {
             string before = string.Join(",", app.Pills().Select(pill => pill.Current.BoundingRectangle.Left.ToString("0", CultureInfo.InvariantCulture)));
             app.Invoke(id);
@@ -961,7 +961,10 @@ public sealed class LayoutTests
                 $"{id} to move the tabs");
         }
 
-        await AppDriver.WaitAsync(() => !app.Get(id).Current.IsEnabled, Short, $"{id} disabled at the end");
+        await AppDriver.WaitAsync(() => app.Get(id).Current.ItemStatus == "end", Short, $"{id} dimmed at the end");
+        // Dimmed, never disabled: a disabled arrow passed a double-click to the
+        // header, which maximized the window (the user's look).
+        Assert.IsTrue(app.Get(id).Current.IsEnabled, $"{id} at its end stays enabled, so it keeps its clicks");
     }
 
     [TestMethod]

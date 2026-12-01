@@ -318,6 +318,14 @@
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource RowHover}" />
                             <Setter Property="Foreground" Value="{StaticResource Fg}" />
                         </Trigger>
+                        <!-- A scroll arrow at its end: dimmed, hover-less, still
+                             enabled so it keeps its clicks (see SetArrowAtEnd). -->
+                        <Trigger Property="Tag" Value="end">
+                            <Setter TargetName="Bd" Property="Background" Value="Transparent" />
+                            <Setter Property="Foreground" Value="{StaticResource Dim}" />
+                            <Setter Property="Opacity" Value="0.45" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.45" />
                             <Setter Property="Cursor" Value="Arrow" />

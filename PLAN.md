@@ -1371,7 +1371,7 @@ defaults.
   evenly with the space available, down to 40 px. Below that the strip scrolls
   sideways — the wheel over it, the `‹` `›` arrows, the selected tab's pill
   brought into view, no scroll bar drawn. The arrows show only while the tabs
-  overflow, each disabled at its end; they, `+` and the `▾` tab menu sit fixed
+  overflow, each dimmed (never disabled, so a double-click on it never reaches the title bar) at its end; they, `+` and the `▾` tab menu sit fixed
   at the strip's right end in that order, so they stay reachable however many
   tabs are open. A truncated title scrolls on hover: after 0.7 s it moves
   left at 60 px/s until its end shows, pauses 1 s, returns at 60 px/s and
