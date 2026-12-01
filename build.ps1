@@ -112,6 +112,43 @@ function Get-TestArgs {
     return $testArgs
 }
 
+# For CI (SSH_TEST_VERBOSE): each test's line says how far the run is,
+# "[015/075]: Passed <name> [1 s]". Lines that are not a test's pass through.
+function Format-TestLine {
+    param([int]$Total, [Parameter(ValueFromPipeline)][string]$Line)
+    begin {
+        $count = 0
+        $width = [Math]::Max(3, "$Total".Length)
+    }
+    process {
+        if ($Line -match '^\s+(Passed|Failed|Skipped)\s') {
+            $count++
+            $of = if ($Total -gt 0) { $Total.ToString("D$width") } else { '?' }
+            Write-Host ('[{0}/{1}]: {2}' -f $count.ToString("D$width"), $of, $Line.TrimStart())
+        }
+        else {
+            Write-Host $Line
+        }
+    }
+}
+
+# dotnet test on one target and filter. In CI the tests the filter selects are
+# listed first (--list-tests honours --filter; a few seconds of discovery), so
+# each line can be numbered against the total; elsewhere it runs as it always did.
+# $LASTEXITCODE is the test run's.
+function Invoke-DotnetTest {
+    param([string]$Target, [string]$Filter, [string[]]$Rest)
+    if ($env:SSH_TEST_VERBOSE -ne '1') {
+        dotnet test $Target -c Release --filter $Filter @Rest
+        return
+    }
+
+    $noBuild = @($Rest | Where-Object { $_ -eq '--no-build' })
+    $listed = dotnet test $Target -c Release @noBuild --list-tests --filter $Filter 2>&1
+    $total = @($listed | Where-Object { $_ -match '^\s{4}\S' }).Count
+    dotnet test $Target -c Release --filter $Filter @Rest | Format-TestLine -Total $total
+}
+
 try {
 Invoke-Phase 'ssh.net' {
     # SSH.NET with the Kerberos patch, built once into external/sshnet/packages.
@@ -131,7 +168,7 @@ if (-not $NoTest) {
         Invoke-Phase 'unit/live' {
             Remove-Item Env:SSH_ACCEPTANCE -ErrorAction SilentlyContinue
             $testArgs = @(Get-TestArgs 'unit-live')
-            dotnet test ssh.slnx -c Release --no-build --filter 'TestCategory!=Acceptance' @testArgs
+            Invoke-DotnetTest 'ssh.slnx' 'TestCategory!=Acceptance' (@('--no-build') + $testArgs)
             if ($LASTEXITCODE -ne 0) { throw "unit/live tests failed ($LASTEXITCODE)" }
         }
     }
@@ -185,7 +222,7 @@ if ($Acceptance) {
             # Nothing to overlap: one process runs the acceptance tests as before.
             Invoke-Phase 'acceptance' {
                 $trx = @(Get-TestArgs 'acceptance')
-                dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --filter $filter @trx
+                Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $filter $trx
                 if ($LASTEXITCODE -ne 0) { throw "acceptance tests failed ($LASTEXITCODE)" }
             }
         }
@@ -268,7 +305,7 @@ if ($Acceptance) {
 
             Invoke-Phase 'terminal native' {
                 $nativeTrx = @(Get-TestArgs 'terminal-native')
-                dotnet test ssh.slnx -c Release --no-build --filter 'FullyQualifiedName~TerminalNativeTests' @nativeTrx
+                Invoke-DotnetTest 'ssh.slnx' 'FullyQualifiedName~TerminalNativeTests' (@('--no-build') + $nativeTrx)
                 if ($LASTEXITCODE -ne 0) { throw "the terminal native tests failed ($LASTEXITCODE)" }
             }
 
@@ -283,7 +320,7 @@ if ($Acceptance) {
                     -NoNewWindow -PassThru -RedirectStandardOutput $unitOut -RedirectStandardError $unitErr
 
                 $trx = @(Get-TestArgs 'acceptance')
-                dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter $overlapFilter @trx
+                Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $overlapFilter (@('--no-build') + $trx)
                 $acceptanceCode = $LASTEXITCODE
 
                 $unit.WaitForExit()
@@ -293,7 +330,9 @@ if ($Acceptance) {
                 if ($env:SSH_TEST_VERBOSE -eq '1') {
                     Write-Host ''
                     Write-Host '-- unit/live tests (ran beside the acceptance tests) --'
-                    Get-Content $unitOut -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+                    $unitLines = @(Get-Content $unitOut -ErrorAction SilentlyContinue)
+                    $unitTotal = @($unitLines | Where-Object { $_ -match '^\s+(Passed|Failed|Skipped)\s' }).Count
+                    $unitLines | Format-TestLine -Total $unitTotal
                 }
                 else {
                     Get-Content $unitOut -Tail 3 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
@@ -306,7 +345,7 @@ if ($Acceptance) {
             if ($Full) {
                 Invoke-Phase 'fixture tests' {
                     $trx = @(Get-TestArgs 'fixture-tests')
-                    dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter $restartFilter @trx
+                    Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $restartFilter (@('--no-build') + $trx)
                     if ($LASTEXITCODE -ne 0) { throw "the fixture tests failed ($LASTEXITCODE)" }
                 }
             }
