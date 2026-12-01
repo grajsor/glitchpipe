@@ -321,7 +321,10 @@ question pass `trustFixtureHost: false` and drive the prompt themselves
 
 File dialogs: `SaveAsAsync` and `PickKeyAsync` type the name into the box — select
 all with `EM_SETSEL`, then one posted `WM_CHAR` per character to the box's edit
-window (the edit a combo box hosts, when the box is one) — and commit it with
+window (the edit a combo box hosts, when the box is one), 10 ms apart, then a
+posted Delete that drops a completion the autocomplete appended (since the
+build VM's 2026-12-01 update, characters posted all at once were lost: the box
+held `C:\Users\` and the like) — and commit it with
 **Enter in the name box**, which the dialog's own message loop turns into its
 Save or Open button. Typing raises the edit notifications that update the
 dialog's own copy of the name; setting the value through UI Automation does not
