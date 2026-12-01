@@ -3256,8 +3256,19 @@ public sealed partial class AcceptanceTests
         (double tx, double ty) = page.CellCenter("https://example.com/x", 6);
         await page.MouseAsync(Term.WmLButtonDown, tx, ty, 1 | 8);
         await page.MouseAsync(Term.WmLButtonUp, tx, ty, 8);
-        await Task.Delay(500);
-        Assert.IsFalse(File.ReadAllText(opened).Contains("https://example.com/x\nhttps", StringComparison.Ordinal), "a tracking program keeps its click");
+        await AppDriver.WaitAsync(
+            () => Occurrences(File.ReadAllText(opened), "https://example.com/x") >= 2,
+            Short,
+            "a Ctrl+click on a link opens it in a tracking program");
+
+        (double nx, double ny) = page.CellCenter("now", 0);
+        await page.MouseAsync(Term.WmLButtonDown, nx, ny, 1 | 8);
+        await page.MouseAsync(Term.WmLButtonUp, nx, ny, 8);
+        await AppDriver.WaitAsync(
+            () => Occurrences(page.Text(), "^[[M") >= 2,
+            Short,
+            "a Ctrl+click off a link still goes to the program");
+        Assert.AreEqual(2, Occurrences(page.Text(), "^[[M"), "the link's click never reached the program");
         await page.RunAsync("printf '\\e[?1000l'");
     }
 

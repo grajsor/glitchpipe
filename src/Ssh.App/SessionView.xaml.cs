@@ -3849,13 +3849,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         int keys = (int)((long)msg.wParam & 0xFFFF);
         bool shift = (keys & MkShift) != 0;
         MouseTracking tracking = _bridge.Modes.Mouse;
-        if (tracking != MouseTracking.None && _session is not null && !shift && !_selectionGesture)
-        {
-            handled = true;
-            ReportMouse(msg, keys, tracking);
-            return;
-        }
 
+        // Ctrl+click on a link opens it even while a program tracks the mouse:
+        // it is the one click such a program never sees. Anywhere else the
+        // click is the program's, as before.
         if (msg.message == WmLButtonDown && (keys & MkControl) != 0 && !shift && _terminal is not null)
         {
             (int column, int row) = CellAt(msg);
@@ -3871,6 +3868,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
                 return;
             }
+        }
+
+        if (tracking != MouseTracking.None && _session is not null && !shift && !_selectionGesture)
+        {
+            handled = true;
+            ReportMouse(msg, keys, tracking);
+            return;
         }
 
         bool doubleClick = msg.message == WmLButtonDblClk;
