@@ -16,7 +16,7 @@
         <!-- ================= connect screen: every option, before connecting (PLAN.md 3.1) ================= -->
         <Grid x:Name="ConnectScreen" Grid.Row="0" Visibility="Collapsed">
 
-            <!-- The connection, every option visible, in sections (DESIGNGUIDE 16.2). -->
+            <!-- The connection, every option visible, in sections (DESIGNGUIDE 7.3). -->
             <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" />

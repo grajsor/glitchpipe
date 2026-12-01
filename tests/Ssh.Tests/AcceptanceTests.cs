@@ -1300,7 +1300,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(
             message.IntersectsWith(field),
             $"the saved message {message} overlaps the scrollback field {field} (Apply is {apply})");
-        // DESIGNGUIDE 16.4: the message line sits above the action row, under
+        // DESIGNGUIDE 7.5: the message line sits above the action row, under
         // the rule, and no field on screen runs into it.
         Assert.IsTrue(
             message.Bottom <= apply.Top,
@@ -5362,7 +5362,7 @@ public sealed partial class AcceptanceTests
     /// <summary>
     /// The drawer opens over the running session and closes again; neither
     /// opening nor closing it resizes the session, so the server sees no WINCH
-    /// (PLAN.md 4.2, DESIGNGUIDE 16.3).
+    /// (PLAN.md 4.2, DESIGNGUIDE 7.6).
     /// </summary>
     [TestMethod]
     public async Task Drawer_opens_over_a_session_without_resizing_it()

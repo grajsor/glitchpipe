@@ -46,7 +46,7 @@ public sealed class SessionRowAutomationNameConverter : IValueConverter
 }
 
 
-/// <summary>A session row's inset: 16 px further in when it is in a folder (DESIGNGUIDE 16.3).</summary>
+/// <summary>A session row's inset: 16 px further in when it is in a folder (DESIGNGUIDE 7.6).</summary>
 public sealed class SessionRowIndentConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)

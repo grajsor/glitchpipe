@@ -1,4 +1,4 @@
-# app-icon.ps1 - draws app.ico, the header's app mark (DESIGNGUIDE 6.1) as
+# app-icon.ps1 - draws app.ico, the header's app mark (DESIGNGUIDE 7.1) as
 # the exe's icon: a Bg rounded square, BtnLine outline, ">_" in Acc.
 #   pwsh -STA -File src\Ssh.App\app-icon.ps1
 # Classic 32-bit frames up to 48 px (any loader reads them), PNG for 256.

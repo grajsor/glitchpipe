@@ -11,7 +11,7 @@ using Microsoft.Win32;
 namespace Ssh.App;
 
 /// <summary>
-/// Import as a sheet over the content area (PLAN.md 4.3, DESIGNGUIDE 16.4): the
+/// Import as a sheet over the content area (PLAN.md 4.3, DESIGNGUIDE 7.7): the
 /// source picker, the preview and the passphrase, moved from the Sessions page.
 /// A sheet is not light-dismissed: only Cancel, Escape outside a field, or the
 /// import itself closes it, so a stray click never loses the preview.

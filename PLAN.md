@@ -1422,12 +1422,12 @@ length and last-write time, and `Append` drops it. The drawer's filter waits
 
 ## 8. Look
 
-DESIGNGUIDE.md sections 1–14 are the design system; section 15 lists this
-app's departures and section 16 its screens. In short: dark only, monospace
-throughout, lowercase labels and Title Case actions, inline messages (no
-toasts), every colour a named token in `Theme.xaml`. The header's right
-cluster is the caption buttons alone; `Settings` and the saved sessions are
-the drawer's. The window works from 900 × 520.
+DESIGNGUIDE.md is the design system: sections 1–5 its rules, colour, type,
+metrics and grid, section 6 its components, section 7 its screens. In short:
+dark only, monospace throughout, lowercase labels and Title Case actions,
+inline messages (no toasts), every colour a named token in `Theme.xaml`. The
+header's right cluster is the caption buttons alone; `Settings` and the saved
+sessions are the drawer's. The window works from 900 × 520.
 
 ## 9. Tests
 

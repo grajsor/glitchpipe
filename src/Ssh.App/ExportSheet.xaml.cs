@@ -9,7 +9,7 @@ using Microsoft.Win32;
 namespace Ssh.App;
 
 /// <summary>
-/// Export as a sheet over the content area (PLAN.md 4.4, DESIGNGUIDE 16.4): the
+/// Export as a sheet over the content area (PLAN.md 4.4, DESIGNGUIDE 7.8): the
 /// session picker, the passwords' passphrase and the save dialog, moved from
 /// the Sessions page. Like the import sheet it is never light-dismissed.
 /// </summary>
