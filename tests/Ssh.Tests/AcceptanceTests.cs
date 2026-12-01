@@ -2526,7 +2526,7 @@ public sealed partial class AcceptanceTests
             DataObject? original = SnapshotClipboard();
             try
             {
-                SetClipboardText("x\ny");
+                SetClipboardText("pasted-x-7\npasted-y-7");
                 await app.ChordAsync(
                     0x56,
                     ctrl: true,
@@ -2539,12 +2539,12 @@ public sealed partial class AcceptanceTests
                     Short,
                     "Escape cancels the box");
 
+                // A paste would sit in the shell's line editor; clear it so its
+                // echo is the only trace left on screen.
+                await page.CtrlAsync('c');
                 await page.RunAsync("echo esc-$((40+2))");
                 await page.WaitForAsync("esc-42");
-                string[] lines = page.Text().Split('\n');
-                int at = Array.FindLastIndex(lines, line => line.TrimEnd() == "esc-42");
-                Assert.IsTrue(at > 0, "esc-42 is on screen");
-                Assert.AreNotEqual("x", lines[at - 1].TrimEnd(), "nothing was sent");
+                Assert.IsFalse(page.Text().Contains("pasted-", StringComparison.Ordinal), "nothing was sent");
                 Assert.AreEqual(page.Hwnd, app.FocusedHwnd(), "the terminal has the keyboard again");
             }
             finally
