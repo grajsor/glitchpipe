@@ -21,6 +21,7 @@
                       Grid.Row="0"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled"
+                      FocusVisualStyle="{x:Null}"
                       automation:AutomationProperties.Name="Settings form"
                       automation:AutomationProperties.AutomationId="FormScroll">
             <StackPanel MaxWidth="{StaticResource FormGridWidth}" HorizontalAlignment="Left" Margin="0,0,0,12">
@@ -179,7 +180,6 @@
                 </DockPanel>
                 <CheckBox x:Name="ScrollToBottomOnInputCheck"
                           Style="{StaticResource FormCheck}"
-                          Margin="144,8,0,2"
                           Content="scroll to the bottom when I type or paste"
                           automation:AutomationProperties.AutomationId="ScrollToBottomOnInputCheck" />
 
@@ -189,7 +189,6 @@
                           Content="allow agent forwarding"
                           automation:AutomationProperties.AutomationId="AgentForwardingCheck" />
                 <TextBlock Style="{StaticResource FieldNote}"
-                           Margin="144,4,0,4"
                            Text="a server you forward to can sign with your agent's keys" />
 
             </StackPanel>

@@ -54,15 +54,17 @@
                 </ListView>
             </Border>
 
-            <CheckBox x:Name="ExportPasswordsCheck"
-                      Grid.Row="2"
-                      Style="{StaticResource FormCheck}"
-                      Content="include saved passwords"
-                      Margin="144,8,0,2"
-                      Checked="ExportPasswordsCheck_Changed"
-                      Unchecked="ExportPasswordsCheck_Changed"
-                      automation:AutomationProperties.Name="Include saved passwords"
-                      automation:AutomationProperties.AutomationId="ExportPasswordsCheck" />
+            <DockPanel Grid.Row="2" Style="{StaticResource FormRow}">
+                <TextBlock Text="passwords" Style="{StaticResource FormLabel}" />
+                <CheckBox x:Name="ExportPasswordsCheck"
+                          Style="{StaticResource FormCheck}"
+                          Margin="0"
+                          Content="include saved passwords"
+                          Checked="ExportPasswordsCheck_Changed"
+                          Unchecked="ExportPasswordsCheck_Changed"
+                          automation:AutomationProperties.Name="Include saved passwords"
+                          automation:AutomationProperties.AutomationId="ExportPasswordsCheck" />
+            </DockPanel>
 
             <Grid x:Name="ExportPassphraseBox" Grid.Row="3" Margin="0,3,0,0" Visibility="Collapsed">
                 <Grid.ColumnDefinitions>
@@ -96,7 +98,6 @@
             <TextBlock x:Name="ExportNote"
                        Grid.Row="4"
                        Style="{StaticResource FieldNote}"
-                       Margin="144,6,0,0"
                        Text="the file has no passwords: password sessions ask for theirs on the first connect"
                        automation:AutomationProperties.AutomationId="ExportNote" />
 

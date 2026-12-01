@@ -1373,7 +1373,8 @@ public partial class MainWindow : Window
             return;
         }
 
-
+        // A copy connects like the original: same target, auth, key and
+        // terminal type (a password tab waits for its password).
         SavedSession? settings = view.DuplicateSettings();
         if (AddTab(focusTarget: settings is null) is { } copy && settings is not null)
         {

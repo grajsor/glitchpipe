@@ -721,6 +721,7 @@ public sealed class LayoutTests
         await app.OpenExportAsync();
         double exportEdge = DialogValueEdgeX(app, "ExportSheet");
         AssertHeaderHasNoBrightHandle(app, "ExportList", "export");
+        AssertPasswordsLabel(app, "ExportSheet", "ExportPasswordsCheck", "export");
         Assert.AreEqual(exportEdge, Bounds(app, "ExportPasswordsCheck").Left, scale, "the export passwords box starts at the value edge");
         Assert.AreEqual(exportEdge, Bounds(app, "ExportNote").Left, scale, "the export note starts at the value edge");
         Toggle(app, "ExportPasswordsCheck");
@@ -775,6 +776,44 @@ public sealed class LayoutTests
                 }
             }
         }
+    }
+
+    private static AutomationElement Label(AppDriver app, string sheetId, string text)
+    {
+        AutomationElement sheet = app.Get(sheetId);
+        return sheet.FindFirst(
+            TreeScope.Descendants,
+            new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text),
+                new PropertyCondition(AutomationElement.NameProperty, text)))
+            ?? throw new InvalidOperationException($"the {sheetId} has no {text} label");
+    }
+
+    /// <summary>A sheet's passwords label sits in the label column and is centred on its checkbox.</summary>
+    internal static void AssertPasswordsLabel(AppDriver app, string sheetId, string checkId, string sheet)
+    {
+        double scale = Scale(app);
+        double edge = DialogValueEdgeX(app, sheetId);
+        AutomationElement labelElement = Label(app, sheetId, "passwords");
+        Rect label = labelElement.Current.BoundingRectangle;
+        var typeface = new Typeface(new FontFamily("Cascadia Mono"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        double natural = new FormattedText(
+            labelElement.Current.Name,
+            CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,
+            typeface,
+            13,
+            Brushes.Black,
+            1).WidthIncludingTrailingWhitespace;
+        Assert.IsTrue(
+            label.Left + (natural * scale) < edge,
+            $"the {sheet} passwords label ends left of the value edge: {label.Left + (natural * scale):0} not < {edge:0}");
+        Rect check = Bounds(app, checkId);
+        Assert.AreEqual(
+            check.Top + (check.Height / 2),
+            label.Top + (label.Height / 2),
+            2 * scale,
+            $"the {sheet} passwords label is centred on its checkbox");
     }
 
     private static void Toggle(AppDriver app, string automationId) =>

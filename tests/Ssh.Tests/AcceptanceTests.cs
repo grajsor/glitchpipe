@@ -6684,6 +6684,7 @@ public sealed partial class AcceptanceTests
             await app.PickKeyAsync(file, "ImportBrowseButton");
             await AppDriver.WaitAsync(() => app.FindButton("Import 3 sessions") is not null, Short, "three sessions");
             Assert.IsTrue(app.IsShown("ImportPassphraseField"), "the file has passwords");
+            LayoutTests.AssertPasswordsLabel(app, "ImportSheet", "ImportPasswordsCheck", "import");
             Assert.AreEqual(string.Empty, app.Value("ImportFolderField"), "the sessions bring their folders");
 
             // A wrong passphrase writes nothing and asks again.

@@ -82,20 +82,19 @@
             <TextBlock x:Name="ImportGlobalNotes"
                        Grid.Row="3"
                        Style="{StaticResource FieldNote}"
-                       Margin="144,6,0,0"
                        automation:AutomationProperties.AutomationId="ImportGlobalNotes" />
 
             <!-- An export file with passwords: they come in only with its passphrase. -->
-            <StackPanel x:Name="ImportPasswordsRow"
-                        Grid.Row="4"
-                        Orientation="Horizontal"
-                        Margin="0,8,0,0"
-                        Visibility="Collapsed">
+            <DockPanel x:Name="ImportPasswordsRow"
+                       Grid.Row="4"
+                       Style="{StaticResource FormRow}"
+                       Visibility="Collapsed">
+                <TextBlock Text="passwords" Style="{StaticResource FormLabel}" />
                 <CheckBox x:Name="ImportPasswordsCheck"
                           Style="{StaticResource FormCheck}"
+                          Margin="0"
                           Content="import saved passwords"
                           IsChecked="True"
-                          VerticalAlignment="Center"
                           Checked="ImportPasswordsCheck_Changed"
                           Unchecked="ImportPasswordsCheck_Changed"
                           automation:AutomationProperties.Name="Import saved passwords"
@@ -109,7 +108,7 @@
                              VerticalAlignment="Center"
                              automation:AutomationProperties.Name="Passphrase of the export file"
                              automation:AutomationProperties.AutomationId="ImportPassphraseField" />
-            </StackPanel>
+            </DockPanel>
 
             <Grid Grid.Row="5" Margin="0,8,0,0">
                 <Grid.ColumnDefinitions>
