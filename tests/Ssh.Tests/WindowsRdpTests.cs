@@ -115,7 +115,7 @@ public sealed class WindowsRdpTests
     {
         await using AppDriver app = await StartAsync(Host, RdpPort, User, Password);
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
         StringAssert.Contains(TraceText(), "can-auto-reconnect ", "the logon reports whether the control can reconnect");
 
         foreach ((int width, int height) in Sizes)
@@ -143,7 +143,7 @@ public sealed class WindowsRdpTests
     {
         await using AppDriver app = await StartAsync(Host, RdpPort, User, Password);
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
 
         // The control takes the keyboard when it connects; this also proves
         // the check below can see the control's input window.
@@ -204,7 +204,7 @@ public sealed class WindowsRdpTests
         app.ResizeWhileModal(1000, 700);
         Log("resized to 1000x700 under the certificate question");
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
         string connectSize = $"{started.Groups[1].Value}x{started.Groups[2].Value}";
         Assert.IsTrue(await WatchAsync(app, TimeSpan.FromSeconds(15), () => SizeText(app) != connectSize),
             $"the desktop is fitted to the resized window: {Status(app)}");
@@ -220,7 +220,7 @@ public sealed class WindowsRdpTests
         await using var relay = new TcpRelay(Host, RdpPort);
         await using AppDriver app = await StartAsync("127.0.0.1", relay.Port, User, Password);
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
         await Task.Delay(5000);
 
         relay.Drop();
@@ -249,7 +249,7 @@ public sealed class WindowsRdpTests
         await using var relay = new TcpRelay(Host, RdpPort);
         await using AppDriver app = await StartAsync("127.0.0.1", relay.Port, User, Password);
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
         await Task.Delay(5000);
 
         relay.StopListening();
@@ -263,7 +263,7 @@ public sealed class WindowsRdpTests
         await using var relay = new TcpRelay(Host, RdpPort);
         await using AppDriver app = await StartAsync("127.0.0.1", relay.Port, User, Password);
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
         await Task.Delay(5000);
 
         relay.StopListening();
@@ -321,7 +321,7 @@ public sealed class WindowsRdpTests
     {
         await using AppDriver app = await StartAsync(Host, RdpPort, User, Password);
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
 
         // A fresh logon may still be starting the shell: if Win+R did not land,
         // try once more.
@@ -346,7 +346,7 @@ public sealed class WindowsRdpTests
     {
         await using AppDriver app = await StartAsync(Host, RdpPort, User, Password, new Dictionary<string, string> { ["SSH_RDP_RESIZE"] = "reconnect" });
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
 
         // CanAutoReconnect can still be false at login-complete.
         await Task.Delay(5000);
@@ -402,7 +402,7 @@ public sealed class WindowsRdpTests
 
         await using AppDriver app = await StartAsync(Host, RdpPort, User, Password, env, sessions);
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
         Match via = Regex.Match(app.Text("StatusLine"), @" · via jump \(:(\d+)\)");
         Assert.IsTrue(via.Success, Status(app));
         int port = int.Parse(via.Groups[1].Value, CultureInfo.InvariantCulture);
@@ -452,15 +452,44 @@ public sealed class WindowsRdpTests
         Assert.IsTrue(IsConnected(app), $"not connected: {Status(app)}");
     }
 
-    private async Task LoggedOnAsync()
+    /// <summary>
+    /// Windows reports the logon. A connection made while the account's
+    /// previous session is still signing out is accepted, then signed out
+    /// before the logon; the tab offers Reconnect, which is what a user
+    /// clicks. The second connection must report the logon just the same.
+    /// </summary>
+    private async Task LoggedOnAsync(AppDriver app)
+    {
+        if (await WaitLoggedOnAsync(app, TimeSpan.FromSeconds(60)))
+        {
+            return;
+        }
+
+        Assert.IsTrue(app.IsShown("StatusReconnect"), $"the tab ended before the logon and offers Reconnect: {Status(app)}");
+        Log("no logon yet: the account's last session is still signing out; reconnecting");
+        app.Invoke("StatusReconnect");
+        Assert.IsTrue(await WaitLoggedOnAsync(app, Connect), $"Windows reports the logon after reconnecting: {Status(app)}");
+    }
+
+    private async Task<bool> WaitLoggedOnAsync(AppDriver app, TimeSpan timeout)
     {
         var watch = Stopwatch.StartNew();
-        while (watch.Elapsed < TimeSpan.FromSeconds(60) && !TraceText().Contains("login-complete", StringComparison.Ordinal))
+        while (watch.Elapsed < timeout)
         {
+            if (TraceText().Contains("login-complete", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (app.IsShown("StatusReconnect"))
+            {
+                return false;
+            }
+
             await Task.Delay(250);
         }
 
-        Assert.IsTrue(TraceText().Contains("login-complete", StringComparison.Ordinal), "Windows reports the logon");
+        return TraceText().Contains("login-complete", StringComparison.Ordinal);
     }
 
     /// <summary>The control retries, never ends between attempts, then the tab ends failed.</summary>
