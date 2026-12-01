@@ -143,6 +143,10 @@ internal sealed class AppDriver : IAsyncDisposable
         // gate keeps it.
         string keyTracePath = KeyTracePathFor(directory, testName);
         info.Environment["SSH_KEY_TRACE"] = keyTracePath;
+        // A crash belongs to the test that caused it: without its own folder,
+        // the next test's app would show "the last session ended with an error"
+        // for a report another test wrote.
+        info.Environment["SSH_CRASH_DIR"] = Path.Combine(directory, "crash");
         Directory.CreateDirectory(Path.Combine(directory, "keys"));
         string windowPath = Path.Combine(directory, "window.json");
         if (!File.Exists(windowPath))
@@ -176,13 +180,11 @@ internal sealed class AppDriver : IAsyncDisposable
             // No graphical interface (or already gone): the poll below decides.
         }
 
-        // One wait for the window and its first tab: the handle appears before
-        // the first layout, and the tab strip before the tab. The window is the
-        // first top-level window of the process that holds a tab strip with a
-        // pill (a drawer popup is a top-level window too, and has neither).
+        // One wait for the window: the handle appears before the first layout.
+        // A tab is not required: with no sessions the app starts on its empty
+        // state and the form opens in a dialog.
         var mine = new PropertyCondition(AutomationElement.ProcessIdProperty, process.Id);
         var strip = new PropertyCondition(AutomationElement.AutomationIdProperty, "TabStrip");
-        var pill = new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill");
         AutomationElement? window = null;
         try
         {
@@ -197,8 +199,7 @@ internal sealed class AppDriver : IAsyncDisposable
                         // window will do.
                         if (top.Current.ControlType == ControlType.Window &&
                             top.Current.NativeWindowHandle != 0 &&
-                            top.FindFirst(TreeScope.Descendants, strip) is { } found &&
-                            found.FindFirst(TreeScope.Descendants, pill) is not null)
+                            top.FindFirst(TreeScope.Descendants, strip) is not null)
                         {
                             window = top;
                             return true;
@@ -208,7 +209,7 @@ internal sealed class AppDriver : IAsyncDisposable
                     return false;
                 },
                 TimeSpan.FromSeconds(30),
-                "the app's window and first tab");
+                "the app's window");
         }
         catch
         {
@@ -226,6 +227,18 @@ internal sealed class AppDriver : IAsyncDisposable
             process.Dispose();
             throw;
         }
+
+        // The startup screen is ready: a tab, the dialog, the launcher drawer
+        // or the empty state. Without this, a test can reach the form before
+        // the window's Loaded work has opened it.
+        var started = new OrCondition(
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill"),
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "EmptyNewConnection"),
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "ConfirmText"));
+        await WaitAsync(
+            () => window!.FindFirst(TreeScope.Descendants, started) is not null,
+            TimeSpan.FromSeconds(15),
+            "the first screen");
 
         var driver = new AppDriver(process, directory, window!, keyTracePath);
         Elapsed();
@@ -253,6 +266,24 @@ internal sealed class AppDriver : IAsyncDisposable
     /// a top-level window of its own, so UI Automation finds it under the
     /// desktop root, not under the main window.
     /// </summary>
+    /// <summary>The top-level window the element is in: the main window or the dialog.</summary>
+    private IntPtr WindowOf(AutomationElement element)
+    {
+        Rect bounds = element.Current.BoundingRectangle;
+        double x = bounds.Left + (bounds.Width / 2);
+        double y = bounds.Top + (bounds.Height / 2);
+        foreach (IntPtr top in TopLevelWindows())
+        {
+            Rect window = AutomationElement.FromHandle(top).Current.BoundingRectangle;
+            if (window.Contains(x, y))
+            {
+                return top;
+            }
+        }
+
+        return new IntPtr(Window.Current.NativeWindowHandle);
+    }
+
     public AutomationElement? FindAnywhere(System.Windows.Automation.Condition condition)
     {
         ArgumentNullException.ThrowIfNull(condition);
@@ -355,8 +386,48 @@ internal sealed class AppDriver : IAsyncDisposable
         return found;
     }
 
-    public AutomationElement Get(string automationId) =>
-        Find(automationId) ?? throw new InvalidOperationException($"{automationId} not found");
+    public AutomationElement Get(string automationId)
+    {
+        GuardFormElement(automationId);
+        return Find(automationId) ?? throw new InvalidOperationException($"{automationId} not found");
+    }
+
+    private static readonly HashSet<string> FormElementIds =
+    [
+        "AdvancedButton", "AuthCombo", "CancelDialogButton", "CompressionCombo", "ConnectButton",
+        "EnvironmentField", "FontCombo", "EditForwardsButton", "FormFolder", "FormName", "FormTitle", "KeepAliveField",
+        "KeyPathField", "MessageLine", "PasswordField", "PortField", "ProtocolCombo", "ProxyField",
+        "SaveSessionButton", "StartupCheck", "TargetField", "TerminalCombo", "UserField", "UserModeCombo", "X11Field",
+    ];
+
+    /// <summary>A test may only touch a form element while its dialog is open; nothing opens it implicitly.</summary>
+    private void GuardFormElement(string automationId)
+    {
+        if (FormElementIds.Contains(automationId) && Find("ConnectDialog") is null)
+        {
+            throw new InvalidOperationException($"{automationId}: the connection dialog is not open");
+        }
+    }
+
+    /// <summary>The user's route to a new connection: + then the drawer's New Session when there are sessions.</summary>
+    public async Task OpenNewConnectionAsync()
+    {
+        Invoke("NewTabButton");
+        if (IsShown("SessionDrawer"))
+        {
+            await WaitAsync(() => IsShown("DrawerNewSession"), TimeSpan.FromSeconds(5), "the drawer's New Session");
+            Invoke("DrawerNewSession");
+        }
+
+        await WaitAsync(() => Find("ConnectDialog") is not null, TimeSpan.FromSeconds(10), "the connection dialog");
+    }
+
+    /// <summary>The status line's Edit Session… opens the dialog for an ended tab.</summary>
+    public async Task EditSessionAsync()
+    {
+        Invoke("StatusEditSession");
+        await WaitAsync(() => Find("ConnectDialog") is not null, TimeSpan.FromSeconds(10), "the dialog from Edit Session");
+    }
 
     public string Text(string automationId) => Find(automationId)?.Current.Name ?? string.Empty;
 
@@ -364,8 +435,11 @@ internal sealed class AppDriver : IAsyncDisposable
     public Task WaitFocusAsync(string automationId, string what) =>
         WaitAsync(() => Find(automationId)?.Current.HasKeyboardFocus == true, TimeSpan.FromSeconds(5), what);
 
-    public void SetValue(string automationId, string value) =>
+    public void SetValue(string automationId, string value)
+    {
+        GuardFormElement(automationId);
         ((ValuePattern)Get(automationId).GetCurrentPattern(ValuePattern.Pattern)).SetValue(value);
+    }
 
     public string Value(string automationId) =>
         ((ValuePattern)Get(automationId).GetCurrentPattern(ValuePattern.Pattern)).Current.Value;
@@ -382,8 +456,42 @@ internal sealed class AppDriver : IAsyncDisposable
         return selected.Length > 0 ? selected[0].Current.Name : string.Empty;
     }
 
-    public void Invoke(string automationId) =>
-        ((InvokePattern)Get(automationId).GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+    public void Invoke(string automationId)
+    {
+        GuardFormElement(automationId);
+        var element = Get(automationId);
+        try
+        {
+            ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        }
+        catch (ElementNotEnabledException ex)
+        {
+            throw new InvalidOperationException(
+                $"{automationId} is not enabled (dialog={Find("ConnectDialog") is not null}, main enabled={Window.Current.IsEnabled})", ex);
+        }
+    }
+
+    /// <summary>How many connection-dialog top-level windows exist.</summary>
+    public int ConnectDialogCount()
+    {
+        int count = 0;
+        foreach (IntPtr hwnd in TopLevelWindows())
+        {
+            try
+            {
+                if (AutomationElement.FromHandle(hwnd).Current.AutomationId == "ConnectDialog")
+                {
+                    count++;
+                }
+            }
+            catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException)
+            {
+                // closed while counting
+            }
+        }
+
+        return count;
+    }
 
     public bool IsShown(string automationId) => Find(automationId) is { } element && !element.Current.IsOffscreen;
 
@@ -476,6 +584,15 @@ internal sealed class AppDriver : IAsyncDisposable
     /// Opens an element's context menu with the Menu key, posted to the app's
     /// own window after UI Automation focuses the element (no OS input).
     /// </summary>
+    /// <summary>A real press-and-release posted to the main window, for a click on a screen that has no invokable control.</summary>
+    public async Task ClickMainAsync(double x, double y)
+    {
+        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
+        _ = PostMessage(hwnd, 0x0200, 0, Point(x, y));
+        _ = PostMessage(hwnd, 0x0201, 1, Point(x, y));
+        _ = PostMessage(hwnd, 0x0202, 0, Point(x, y));
+    }
+
     public async Task OpenContextMenuAsync(AutomationElement element)
     {
         element.SetFocus();
@@ -574,7 +691,7 @@ internal sealed class AppDriver : IAsyncDisposable
             throw new InvalidOperationException($"element has no pixels: {bounds}");
         }
 
-        IntPtr hwnd = new(Window.Current.NativeWindowHandle);
+        IntPtr hwnd = WindowOf(element);
         var origin = new NativePoint
         {
             X = (int)Math.Round(bounds.X),
@@ -792,10 +909,17 @@ internal sealed class AppDriver : IAsyncDisposable
                 }
 
                 Query();
-                AutomationElement window = AutomationElement.FromHandle(top);
-                if (window.Current.ClassName == "#32770")
+                try
                 {
-                    return window;
+                    AutomationElement window = AutomationElement.FromHandle(top);
+                    if (window.Current.ClassName == "#32770")
+                    {
+                        return window;
+                    }
+                }
+                catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException)
+                {
+                    // The window closed between enumeration and the handle query.
                 }
             }
         }
@@ -947,6 +1071,73 @@ internal sealed class AppDriver : IAsyncDisposable
             }
         }
     }
+
+    /// <summary>
+    /// Sets the form's forwards the way a user does: Show Advanced if needed,
+    /// the editor, Remove every existing row, add each line, Done. Throws with
+    /// ForwardError's text when an Add is refused.
+    /// </summary>
+    public async Task SetFormForwardsAsync(params string[] lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        GuardFormElement("EditForwardsButton");
+        if (Find("EditForwardsButton") is null)
+        {
+            Invoke("AdvancedButton");
+            await WaitAsync(() => IsShown("EditForwardsButton"), TimeSpan.FromSeconds(10), "the advanced options");
+        }
+
+        Invoke("EditForwardsButton");
+        await WaitAsync(() => Find("ForwardRows") is not null, TimeSpan.FromSeconds(10), "the forwards editor");
+
+        while (CardRowCount() > 0)
+        {
+            int before = CardRowCount();
+            AutomationElement remove = Get("ForwardRows").FindFirst(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.AutomationIdProperty, "ForwardRemove"))
+                ?? throw new InvalidOperationException("every row has its Remove");
+            ((InvokePattern)remove.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            await WaitAsync(() => CardRowCount() < before, TimeSpan.FromSeconds(10), "the removed row");
+        }
+
+        foreach (string line in lines)
+        {
+            int before = CardRowCount();
+            SetValue("ForwardLineField", line);
+            Invoke("ForwardAdd");
+            try
+            {
+                await WaitAsync(() => CardRowCount() == before + 1, TimeSpan.FromSeconds(10), $"the row for {line}");
+            }
+            catch (TimeoutException)
+            {
+                throw new InvalidOperationException(Text("ForwardError"));
+            }
+        }
+
+        Invoke("ForwardDone");
+        await WaitAsync(() => Find("ForwardRows") is null, TimeSpan.FromSeconds(10), "the form back after Done");
+        await WaitAsync(() => FormForwardRows().Length == lines.Length, TimeSpan.FromSeconds(10), "the form's rows");
+    }
+
+    /// <summary>The form's forward rows, in order.</summary>
+    public AutomationElement[] FormForwardRows() =>
+        [.. Get("FormForwardsList").FindAll(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "FormForwardRow"))
+            .Cast<AutomationElement>()];
+
+    /// <summary>The card's rows, in order; empty while the card is not shown.</summary>
+    public AutomationElement[] CardRows() =>
+        Find("ForwardRows") is { } list
+            ? [.. list.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.AutomationIdProperty, "ForwardRow"))
+                .Cast<AutomationElement>()]
+            : [];
+
+    private int CardRowCount() => CardRows().Length;
 
     /// <summary>
     /// Fills the connect row, presses Connect and answers a host-key prompt
@@ -1313,6 +1504,7 @@ internal sealed class AppDriver : IAsyncDisposable
                 string status = Line("StatusLine")?.Current.Name ?? string.Empty;
                 if (status.StartsWith("connected", StringComparison.Ordinal))
                 {
+                    await WaitAsync(() => Find("ConnectDialog") is null, TimeSpan.FromSeconds(10), "the connection dialog to close");
                     return status;
                 }
 
@@ -1362,6 +1554,23 @@ internal sealed class AppDriver : IAsyncDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
+    /// <summary>Moves the main window with SetWindowPos (pixels), which works while the form's modal dialog disables it.</summary>
+    public void Move(double x, double y)
+    {
+        const uint NoSizeNoZOrderNoActivate = 0x0001 | 0x0004 | 0x0010;
+        if (!SetWindowPos(
+                new IntPtr(Window.Current.NativeWindowHandle),
+                IntPtr.Zero,
+                (int)Math.Round(x),
+                (int)Math.Round(y),
+                0,
+                0,
+                NoSizeNoZOrderNoActivate))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }
+
     public void Close()
     {
         _closing = true;
@@ -1382,6 +1591,31 @@ internal sealed class AppDriver : IAsyncDisposable
     public static bool IsWindowVisible(IntPtr hwnd) => IsWindowVisibleNative(hwnd);
 
     /// <summary>Escape goes to the window with the keyboard focus, a popup included.</summary>
+    public IntPtr LastPostedWindow { get; private set; }
+
+    /// <summary>Where the keyboard is and where the last posted key went, for an Escape diagnosis.</summary>
+    public string FocusDiagnosis()
+    {
+        string id = "(none)";
+        string elementWindow = "(none)";
+        try
+        {
+            AutomationElement? element = AutomationElement.FocusedElement;
+            if (element is not null)
+            {
+                id = element.Current.AutomationId;
+                IntPtr hwnd = new(element.Current.NativeWindowHandle);
+                elementWindow = hwnd == IntPtr.Zero ? "(none)" : $"0x{hwnd:X}";
+            }
+        }
+        catch (ElementNotAvailableException)
+        {
+            id = "(gone)";
+        }
+
+        return $"focused=0x{FocusedHwnd():X} element={id} elementWindow={elementWindow} posted=0x{LastPostedWindow:X}";
+    }
+
     public Task EscapeAsync()
     {
         IntPtr hwnd = FocusedHwnd();
@@ -1390,6 +1624,7 @@ internal sealed class AppDriver : IAsyncDisposable
             hwnd = new IntPtr(Window.Current.NativeWindowHandle);
         }
 
+        LastPostedWindow = hwnd;
         return EscapeWindowAsync(hwnd);
     }
 
@@ -1401,12 +1636,12 @@ internal sealed class AppDriver : IAsyncDisposable
         return Task.Delay(30);
     }
 
-    /// <summary>Ends the active tab's session the way a user does: `exit` in the shell, then the connect screen.</summary>
+    /// <summary>Ends the active tab's session the way a user does: `exit` in the shell, then the ended tab's links.</summary>
     public async Task ExitAsync()
     {
         Term term = await ActiveTerminalAsync();
         await term.RunAsync("exit");
-        await WaitAsync(() => IsShown("ConnectButton"), TimeSpan.FromSeconds(10), "the connect screen after exit");
+        await WaitAsync(() => IsShown("StatusReconnect"), TimeSpan.FromSeconds(10), "the ended tab's Reconnect");
     }
 
     /// <summary>
@@ -1581,6 +1816,7 @@ internal sealed class AppDriver : IAsyncDisposable
 
         nint down = (nint)(0x00000001 | ((long)virtualKey << 16));
         nint up = (nint)(0xC0000001L | ((long)virtualKey << 16));
+        LastPostedWindow = hwnd;
         _ = PostMessage(hwnd, 0x100, virtualKey, down);
         _ = PostMessage(hwnd, 0x101, virtualKey, up);
         AddTime(ref AppDriver._inputDelayMs, ref AppDriver._inputDelayCount, 30);
@@ -2266,6 +2502,14 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>The drawer is up: the saved sessions are reachable.</summary>
     public async Task ShowDrawerAsync()
     {
+        // The form's dialog is modal: a test that wants the drawer dismisses it
+        // the way a person would, with the form's Cancel.
+        if (Find("ConnectDialog") is not null)
+        {
+            Invoke("CancelDialogButton");
+            await WaitAsync(() => Find("ConnectDialog") is null, TimeSpan.FromSeconds(10), "the dialog closed for the drawer");
+        }
+
         for (int attempt = 0; attempt < 4; attempt++)
         {
             if (!IsShown("SessionDrawer"))
@@ -2298,9 +2542,14 @@ internal sealed class AppDriver : IAsyncDisposable
         return reason.Length > 0 ? reason : "none";
     }
 
-    /// <summary>Escape closes the drawer, as it does for the user.</summary>
+    /// <summary>Escape closes the drawer, as it does for the user; a drawer that is not open is left alone.</summary>
     public async Task HideDrawerAsync()
     {
+        if (!IsShown("SessionDrawer"))
+        {
+            return;
+        }
+
         await EscapeAsync();
         await WaitAsync(() => !IsShown("SessionDrawer"), TimeSpan.FromSeconds(10), "the drawer to close");
     }

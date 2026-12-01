@@ -17,10 +17,9 @@ public partial class SettingsPage : UserControl
     }
 
     /// <summary>
-    /// The form scrolls when the card is shorter than its content, so the
-    /// actions stay on screen at the minimum window; while the content fits,
-    /// the card keeps its own height (Overlay sets MaxHeight to the content
-    /// area).
+    /// The form scrolls when the dialog is shorter than its content, so the
+    /// actions stay on screen at the minimum window; the dialog sets this page's
+    /// MaxHeight to its content area's (ModalDialog.UpdateHeight).
     /// </summary>
     private void FitForm()
     {
@@ -38,12 +37,8 @@ public partial class SettingsPage : UserControl
                 return;
             }
 
-            double chrome = TitleText.ActualHeight
-                + TitleText.Margin.Top + TitleText.Margin.Bottom
-                + FooterBar.ActualHeight
-                + FooterBar.Margin.Top + FooterBar.Margin.Bottom
-                + 24 // the card's 12 px top and bottom padding
-                + 2; // its 1 px border
+            double chrome = FooterBar.ActualHeight
+                + FooterBar.Margin.Top + FooterBar.Margin.Bottom;
             FormScroll.MaxHeight = Math.Max(0, MaxHeight - chrome);
         }
         finally
@@ -63,7 +58,7 @@ public partial class SettingsPage : UserControl
     public void Open()
     {
         FillForm(AppSettings.Current);
-        // Deferred: the card's popup is not laid out yet when it opens.
+        // Deferred: the page is not laid out yet when the dialog opens.
         _ = Dispatcher.BeginInvoke(
             System.Windows.Threading.DispatcherPriority.Input,
             () => InterfaceFontCombo.Focus());

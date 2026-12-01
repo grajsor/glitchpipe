@@ -1,0 +1,282 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Input;
+using System.Windows.Threading;
+
+namespace Ssh.App;
+
+/// <summary>
+/// A modal window over the main window (UI redo design 10): the connection form,
+/// or any other form-like page such as Settings. Its content is a live element
+/// re-parented in while the dialog is open, so every field and handler keeps
+/// working; the main window is disabled while it shows (not ShowDialog, which
+/// would nest a message loop under the connect flow's async code). The caller
+/// names the window's automation ids: <c>Id</c>, <c>IdTitle</c> and
+/// <c>IdClose</c>.
+/// </summary>
+public partial class ModalDialog : Window
+{
+    private readonly Window _owner;
+    private readonly FrameworkElement _content;
+    private string _contentTitle;
+    private FrameworkElement? _page;
+    private bool _closingForm;
+
+    public ModalDialog(Window owner, FrameworkElement content, string title, string automationId)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(automationId);
+        InitializeComponent();
+        _owner = owner;
+        _content = content;
+        _contentTitle = title;
+        Owner = owner;
+        Width = FormMetrics.Width;
+        TitleText.Text = title;
+        AutomationProperties.SetName(this, title);
+        AutomationProperties.SetAutomationId(this, automationId);
+        AutomationProperties.SetAutomationId(TitleText, automationId + "Title");
+        AutomationProperties.SetAutomationId(CloseButton, automationId + "Close");
+        ContentHost.Content = content;
+        owner.SizeChanged += OnOwnerChanged;
+        owner.LocationChanged += OnOwnerChanged;
+        Loaded += (_, _) =>
+        {
+            UpdateHeight();
+            Center();
+        };
+        SizeChanged += (_, _) => Center();
+    }
+
+    /// <summary>The ×, Escape or a body Cancel: the owner decides what the cancellation means.</summary>
+    public event Action? Cancelled;
+
+    /// <summary>A page asks to go back to the form (Escape); the form does not close.</summary>
+    public event Action? PageBackRequested;
+
+    /// <summary>The form's title changed while the dialog is open.</summary>
+    public void SetTitle(string title)
+    {
+        _contentTitle = title;
+        if (_page is null)
+        {
+            TitleText.Text = title;
+        }
+    }
+
+    /// <summary>Shows a page of the form instead of the form (the forwards editor).</summary>
+    public void ShowPage(FrameworkElement page, string title)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        _page = page;
+        ContentHost.Content = page;
+        TitleText.Text = title;
+        UpdateHeight();
+        Center();
+    }
+
+    /// <summary>Puts the form back after a page.</summary>
+    public void ShowForm()
+    {
+        if (_page is null)
+        {
+            return;
+        }
+
+        _page = null;
+        ContentHost.Content = _content;
+        TitleText.Text = _contentTitle;
+        UpdateHeight();
+        Center();
+        Activate();
+    }
+
+    /// <summary>Shows the modal form: the main window takes no input until it closes.</summary>
+    public void ShowOver()
+    {
+        _owner.IsEnabled = false;
+        Show();
+        UpdateHeight();
+        Center();
+        Activate();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, Center);
+    }
+
+    private bool _suspended;
+
+    public bool IsSuspended => _suspended;
+
+    /// <summary>Hides the modal while a header question/bar needs the main window, keeping the form.</summary>
+    public void SuspendForPrompt()
+    {
+        if (_suspended || _closingForm)
+        {
+            return;
+        }
+
+        _suspended = true;
+        _owner.IsEnabled = true;
+        Hide();
+    }
+
+    /// <summary>Shows the modal again and re-disables the main window after the prompt.</summary>
+    public void ResumeAfterPrompt()
+    {
+        if (!_suspended)
+        {
+            return;
+        }
+
+        _suspended = false;
+        Show();
+        _owner.IsEnabled = false;
+        Activate();
+    }
+
+    /// <summary>Asks for a cancellation without closing; the owner closes it through <see cref="CloseForm"/>.</summary>
+    public void RequestCancel()
+    {
+        if (!_closingForm)
+        {
+            Cancelled?.Invoke();
+        }
+    }
+
+    /// <summary>Takes the form out and closes, enabling the owner again. No <see cref="Cancelled"/>.</summary>
+    public void CloseForm()
+    {
+        if (_closingForm)
+        {
+            return;
+        }
+
+        _closingForm = true;
+        _owner.SizeChanged -= OnOwnerChanged;
+        _owner.LocationChanged -= OnOwnerChanged;
+        _page = null;
+        ContentHost.Content = null;
+        _owner.IsEnabled = true;
+        _owner.Activate();
+        Close();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_closingForm)
+        {
+            // Alt+F4 and the window manager close it like the ×: the owner
+            // decides, then calls CloseForm.
+            e.Cancel = true;
+            RequestCancel();
+            return;
+        }
+
+        base.OnClosing(e);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _owner.IsEnabled = true;
+        base.OnClosed(e);
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            if (_page is not null)
+            {
+                // Escape on a page goes back to the form; it never closes the dialog.
+                PageBackRequested?.Invoke();
+                return;
+            }
+
+            RequestCancel();
+        }
+    }
+
+    private void Close_Click(object sender, RoutedEventArgs e) => RequestCancel();
+
+    private void Caption_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left && e.ClickCount == 1)
+        {
+            DragMove();
+        }
+    }
+
+    private void OnOwnerChanged(object? sender, EventArgs e)
+    {
+        UpdateHeight();
+        Center();
+    }
+
+    private void UpdateHeight()
+    {
+        double ownerHeight = OwnerRect().Height;
+        MaxHeight = Math.Max(0, ownerHeight - 48);
+
+        // The form's own scroller must get a finite height under SizeToContent,
+        // so a tall form scrolls inside the window rather than growing it.
+        const double caption = 36;
+        const double verticalPadding = 12 + 16 + 2; // ContentHost margins and the 1 px border
+        ContentHost.MaxHeight = Math.Max(0, ownerHeight - 48 - caption - verticalPadding);
+
+        // A page that sizes its own scroller from its MaxHeight (SettingsPage.FitForm) reads this.
+        _content.MaxHeight = ContentHost.MaxHeight;
+        if (_page is not null)
+        {
+            _page.MaxHeight = ContentHost.MaxHeight;
+        }
+    }
+
+    /// <summary>Centres the form over the owner, which it follows on resize and move.</summary>
+    private void Center()
+    {
+        if (!IsLoaded)
+        {
+            return;
+        }
+
+        double height = ActualHeight > 0 ? ActualHeight : Height;
+        Rect owner = OwnerRect();
+        Left = owner.Left + ((owner.Width - ActualWidth) / 2);
+        Top = owner.Top + Math.Max(0, (owner.Height - height) / 2);
+    }
+
+    /// <summary>The owner's real window rectangle in DIPs; Left/Top are wrong when it is maximized.</summary>
+    private Rect OwnerRect()
+    {
+        IntPtr hwnd = new WindowInteropHelper(_owner).Handle;
+        if (hwnd != IntPtr.Zero && GetWindowRect(hwnd, out NativeRect native))
+        {
+            Matrix toDip = PresentationSource.FromVisual(_owner)?.CompositionTarget?.TransformFromDevice
+                ?? Matrix.Identity;
+            Point topLeft = toDip.Transform(new Point(native.Left, native.Top));
+            Point bottomRight = toDip.Transform(new Point(native.Right, native.Bottom));
+            return new Rect(topLeft, bottomRight);
+        }
+
+        return new Rect(_owner.Left, _owner.Top, _owner.ActualWidth, _owner.ActualHeight);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
+}

@@ -4,8 +4,9 @@
 #   .\build.ps1              # build, the unit/live tests, then publish .\Ssh.App.exe
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-#   .\build.ps1 -Acceptance        # terminal-native, then the 126 non-Regression UI tests (opens windows)
-#   .\build.ps1 -Acceptance -Full  # all 142, with the 16 long-running core tests
+#   .\build.ps1 -Acceptance        # terminal-native, then the 166 non-Regression UI tests (opens windows)
+#   .\build.ps1 -Acceptance -Full  # all 182, with the 16 long-running core tests
+#   .\build.ps1 -Acceptance -Only "<filter>"  # build, publish, start the fixture, then only those tests
 #
 # The terminal-native tests run first alone: their native terminal windows
 # disturb the RDP size tests when concurrent. The other unit/live tests overlap
@@ -24,6 +25,10 @@ param(
     [switch]$NoTest,
     [switch]$Acceptance,
     [switch]$Full,
+    # With -Acceptance: after the fixture phase, run only the tests this
+    # dotnet test filter selects (any category) instead of the suites. A
+    # focused run, never a gate (TOOLING.md "Focused runs on the build VM").
+    [string]$Only,
     [switch]$NoUpdateCheck,
     [string]$Version,
     [switch]$Release
@@ -303,6 +308,14 @@ if ($Acceptance) {
                 "$filter&Name!=Reconnect_asks_for_the_passphrase&Name!=Reconnect_asks_for_the_proxy_password"
             }
 
+            if ($Only) {
+                Invoke-Phase 'only' {
+                    $trx = @(Get-TestArgs 'only')
+                    Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $Only (@('--no-build') + $trx)
+                    if ($LASTEXITCODE -ne 0) { throw "the focused tests failed ($LASTEXITCODE)" }
+                }
+            }
+            else {
             Invoke-Phase 'terminal native' {
                 $nativeTrx = @(Get-TestArgs 'terminal-native')
                 Invoke-DotnetTest 'ssh.slnx' 'FullyQualifiedName~TerminalNativeTests' (@('--no-build') + $nativeTrx)
@@ -348,6 +361,7 @@ if ($Acceptance) {
                     Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $restartFilter (@('--no-build') + $trx)
                     if ($LASTEXITCODE -ne 0) { throw "the fixture tests failed ($LASTEXITCODE)" }
                 }
+            }
             }
         }
     }

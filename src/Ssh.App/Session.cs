@@ -1443,11 +1443,17 @@ public sealed partial class Session : IAsyncDisposable
         {
             (kerberos as IDisposable)?.Dispose();
             DisposeKeys(keyFiles);
-            client.Dispose();
             _ = connect.ContinueWith(
-                task => { _ = task.Exception; },
+                task =>
+                {
+                    // The background Connect may still finish after the wait was
+                    // cancelled; dispose the client again so a late success cannot
+                    // keep the socket (and a tunnel) open.
+                    _ = task.Exception;
+                    client.Dispose();
+                },
                 CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
             throw;
         }
@@ -1560,7 +1566,7 @@ public sealed partial class Session : IAsyncDisposable
                 return $"at most {PortForward.MaxForwards} forwards";
             }
 
-            if (_forwardRuntimes.Any(runtime => SameListenEndpoint(runtime.Forward, forward)))
+            if (_forwardRuntimes.Any(runtime => PortForward.SameListenEndpoint(runtime.Forward, forward)))
             {
                 return $"already forwarded: {forward.Display}";
             }
@@ -1611,12 +1617,6 @@ public sealed partial class Session : IAsyncDisposable
         ForwardsChanged?.Invoke();
         return true;
     }
-
-    /// <summary>L and D listen on this machine, R on the server; only the same machine contends for a port.</summary>
-    private static bool SameListenEndpoint(PortForward first, PortForward second) =>
-        (first.Kind == ForwardKind.Remote) == (second.Kind == ForwardKind.Remote) &&
-        string.Equals(first.BindHost, second.BindHost, StringComparison.OrdinalIgnoreCase) &&
-        first.BindPort == second.BindPort;
 
     private static ForwardedPort CreateForwardedPort(PortForward forward) => forward.Kind switch
     {

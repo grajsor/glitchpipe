@@ -7,9 +7,16 @@
              Focusable="True"
              automation:AutomationProperties.Name="Forwards"
              automation:AutomationProperties.AutomationId="ForwardsCard">
-    <!-- PLAN.md 3.5, DESIGNGUIDE 7.6 and 16.6: the connected tab's forwards,
-         each in plain words; add, remove, open and save without a reconnect. -->
-    <Border Style="{StaticResource Card}" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="16,12" Width="650">
+    <!-- PLAN.md 3.5, DESIGNGUIDE 6 and 7.4, UI redo design 4 and 9: the one
+         forwards editor, on a live tab or on the form's saved list. The scroller
+         keeps the buttons reachable when the dialog or the overlay caps the
+         card's height (the smallest window with several forwards). -->
+    <ScrollViewer x:Name="ForwardsScroller"
+                  VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  automation:AutomationProperties.Name="Forwards editor"
+                  automation:AutomationProperties.AutomationId="ForwardsScroller">
+    <Border x:Name="CardBorder" Style="{StaticResource Card}" HorizontalAlignment="Stretch" VerticalAlignment="Top" Padding="16,12">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -18,10 +25,12 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <TextBlock Grid.Row="0"
+            <TextBlock x:Name="ForwardsTitle"
+                       Grid.Row="0"
                        Text="Forwards"
                        Foreground="{StaticResource Bright}"
-                       Margin="0,0,0,6" />
+                       Margin="0,0,0,6"
+                       automation:AutomationProperties.AutomationId="ForwardsTitle" />
 
             <ListBox x:Name="ForwardRows"
                      Grid.Row="1"
@@ -30,6 +39,7 @@
                      BorderThickness="0"
                      Focusable="False"
                      ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      automation:AutomationProperties.Name="Forwards list"
                      automation:AutomationProperties.AutomationId="ForwardRows">
                 <ListBox.ItemContainerStyle>
@@ -52,37 +62,50 @@
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <Grid Margin="0,4">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="{Binding Sentence}"
-                                       Foreground="{StaticResource Fg}"
-                                       TextWrapping="Wrap"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,12,0" />
-                            <TextBlock Grid.Column="1"
-                                       Text="{Binding StateText}"
-                                       Foreground="{Binding StateBrush}"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,10,0" />
-                            <Button Grid.Column="2"
-                                    Content="Open in browser"
-                                    Margin="0,0,6,0"
-                                    Tag="{Binding}"
-                                    Click="Open_Click"
-                                    Visibility="{Binding OpenVisibility}"
-                                    automation:AutomationProperties.Name="Open in browser"
-                                    automation:AutomationProperties.AutomationId="ForwardOpen" />
-                            <Button Grid.Column="3"
-                                    Content="Remove"
-                                    Tag="{Binding}"
-                                    Click="Remove_Click"
-                                    IsEnabled="{Binding RemoveEnabled}"
-                                    automation:AutomationProperties.Name="Remove forward"
-                                    automation:AutomationProperties.AutomationId="ForwardRemove" />
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Border Grid.Row="0"
+                                    Height="1"
+                                    Background="{StaticResource Line}"
+                                    Margin="0,0,0,6"
+                                    Visibility="{Binding RuleVisibility}" />
+                            <Grid Grid.Row="1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Sentence}"
+                                               FontSize="13"
+                                               Foreground="{StaticResource Fg}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock FontSize="11"
+                                               TextWrapping="Wrap"
+                                               Margin="0,2,0,0">
+                                        <Run Text="{Binding Line, Mode=OneWay}" Foreground="{StaticResource Dim}" /><Run Text="{Binding StateSeparator, Mode=OneWay}" Foreground="{StaticResource Dim}" /><Run Text="{Binding StateText, Mode=OneWay}" Foreground="{Binding StateBrush}" />
+                                    </TextBlock>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1"
+                                            Orientation="Horizontal"
+                                            VerticalAlignment="Center"
+                                            Margin="12,0,0,0">
+                                    <Button Content="Open in browser"
+                                            Margin="0,0,6,0"
+                                            Tag="{Binding}"
+                                            Click="Open_Click"
+                                            Visibility="{Binding OpenVisibility}"
+                                            automation:AutomationProperties.Name="Open in browser"
+                                            automation:AutomationProperties.AutomationId="ForwardOpen" />
+                                    <Button Content="Remove"
+                                            Tag="{Binding}"
+                                            Click="Remove_Click"
+                                            IsEnabled="{Binding RemoveEnabled}"
+                                            automation:AutomationProperties.Name="Remove forward"
+                                            automation:AutomationProperties.AutomationId="ForwardRemove" />
+                                </StackPanel>
+                            </Grid>
                         </Grid>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
@@ -97,68 +120,79 @@
                     <TextBlock Text="ADD" Style="{StaticResource SectionHeading}" />
                     <Grid Margin="0,3">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="100" />
+                            <ColumnDefinition Width="{StaticResource LabelColumnWidth}" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="direction" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
                         <ComboBox x:Name="ForwardKindCombo"
                                   Grid.Column="1"
-                                  Width="280"
+                                  Width="{StaticResource ChoiceWidth}"
                                   HorizontalAlignment="Left"
                                   SelectedIndex="0"
                                   SelectionChanged="Kind_Changed"
                                   automation:AutomationProperties.Name="Forward direction"
                                   automation:AutomationProperties.AutomationId="ForwardKindCombo">
-                            <ComboBoxItem Content="a port here → the server side" />
-                            <ComboBoxItem Content="a port on the server → this side" />
-                            <ComboBoxItem Content="SOCKS proxy here" />
+                            <ComboBoxItem Content="local → server" />
+                            <ComboBoxItem Content="server → local" />
+                            <ComboBoxItem Content="SOCKS proxy" />
                         </ComboBox>
                     </Grid>
                     <Grid Margin="0,3">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="100" />
+                            <ColumnDefinition Width="{StaticResource LabelColumnWidth}" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="port and target" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <TextBlock Text="port" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
+                        <Grid Grid.Column="1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
                             <TextBox x:Name="ForwardPortField"
-                                     Width="80"
+                                     Width="{StaticResource NumberWidth}"
                                      TextChanged="Port_Changed"
                                      automation:AutomationProperties.Name="Forward port"
                                      automation:AutomationProperties.AutomationId="ForwardPortField" />
+                            <TextBlock Grid.Column="1"
+                                       Text=" to "
+                                       Foreground="{StaticResource Dim}"
+                                       VerticalAlignment="Center" />
                             <TextBox x:Name="ForwardTargetField"
-                                     Width="230"
+                                     Grid.Column="2"
                                      Margin="8,0,0,0"
                                      TextChanged="Target_Changed"
                                      automation:AutomationProperties.Name="Forward target"
                                      automation:AutomationProperties.AutomationId="ForwardTargetField" />
-                        </StackPanel>
+                        </Grid>
                     </Grid>
                     <Grid Margin="0,3">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="100" />
+                            <ColumnDefinition Width="{StaticResource LabelColumnWidth}" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="or a line" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="ForwardLineLabel"
+                                   Text="or a line"
+                                   Style="{StaticResource FormLabel}"
+                                   VerticalAlignment="Center" />
                         <TextBox x:Name="ForwardLineField"
                                  Grid.Column="1"
                                  TextChanged="Line_Changed"
-                                 ToolTip="a whole OpenSSH line; when not empty it wins over the fields above"
                                  automation:AutomationProperties.Name="Forward line"
                                  automation:AutomationProperties.AutomationId="ForwardLineField" />
                     </Grid>
+                    <TextBlock x:Name="ForwardLineNote"
+                               Text="OpenSSH notation: L 8080:host:80 · R 9000:localhost:22 · D 1080"
+                               Style="{StaticResource FieldNote}"
+                               automation:AutomationProperties.AutomationId="ForwardLineNote" />
                     <TextBlock x:Name="ForwardPreview"
-                               Margin="100,4,0,0"
+                               Style="{StaticResource FieldNote}"
                                Foreground="{StaticResource Dim}"
-                               FontSize="11"
-                               TextWrapping="Wrap"
                                Visibility="Collapsed"
                                automation:AutomationProperties.AutomationId="ForwardPreview" />
                     <TextBlock x:Name="ForwardError"
-                               Margin="100,4,0,0"
+                               Style="{StaticResource FieldNote}"
                                Foreground="{StaticResource Bad}"
-                               FontSize="11"
-                               TextWrapping="Wrap"
                                MinHeight="14"
                                automation:AutomationProperties.AutomationId="ForwardError"
                                automation:AutomationProperties.LiveSetting="Polite" />
@@ -192,6 +226,13 @@
                             Click="Close_Click"
                             automation:AutomationProperties.Name="Close forwards"
                             automation:AutomationProperties.AutomationId="ForwardClose" />
+                    <Button x:Name="ForwardDone"
+                            Content="Done"
+                            Margin="8,0,0,0"
+                            Visibility="Collapsed"
+                            Click="Done_Click"
+                            automation:AutomationProperties.Name="Done editing forwards"
+                            automation:AutomationProperties.AutomationId="ForwardDone" />
                     <Button x:Name="ForwardAdd"
                             Content="Add"
                             Margin="8,0,0,0"
@@ -203,4 +244,5 @@
             </Grid>
         </Grid>
     </Border>
+    </ScrollViewer>
 </UserControl>

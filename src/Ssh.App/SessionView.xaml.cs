@@ -109,6 +109,28 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private CancellationTokenSource? _connectCancel;
     private bool _passphraseMode;
     private bool _disposed;
+    private ModalDialog? _dialog;
+
+    /// <summary>The window the form's dialog is owned by; set before a pending view is shown.</summary>
+    internal Window? OwnerWindow { get; set; }
+
+    /// <summary>True while the form is in its modal dialog (not in the tab).</summary>
+    internal bool IsFormShown => _dialog is not null;
+
+    /// <summary>The dialog was closed by Escape, × or Cancel; the owner decides what that means.</summary>
+    internal event Action? FormCancelled;
+
+    /// <summary>The pending form's Connect: the owner makes the tab, then calls <see cref="StartConnectAsync"/>.</summary>
+    internal event Action? ConnectRequested;
+
+    /// <summary>The pending form's Save succeeded and the dialog closed; no tab was made.</summary>
+    internal event Action? SavedPending;
+
+    /// <summary>True for the form before it becomes a tab.</summary>
+    internal bool IsPending { get; set; }
+
+    /// <summary>True once this tab has had a live session; an ended tab is not discarded by Cancel.</summary>
+    internal bool HasConnected { get; private set; }
 
     // The prompt bar's secret mode (Task 3): the field is never the form's.
     private bool _barSecretOpen;
@@ -149,6 +171,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private uint _rows = 40;
     private SavedSession? _linkedSession;
     private List<PortForward>? _tabForwards;
+    private readonly List<PortForward> _formForwards = [];
+    private ForwardsCard? _editorCard;
+    private SavedForwardsTarget? _editorTarget;
+    private Action _editorBack = static () => { };
+    private Action _editorDone = static () => { };
     private string _forwardsBaseline = string.Empty;
     private bool _forwardsBaselineSet;
     private string _titleUser = string.Empty;
@@ -194,6 +221,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public SessionView()
     {
         InitializeComponent();
+        LiveForwards = new LiveForwardsTarget(this);
         _findTimer.Tick += (_, _) =>
         {
             _findTimer.Stop();
@@ -221,9 +249,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         KeyPathField.SelectedIndex = 0;
         TargetField.ItemsSource = _recent;
         TargetField.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, SplitTargetField);
-        TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdateForwardsExposure()));
+        TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => RenderFormForwards()));
         KeyPathField.ItemsSource = _keys;
-        ShowConnectScreen();
+        ConnectScreen.Visibility = Visibility.Collapsed;
+        TerminalCard.Visibility = Visibility.Collapsed;
+        RdpCard.Visibility = Visibility.Collapsed;
         UpdateAgentForwardingState();
     }
 
@@ -308,6 +338,37 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     /// <summary>Raised after the tab's forward set or a forward's state changes.</summary>
     internal event Action? TabForwardsChanged;
+
+    /// <summary>The live tab as the Forwards card's target: one editor, this target.</summary>
+    internal IForwardsTarget LiveForwards { get; }
+
+    /// <summary>The one editor's live half: states, Open and Save to session belong to the tab.</summary>
+    private sealed class LiveForwardsTarget(SessionView view) : IForwardsTarget
+    {
+        public IReadOnlyList<ForwardState> Forwards => view.CardForwards;
+
+        public string Server => view.ForwardsServer;
+
+        public bool CanEdit => view.CanEditForwards;
+
+        public bool IsLive => true;
+
+        public bool CanSave => view.CanSaveForwards;
+
+        public bool DiffersFromSaved => view.ForwardsDifferFromSaved;
+
+        public event Action? Changed
+        {
+            add => view.TabForwardsChanged += value;
+            remove => view.TabForwardsChanged -= value;
+        }
+
+        public Task<string?> AddAsync(PortForward forward) => view.AddForwardAsync(forward);
+
+        public Task<bool> RemoveAsync(PortForward forward) => view.RemoveForwardAsync(forward);
+
+        public Task<string?> SaveAsync() => view.SaveForwardsToSessionAsync();
+    }
 
     private string CurrentForwardsText =>
         string.Join('\n', (_tabForwards ?? []).Select(forward => forward.ToLine()));
@@ -394,7 +455,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _linkedSession = linked with { Forwards = text };
         _forwardsBaseline = text;
         _forwardsBaselineSet = true;
-        ForwardsField.Text = text;
         _savedStore.Load();
         RaiseForwardsChanged();
         return null;
@@ -402,19 +462,147 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void RaiseForwardsChanged()
     {
-        SyncForwardsField();
+        SyncFormForwards();
         TabForwardsChanged?.Invoke();
         UpdateConnectedStatus();
     }
 
     /// <summary>The form shows the tab's current set, so a later Connect starts what it displays.</summary>
-    private void SyncForwardsField()
+    private void SyncFormForwards() => SetFormForwards(CurrentForwardsText);
+
+    /// <summary>
+    /// The form's list from a saved value. Both callers pass what the store or
+    /// the tab already validated; a value the parse refuses here is a bug, never
+    /// a value to drop quietly (stage 4, Task 1).
+    /// </summary>
+    private void SetFormForwards(string text)
     {
-        string text = CurrentForwardsText;
-        if (ForwardsField.Text != text)
+        if (!PortForward.TryParseAll(text, out IReadOnlyList<PortForward> forwards, out string error))
         {
-            ForwardsField.Text = text;
+            throw new InvalidOperationException($"forwards were validated on load: {error}");
         }
+
+        _formForwards.Clear();
+        _formForwards.AddRange(forwards);
+        RenderFormForwards();
+    }
+
+    /// <summary>The form's list: the rows, "none" and the exposure warning.</summary>
+    private void RenderFormForwards()
+    {
+        if (FormForwardsList is null)
+        {
+            return;
+        }
+
+        string server = ForwardsServerName();
+        FormForwardsList.Items.Clear();
+        for (int i = 0; i < _formForwards.Count; i++)
+        {
+            _ = FormForwardsList.Items.Add(FormForwardRowElement(_formForwards[i], server, ruleAbove: i > 0));
+        }
+
+        FormForwardsNone.Visibility = _formForwards.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        string[] exposed = [.. _formForwards
+            .Where(forward => !PortForward.IsLoopback(forward.BindHost))
+            .Select(forward => forward.Display)];
+        ForwardsExposure.Text = exposed.Length == 0 ? string.Empty : $"exposed beyond this machine: {string.Join(", ", exposed)}";
+        ForwardsExposure.Visibility = exposed.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>One form row: the sentence in 13 px Fg over the OpenSSH line in 11 px Dim.</summary>
+    private FormForwardRow FormForwardRowElement(PortForward forward, string server, bool ruleAbove)
+    {
+        var row = new FormForwardRow
+        {
+            Margin = new Thickness(0, 0, 0, 6),
+        };
+        AutomationProperties.SetAutomationId(row, "FormForwardRow");
+        if (ruleAbove)
+        {
+            row.Children.Add(new Border
+            {
+                Height = 1,
+                Background = (Brush)FindResource("Line"),
+                Margin = new Thickness(0, 0, 0, 6),
+            });
+        }
+
+        row.Children.Add(new TextBlock
+        {
+            Text = forward.Describe(server),
+            FontSize = 13,
+            Foreground = (Brush)FindResource("Fg"),
+            TextWrapping = TextWrapping.Wrap,
+        });
+        string line = forward.ToLine();
+        row.Children.Add(new TextBlock
+        {
+            Text = line,
+            FontSize = 11,
+            Foreground = (Brush)FindResource("Dim"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 2, 0, 0),
+        });
+        AutomationProperties.SetName(row, line);
+        return row;
+    }
+
+    /// <summary>A stack panel has no automation element; a layout test reads each row's id and name.</summary>
+    private sealed class FormForwardRow : StackPanel
+    {
+        protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
+    }
+
+    /// <summary>The lines the form would save.</summary>
+    private string FormForwardsText => string.Join('\n', _formForwards.Select(forward => forward.ToLine()));
+
+    /// <summary>
+    /// Edit forwards…: the one editor as a page of the connection dialog, on a
+    /// working copy of the form's list (UI redo design 9, stage 3).
+    /// </summary>
+    private void EditForwardsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_dialog is not { } dialog || _editorCard is not null)
+        {
+            return;
+        }
+
+        var target = new SavedForwardsTarget(_formForwards, ForwardsServerName());
+        var card = new ForwardsCard(target);
+        _editorTarget = target;
+        _editorCard = card;
+        _editorBack = () => EndForwardsEditor(dialog, card, done: false);
+        _editorDone = () => EndForwardsEditor(dialog, card, done: true);
+        dialog.PageBackRequested += _editorBack;
+        card.CloseRequested += _editorBack;
+        card.DoneRequested += _editorDone;
+        dialog.ShowPage(card, $"forwards · {FormTitle.Text}");
+        card.Open();
+    }
+
+    /// <summary>Done takes the working list; Cancel and Escape go back with the form's list unchanged.</summary>
+    private void EndForwardsEditor(ModalDialog dialog, ForwardsCard card, bool done)
+    {
+        if (!ReferenceEquals(_editorCard, card))
+        {
+            return;
+        }
+
+        if (done && _editorTarget is { } target)
+        {
+            _formForwards.Clear();
+            _formForwards.AddRange(target.Lines);
+            RenderFormForwards();
+        }
+
+        dialog.PageBackRequested -= _editorBack;
+        card.CloseRequested -= _editorBack;
+        card.DoneRequested -= _editorDone;
+        _editorCard = null;
+        _editorTarget = null;
+        dialog.ShowForm();
+        EditForwardsButton.Focus();
     }
 
     private static string CanonicalForwards(string text) =>
@@ -562,6 +750,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void AskSecretInBar(TypedSecretKind kind, string prompt, bool allowSave, string? saveTarget, Action connect)
     {
+        SuspendDialogForPrompt();
         _barSecretOpen = true;
         _barSecretKind = kind;
         _barAllowSave = allowSave;
@@ -623,6 +812,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void CloseBarSecret(bool showForm)
     {
+        ResumeDialogAfterPrompt();
         _barSecretOpen = false;
         SecretBar.Visibility = Visibility.Collapsed;
         SecretSurface.Visibility = Visibility.Collapsed;
@@ -631,7 +821,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             ClearBadge();
             SetStatus("not connected", DimBrush);
-            ShowConnectScreen();
+            // Deferred: the Escape that cancelled the bar must finish its key
+            // route before the dialog takes the keyboard, or the same key can
+            // cancel the dialog it just opened.
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, ShowForm);
         }
     }
 
@@ -686,6 +879,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// </summary>
     private string? AskKeyboardPrompt(string prompt)
     {
+        SuspendDialogForPrompt();
         MainWindow? window;
         string tab;
         try
@@ -723,7 +917,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             try
             {
-                window.Dispatcher.Invoke(window.CancelKeyboardQuestion);
+                window.Dispatcher.Invoke(() =>
+                {
+                    ResumeDialogAfterPrompt();
+                    window.CancelKeyboardQuestion();
+                });
             }
             catch (InvalidOperationException)
             {
@@ -733,15 +931,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             throw new TimeoutException();
         }
 
+        window.Dispatcher.Invoke(ResumeDialogAfterPrompt);
         return answer;
     }
 
     /// <summary>A command-line target that cannot be used shows in this tab's form.</summary>
-    internal void ShowStartupError(string text)
-    {
-        ShowMessage(text, "Bad");
-        TargetField.Focus();
-    }
+    internal void ShowStartupError(string text) => EndWithoutDialog(text);
 
     /// <summary>Repairs a garbled screen and empties the scrollback; nothing goes to the server.</summary>
     internal void ResetScreen()
@@ -1030,7 +1225,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private static string linkedTarget(string target) => target;
 
-    /// <summary>The connect screen, whenever the tab is not connected.</summary>
+    /// <summary>The connect form, in its modal dialog whenever the tab is not connected.</summary>
     private void ShowConnectScreen()
     {
         if (IsConnected || _connecting)
@@ -1038,22 +1233,224 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
+        if (_dialog is null)
+        {
+            EndWithoutDialog();
+            return;
+        }
+
         TerminalCard.Visibility = Visibility.Collapsed;
         RdpCard.Visibility = Visibility.Collapsed;
-        ConnectScreen.Visibility = Visibility.Visible;
-        LoadSavedSessions();
+        ShowForm();
     }
+
+    /// <summary>A failure outside the dialog ends the tab: failed pill, the reason on the status line and the two ways on.</summary>
+    private void EndWithoutDialog(string? message = null)
+    {
+        string text = message ?? MessageText.Text;
+        if (text.Length == 0)
+        {
+            text = "connection failed";
+        }
+
+        ConnectScreen.Visibility = Visibility.Collapsed;
+        TerminalCard.Visibility = Visibility.Visible;
+        RdpCard.Visibility = Visibility.Collapsed;
+        SetBadge("failed", BadBrush);
+        SetStatus(text, BadBrush);
+        ShowStatusLinks(true);
+    }
+
+    /// <summary>
+    /// Re-parents the tab's existing form into a modal dialog over the window
+    /// (design 10). The fields and handlers stay valid: they are the same
+    /// elements, with a different parent.
+    /// </summary>
+    private bool _dialogSuspendedForPrompt;
+
+    /// <summary>The modal form steps aside while a header prompt needs the main window.</summary>
+    private void SuspendDialogForPrompt()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.Invoke(SuspendDialogForPrompt);
+            return;
+        }
+
+        if (_dialog is { IsLoaded: true } dialog && !dialog.IsSuspended)
+        {
+            _dialogSuspendedForPrompt = true;
+            dialog.SuspendForPrompt();
+        }
+    }
+
+    private void ResumeDialogAfterPrompt()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.Invoke(ResumeDialogAfterPrompt);
+            return;
+        }
+
+        if (_dialogSuspendedForPrompt)
+        {
+            _dialogSuspendedForPrompt = false;
+            _dialog?.ResumeAfterPrompt();
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => _dialog?.Activate());
+        }
+    }
+
+    internal void ShowForm()
+    {
+        ShowStatusLinks(false);
+        if (_dialog is { } already)
+        {
+            already.Activate();
+            return;
+        }
+
+        Window? owner = OwnerWindow ?? Window.GetWindow(this);
+        if (owner is null)
+        {
+            ConnectScreen.Visibility = Visibility.Visible;
+            return;
+        }
+
+        LoadSavedSessions();
+        if (ConnectScreen.Parent is Panel parent)
+        {
+            parent.Children.Remove(ConnectScreen);
+        }
+
+        ConnectScreen.Visibility = Visibility.Visible;
+        FormTitle.Visibility = Visibility.Collapsed;
+        var dialog = new ModalDialog(owner, ConnectScreen, FormTitle.Text, "ConnectDialog");
+        dialog.Cancelled += OnDialogCancelled;
+        _dialog = dialog;
+        dialog.ShowOver();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (IsFormShown && !_disposed)
+            {
+                (FormName.Text.Trim().Length == 0 ? (Control)TargetField : FormName).Focus();
+            }
+        });
+    }
+
+    /// <summary>Takes the form back out of the dialog and hides it in the tab's surface.</summary>
+    internal void HideForm()
+    {
+        ModalDialog? dialog = _dialog;
+        _dialog = null;
+        if (dialog is not null)
+        {
+            if (_editorCard is { } card)
+            {
+                EndForwardsEditor(dialog, card, done: false);
+            }
+
+            dialog.Cancelled -= OnDialogCancelled;
+            dialog.CloseForm();
+        }
+
+        if (ConnectScreen.Parent is null)
+        {
+            Surface.Children.Insert(0, ConnectScreen);
+        }
+
+        FormTitle.Visibility = Visibility.Visible;
+        ConnectScreen.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnDialogCancelled()
+    {
+        if (_connecting)
+        {
+            _connectCancel?.Cancel();
+        }
+
+        HideForm();
+        if (!IsConnected && HasConnected && _terminal is not null)
+        {
+            ShowStatusLinks(true);
+        }
+
+        FormCancelled?.Invoke();
+    }
+
+    private void CancelDialog_Click(object sender, RoutedEventArgs e) => _dialog?.RequestCancel();
+
+    /// <summary>An ended tab's status row: Reconnect and Edit Session… (design 10).</summary>
+    private void ShowStatusLinks(bool show) =>
+        StatusLinks.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>The session ended but the surface stays: the status says why and offers the two ways on.</summary>
+    private void ShowEnded(string reason, string badge, Brush brush)
+    {
+        StopReconnect();
+        _awaitingReconnect = true; // the status buttons (and r) may start again
+        SetBadge(badge, brush);
+        SetStatus($"disconnected · {reason}", brush);
+        ShowStatusLinks(true);
+        if (_terminal is not null)
+        {
+            FocusTerminal();
+        }
+    }
+
+    private async void StatusReconnect_Click(object sender, RoutedEventArgs e)
+    {
+        if (_connecting || IsConnected)
+        {
+            return;
+        }
+
+        ShowStatusLinks(false);
+        if (_typedSecret != TypedSecretKind.None)
+        {
+            OnInputWithoutSession("r");
+            return;
+        }
+
+        _awaitingReconnect = true;
+        _lostAt = DateTime.UtcNow;
+        _retryAttempt = 0;
+        if (IsRdp)
+        {
+            // An RDP tab reconnects once; its control owns any retry policy.
+            if (_rdpSession is { } rdpSession)
+            {
+                ShowStatusLinks(false);
+                _ = await ConnectRdpAsync(rdpSession);
+            }
+
+            return;
+        }
+
+        await RetryAsync();
+    }
+
+    private void StatusEditSession_Click(object sender, RoutedEventArgs e) => ShowForm();
 
     private void ShowTerminalSurface()
     {
-        ConnectScreen.Visibility = Visibility.Collapsed;
+        ShowStatusLinks(false);
+        if (_dialog is null)
+        {
+            ConnectScreen.Visibility = Visibility.Collapsed;
+        }
+
         RdpCard.Visibility = Visibility.Collapsed;
         TerminalCard.Visibility = Visibility.Visible;
     }
 
     private void ShowRdpSurface(RdpView view)
     {
-        ConnectScreen.Visibility = Visibility.Collapsed;
+        if (_dialog is null)
+        {
+            ConnectScreen.Visibility = Visibility.Collapsed;
+        }
+
         TerminalCard.Visibility = Visibility.Collapsed;
         RdpHost.Content = view;
         RdpCard.Visibility = Visibility.Visible;
@@ -1117,6 +1514,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         RdpAudioCombo.SelectedIndex = (int)session.Rdp.Audio;
         RdpKeysCombo.SelectedIndex = (int)session.Rdp.Keys;
         FormTitle.Text = session.Name.Length > 0 ? session.CardName : "new connection";
+        _dialog?.SetTitle(FormTitle.Text);
         FormName.Text = session.Name;
         FormFolder.Text = session.Folder;
         TargetField.Text = session.Host;
@@ -1138,8 +1536,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         KeepAliveField.Text = session.KeepAlive?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
         CompressionCombo.SelectedIndex = session.Compression switch { null => 0, true => 1, false => 2 };
         EnvironmentField.Text = session.Environment;
-        ForwardsField.Text = session.Forwards;
-        UpdateForwardsExposure();
+        SetFormForwards(session.Forwards);
         ProxyField.Text = session.Proxy;
         ProxyPasswordField.Clear();
         ShowJumpChoices(session.Name, session.Jump);
@@ -1179,6 +1576,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         LoadSavedSessions();
         ApplySavedSession(_savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase))
             ?? session);
+        ShowForm();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             FormName.Focus();
@@ -1192,6 +1590,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         LoadSavedSessions();
         ClearForm();
         FormFolder.Text = folder;
+        ShowForm();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => TargetField.Focus());
     }
 
@@ -1295,7 +1694,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             KeepAlive = rdp ? null : FormKeepAlive(),
             Compression = rdp ? null : FormCompression(),
             Environment = rdp ? string.Empty : EnvironmentField.Text,
-            Forwards = rdp ? string.Empty : ForwardsField.Text,
+            Forwards = rdp ? string.Empty : FormForwardsText,
             Proxy = rdp ? string.Empty : ProxyField.Text,
             Jump = FormJump(),
             ForwardAgent = !rdp && ForwardAgentCheck.IsChecked == true,
@@ -1393,8 +1792,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         CompressionDefaultItem.Content = $"default ({(AppSettings.Current.Compression ? "zlib" : "off")})";
         KeepAliveHint.Text = AppSettings.Current.KeepAliveSeconds > 0
-            ? $"empty: {AppSettings.Current.KeepAliveSeconds} s"
-            : "empty: off";
+            ? $"seconds, empty for {AppSettings.Current.KeepAliveSeconds}"
+            : "seconds, empty is off";
     }
 
     /// <summary>The settings saved: new defaults for the form and the terminal font.</summary>
@@ -1483,12 +1882,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ApplyTerminalFont();
     }
 
-    private void FormSave_Click(object sender, RoutedEventArgs e) => _ = SaveForm(keepPassword: false);
+    private void FormSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (SaveForm(keepPassword: false) && IsPending)
+        {
+            HideForm();
+            SavedPending?.Invoke();
+        }
+    }
 
     private async void FormSaveConnect_Click(object sender, RoutedEventArgs e)
     {
         if (SaveForm(keepPassword: true))
         {
+            if (IsPending)
+            {
+                ConnectRequested?.Invoke();
+                return;
+            }
+
             _ = await ConnectAsync();
         }
     }
@@ -1732,6 +2144,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public void DisposeSession()
     {
         _disposed = true;
+        HideForm();
         _barSecret = null;
         _barSaveSecret = null;
 
@@ -1816,10 +2229,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private async void ConnectButton_Click(object sender, RoutedEventArgs e)
     {
         _connectFromForm = true;
+        if (IsPending)
+        {
+            ConnectRequested?.Invoke();
+            return;
+        }
+
         if (!IsConnected)
         {
             _ = await ConnectAsync();
         }
+    }
+
+    /// <summary>The owner made this view a tab: connect now, the dialog staying open meanwhile.</summary>
+    internal Task StartConnectAsync()
+    {
+        _connectFromForm = true;
+        return ConnectAsync();
     }
 
     private void CancelConnect_Click(object sender, RoutedEventArgs e)
@@ -1885,7 +2311,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             KeepAlive = FormKeepAlive(),
             Compression = FormCompression(),
             Environment = EnvironmentField.Text,
-            Forwards = ForwardsField.Text,
+            Forwards = FormForwardsText,
             Proxy = ProxyField.Text,
             ForwardAgent = AppSettings.Current.AgentForwarding && ForwardAgentCheck.IsChecked == true,
             ForwardAllAgentKeys = AppSettings.Current.AgentForwarding && ForwardAgentCheck.IsChecked == true && AgentAllKeysCheck.IsChecked == true,
@@ -1911,7 +2337,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             ShowAdvanced(true);
             ShowMessage(forwardError, "Bad");
-            ForwardsField.Focus();
+            EditForwardsButton.Focus();
             return false;
         }
 
@@ -1965,7 +2391,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 ShowAdvanced(true);
                 ShowMessage(jumpError, "Bad");
-                JumpCombo.Focus();
+                ShowConnectScreen();
+                if (IsFormShown)
+                {
+                    JumpCombo.Focus();
+                }
+
                 return false;
             }
         }
@@ -2057,16 +2488,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             PathKind kind = PathKinds.Of(auth.KeyPath);
             if (kind == PathKind.Device)
             {
-                ShowConnectScreen();
                 ShowMessage($"key path not supported: {auth.KeyPath}", "Bad");
+                ShowConnectScreen();
                 KeyPathField.Focus();
                 return false;
             }
 
             if (kind == PathKind.Network && !await AskNetworkKeyAsync(auth.KeyPath))
             {
-                ShowConnectScreen();
                 ShowMessage("connect cancelled", "Dim");
+                ShowConnectScreen();
                 return false;
             }
         }
@@ -2086,7 +2517,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         try
         {
-            await EnsureTerminalAsync();
+            await PrepareTerminalAsync();
             ApplyTerminalFont();
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or COMException or TimeoutException)
@@ -2105,8 +2536,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             SetConnecting(false);
             if (!_disposed)
             {
-                ShowConnectScreen();
                 ShowMessage("connect cancelled", "Dim");
+                ShowConnectScreen();
             }
 
             return false;
@@ -2138,8 +2569,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 SetConnecting(false);
                 if (!_disposed)
                 {
-                    ShowConnectScreen();
                     ShowMessage("connect cancelled", "Dim");
+                    ShowConnectScreen();
                     AfterFailure();
                 }
 
@@ -2155,10 +2586,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return false;
             }
 
-            ShowConnectScreen();
             ClearBadge();
             SetStatus("not connected", DimBrush);
             ShowMessage("connect cancelled", "Dim");
+            ShowConnectScreen();
             AfterFailure();
             return false;
         }
@@ -2175,9 +2606,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return false;
             }
 
-            // The connect screen comes back first: the field asked for must be
-            // shown before it can take the focus.
-            ShowConnectScreen();
+            // A session opened outside the form asks for the refused password or
+            // the refused key's password in the status bar, before the tab could
+            // be ended underneath it.
             if (!_connectFromForm && auth.Kind == AuthKind.Password &&
                 ex.Message.StartsWith("authentication failed", StringComparison.Ordinal))
             {
@@ -2190,6 +2621,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                     _barSaveTarget,
                     () => _ = ConnectAsync());
                 PromptSave.IsChecked = save;
+                return false;
+            }
+
+            if (!_connectFromForm && auth.Kind == AuthKind.Key && ex.KeyPath is { Length: > 0 })
+            {
+                string barKey = ex.KeyPath;
+                _keyPath = barKey;
+                _passphraseMode = true;
+                AskSecretInBar(
+                    TypedSecretKind.Passphrase,
+                    $"passphrase for {Path.GetFileName(barKey)}",
+                    allowSave: false,
+                    saveTarget: null,
+                    () => _ = ConnectAsync());
                 return false;
             }
 
@@ -2206,6 +2651,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return false;
             }
 
+            // The connect screen comes back first: the field asked for must be
+            // shown before it can take the focus.
+            ShowConnectScreen();
+            if (!IsFormShown)
+            {
+                // No dialog was open: the tab ends with the reason on the status line.
+                EndWithoutDialog(ex.Message);
+                return false;
+            }
+
             if (auth.Kind == AuthKind.Key && ex.PasswordAllowed)
             {
                 // Like ssh(1): the key was refused, so ask for the password in place.
@@ -2215,9 +2670,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 SetStatus("not connected", DimBrush);
                 AskIn(PasswordField);
             }
-            else if (auth.Kind == AuthKind.Key && ex.KeyPath is { Length: > 0 } encryptedKey)
+            else if (auth.Kind == AuthKind.Key && ex.KeyPath is { Length: > 0 } barKey)
             {
-                _keyPath = encryptedKey;
+                _keyPath = barKey;
                 EnterPassphraseMode();
                 ShowMessage(ex.Message, "Warn");
                 SetBadge("failed", BadBrush);
@@ -2279,6 +2734,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         _bridge.Session = session;
         _connected = true;
+        HasConnected = true;
         SetConnecting(false);
         ResetActivity();
         RefreshActivityMark();
@@ -2293,6 +2749,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         AddRecent(target);
         UpdateConnectedStatus();
         TabForwardsChanged?.Invoke();
+        HideForm();
         FocusTerminal();
         // What a lost connection must ask for before it can retry (PLAN.md 3.7).
         _typedSecret = auth.Passphrase is not null
@@ -2320,8 +2777,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (user.Length == 0)
         {
             // RDP has no single sign-on here: an empty user is always asked.
-            ShowConnectScreen();
             ShowMessage("login as: enter the user name", "Warn");
+            ShowConnectScreen();
             AskIn(UserField);
             return false;
         }
@@ -2350,8 +2807,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         if (password.Length == 0)
         {
-            ShowConnectScreen();
             ShowMessage("enter password", "Warn");
+            ShowConnectScreen();
             AskIn(PasswordField);
             return false;
         }
@@ -2370,15 +2827,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             LoadSavedSessions();
             if (_savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Jump, StringComparison.OrdinalIgnoreCase)) is not { } jumpSession)
             {
-                ShowConnectScreen();
                 ShowMessage($"jump host {session.Jump} is not a saved session", "Bad");
+                ShowConnectScreen();
                 return false;
             }
 
             if (!jumpSession.TryAsJump(out jump, out string jumpError) || jump is null)
             {
-                ShowConnectScreen();
                 ShowMessage(jumpError, "Bad");
+                ShowConnectScreen();
                 return false;
             }
         }
@@ -2415,8 +2872,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 ConnectButton.IsEnabled = true;
                 ClearBadge();
                 SetStatus("not connected", DimBrush);
-                ShowConnectScreen();
                 ShowMessage(ex.Message, "Bad");
+                ShowConnectScreen();
                 return false;
             }
         }
@@ -2450,8 +2907,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default);
         if (RdpControl.RdpServerProblem() is { } controlProblem)
         {
-            ShowConnectScreen();
             ShowMessage(controlProblem, "Bad");
+            ShowConnectScreen();
             return false;
         }
 
@@ -2500,7 +2957,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (text.StartsWith("connected · rdp", StringComparison.Ordinal))
         {
             _connected = true;
+            HasConnected = true;
             _connecting = false;
+            HideForm();
             ResetActivity();
             RefreshActivityMark();
             ConnectButton.IsEnabled = true;
@@ -2608,7 +3067,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         SetStatus($"disconnected · {end.Message}", end.Failed ? BadBrush : DimBrush);
-        ShowConnectScreen();
+        _awaitingReconnect = true;
+        ShowStatusLinks(true);
         DisposeRdpTunnel();
         DisposeRdpView();
         if (refused && saveRefused && refusedSession is not null && !_connectFromForm)
@@ -2622,7 +3082,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             PromptSave.IsChecked = saveRefused;
             return;
         }
-        AfterFailure();
     }
 
     /// <summary>
@@ -2765,8 +3224,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         KeyRow.Visibility = key ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private async Task EnsureTerminalAsync()
+    /// <summary>Starts the native terminal; call it while the tab is selected, so a background startup tab can load it.</summary>
+    internal async Task PrepareTerminalAsync()
     {
+        ShowTerminalSurface();
         if (_terminal is not null)
         {
             return;
@@ -3936,7 +4397,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
             _bridge.Session = null;
             _connected = false;
-            SyncForwardsField();
+            SyncFormForwards();
             TabForwardsChanged?.Invoke();
             ResetActivity();
             RefreshActivityMark();
@@ -3954,12 +4415,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
             bool localFailure = reason.StartsWith("terminal handler failed:", StringComparison.Ordinal) ||
                 reason.StartsWith("cannot send to the server:", StringComparison.Ordinal);
-            SetBadge(localFailure ? "failed" : "closed", localFailure ? BadBrush : DimBrush);
-            SetStatus(
-                $"disconnected · {reason}",
+            ShowEnded(
+                reason,
+                localFailure ? "failed" : "closed",
                 !localFailure && reason.Contains("closed", StringComparison.OrdinalIgnoreCase) ? DimBrush : BadBrush);
-            ShowConnectScreen();
-            AfterFailure();
+            ShowMessage(string.Empty, "Dim");
         });
     }
 
@@ -3983,6 +4443,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _connectFromForm = false;
         _lostAt = DateTime.UtcNow;
         _retryAttempt = 0;
+        ShowStatusLinks(true);
         SetBadge(
             _typedSecret != TypedSecretKind.None ? "closed" : "retrying",
             _typedSecret != TypedSecretKind.None ? BadBrush : AccBrush);
@@ -4033,17 +4494,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             // Refused (auth, host key): another try would only fail again.
             StopReconnect();
             _bridge.Show($"[reconnect refused: {why}]\r\n");
-            SetBadge("failed", BadBrush);
-            ShowConnectScreen();
-            ShowMessage(why, "Bad");
+            ShowEnded(why, "failed", BadBrush);
             return;
         }
 
         if (DateTime.UtcNow - _lostAt >= RetryGiveUp)
         {
             _bridge.Show($"[could not reconnect for {Describe(RetryGiveUp)}: {why} · press r to retry]\r\n");
-            SetBadge("closed", BadBrush);
-            SetStatus($"disconnected · {why} · press r to reconnect", BadBrush);
+            ShowEnded(why, "closed", BadBrush);
             return; // waits for r
         }
 
@@ -4072,14 +4530,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 StopReconnect();
                 SetBadge("closed", DimBrush);
-                ShowConnectScreen();
+                ShowStatusLinks(true);
                 AfterFailure();
             }
             else if (text is "r" or "R" && _typedSecret != TypedSecretKind.None)
             {
                 // The secret was never kept: ask for the one the session used.
                 StopReconnect();
-                if (!_connectFromForm && _typedSecret != TypedSecretKind.ProxyPassword)
+                if (_typedSecret != TypedSecretKind.ProxyPassword)
                 {
                     TypedSecretKind kind = _typedSecret;
                     if (kind == TypedSecretKind.Passphrase)
@@ -4098,24 +4556,37 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                     return;
                 }
 
-                ShowConnectScreen();
+                bool askProxy = false;
+                bool askPassword = false;
+                string message;
                 switch (_typedSecret)
                 {
                     case TypedSecretKind.Passphrase:
                         EnterPassphraseMode();
-                        ShowMessage("enter the key's passphrase to reconnect", "Warn");
+                        message = "enter the key's passphrase to reconnect";
                         break;
 
                     case TypedSecretKind.ProxyPassword:
                         ShowAdvanced(true);
-                        ShowMessage("enter the proxy password to reconnect", "Warn");
-                        AskIn(ProxyPasswordField);
+                        message = "enter the proxy password to reconnect";
+                        askProxy = true;
                         break;
 
                     default:
-                        ShowMessage("enter the password to reconnect", "Warn");
-                        AskIn(PasswordField);
+                        message = "enter the password to reconnect";
+                        askPassword = true;
                         break;
+                }
+
+                ShowMessage(message, "Warn");
+                ShowForm();
+                if (askProxy)
+                {
+                    AskIn(ProxyPasswordField);
+                }
+                else if (askPassword)
+                {
+                    AskIn(PasswordField);
                 }
             }
             else if (text is "r" or "R")
@@ -4212,42 +4683,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
+        // Hidden, never greyed (UI redo design 3): what does not apply is not shown.
         bool global = AppSettings.Current.AgentForwarding;
         bool on = ForwardAgentCheck.IsChecked == true;
-        ForwardAgentCheck.IsEnabled = global;
-        AgentAllKeysCheck.IsEnabled = global && on;
+        ForwardAgentCheck.Visibility = global ? Visibility.Visible : Visibility.Collapsed;
+        AgentAllKeysCheck.Visibility = global && on ? Visibility.Visible : Visibility.Collapsed;
         AgentForwardingNote.Visibility = global ? Visibility.Collapsed : Visibility.Visible;
         if (!on)
         {
             AgentAllKeysCheck.IsChecked = false;
         }
-    }
-
-    private void ForwardsField_TextChanged(object sender, TextChangedEventArgs e) => UpdateForwardsExposure();
-
-    private void UpdateForwardsExposure()
-    {
-        if (ForwardsExposure is null)
-        {
-            return;
-        }
-
-        if (!PortForward.TryParseAll(ForwardsField.Text, out IReadOnlyList<PortForward> forwards, out _))
-        {
-            ForwardsExposure.Visibility = Visibility.Collapsed;
-            ForwardsReadback.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        string server = ForwardsServerName();
-        ForwardsReadback.Text = string.Join('\n', forwards.Select(forward => forward.Describe(server)));
-        ForwardsReadback.Visibility = forwards.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-
-        string[] exposed = [.. forwards
-            .Where(forward => !PortForward.IsLoopback(forward.BindHost))
-            .Select(forward => forward.Display)];
-        ForwardsExposure.Text = exposed.Length == 0 ? string.Empty : $"exposed beyond this machine: {string.Join(", ", exposed)}";
-        ForwardsExposure.Visibility = exposed.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>The host in the target field, as the sentences name the server.</summary>

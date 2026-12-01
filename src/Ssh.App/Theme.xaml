@@ -1,7 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:local="clr-namespace:Ssh.App"
-                    xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore">
+                    xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
 
     <!-- ===================== 3.1 core palette ===================== -->
     <SolidColorBrush x:Key="Bg" Color="#14161A" />
@@ -76,10 +77,63 @@
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
-    <!-- 16.2: the connect form's label column; every row lines up on it. -->
+    <!-- The form grid (UI redo design 1, 2): one label column, one value
+         column, and the widths named by what a field holds. Every form-like
+         surface uses these; no view carries a literal width or left margin.
+         (Stage 4: no screen uses the old line class any more, so it is gone.) -->
+    <GridLength x:Key="LabelColumnWidth">144</GridLength>
+    <!-- number: a port, a size, seconds (5-6 characters). -->
+    <sys:Double x:Key="NumberWidth">72</sys:Double>
+    <!-- choice: a short fixed list (fits "Windows user (bmr)" and the arrow). -->
+    <sys:Double x:Key="ChoiceWidth">200</sys:Double>
+    <!-- name: a session, font, folder or key name, a password (fits 34 characters and the arrow). -->
+    <sys:Double x:Key="NameWidth">336</sys:Double>
+    <!-- The connection form's value column (revised 2026-12-01): the user row
+         is a 200 choice, 12, the inline "if empty" label (72 px at 13 px), the
+         gap and the if-empty choice, 200; 500 leaves the gap room for a wider
+         interface font. Every two-field row ends here. -->
+    <sys:Double x:Key="FormValueWidth">500</sys:Double>
+    <!-- The form grid: its label column and its value column. -->
+    <sys:Double x:Key="FormGridWidth">644</sys:Double>
+    <!-- The dialog's width is FormMetrics.Width: this frame, the grid and the
+         scroll bar's gutter. The Forwards card takes it in the main window so
+         both modes look the same. -->
+
+    <!-- The label column; every row lines up on it. -->
     <Style x:Key="FormLabel" TargetType="TextBlock" BasedOn="{StaticResource FieldLabel}">
-        <Setter Property="Width" Value="128" />
+        <Setter Property="Width" Value="144" />
     </Style>
+
+    <!-- One form row: a FormLabel, then its value. -->
+    <Style x:Key="FormRow" TargetType="DockPanel">
+        <Setter Property="Margin" Value="0,3" />
+        <Setter Property="LastChildFill" Value="False" />
+    </Style>
+
+    <!-- A note under a field, at the value edge, wrapped at the value column. -->
+    <Style x:Key="FieldNote" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Foreground" Value="{StaticResource Dim}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Margin" Value="144,2,0,4" />
+        <Setter Property="MaxWidth" Value="{StaticResource FormValueWidth}" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+
+    <Style x:Key="FieldWarning" TargetType="TextBlock" BasedOn="{StaticResource FieldNote}">
+        <Setter Property="Foreground" Value="{StaticResource Warn}" />
+    </Style>
+
+    <!-- A hint right of a short field: "<unit>, <what empty means>". -->
+    <Style x:Key="FieldHint" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Foreground" Value="{StaticResource Dim}" />
+        <Setter Property="Margin" Value="8,0,0,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
 
     <!-- H2 eyebrow: write the text uppercase. -->
     <Style x:Key="SectionHeading" TargetType="TextBlock">
@@ -97,7 +151,7 @@
         <Setter Property="Foreground" Value="{StaticResource Fg}" />
         <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="Padding" Value="8,4" />
+        <Setter Property="Padding" Value="8,3" />
         <Setter Property="Margin" Value="0,0,10,0" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -199,7 +253,7 @@
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
         <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="Padding" Value="12,5" />
+        <Setter Property="Padding" Value="12,3" />
         <Setter Property="Margin" Value="0,0,4,0" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -376,17 +430,46 @@
         </Setter>
     </Style>
 
-    <!-- 18 px look, >= 24 px hit target (DESIGNGUIDE section 14, fix 12). -->
+    <!-- 18 px look, >= 24 px hit target (DESIGNGUIDE 6 and 8). -->
     <Style x:Key="Button.Small" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Padding" Value="8,2" />
         <Setter Property="MinHeight" Value="24" />
     </Style>
 
+    <!-- ===================== the bars (spec 9, stage 4) ===================== -->
+    <!-- The header is 32 (was 48; 38 in stage 4, then lower at the user's look) and the status line is a 20 row (was 24), each
+         about 20% lower; the buttons and fields on the status line get a
+         bar-sized class so they fit the row. -->
+    <sys:Double x:Key="HeaderHeight">32</sys:Double>
+    <GridLength x:Key="HeaderRowHeight">32</GridLength>
+    <sys:Double x:Key="StatusBarHeight">20</sys:Double>
+    <Thickness x:Key="StatusBarMargin">0,3,0,0</Thickness>
+
+    <Style x:Key="Button.Bar" TargetType="Button" BasedOn="{StaticResource Button.Small}">
+        <Setter Property="MinHeight" Value="{StaticResource StatusBarHeight}" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="FontSize" Value="11" />
+    </Style>
+
+    <Style x:Key="BarField" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+        <Setter Property="Height" Value="{StaticResource StatusBarHeight}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="4,0" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="BarSecret" TargetType="PasswordBox" BasedOn="{StaticResource {x:Type PasswordBox}}">
+        <Setter Property="Height" Value="{StaticResource StatusBarHeight}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="4,0" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
     <!-- ===================== 6.1 caption buttons ===================== -->
     <Style x:Key="CaptionButton" TargetType="Button">
         <Setter Property="Width" Value="46" />
-        <Setter Property="Height" Value="48" />
+        <Setter Property="Height" Value="{StaticResource HeaderHeight}" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
         <Setter Property="Focusable" Value="False" />
@@ -730,6 +813,15 @@
         </Setter>
     </Style>
 
+    <!-- A checkbox row: at the value edge, 26 apart, tighter than a field row's
+         33 so a group of boxes reads as one group (the user, 2026-11-30). -->
+    <Style x:Key="FormCheck" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+        <Setter Property="Margin" Value="144,2,0,2" />
+        <Setter Property="MinHeight" Value="22" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
     <!-- ===================== 7.6 cards ===================== -->
     <Style x:Key="Card" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource Panel}" />
@@ -962,9 +1054,39 @@
         <Setter Property="Padding" Value="8,0" />
         <Setter Property="Height" Value="26" />
         <Setter Property="BorderBrush" Value="{StaticResource Line}" />
-        <Setter Property="BorderThickness" Value="0,0,0,1" />
+        <Setter Property="BorderThickness" Value="0,0,1,1" />
         <Setter Property="HorizontalContentAlignment" Value="Left" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
+        <!-- Spec 6: quiet headers. The stock template draws the column grippers as
+             white blocks; this one keeps the 1 px Line separators and an 8 px
+             transparent PART_HeaderGripper straddling the divider, so columns
+             still resize. -->
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="GridViewColumnHeader">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}">
+                        <Grid>
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                            <Thumb x:Name="PART_HeaderGripper"
+                                   Width="8"
+                                   Margin="0,0,-4,0"
+                                   HorizontalAlignment="Right"
+                                   Cursor="SizeWE">
+                                <Thumb.Template>
+                                    <ControlTemplate TargetType="Thumb">
+                                        <Border Background="Transparent" />
+                                    </ControlTemplate>
+                                </Thumb.Template>
+                            </Thumb>
+                        </Grid>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
 

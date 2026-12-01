@@ -338,7 +338,7 @@ picked path.
 
 ### Gate timings
 
-`.\build.ps1 -Acceptance -Full` with 142 acceptance and 645 unit/live tests,
+`.\build.ps1 -Acceptance -Full` with 182 acceptance and 646 unit/live tests,
 hands off. Add a row when a machine or the fixture changes, so the times
 compare like with like. The totals are `build.ps1`'s phase table. The overlap
 column is the `tests (overlap)` phase where it was recorded, otherwise the
@@ -612,6 +612,7 @@ saved sessions and the fixture, written to `documentation/images/`).
 | `SSH_ECHO_TRACE=<file>` | appends the time from sending a key to the terminal having parsed its echo, in ms |
 | `SSH_TRACE_BINDINGS=<file>` | WPF data-binding warnings |
 | `Ssh.App.exe --screenshot <png> [--size WxH]` | renders the window to a PNG and exits |
+| `SSH_CATALOGUE_OUT=<folder>` with `SSH_ACCEPTANCE=1` | `dotnet test --filter TestCategory=Catalogue` renders every screen and state of `SSH_ACCEPTANCE_EXE` (made-up sessions, each window and popup captured by its handle) to `<n>-<state>.png`; a form is shot at its top (`-a`) and scrolled to its bottom (`-b`). Every UI change is looked at through it |
 
 ### Hangs
 
@@ -728,13 +729,33 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
      `artifacts\gate-summary.txt` and `artifacts\gate-<id>.zip`.
 
    Every line of `artifacts\gate.status` starts with the run's id; the last
-   is `<id> gate done <time> green|failed: <why>`.
-4. `wait` polls the status every 30 s, for at most 45 minutes, and then stops
-   the task.
-5. `collect` prints the summary into the run's log: the result lines, each
-   failed test with its message, and the phase table. It fails the run unless
-   the verdict is `green`. The zip (log, TRX files, key traces, screenshots)
-   is the run's artifact.
+   is `<id> gate done <time> green|failed: <why>`. `vm-gate.ps1` sets
+   `SSH_PHASE_STATUS`/`SSH_PHASE_ID`, so `build.ps1` adds a line as each
+   phase starts and ends (`<id> phase start <name>`, `<id> phase done|failed
+   <seconds> <name>`), and `SSH_TEST_VERBOSE=1`, so every test run prints
+   one line per test with its time (`Passed <name> [12 s]`).
+4. **One step per phase:** `stage <phase>` (Build and publish, Fixture,
+   Terminal-native tests, Acceptance and unit/live tests, Fixture-restart
+   tests) prints the VM's `gate.log` every 15 s as it grows, ends when its
+   phase's line comes, and fails when the phase fails.
+   - So Forgejo shows each phase as a step with its own time, and a red step
+     where it broke.
+   - `wait` (Finish) prints the rest until the verdict.
+   - The whole run has at most 45 minutes, counted from the first step that
+     follows it; then the task is stopped.
+   - A ref whose `build.ps1` writes no phase lines prints its whole log in the
+     first step.
+   - The shared code is `ci/runner/follow.sh`.
+5. `collect` prints `ci\run-summary.ps1`'s summary, in folded sections:
+   - results per suite;
+   - each failed test with its message (not folded);
+   - the phases beside the last green full gate's (kept on the VM in
+     `C:\Users\test\gate-last-green.json`, written only by a green full gate);
+   - the 25 slowest tests and the time per test class.
+
+   It fails the run unless the verdict is `green`. The zip (log, summary,
+   `test-timings.csv` with every test's time, TRX files, the unit/live
+   console log, key traces, screenshots) is the run's artifact.
 6. `publish` (only when asked) copies the exe back and creates the release
    with the repository secret `RELEASE_TOKEN`. The token stays on the
    container and never reaches the VM.
@@ -745,7 +766,11 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
   /root/shh-ci/install.sh` (idempotent). The runner uses only the installed
   copy, so a branch's workflow file can't change what the gateway does.
 - `ci/vm-bootstrap.ps1` → copy it to `C:\Users\test\gate.ps1` on the VM.
-- `ci/vm-gate.ps1` is read from the ref being gated; nothing to install.
+- `ci/vm-gate.ps1`, `ci/run-summary.ps1` and `build.ps1` are read from the
+  ref being gated; nothing to install.
+- The workflow file a run uses is its ref's (a dispatch) or `master`'s (the
+  nightly). Its steps must exist in the installed `gate.sh`, so keep old
+  subcommands (`wait`) working when adding new ones.
 
 **Identities.**
 - The runner's identity is `/etc/forgejo-runner/uuid` plus
@@ -774,10 +799,69 @@ the solution and the exe for each ref, and copies the fixture's `out/` from
 the container, which must be up. A CI run that arrives meanwhile waits for it.
 After changing the script, copy it to the VM again.
 
-**Reading a failed run.** The log's Results step has the failed tests and
-their messages. For more, download the artifact: `gate.log` is the whole
-`build.ps1` output. Forgejo's own e-mail on a failed scheduled run is not
+**Reading a failed run.**
+- The red step names the phase.
+- Its log has that phase's output, with each test's line.
+- The Results step has the failed tests and their messages.
+- For more, download the artifact: `gate.log` is the whole `build.ps1` output.
+- Without a browser: `GET /api/v1/repos/bmr/shh/actions/runs/<n>/artifacts`, then the artifact's `archive_download_url`, with the release token. Forgejo's own e-mail on a failed scheduled run is not
 verified yet: check the run list after a red nightly until it is.
+
+### Focused runs on the build VM
+
+A focused run is a few named tests (and, if asked, the screen catalogue) on
+the build VM's console session against the fixture container. It is how a
+branch's changed UI tests run when this machine cannot run the fixture. It
+is never the full gate; that is CI's, at milestones on `master`.
+
+```powershell
+.\ci\focus.ps1 -Install          # once, and after changing ci\vm-focus.ps1
+.\ci\focus.ps1 -Ref ui-redo -Filter "FullyQualifiedName~Ssh.Tests.LayoutTests." -Catalogue
+```
+
+**Through Forgejo:** Actions → **focus** → Run workflow, with `ref`, `filter`
+and `catalogue`. It runs the same `shh-focus` task as `ci\focus.ps1`, but
+the run, its log and its timings stay in Forgejo's run list, with the zip
+(log, TRX files, catalogue PNGs) as the run's artifact.
+- **The steps** are the runner's installed `ci/runner/focus.sh`:
+  - `resolve` checks the inputs: by hand only, a filter is required, and
+    the filter may hold only letters, digits, spaces and `_ . ~ = ! & | ( ) , -`;
+  - `start` waits up to 20 minutes while a gate, probe or focus run is on
+    the VM;
+  - `stage publish`, `stage fixture`, `stage only` and `wait` (the steps
+    Build and publish, Fixture, Tests, Finish) print the log as it grows,
+    one step per phase, as the gate's do; the run has at most 50 minutes;
+  - `collect` prints the run's `focus-summary.txt` (`ci\run-summary.ps1`,
+    folded: results, failures, phases, slowest tests, time per class), and
+    fails the run unless the verdict is `green`. The zip adds
+    `test-timings.csv`.
+- **It never publishes and never runs `-Full`.**
+- **Example:** the affected set (what `.\build.ps1 -Acceptance` runs) is the
+  filter `TestCategory=Acceptance&TestCategory!=Regression`.
+- **Changing it:** `ci/runner/focus.sh` installs with `ci/runner/install.sh`,
+  as `gate.sh` does. The workflow file must be on `master` to show in
+  Actions; its `ref` input picks the branch to test.
+
+- **What it runs.** `ci\focus.ps1` (development machine) reaches the VM the
+  way the runner does, through `ci\vm.ps1`: root on the container with
+  `.fixture-host`'s key, then the runner user's key to `build-vm`.
+- **Refuses while busy.** It refuses to start while `shh-gate` or
+  `shh-focus` runs.
+- **Starting the run.** It writes `C:\Users\test\focus-request.json` and
+  starts the Interactive scheduled task `shh-focus`. That task is set up like
+  `shh-gate` (user `test`, one hour limit) and runs `C:\Users\test\focus.ps1`,
+  a copy of `ci\vm-focus.ps1`.
+- **On the VM.** The task checks the pushed ref out and runs
+  `.\build.ps1 -Acceptance -Only <filter>`: build, publish, the fixture
+  phase, then only those tests. `-Catalogue` adds the catalogue
+  (`SSH_CATALOGUE_OUT`).
+- **The verdict.** `ci\focus.ps1` polls `artifacts\focus.status` every
+  30 s, for at most 30 minutes. It unpacks `focus-<id>.zip` (`focus.log`,
+  TRX files, `catalogue\*.png`) into `artifacts\focus-<id>` and prints the
+  result lines and the verdict.
+- **`ci\vm.ps1 '<PowerShell>'`** runs one command there. Example: check
+  `(Get-ScheduledTask -TaskName shh-gate).State` before starting anything by
+  hand.
 
 ## Release checklist
 

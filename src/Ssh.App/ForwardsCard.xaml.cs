@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -8,25 +9,31 @@ using System.Windows.Threading;
 namespace Ssh.App;
 
 /// <summary>
-/// The connected tab's forwards (spec 3): each row reads back in plain words
-/// with its state; add, remove and open in the browser act on the live
-/// session; Save to session writes the set into the linked saved session.
+/// The one forwards editor (spec 4): each row reads back in plain words with
+/// its state; add, remove and open in the browser act on the target; Save to
+/// session writes the set into the linked saved session. The target is the
+/// live tab, or a saved session's working list in the connection dialog.
 /// </summary>
 public partial class ForwardsCard : UserControl
 {
-    private readonly SessionView _view;
+    /// <summary>What an OpenSSH line is, for `or a line` and its field (stage 4, Task 1).</summary>
+    private const string LineTooltip =
+        "a forward in OpenSSH's notation, as ssh -L, -R and -D take it: L 8080:host:80 (a port here to the server side), R 9000:localhost:22 (a port on the server to this side), D 1080 (a SOCKS proxy here); [bind:] first listens elsewhere than 127.0.0.1";
+
+    private readonly IForwardsTarget _target;
     private readonly ObservableCollection<ForwardRow> _rows = [];
     private bool _settingTarget;
     private bool _targetEdited;
 
-    public ForwardsCard(SessionView view)
+    internal ForwardsCard(IForwardsTarget target)
     {
-        ArgumentNullException.ThrowIfNull(view);
-        _view = view;
+        ArgumentNullException.ThrowIfNull(target);
+        _target = target;
         InitializeComponent();
         ForwardRows.ItemsSource = _rows;
-        _view.TabForwardsChanged += OnTabChanged;
-        Unloaded += (_, _) => _view.TabForwardsChanged -= OnTabChanged;
+        _target.Changed += OnTabChanged;
+        Unloaded += (_, _) => _target.Changed -= OnTabChanged;
+        ApplyMode();
         ApplyKind();
         UpdatePreview();
     }
@@ -34,8 +41,11 @@ public partial class ForwardsCard : UserControl
     /// <summary>Raised by the card's Close button; the window closes its overlay.</summary>
     public event Action? CloseRequested;
 
-    /// <summary>The overlay closed: stop listening to the tab.</summary>
-    public void Detach() => _view.TabForwardsChanged -= OnTabChanged;
+    /// <summary>Raised by Done in saved mode; the form takes the working list.</summary>
+    public event Action? DoneRequested;
+
+    /// <summary>The overlay closed: stop listening to the target.</summary>
+    public void Detach() => _target.Changed -= OnTabChanged;
 
     /// <summary>Fills the card the first time it is shown and puts the keyboard on the port.</summary>
     public void Open()
@@ -54,6 +64,30 @@ public partial class ForwardsCard : UserControl
         });
     }
 
+    /// <summary>Saved mode: Cancel and Done; live: Close, and no Done.</summary>
+    private void ApplyMode()
+    {
+        bool live = _target.IsLive;
+        ForwardClose.Content = live ? "Close" : "Cancel";
+        AutomationProperties.SetName(ForwardClose, live ? "Close forwards" : "Cancel forwards");
+        ForwardDone.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
+
+        // In the dialog the page has no card of its own: no background, border or
+        // padding, and no heading, since the dialog's title names the page
+        // (stage 4, Task 1). Its label column then starts where the form's does.
+        ForwardsTitle.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+        if (!live)
+        {
+            CardBorder.Background = Brushes.Transparent;
+            CardBorder.BorderThickness = new Thickness(0);
+            CardBorder.Padding = new Thickness(0);
+        }
+
+        // The line field says what a line is, in both modes (the user's stage 3 look).
+        ForwardLineField.ToolTip = LineTooltip;
+        ForwardLineLabel.ToolTip = LineTooltip;
+    }
+
     private void OnTabChanged()
     {
         if (!Dispatcher.CheckAccess())
@@ -67,9 +101,10 @@ public partial class ForwardsCard : UserControl
 
     private void Refresh()
     {
-        string server = _view.ForwardsServer;
-        bool editable = _view.CanEditForwards;
-        IReadOnlyList<ForwardState> states = _view.CardForwards;
+        string server = _target.Server;
+        bool editable = _target.CanEdit;
+        IReadOnlyList<ForwardState> states = _target.Forwards;
+        bool live = _target.IsLive;
 
         // Update rows in place: rebuilding them drops the keyboard from a row's
         // button, and a browser hitting a refused forward changes the state
@@ -91,7 +126,7 @@ public partial class ForwardsCard : UserControl
 
             if (index < 0)
             {
-                _rows.Insert(i, new ForwardRow(state, server, editable, this));
+                _rows.Insert(i, new ForwardRow(state, server, editable, live, this));
                 continue;
             }
 
@@ -108,13 +143,18 @@ public partial class ForwardsCard : UserControl
             _rows.RemoveAt(_rows.Count - 1);
         }
 
+        for (int i = 0; i < _rows.Count; i++)
+        {
+            _rows[i].SetRule(i > 0);
+        }
+
         ForwardKindCombo.IsEnabled = editable;
         ForwardPortField.IsEnabled = editable;
         ForwardTargetField.IsEnabled = editable;
         ForwardLineField.IsEnabled = editable;
         ForwardAdd.IsEnabled = editable;
-        ForwardSave.Visibility = _view.CanSaveForwards ? Visibility.Visible : Visibility.Collapsed;
-        ForwardUnsaved.Visibility = _view.ForwardsDifferFromSaved ? Visibility.Visible : Visibility.Collapsed;
+        ForwardSave.Visibility = _target.CanSave ? Visibility.Visible : Visibility.Collapsed;
+        ForwardUnsaved.Visibility = _target.DiffersFromSaved ? Visibility.Visible : Visibility.Collapsed;
         if (!editable)
         {
             ForwardPortField.Clear();
@@ -255,7 +295,7 @@ public partial class ForwardsCard : UserControl
             return;
         }
 
-        ForwardPreview.Text = $"{forward.ToLine()}\n{forward.Describe(_view.ForwardsServer)}";
+        ForwardPreview.Text = $"{forward.ToLine()}\n{forward.Describe(_target.Server)}";
         ForwardPreview.Visibility = Visibility.Visible;
     }
 
@@ -283,7 +323,7 @@ public partial class ForwardsCard : UserControl
         ForwardAdd.IsEnabled = false;
         try
         {
-            string? reason = await _view.AddForwardAsync(parsed[0]);
+            string? reason = await _target.AddAsync(parsed[0]);
             if (reason is not null)
             {
                 ShowError(reason);
@@ -295,7 +335,7 @@ public partial class ForwardsCard : UserControl
         }
         finally
         {
-            ForwardAdd.IsEnabled = _view.CanEditForwards;
+            ForwardAdd.IsEnabled = _target.CanEdit;
         }
     }
 
@@ -307,7 +347,7 @@ public partial class ForwardsCard : UserControl
         }
 
         row.SetRemoving(true);
-        if (!await _view.RemoveForwardAsync(row.Forward))
+        if (!await _target.RemoveAsync(row.Forward))
         {
             row.SetRemoving(false);
             ShowError("not removed");
@@ -328,7 +368,7 @@ public partial class ForwardsCard : UserControl
         ForwardSave.IsEnabled = false;
         try
         {
-            string? error = await _view.SaveForwardsToSessionAsync();
+            string? error = await _target.SaveAsync();
             if (error is not null)
             {
                 ShowError(error);
@@ -343,22 +383,27 @@ public partial class ForwardsCard : UserControl
 
     private void Close_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
 
+    private void Done_Click(object sender, RoutedEventArgs e) => DoneRequested?.Invoke();
+
     private void ShowError(string text) => ForwardError.Text = text;
 
     /// <summary>One forward in the card's list, updated in place so its buttons keep the keyboard.</summary>
     private sealed class ForwardRow : System.ComponentModel.INotifyPropertyChanged
     {
+        private readonly bool _live;
         private string _stateText;
         private Brush _stateBrush;
         private bool _editable;
         private bool _removing;
+        private Visibility _ruleVisibility = Visibility.Collapsed;
 
-        public ForwardRow(ForwardState state, string server, bool editable, ForwardsCard card)
+        public ForwardRow(ForwardState state, string server, bool editable, bool live, ForwardsCard card)
         {
             Forward = state.Forward;
             Line = state.Forward.ToLine();
             Sentence = state.Forward.Describe(server);
-            OpenVisibility = state.Forward.Kind == ForwardKind.Local ? Visibility.Visible : Visibility.Collapsed;
+            _live = live;
+            OpenVisibility = live && state.Forward.Kind == ForwardKind.Local ? Visibility.Visible : Visibility.Collapsed;
             _stateText = string.Empty;
             _stateBrush = (Brush)card.FindResource("Dim");
             Update(state, editable, card);
@@ -373,6 +418,16 @@ public partial class ForwardsCard : UserControl
         public string Sentence { get; }
 
         public Visibility OpenVisibility { get; }
+
+        /// <summary>A 1 px rule between rows: shown above every row but the first.</summary>
+        public Visibility RuleVisibility
+        {
+            get => _ruleVisibility;
+            private set => Set(ref _ruleVisibility, value, nameof(RuleVisibility));
+        }
+
+        /// <summary>The live tab's state follows " · " on the line; a saved list has none.</summary>
+        public string StateSeparator => _live ? " · " : string.Empty;
 
         public string StateText
         {
@@ -391,7 +446,7 @@ public partial class ForwardsCard : UserControl
 
         public void Update(ForwardState state, bool editable, ForwardsCard card)
         {
-            StateText = state.Status switch
+            StateText = !_live ? string.Empty : state.Status switch
             {
                 ForwardStatus.Listening => "listening",
                 ForwardStatus.Failed => $"failed: {state.Reason}",
@@ -407,6 +462,9 @@ public partial class ForwardsCard : UserControl
             };
             SetEditable(editable);
         }
+
+        /// <summary>Rows after the first carry the rule that separates them.</summary>
+        public void SetRule(bool ruleAbove) => RuleVisibility = ruleAbove ? Visibility.Visible : Visibility.Collapsed;
 
         public void SetRemoving(bool removing)
         {

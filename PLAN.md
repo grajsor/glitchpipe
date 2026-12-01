@@ -104,7 +104,7 @@ The form's authentication `method` is one of:
   prompt bar** instead of the whole form: the target stays visible with `Edit
   Session`, the bar has the label, a hidden field, `save password` only for a
   password on a saved session with a user, and `Connect`; Enter connects,
-  Escape or `×` gives up to the form with `not connected`. A tab that asks in
+  Escape or `×` opens the connection dialog with `not connected`. A tab that asks in
   the bar while it is in the background puts the cursor in the bar when it is
   shown, and a bar that opens in a tab that is still being laid out takes the
   cursor once the bar is. The password is
@@ -175,36 +175,54 @@ takes leaves it.
 
 ## 3. Connecting
 
-### 3.1 The connect screen
+### 3.1 The connection form is a dialog
 
-A tab that is not connected shows the connect screen in place of the
-terminal: the connection form alone, at full width. The saved sessions are the
-drawer's (4.2), not the form's.
+No tab is made by opening the form. A tab appears only when **Connect** (or
+**Save & Connect**) starts a session; with no tabs the window shows the empty
+state: `no connections`, **New Connection** and **Saved Sessions**.
 
+- **The dialog:** the one connection form shows in a modal dialog over the
+  window: as wide as the form grid (a 144 label column and a 500 value column),
+  the scroll bar's gutter and 16 px padding each side — about 695, so a field
+  never runs under the bar — centred, titled like the form and kept centred over
+  the owner as it moves and resizes; it grows to the form up to the owner's height
+  minus 48 and never past it, and its actions
+  (`Connect`, `Save`, `Save & Connect`, `Cancel`) stay pinned. The main window
+  takes no input while it is open. Escape, Cancel or × closes it; closing the
+  owner closes it too and exits the app.
 - **The form:** every option of the connection, in sections, one label column:
-  `CONNECTION` (host and port, user, `if empty`), `AUTHENTICATION` (method,
+  `CONNECTION` (host with its port, user with `if empty` on the same row),
+  `AUTHENTICATION` (method,
   password with `save password`, key with `Browse…`), `TERMINAL` (type, font
   and size), `SAVED SESSION` (name, folder, `connect at startup`); then `Show
-  Advanced` (3.4, 3.5: `NETWORK`, `FORWARDING`, `ENVIRONMENT`), `Connect`,
+  Advanced` (3.4, 3.5: `NETWORK`; `FORWARDING`, the session's forwards as a
+  list under `ports` with `Edit forwards…`; `ENVIRONMENT`), `Connect`,
   `Save`, `Save & Connect`, and the message line. Rows that do not apply to
   the method are hidden.
-
-The drawer's **Edit** fills the form without connecting; **New Session**
-empties it, in the folder the drawer had selected (4.2). The host field also
-takes `user@host[:port]` and the recent targets (`recent.json`); leaving it,
-or connecting, splits that into host, user and port.
-
+- **Pending:** `+`, `Ctrl+Shift+T`, **New Session** and **Edit** open the
+  dialog for a pending session, which is not in the tab strip: Connect
+  promotes it (the tab appears) and hides the dialog when it connects; a
+  failed connect keeps the dialog and re-enables Connect. Cancel closes it and
+  removes a tab that never connected; an ended tab keeps its terminal and its
+  links. **Save** writes without making a tab and closes a pending dialog; in
+  a connected tab's dialog it stays and says `saved`.
+- **Open, startup and command-line tabs** are made directly and connect; they
+  are not pending. The drawer's **Edit** opens the dialog filled in without
+  connecting; **New Session** empties it, in the folder the drawer had
+  selected (4.2). The host field also takes `user@host[:port]` and the recent
+  targets (`recent.json`); leaving it, or connecting, splits that into host,
+  user and port.
 - **From the command line:** up to 16 positional targets, one tab each. A
   saved session's name wins, ignoring case; otherwise
   `[ssh://]user@host[:port]` (the scheme in any case, IPv6 bracketed). Startup
   sessions are skipped when any target is given. A password in the target
-  (`user:pw@host`) is refused with
+  (`user:pw@host`) is refused, opens the form with
   `a password cannot go on the command line · type it in the tab`; an unknown
-  `--option` with `unknown option --x`; either shows in that tab's message
-  line, `Bad`. A typed target connects as the form would (same host-key
-  question and auth default) and has no saved-session name, so no saved
-  password. `--size` and `--screenshot` still work.
-
+  `--option` says `unknown option --x`. Each error ends its tab `failed` with
+  the message on the status line, no dialog (the same ruling as 3.7). A typed target connects as
+  the form would (same host-key question and auth default) and has no
+  saved-session name, so no saved password. `--size` and `--screenshot` still
+  work.
 - **Connect** uses the form as it stands; unsaved edits are a one-off. A
   saved password is used when the form still has the session's target and the
   password box is empty. A refused saved password says
@@ -216,15 +234,18 @@ or connecting, splits that into host, user and port.
   target moves a saved password, and switching away from password auth forgets
   it (unless another session uses that target).
 - **Save & Connect** saves, then connects with what was typed.
-- **After a failure:** when the form comes back, a field that is waiting for
-  an answer keeps the keyboard; otherwise `Connect` has it, so Enter tries
-  again. The same applies to an unexpected RDP end and to giving up a
-  reconnect. A filled target box is not focused by a failure.
-- **Cancel while connecting:** the status line shows `Cancel` while a connect
-  runs; it cancels the attempt (TCP, SSH, agent, shell or jump) and returns
-  the form with `connect cancelled`. A host-key question already on screen is
+- **After a failure:** the dialog stays; a field that is waiting for an answer
+  keeps the keyboard, otherwise `Connect` has it, so Enter tries again. The
+  same applies to an unexpected RDP end and to giving up a reconnect. A filled
+  target box is not focused by a failure.
+- **Cancel while connecting:** the dialog stays while a connect runs and
+  Connect is disabled; its `Cancel` cancels the attempt (TCP, SSH, agent, shell
+  or jump), closes the dialog and removes a tab that never connected. A
+  connected tab's dialog just closes. A host-key question already on screen is
   answered, not cancelled. Closing the tab or the window does the same; a
-  connection that succeeds after the cancel is disposed before any UI uses it.
+  connection that succeeds after the cancel is disposed before any UI uses it,
+  and the background SSH connect is disposed again when it finishes (a late
+  success cannot leave the socket open).
 - **Closing does not wait:** a tab or the window detaches the terminal and
   the event handlers first, then the network teardown runs on the thread pool.
   A frozen socket cannot hold the UI for the channel-close timeout; the
@@ -235,11 +256,11 @@ or connecting, splits that into host, user and port.
   or with `Ctrl` and `Shift`, dispatched to the terminal itself so its
   encoding is kept (`ESC O A` in application cursor mode); WPF's arrow-key
   focus navigation moved the focus to the header's `Settings` (fixed
-  2026-11-26). `exit` ends the session and shows the connect screen, still filled
-  in, where the form's **Save** keeps it; × on the tab closes it. (The status
-  line's `Save` and `Disconnect` were removed on 2026-11-25: both repeated
-  what the form, `exit` and × already do, and they took Tab from the shell.)
-
+  2026-11-26). `exit` or logout keeps the terminal and scrollback and shows
+  the ended tab's `Reconnect` and `Edit Session…`; × on the tab closes it. (The
+  status line's `Save` and `Disconnect` were removed on 2026-11-25: both
+  repeated what the form, `exit` and × already do, and they took Tab from the
+  shell.)
 ### 3.2 The user
 
 Left empty, `if empty` decides, as PuTTY's "when username is not specified":
@@ -309,10 +330,14 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   `D [::]:1080`); one outside loopback (127.0.0.0/8, `::1`, `localhost`) is
   listed among the status line's warnings as
   `exposed beyond this machine: …` and turns it `Warn`, and the form shows
-  `exposed beyond this machine: …` under the forwards field.
-- Each line reads back in one sentence under the form's field, in a neutral
-  note just above the exposure warning (which stays as it is). `here` is this
-  machine; the server is the host as typed in the session. A loopback target is
+  `exposed beyond this machine: …` under the forwards list.
+- **In the form** the session's forwards are a list in the `FORWARDING` row
+  under the label `ports`: one row per forward with its sentence in 13 px and
+  its OpenSSH line in 11 px `Dim` under it, a 1 px rule between rows, the
+  sentence reading as the table below; `none` when there are none. `Edit
+  forwards…` under the rows opens the editor, the one control below.
+- Each line reads back in one sentence as the table below; `here` is this
+  machine and the server is the host as typed in the session. A loopback target is
   reached on the server (`on <server>`, L) or here (`here`, R); another target
   adds `reached from <server>` / `reached from here`; a non-loopback bind says
   `open to your network` (L, D) or `open to its network` (R):
@@ -330,7 +355,7 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   | `L [::1]:8080:[::1]:80` | `localhost:8080 here → [::1]:80 on BUILD_VM_HOST` |
 
 - They start after login, off the UI thread, and again after a reconnect (the
-  tab's current set; see the card below).
+  tab's current set; see the editor below).
 - One that cannot listen (port taken, server refuses) is named in the status
   line (`fwd failed: L 8080 (…)`, `Warn`) and the session stays; active ones
   show as `fwd L 8080, D 1080`.
@@ -338,50 +363,73 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   connection and names the forward once in the status line
   (`fwd L 8080: target refused`, `Warn`), however many connections fail. The
   full reason (`127.0.0.1:4096 refused on BUILD_VM_HOST`, or SSH.NET's message)
-  is in the tooltip and the card. A later connection that succeeds clears it.
+  is in the tooltip and the editor. A later connection that succeeds clears it.
   The signal is SSH.NET's: `RequestReceived` comes before the channel opens, so
   it clears, and (with patch `fkshh.5`) an open failure raises `Exception` with
   the server's reason, so it sets again at once. No timer.
-- **The Forwards card** (tab menu `Forwards…`, connected SSH tabs only; spec
-  2026-11-30) opens over the tab, one row per forward in the tab's current set:
-  its sentence, its state (`listening`, `failed: <reason>`,
-  `target refused HH:mm:ss`, `not connected`), `Open in browser` for `L`
-  (`http://localhost:<port>/` through `LinkOpener`) and `Remove`. The Add row
-  takes a direction (`a port here → the server side`,
-  `a port on the server → this side`, `SOCKS proxy here`), a port and a target
-  (prefilled `127.0.0.1:<port>`, hidden for SOCKS), or a whole OpenSSH line in
-  an advanced box (when not empty it wins); the line and its sentence show
-  before `Add`. Add and Remove act on the connected client at once and the
-  status line follows. The tab's set is what a reconnect restarts, including
-  Duplicate Tab's copy; it belongs to the tab until `Save to session`, which is
-  offered only for a tab opened from a saved session and only while the set
-  differs, and replaces only that session's `forwards` in `sessions.json`
-  (every other field and session stays as on disk). Closing the tab without
-  saving loses the changes; the card says `changes are for this tab only`
-  while they differ. At most 32; a second forward on the same bind and port on
-  the same side (L/D here, R on the server) is refused with
+- **The Forwards editor** is one control with one look, live and saved (spec
+  2026-11-30, section 4): each row is its sentence and, under it, its OpenSSH
+  line in 11 px, with `Remove` at the right and vertically centred on the pair,
+  a 1 px rule between rows, and the list never scrolls sideways. Live rows add
+  the state after ` · ` in its colour and `Open in browser` for `L`. Its add
+  grid has `direction` (`local → server`, `server → local`, `SOCKS proxy`),
+  `port`, then ` to `
+  and the target (prefilled `127.0.0.1:<port>`, hidden for SOCKS), or `or a
+  line`, a whole OpenSSH line (when not empty it wins), with one line under it
+  naming the notation: `OpenSSH notation: L 8080:host:80 · R
+  9000:localhost:22 · D 1080`; the line and its sentence show before `Add`,
+  which is the default button. In the main window the card is as wide as the
+  connection dialog.
+- **Live** (tab menu `Forwards…`, connected SSH tabs only) it edits the tab's
+  current set: Add and Remove act on the client at once and the status line
+  follows. At most 32; a second forward on the same bind and port on the same
+  side (L/D here, R on the server) is refused with
   `already forwarded: <display>`. While the tab is not connected the rows say
   `not connected` and Add and Remove are disabled. Switching tabs closes the
-  card. The form is kept showing the tab's set after a disconnect: a manual
-  Connect starts what the form shows (an edit there wins), while an automatic
-  retry restarts the tab's set.
+  card. The tab's set is what a reconnect restarts, including Duplicate Tab's
+  copy; it belongs to the tab until `Save to session`, which is offered only
+  for a tab opened from a saved session and only while the set differs, and
+  replaces only that session's `forwards` in `sessions.json` (every other field
+  and session stays as on disk). Closing the tab without saving loses the
+  changes; the card says `changes are for this tab only` while they differ. The
+  tab's set is what a manual Connect and Edit Session… show after a disconnect:
+  a manual Connect starts what the form shows (an edit there wins), while an
+  automatic retry restarts the tab's set.
+- **Saved** (`Edit forwards…` in the connection dialog) it is a page of the
+  dialog, titled `forwards · <form title>`, editing a working copy of the
+  form's list: no state and no `Open in browser`, no `Save to session` and no
+  unsaved note. `Add` applies the live rules with no connection (one forward
+  per Add, a parse error in the editor, at most 32, the duplicate refusal).
+  `Done` copies the working list into the form — the list and the exposure
+  warning follow, and nothing is written until the form's `Save`; `Cancel` or
+  Escape returns to the form with the list unchanged, and Escape on the page
+  never closes the dialog. The keyboard starts on the port field and comes back
+  on `Edit forwards…`.
+
 
 ### 3.6 Connect at startup
 
 `connect at startup` is a session field. When the app starts, each such
-session opens in its own tab, in folder and name order, and connects; the tabs
-are created first and their connections start concurrently, so a slow host
-does not hold the others. A tab that needs the user (no saved password, a
+session opens in its own tab, in folder and name order: each tab is selected
+while its native terminal is prepared (a terminal created while its tab is in
+the background never gets WPF's `Loaded`), then the first tab is selected and
+all connections start concurrently, so a slow host does not hold the others.
+Command-line targets are opened the same way. A background terminal created
+without that preparation fails after 15 s with `terminal could not start`; see
+the measurement in `UI-REDO-STAGE-2-FIXES-RESULT.md` (2026-11-30). A tab that needs the user (no saved password, a
 passphrase, an unknown host key, `login as`) asks in that tab and waits; the
 others carry on. An unknown host key is still a modal message box, so those
-questions come one at a time. With none, one new tab opens. **With positional
-targets on the command line, the startup sessions are skipped** (3.1).
+questions come one at a time. With none, the launcher drawer opens when saved
+sessions exist (else the connection dialog over the empty state). **With
+positional targets on the command line, the startup sessions are skipped**
+(3.1).
 
 ### 3.7 When the connection drops
 
 - **A loss, not an ending:** the connection broke (killed, network gone,
   server gone) without the server closing the shell. `exit` and logout
-  are endings and show the connect screen. SSH.NET raises
+  are endings: the tab keeps its terminal and shows `Reconnect` and
+  `Edit Session…`; `r` in that terminal reconnects, as after a loss. SSH.NET raises
   `ShellStream.Closed` only for the server's channel close, so a loss is "no
   channel close within 500 ms of the end".
 - **The tab keeps its terminal and scrollback** and writes
@@ -390,24 +438,24 @@ targets on the command line, the startup sessions are skipped** (3.1).
   `[reconnected after N attempts]` below the old output.
 - **After 5 minutes** of failures:
   `[could not reconnect for 5 minutes: reason · press r to retry]`, and the
-  tab waits. `r` tries at once and starts another 5 minutes; Escape gives up
-  and shows the connect screen.
+  tab waits with `Reconnect` and `Edit Session…`. `r` or Reconnect tries at
+  once and starts another 5 minutes; Escape gives up to the same ended tab.
 - **Only what can work later is retried:** an unreachable server, a timeout,
   a cut connection. A refusal (auth, host key, algorithms) stops at once and
-  shows the connect screen with the reason; a changed host key is never
-  retried into.
+  ends the tab with the reason on the status line and `Reconnect`/`Edit
+  Session…` (no dialog); a changed host key is never retried into.
 - **A terminal or writer failure ends the tab:** if a `DataReceived` handler
   or the write loop throws, the tab ends `failed` with
-  `terminal handler failed: …` or `cannot send to the server: …` and shows
-  the connect screen. A handler failure is not a network loss and is not
+  `terminal handler failed: …` or `cannot send to the server: …` and ends
+  the tab with the reason and the links (no dialog). A handler failure is not a network loss and is not
   retried automatically; a writer failure is retried only if the connection
   itself is gone.
-- **Typed secrets are not kept:** a session that needed a typed password,
-  passphrase or proxy password says `press r to reconnect`, and `r` opens the
-  connect screen asking for that secret: `enter the password to reconnect`,
-  `enter the key's passphrase to reconnect` (passphrase mode, field visible)
-  or `enter the proxy password to reconnect` (Advanced open). Key, Kerberos
-  and saved-password sessions retry on their own.
+- **Typed secrets are not kept:** a session that needed a typed password or
+  passphrase ends in the tab with `Reconnect`; `r` or Reconnect asks in the
+  status bar (`password to reconnect` / `passphrase to reconnect`), whatever
+  the session was connected from. A typed proxy password opens the dialog with
+  `enter the proxy password to reconnect` (Advanced open). Key, Kerberos and
+  saved-password sessions retry on their own.
 
 ### 3.8 Proxy
 
@@ -653,7 +701,7 @@ confirms, so it never saves and keeps the warning while connected.
   `failed`. The exception is a resize reconnect in flight: that `disconnected`
   is the reconnect itself, the tab does not end, and the 30 s guard for the
   first attempt decides. When a disconnect ends the tab, it puts its own
-  description on the message line and returns to the connect screen.
+  description on the status line and shows the ended tab with `Reconnect` and `Edit Session…`.
 - **Measured against the fixture (xrdp 0.10.1, 2026-11-25):** the control
   reports `can-auto-reconnect false` and never fires `LoginComplete`; a
   dropped connection ends at once with reason 2308, with no retry sequence. A
@@ -677,7 +725,7 @@ confirms, so it never saves and keeps the warning while connected.
   control's default, a wrong password opened Windows' own credential prompt,
   and the app did not answer while it was up; the app therefore sets
   `AllowPromptingForCredentials` false, so a wrong password or an unknown
-  user ends the tab `failed` and the form asks again. That is reason 2055,
+  user ends the tab `failed` and the dialog asks again. That is reason 2055,
   for which Windows has no description: the app says `login failed`.
 - **Keyboard:** the control reads keys in its own input window
   (`IHWindowClass`), which runs on the control's own thread, not the app's.
@@ -831,7 +879,7 @@ the terminal), opening a session or starting an edit or New Session, a tab
 selection or a new or closed tab, Settings, Import… or Export… opening, and the
 window moving, resizing, minimizing or losing activation. None of these changes
 a session: no SSH window-change, no RDP resize. A click in its own row or folder
-menu, or in the settings card's drop-downs, is not outside: those are popup
+menu, or in the Settings dialog's drop-downs, is not outside: those are popup
 windows of their own, and a click there used to close the drawer or the card
 (fixed 2026-11-27).
 
@@ -865,12 +913,11 @@ HelpText, where a test's timeout names it.
   `Delete`; `F2` edits and `Delete` deletes. From the filter, Enter opens the
   first session of the result (nothing when there is none) and Down moves the
   keyboard into the tree.
-  - **Open** connects in the active tab when it is a new one, else in a new
-    tab, with the session's own settings.
+  - **Open** adds a tab and connects with the session's own settings.
   - **Open in New Tab** always adds a tab.
-  - **Edit** fills the form of the active tab when it is a new one, else of a
-    new tab, without connecting, and focuses the name field; the form's `Save`
-    (3.1) writes every field it holds.
+  - **Edit** opens the dialog filled in without adding a tab or connecting,
+    and focuses the name field; the form's `Save` (3.1) writes every field it
+    holds.
   - **Duplicate** saves `NAME (2)`, sharing the target's saved password, and
     selects it.
   - **Delete** asks in the drawer's message line: `delete nas?` with `Delete`
@@ -911,8 +958,8 @@ HelpText, where a test's timeout names it.
   (a click there would close the drawer). **Errors:** a `sessions.json` that
   cannot be read shows its one `Bad` sentence in the drawer and turns off
   everything that writes.
-- **New Session** fills the active tab's form (or a new tab's) with no session
-  but the selected folder, closes the drawer and focuses the host field.
+- **New Session** opens the dialog with no session but the selected folder
+  (no tab), closes the drawer and focuses the host field.
 
 - **The footer:** `New Session` on the left, `New Folder` beside it; on the
   right `Import…`, `Export…` (off when there are no sessions) and `⚙` for the
@@ -922,13 +969,18 @@ HelpText, where a test's timeout names it.
   first` and its action off. Nothing is written and no session is offered.
 
 The drawer is the one place for saved sessions; there is no Sessions page, and
-the header's right cluster holds only the caption buttons. The settings card
+the header's right cluster holds only the caption buttons. The settings page
 and the import/export sheets are 4.2's siblings: 5, 4.3 and 4.4.
 
 ### 4.3 Import
 
 `Import…` in the drawer closes it and opens a **sheet** over the content area
-with a source picker (`IMPORT FROM [source ▾]`). A sheet is not
+on the form's grid: an `IMPORT` heading, then a `from` row (`from` label, the
+source picker, `Browse…` when the source needs a file, then the path), the
+preview table, the notes at the value edge, the `passwords` row (its `passwords`
+label in the label column, the checkbox at the value edge and the passphrase
+field) and the `folder` row with the message and the two
+actions. A sheet is not
 light-dismissed: only `Cancel`, Escape outside a field, or the import closes
 it, so a stray click never loses the preview. It follows the window when it
 moves or resizes and hides while the window is minimized. After it closes, a
@@ -1077,10 +1129,14 @@ else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
 ### 4.4 Export
 
 `Export…` in the drawer closes it and opens a **sheet** like the import's over
-the content area; it lists every saved session with a checkbox, all ticked.
+the content area, on the same grid: an `EXPORT` heading, the table, the
+`passwords` row (the `passwords` label, then `include saved passwords` at the
+value edge), its `passphrase` row (the
+two boxes with `again` between them) when ticked, the note at the value edge and
+the message with the two actions. It lists every saved session with a checkbox,
+all ticked.
 Notes say `has saved password` and, when a ticked session's jump host is
-unticked, `jump host bastion not exported`. `include saved passwords` (off)
-shows the passphrase boxes. `Export N sessions…` opens a Save dialog
+unticked, `jump host bastion not exported`. `Export N sessions…` opens a Save dialog
 (`shh-sessions-YYYY-MM-DD.json`); the file is written through a temporary
 file, and the passphrase boxes are cleared afterwards. The sheet is never
 light-dismissed, follows the window and hides with it minimized; closing it
@@ -1089,8 +1145,10 @@ file was written.
 
 ## 5. Settings
 
-`⚙` in the drawer closes it and opens a **card** at the content area's top-left
-(a popup, like the drawer), written to `%APPDATA%\ssh\settings.json`:
+`⚙` in the drawer closes it and opens the **Settings dialog**: the same modal
+window as the connection form (3.1, 10), as wide as it, with the form's 144 + 500
+grid and its styles; the main window takes no input while it is open. The
+settings are written to `%APPDATA%\ssh\settings.json`:
 
 | Setting | Default | Rule |
 |---|---|---|
@@ -1115,8 +1173,8 @@ default on the primary work area, and a size below 900 × 520 is raised to it.
 A missing or bad file means the default; `--size` still wins. The test seam is
 `SSH_WINDOW`.
 
-The settings card, import sheet and export sheet are created on first open;
-the drawer stays eager. A new tab's font field carries the default and the
+The Settings dialog's page, import sheet and export sheet are created on first
+open; the drawer stays eager. A new tab's font field carries the default and the
 current family only; the installed monospace list fills on the dropdown's
 first open. The form's saved-session read uses a stamp cache
 (`SavedSessionStore.LoadIfChanged`) and rereads only when the file changes.
@@ -1125,11 +1183,13 @@ first open. The form's saved-session read uses a stamp cache
 dynamic `Mono` resource, the terminal default to every tab without its own,
 the tab title and tab font to every tab (`TabFont`, `TabFontStretch`), copy and
 paste to every tab, the keepalive and compression defaults to the
-next connection. `OK` does the same and closes the card. `Defaults` fills the
-built-in values without writing them; Apply or OK then saves them. `Cancel`,
-Escape, a click outside the card, or the window moving,
-resizing, minimizing or losing activation closes it and drops unsaved edits,
-as leaving the page did. A missing or invalid file means the defaults.
+next connection. `Apply` stays open; `OK` does the same and closes the dialog.
+`Defaults` fills the built-in values without writing them; Apply or OK then
+saves them. `Cancel`, Escape and the dialog's × close it without saving, as does
+closing the main window; a click in the main window cannot, since the modal
+disables it. The keyboard starts on the interface font field and goes back to
+the active terminal when the dialog closes. A missing or invalid file means the
+defaults.
 
 ## 6. Terminal
 
@@ -1267,19 +1327,24 @@ as leaving the page did. A missing or invalid file means the defaults.
 - **Tab pills** show the tab title (5: the saved session's name by default)
   and a state word (`connecting`, `asks`, `retrying`, `closed`, `failed`); a
   tab linked to a saved session shows its name before it connects, and `new`
-  is only for a truly empty tab. `+` adds a tab; × or middle-click closes one; the pill menu has
+  is only for a truly empty tab. `+` opens the launcher or the dialog; a tab is made only by Connect; × or middle-click closes one; the pill menu has
   `Close Tab` and `Duplicate Tab` (the same target, auth, key and terminal,
-  connecting at once or asking for the password). **The tab menu** is one
-  `▾` button left of the strip, not one per pill: it acts on the active tab,
-  with Copy (a selection), Paste (connected), Select All (a terminal), Find…
-  (a terminal, 6), Duplicate Tab and Close Tab.
-  Inapplicable items are collapsed, and separators collapse with the items
-  around them. `Ctrl+Shift+T/W`,
+  connecting at once or asking for the password). **The tab menu** is one menu,
+  not one per pill (spec 5): `▾` left of the strip opens it for the active tab,
+  and a pill's right-click or menu key opens the same menu for that pill's tab
+  (whether or not it is active). It has Copy (a selection), Paste (connected),
+  Select All (a terminal), Find… (a terminal, 6), Forwards… (a connected SSH
+  tab, 3.5), a separator, Reset Screen and Scrollback (a terminal), a separator,
+  Duplicate Tab and Close Tab. Inapplicable items are collapsed, and separators
+  collapse with the items around them. The items about what a tab shows (Copy,
+  Paste, Select All, Find…, Forwards…, Reset Screen and Scrollback) make that
+  tab active first; Duplicate Tab and Close Tab act on it without switching.
+  Escape closes either menu and gives the active terminal the keyboard. `Ctrl+Shift+T/W`,
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the
   active tab one place, and `Alt+1` … `Alt+9` for the tab at that
   place, as SecureCRT (always the app's, so the remote never sees Esc+digit
-  from them). Closing the last tab leaves a fresh one (the connect form,
-  as `+` gives), asking first when it is connected; only the window's own
+  from them). Closing the last tab leaves the empty state (`no connections`,
+  New Connection, Saved Sessions), asking first when it is connected; only the window's own
   close (×, Alt+F4, the taskbar) quits the app, as in SecureCRT. A question
   remembers the keyboard's owner when it appears; Yes, Cancel and a notice's
   action give it back, unless the action itself focused a field. The drawer's
@@ -1324,18 +1389,22 @@ as leaving the page did. A missing or invalid file means the defaults.
   being watched raises nothing at all. Which programs take the alternate
   screen is theirs to decide: htop does, while procps `top` redraws the normal
   screen, so a background `top` lights the mark.
-- **A new tab is a launcher:** a tab made by `+`, `Ctrl+Shift+T`, the app
-  starting without startup sessions, or the last tab closing opens the drawer
-  (4.2) with its filter focused when `sessions.json` reads and has at least one
-  session; the form is behind it, and typing narrows the tree (Enter opens the
-  first match). Otherwise the form's host field has the focus, as before. Tabs
-  made for a purpose do not open it: Open in New Tab, Edit or New Session into
-  a new tab, Duplicate tab, startup sessions.
+- **`+` is a launcher:** `+`, `Ctrl+Shift+T` or the app starting with no
+  startup sessions opens the drawer (4.2) with its filter focused when
+  `sessions.json` reads and has at least one session; typing narrows the tree
+  (Enter opens the first match in a tab). With no saved sessions, `+` (or
+  New Connection on the empty state) opens the connection dialog instead; no
+  tab is made until Connect. Open, Duplicate, startup and command-line tabs
+  are made directly and do not open it.
 - **Screen readers:** the status line and the header question are polite live
   regions (`AutomationProperties.LiveSetting`); one helper raises
   `LiveRegionChanged` when a tab enters `asks`, `failed`, `closed` or
   `retrying`, and when a question appears, only for a changed announcement.
   Never per output chunk; there is no setting to turn it off this round.
+- **The bars** are slimmer than stage 3's, about 20% each (spec 9): the header
+  is a 32 DIP row (was 48) with a 26 DIP caption, and the status line a 20 DIP
+  row with a 3 DIP top margin (was a 24 DIP row with 4), its buttons on a
+  bar-sized class and its find and prompt fields 20 DIP high.
 - **Questions are asked in the app:** deleting a saved session, closing a
   connected tab and closing the window with connected tabs ask in the
   **header bar**, over the tab pills, at its right end by the caption
@@ -1355,12 +1424,12 @@ length and last-write time, and `Append` drops it. The drawer's filter waits
 
 ## 8. Look
 
-DESIGNGUIDE.md sections 1–14 are the design system; section 15 lists this
-app's departures and section 16 its screens. In short: dark only, monospace
-throughout, lowercase labels and Title Case actions, inline messages (no
-toasts), every colour a named token in `Theme.xaml`. The header's right
-cluster is the caption buttons alone; `Settings` and the saved sessions are
-the drawer's. The window works from 900 × 520.
+DESIGNGUIDE.md is the design system: sections 1–5 its rules, colour, type,
+metrics and grid, section 6 its components, section 7 its screens. In short:
+dark only, monospace throughout, lowercase labels and Title Case actions,
+inline messages (no toasts), every colour a named token in `Theme.xaml`. The
+header's right cluster is the caption buttons alone; `Settings` and the saved
+sessions are the drawer's. The window works from 900 × 520.
 
 ## 9. Tests
 

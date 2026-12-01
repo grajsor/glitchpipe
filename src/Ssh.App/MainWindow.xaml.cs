@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -21,7 +20,7 @@ public partial class MainWindow : Window
 
     private readonly Overlay _drawer;
     private readonly SessionDrawer _drawerContent;
-    private Overlay? _settingsCard;
+    private ModalDialog? _settingsDialog;
     private Overlay? _forwardsCard;
     private ForwardsCard? _forwardsContent;
     private SettingsPage? _settingsContent;
@@ -30,6 +29,7 @@ public partial class MainWindow : Window
     private Overlay? _exportSheet;
     private ExportSheet? _exportContent;
     private SessionView? _active;
+    private SessionView? _pendingView;
     private Action? _onConfirm;
     private Action? _onCancel;
     private Action<string?>? _onAnswer;
@@ -85,6 +85,7 @@ public partial class MainWindow : Window
         Loaded += async (_, _) =>
         {
             ShowCrashNotice();
+            await WaitForHeaderQuestionAsync();
             await OpenStartupTabsAsync();
         };
     }
@@ -150,7 +151,6 @@ public partial class MainWindow : Window
             return;
         }
 
-        _settingsCard?.Close();
         _drawerContent.Reload();
         _drawer.Open();
         SetDrawerOpen(true);
@@ -189,20 +189,19 @@ public partial class MainWindow : Window
         OpenInNewTab(session);
     }
 
-    /// <summary>Edit fills the active tab when it is a new one, else a new tab; it does not connect.</summary>
+    /// <summary>Edit fills the pending dialog, filled in; it does not connect.</summary>
     private void EditSaved(SavedSession session)
     {
         CloseDrawer();
-        SessionView? view = _active is { IsNewTab: true } ? _active : AddTab();
-        view?.EditSavedSession(session);
+        OpenNewConnection(session);
     }
 
-    /// <summary>New Session fills the active tab when it is a new one, else a new tab, in the drawer's folder.</summary>
+    /// <summary>New Session opens the dialog empty, in the drawer's folder.</summary>
     private void NewSessionHere(string folder)
     {
         CloseDrawer();
-        SessionView? view = _active is { IsNewTab: true } ? _active : AddTab();
-        view?.StartNewSession(folder);
+        _pendingView ??= NewPendingView();
+        _pendingView.StartNewSession(folder);
     }
 
     /// <summary>Closing drawer never changes a session; the keyboard goes back to the tab.</summary>
@@ -408,21 +407,31 @@ public partial class MainWindow : Window
             .ThenBy(session => session.Name, StringComparer.OrdinalIgnoreCase)];
         if (startup.Count == 0)
         {
-            AddTab(focusTarget: true, launcher: true);
+            OpenLauncherOrDialog();
             return;
         }
 
-        var starts = new List<Task>();
+        // Prepare every terminal while its tab is selected; only then select the
+        // first tab and start the connects together (PLAN.md 3.6).
+        var pending = new List<(SessionView View, SavedSession Session)>();
         foreach (SavedSession session in startup)
         {
             if (AddTab() is { } view)
             {
-                SavedSession started = session;
-                starts.Add(StartupTabAsync(view, started));
+                try
+                {
+                    await view.PrepareTerminalAsync();
+                    pending.Add((view, session));
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
+                {
+                    view.ShowStartupError($"terminal could not start: {ex.Message}");
+                }
             }
         }
 
         SelectTab(Tabs[0]);
+        var starts = pending.Select(pair => StartupTabAsync(pair.View, pair.Session)).ToList();
         await Task.WhenAll(starts);
 
         static async Task StartupTabAsync(SessionView view, SavedSession session)
@@ -442,7 +451,9 @@ public partial class MainWindow : Window
     /// <summary>One tab per command-line target, in order; startup sessions are skipped.</summary>
     private async Task OpenCommandTargetsAsync()
     {
-        var starts = new List<Task>();
+        // Prepare every terminal while its tab is selected; only then select the
+        // first tab and start the connects together (PLAN.md 3.6).
+        var pending = new List<(SessionView View, SavedSession Session)>();
         foreach (CommandTarget target in _commandTargets)
         {
             if (AddTab(focusTarget: target.Error is not null) is not { } view)
@@ -464,7 +475,15 @@ public partial class MainWindow : Window
                 Auth = SavedSessionAuth.Key,
                 Terminal = TerminalTypes.Default,
             };
-            starts.Add(StartupTabAsync(view, session));
+            try
+            {
+                await view.PrepareTerminalAsync();
+                pending.Add((view, session));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
+            {
+                view.ShowStartupError($"terminal could not start: {ex.Message}");
+            }
         }
 
         if (Tabs.Count > 0)
@@ -472,6 +491,7 @@ public partial class MainWindow : Window
             SelectTab(Tabs[0]);
         }
 
+        var starts = pending.Select(pair => StartupTabAsync(pair.View, pair.Session)).ToList();
         await Task.WhenAll(starts);
 
         static async Task StartupTabAsync(SessionView view, SavedSession session)
@@ -494,19 +514,8 @@ public partial class MainWindow : Window
     private SessionView? AddTab(bool focusTarget = false, bool launcher = false)
     {
         CloseDrawer();
-        var view = new SessionView();
-        Tabs.Add(view);
-        TabInfos.Add(new TabInfo(view));
-        TabHostsGrid.Children.Add(view);
-        view.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(SessionView.TabTitle))
-            {
-                RequestStripLayout();
-            }
-        };
-        SelectTab(view);
-        RequestStripLayout();
+        var view = new SessionView { OwnerWindow = this };
+        RegisterTab(view);
 
         if (launcher)
         {
@@ -520,10 +529,138 @@ public partial class MainWindow : Window
         return view;
     }
 
+    /// <summary>A view becomes a tab: its pill, its host, selected, and the empty state goes.</summary>
+    private void RegisterTab(SessionView view)
+    {
+        Tabs.Add(view);
+        TabInfos.Add(new TabInfo(view));
+        TabHostsGrid.Children.Add(view);
+        view.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SessionView.TabTitle))
+            {
+                RequestStripLayout();
+            }
+        };
+        SelectTab(view);
+        RequestStripLayout();
+        ShowEmptyState();
+    }
+
+    /// <summary>Tabs appear on Connect: the pending form's view becomes a tab, then connects.</summary>
+    private void PromotePending(SessionView view)
+    {
+        if (!ReferenceEquals(_pendingView, view))
+        {
+            return;
+        }
+
+        _pendingView = null;
+        view.IsPending = false;
+        RegisterTab(view);
+    }
+
+    /// <summary>No tabs: the quiet empty state with the two ways back in (design 10).</summary>
+    private void ShowEmptyState() =>
+        EmptyState.Visibility = Tabs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>No startup sessions: the drawer launcher when there are saved sessions, else the dialog.</summary>
+    private void OpenLauncherOrDialog()
+    {
+        ShowEmptyState();
+        _drawerContent.Reload();
+        if (_drawerContent.HasSessions)
+        {
+            _drawer.Open();
+            SetDrawerOpen(true);
+            _drawerContent.FocusFilter();
+            return;
+        }
+
+        OpenNewConnection(null);
+    }
+
+    /// <summary>At most one connection dialog exists in the app.</summary>
+    internal bool CanOpenDialog(SessionView view)
+    {
+        if (_pendingView is { IsFormShown: true } pending && !ReferenceEquals(pending, view))
+        {
+            return false;
+        }
+
+        return !Tabs.Any(tab => !ReferenceEquals(tab, view) && tab.IsFormShown);
+    }
+
+    /// <summary>The pending form's dialog: a new empty one, or the drawer's filled-in Edit.</summary>
+    internal void OpenNewConnection(SavedSession? fill)
+    {
+        ShowEmptyState();
+        _pendingView ??= NewPendingView();
+        if (fill is null)
+        {
+            _pendingView.StartNewSession(string.Empty);
+        }
+        else
+        {
+            _pendingView.EditSavedSession(fill);
+        }
+    }
+
+    private SessionView NewPendingView()
+    {
+        var view = new SessionView { OwnerWindow = this, IsPending = true };
+        view.FormCancelled += () => OnFormCancelled(view);
+        view.ConnectRequested += () => OnPendingConnect(view);
+        view.SavedPending += () =>
+        {
+            if (ReferenceEquals(_pendingView, view))
+            {
+                _pendingView = null;
+            }
+
+            ShowEmptyState();
+        };
+        return view;
+    }
+
+    /// <summary>
+    /// Cancel closes the dialog. A tab this dialog added but never connected
+    /// goes with it; an ended tab (it has connected before) stays.
+    /// </summary>
+    private void OnFormCancelled(SessionView view)
+    {
+        if (!view.IsPending && !view.HasConnected && Tabs.Contains(view))
+        {
+            RemoveTab(view);
+        }
+
+        ShowEmptyState();
+    }
+
+    private async void OnPendingConnect(SessionView view)
+    {
+        if (!ReferenceEquals(_pendingView, view))
+        {
+            return;
+        }
+
+        PromotePending(view);
+        await view.StartConnectAsync();
+    }
+
+    private void EmptyNewConnection_Click(object sender, RoutedEventArgs e) => OpenNewConnection(null);
+
+    private void EmptySavedSessions_Click(object sender, RoutedEventArgs e)
+    {
+        _drawerContent.Reload();
+        _drawer.Open();
+        SetDrawerOpen(true);
+        _drawerContent.FocusFilter();
+    }
+
     private void SelectTab(SessionView view)
     {
         CloseDrawer();
-        _settingsCard?.Close();
         _forwardsCard?.Close();
         foreach (SessionView tab in Tabs)
         {
@@ -598,7 +735,7 @@ public partial class MainWindow : Window
 
         if (Tabs.Count == 0)
         {
-            AddTab(focusTarget: true, launcher: true);
+            ShowEmptyState();
             return;
         }
 
@@ -803,11 +940,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private void NewTab_Click(object sender, RoutedEventArgs e) => AddTab(focusTarget: true, launcher: true);
+    private void NewTab_Click(object sender, RoutedEventArgs e) => OpenLauncherOrDialog();
 
     private async void OpenSavedSession(SavedSession session)
     {
-        if ((_active is { IsNewTab: true } ? _active : AddTab()) is not { } view)
+        if (AddTab() is not { } view)
         {
             return;
         }
@@ -883,43 +1020,32 @@ public partial class MainWindow : Window
         AskNotice(
             $"the last session ended with an error · report in {report}",
             "Open Folder",
-            () =>
-            {
-                try
-                {
-                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{report}\"") { UseShellExecute = true });
-                }
-                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-                {
-                    // Explorer not available; the path is in the line.
-                }
-            });
+            () => ExplorerOpener.SelectFile(report));
     }
 
-    private void EnsureSettings()
+    /// <summary>The crash notice owns the header first; the connection dialog opens after it is answered.</summary>
+    private Task WaitForHeaderQuestionAsync()
     {
-        if (_settingsCard is not null)
+        if (ConfirmBar.Visibility != Visibility.Visible)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        var content = new SettingsPage();
-        var card = new Overlay(this, ContentArea, content, OverlayKind.Card) { Shortcuts = HandleAppKey };
-        card.Closed += OnOverlayClosed;
-        card.Closed += () => RememberCloseReason(card);
-        content.CloseRequested += () => card.Close();
-        content.Saved += () =>
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        DependencyPropertyChangedEventHandler? handler = null;
+        handler = (_, _) =>
         {
-            foreach (SessionView tab in Tabs)
+            if (ConfirmBar.Visibility != Visibility.Visible)
             {
-                tab.SettingsChanged();
+                ConfirmBar.IsVisibleChanged -= handler;
+                closed.TrySetResult();
             }
-
-            RequestStripLayout();
         };
-        _settingsContent = content;
-        _settingsCard = card;
+        ConfirmBar.IsVisibleChanged += handler;
+        return closed.Task;
     }
+
+
 
     private void EnsureImport()
     {
@@ -953,19 +1079,52 @@ public partial class MainWindow : Window
         _exportSheet = sheet;
     }
 
+    /// <summary>
+    /// The drawer's ⚙: Settings in the same modal window as the connection form
+    /// (spec 6 and 10), the main window taking no input while it shows.
+    /// </summary>
     private void OpenSettings()
     {
-        _openingOverlay = true;
-        try
+        if (_settingsDialog is { } already)
         {
-            CloseDrawer();
-            EnsureSettings();
-            _settingsCard!.Open();
-            _settingsContent!.Open();
+            already.Activate();
+            return;
         }
-        finally
+
+        CloseDrawer();
+        var content = new SettingsPage();
+        content.Saved += () =>
         {
-            _openingOverlay = false;
+            foreach (SessionView tab in Tabs)
+            {
+                tab.SettingsChanged();
+            }
+
+            RequestStripLayout();
+        };
+        var dialog = new ModalDialog(this, content, "settings", "SettingsDialog");
+        content.CloseRequested += dialog.RequestCancel;
+        dialog.Cancelled += () => CloseSettings(dialog);
+        _settingsDialog = dialog;
+        _settingsContent = content;
+        dialog.ShowOver();
+        content.Open();
+    }
+
+    /// <summary>Closes Settings without saving; the keyboard goes back to the active terminal.</summary>
+    private void CloseSettings(ModalDialog dialog)
+    {
+        if (!ReferenceEquals(_settingsDialog, dialog))
+        {
+            return;
+        }
+
+        _settingsDialog = null;
+        _settingsContent = null;
+        dialog.CloseForm();
+        if (WindowState != WindowState.Minimized && IsActive)
+        {
+            _active?.RefreshFocus();
         }
     }
 
@@ -976,7 +1135,10 @@ public partial class MainWindow : Window
         try
         {
             _forwardsCard?.Close();
-            var content = new ForwardsCard(view);
+            var content = new ForwardsCard(view.LiveForwards)
+            {
+                Width = FormMetrics.Width,
+            };
             var card = new Overlay(this, ContentArea, content, OverlayKind.Card) { Shortcuts = HandleAppKey };
             card.Closed += OnOverlayClosed;
             card.Closed += () => RememberCloseReason(card);
@@ -1073,7 +1235,7 @@ public partial class MainWindow : Window
 
     private void TabMenuButton_Click(object sender, RoutedEventArgs e)
     {
-        if (TabMenuButton.ContextMenu is not { } menu)
+        if (FindResource("TabMenu") is not ContextMenu menu)
         {
             return;
         }
@@ -1083,7 +1245,10 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
-    /// <summary>The window's one tab menu, for the active tab at the moment it opens.</summary>
+    /// <summary>
+    /// The window's one tab menu, for the tab it was opened on: ▾ opens it for the
+    /// active tab, a pill's right-click or menu key for that pill's tab.
+    /// </summary>
     private void TabMenu_Opened(object sender, RoutedEventArgs e)
     {
         if (sender is not ContextMenu menu)
@@ -1091,8 +1256,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        TabInfo? info = _active is null
-            ? null
+        TabInfo? info = menu.PlacementTarget is FrameworkElement { DataContext: TabInfo fromPill }
+            ? fromPill
             : TabInfos.FirstOrDefault(candidate => ReferenceEquals(candidate.View, _active));
         menu.DataContext = info;
         SessionView? view = info?.View;
@@ -1104,20 +1269,28 @@ public partial class MainWindow : Window
         bool reset = view?.TerminalShowing == true;
         bool tab = view is not null;
 
-        Show(TabMenuCopy, copy);
-        Show(TabMenuPaste, paste);
-        Show(TabMenuSelectAll, selectAll);
-        Show(TabMenuFind, find);
-        Show(TabMenuForwards, forwards);
-        Show(TabMenuReset, reset);
-        Show(TabMenuSeparator1, (copy || paste || selectAll || find || forwards) && reset);
-        Show(TabMenuSeparator2, copy || paste || selectAll || find || forwards || reset);
-        Show(TabMenuDuplicate, tab);
-        Show(TabMenuClose, tab);
+        ShowTabItem(menu, "TabMenuCopy", copy);
+        ShowTabItem(menu, "TabMenuPaste", paste);
+        ShowTabItem(menu, "TabMenuSelectAll", selectAll);
+        ShowTabItem(menu, "TabMenuFind", find);
+        ShowTabItem(menu, "TabMenuForwards", forwards);
+        ShowTabItem(menu, "TabMenuReset", reset);
+        ShowTabItem(menu, "TabMenuSeparator1", (copy || paste || selectAll || find || forwards) && reset);
+        ShowTabItem(menu, "TabMenuSeparator2", copy || paste || selectAll || find || forwards || reset);
+        ShowTabItem(menu, "TabMenuDuplicate", tab);
+        ShowTabItem(menu, "TabMenuClose", tab);
     }
 
-    private static void Show(UIElement element, bool visible) =>
-        element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>Shows or hides one item of the shared menu by the AutomationId its XAML carries.</summary>
+    private static void ShowTabItem(ContextMenu menu, string automationId, bool visible)
+    {
+        if (menu.Items
+            .OfType<FrameworkElement>()
+            .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == automationId) is { } element)
+        {
+            element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
 
     private void TabMenu_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -1135,23 +1308,39 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void TabMenuCopy_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.CopySelectionFromMenu();
+    private void TabMenuCopy_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.CopySelectionFromMenu();
 
-    private void TabMenuPaste_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.PasteFromMenu();
+    private void TabMenuPaste_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.PasteFromMenu();
 
-    private void TabMenuSelectAll_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.SelectAllFromMenu();
+    private void TabMenuSelectAll_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.SelectAllFromMenu();
 
-    private void TabMenuFind_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.OpenFind();
+    private void TabMenuFind_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.OpenFind();
 
     private void TabMenuForwards_Click(object sender, RoutedEventArgs e)
     {
-        if (ViewFromMenu(sender) is { HasForwardsMenu: true } view)
+        if (ActivateFromMenu(sender) is { HasForwardsMenu: true } view)
         {
             OpenForwards(view);
         }
     }
 
-    private void TabMenuReset_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.ResetScreen();
+    private void TabMenuReset_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.ResetScreen();
+
+    /// <summary>
+    /// The menu's tab, made active first: the items about what a tab shows act on
+    /// the tab the menu came from, and a pill's menu can come from a tab that is
+    /// not the active one (spec 5).
+    /// </summary>
+    private SessionView? ActivateFromMenu(object sender)
+    {
+        SessionView? view = ViewFromMenu(sender);
+        if (view is not null && !ReferenceEquals(view, _active))
+        {
+            SelectTab(view);
+        }
+
+        return view;
+    }
 
     private static SessionView? ViewFromMenu(object sender)
     {
@@ -1241,7 +1430,7 @@ public partial class MainWindow : Window
 
         if (shift && e.Key == Key.T)
         {
-            AddTab(focusTarget: true, launcher: true);
+            OpenLauncherOrDialog();
             e.Handled = true;
             return true;
         }
@@ -1335,8 +1524,13 @@ public partial class MainWindow : Window
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         CloseDrawer();
-        _settingsCard?.Close();
+        if (_settingsDialog is { } settings)
+        {
+            CloseSettings(settings);
+        }
+
         _forwardsCard?.Close();
+        _pendingView?.HideForm();
         int connected = Tabs.Count(tab => tab.IsConnected);
         if (connected > 0 && !_closeConfirmed)
         {

@@ -8,6 +8,8 @@
              PreviewKeyDown="Sheet_PreviewKeyDown"
              automation:AutomationProperties.Name="Export"
              automation:AutomationProperties.AutomationId="ExportSheet">
+    <!-- PLAN.md 4.3, spec 6: the export sheet on the form's grid. Its frame is
+         the 1 px border and the 16 px padding DialogValueEdgeX counts. -->
     <Border Background="{StaticResource Panel}"
             BorderBrush="{StaticResource Line}"
             BorderThickness="1"
@@ -19,11 +21,12 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <TextBlock Grid.Row="0" Text="EXPORT" FontSize="12" Foreground="{StaticResource Dim}" Margin="0,0,0,8" />
+            <TextBlock Grid.Row="0" Text="EXPORT" Style="{StaticResource SectionHeading}" Margin="0,0,0,8" />
 
-            <Border Grid.Row="1" Style="{StaticResource Card}">
+            <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,6,0,0">
                 <ListView x:Name="ExportList"
                           Style="{StaticResource SessionsList}"
                           ItemContainerStyle="{StaticResource SessionsListItem}"
@@ -51,44 +54,74 @@
                 </ListView>
             </Border>
 
-            <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
-                <CheckBox x:Name="ExportPasswordsCheck" Content="include saved passwords"
-                          VerticalAlignment="Center" Margin="0,0,12,0"
-                          Checked="ExportPasswordsCheck_Changed" Unchecked="ExportPasswordsCheck_Changed"
+            <DockPanel Grid.Row="2" Style="{StaticResource FormRow}">
+                <TextBlock Text="passwords" Style="{StaticResource FormLabel}" />
+                <CheckBox x:Name="ExportPasswordsCheck"
+                          Style="{StaticResource FormCheck}"
+                          Margin="0"
+                          Content="include saved passwords"
+                          Checked="ExportPasswordsCheck_Changed"
+                          Unchecked="ExportPasswordsCheck_Changed"
                           automation:AutomationProperties.Name="Include saved passwords"
                           automation:AutomationProperties.AutomationId="ExportPasswordsCheck" />
-                <StackPanel x:Name="ExportPassphraseBox" Orientation="Horizontal" Visibility="Collapsed">
-                    <TextBlock Text="passphrase" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <PasswordBox x:Name="ExportPassphraseField" Width="200"
-                                 PasswordChanged="ExportPassphrase_Changed"
-                                 automation:AutomationProperties.Name="Export passphrase"
-                                 automation:AutomationProperties.AutomationId="ExportPassphraseField" />
-                    <TextBlock Text="again" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="12,0,8,0" />
-                    <PasswordBox x:Name="ExportPassphraseAgainField" Width="200"
-                                 PasswordChanged="ExportPassphrase_Changed"
-                                 automation:AutomationProperties.Name="Export passphrase again"
-                                 automation:AutomationProperties.AutomationId="ExportPassphraseAgainField" />
-                </StackPanel>
-            </StackPanel>
+            </DockPanel>
 
-            <TextBlock x:Name="ExportNote" Grid.Row="3" Style="{StaticResource Status}" Margin="0,6,0,0" TextWrapping="Wrap"
+            <Grid x:Name="ExportPassphraseBox" Grid.Row="3" Margin="0,3,0,0" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="{StaticResource LabelColumnWidth}" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="passphrase" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
+                <PasswordBox x:Name="ExportPassphraseField"
+                             Grid.Column="1"
+                             Width="{StaticResource ChoiceWidth}"
+                             HorizontalAlignment="Left"
+                             PasswordChanged="ExportPassphrase_Changed"
+                             automation:AutomationProperties.Name="Export passphrase"
+                             automation:AutomationProperties.AutomationId="ExportPassphraseField" />
+                <TextBlock Grid.Column="2"
+                           Text="again"
+                           Style="{StaticResource FieldLabel}"
+                           VerticalAlignment="Center"
+                           Margin="12,0,8,0" />
+                <PasswordBox x:Name="ExportPassphraseAgainField"
+                             Grid.Column="3"
+                             Width="{StaticResource ChoiceWidth}"
+                             HorizontalAlignment="Left"
+                             PasswordChanged="ExportPassphrase_Changed"
+                             automation:AutomationProperties.Name="Export passphrase again"
+                             automation:AutomationProperties.AutomationId="ExportPassphraseAgainField" />
+            </Grid>
+
+            <TextBlock x:Name="ExportNote"
+                       Grid.Row="4"
+                       Style="{StaticResource FieldNote}"
                        Text="the file has no passwords: password sessions ask for theirs on the first connect"
                        automation:AutomationProperties.AutomationId="ExportNote" />
 
-            <Grid Grid.Row="4" Margin="0,8,0,0">
+            <Grid Grid.Row="5" Margin="0,8,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock x:Name="ExportMessage" Style="{StaticResource Message}"
-                           Foreground="{StaticResource Dim}" VerticalAlignment="Center"
+                <TextBlock x:Name="ExportMessage"
+                           Style="{StaticResource Message}"
+                           Foreground="{StaticResource Dim}"
+                           VerticalAlignment="Center"
                            automation:AutomationProperties.AutomationId="ExportMessage" automation:AutomationProperties.LiveSetting="Polite" />
-                <Button x:Name="ExportCancelButton" Grid.Column="1" Content="Cancel" Margin="0,0,8,0"
+                <Button x:Name="ExportCancelButton"
+                        Grid.Column="1"
+                        Content="Cancel"
+                        Margin="0,0,8,0"
                         Click="ExportCancel_Click"
                         automation:AutomationProperties.Name="Cancel export"
                         automation:AutomationProperties.AutomationId="ExportCancelButton" />
-                <Button x:Name="ExportSessionsButton" Grid.Column="2" Content="Export 0 sessions…"
+                <Button x:Name="ExportSessionsButton"
+                        Grid.Column="2"
+                        Content="Export 0 sessions…"
                         Click="ExportSessions_Click"
                         automation:AutomationProperties.Name="Export sessions"
                         automation:AutomationProperties.AutomationId="ExportSessionsButton" />
