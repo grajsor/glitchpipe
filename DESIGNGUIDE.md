@@ -411,7 +411,7 @@ height 20, font 12, padding `4,0`, centred.
 
 **Brand button** (`BrandButton`) — the `>_ ssh v0.1` corner. Transparent,
 13 px, padding `8,3`, margin right 10, radius 5; hover `RowHover`; while the
-drawer is open, `BtnBg` fill and `BtnLine` border; focus `Acc` border. The app
+drawer is open, `BtnBg` fill and `BtnLine` border; no focus border. The app
 mark is a 20 × 20 rounded square (`Bg` fill, `BtnLine` outline, a bold `>_` in
 `Acc` at 9 px).
 
@@ -419,13 +419,14 @@ mark is a 20 × 20 rounded square (`Bg` fill, `BtnLine` outline, a bold `>_` in
 tall on the header's bottom edge (the header has no bottom line), rounded 8 on
 top only, no border, transparent, `Dim` text at 12 px, padding `10,0,8,0`,
 margin right 2. Hover `RowHover` + `Fg`; active `Bg` (the content's colour, so
-it joins the terminal below) + `Bright`; keyboard focus `Acc` outline.
+it joins the terminal below) + `Bright`. No focus outline on anything in the
+header (the user: no box around what is clicked in the bar).
 
 **Header button** (`HeaderButton`), `‹` `›`, `+` and the `▾` tab menu: 32 × 32
 (the arrows 24 wide) on the header's bottom edge, a tab's height, so the glyphs
 line up with the tab titles and the menu opens below the header. The visible
 box is 26 high (inset 3 top and bottom), radius 5, a subtle 1 px `Line` border,
-`Dim` 13 px glyph; hover `RowHover` + `Fg`; keyboard focus `Acc` border;
+`Dim` 13 px glyph; hover `RowHover` + `Fg`; no focus border;
 disabled opacity 0.45. 2 px apart; 4 px after the last tab. The `ssh` mark is
 32 high on the same edge.
 

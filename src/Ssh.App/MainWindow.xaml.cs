@@ -71,7 +71,7 @@ public partial class MainWindow : Window
         _drawer = new Overlay(this, ContentArea, _drawerContent, OverlayKind.Drawer)
         {
             Shortcuts = HandleAppKey,
-            KeepOpenOn = IsInsideDrawerButton,
+            KeepOpenOn = IsInsideDrawerToggle,
         };
         _drawer.Closed += OnDrawerClosed;
         _drawer.Closed += () => RememberCloseReason(_drawer);
@@ -229,13 +229,18 @@ public partial class MainWindow : Window
         AutomationProperties.SetItemStatus(DrawerButton, open ? "on" : "off");
     }
 
-    /// <summary>A press on the drawer's button toggles the drawer itself rather than light-dismissing it.</summary>
-    private bool IsInsideDrawerButton(DependencyObject source)
+    /// <summary>
+    /// A press on the drawer's button toggles the drawer itself, and a press on
+    /// + while it is open keeps it open (+ opens the same launcher), rather than
+    /// light-dismissing it: + used to start the slide-out and reopen the drawer
+    /// in the middle of it, which left the drawer off its edge.
+    /// </summary>
+    private bool IsInsideDrawerToggle(DependencyObject source)
     {
         DependencyObject? current = source;
         while (current is not null)
         {
-            if (ReferenceEquals(current, DrawerButton))
+            if (ReferenceEquals(current, DrawerButton) || ReferenceEquals(current, NewTabButton))
             {
                 return true;
             }
