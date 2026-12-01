@@ -788,9 +788,11 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    container and never reaches the VM.
 
 **Changing it.**
-- `ci/runner/*` → on the development machine: `scp -r ci/runner
-  root@FIXTURE_HOST:/root/shh-ci`, then `ssh root@FIXTURE_HOST sh
-  /root/shh-ci/install.sh` (idempotent). The runner uses only the installed
+- `ci/runner/*` → on the development machine: `scp ci/runner/*
+  root@FIXTURE_HOST:/root/shh-ci/`, then `ssh root@FIXTURE_HOST sh
+  /root/shh-ci/install.sh` (idempotent). Copy the files, not the folder:
+  `scp -r ci/runner …:/root/shh-ci` lands in `/root/shh-ci/runner/` once the
+  folder exists, and install.sh then installs the old copy. The runner uses only the installed
   copy, so a branch's workflow file can't change what the gateway does.
 - `ci/vm-bootstrap.ps1` → copy it to `C:\Users\test\gate.ps1` on the VM.
 - `ci/vm-gate.ps1`, `ci/run-summary.ps1` and `build.ps1` are read from the
