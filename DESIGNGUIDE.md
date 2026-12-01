@@ -210,7 +210,7 @@ There are no 16, 18, 20 or 24 px headings. If something needs emphasis, use
   `jump host`, `ports`, `variables`, `direction`, `passwords`.
 - **Actions are Title Case:** `Connect`, `Save`, `Save & Connect`, `Cancel`,
   `Show Advanced`, `Edit forwards…`, `New Session`, `New Folder`, `Import…`,
-  `Export…`, `Reopen`, `Edit Session…`, `Add`, `Done`, `Remove`,
+  `Export…`, `Reconnect`, `Edit Session…`, `Add`, `Done`, `Remove`,
   `Open in browser`, `Save to session`, `Defaults`, `Apply`, `OK`.
 - **Section eyebrows are uppercase:** `CONNECTION`, `AUTHENTICATION`,
   `TERMINAL`, `RDP`, `SAVED SESSION`, `NETWORK`, `FORWARDING`, `ENVIRONMENT`,
@@ -397,8 +397,8 @@ Only what this application uses. States are the templates' own.
 - Actions are neutral: there is no filled accent button.
 
 **`Button.Small`** — 11 px, padding `8,2`, `MinHeight` 24. Used for
-`Edit forwards…`, `Reconnect`, `Edit Session…`, the drawer's footer, the
-dialog's `×`, and the header bar's answers.
+`Edit forwards…`, the drawer's footer, the dialog's `×`, and the header bar's
+answers.
 
 **`Button.Bar`** — based on `Button.Small`, `MinHeight` 20, padding `8,0`,
 11 px. Everything that shares the 20 px status line: `FindPrev`, `FindNext`,
@@ -492,9 +492,14 @@ The drawer's row menus are the same kind: a session's `Open`, `Open in New
 Tab`, `Edit`, `Duplicate`, `Move to` (a submenu of `no folder` and the
 folders), `Delete`; a folder's `Rename` (`F2`) and `Delete Folder`.
 
-Menus are WPF's default `ContextMenu` and `MenuItem` (the theme does not
-template them), so they use the platform's menu colours and metrics; the app
-supplies the items, their shortcuts and their automation ids.
+The theme templates every menu (`ContextMenu`, `MenuItem`, `Separator`):
+
+- the menu: `Panel` fill, 1 px `BtnLine` border, radius 5, padding 3, no drop
+  shadow, 13 px monospace;
+- an item: `Fg` text, padding `10,4`, the shortcut in `Dim` on the right, a
+  submenu arrow where it has items; highlighted `BtnBg`; disabled opacity 0.5;
+- a separator: a 1 px `Line` with 4 px above and below;
+- a submenu: the same `Panel`/`BtnLine` box.
 
 ### Tooltips
 
@@ -588,7 +593,6 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 
 ```
 ┌─ new connection ───────────────────────────────────── × ─┐
-│ new connection                                            │
 │ CONNECTION                                                │
 │ protocol    [ ssh ▾ ]                                     │
 │ host        [ nas.lan                    ] port [ 22 ]    │
@@ -609,6 +613,8 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 └───────────────────────────────────────────────────────────┘
 ```
 
+- The dialog's caption is the form's title (`new connection`, or the saved
+  session's `folder / name`); the form shows no title of its own inside it.
 - The form is a **modal dialog** over the main window, 34 + 644 + the scroll
   bar's gutter wide (about 695), centred, as tall as the form up to the
   window's height; the fields scroll inside, and the actions are pinned at the
@@ -636,11 +642,12 @@ In the form, under `FORWARDING`, the `ports` row lists the saved forwards:
 
 ```
 │ ports       localhost:4096 here → 127.0.0.1:4096 on BUILD_VM_HOST   │
-│             L 4096:127.0.0.1:4096 · listening                      │
+│             L 4096:127.0.0.1:4096                                  │
 │             [Edit forwards…]                                       │
 ```
 
-The sentence is 13 px `Fg`; the OpenSSH line is 11 px `Dim`; `Edit forwards…`
+The sentence is 13 px `Fg`; the OpenSSH line is 11 px `Dim`, with no state
+(the form lists the saved set, not a connection); `Edit forwards…`
 is a `Button.Small` at the value edge. With none, the list says `none` in
 `FieldNote`. The `exposed beyond this machine: …` warning is `FieldWarning`
 under the list.
@@ -660,7 +667,7 @@ same control is the live tab's Forwards card:
 │ or a line  [                                                       ]   │
 │            OpenSSH notation: L 8080:host:80 · R 9000:localhost:22 · D 1080 │
 │            [preview or error]                                         │
-│ [changes are for this tab only] [Save to session]   [Close] [Done] [Add] │
+│ [changes are for this tab only] [Save to session]          [Close] [Add] │
 └───────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -671,13 +678,17 @@ same control is the live tab's Forwards card:
 - The add grid uses the 144 label column: `direction` (choice), `port` (number)
   `to` the target (fills), `or a line` (fills). The notation note is a
   `FieldNote`; a preview or a refusal is a `FieldNote` in `Dim` or `Bad`.
-- The footer: `changes are for this tab only` in `Dim` and `Save to session` on
-  the left (live mode, linked tab, changed), `Close`/`Done` and `Add` on the
-  right (`Add` is the default).
-- In the form the editor edits the saved list: no state, no `Open in browser`,
-  `Done` instead of `Close`. In the card it edits the live tab.
-- Escape or a click outside closes it and returns the keyboard to the
-  terminal; switching tabs closes the card.
+- The footer, live (the card): `changes are for this tab only` in `Dim` and
+  `Save to session` on the left (a tab opened from a saved session, while its
+  set differs), then `Close` and `Add` on the right (`Add` is the default).
+- The footer, saved (the dialog's page): `Cancel`, `Done` and `Add` on the
+  right; no `Save to session` and no unsaved note.
+- In the dialog the editor edits a working copy of the form's list: no state,
+  no `Open in browser`. `Done` copies it back to the form; `Cancel` and Escape
+  go back to the form with the list unchanged (Escape never closes the
+  dialog). The keyboard starts on `port` and comes back on `Edit forwards…`.
+- In the card it edits the live tab: Escape or a click outside closes the card
+  and returns the keyboard to the terminal, and switching tabs closes it.
 
 ### 7.5 The Settings dialog
 
@@ -742,10 +753,10 @@ Catalogue: `07-drawer.png`.
   sitting 16 px further in (26 vs 10); hover `RowHover`, selected `RowSel`; a
   folder header shows a chevron, its name and a count; `⚡` marks a session that
   connects at startup.
-- The footer is two rows at the 14 px edges: `New Session` on the left, the
-  drawer's own actions on the right (`New Folder`, `Import…`, `Export…`, `⚙` for
-  Settings); the second row is 6 px below the first; every button is
-  `Button.Small`.
+- The footer is two rows at the 14 px edges, every button `Button.Small` and
+  one height: `New Session` and `New Folder` on the first; `Import…` and
+  `Export…` on the second, with `⚙` (Settings) at its right end. The second row
+  is 6 px below the first.
 - Rename is in place (a field in the row); the row menus are section 6's.
 - A dragged row shows a `RowSel` ghost; the drop target is lit `RowSel`.
 
@@ -890,7 +901,8 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
   `Ctrl+Shift+V` or `Shift+Insert`, bracketed when the remote asked for it, and
   a multi-line paste opens the paste box (7.11).
 - Questions are asked in the app, never in a system dialog: the header bar
-  (`MainWindow.Ask`, Cancel the default) or the page's unsaved-changes bar. The
+  (`MainWindow.Ask`, Cancel the default), a password or passphrase in the status
+  line's prompt bar, and the drawer's own questions in its message line. The
   one exception is the unknown host-key prompt: a native dialog with **No** as
   the default.
 
@@ -918,8 +930,9 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
   checkbox 14 px plus its full text label as the hit area.
 - **Type:** 13 px is the minimum for body text; 11 px is for labels, notes,
   badges and metadata, never a paragraph.
-- **Screen readers:** keep table semantics (header cells, row/cell roles), label
-  inputs, and do not replace real controls with styled `div`s.
+- **Screen readers:** keep the session table's header and row roles, give
+  every input an accessible name, and use real WPF controls (a `Button`, a
+  `CheckBox`), never a styled panel that only looks like one.
 - **Automation ids:** every control a test reads has an `AutomationId`, and an
   id stays unless its test is rewritten with it in the same change.
 
@@ -941,7 +954,8 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
 - Use text + colour for every state.
 - Keep buttons neutral; make the action obvious by position and label.
 - Hide what does not apply; never show a greyed stand-in.
-- Ask questions in the header bar or the page's bar, with Cancel the default.
+- Ask questions in the header bar, the prompt bar or the drawer's message line,
+  with Cancel the default.
 - Test at 900 × 520 and at 100/125/150 % DPI.
 
 ### Don't
@@ -1035,6 +1049,8 @@ bounding rectangles (they need the published exe, not the fixture):
   status line's `Reconnect` fits 20 and sits at the window's bottom.
 
 When a change moves a number, update the test with it in the same change; never
-widen a tolerance to make a failure pass. A test that cannot run on this
-machine (a posted drag on a locked desktop) skips with its reason, and its
-check goes to `ACCEPTANCE.md`'s manual list.
+widen a tolerance to make a failure pass, and never skip or mark a test
+inconclusive. A check that no machine can drive (posted input never reaches the
+Import sheet's popup, so a column drag) is not kept as a test: it is removed by
+a ruling recorded in that round's report, and the user checks it by hand at the
+next look.
