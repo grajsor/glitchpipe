@@ -569,16 +569,17 @@ long direct drop takes most of it, and the jump-host drop now ends within
 a release. Each test writes `test.log` (every status change) and
 `rdp-trace.txt` under `SSH_WINRDP_OUT`.
 
-**Dormant (since 2026-12-01, late).** The user's ruling: these tests are slow,
-and the fixture's xrdp tests on `FIXTURE_HOST` already cover RDP fast, so the
-set is kept working but never runs by itself. The gate does not run it, and
-the build VM's `SSH_WINRDP_HOST` is unset. To run it on purpose:
-`build.ps1 -Acceptance -Full -WindowsRdp` with the host named, or the
-`dotnet test` command above.
+**Nightly only (since 2026-12-01, late).** The user's ruling: these tests are
+slow, and the fixture's xrdp tests on `FIXTURE_HOST` already cover RDP fast,
+so only the nightly runs them. The scheduled gate resolves to mode `nightly`
+(`ci/runner/gate.sh`), which `ci/vm-gate.ps1` turns into `build.ps1
+-Acceptance -Full -WindowsRdp`; a dispatched or tag gate (mode `full`) leaves
+them out. To run them on purpose elsewhere: `-WindowsRdp` with the host named,
+or the `dotnet test` command above.
 
-**In the gate (2026-12-01, before it went dormant).** `build.ps1 -Acceptance
--Full -WindowsRdp` runs the set as its own phase, `windows rdp`, after the
-fixture tests, when `SSH_WINRDP_HOST` is set; the unit/live run always leaves the category out, so
+**In the nightly.** `build.ps1 -Acceptance -Full -WindowsRdp` runs the set as
+its own phase, `windows rdp`, after the fixture tests, when `SSH_WINRDP_HOST`
+is set; the unit/live run always leaves the category out, so
 these windows never overlap the acceptance tests. The build VM has the values
 as user environment variables of `build-vm\test` (`SSH_WINRDP_HOST`,
 `_USER`, `_PASSWORD`, `_DOMAIN_USER`), kept out of this public repository, and

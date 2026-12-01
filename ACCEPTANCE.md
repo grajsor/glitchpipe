@@ -294,7 +294,7 @@ state.
 ## Against a real Windows host
 
 `WindowsRdpTests` (`TestCategory=WindowsRdp`) check what only a real Windows
-RDP host shows. **Dormant since 2026-12-01:** slow, and the fixture's xrdp tests cover RDP, so no gate runs them; they are skipped unless a host is named (and in `build.ps1` only with `-WindowsRdp`); how to run them is in
+RDP host shows. **Nightly only since 2026-12-01:** slow, and the fixture's xrdp tests cover RDP, so only the nightly gate runs them (`build.ps1 -WindowsRdp`); they are skipped unless a host is named; how to run them is in
 [TOOLING.md](TOOLING.md#windows-host-tests). Last run: 2026-11-26, Windows 11
 Enterprise, through a Raspberry Pi as the jump host.
 

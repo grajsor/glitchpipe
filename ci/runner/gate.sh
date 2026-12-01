@@ -62,7 +62,9 @@ resolve() {
     event=${GITHUB_EVENT_NAME:-workflow_dispatch}
     mode=full; release=false; skip=false
     case $event in
-        schedule) ref=master ;;
+        # The nightly is the full gate plus the dormant real-Windows RDP
+        # tests (build.ps1 -WindowsRdp), which run nowhere else.
+        schedule) ref=master; mode=nightly ;;
         # A pushed YYMMDD.N tag is a release: gate it and, if green, publish it
         # in the same run (the by-hand publish stays for a retry).
         push) ref=${GITHUB_REF_NAME:?}; release=true ;;
@@ -72,7 +74,7 @@ resolve() {
             [ "${INPUT_PUBLISH:-false}" = true ] && release=true ;;
         *) die "unexpected trigger '$event'" ;;
     esac
-    case $mode in full|build-only) ;; *) die "mode must be full or build-only, not '$mode'" ;; esac
+    case $mode in full|build-only|nightly) ;; *) die "mode must be full, build-only or nightly, not '$mode'" ;; esac
     printf '%s' "$ref" | grep -Eq '^[A-Za-z0-9._/-]+$' || die "bad ref '$ref'"
 
     version=
@@ -82,7 +84,7 @@ resolve() {
         [ -n "$version" ] || die "publish needs a YYMMDD.N tag as the ref, not '$ref'"
         # By hand, build-only plus publish is an untested release: the build
         # is stamped and published without the tests, and the release says so.
-        [ "$mode" = full ] || echo "publish with mode $mode: an untested release (no tests run)"
+        if [ "$mode" = build-only ]; then echo "publish with mode $mode: an untested release (no tests run)"; fi
     fi
 
     sha=$(git ls-remote "$SERVER/$REPO.git" "refs/heads/$ref" "refs/tags/$ref" | head -n1 | cut -f1)
@@ -190,7 +192,7 @@ publish() {
     fi
     [ "$code" = 404 ] || die "cannot tell whether release $VERSION exists (HTTP $code)"
     body="Gated: built and tested (full gate) on the build VM."
-    [ "${MODE:-full}" = full ] || body="Untested: built on the build VM without running the tests (mode $MODE)."
+    if [ "${MODE:-full}" = build-only ]; then body="Untested: built on the build VM without running the tests (mode $MODE)."; fi
     id=$(curl -fsS -H "$auth" -H 'Content-Type: application/json' \
         -d "$(jq -n --arg t "$VERSION" --arg b "$body" '{tag_name: $t, name: $t, body: $b, draft: false, prerelease: false}')" \
         "$api/releases" | jq -r .id)

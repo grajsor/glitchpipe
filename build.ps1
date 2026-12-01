@@ -34,8 +34,9 @@ param(
     [string]$Version,
     [switch]$Release,
     # With -Acceptance -Full: also the real Windows host tests (TestCategory=
-    # WindowsRdp, against SSH_WINRDP_HOST). Dormant: the gate never passes it;
-    # the fixture's xrdp tests cover RDP (TOOLING.md "Windows host tests").
+    # WindowsRdp, against SSH_WINRDP_HOST). Only the nightly passes it; other
+    # gates leave them out, the fixture's xrdp tests covering RDP (TOOLING.md
+    # "Windows host tests").
     [switch]$WindowsRdp
 )
 
@@ -370,10 +371,10 @@ if ($Acceptance) {
                 }
 
                 # The real Windows host tests drive the exe and open windows, so
-                # they run alone, after every other UI test. Dormant: only when
-                # asked for with -WindowsRdp and the host is named; the gate
-                # never asks (the user, 2026-12-01: slow, and the fixture's
-                # xrdp tests already cover RDP).
+                # they run alone, after every other UI test. Only when asked
+                # for with -WindowsRdp and the host is named: the nightly asks,
+                # other gates don't (the user, 2026-12-01: slow, and the
+                # fixture's xrdp tests already cover RDP).
                 if ($WindowsRdp -and $env:SSH_WINRDP_HOST) {
                     Invoke-Phase 'windows rdp' {
                         $trx = @(Get-TestArgs 'windows-rdp')
