@@ -977,8 +977,9 @@ and the import/export sheets are 4.2's siblings: 5, 4.3 and 4.4.
 `Import…` in the drawer closes it and opens a **sheet** over the content area
 on the form's grid: an `IMPORT` heading, then a `from` row (`from` label, the
 source picker, `Browse…` when the source needs a file, then the path), the
-preview table, the notes at the value edge, the `passwords` row (its checkbox
-and the passphrase field) and the `folder` row with the message and the two
+preview table, the notes at the value edge, the `passwords` row (its `passwords`
+label in the label column, the checkbox at the value edge and the passphrase
+field) and the `folder` row with the message and the two
 actions. A sheet is not
 light-dismissed: only `Cancel`, Escape outside a field, or the import closes
 it, so a stray click never loses the preview. It follows the window when it
@@ -1129,7 +1130,8 @@ else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
 
 `Export…` in the drawer closes it and opens a **sheet** like the import's over
 the content area, on the same grid: an `EXPORT` heading, the table, the
-`include saved passwords` checkbox at the value edge, its `passphrase` row (the
+`passwords` row (the `passwords` label, then `include saved passwords` at the
+value edge), its `passphrase` row (the
 two boxes with `again` between them) when ticked, the note at the value edge and
 the message with the two actions. It lists every saved session with a checkbox,
 all ticked.
