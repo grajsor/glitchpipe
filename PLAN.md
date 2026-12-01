@@ -1239,9 +1239,10 @@ defaults.
   except a `Ctrl`+click on a link, which opens the link; a plain click still
   starts a selection. The link under the pointer is underlined and the pointer
   becomes a hand; an OSC 8 link also shows
-  `<address> · Ctrl+click to open` after half a second. The underline and the
-  tip go when the pointer leaves, a key other than a modifier is pressed, or
-  the view scrolls. A refused open says
+  `<address> · Ctrl+click to open` after half a second. A link that cannot
+  open (`file:`, `mailto:` and the rest above) is underlined but gets no hand
+  and no tip. The underline and the tip go when the pointer leaves, a key other
+  than a modifier is pressed, the view scrolls, or the tab changes. A refused open says
   `cannot open the link` in the status line, `Bad`.
 - **Zoom:** `Ctrl` with plus or minus (numpad or main row) or `Ctrl`+wheel
   makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back

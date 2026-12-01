@@ -265,7 +265,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Escape closes the paste box by keyboard, sends nothing, and the terminal has the keyboard again | `Escape_cancels_the_paste_box_by_keyboard` |
 | The link under the pointer is underlined across the whole link and the pointer becomes a hand; moving off restores every cell; an OSC 8 link behaves the same | `Hovering_a_link_underlines_it_and_shows_the_hand` |
 | The underline survives Ctrl but goes on `WM_MOUSELEAVE`, on a key, and when the view scrolls | `The_link_underline_goes_on_leave_key_and_scroll` |
-| An OSC 8 link shows `<address> · Ctrl+click to open` after half a second, inside the terminal and not over the link; a detected URL shows no tip; moving off or leaving hides it | `An_osc8_link_says_where_it_goes` |
+| An OSC 8 link shows `<address> · Ctrl+click to open` after half a second, inside the terminal and not over the link; a detected URL shows no tip, nor a link that cannot open (`file:`), which gets no hand either; moving off, leaving or a tab change hides it | `An_osc8_link_says_where_it_goes` |
 | Words end at the delimiters (whitespace always) | `TerminalBridgeTests.Words_split_at_the_delimiters` |
 | `Ctrl`+wheel zooms the font (a plain wheel does not) and the server gets the new grid | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | **R** `Cursor_blink_follows_the_windows_animation_setting` |
@@ -369,8 +369,9 @@ keep your own `known_hosts` untouched, start the exe with
       it (the text is already copied) and sends nothing; the next pastes.
 - [ ] **Link hover with a real pointer:** resting on a plain URL or an OSC 8
       link underlines the whole link and shows a hand; an OSC 8 link shows its
-      address tip after half a second; leaving, a non-modifier key or a scroll
-      takes both away.
+      address tip after half a second; moving the pointer off the terminal
+      (onto the tab strip or out of the window), a non-modifier key or a
+      scroll takes both away.
 - [ ] **Keyboard only:** Tab order through the form and the drawer (filter,
       tree, footer buttons), the Settings dialog and both sheets, Enter
       connects, focus goes into the terminal and back to the host field after
