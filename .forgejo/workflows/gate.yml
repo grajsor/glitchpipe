@@ -54,15 +54,44 @@ jobs:
           MODE: ${{ steps.plan.outputs.mode }}
           SHA: ${{ steps.plan.outputs.sha }}
 
-      - name: Wait for the verdict
+      # One step per build.ps1 phase, from the phase lines it writes on the VM:
+      # each prints the log as it grows and shows its own time. A ref whose
+      # build.ps1 writes no phase lines prints its whole log in the first step.
+      - name: Build and publish
+        if: steps.plan.outputs.skip != 'true'
+        run: /usr/local/lib/shh-ci/gate.sh stage publish
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+
+      - name: Fixture
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode == 'full'
+        run: /usr/local/lib/shh-ci/gate.sh stage fixture
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+
+      - name: Terminal-native tests
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode == 'full'
+        run: /usr/local/lib/shh-ci/gate.sh stage terminal native
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+
+      - name: Acceptance and unit/live tests
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode == 'full'
+        run: /usr/local/lib/shh-ci/gate.sh stage 'tests (overlap)'
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+
+      - name: Fixture-restart tests
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode == 'full'
+        run: /usr/local/lib/shh-ci/gate.sh stage fixture tests
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+
+      - name: Finish
         if: steps.plan.outputs.skip != 'true'
         run: /usr/local/lib/shh-ci/gate.sh wait
         env:
           ID: ${{ steps.plan.outputs.id }}
-          REF: ${{ steps.plan.outputs.ref }}
-          VERSION: ${{ steps.plan.outputs.version }}
-          MODE: ${{ steps.plan.outputs.mode }}
-          SHA: ${{ steps.plan.outputs.sha }}
 
       - name: Results
         if: always() && steps.plan.outputs.skip != 'true'

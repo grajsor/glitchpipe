@@ -43,7 +43,23 @@ jobs:
           FILTER: ${{ steps.plan.outputs.filter }}
           CATALOGUE: ${{ steps.plan.outputs.catalogue }}
 
-      - name: Wait for the verdict
+      # One step per build.ps1 phase (see gate.yml): each prints the log as it grows.
+      - name: Build and publish
+        run: /usr/local/lib/shh-ci/focus.sh stage publish
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+
+      - name: Fixture
+        run: /usr/local/lib/shh-ci/focus.sh stage fixture
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+
+      - name: Tests
+        run: /usr/local/lib/shh-ci/focus.sh stage only
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+
+      - name: Finish
         run: /usr/local/lib/shh-ci/focus.sh wait
         env:
           ID: ${{ steps.plan.outputs.id }}

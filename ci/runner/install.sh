@@ -65,7 +65,7 @@ chmod 600 "$HOME_DIR/.ssh/config"
 # The job's steps run this copy, not one from the repository, so a branch's
 # workflow file cannot change what the gateway does.
 install -d -m 755 "$LIB"
-for script in gate.sh focus.sh; do
+for script in gate.sh focus.sh follow.sh; do
     if [ -f "$HERE/$script" ]; then
         install -m 755 "$HERE/$script" "$LIB/$script"
     fi

@@ -69,13 +69,33 @@ $script:target = $null
 $script:updateJob = $null
 $script:setTestHost = $false
 
+# For CI (ci\vm-gate.ps1, ci\vm-focus.ps1): with SSH_PHASE_STATUS=<file> and
+# SSH_PHASE_ID=<run id>, each phase appends a line as it starts and ends, so
+# the runner can show the run as stages while it runs:
+#   <id> phase start <name>
+#   <id> phase done <seconds> <name>      or      <id> phase failed <seconds> <name>
+function Write-PhaseStatus([string]$Text) {
+    if ($env:SSH_PHASE_STATUS -and $env:SSH_PHASE_ID) {
+        "$($env:SSH_PHASE_ID) phase $Text" | Out-File $env:SSH_PHASE_STATUS -Append -Encoding utf8
+    }
+}
+
 function Invoke-Phase {
     param([string]$Name, [scriptblock]$Body)
+    Write-Host ''
+    Write-Host "== $Name =="
+    Write-PhaseStatus "start $Name"
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
-    try { & $Body }
+    $ok = $false
+    try {
+        & $Body
+        $ok = $true
+    }
     finally {
         $watch.Stop()
         $timings.Add([pscustomobject]@{ Phase = $Name; Seconds = $watch.Elapsed.TotalSeconds })
+        $word = if ($ok) { 'done' } else { 'failed' }
+        Write-PhaseStatus ([string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0} {1:0.0} {2}', $word, $watch.Elapsed.TotalSeconds, $Name))
     }
 }
 
@@ -91,6 +111,9 @@ function Get-TestArgs {
     New-Item -ItemType Directory -Force -Path $runDir | Out-Null
     $testArgs = @('--results-directory', $runDir, '--blame-hang-timeout', '10m', '--blame-hang-dump-type', 'mini')
     if ($env:SSH_TRX) { $testArgs += @('--logger', "trx;LogFileName=$Label.trx") }
+    # For CI: one line per test with its time ("Passed <name> [12 s]"), so a
+    # run's log shows each test as it finishes. Local runs stay quiet.
+    if ($env:SSH_TEST_VERBOSE -eq '1') { $testArgs += @('--logger', 'console;verbosity=normal') }
     return $testArgs
 }
 

@@ -26,6 +26,7 @@ function Write-Status([string]$text) {
 
 $outcome = 'failed: unknown'
 $out = Join-Path $repo 'artifacts\focus'
+$watch = [System.Diagnostics.Stopwatch]::StartNew()
 try {
     if (-not (Test-Path $requestPath)) { throw 'no request' }
     $request = Get-Content $requestPath -Raw | ConvertFrom-Json
@@ -55,6 +56,11 @@ try {
         $filter = "($filter)|FullyQualifiedName~Ssh.Tests.Catalogue."
     }
 
+    # Phase lines in the status file and one log line per test (TOOLING.md "CI").
+    $env:SSH_PHASE_STATUS = $status
+    $env:SSH_PHASE_ID = $id
+    $env:SSH_TEST_VERBOSE = '1'
+
     $global:LASTEXITCODE = 0
     & (Join-Path $repo 'build.ps1') -Acceptance -Only $filter -NoUpdateCheck *>&1 |
         Tee-Object (Join-Path $out 'focus.log')
@@ -65,6 +71,19 @@ catch {
     $outcome = 'failed: ' + ((($_.Exception.Message -split '\r?\n') | Where-Object { $_.Trim() }) -join ' / ')
 }
 finally {
+    $watch.Stop()
+    # The ref's own ci\run-summary.ps1, where it has one: what the runner prints.
+    $summaryScript = Join-Path $repo 'ci\run-summary.ps1'
+    if ((Test-Path $out) -and (Test-Path $summaryScript)) {
+        try {
+            & $summaryScript -Id $id -Log (Join-Path $out 'focus.log') -Status $status -TrxDir (Join-Path $out 'trx') `
+                -Summary (Join-Path $out 'focus-summary.txt') -Csv (Join-Path $out 'test-timings.csv') `
+                -Seconds $watch.Elapsed.TotalSeconds
+        }
+        catch {
+            "the summary failed: $($_.Exception.Message)" | Out-File (Join-Path $out 'focus-summary.txt') -Encoding utf8
+        }
+    }
     if (Test-Path $out) {
         Compress-Archive -Path (Join-Path $out '*') -DestinationPath (Join-Path $repo "artifacts\focus-$id.zip") -Force
     }
