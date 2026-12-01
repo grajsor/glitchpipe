@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 166 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 182, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 168 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 184, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -109,7 +109,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The Forwards card updates a row in place when its state changes: with that row's Remove focused, the row turning `target refused` keeps the keyboard on the same Remove. Remove also disables itself while its removal runs (code only: UI Automation cannot order two clicks against the first removal's completion, so no test) | `A_forward_changing_state_keeps_the_keyboard_on_its_row` |
 | A saved session whose `forwards` holds a line twice shows two rows in the card (one `listening`, one `failed: …`), and the card still adds and closes after a refresh carrying the pair; opening it no longer closes the app | `A_forward_listed_twice_shows_two_rows` |
 | Select All in the tab menu selects the whole buffer, history and prompt, and Ctrl+Shift+C copies it from the first line to the last | `The_tab_menu_selects_all` |
-| `Ctrl`+click opens only absolute http(s) links (OSC 8 or plain text), never file/UNC/javascript/ms-*, a plain click selects, and a mouse-tracking program keeps its Ctrl+click | `LinkOpenerTests`, `Ctrl_click_opens_a_link_and_nothing_else` |
+| `Ctrl`+click opens only absolute http(s) links (OSC 8 or plain text), never file/UNC/javascript/ms-*, a plain click selects, a mouse-tracking program gets a `Ctrl`+click off a link, and a `Ctrl`+click on a link opens it even there | `LinkOpenerTests`, `Ctrl_click_opens_a_link_and_nothing_else` |
 | Find (`Ctrl+Shift+F` or the tab menu) shows a focused field, searches after the debounce, counts and steps matches with Enter/Shift+Enter, closes on Escape with no selection and gives the terminal the keyboard; the menu item opens it | `Find_highlights_steps_and_gives_the_keyboard_back`, `The_tab_menu_opens_find` |
 | Reset Screen and Scrollback empties the history, resets the character set and cursor mode, keeps the connection, says `screen reset`, and Up reaches the shell normally | `Reset_screen_and_scrollback_repairs_the_terminal`, `TerminalNativeTests.Ris_and_erase_scrollback_empty_the_history`, `TerminalBridgeTests.A_reset_is_never_inside_a_shown_chunk` |
 | Field and combo edges are `FieldLine` (`#626B7D`, 3.53:1 on `Input`, 3.12:1 on `Panel`) when unfocused and keep the focus colour when focused | `ThemeTests.FieldLine_meets_3_to_1`, `Field_edges_meet_non_text_contrast` |
@@ -261,6 +261,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Five tabs with `top`; a hidden tab keeps receiving output; vim survives switching; the server going away closes every tab readably; closing the window asks once with the count | **R** `Five_tabs_and_a_server_going_away` |
 | Double-click copies the word; a program that takes the mouse gets SGR reports | **R** `Double_click_and_shift_gestures_copy_the_selection` |
 | Copy and paste as SecureCRT: `Shift`+click, `Shift`+double-click and `Shift`+drag copy at once, split at the default delimiters (a quick double-click, its release already queued, does not swallow the next drag's release); a right press on the marked text copies it and clears the marker without pasting, a plain right-click pastes by default and not with the setting off, and `Shift`+right-click always pastes once nothing is selected; a multi-line paste opens the paste box, edited text is sent bracketed, Cancel sends nothing; the three settings are saved and apply at once (a space-only delimiter, plain right-click paste after the selection is cleared, multi-line sent straight) | `Copy_and_paste_work_like_securecrt` |
+| `Ctrl+Shift+V` with two lines opens the paste box with the keyboard: its window has the focus, `Paste` is pre-selected, Enter pastes once, and in the text Enter adds a line while `Ctrl+Enter` pastes the edited text | `The_paste_box_takes_the_keyboard` |
+| Escape closes the paste box by keyboard, sends nothing, and the terminal has the keyboard again | `Escape_cancels_the_paste_box_by_keyboard` |
 | Words end at the delimiters (whitespace always) | `TerminalBridgeTests.Words_split_at_the_delimiters` |
 | `Ctrl`+wheel zooms the font (a plain wheel does not) and the server gets the new grid | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | **R** `Cursor_blink_follows_the_windows_animation_setting` |
@@ -362,9 +364,6 @@ keep your own `known_hosts` untouched, start the exe with
       `Shift`+click and `Shift`+double-click copy instead of going to tmux.
       The first `Shift`+right-click with the marker still on screen clears
       it (the text is already copied) and sends nothing; the next pastes.
-- [ ] **The paste box by keyboard:** `Ctrl+Shift+V` with two lines on the
-      clipboard opens it at the top left; Enter adds a line, `Ctrl+Enter`
-      pastes, Escape cancels.
 - [ ] **Keyboard only:** Tab order through the form and the drawer (filter,
       tree, footer buttons), the Settings dialog and both sheets, Enter
       connects, focus goes into the terminal and back to the host field after
