@@ -829,7 +829,7 @@ public sealed class LayoutTests
             await AppDriver.WaitAsync(() => app.IsShown("EmptyState"), Short, "the empty state");
             double scale = Scale(app);
             Rect maximize = Bounds(app, "MaximizeButton");
-            Assert.AreEqual(32, maximize.Height / scale, 1, "the header is 32");
+            Assert.AreEqual(40, maximize.Height / scale, 1, "the header is 40, Windows Terminal's tab strip");
             double centre = maximize.Top + (maximize.Height / 2);
             foreach (string id in new[] { "NewTabButton", "TabMenuButton" })
             {
@@ -855,6 +855,13 @@ public sealed class LayoutTests
         {
             await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.IsShown("StatusReconnect"), Short, "the ended tab");
             double scale = Scale(app);
+            // The tab, shaped like Windows Terminal's: 32 high on the header's
+            // bottom edge (the title's 12 px font is checked by eye).
+            Rect header = Bounds(app, "MaximizeButton");
+            Rect tab = app.Pills()[0].Current.BoundingRectangle;
+            Assert.AreEqual(32, tab.Height / scale, 1, $"the tab is 32 high: {tab.Height / scale:0.#}");
+            Assert.AreEqual(header.Bottom, tab.Bottom, scale, $"the tab stands on the header's bottom edge: {tab} in {header}");
+
             Rect reconnect = Bounds(app, "StatusReconnect");
             Assert.IsTrue(reconnect.Height / scale <= 20, $"the bar's buttons fit 20: {reconnect.Height / scale:0.#}");
             Rect window = app.Window.Current.BoundingRectangle;

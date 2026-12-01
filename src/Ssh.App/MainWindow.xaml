@@ -24,7 +24,7 @@
         automation:AutomationProperties.Name="ssh">
 
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="26"
+        <shell:WindowChrome CaptionHeight="34"
                             ResizeBorderThickness="6"
                             CornerRadius="0"
                             GlassFrameThickness="0"
@@ -85,8 +85,6 @@
         <!-- ================================ header ================================ -->
         <Border Grid.Row="0"
                 Background="{StaticResource Panel}"
-                BorderBrush="{StaticResource Line}"
-                BorderThickness="0,0,0,1"
                 Padding="14,0,8,0"
                 MouseLeftButtonDown="Header_MouseLeftButtonDown">
             <Grid>
@@ -162,7 +160,7 @@
                       Grid.Column="2"
                       Margin="14,0,0,0"
                       ClipToBounds="True"
-                      VerticalAlignment="Center"
+                      VerticalAlignment="Stretch"
                       shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <StackPanel Orientation="Horizontal">
                         <!-- The pills scroll here once their titles are at the
@@ -182,8 +180,7 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Button Style="{StaticResource TabPill}"
-                                                Padding="4,3,12,3"
+                                        <Button Style="{StaticResource HeaderTab}"
                                                 ContextMenu="{DynamicResource TabMenu}"
                                                 shell:WindowChrome.IsHitTestVisibleInChrome="True"
                                                 Tag="{Binding View.IsActive, Converter={StaticResource OnOff}}"
@@ -238,6 +235,8 @@
 
                         <Button x:Name="NewTabButton"
                                 Style="{StaticResource TabPill}"
+                                Margin="4,0,0,0"
+                                VerticalAlignment="Center"
                                 shell:WindowChrome.IsHitTestVisibleInChrome="True"
                                 Content="+"
                                 ToolTip="new tab · Ctrl+Shift+T"

@@ -301,6 +301,51 @@
         </Setter>
     </Style>
 
+    <!-- A tab in the header, shaped like Windows Terminal's: 32 high on the
+         header's bottom edge, rounded on top, no border; the selected tab takes
+         the content's background, so it joins the terminal below it. The
+         title is the tab font at 12, Windows Terminal's tab size. -->
+    <Style x:Key="HeaderTab" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource Dim}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Height" Value="{StaticResource HeaderTabHeight}" />
+        <Setter Property="VerticalAlignment" Value="Bottom" />
+        <Setter Property="Padding" Value="10,0,8,0" />
+        <Setter Property="Margin" Value="0,0,2,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="Transparent"
+                            BorderThickness="1,1,1,0"
+                            CornerRadius="8,8,0,0"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource RowHover}" />
+                            <Setter Property="Foreground" Value="{StaticResource Fg}" />
+                        </Trigger>
+                        <Trigger Property="Tag" Value="on">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Bg}" />
+                            <Setter Property="Foreground" Value="{StaticResource Bright}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Acc}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- 16.1: the mark on a connected SSH tab. Quiet is a green checkmark, new
          output a blue exclamation point; the shapes differ too, so the state is
          not colour alone (DESIGNGUIDE 1). -->
@@ -438,11 +483,13 @@
     </Style>
 
     <!-- ===================== the bars (spec 9, stage 4) ===================== -->
-    <!-- The header is 32 (was 48; 38 in stage 4, then lower at the user's look) and the status line is a 20 row (was 24), each
-         about 20% lower; the buttons and fields on the status line get a
-         bar-sized class so they fit the row. -->
-    <sys:Double x:Key="HeaderHeight">32</sys:Double>
-    <GridLength x:Key="HeaderRowHeight">32</GridLength>
+    <!-- The header is 40, Windows Terminal's tab strip (was 48, then 38 and 32 in the
+         ui-redo), with 32 tabs on its bottom edge; the status line is a 20 row
+         (was 24); the buttons and fields on the status line get a bar-sized
+         class so they fit the row. -->
+    <sys:Double x:Key="HeaderHeight">40</sys:Double>
+    <GridLength x:Key="HeaderRowHeight">40</GridLength>
+    <sys:Double x:Key="HeaderTabHeight">32</sys:Double>
     <sys:Double x:Key="StatusBarHeight">20</sys:Double>
     <Thickness x:Key="StatusBarMargin">0,3,0,0</Thickness>
 

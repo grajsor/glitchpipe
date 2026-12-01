@@ -6754,7 +6754,7 @@ public sealed partial class AcceptanceTests
             bool shortText = title.Current.Name.Length <= 3;
 
             // A short title ("new") is narrower than the 40 DIP floor; it must
-            // only not be crushed. Bahnschrift Condensed draws it at 17.6 DIP.
+            // only not be crushed. Bahnschrift Condensed draws it at 17.6 DIP, Segoe UI 12 at about 21.
             Assert.IsTrue(
                 width >= (shortText ? 16 : 39),
                 $"{pills} tabs: pill title '{title.Current.Name}' is {width:0.0} DIP wide");

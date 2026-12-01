@@ -294,7 +294,7 @@ saving them.
 | interface font | Cascadia Mono (installed monospace families only) | – |
 | terminal font, size | Cascadia Mono, 10 pt (6–36) | font, size |
 | tab title | `name`, the saved session's name (also `user@host`, `user@name`, `host`); a tab you connected by typing a host shows `user@host` | – |
-| tab font, width | Bahnschrift, condensed: narrow, so more of each title fits (any installed font; the width where the font has it) | – |
+| tab font, width | Segoe UI, normal: Windows Terminal's tab font (any installed font, a narrow one fits more of each title; the width where the font has it) | – |
 | keepalive | 30 s (0 off, up to 3600) | keepalive |
 | compression | off | compression |
 | word delimiters | SecureCRT's: everything but letters, digits and `_` (**Default** puts them back); a space alone makes `pi5.lan:22/x-y` one word | – |
