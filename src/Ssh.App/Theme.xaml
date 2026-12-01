@@ -309,7 +309,7 @@
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
         <Setter Property="FontSize" Value="12" />
-        <Setter Property="Height" Value="{StaticResource HeaderTabHeight}" />
+        <Setter Property="Height" Value="32" />
         <Setter Property="VerticalAlignment" Value="Bottom" />
         <Setter Property="Padding" Value="10,0,8,0" />
         <Setter Property="Margin" Value="0,0,2,0" />
@@ -489,7 +489,6 @@
          class so they fit the row. -->
     <sys:Double x:Key="HeaderHeight">40</sys:Double>
     <GridLength x:Key="HeaderRowHeight">40</GridLength>
-    <sys:Double x:Key="HeaderTabHeight">32</sys:Double>
     <sys:Double x:Key="StatusBarHeight">20</sys:Double>
     <Thickness x:Key="StatusBarMargin">0,3,0,0</Thickness>
 
