@@ -702,6 +702,36 @@ public sealed class LayoutTests
     }
 
     [TestMethod]
+    public async Task Import_and_export_line_up()
+    {
+        await using AppDriver app = await StartAsync();
+        double scale = Scale(app);
+
+        await app.OpenImportAsync();
+        double importEdge = DialogValueEdgeX(app, "ImportSheet");
+        Assert.AreEqual(importEdge, Bounds(app, "ImportSourceCombo").Left, scale, "the import source starts at the value edge");
+        Assert.AreEqual(importEdge, Bounds(app, "ImportFolderField").Left, scale, "the import folder starts at the value edge");
+        Assert.AreEqual(Name, Bounds(app, "ImportSourceCombo").Width / scale, 1, "the source is a name field");
+        Assert.AreEqual(Choice, Bounds(app, "ImportFolderField").Width / scale, 1, "the folder is the form's folder class");
+        app.Invoke("ImportCancelButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("ImportSheet"), Short, "the import sheet closed");
+
+        await app.OpenExportAsync();
+        double exportEdge = DialogValueEdgeX(app, "ExportSheet");
+        Assert.AreEqual(exportEdge, Bounds(app, "ExportPasswordsCheck").Left, scale, "the export passwords box starts at the value edge");
+        Assert.AreEqual(exportEdge, Bounds(app, "ExportNote").Left, scale, "the export note starts at the value edge");
+        Toggle(app, "ExportPasswordsCheck");
+        await AppDriver.WaitAsync(() => app.IsShown("ExportPassphraseField"), Short, "the passphrase fields");
+        Assert.AreEqual(exportEdge, Bounds(app, "ExportPassphraseField").Left, scale, "the passphrase starts at the value edge");
+        Assert.AreEqual(Choice, Bounds(app, "ExportPassphraseField").Width / scale, 1, "the passphrase is a choice field");
+        Assert.AreEqual(Choice, Bounds(app, "ExportPassphraseAgainField").Width / scale, 1, "the repeat is a choice field");
+        Toggle(app, "ExportPasswordsCheck");
+    }
+
+    private static void Toggle(AppDriver app, string automationId) =>
+        ((TogglePattern)app.Get(automationId).GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+
+    [TestMethod]
     public async Task The_ssh_form_lines_up()
     {
         await using AppDriver app = await StartAsync();

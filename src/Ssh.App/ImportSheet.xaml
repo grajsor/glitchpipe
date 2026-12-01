@@ -8,6 +8,8 @@
              PreviewKeyDown="Sheet_PreviewKeyDown"
              automation:AutomationProperties.Name="Import"
              automation:AutomationProperties.AutomationId="ImportSheet">
+    <!-- PLAN.md 4.3, spec 6: the import sheet on the form's grid. Its frame is
+         the 1 px border and the 16 px padding DialogValueEdgeX counts. -->
     <Border Background="{StaticResource Panel}"
             BorderBrush="{StaticResource Line}"
             BorderThickness="1"
@@ -15,36 +17,39 @@
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <Grid Grid.Row="0" Margin="0,0,0,8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="IMPORT FROM" FontSize="12" Foreground="{StaticResource Dim}"
-                           VerticalAlignment="Center" Margin="0,0,8,0" />
-                <ComboBox x:Name="ImportSourceCombo" Grid.Column="1" MinWidth="200"
+            <TextBlock Grid.Row="0" Text="IMPORT" Style="{StaticResource SectionHeading}" Margin="0,0,0,8" />
+
+            <DockPanel Grid.Row="1" Style="{StaticResource FormRow}" LastChildFill="True">
+                <TextBlock Text="from" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
+                <ComboBox x:Name="ImportSourceCombo"
+                          Width="{StaticResource NameWidth}"
+                          HorizontalAlignment="Left"
                           SelectionChanged="ImportSourceCombo_SelectionChanged"
                           automation:AutomationProperties.Name="Import from"
                           automation:AutomationProperties.AutomationId="ImportSourceCombo" />
-                <Button x:Name="ImportBrowseButton" Grid.Column="2" Content="Browse…" Margin="8,0,0,0"
+                <Button x:Name="ImportBrowseButton"
+                        Content="Browse…"
+                        Margin="8,0,0,0"
                         Visibility="Collapsed"
                         Click="ImportBrowse_Click"
                         automation:AutomationProperties.Name="Browse import file"
                         automation:AutomationProperties.AutomationId="ImportBrowseButton" />
-                <TextBlock x:Name="ImportPathText" Grid.Column="3" Style="{StaticResource Status}"
-                           VerticalAlignment="Center" Margin="8,0,0,0" TextTrimming="CharacterEllipsis"
+                <TextBlock x:Name="ImportPathText"
+                           Style="{StaticResource Status}"
+                           VerticalAlignment="Center"
+                           Margin="8,0,0,0"
+                           TextTrimming="CharacterEllipsis"
                            automation:AutomationProperties.AutomationId="ImportPathText" />
-            </Grid>
+            </DockPanel>
 
-            <Border Grid.Row="1" Style="{StaticResource Card}">
+            <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,6,0,0">
                 <ListView x:Name="ImportList"
                           Style="{StaticResource SessionsList}"
                           ItemContainerStyle="{StaticResource SessionsListItem}"
@@ -74,47 +79,73 @@
                 </ListView>
             </Border>
 
-            <TextBlock x:Name="ImportGlobalNotes" Grid.Row="2" Style="{StaticResource Status}"
-                       Margin="0,6,0,0" TextWrapping="Wrap"
+            <TextBlock x:Name="ImportGlobalNotes"
+                       Grid.Row="3"
+                       Style="{StaticResource FieldNote}"
+                       Margin="144,6,0,0"
                        automation:AutomationProperties.AutomationId="ImportGlobalNotes" />
 
             <!-- An export file with passwords: they come in only with its passphrase. -->
-            <StackPanel x:Name="ImportPasswordsRow" Grid.Row="3" Orientation="Horizontal" Margin="0,8,0,0"
+            <StackPanel x:Name="ImportPasswordsRow"
+                        Grid.Row="4"
+                        Orientation="Horizontal"
+                        Margin="0,8,0,0"
                         Visibility="Collapsed">
-                <CheckBox x:Name="ImportPasswordsCheck" Content="import saved passwords" IsChecked="True"
-                          VerticalAlignment="Center" Margin="0,0,12,0"
-                          Checked="ImportPasswordsCheck_Changed" Unchecked="ImportPasswordsCheck_Changed"
+                <CheckBox x:Name="ImportPasswordsCheck"
+                          Style="{StaticResource FormCheck}"
+                          Content="import saved passwords"
+                          IsChecked="True"
+                          VerticalAlignment="Center"
+                          Checked="ImportPasswordsCheck_Changed"
+                          Unchecked="ImportPasswordsCheck_Changed"
                           automation:AutomationProperties.Name="Import saved passwords"
                           automation:AutomationProperties.AutomationId="ImportPasswordsCheck" />
-                <TextBlock Text="passphrase" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                <PasswordBox x:Name="ImportPassphraseField" Width="240"
+                <TextBlock Text="passphrase"
+                           Style="{StaticResource FieldLabel}"
+                           VerticalAlignment="Center"
+                           Margin="12,0,8,0" />
+                <PasswordBox x:Name="ImportPassphraseField"
+                             Width="{StaticResource ChoiceWidth}"
+                             VerticalAlignment="Center"
                              automation:AutomationProperties.Name="Passphrase of the export file"
                              automation:AutomationProperties.AutomationId="ImportPassphraseField" />
             </StackPanel>
 
-            <Grid Grid.Row="4" Margin="0,8,0,0">
+            <Grid Grid.Row="5" Margin="0,8,0,0">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="{StaticResource LabelColumnWidth}" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="240" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="folder" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                <TextBox x:Name="ImportFolderField" Grid.Column="1"
+                <TextBlock Text="folder" Style="{StaticResource FormLabel}" VerticalAlignment="Center" />
+                <TextBox x:Name="ImportFolderField"
+                         Grid.Column="1"
+                         Width="{StaticResource ChoiceWidth}"
+                         HorizontalAlignment="Left"
                          Text="ssh config"
                          ToolTip="the folder for imported sessions that come without one"
                          TextChanged="ImportFolderField_TextChanged"
                          automation:AutomationProperties.Name="Import folder"
                          automation:AutomationProperties.AutomationId="ImportFolderField" />
-                <TextBlock x:Name="ImportMessage" Grid.Column="2" Style="{StaticResource Message}"
-                           Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="12,0,0,0"
+                <TextBlock x:Name="ImportMessage"
+                           Grid.Column="2"
+                           Style="{StaticResource Message}"
+                           Foreground="{StaticResource Dim}"
+                           VerticalAlignment="Center"
+                           Margin="12,0,0,0"
                            automation:AutomationProperties.AutomationId="ImportMessage" automation:AutomationProperties.LiveSetting="Polite" />
-                <Button x:Name="ImportCancelButton" Grid.Column="3" Content="Cancel" Margin="0,0,8,0"
+                <Button x:Name="ImportCancelButton"
+                        Grid.Column="3"
+                        Content="Cancel"
+                        Margin="0,0,8,0"
                         Click="ImportCancel_Click"
                         automation:AutomationProperties.Name="Cancel import"
                         automation:AutomationProperties.AutomationId="ImportCancelButton" />
-                <Button x:Name="ImportSessionsButton" Grid.Column="4" Content="Import 0 sessions"
+                <Button x:Name="ImportSessionsButton"
+                        Grid.Column="4"
+                        Content="Import 0 sessions"
                         Click="ImportSessions_Click"
                         automation:AutomationProperties.Name="Import sessions"
                         automation:AutomationProperties.AutomationId="ImportSessionsButton" />
