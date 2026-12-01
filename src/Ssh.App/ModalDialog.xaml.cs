@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Input;
@@ -9,32 +10,40 @@ using System.Windows.Threading;
 namespace Ssh.App;
 
 /// <summary>
-/// The connection form as its own modal window (UI redo design 10). The form
-/// is the tab's existing <c>ConnectScreen</c>, re-parented in while the dialog
-/// is open, so every field and handler keeps working; the main window is
-/// disabled while it shows (not ShowDialog, which would nest a message loop
-/// under the connect flow's async code).
+/// A modal window over the main window (UI redo design 10): the connection form,
+/// or any other form-like page such as Settings. Its content is a live element
+/// re-parented in while the dialog is open, so every field and handler keeps
+/// working; the main window is disabled while it shows (not ShowDialog, which
+/// would nest a message loop under the connect flow's async code). The caller
+/// names the window's automation ids: <c>Id</c>, <c>IdTitle</c> and
+/// <c>IdClose</c>.
 /// </summary>
-public partial class ConnectDialog : Window
+public partial class ModalDialog : Window
 {
     private readonly Window _owner;
-    private readonly FrameworkElement _form;
-    private string _formTitle;
+    private readonly FrameworkElement _content;
+    private string _contentTitle;
     private FrameworkElement? _page;
     private bool _closingForm;
 
-    public ConnectDialog(Window owner, FrameworkElement form, string title)
+    public ModalDialog(Window owner, FrameworkElement content, string title, string automationId)
     {
         ArgumentNullException.ThrowIfNull(owner);
-        ArgumentNullException.ThrowIfNull(form);
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(automationId);
         InitializeComponent();
         _owner = owner;
-        _form = form;
-        _formTitle = title;
+        _content = content;
+        _contentTitle = title;
         Owner = owner;
         Width = FormMetrics.Width;
         TitleText.Text = title;
-        FormHost.Content = form;
+        AutomationProperties.SetName(this, title);
+        AutomationProperties.SetAutomationId(this, automationId);
+        AutomationProperties.SetAutomationId(TitleText, automationId + "Title");
+        AutomationProperties.SetAutomationId(CloseButton, automationId + "Close");
+        ContentHost.Content = content;
         owner.SizeChanged += OnOwnerChanged;
         owner.LocationChanged += OnOwnerChanged;
         Loaded += (_, _) =>
@@ -54,7 +63,7 @@ public partial class ConnectDialog : Window
     /// <summary>The form's title changed while the dialog is open.</summary>
     public void SetTitle(string title)
     {
-        _formTitle = title;
+        _contentTitle = title;
         if (_page is null)
         {
             TitleText.Text = title;
@@ -66,7 +75,7 @@ public partial class ConnectDialog : Window
     {
         ArgumentNullException.ThrowIfNull(page);
         _page = page;
-        FormHost.Content = page;
+        ContentHost.Content = page;
         TitleText.Text = title;
         UpdateHeight();
         Center();
@@ -81,8 +90,8 @@ public partial class ConnectDialog : Window
         }
 
         _page = null;
-        FormHost.Content = _form;
-        TitleText.Text = _formTitle;
+        ContentHost.Content = _content;
+        TitleText.Text = _contentTitle;
         UpdateHeight();
         Center();
         Activate();
@@ -151,7 +160,7 @@ public partial class ConnectDialog : Window
         _owner.SizeChanged -= OnOwnerChanged;
         _owner.LocationChanged -= OnOwnerChanged;
         _page = null;
-        FormHost.Content = null;
+        ContentHost.Content = null;
         _owner.IsEnabled = true;
         _owner.Activate();
         Close();
@@ -217,8 +226,15 @@ public partial class ConnectDialog : Window
         // The form's own scroller must get a finite height under SizeToContent,
         // so a tall form scrolls inside the window rather than growing it.
         const double caption = 36;
-        const double verticalPadding = 12 + 16 + 2; // FormHost margins and the 1 px border
-        FormHost.MaxHeight = Math.Max(0, ownerHeight - 48 - caption - verticalPadding);
+        const double verticalPadding = 12 + 16 + 2; // ContentHost margins and the 1 px border
+        ContentHost.MaxHeight = Math.Max(0, ownerHeight - 48 - caption - verticalPadding);
+
+        // A page that sizes its own scroller from its MaxHeight (SettingsPage.FitForm) reads this.
+        _content.MaxHeight = ContentHost.MaxHeight;
+        if (_page is not null)
+        {
+            _page.MaxHeight = ContentHost.MaxHeight;
+        }
     }
 
     /// <summary>Centres the form over the owner, which it follows on resize and move.</summary>

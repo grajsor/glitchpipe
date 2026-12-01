@@ -20,7 +20,7 @@ public partial class MainWindow : Window
 
     private readonly Overlay _drawer;
     private readonly SessionDrawer _drawerContent;
-    private Overlay? _settingsCard;
+    private ModalDialog? _settingsDialog;
     private Overlay? _forwardsCard;
     private ForwardsCard? _forwardsContent;
     private SettingsPage? _settingsContent;
@@ -151,7 +151,6 @@ public partial class MainWindow : Window
             return;
         }
 
-        _settingsCard?.Close();
         _drawerContent.Reload();
         _drawer.Open();
         SetDrawerOpen(true);
@@ -662,7 +661,6 @@ public partial class MainWindow : Window
     private void SelectTab(SessionView view)
     {
         CloseDrawer();
-        _settingsCard?.Close();
         _forwardsCard?.Close();
         foreach (SessionView tab in Tabs)
         {
@@ -1047,30 +1045,7 @@ public partial class MainWindow : Window
         return closed.Task;
     }
 
-    private void EnsureSettings()
-    {
-        if (_settingsCard is not null)
-        {
-            return;
-        }
 
-        var content = new SettingsPage();
-        var card = new Overlay(this, ContentArea, content, OverlayKind.Card) { Shortcuts = HandleAppKey };
-        card.Closed += OnOverlayClosed;
-        card.Closed += () => RememberCloseReason(card);
-        content.CloseRequested += () => card.Close();
-        content.Saved += () =>
-        {
-            foreach (SessionView tab in Tabs)
-            {
-                tab.SettingsChanged();
-            }
-
-            RequestStripLayout();
-        };
-        _settingsContent = content;
-        _settingsCard = card;
-    }
 
     private void EnsureImport()
     {
@@ -1104,19 +1079,52 @@ public partial class MainWindow : Window
         _exportSheet = sheet;
     }
 
+    /// <summary>
+    /// The drawer's ⚙: Settings in the same modal window as the connection form
+    /// (spec 6 and 10), the main window taking no input while it shows.
+    /// </summary>
     private void OpenSettings()
     {
-        _openingOverlay = true;
-        try
+        if (_settingsDialog is { } already)
         {
-            CloseDrawer();
-            EnsureSettings();
-            _settingsCard!.Open();
-            _settingsContent!.Open();
+            already.Activate();
+            return;
         }
-        finally
+
+        CloseDrawer();
+        var content = new SettingsPage();
+        content.Saved += () =>
         {
-            _openingOverlay = false;
+            foreach (SessionView tab in Tabs)
+            {
+                tab.SettingsChanged();
+            }
+
+            RequestStripLayout();
+        };
+        var dialog = new ModalDialog(this, content, "settings", "SettingsDialog");
+        content.CloseRequested += dialog.RequestCancel;
+        dialog.Cancelled += () => CloseSettings(dialog);
+        _settingsDialog = dialog;
+        _settingsContent = content;
+        dialog.ShowOver();
+        content.Open();
+    }
+
+    /// <summary>Closes Settings without saving; the keyboard goes back to the active terminal.</summary>
+    private void CloseSettings(ModalDialog dialog)
+    {
+        if (!ReferenceEquals(_settingsDialog, dialog))
+        {
+            return;
+        }
+
+        _settingsDialog = null;
+        _settingsContent = null;
+        dialog.CloseForm();
+        if (WindowState != WindowState.Minimized && IsActive)
+        {
+            _active?.RefreshFocus();
         }
     }
 
@@ -1515,7 +1523,11 @@ public partial class MainWindow : Window
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         CloseDrawer();
-        _settingsCard?.Close();
+        if (_settingsDialog is { } settings)
+        {
+            CloseSettings(settings);
+        }
+
         _forwardsCard?.Close();
         _pendingView?.HideForm();
         int connected = Tabs.Count(tab => tab.IsConnected);

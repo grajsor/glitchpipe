@@ -1345,16 +1345,16 @@ public sealed partial class AcceptanceTests
                 RestoreClipboard(clipboard);
             }
 
-            await app.OpenSettingsAsync();
+            await OpenForwardsCardAsync(app);
             await Task.Delay(2000);
             Assert.IsTrue(
-                app.IsShown("SettingsCard"),
-                $"the settings card closed after a terminal double-click; last overlay close: {app.LastOverlayCloseReason()}");
+                app.IsShown("ForwardsCard"),
+                $"the card closed after a terminal double-click; last overlay close: {app.LastOverlayCloseReason()}");
 
             // A press made after it opened is not queued: it still light-dismisses
             // the card, as a user's click must.
             await page.ClickAsync(x, y);
-            await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close on a press in the terminal");
+            await AppDriver.WaitAsync(() => !app.IsShown("ForwardsCard"), Short, "the card to close on a press in the terminal");
             StringAssert.Contains(app.LastOverlayCloseReason(), "press in the terminal");
         }
     }
@@ -1381,24 +1381,27 @@ public sealed partial class AcceptanceTests
             // The control's own pick for the double-click has long arrived: a
             // later open must not need a timing window to survive it.
             await Task.Delay(2000);
-            await app.OpenSettingsAsync();
+            await OpenForwardsCardAsync(app);
             await Task.Delay(2000);
             Assert.IsTrue(
-                app.IsShown("SettingsCard"),
-                $"the settings card closed after a delayed open; last overlay close: {app.LastOverlayCloseReason()}");
+                app.IsShown("ForwardsCard"),
+                $"the card closed after a delayed open; last overlay close: {app.LastOverlayCloseReason()}");
         }
     }
 
     [TestMethod]
     public async Task A_click_in_the_window_outside_a_card_closes_it()
     {
-        await using AppDriver app = await StartAsync();
-        await app.OpenSettingsAsync();
-        await Task.Delay(1000);
-        var main = new IntPtr(app.Window.Current.NativeWindowHandle);
-        await AppDriver.PostClickAsync(main, app.Get("TabStrip"));
-        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the card to close on a window click");
-        StringAssert.Contains(app.LastOverlayCloseReason(), "press in the window");
+        (AppDriver app, Term _) = await ConnectedAsync();
+        await using (app)
+        {
+            await OpenForwardsCardAsync(app);
+            await Task.Delay(1000);
+            var main = new IntPtr(app.Window.Current.NativeWindowHandle);
+            await AppDriver.PostClickAsync(main, app.Get("TabStrip"));
+            await AppDriver.WaitAsync(() => !app.IsShown("ForwardsCard"), Short, "the card to close on a window click");
+            StringAssert.Contains(app.LastOverlayCloseReason(), "press in the window");
+        }
     }
 
     [TestMethod]

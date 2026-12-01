@@ -598,6 +598,69 @@ public sealed class LayoutTests
     }
 
     [TestMethod]
+    public async Task Settings_is_a_dialog_over_the_window()
+    {
+        await using AppDriver app = await StartAsync();
+        await app.OpenSettingsAsync();
+
+        AutomationElement dialog = app.Get("SettingsDialog");
+        Assert.AreEqual("settings", app.Text("SettingsDialogTitle"), "the dialog's title");
+        double scale = Scale(app);
+        Rect bounds = dialog.Current.BoundingRectangle;
+        Rect main = app.Window.Current.BoundingRectangle;
+        Assert.AreEqual(Dialog, bounds.Width / scale, 2, "the dialog is the dialog's width");
+        Assert.AreEqual(main.Left + (main.Width / 2), bounds.Left + (bounds.Width / 2), 2 * scale, "centred on the main window");
+        Assert.IsTrue(bounds.Top >= main.Top && bounds.Bottom <= main.Bottom, $"the dialog is inside the main window: {bounds} in {main}");
+        Assert.IsFalse(app.Window.Current.IsEnabled, "the main window takes no input");
+
+        // Escape closes without saving: the value set here is not there next time.
+        string keepAlive = app.Value("KeepAliveDefaultField");
+        app.SetValue("KeepAliveDefaultField", "45");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("SettingsDialog") is null, Short, "Escape closes Settings");
+        await app.OpenSettingsAsync();
+        Assert.AreEqual(keepAlive, app.Value("KeepAliveDefaultField"), "Escape does not save");
+
+        // A click on the disabled main window must not reach it, so the modal stays.
+        var window = new IntPtr(app.Window.Current.NativeWindowHandle);
+        await AppDriver.PostClickAsync(window, app.Get("TabStrip"));
+        await Task.Delay(1000); // the negative window: a press must not close a modal
+        Assert.IsTrue(app.IsShown("SettingsCard"), "a click in the main window leaves Settings open");
+    }
+
+    [TestMethod]
+    public async Task The_settings_form_lines_up()
+    {
+        await using AppDriver app = await StartAsync();
+        await app.OpenSettingsAsync();
+
+        AssertStartsAtValueEdge(
+            app,
+            "SettingsDialog",
+            "InterfaceFontCombo", "TerminalFontCombo", "TabTitleCombo", "TabFontCombo", "KeepAliveDefaultField",
+            "CompressionDefaultCombo", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
+            "EditMultiLinePasteCheck", "ScrollbackLinesField", "ScrollToBottomOnInputCheck", "AgentForwardingCheck");
+        AssertSameWidth(app, Name, "InterfaceFontCombo");
+        AssertSameWidth(app, Choice, "TabTitleCombo", "TabFontWidthCombo", "CompressionDefaultCombo");
+        AssertSameWidth(app, Number, "TerminalFontSizeField", "KeepAliveDefaultField", "ClickDriftField", "ScrollbackLinesField");
+
+        double scale = Scale(app);
+        double right = DialogValueEdgeX(app, "SettingsDialog") + (ValueColumn * scale);
+        foreach (string id in new[] { "TerminalFontSizeField", "TabFontWidthCombo", "DefaultDelimitersButton" })
+        {
+            Assert.AreEqual(right, Bounds(app, id).Right, scale, $"{id} ends at the value edge");
+        }
+
+        Assert.AreEqual(
+            CheckRow * scale,
+            Bounds(app, "EditMultiLinePasteCheck").Top - Bounds(app, "RightClickPastesCheck").Top,
+            scale,
+            "the two copy checkboxes are a checkbox row apart");
+        // Settings has nine labels (the inline size/width sit right of the edge).
+        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "InterfaceFontCombo", minLabels: 9);
+    }
+
+    [TestMethod]
     public async Task The_ssh_form_lines_up()
     {
         await using AppDriver app = await StartAsync();
@@ -800,12 +863,13 @@ public sealed class LayoutTests
     internal static double Scale(AppDriver app) =>
         GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
 
-    /// <summary>The value edge, in device pixels: the left of the user field.</summary>
-    internal static double ValueEdgeX(AppDriver app) => Bounds(app, "UserField").Left;
+    internal static void AssertStartsAtValueEdge(AppDriver app, params string[] ids) =>
+        AssertStartsAtValueEdge(app, "ConnectDialog", ids);
 
-    internal static void AssertStartsAtValueEdge(AppDriver app, params string[] ids)
+    /// <summary>Every value of a dialog's form starts at that dialog's value edge.</summary>
+    internal static void AssertStartsAtValueEdge(AppDriver app, string dialogId, params string[] ids)
     {
-        double edge = ValueEdgeX(app);
+        double edge = DialogValueEdgeX(app, dialogId);
         double tolerance = Scale(app);
         string[] off = [.. ids
             .Select(id => (id, left: Bounds(app, id).Left))
@@ -831,11 +895,11 @@ public sealed class LayoutTests
     /// run past the value edge. A TextBlock that overflows its width reports
     /// its text's full extent, so the second check sees an overflow directly.
     /// </summary>
-    internal static void AssertLabelsNotClipped(AppDriver app, string font)
+    internal static void AssertLabelsNotClipped(AppDriver app, string font, string dialogId = "ConnectDialog", string firstField = "FormName", int minLabels = 10)
     {
-        double edge = ValueEdgeX(app);
+        double edge = DialogValueEdgeX(app, dialogId);
         double scale = Scale(app);
-        AutomationElement scroller = FormScroller(app);
+        AutomationElement scroller = FormScroller(app, firstField);
         var typeface = new Typeface(new FontFamily(font), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         var clipped = new List<string>();
         var measured = new List<string>();
@@ -862,14 +926,14 @@ public sealed class LayoutTests
             }
         }
 
-        Assert.IsTrue(measured.Count >= 10, $"the form's labels were measured: {string.Join(", ", measured)}");
+        Assert.IsTrue(measured.Count >= minLabels, $"the form's labels were measured: {string.Join(", ", measured)}");
         Assert.AreEqual(0, clipped.Count, $"no label is clipped: {string.Join(", ", clipped)}");
     }
 
-    /// <summary>The connect form's scroll area: the first ancestor of FormName that scrolls vertically.</summary>
-    internal static AutomationElement FormScroller(AppDriver app)
+    /// <summary>A dialog form's scroll area: the first ancestor of its first field that scrolls vertically.</summary>
+    internal static AutomationElement FormScroller(AppDriver app, string firstField = "FormName")
     {
-        AutomationElement? current = app.Get("FormName");
+        AutomationElement? current = app.Get(firstField);
         while (current is not null)
         {
             if (current.GetCurrentPropertyValue(AutomationElement.IsScrollPatternAvailableProperty) is true &&

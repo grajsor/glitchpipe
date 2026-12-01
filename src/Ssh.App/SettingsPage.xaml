@@ -9,305 +9,244 @@
              automation:AutomationProperties.Name="Settings"
              automation:AutomationProperties.AutomationId="SettingsCard">
     <!-- PLAN.md 5: app-wide settings; every session that says "default" uses them.
-         One 128 px label column; values start at the same edge in every section;
-         paired fields (font/size, tab font/width) share fixed sub-columns. -->
-    <Border Style="{StaticResource Card}" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="16,12">
-        <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-            <TextBlock x:Name="TitleText" Grid.Row="0" Text="settings" Foreground="{StaticResource Bright}" Margin="0,0,0,2" />
-            <ScrollViewer x:Name="FormScroll"
-                          Grid.Row="1"
-                          VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled"
-                          automation:AutomationProperties.Name="Settings form"
-                          automation:AutomationProperties.AutomationId="FormScroll">
-                <StackPanel>
+         The page is the body of the Settings dialog (spec 6, 10): the dialog has
+         the title and the frame, so the page is the form's 144 + 500 grid and the
+         footer, on the form's styles. -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <ScrollViewer x:Name="FormScroll"
+                      Grid.Row="0"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      automation:AutomationProperties.Name="Settings form"
+                      automation:AutomationProperties.AutomationId="FormScroll">
+            <StackPanel MaxWidth="{StaticResource FormGridWidth}" HorizontalAlignment="Left" Margin="0,0,0,12">
 
-                    <TextBlock Text="FONTS AND TABS" Style="{StaticResource SectionHeading}" />
-                    <Grid>
+                <TextBlock Text="FONTS AND TABS" Style="{StaticResource SectionHeading}" />
+                <DockPanel Style="{StaticResource FormRow}">
+                    <TextBlock Text="interface font" Style="{StaticResource FormLabel}" />
+                    <ComboBox x:Name="InterfaceFontCombo"
+                              Width="{StaticResource NameWidth}"
+                              HorizontalAlignment="Left"
+                              automation:AutomationProperties.Name="Interface font"
+                              automation:AutomationProperties.AutomationId="InterfaceFontCombo" />
+                </DockPanel>
+                <DockPanel Style="{StaticResource FormRow}">
+                    <TextBlock Text="terminal font" Style="{StaticResource FormLabel}" />
+                    <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="144" />
-                            <ColumnDefinition Width="430" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <TextBlock Grid.Row="0" Text="interface font" Style="{StaticResource FormLabel}" />
-                        <ComboBox x:Name="InterfaceFontCombo"
-                                  Grid.Row="0"
-                                  Grid.Column="1"
-                                  Width="240"
-                                  Margin="0,3"
-                                  HorizontalAlignment="Left"
-                                  automation:AutomationProperties.Name="Interface font"
-                                  automation:AutomationProperties.AutomationId="InterfaceFontCombo" />
-
-                        <TextBlock Grid.Row="1" Text="terminal font" Style="{StaticResource FormLabel}" />
-                        <Grid Grid.Row="1" Grid.Column="1" Margin="0,3">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="240" />
-                                <ColumnDefinition Width="16" />
-                                <ColumnDefinition Width="44" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ComboBox x:Name="TerminalFontCombo"
-                                      ToolTip="every session whose font is default"
-                                      automation:AutomationProperties.Name="Default terminal font"
-                                      automation:AutomationProperties.AutomationId="TerminalFontCombo" />
-                            <TextBlock Grid.Column="2" Text="size" Style="{StaticResource FieldLabel}" />
-                            <TextBox x:Name="TerminalFontSizeField"
-                                     Grid.Column="3"
-                                     Width="72"
-                                     ToolTip="points"
-                                     automation:AutomationProperties.Name="Default terminal font size"
-                                     automation:AutomationProperties.AutomationId="TerminalFontSizeField" />
-                        </Grid>
-
-                        <TextBlock Grid.Row="2" Text="tab title" Style="{StaticResource FormLabel}" />
-                        <ComboBox x:Name="TabTitleCombo"
-                                  Grid.Row="2"
-                                  Grid.Column="1"
-                                  Width="160"
-                                  Margin="0,3"
-                                  HorizontalAlignment="Left"
-                                  ToolTip="what a tab says; a tab with no saved session shows user@host"
-                                  automation:AutomationProperties.Name="Tab title"
-                                  automation:AutomationProperties.AutomationId="TabTitleCombo">
-                            <ComboBoxItem Content="user@host" />
-                            <ComboBoxItem Content="user@name" />
-                            <ComboBoxItem Content="name" />
-                            <ComboBoxItem Content="host" />
-                        </ComboBox>
-
-                        <TextBlock Grid.Row="3" Text="tab font" Style="{StaticResource FormLabel}" />
-                        <Grid Grid.Row="3" Grid.Column="1" Margin="0,3">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="240" />
-                                <ColumnDefinition Width="16" />
-                                <ColumnDefinition Width="44" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ComboBox x:Name="TabFontCombo"
-                                      ToolTip="any installed font: a narrow one fits more of each title"
-                                      automation:AutomationProperties.Name="Tab font"
-                                      automation:AutomationProperties.AutomationId="TabFontCombo" />
-                            <TextBlock Grid.Column="2" Text="width" Style="{StaticResource FieldLabel}" />
-                            <ComboBox x:Name="TabFontWidthCombo"
-                                      Grid.Column="3"
-                                      Width="130"
-                                      ToolTip="where the font has it"
-                                      automation:AutomationProperties.Name="Tab font width"
-                                      automation:AutomationProperties.AutomationId="TabFontWidthCombo">
-                                <ComboBoxItem Content="normal" />
-                                <ComboBoxItem Content="semi-condensed" />
-                                <ComboBoxItem Content="condensed" />
-                            </ComboBox>
-                        </Grid>
-                    </Grid>
-
-                    <TextBlock Text="CONNECTION" Style="{StaticResource SectionHeading}" />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="144" />
-                            <ColumnDefinition Width="430" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <TextBlock Grid.Row="0" Text="keepalive" Style="{StaticResource FormLabel}" />
-                        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Margin="0,3">
-                            <TextBox x:Name="KeepAliveDefaultField"
-                                     Width="72"
-                                     ToolTip="seconds between keepalives for every session whose keepalive is empty; 0 is off"
-                                     automation:AutomationProperties.Name="Default keepalive seconds"
-                                     automation:AutomationProperties.AutomationId="KeepAliveDefaultField" />
-                            <TextBlock Text="seconds, 0 off" Style="{StaticResource Status}" VerticalAlignment="Center" Margin="10,0,0,0" />
-                        </StackPanel>
-
-                        <TextBlock Grid.Row="1" Text="compression" Style="{StaticResource FormLabel}" />
-                        <ComboBox x:Name="CompressionDefaultCombo"
-                                  Grid.Row="1"
-                                  Grid.Column="1"
-                                  Width="160"
-                                  Margin="0,3"
-                                  HorizontalAlignment="Left"
-                                  ToolTip="for every session whose compression is default"
-                                  automation:AutomationProperties.Name="Default compression"
-                                  automation:AutomationProperties.AutomationId="CompressionDefaultCombo">
-                            <ComboBoxItem Content="off" />
-                            <ComboBoxItem Content="zlib" />
-                        </ComboBox>
-                    </Grid>
-
-                    <!-- PLAN.md 6: copy and paste, as SecureCRT. -->
-                    <TextBlock Text="COPY AND PASTE" Style="{StaticResource SectionHeading}" />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="144" />
-                            <ColumnDefinition Width="430" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <TextBlock Grid.Row="0" Text="word delimiters" Style="{StaticResource FormLabel}" />
-                        <Grid Grid.Row="0" Grid.Column="1" Margin="0,3">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBox x:Name="WordDelimitersField"
-                                     ToolTip="characters that end a word for double-click and Shift+click; spaces always do"
-                                     automation:AutomationProperties.Name="Word delimiters"
-                                     automation:AutomationProperties.AutomationId="WordDelimitersField" />
-                            <Button Grid.Column="1"
-                                    Content="Default"
-                                    Margin="8,0,0,0"
-                                    VerticalAlignment="Center"
-                                    Click="DefaultDelimiters_Click"
-                                    ToolTip="every character but letters, digits and _, as SecureCRT"
-                                    automation:AutomationProperties.Name="Default word delimiters"
-                                    automation:AutomationProperties.AutomationId="DefaultDelimitersButton" />
-                        </Grid>
-
-                        <TextBlock Grid.Row="1" Text="click drift" Style="{StaticResource FormLabel}" />
-                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,3">
-                            <TextBox x:Name="ClickDriftField"
-                                     Width="72"
-                                     ToolTip="pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; more is a drag"
-                                     automation:AutomationProperties.Name="Click drift pixels"
-                                     automation:AutomationProperties.AutomationId="ClickDriftField" />
-                            <TextBlock Text="pixels" Style="{StaticResource Status}" VerticalAlignment="Center" Margin="10,0,0,0" />
-                        </StackPanel>
-
-                        <CheckBox x:Name="RightClickPastesCheck"
-                                  Grid.Row="2"
-                                  Grid.Column="1"
-                                  Margin="0,8,0,0"
-                                  Content="right-click pastes (Shift+right-click always does)"
-                                  automation:AutomationProperties.AutomationId="RightClickPastesCheck" />
-
-                        <CheckBox x:Name="EditMultiLinePasteCheck"
-                                  Grid.Row="3"
-                                  Grid.Column="1"
-                                  Margin="0,8,0,0"
-                                  Content="edit a paste with line breaks before it is sent"
-                                  automation:AutomationProperties.AutomationId="EditMultiLinePasteCheck" />
-                    </Grid>
-
-                    <TextBlock Text="SCROLLBACK" Style="{StaticResource SectionHeading}" />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="144" />
-                            <ColumnDefinition Width="430" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="scrollback lines" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,8,0,0" />
-                        <StackPanel Grid.Column="1" Margin="0,3">
-                            <TextBox x:Name="ScrollbackLinesField"
-                                     Width="96"
-                                     HorizontalAlignment="Left"
-                                     ToolTip="history kept by terminals created after this is saved"
-                                     automation:AutomationProperties.Name="Scrollback lines"
-                                     automation:AutomationProperties.AutomationId="ScrollbackLinesField" />
-                            <TextBlock Foreground="{StaticResource Dim}"
-                                       FontSize="11"
-                                       MaxWidth="430"
-                                       TextWrapping="Wrap"
-                                       Margin="0,4,0,0">applies to new tabs<LineBreak />about 70 MB at 10,000 lines, 110 MB at 32,000</TextBlock>
-                            <CheckBox x:Name="ScrollToBottomOnInputCheck"
-                                      Margin="0,8,0,0"
-                                      Content="scroll to the bottom when I type or paste"
-                                      automation:AutomationProperties.AutomationId="ScrollToBottomOnInputCheck" />
-                        </StackPanel>
-                    </Grid>
-
-                    <TextBlock Text="AGENT FORWARDING" Style="{StaticResource SectionHeading}" />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="144" />
-                            <ColumnDefinition Width="430" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="1" Margin="0,3">
-                            <CheckBox x:Name="AgentForwardingCheck"
-                                      Content="Allow agent forwarding"
-                                      automation:AutomationProperties.AutomationId="AgentForwardingCheck" />
-                            <TextBlock Text="a server you forward to can sign with your agent's keys"
-                                       Foreground="{StaticResource Dim}"
-                                       FontSize="11"
-                                       TextWrapping="Wrap"
-                                       Margin="17,4,0,0" />
-                        </StackPanel>
-                    </Grid>
-
-                </StackPanel>
-            </ScrollViewer>
-            <Border x:Name="FooterBar"
-                    Grid.Row="2"
-                    BorderBrush="{StaticResource Line}"
-                    BorderThickness="0,1,0,0"
-                    Margin="0,16,0,0"
-                    Padding="0,12,0,0">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <TextBlock x:Name="SettingsMessage"
-                               Grid.Row="0"
-                               Style="{StaticResource Message}"
-                               VerticalAlignment="Center"
-                               MinHeight="18"
-                               Margin="0,0,0,8"
-                               automation:AutomationProperties.AutomationId="SettingsMessage" automation:AutomationProperties.LiveSetting="Polite" />
-                    <Grid Grid.Row="1">
-                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ComboBox x:Name="TerminalFontCombo"
+                                  ToolTip="every session whose font is default"
+                                  automation:AutomationProperties.Name="Default terminal font"
+                                  automation:AutomationProperties.AutomationId="TerminalFontCombo" />
+                        <TextBlock Grid.Column="1" Text="size" Style="{StaticResource FieldLabel}" Margin="12,0,8,0" />
+                        <TextBox x:Name="TerminalFontSizeField"
+                                 Grid.Column="2"
+                                 Width="{StaticResource NumberWidth}"
+                                 ToolTip="points"
+                                 automation:AutomationProperties.Name="Default terminal font size"
+                                 automation:AutomationProperties.AutomationId="TerminalFontSizeField" />
+                    </Grid>
+                </DockPanel>
+                <DockPanel Style="{StaticResource FormRow}">
+                    <TextBlock Text="tab title" Style="{StaticResource FormLabel}" />
+                    <ComboBox x:Name="TabTitleCombo"
+                              Width="{StaticResource ChoiceWidth}"
+                              HorizontalAlignment="Left"
+                              ToolTip="what a tab says; a tab with no saved session shows user@host"
+                              automation:AutomationProperties.Name="Tab title"
+                              automation:AutomationProperties.AutomationId="TabTitleCombo">
+                        <ComboBoxItem Content="user@host" />
+                        <ComboBoxItem Content="user@name" />
+                        <ComboBoxItem Content="name" />
+                        <ComboBoxItem Content="host" />
+                    </ComboBox>
+                </DockPanel>
+                <DockPanel Style="{StaticResource FormRow}">
+                    <TextBlock Text="tab font" Style="{StaticResource FormLabel}" />
+                    <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ComboBox x:Name="TabFontCombo"
+                                  ToolTip="any installed font: a narrow one fits more of each title"
+                                  automation:AutomationProperties.Name="Tab font"
+                                  automation:AutomationProperties.AutomationId="TabFontCombo" />
+                        <TextBlock Grid.Column="1" Text="width" Style="{StaticResource FieldLabel}" Margin="12,0,8,0" />
+                        <ComboBox x:Name="TabFontWidthCombo"
+                                  Grid.Column="2"
+                                  Width="{StaticResource ChoiceWidth}"
+                                  ToolTip="where the font has it"
+                                  automation:AutomationProperties.Name="Tab font width"
+                                  automation:AutomationProperties.AutomationId="TabFontWidthCombo">
+                            <ComboBoxItem Content="normal" />
+                            <ComboBoxItem Content="semi-condensed" />
+                            <ComboBoxItem Content="condensed" />
+                        </ComboBox>
+                    </Grid>
+                </DockPanel>
+
+                <TextBlock Text="CONNECTION" Style="{StaticResource SectionHeading}" />
+                <DockPanel Style="{StaticResource FormRow}">
+                    <TextBlock Text="keepalive" Style="{StaticResource FormLabel}" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBox x:Name="KeepAliveDefaultField"
+                                 Width="{StaticResource NumberWidth}"
+                                 ToolTip="seconds between keepalives for every session whose keepalive is empty; 0 is off"
+                                 automation:AutomationProperties.Name="Default keepalive seconds"
+                                 automation:AutomationProperties.AutomationId="KeepAliveDefaultField" />
+                        <TextBlock Text="seconds, 0 for off" Style="{StaticResource FieldHint}" />
+                    </StackPanel>
+                </DockPanel>
+                <DockPanel Style="{StaticResource FormRow}">
+                    <TextBlock Text="compression" Style="{StaticResource FormLabel}" />
+                    <ComboBox x:Name="CompressionDefaultCombo"
+                              Width="{StaticResource ChoiceWidth}"
+                              HorizontalAlignment="Left"
+                              ToolTip="for every session whose compression is default"
+                              automation:AutomationProperties.Name="Default compression"
+                              automation:AutomationProperties.AutomationId="CompressionDefaultCombo">
+                        <ComboBoxItem Content="off" />
+                        <ComboBoxItem Content="zlib" />
+                    </ComboBox>
+                </DockPanel>
+
+                <!-- PLAN.md 6: copy and paste, as SecureCRT. -->
+                <TextBlock Text="COPY AND PASTE" Style="{StaticResource SectionHeading}" />
+                <DockPanel Style="{StaticResource FormRow}">
+                    <TextBlock Text="word delimiters" Style="{StaticResource FormLabel}" />
+                    <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                        <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Button x:Name="DefaultsSettingsButton"
-                                Content="Defaults"
-                                Click="Defaults_Click"
-                                automation:AutomationProperties.Name="Defaults settings"
-                                automation:AutomationProperties.AutomationId="DefaultsSettingsButton" />
-                        <StackPanel Grid.Column="2" Orientation="Horizontal">
-                            <Button x:Name="CancelSettingsButton"
-                                    Content="Cancel"
-                                    Click="Cancel_Click"
-                                    automation:AutomationProperties.Name="Cancel settings"
-                                    automation:AutomationProperties.AutomationId="CancelSettingsButton" />
-                            <Button x:Name="ApplySettingsButton"
-                                    Content="Apply"
-                                    Margin="8,0,0,0"
-                                    Click="Apply_Click"
-                                    automation:AutomationProperties.Name="Apply settings"
-                                    automation:AutomationProperties.AutomationId="ApplySettingsButton" />
-                            <Button x:Name="OkSettingsButton"
-                                    Content="OK"
-                                    MinWidth="96"
-                                    Padding="18,5"
-                                    Margin="8,0,0,0"
-                                    IsDefault="True"
-                                    Click="Ok_Click"
-                                    automation:AutomationProperties.Name="OK settings and close"
-                                    automation:AutomationProperties.AutomationId="OkSettingsButton" />
-                        </StackPanel>
+                        <TextBox x:Name="WordDelimitersField"
+                                 ToolTip="characters that end a word for double-click and Shift+click; spaces always do"
+                                 automation:AutomationProperties.Name="Word delimiters"
+                                 automation:AutomationProperties.AutomationId="WordDelimitersField" />
+                        <Button Grid.Column="1"
+                                Content="Default"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Click="DefaultDelimiters_Click"
+                                ToolTip="every character but letters, digits and _, as SecureCRT"
+                                automation:AutomationProperties.Name="Default word delimiters"
+                                automation:AutomationProperties.AutomationId="DefaultDelimitersButton" />
                     </Grid>
+                </DockPanel>
+                <DockPanel Style="{StaticResource FormRow}">
+                    <TextBlock Text="click drift" Style="{StaticResource FormLabel}" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBox x:Name="ClickDriftField"
+                                 Width="{StaticResource NumberWidth}"
+                                 ToolTip="pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; more is a drag"
+                                 automation:AutomationProperties.Name="Click drift pixels"
+                                 automation:AutomationProperties.AutomationId="ClickDriftField" />
+                        <TextBlock Text="pixels" Style="{StaticResource FieldHint}" />
+                    </StackPanel>
+                </DockPanel>
+                <CheckBox x:Name="RightClickPastesCheck"
+                          Style="{StaticResource FormCheck}"
+                          Content="right-click pastes (Shift+right-click always does)"
+                          automation:AutomationProperties.AutomationId="RightClickPastesCheck" />
+                <CheckBox x:Name="EditMultiLinePasteCheck"
+                          Style="{StaticResource FormCheck}"
+                          Content="edit a paste with line breaks before it is sent"
+                          automation:AutomationProperties.AutomationId="EditMultiLinePasteCheck" />
+
+                <TextBlock Text="SCROLLBACK" Style="{StaticResource SectionHeading}" />
+                <DockPanel Style="{StaticResource FormRow}">
+                    <TextBlock Text="scrollback lines" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
+                    <StackPanel Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                        <TextBox x:Name="ScrollbackLinesField"
+                                 Width="{StaticResource NumberWidth}"
+                                 HorizontalAlignment="Left"
+                                 ToolTip="history kept by terminals created after this is saved"
+                                 automation:AutomationProperties.Name="Scrollback lines"
+                                 automation:AutomationProperties.AutomationId="ScrollbackLinesField" />
+                        <TextBlock Style="{StaticResource FieldNote}"
+                                   Margin="0,4,0,0">applies to new tabs<LineBreak />about 70 MB at 10,000 lines, 110 MB at 32,000</TextBlock>
+                    </StackPanel>
+                </DockPanel>
+                <CheckBox x:Name="ScrollToBottomOnInputCheck"
+                          Style="{StaticResource FormCheck}"
+                          Margin="144,8,0,2"
+                          Content="scroll to the bottom when I type or paste"
+                          automation:AutomationProperties.AutomationId="ScrollToBottomOnInputCheck" />
+
+                <TextBlock Text="AGENT FORWARDING" Style="{StaticResource SectionHeading}" />
+                <CheckBox x:Name="AgentForwardingCheck"
+                          Style="{StaticResource FormCheck}"
+                          Content="allow agent forwarding"
+                          automation:AutomationProperties.AutomationId="AgentForwardingCheck" />
+                <TextBlock Style="{StaticResource FieldNote}"
+                           Margin="144,4,0,4"
+                           Text="a server you forward to can sign with your agent's keys" />
+
+            </StackPanel>
+        </ScrollViewer>
+        <Border x:Name="FooterBar"
+                Grid.Row="1"
+                BorderBrush="{StaticResource Line}"
+                BorderThickness="0,1,0,0"
+                Margin="0,12,0,0"
+                Padding="0,8,0,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock x:Name="SettingsMessage"
+                           Grid.Row="0"
+                           Style="{StaticResource Message}"
+                           VerticalAlignment="Center"
+                           MinHeight="18"
+                           Margin="0,0,0,8"
+                           automation:AutomationProperties.AutomationId="SettingsMessage" automation:AutomationProperties.LiveSetting="Polite" />
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="DefaultsSettingsButton"
+                            Content="Defaults"
+                            Click="Defaults_Click"
+                            automation:AutomationProperties.Name="Defaults settings"
+                            automation:AutomationProperties.AutomationId="DefaultsSettingsButton" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal">
+                        <Button x:Name="CancelSettingsButton"
+                                Content="Cancel"
+                                Click="Cancel_Click"
+                                automation:AutomationProperties.Name="Cancel settings"
+                                automation:AutomationProperties.AutomationId="CancelSettingsButton" />
+                        <Button x:Name="ApplySettingsButton"
+                                Content="Apply"
+                                Margin="8,0,0,0"
+                                Click="Apply_Click"
+                                automation:AutomationProperties.Name="Apply settings"
+                                automation:AutomationProperties.AutomationId="ApplySettingsButton" />
+                        <Button x:Name="OkSettingsButton"
+                                Content="OK"
+                                MinWidth="96"
+                                Padding="18,5"
+                                Margin="8,0,0,0"
+                                IsDefault="True"
+                                Click="Ok_Click"
+                                automation:AutomationProperties.Name="OK settings and close"
+                                automation:AutomationProperties.AutomationId="OkSettingsButton" />
+                    </StackPanel>
                 </Grid>
-            </Border>
-        </Grid>
-    </Border>
+            </Grid>
+        </Border>
+    </Grid>
 </UserControl>
