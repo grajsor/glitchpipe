@@ -564,6 +564,26 @@
                                 </StackPanel>
                             </Border>
                         </Popup>
+
+                        <!-- An OSC 8 link's text may not say where it goes; the
+                             tooltip shows the address for the link under the
+                             pointer (a detected URL needs none: its text is
+                             already the address). -->
+                        <Popup x:Name="LinkTip"
+                               PlacementTarget="{Binding ElementName=TerminalHost}"
+                               Placement="Relative"
+                               StaysOpen="True"
+                               AllowsTransparency="True"
+                               IsHitTestVisible="False">
+                            <Border Style="{StaticResource Card}" Padding="8">
+                                <TextBlock x:Name="LinkTipText"
+                                           FontSize="12"
+                                           Foreground="{StaticResource Fg}"
+                                           TextWrapping="Wrap"
+                                           MaxWidth="560"
+                                           automation:AutomationProperties.AutomationId="LinkTip" />
+                            </Border>
+                        </Popup>
                     </Grid>
                 </Border>
             </Grid>

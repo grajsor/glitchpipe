@@ -1,5 +1,5 @@
 diff --git a/src/cascadia/TerminalControl/HwndTerminal.cpp b/src/cascadia/TerminalControl/HwndTerminal.cpp
-index 2b32d77..2167dff 100644
+index 2b32d77..93978f4 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.cpp
 +++ b/src/cascadia/TerminalControl/HwndTerminal.cpp
 @@ -39,6 +39,10 @@ HWND HwndTerminal::TsfDataProvider::GetHwnd()
@@ -22,7 +22,7 @@ index 2b32d77..2167dff 100644
      _terminal->SetWriteInputCallback([=](std::wstring_view input) noexcept { _WriteTextToConnection(input); });
      _terminal->SetCopyToClipboardCallback([=](wil::zwstring_view text) noexcept { _CopyTextToSystemClipboard(text, {}, {}); });
      _renderer->EnablePainting();
-@@ -729,6 +733,221 @@ catch (...)
+@@ -729,6 +733,272 @@ catch (...)
      return false;
  }
  
@@ -241,11 +241,62 @@ index 2b32d77..2167dff 100644
 +    return nullptr;
 +}
 +
++// fkshh: the link under the pointer is underlined, as Windows Terminal does on
++// hover (ControlCore::_updateHoveredCell): the renderer gets the hovered link's
++// OSC 8 id and its range, and redraws only when they change. A negative column
++// clears it (the pointer left, a key was typed, the view scrolled). Detected
++// URLs' patterns are refreshed first, as FkshhGetHyperlinkAt does. Returns 0
++// when the cell holds no link, 1 for a detected URL, 2 for an OSC 8 link.
++int _stdcall FkshhSetHoveredCell(void* terminal, int column, int row)
++try
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal || !publicTerminal->_terminal || !publicTerminal->_renderer)
++    {
++        return 0;
++    }
++
++    const auto lock = publicTerminal->_terminal->LockForWriting();
++    uint16_t id{ 0 };
++    decltype(publicTerminal->_terminal->GetHyperlinkIntervalFromViewportPosition({})) interval{ std::nullopt };
++    if (column >= 0 && row >= 0)
++    {
++        if (publicTerminal->_terminal->FkshhDetectsUrls())
++        {
++            publicTerminal->_terminal->UpdatePatternsUnderLock();
++        }
++
++        id = publicTerminal->_terminal->GetHyperlinkIdAtViewportPosition({ column, row });
++        interval = publicTerminal->_terminal->GetHyperlinkIntervalFromViewportPosition({ column, row });
++    }
++
++    const auto sameRange = interval.has_value() == publicTerminal->_fkshhHoveredHasRange &&
++                           (!interval.has_value() ||
++                            (interval->start == publicTerminal->_fkshhHoveredStart && interval->stop == publicTerminal->_fkshhHoveredStop));
++    if (id != publicTerminal->_fkshhHoveredId || !sameRange)
++    {
++        publicTerminal->_fkshhHoveredId = id;
++        publicTerminal->_fkshhHoveredHasRange = interval.has_value();
++        publicTerminal->_fkshhHoveredStart = interval.has_value() ? interval->start : til::point{};
++        publicTerminal->_fkshhHoveredStop = interval.has_value() ? interval->stop : til::point{};
++        publicTerminal->_renderer->UpdateHyperlinkHoveredId(id);
++        publicTerminal->_renderer->UpdateLastHoveredInterval(interval);
++        publicTerminal->_renderer->TriggerRedrawAll();
++    }
++
++    return id != 0 ? 2 : interval.has_value() ? 1 : 0;
++}
++catch (...)
++{
++    LOG_CAUGHT_EXCEPTION();
++    return 0;
++}
++
  // Returns the selected text in the terminal.
  const wchar_t* _stdcall TerminalGetSelection(void* terminal)
  try
 diff --git a/src/cascadia/TerminalControl/HwndTerminal.hpp b/src/cascadia/TerminalControl/HwndTerminal.hpp
-index 68ffc73..7e06672 100644
+index 68ffc73..347c4ec 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.hpp
 +++ b/src/cascadia/TerminalControl/HwndTerminal.hpp
 @@ -4,6 +4,7 @@
@@ -256,7 +307,7 @@ index 68ffc73..7e06672 100644
  #include "../../renderer/inc/FontInfoDesired.hpp"
  #include "../../types/IControlAccessibilityInfo.h"
  #include "../../tsf/Handle.h"
-@@ -58,6 +59,23 @@ __declspec(dllexport) void _stdcall TerminalRegisterWriteCallback(void* terminal
+@@ -58,6 +59,28 @@ __declspec(dllexport) void _stdcall TerminalRegisterWriteCallback(void* terminal
  __declspec(dllexport) void _stdcall TerminalSendKeyEvent(void* terminal, WORD vkey, WORD scanCode, WORD flags, bool keyDown);
  __declspec(dllexport) void _stdcall TerminalSendCharEvent(void* terminal, wchar_t ch, WORD flags, WORD scanCode);
  __declspec(dllexport) void _stdcall TerminalSetFocused(void* terminal, bool focused);
@@ -277,20 +328,33 @@ index 68ffc73..7e06672 100644
 +__declspec(dllexport) HRESULT _stdcall FkshhSelectAll(void* terminal);
 +__declspec(dllexport) HRESULT _stdcall FkshhSetUrlDetection(void* terminal, bool enabled);
 +__declspec(dllexport) const wchar_t* _stdcall FkshhGetHyperlinkAt(void* terminal, int column, int row);
++
++// fkshh: the link under the pointer is underlined, as Windows Terminal does on
++// hover (ControlCore::_updateHoveredCell). A negative column clears it. True
++// when the cell holds a link (an OSC 8 link, or a detected URL).
++__declspec(dllexport) int _stdcall FkshhSetHoveredCell(void* terminal, int column, int row);
  };
  
  struct HwndTerminal : ::Microsoft::Console::Types::IControlAccessibilityInfo
-@@ -123,6 +141,9 @@ private:
+@@ -123,6 +146,17 @@ private:
      TsfDataProvider _tsfDataProvider{ this };
      Microsoft::Console::TSF::Handle _tsfHandle;
  
 +    // fkshh: the find state (FkshhSearch), under the terminal's write lock.
 +    ::Search _fkshhSearch;
 +
++    // fkshh: the hovered link the renderer underlines (FkshhSetHoveredCell),
++    // under the terminal's write lock: its OSC 8 id, and its range as the
++    // core's interval gives it (start and stop), when there is one.
++    uint16_t _fkshhHoveredId{ 0 };
++    bool _fkshhHoveredHasRange{ false };
++    til::point _fkshhHoveredStart{};
++    til::point _fkshhHoveredStop{};
++
      friend HRESULT _stdcall CreateTerminal(HWND parentHwnd, _Out_ void** hwnd, _Out_ void** terminal);
      friend HRESULT _stdcall TerminalTriggerResize(_In_ void* terminal, _In_ til::CoordType width, _In_ til::CoordType height, _Out_ til::size* dimensions);
      friend HRESULT _stdcall TerminalTriggerResizeWithDimension(_In_ void* terminal, _In_ til::size dimensions, _Out_ til::size* dimensionsInPixels);
-@@ -135,6 +156,14 @@ private:
+@@ -135,6 +169,15 @@ private:
      friend void _stdcall TerminalSendCharEvent(void* terminal, wchar_t ch, WORD scanCode, WORD flags);
      friend void _stdcall TerminalSetTheme(void* terminal, TerminalTheme theme, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
      friend void _stdcall TerminalSetFocused(void* terminal, bool focused);
@@ -302,14 +366,15 @@ index 68ffc73..7e06672 100644
 +    friend HRESULT _stdcall FkshhSelectAll(void* terminal);
 +    friend HRESULT _stdcall FkshhSetUrlDetection(void* terminal, bool enabled);
 +    friend const wchar_t* _stdcall FkshhGetHyperlinkAt(void* terminal, int column, int row);
++    friend int _stdcall FkshhSetHoveredCell(void* terminal, int column, int row);
  
      void _UpdateFont(int newDpi);
      void _WriteTextToConnection(const std::wstring_view text) noexcept;
 diff --git a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def b/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
-index 60ce76f..1b078c2 100644
+index 60ce76f..890e8ac 100644
 --- a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
 +++ b/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
-@@ -21,3 +21,14 @@ EXPORTS
+@@ -21,3 +21,15 @@ EXPORTS
    TerminalTriggerResize
    TerminalTriggerResizeWithDimension
    TerminalUserScroll
@@ -321,6 +386,7 @@ index 60ce76f..1b078c2 100644
 +  FkshhSearch
 +  FkshhSelectAll
 +  FkshhSetHistorySize
++  FkshhSetHoveredCell
 +  FkshhSetSnapOnInput
 +  FkshhSetUrlDetection
 +  FkshhSetWordDelimiters

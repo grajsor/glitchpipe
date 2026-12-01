@@ -3273,6 +3273,381 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Hovering_a_link_underlines_it_and_shows_the_hand()
+    {
+        string hoverTrace = Path.Combine(_directory, "hover.txt");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_HOVER_TRACE"] = hoverTrace });
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync(
+            "printf 'see https://example.com/x now\\n'; " +
+            "printf '\\e]8;;https://osc.example/y\\e\\\\click here\\e]8;;\\e\\\\ plain\\n'");
+        await page.WaitForAsync("click here plain");
+
+        int[] urlCells = [.. Enumerable.Range(0, 21)];
+        int[] oscCells = [.. Enumerable.Range(0, 10)];
+        // The buffer holds the text before the renderer has painted it (the
+        // VM's software renderer lags): the "before" pictures wait for paint.
+        int[] urlInked = [.. urlCells, 22, 23, 24];
+        TerminalPixels urlBefore = await PaintedAsync(() => Shot(page, "https://example.com/x"), urlInked, [21], "the URL line is painted");
+        string[][] urlBeforeCells = CellsOf(urlBefore, urlCells);
+        TerminalPixels oscBefore = await PaintedAsync(() => Shot(page, "click here"), [0, 1, 2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 14, 15], [10], "the OSC 8 line is painted");
+        string[][] oscBeforeCells = CellsOf(oscBefore, oscCells);
+
+        (double ux, double uy) = page.CellCenter("https://example.com/x", 6);
+        await page.MouseAsync(Term.WmMouseMove, ux, uy, 0);
+        await AppDriver.WaitAsync(
+            () => AllCellsDiffer(urlBeforeCells, Shot(page, "https://example.com/x"), urlCells),
+            Short,
+            "the whole link is underlined");
+        TerminalPixels urlHovered = Shot(page, "https://example.com/x");
+        Assert.IsTrue(
+            CellPixels(urlHovered, 22).SequenceEqual(CellPixels(urlBefore, 22)),
+            "the underline ends with the link; " + DiffReport(urlBefore, urlHovered, [0, 6, 20, 21, 22, 23, 24]));
+        page.AskCursor();
+        await AppDriver.WaitAsync(() => LastTraceLine(hoverTrace) == "cursor hand", Short, "the hand over a link");
+
+        (double nx, double ny) = page.CellCenter("now", 1);
+        await page.MouseAsync(Term.WmMouseMove, nx, ny, 0);
+        await AppDriver.WaitAsync(
+            () => AllCellsMatch(urlBeforeCells, Shot(page, "https://example.com/x"), urlCells),
+            Short,
+            "moving off takes the underline away");
+        page.AskCursor();
+        await AppDriver.WaitAsync(() => LastTraceLine(hoverTrace) == "cursor default", Short, "the arrow off a link");
+
+        (double ox, double oy) = page.CellCenter("click here", 3);
+        await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
+        await AppDriver.WaitAsync(
+            () => AllCellsDiffer(oscBeforeCells, Shot(page, "click here"), oscCells),
+            Short,
+            "the whole link is underlined (OSC 8)");
+        TerminalPixels oscHovered = Shot(page, "click here");
+        Assert.IsTrue(
+            CellPixels(oscHovered, 11).SequenceEqual(CellPixels(oscBefore, 11)),
+            "the underline ends with the link (OSC 8)");
+        page.AskCursor();
+        await AppDriver.WaitAsync(() => LastTraceLine(hoverTrace) == "cursor hand", Short, "the hand over a link (OSC 8)");
+
+        (double px, double py) = page.CellCenter("click here plain", 11);
+        await page.MouseAsync(Term.WmMouseMove, px, py, 0);
+        await AppDriver.WaitAsync(
+            () => AllCellsMatch(oscBeforeCells, Shot(page, "click here"), oscCells),
+            Short,
+            "moving off takes the underline away (OSC 8)");
+        page.AskCursor();
+        await AppDriver.WaitAsync(() => LastTraceLine(hoverTrace) == "cursor default", Short, "the arrow off a link (OSC 8)");
+    }
+
+    [TestMethod]
+    public async Task The_link_underline_goes_on_leave_key_and_scroll()
+    {
+        string hoverTrace = Path.Combine(_directory, "hover.txt");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_HOVER_TRACE"] = hoverTrace });
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync(
+            "PS1=$'\\x68over> '; seq 1 200; printf 'see https://example.com/x now\\n'; echo tail-$((50+2))");
+        await page.WaitForAsync("hover>");
+
+        int[] urlCells = [.. Enumerable.Range(0, 21)];
+        TerminalPixels before = await PaintedAsync(() => page.CaptureVisible("https://example.com/x"), [.. urlCells, 22, 23, 24], [21], "the URL line is painted");
+        string[][] beforeCells = CellsOf(before, urlCells);
+        (double x, double y) = page.VisibleCellCenter("https://example.com/x", 6);
+
+        await page.MouseAsync(Term.WmMouseMove, x, y, 0);
+        await AppDriver.WaitAsync(
+            () => AllCellsDiffer(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            Short,
+            "the whole link is underlined");
+
+        await page.KeyAsync(0x11, 0x1D);
+        await Task.Delay(500); // negative window: Ctrl is a modifier and must keep the underline
+        Assert.IsTrue(
+            AllCellsDiffer(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            "Ctrl keeps the underline");
+
+        await page.MouseAsync(0x2A3, 0, 0, 0); // WM_MOUSELEAVE
+        try
+        {
+            await AppDriver.WaitAsync(
+                () => AllCellsMatch(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+                Short,
+                "leaving takes the underline away");
+        }
+        catch (TimeoutException)
+        {
+            Assert.Fail("leaving takes the underline away; " +
+                DiffReport(before, page.CaptureVisible("https://example.com/x"), [0, 6, 20, 21, 22]) +
+                "; hover trace: " + string.Join(" | ", File.Exists(hoverTrace) ? File.ReadAllLines(hoverTrace).TakeLast(5) : []));
+        }
+
+        await page.MouseAsync(Term.WmMouseMove, x, y, 0);
+        await AppDriver.WaitAsync(
+            () => AllCellsDiffer(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            Short,
+            "the whole link is underlined");
+        await page.KeyAsync(0x58, 0x2D);
+        await AppDriver.WaitAsync(
+            () => AllCellsMatch(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            Short,
+            "a key takes the underline away");
+        await page.CtrlAsync('u');
+
+        await page.MouseAsync(Term.WmMouseMove, x, y, 0);
+        await AppDriver.WaitAsync(
+            () => AllCellsDiffer(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            Short,
+            "the whole link is underlined");
+        await page.WheelAsync(up: true, ctrl: false);
+        await AppDriver.WaitAsync(
+            () => !page.VisibleText().Contains("see https", StringComparison.Ordinal),
+            Short,
+            "the link scrolls off screen");
+        await page.WheelAsync(up: false, ctrl: false);
+        await AppDriver.WaitAsync(
+            () => page.VisibleText().Contains("see https", StringComparison.Ordinal),
+            Short,
+            "the link scrolls back");
+        await AppDriver.WaitAsync(
+            () => AllCellsMatch(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            Short,
+            "scrolling takes the underline away");
+    }
+
+    [TestMethod]
+    public async Task An_osc8_link_says_where_it_goes()
+    {
+        string hoverTrace = Path.Combine(_directory, "hover.txt");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_HOVER_TRACE"] = hoverTrace });
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync(
+            "printf 'see https://example.com/x now\\n'; " +
+            "printf '\\e]8;;https://osc.example/y\\e\\\\click here\\e]8;;\\e\\\\ plain\\n'; " +
+            "printf '\\e]8;;file:///C:/x.txt\\e\\\\file link\\e]8;;\\e\\\\ tail\\n'");
+        await page.WaitForAsync("file link tail");
+
+        (double ox, double oy) = page.CellCenter("click here", 3);
+        await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
+        await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "an OSC 8 link shows where it goes");
+        Assert.AreEqual(
+            "https://osc.example/y · Ctrl+click to open",
+            app.Get("LinkTip").Current.Name,
+            "the address and the hint");
+
+        System.Windows.Rect tip = TipWindow(app.Get("LinkTip"));
+        System.Windows.Rect terminal = page.Element.Current.BoundingRectangle;
+        System.Windows.Rect link = page.RectOf("click here");
+        double cellWidth = page.CellWidth("click here");
+        var cell = new System.Windows.Rect(
+            ox - (cellWidth / 2), oy - (link.Height / 2), cellWidth, link.Height);
+        cell.Offset(terminal.X, terminal.Y);
+        Assert.IsTrue(terminal.Contains(tip), "the tip stays inside the terminal");
+        Assert.IsFalse(tip.IntersectsWith(cell), "the tip never covers the link");
+
+        (double px, double py) = page.CellCenter("click here plain", 11);
+        await page.MouseAsync(Term.WmMouseMove, px, py, 0);
+        await AppDriver.WaitAsync(() => app.Find("LinkTip") is null, Short, "moving off hides the tip");
+
+        (double ux, double uy) = page.CellCenter("https://example.com/x", 6);
+        await page.MouseAsync(Term.WmMouseMove, ux, uy, 0);
+        await Task.Delay(1000); // negative window: twice the tip's delay
+        Assert.IsNull(app.Find("LinkTip"), "a detected URL has no tooltip");
+
+        (double fx, double fy) = page.CellCenter("file link", 5);
+        await page.MouseAsync(Term.WmMouseMove, fx, fy, 0);
+        page.AskCursor();
+        await AppDriver.WaitAsync(
+            () => LastTraceLine(hoverTrace) == "cursor default",
+            Short,
+            "a link that cannot open has no hand");
+        await Task.Delay(1000); // negative window: twice the tip's delay
+        Assert.IsNull(app.Find("LinkTip"), "a link that cannot open has no tooltip");
+
+        (ox, oy) = page.CellCenter("click here", 3);
+        await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
+        await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "the tip comes back");
+        await page.MouseAsync(0x2A3, 0, 0, 0); // WM_MOUSELEAVE
+        await AppDriver.WaitAsync(() => app.Find("LinkTip") is null, Short, "leaving hides the tip");
+
+        (ox, oy) = page.CellCenter("click here", 3);
+        await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
+        await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "the tip before the tab change");
+
+        await app.OpenNewConnectionAsync();
+        _ = await app.ConnectAsync(Modern, password: Password);
+        Term second = await app.ActiveTerminalAsync();
+        Assert.AreNotEqual(page.Hwnd, second.Hwnd, "the second tab has its own terminal");
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the first tab is back");
+        await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
+        await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "the tip on the first tab again");
+        AppDriver.Click(app.Pills()[1]);
+        await AppDriver.WaitAsync(() => app.Find("LinkTip") is null, Short, "changing the tab hides the tip");
+    }
+
+    private static TerminalPixels Shot(Term page, string reference) =>
+        page.CaptureAsync(reference, 0, 0).GetAwaiter().GetResult();
+
+    /// <summary>The rectangle of the top-level window holding an element (the tip's card, not just its text).</summary>
+    private static System.Windows.Rect TipWindow(AutomationElement element)
+    {
+        AutomationElement walk = element;
+        while (walk.Current.NativeWindowHandle == 0)
+        {
+            AutomationElement? parent = TreeWalker.RawViewWalker.GetParent(walk);
+            if (parent is null || parent == AutomationElement.RootElement)
+            {
+                break;
+            }
+
+            walk = parent;
+        }
+
+        return walk.Current.BoundingRectangle;
+    }
+
+    private static string[] CellPixels(TerminalPixels shot, int column) => [.. shot.CellPixels(column, 0)];
+
+    private static string[][] CellsOf(TerminalPixels shot, int[] columns) =>
+        [.. columns.Select(column => CellPixels(shot, column))];
+
+    private static bool AllCellsDiffer(string[][] before, TerminalPixels now, int[] columns)
+    {
+        for (int i = 0; i < columns.Length; i++)
+        {
+            if (before[i].SequenceEqual(now.CellPixels(columns[i], 0)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// A capture once the row is painted as expected: every <paramref name="inked"/>
+    /// cell has more than one colour, every <paramref name="blank"/> cell has one,
+    /// and two captures in a row agree on all of them.
+    /// </summary>
+    private static async Task<TerminalPixels> PaintedAsync(Func<TerminalPixels> shot, int[] inked, int[] blank, string what)
+    {
+        TerminalPixels? last = null;
+        TerminalPixels? painted = null;
+        int[] all = [.. inked, .. blank];
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                TerminalPixels now = shot();
+                bool done = last is not null &&
+                    all.All(column => last.CellPixels(column, 0).SequenceEqual(now.CellPixels(column, 0))) &&
+                    inked.All(column => now.CellPixels(column, 0).Distinct().Count() > 1) &&
+                    blank.All(column => now.CellPixels(column, 0).Distinct().Count() == 1);
+                last = now;
+                painted = done ? now : null;
+                return done;
+            },
+            Short,
+            what);
+        return painted!;
+    }
+
+    /// <summary>
+    /// For a failure message: per cell, how many pixels differ strongly (a
+    /// channel moves more than 96, as background to text) and weakly (1–96,
+    /// as anti-aliasing), and the widest strong run in one pixel row.
+    /// </summary>
+    private static string DiffReport(TerminalPixels before, TerminalPixels now, int[] columns)
+    {
+        var parts = new List<string> { $"capture {now}" };
+        foreach (int column in columns)
+        {
+            string[] a = [.. before.CellPixels(column, 0)];
+            string[] b = [.. now.CellPixels(column, 0)];
+            int strong = 0, weak = 0;
+            int width = Math.Max(1, (int)Math.Round(now.CellWidth));
+            int widest = 0, run = 0;
+            for (int i = 0; i < Math.Min(a.Length, b.Length); i++)
+            {
+                if (i % width == 0)
+                {
+                    run = 0;
+                }
+
+                int delta = Delta(a[i], b[i]);
+                if (delta > 96)
+                {
+                    strong++;
+                    run++;
+                    widest = Math.Max(widest, run);
+                }
+                else
+                {
+                    run = 0;
+                    if (delta > 0)
+                    {
+                        weak++;
+                    }
+                }
+            }
+
+            parts.Add($"cell {column}: {a.Length}/{b.Length} px, strong {strong}, weak {weak}, widest strong run {widest}");
+        }
+
+        return string.Join("; ", parts);
+    }
+
+    private static int Delta(string a, string b)
+    {
+        int max = 0;
+        for (int i = 1; i < 7; i += 2)
+        {
+            max = Math.Max(max, Math.Abs(Convert.ToInt32(a.Substring(i, 2), 16) - Convert.ToInt32(b.Substring(i, 2), 16)));
+        }
+
+        return max;
+    }
+
+    private static bool AllCellsMatch(string[][] before, TerminalPixels now, int[] columns)
+    {
+        for (int i = 0; i < columns.Length; i++)
+        {
+            if (!before[i].SequenceEqual(now.CellPixels(columns[i], 0)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string LastTraceLine(string path)
+    {
+        try
+        {
+            return File.ReadAllLines(path).LastOrDefault() ?? string.Empty;
+        }
+        catch (IOException)
+        {
+            return string.Empty;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return string.Empty;
+        }
+    }
+
+    [TestMethod]
     public async Task An_rdp_session_asks_its_password_in_the_bar()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""

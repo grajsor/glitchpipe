@@ -865,6 +865,16 @@ adds a line and `Ctrl+Enter` pastes. It is its own window, so it can sit over
 the native terminal; Escape, a click in the terminal, another tab or the window
 losing focus cancel it.
 
+### 7.12 The link tip
+
+An OSC 8 link's text may not say where it goes, so after half a second under
+the pointer it shows `<address> · Ctrl+click to open` in a card like the paste
+box's (`Panel` fill, `Line` edge, the same corner radius): 12 px `Fg`, its
+text at most 560 wide, 20 px below the pointer, or 8 px above it when the
+bottom edge would be crossed. A detected plain URL gets no tip: its text is
+its address. A link that cannot open (`file:`, `mailto:`) is underlined but
+gets neither the hand nor the tip, which would promise an open.
+
 ---
 
 ## 8. Interaction, motion and accessibility
@@ -876,6 +886,7 @@ losing focus cancel it.
 | Focus | a 1 px `Acc` border; never removed without a replacement |
 | Selection | `RowSel`; no animation |
 | Ctrl+click a link | opens it in the default browser, even in a program tracking the mouse; a Ctrl+click anywhere else goes to the program |
+| Hover a link | the link is underlined and the pointer is a hand; an OSC 8 link also shows its address tip after 0.5 s |
 | Busy | a 2 px `Acc` line: a 180 px segment sweeping the terminal card's top every 1.1 s; no spinner |
 | Hover delay for a truncated tab title | 0.7 s before it scrolls |
 | Title scroll | 60 px/s; a 1 s pause at each end; reverse; stop when the pointer leaves or the pill is pressed |

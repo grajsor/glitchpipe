@@ -154,10 +154,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private static readonly TimeSpan RetryGiveUp = SecondsFromEnvironment("SSH_RECONNECT_GIVEUP", 300);
     private DispatcherTimer? _retryTimer;
     private readonly DispatcherTimer _findTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private readonly DispatcherTimer _linkTipTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private bool _findOpen;
     private bool _linkPressSwallowed;
     private bool _takingPasteBoxFocus;
     private HwndSource? _pasteBoxSource;
+    private (int Column, int Row)? _hoverCell;
+    private HoveredLink _hoverLink;
+    private bool _hoverOpenable;
+    private IntPtr _hoverPoint;
     private DateTime _lostAt;
     private int _retryAttempt;
     private bool _awaitingReconnect;
@@ -229,6 +234,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _findTimer.Stop();
             RunFind(step: false, forward: false);
         };
+        _linkTipTimer.Tick += (_, _) => ShowLinkTip();
         WindowsUserItem.Content = $"Windows user ({Environment.UserName})";
         ShowDefaults();
         ApplyAuthVisibility(); // AuthCombo's first SelectionChanged runs before the rows below it exist
@@ -301,6 +307,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 if (!value)
                 {
                     PasteBox.IsOpen = false;
+                    ClearHover();
                 }
 
                 // Watched, its output is seen as it arrives and raises nothing;
@@ -2195,6 +2202,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         _scrollChangedSubscription?.Dispose();
         _scrollChangedSubscription = null;
+        ClearHover();
+        if (_terminalHost is not null)
+        {
+            _terminalHost.MessageHook -= TerminalMessageHook;
+        }
+
         if (_terminal is not null)
         {
             HwndHost? host = _terminalHost;
@@ -3277,7 +3290,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         _scrollChangedSubscription = TerminalNative.ScrollChanged(
             terminal,
-            () => _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, UpdateScrollHelp));
+            () =>
+            {
+                ClearHover();
+                _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, UpdateScrollHelp);
+            });
         string delimiters = AppSettings.Current.WordDelimiters.Contains(' ')
             ? AppSettings.Current.WordDelimiters
             : AppSettings.Current.WordDelimiters + " ";
@@ -3290,6 +3307,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         _terminalHost = FindHwndHost(terminal);
         _terminalHwnd = _terminalHost?.Handle ?? IntPtr.Zero;
+        if (_terminalHost is not null)
+        {
+            _terminalHost.MessageHook += TerminalMessageHook;
+        }
+
         _columns = (uint)Math.Max(terminal.Columns, 1);
         _rows = (uint)Math.Max(terminal.Rows, 1);
         if (_terminalHwnd != IntPtr.Zero)
@@ -3704,6 +3726,101 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
 
+    /// <summary>The hovered cell and link are gone: no underline, no hand, no OSC 8 tip.</summary>
+    private void ClearHover()
+    {
+        if (_hoverCell is not null && _terminal is not null)
+        {
+            TerminalNative.ClearHoveredCell(_terminal);
+        }
+
+        _hoverCell = null;
+        _hoverLink = HoveredLink.None;
+        _hoverOpenable = false;
+        HideLinkTip();
+    }
+
+    private void HideLinkTip()
+    {
+        if (Window.GetWindow(this) is { } window)
+        {
+            window.Deactivated -= HideLinkTipOnDeactivated;
+        }
+
+        _linkTipTimer.Stop();
+        LinkTip.IsOpen = false;
+    }
+
+    private void HideLinkTipOnDeactivated(object? sender, EventArgs e) => HideLinkTip();
+
+    private void ShowLinkTip()
+    {
+        _linkTipTimer.Stop();
+        if (_hoverLink != HoveredLink.Osc8 || !_hoverOpenable ||
+            _hoverCell is not { } cell || _terminal is null)
+        {
+            return;
+        }
+
+        string? address = TerminalNative.HyperlinkAt(_terminal, cell.Column, cell.Row);
+        if (address is null || !LinkOpener.IsOpenable(address))
+        {
+            return;
+        }
+
+        string text = $"{address} · Ctrl+click to open";
+        LinkTipText.Text = text;
+        AutomationProperties.SetName(LinkTipText, text);
+        LinkTipText.Measure(new Size(560, double.PositiveInfinity));
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double pointerX = (short)((long)_hoverPoint & 0xFFFF) / scale;
+        double pointerY = (short)(((long)_hoverPoint >> 16) & 0xFFFF) / scale;
+        double width = Math.Min(560, LinkTipText.DesiredSize.Width) + 16 + 2;
+        double height = LinkTipText.DesiredSize.Height + 16 + 2;
+        double left = Math.Clamp(pointerX, 0, Math.Max(0, TerminalHost.ActualWidth - width));
+        double top = pointerY + 20;
+        if (top + height > TerminalHost.ActualHeight)
+        {
+            top = pointerY - height - 8;
+        }
+
+        LinkTip.HorizontalOffset = left;
+        LinkTip.VerticalOffset = Math.Max(0, top);
+        LinkTip.IsOpen = true;
+        if (Window.GetWindow(this) is { } window)
+        {
+            window.Deactivated -= HideLinkTipOnDeactivated;
+            window.Deactivated += HideLinkTipOnDeactivated;
+        }
+    }
+
+    private static bool IsModifierKey(int virtualKey) =>
+        virtualKey is 0x10 or 0x11 or 0x12 or 0x5B or 0x5C or (>= 0xA0 and <= 0xA5);
+
+    /// <summary>
+    /// The terminal host's WM_SETCURSOR: a hand over a link, the control's own
+    /// cursor everywhere else. The trace is how a posted-message test sees the
+    /// choice; no real pointer is involved.
+    /// </summary>
+    private IntPtr TerminalMessageHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != WmSetCursor || ((long)lParam & 0xFFFF) != HtClient)
+        {
+            return IntPtr.Zero;
+        }
+
+        if (_hoverLink != HoveredLink.None && _hoverOpenable)
+        {
+            _ = SetCursor(LoadCursor(IntPtr.Zero, (IntPtr)IdcHand));
+            TraceHover("cursor hand");
+            handled = true;
+            return new IntPtr(1);
+        }
+
+        TraceHover("cursor default");
+        return IntPtr.Zero;
+    }
+
     /// <summary>
     /// Sees every input message for the terminal window before the native
     /// control does (it runs in WPF's message loop). The control renders and
@@ -3740,6 +3857,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
+        // The pointer left the terminal: the underline and the OSC 8 tip go
+        // with it. A leave message is outside the mouse range below.
+        if (msg.message == WmMouseLeave)
+        {
+            ClearHover();
+            return;
+        }
+
         if (msg.message == WmPaste)
         {
             handled = true;
@@ -3749,6 +3874,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         if (msg.message is WmKeyDown or WmSysKeyDown)
         {
+            // A key other than a modifier takes the hover away: the user is
+            // typing, not pointing. Ctrl must keep it for a Ctrl+click.
+            if (!IsModifierKey((int)(long)msg.wParam))
+            {
+                ClearHover();
+            }
+
             // The native control also handles Shift+Insert and Ctrl+Shift+V;
             // send those through the filtered app paste instead.
             if (IsConnected && IsPasteShortcut((int)(long)msg.wParam))
@@ -3813,6 +3945,37 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
+        // Hovering is passive: it never handles the move, so a selection drag
+        // or a program that tracks the mouse still gets it.
+        if (msg.message == WmMouseMove && _terminal is not null)
+        {
+            (int column, int row) = CellAt(msg);
+            _hoverPoint = msg.lParam;
+            if (_hoverCell != (column, row))
+            {
+                HideLinkTip();
+                _hoverCell = (column, row);
+                _hoverLink = TerminalNative.SetHoveredCell(_terminal, column, row);
+                _hoverOpenable = _hoverLink != HoveredLink.None &&
+                    LinkOpener.IsOpenable(TerminalNative.HyperlinkAt(_terminal, column, row));
+                if (_hoverLink == HoveredLink.Osc8 && _hoverOpenable)
+                {
+                    _linkTipTimer.Start();
+                }
+
+                if (_hoverLink != HoveredLink.None && _hoverOpenable && PointerOverTerminal())
+                {
+                    var track = new TrackMouseEventStruct
+                    {
+                        Size = Marshal.SizeOf<TrackMouseEventStruct>(),
+                        Flags = TmeLeave,
+                        Track = _terminalHwnd,
+                    };
+                    _ = TrackMouseEvent(ref track);
+                }
+            }
+        }
+
         bool picked = _pickMessages.TryPeek(out var pick) &&
             msg.message == pick.Message && msg.wParam == pick.WParam && msg.lParam == pick.LParam;
         if (!picked)
@@ -3832,6 +3995,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (PasteBox.IsOpen && msg.message is WmLButtonDown or WmRButtonDown or WmMButtonDown)
         {
             PasteBox.IsOpen = false;
+        }
+
+        if (msg.message is WmLButtonDown or WmRButtonDown or WmMButtonDown)
+        {
+            HideLinkTip();
         }
 
         if (_findOpen && msg.message is WmLButtonDown or WmRButtonDown or WmMButtonDown)
@@ -4116,6 +4284,24 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         return (Math.Clamp(point.X * columns / width, 0, columns - 1), Math.Clamp(point.Y * rows / height, 0, rows - 1));
     }
 
+    /// <summary>
+    /// Whether the real pointer is over the terminal. A move posted by a test
+    /// (or any message without the real pointer) must not ask for a leave: the
+    /// real pointer is elsewhere, so Windows would answer the request at once.
+    /// </summary>
+    private bool PointerOverTerminal()
+    {
+        if (!GetCursorPos(out NativePoint point))
+        {
+            return false;
+        }
+
+        _ = ScreenToClient(_terminalHwnd, ref point);
+        _ = GetClientRect(_terminalHwnd, out NativeRect client);
+        return point.X >= client.Left && point.X < client.Right &&
+               point.Y >= client.Top && point.Y < client.Bottom;
+    }
+
     private static int Distance(IntPtr a, IntPtr b)
     {
         int ax = (short)((long)a & 0xFFFF), ay = (short)(((long)a >> 16) & 0xFFFF);
@@ -4141,6 +4327,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private const int WmMButtonUp = 0x208;
     private const int WmMButtonDblClk = 0x209;
     private const int WmMouseWheel = 0x20A;
+    private const int WmSetCursor = 0x20;
+    private const int WmMouseLeave = 0x2A3;
+    private const int HtClient = 1;
+    private const int IdcHand = 32649;
+    private const uint TmeLeave = 0x00000002;
     private const int MkLButton = 0x1;
     private const int MkShift = 0x4;
     private const int MkControl = 0x8;
@@ -4159,6 +4350,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct TrackMouseEventStruct
+    {
+        public int Size;
+        public uint Flags;
+        public IntPtr Track;
+        public uint HoverTime;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect
     {
         public int Left;
@@ -4169,6 +4369,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetFocus(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetCursor(IntPtr cursor);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr LoadCursor(IntPtr instance, IntPtr name);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool TrackMouseEvent(ref TrackMouseEventStruct track);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out NativePoint point);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -4220,6 +4434,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         try
         {
             File.AppendAllText(PressTracePath, line + "\n");
+        }
+        catch (IOException)
+        {
+            // A trace that cannot be written must not break the terminal.
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static readonly string? HoverTracePath =
+        Environment.GetEnvironmentVariable("SSH_HOVER_TRACE") is { Length: > 0 } path ? path : null;
+
+    /// <summary>One line for each WM_SETCURSOR decision, so a posted-message test can read it.</summary>
+    private static void TraceHover(string line)
+    {
+        if (HoverTracePath is null)
+        {
+            return;
+        }
+
+        try
+        {
+            File.AppendAllText(HoverTracePath, line + "\n");
         }
         catch (IOException)
         {

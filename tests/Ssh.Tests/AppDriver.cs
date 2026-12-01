@@ -2979,6 +2979,18 @@ internal sealed class Term
         return MouseAsync(WmMouseWheel, bounds.X + (bounds.Width / 2), bounds.Y + (bounds.Height / 2), keys);
     }
 
+    /// <summary>
+    /// Asks the terminal window the cursor question Windows sends before a real
+    /// move: WM_SETCURSOR with wParam = the window and MAKELPARAM(HTCLIENT,
+    /// WM_MOUSEMOVE). It does nothing else, so a test can see the app's cursor
+    /// decision without a real pointer.
+    /// </summary>
+    public void AskCursor()
+    {
+        nint hitTest = (nint)((WmMouseMove << 16) | 1);
+        _ = SendMessageTimeout(Hwnd, WmSetCursor, Hwnd, hitTest, SmtoBlock | SmtoAbortIfHung, 5_000, out _);
+    }
+
     // ------------------------------------------------------- geometry
 
     /// <summary>Client rectangle (physical pixels) of the last occurrence of <paramref name="needle"/>.</summary>
@@ -3033,6 +3045,53 @@ internal sealed class Term
     }
 
     /// <summary>
+    /// The centre of a cell on the row the terminal is showing. Unlike
+    /// <see cref="CellCenter"/> this uses the visible row, because UI Automation's
+    /// text rectangles are one row low once the buffer is scrolled.
+    /// </summary>
+    public (double X, double Y) VisibleCellCenter(string needle, int offset)
+    {
+        (Rect rect, double cell) = Measure(needle);
+        string[] rows = VisibleText().Split('\n');
+        int row = Array.FindLastIndex(rows, line => line.Contains(needle, StringComparison.Ordinal));
+        if (row < 0)
+        {
+            throw new InvalidOperationException($"'{needle}' is not visible");
+        }
+
+        (double cellHeight, _) = VisibleCellSize(rows);
+        return (rect.X + ((offset + 0.5) * cell), (row + 0.5) * cellHeight);
+    }
+
+    /// <summary>A capture of the row the terminal is showing that holds <paramref name="needle"/>.</summary>
+    public TerminalPixels CaptureVisible(string needle)
+    {
+        (Rect rect, double cellWidth) = Measure(needle);
+        string[] rows = VisibleText().Split('\n');
+        int row = Array.FindLastIndex(rows, line => line.Contains(needle, StringComparison.Ordinal));
+        if (row < 0)
+        {
+            throw new InvalidOperationException($"'{needle}' is not visible");
+        }
+
+        (double cellHeight, _) = VisibleCellSize(rows);
+        return TerminalPixels.Capture(Hwnd, rect.X, row * cellHeight, cellWidth, cellHeight);
+    }
+
+    private (double Height, int Rows) VisibleCellSize(string[] rows)
+    {
+        int count = rows.Length;
+        while (count > 0 && rows[count - 1].Length == 0)
+        {
+            count--;
+        }
+
+        count = Math.Max(count, 1);
+        double height = _element.Current.BoundingRectangle.Height;
+        return (Math.Max(height, 1) / count, count);
+    }
+
+    /// <summary>
     /// A capture of the rendered terminal. <paramref name="reference"/> is
     /// text known to start at (<paramref name="column"/>, <paramref name="row"/>)
     /// of the screen; it fixes the cell grid.
@@ -3051,6 +3110,9 @@ internal sealed class Term
     public const uint WmRButtonDown = 0x204;
     public const uint WmRButtonUp = 0x205;
     public const uint WmMouseWheel = 0x20A;
+    private const uint WmSetCursor = 0x00000020;
+    private const uint SmtoBlock = 0x0001;
+    private const uint SmtoAbortIfHung = 0x0002;
     private const uint WmKeyDown = 0x100;
     private const uint WmKeyUp = 0x101;
     private const uint WmChar = 0x102;
@@ -3065,6 +3127,10 @@ internal sealed class Term
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(
+        IntPtr hwnd, uint message, IntPtr wParam, nint lParam, uint flags, uint timeout, out IntPtr result);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
