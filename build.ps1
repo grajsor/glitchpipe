@@ -42,6 +42,14 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+# The real-Windows RDP tests run only when asked for with -WindowsRdp (the
+# nightly, or a person on purpose). Without it this run forgets the host, so
+# no filter, however broad, reaches them: they skip. The machine's own
+# setting is untouched.
+if (-not $WindowsRdp) {
+    Remove-Item Env:SSH_WINRDP_HOST -ErrorAction SilentlyContinue
+}
 Set-Location $PSScriptRoot
 
 # A release tag is YYMMDD.N: the date of the build and its number that day.

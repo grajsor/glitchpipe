@@ -571,7 +571,10 @@ a release. Each test writes `test.log` (every status change) and
 
 **Nightly only (since 2026-12-01, late).** The user's ruling: these tests are
 slow, and the fixture's xrdp tests on `FIXTURE_HOST` already cover RDP fast,
-so only the nightly runs them. The scheduled gate resolves to mode `nightly`
+so only the nightly runs them, or a run told to explicitly: `build.ps1
+-WindowsRdp`, or the focus workflow's `windows_rdp` input. Without that,
+`build.ps1` forgets `SSH_WINRDP_HOST` for its run, so no filter (however
+broad) reaches them; they skip. The scheduled gate resolves to mode `nightly`
 (`ci/runner/gate.sh`), which `ci/vm-gate.ps1` turns into `build.ps1
 -Acceptance -Full -WindowsRdp`; a dispatched or tag gate (mode `full`) leaves
 them out. To run them on purpose elsewhere: `-WindowsRdp` with the host named,
