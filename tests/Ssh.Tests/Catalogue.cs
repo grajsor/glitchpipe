@@ -159,9 +159,10 @@ public sealed class Catalogue
     /// <summary>
     /// The main window and every other visible window of the app (menus, the
     /// drawer and cards are popup windows), each captured with PrintWindow and
-    /// laid out where it sits on screen, into one PNG at <paramref name="path"/>.
+    /// laid out where it sits on screen, as one bitmap whose 0,0 is the main
+    /// window's top-left, in physical pixels.
     /// </summary>
-    internal static void CatalogueShot(AppDriver app, string path)
+    internal static BitmapSource CaptureWindow(AppDriver app)
     {
         var main = new IntPtr(app.Window.Current.NativeWindowHandle);
         uint process = (uint)app.Window.Current.ProcessId;
@@ -198,6 +199,14 @@ public sealed class Catalogue
 
         var bitmap = new RenderTargetBitmap(origin.Right - origin.Left, origin.Bottom - origin.Top, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(visual);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    /// <summary>The capture above, saved as a PNG at <paramref name="path"/>.</summary>
+    internal static void CatalogueShot(AppDriver app, string path)
+    {
+        BitmapSource bitmap = CaptureWindow(app);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using FileStream file = File.Create(path);

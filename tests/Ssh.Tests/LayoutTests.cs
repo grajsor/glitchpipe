@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Ssh.Tests;
@@ -709,6 +710,26 @@ public sealed class LayoutTests
 
         await app.OpenImportAsync();
         double importEdge = DialogValueEdgeX(app, "ImportSheet");
+        AssertHeaderHasNoBrightHandle(app, "ImportList", "import");
+
+        // The handle is invisible but still resizes the column.
+        AutomationElement hostHeader = HeaderItem(app, "ImportList", "host");
+        double width = hostHeader.Current.BoundingRectangle.Width;
+        AutomationElement thumb = hostHeader.FindFirst(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Thumb))
+            ?? throw new InvalidOperationException("the host header has no resize handle");
+        // Posted mouse input needs the app's window in front (the drawer drag
+        // test does the same): a real press would activate it, a posted one cannot.
+        app.BringToFront();
+        await Task.Delay(150);
+        await app.DragAsync(thumb, 40 * scale);
+        hostHeader = HeaderItem(app, "ImportList", "host");
+        Assert.AreEqual(
+            width + (40 * scale),
+            hostHeader.Current.BoundingRectangle.Width,
+            2 * scale,
+            "the host column still resizes");
         Assert.AreEqual(importEdge, Bounds(app, "ImportSourceCombo").Left, scale, "the import source starts at the value edge");
         Assert.AreEqual(importEdge, Bounds(app, "ImportFolderField").Left, scale, "the import folder starts at the value edge");
         Assert.AreEqual(Name, Bounds(app, "ImportSourceCombo").Width / scale, 1, "the source is a name field");
@@ -718,6 +739,7 @@ public sealed class LayoutTests
 
         await app.OpenExportAsync();
         double exportEdge = DialogValueEdgeX(app, "ExportSheet");
+        AssertHeaderHasNoBrightHandle(app, "ExportList", "export");
         Assert.AreEqual(exportEdge, Bounds(app, "ExportPasswordsCheck").Left, scale, "the export passwords box starts at the value edge");
         Assert.AreEqual(exportEdge, Bounds(app, "ExportNote").Left, scale, "the export note starts at the value edge");
         Toggle(app, "ExportPasswordsCheck");
@@ -726,6 +748,63 @@ public sealed class LayoutTests
         Assert.AreEqual(Choice, Bounds(app, "ExportPassphraseField").Width / scale, 1, "the passphrase is a choice field");
         Assert.AreEqual(Choice, Bounds(app, "ExportPassphraseAgainField").Width / scale, 1, "the repeat is a choice field");
         Toggle(app, "ExportPasswordsCheck");
+    }
+
+    /// <summary>
+    /// The table's header strip has no bright pixel: a stock Thumb gripper
+    /// paints a white block at every column edge. The brightest thing a header
+    /// draws is its Dim text (#8A93A3), so 0xB0 leaves room for anti-aliasing
+    /// and none for white.
+    /// </summary>
+    private static void AssertHeaderHasNoBrightHandle(AppDriver app, string listId, string sheet)
+    {
+        BitmapSource shot = Catalogue.CaptureWindow(app);
+        AutomationElement list = app.Get(listId);
+        Rect strip = Rect.Empty;
+        foreach (AutomationElement header in list.FindAll(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.HeaderItem)))
+        {
+            Rect bounds = header.Current.BoundingRectangle;
+            strip = strip.IsEmpty ? bounds : Rect.Union(strip, bounds);
+        }
+
+        Assert.IsFalse(strip.IsEmpty, $"the {sheet} table has header items");
+        Rect window = app.Window.Current.BoundingRectangle;
+        int left = (int)Math.Floor(strip.Left - window.Left);
+        int top = (int)Math.Floor(strip.Top - window.Top);
+        int right = (int)Math.Ceiling(strip.Right - window.Left);
+        int bottom = (int)Math.Ceiling(strip.Bottom - window.Top);
+        Assert.IsTrue(
+            left >= 0 && top >= 0 && right <= shot.PixelWidth && bottom <= shot.PixelHeight,
+            $"the {sheet} table's header lies in the capture: {strip} in {window}");
+
+        int stride = shot.PixelWidth * 4;
+        byte[] pixels = new byte[stride * shot.PixelHeight];
+        shot.CopyPixels(pixels, stride, 0);
+        for (int y = top; y < bottom; y++)
+        {
+            for (int x = left; x < right; x++)
+            {
+                int at = (y * stride) + (x * 4);
+                if (pixels[at] > 0xB0 || pixels[at + 1] > 0xB0 || pixels[at + 2] > 0xB0)
+                {
+                    Assert.Fail(
+                        $"the {sheet} table's header has no bright handle: {x},{y} is #{pixels[at + 2]:X2}{pixels[at + 1]:X2}{pixels[at]:X2}");
+                }
+            }
+        }
+    }
+
+    private static AutomationElement HeaderItem(AppDriver app, string listId, string name)
+    {
+        AutomationElement list = app.Get(listId);
+        return list.FindFirst(
+            TreeScope.Descendants,
+            new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.HeaderItem),
+                new PropertyCondition(AutomationElement.NameProperty, name)))
+            ?? throw new InvalidOperationException($"the {listId} table has no {name} header");
     }
 
     private static void Toggle(AppDriver app, string automationId) =>

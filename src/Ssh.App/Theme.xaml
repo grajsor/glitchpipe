@@ -1058,23 +1058,30 @@
         <Setter Property="HorizontalContentAlignment" Value="Left" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <!-- Spec 6: quiet headers. The stock template draws the column grippers as
-             white lines; this one keeps the 1 px Line separators and the same
-             8 px transparent PART_HeaderGripper, so columns still resize. -->
+             white blocks; this one keeps the 1 px Line separators and an 8 px
+             transparent PART_HeaderGripper straddling the divider, so columns
+             still resize. -->
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="GridViewColumnHeader">
                     <Border Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            Padding="{TemplateBinding Padding}">
+                            BorderThickness="{TemplateBinding BorderThickness}">
                         <Grid>
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
                             <Thumb x:Name="PART_HeaderGripper"
                                    Width="8"
+                                   Margin="0,0,-4,0"
                                    HorizontalAlignment="Right"
-                                   Background="Transparent"
-                                   Cursor="SizeWE" />
+                                   Cursor="SizeWE">
+                                <Thumb.Template>
+                                    <ControlTemplate TargetType="Thumb">
+                                        <Border Background="Transparent" />
+                                    </ControlTemplate>
+                                </Thumb.Template>
+                            </Thumb>
                         </Grid>
                     </Border>
                 </ControlTemplate>
