@@ -115,6 +115,15 @@ public sealed class Overlay
 
         _open = true;
         _generation++; // a slide-out still running hides nothing now
+        if (_popup.IsOpen)
+        {
+            // Reopened while it still slides out: drop that slide and start
+            // from the edge, so the slide-in never begins from a half-gone
+            // popup (it used to land in the middle of the window).
+            _content.RenderTransform = Transform.Identity;
+            _popup.IsOpen = false;
+        }
+
         _content.LayoutUpdated += OnPopupLayout;
         Place();
         _popup.IsOpen = true;

@@ -829,17 +829,20 @@ public sealed class LayoutTests
             await AppDriver.WaitAsync(() => app.IsShown("EmptyState"), Short, "the empty state");
             double scale = Scale(app);
             Rect maximize = Bounds(app, "MaximizeButton");
-            Assert.AreEqual(32, maximize.Height / scale, 1, "the header is 32");
-            double centre = maximize.Top + (maximize.Height / 2);
-            foreach (string id in new[] { "NewTabButton", "TabMenuButton" })
+            Assert.AreEqual(40, maximize.Height / scale, 1, "the header is 40, Windows Terminal's tab strip");
+            foreach (string id in new[] { "DrawerButton", "NewTabButton", "TabMenuButton" })
             {
+                // The ssh mark, ▾ and + (as Windows Terminal's ∨ and +): the tabs' height on the header's
+                // bottom edge, so the glyphs line up with the tab titles (the
+                // user's look: centred in the header they sat too high).
                 Rect bounds = Bounds(app, id);
-                Assert.AreEqual(centre, bounds.Top + (bounds.Height / 2), scale, $"{id} is centred in the header");
-                // The user's look at the 32 header: 30 px pills touched its top. Every
-                // control in the header keeps at least 2 px of air above and below.
+                Assert.AreEqual(32, bounds.Height / scale, 1, $"{id} is as high as a tab: {bounds.Height / scale:0.#}");
+                Assert.AreEqual(maximize.Bottom, bounds.Bottom, scale, $"{id} stands on the header's bottom edge: {bounds} in {maximize}");
+                // The user's look at the 32 header: 30 px pills touched its top. Above
+                // the button, at least 2 px of air; below, it stands on the edge.
                 Assert.IsTrue(
-                    bounds.Top >= maximize.Top + (2 * scale) && bounds.Bottom <= maximize.Bottom - (2 * scale),
-                    $"{id} has air in the header: {bounds} in {maximize}");
+                    bounds.Top >= maximize.Top + (2 * scale),
+                    $"{id} has air above it in the header: {bounds} in {maximize}");
             }
 
             Rect window = app.Window.Current.BoundingRectangle;
@@ -855,6 +858,26 @@ public sealed class LayoutTests
         {
             await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.IsShown("StatusReconnect"), Short, "the ended tab");
             double scale = Scale(app);
+            // The tab, shaped like Windows Terminal's: 32 high on the header's
+            // bottom edge (the title's 12 px font is checked by eye).
+            Rect header = Bounds(app, "MaximizeButton");
+            Rect tab = app.Pills()[0].Current.BoundingRectangle;
+            Assert.AreEqual(32, tab.Height / scale, 1, $"the tab is 32 high: {tab.Height / scale:0.#}");
+            Assert.AreEqual(header.Bottom, tab.Bottom, scale, $"the tab stands on the header's bottom edge: {tab} in {header}");
+
+            // The order the user asked for: the ssh mark, the tabs close beside
+            // it, then + and the tab menu; no scroll arrows for one tab.
+            Rect brand = Bounds(app, "DrawerButton");
+            Rect plus = Bounds(app, "NewTabButton");
+            Rect tabMenu = Bounds(app, "TabMenuButton");
+            Rect minimize = Bounds(app, "MinimizeButton");
+            Assert.IsTrue((tab.Left - brand.Right) / scale <= 14, $"the first tab sits close to the ssh mark: {(tab.Left - brand.Right) / scale:0} apart");
+            Assert.IsTrue(tab.Right <= plus.Left, $"+ comes after the tab: {tab} then {plus}");
+            Assert.IsTrue((plus.Left - tab.Right) / scale <= 8, $"+ sits close to the last tab: {(plus.Left - tab.Right) / scale:0} apart");
+            Assert.IsTrue(plus.Right <= tabMenu.Left, $"the tab menu comes after +: {plus} then {tabMenu}");
+            Assert.IsTrue(tabMenu.Right <= minimize.Left, $"the tab menu is left of the caption buttons: {tabMenu}, {minimize}");
+            Assert.IsFalse(app.IsShown("TabScrollLeft") || app.IsShown("TabScrollRight"), "one tab needs no scroll arrows");
+
             Rect reconnect = Bounds(app, "StatusReconnect");
             Assert.IsTrue(reconnect.Height / scale <= 20, $"the bar's buttons fit 20: {reconnect.Height / scale:0.#}");
             Rect window = app.Window.Current.BoundingRectangle;
@@ -867,7 +890,81 @@ public sealed class LayoutTests
                 reconnect.Top + (reconnect.Height / 2),
                 scale,
                 "the status line and Reconnect are centred together");
+
+            // The tab menu opens below the header, never over the first tab's title.
+            app.Invoke("TabMenuButton");
+            AutomationElement selectAll = await app.WaitMenuItemAsync("Select All", Short); // an ended tab has no Copy/Paste
+            Rect first = selectAll.Current.BoundingRectangle;
+            Assert.IsTrue(first.Top >= header.Bottom, $"the tab menu opens below the header: its first item at {first.Top:0}, the header ends at {header.Bottom:0}");
         }
+    }
+
+    /// <summary>
+    /// More tabs than fit: the scroll arrows appear left of + and the tab menu,
+    /// and none of the four ever scrolls away; the arrows walk the strip to
+    /// either end and are disabled there.
+    /// </summary>
+    [TestMethod]
+    public async Task Many_tabs_scroll_with_fixed_arrows()
+    {
+        const int count = 16;
+        await using AppDriver app = await AppDriver.StartAsync(
+            Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_EXE")!,
+            _directory,
+            args: [.. Enumerable.Repeat("sshtest@127.0.0.1:1", count)],
+            testName: TestContext.TestName);
+        app.Resize(900, 520);
+        await AppDriver.WaitAsync(() => app.Pills().Length == count, Short, $"{count} tabs");
+        await AppDriver.WaitAsync(() => app.IsShown("TabScrollLeft") && app.IsShown("TabScrollRight"), Short, "the scroll arrows");
+
+        double scale = Scale(app);
+        Rect left = Bounds(app, "TabScrollLeft");
+        Rect right = Bounds(app, "TabScrollRight");
+        Rect plus = Bounds(app, "NewTabButton");
+        Rect tabMenu = Bounds(app, "TabMenuButton");
+        Rect minimize = Bounds(app, "MinimizeButton");
+        Assert.IsTrue(left.Right <= right.Left && right.Right <= plus.Left && plus.Right <= tabMenu.Left && tabMenu.Right <= minimize.Left,
+            $"the order is < > + menu, then the caption buttons: {left} {right} {plus} {tabMenu} {minimize}");
+
+        // To the left end: the first tab shows beside the ssh mark, < is disabled.
+        await PressUntilAtEndAsync(app, "TabScrollLeft", count);
+        AutomationElement first = app.Pills()[0];
+        Assert.IsFalse(first.Current.IsOffscreen, "the first tab shows at the left end");
+        Assert.IsTrue(first.Current.BoundingRectangle.Left >= Bounds(app, "DrawerButton").Right, "the first tab is right of the ssh mark");
+        Assert.AreEqual(string.Empty, app.Get("TabScrollRight").Current.ItemStatus, "> is live at the left end");
+
+        // To the right end: the last tab ends before the arrows, > is disabled.
+        await PressUntilAtEndAsync(app, "TabScrollRight", count);
+        AutomationElement last = app.Pills()[^1];
+        Assert.IsFalse(last.Current.IsOffscreen, "the last tab shows at the right end");
+        Assert.IsTrue(last.Current.BoundingRectangle.Right <= Bounds(app, "TabScrollLeft").Left + scale,
+            $"the last tab ends before the arrows: {last.Current.BoundingRectangle} and {Bounds(app, "TabScrollLeft")}");
+        Assert.AreEqual(string.Empty, app.Get("TabScrollLeft").Current.ItemStatus, "< is live at the right end");
+
+        // None of the fixed buttons moved while the tabs scrolled.
+        foreach ((string id, Rect before) in new[] { ("TabScrollLeft", left), ("TabScrollRight", right), ("NewTabButton", plus), ("TabMenuButton", tabMenu) })
+        {
+            Assert.AreEqual(before, Bounds(app, id), $"{id} stays put while the tabs scroll");
+        }
+    }
+
+    /// <summary>Presses a scroll arrow until it is dimmed at its end (at most <paramref name="limit"/> times), each press moving the strip.</summary>
+    private static async Task PressUntilAtEndAsync(AppDriver app, string id, int limit)
+    {
+        for (int press = 0; press < limit && app.Get(id).Current.ItemStatus != "end"; press++)
+        {
+            string before = string.Join(",", app.Pills().Select(pill => pill.Current.BoundingRectangle.Left.ToString("0", CultureInfo.InvariantCulture)));
+            app.Invoke(id);
+            await AppDriver.WaitAsync(
+                () => string.Join(",", app.Pills().Select(pill => pill.Current.BoundingRectangle.Left.ToString("0", CultureInfo.InvariantCulture))) != before,
+                Short,
+                $"{id} to move the tabs");
+        }
+
+        await AppDriver.WaitAsync(() => app.Get(id).Current.ItemStatus == "end", Short, $"{id} dimmed at the end");
+        // Dimmed, never disabled: a disabled arrow passed a double-click to the
+        // header, which maximized the window (the user's look).
+        Assert.IsTrue(app.Get(id).Current.IsEnabled, $"{id} at its end stays enabled, so it keeps its clicks");
     }
 
     [TestMethod]

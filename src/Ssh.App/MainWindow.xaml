@@ -24,7 +24,7 @@
         automation:AutomationProperties.Name="ssh">
 
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="26"
+        <shell:WindowChrome CaptionHeight="34"
                             ResizeBorderThickness="6"
                             CornerRadius="0"
                             GlassFrameThickness="0"
@@ -85,8 +85,6 @@
         <!-- ================================ header ================================ -->
         <Border Grid.Row="0"
                 Background="{StaticResource Panel}"
-                BorderBrush="{StaticResource Line}"
-                BorderThickness="0,0,0,1"
                 Padding="14,0,8,0"
                 MouseLeftButtonDown="Header_MouseLeftButtonDown">
             <Grid>
@@ -100,7 +98,8 @@
                 <Button x:Name="DrawerButton"
                         Grid.Column="0"
                         Style="{StaticResource BrandButton}"
-                        VerticalAlignment="Center"
+                        Height="32"
+                        VerticalAlignment="Bottom"
                         Click="DrawerButton_Click"
                         ToolTip="saved sessions · Ctrl+Shift+O"
                         automation:AutomationProperties.Name="Saved sessions"
@@ -137,32 +136,11 @@
                     </StackPanel>
                 </Button>
 
-                <Button x:Name="TabMenuButton"
-                        Grid.Column="1"
-                        Style="{StaticResource TabPill}"
-                        Focusable="True"
-                        IsTabStop="True"
-                        Margin="8,0,4,0"
-                        Padding="8,3"
-                        VerticalAlignment="Center"
-                        ToolTip="tab menu"
-                        Click="TabMenuButton_Click"
-                        automation:AutomationProperties.Name="Tab menu"
-                        automation:AutomationProperties.AutomationId="TabMenuButton"
-                        shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <TextBlock Text="▾"
-                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                               FontSize="13"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center" />
-
-                </Button>
-
                 <Grid x:Name="StripArea"
                       Grid.Column="2"
-                      Margin="14,0,0,0"
+                      Margin="0"
                       ClipToBounds="True"
-                      VerticalAlignment="Center"
+                      VerticalAlignment="Stretch"
                       shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <StackPanel Orientation="Horizontal">
                         <!-- The pills scroll here once their titles are at the
@@ -170,6 +148,7 @@
                              away (PLAN.md 7). -->
                         <ScrollViewer x:Name="TabStripScroller"
                                       Focusable="False"
+                                      ScrollChanged="TabStripScroller_ScrollChanged"
                                       HorizontalScrollBarVisibility="Hidden"
                                       VerticalScrollBarVisibility="Hidden"
                                       PreviewMouseWheel="TabStripScroller_PreviewMouseWheel"
@@ -182,8 +161,7 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Button Style="{StaticResource TabPill}"
-                                                Padding="4,3,12,3"
+                                        <Button Style="{StaticResource HeaderTab}"
                                                 ContextMenu="{DynamicResource TabMenu}"
                                                 shell:WindowChrome.IsHitTestVisibleInChrome="True"
                                                 Tag="{Binding View.IsActive, Converter={StaticResource OnOff}}"
@@ -236,14 +214,62 @@
                             </ItemsControl>
                         </ScrollViewer>
 
-                        <Button x:Name="NewTabButton"
-                                Style="{StaticResource TabPill}"
-                                shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                                Content="+"
-                                ToolTip="new tab · Ctrl+Shift+T"
-                                Click="NewTab_Click"
-                                automation:AutomationProperties.Name="New tab"
-                                automation:AutomationProperties.AutomationId="NewTabButton" />
+                        <!-- Fixed at the strip's right end, never scrolled away
+                             (PLAN.md 7): the scroll arrows while the tabs
+                             overflow, then + and the tab menu. -->
+                        <StackPanel x:Name="StripButtons"
+                                    Orientation="Horizontal"
+                                    Margin="4,0,0,0">
+                            <Button x:Name="TabScrollLeft"
+                                    Style="{StaticResource HeaderButton}"
+                                    Width="24"
+                                    Visibility="Collapsed"
+                                    shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                    ToolTip="scroll the tabs left"
+                                    Click="TabScrollLeft_Click"
+                                    automation:AutomationProperties.Name="Scroll tabs left"
+                                    automation:AutomationProperties.AutomationId="TabScrollLeft">
+                                <Path Data="M4,0 L0,4 L4,8"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.2" />
+                            </Button>
+                            <Button x:Name="TabScrollRight"
+                                    Style="{StaticResource HeaderButton}"
+                                    Width="24"
+                                    Visibility="Collapsed"
+                                    shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                    ToolTip="scroll the tabs right"
+                                    Click="TabScrollRight_Click"
+                                    automation:AutomationProperties.Name="Scroll tabs right"
+                                    automation:AutomationProperties.AutomationId="TabScrollRight">
+                                <Path Data="M0,0 L4,4 L0,8"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.2" />
+                            </Button>
+                            <Button x:Name="NewTabButton"
+                                    Style="{StaticResource HeaderButton}"
+                                    shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                    Content="+"
+                                    ToolTip="new tab · Ctrl+Shift+T"
+                                    Click="NewTab_Click"
+                                    automation:AutomationProperties.Name="New tab"
+                                    automation:AutomationProperties.AutomationId="NewTabButton" />
+                            <Button x:Name="TabMenuButton"
+                                    Style="{StaticResource HeaderButton}"
+                                    Focusable="True"
+                                    IsTabStop="True"
+                                    ToolTip="tab menu"
+                                    Click="TabMenuButton_Click"
+                                    automation:AutomationProperties.Name="Tab menu"
+                                    automation:AutomationProperties.AutomationId="TabMenuButton"
+                                    shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                                <TextBlock Text="▾"
+                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                           FontSize="13"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" />
+                            </Button>
+                        </StackPanel>
                     </StackPanel>
                 </Grid>
 

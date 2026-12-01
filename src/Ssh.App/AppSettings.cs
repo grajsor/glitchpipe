@@ -15,8 +15,8 @@ public sealed record AppSettings
 {
     public const string DefaultFont = "Cascadia Mono";
 
-    /// <summary>The tab font's default: narrow (Condensed) and installed on every Windows 10/11.</summary>
-    public const string DefaultTabFont = "Bahnschrift";
+    /// <summary>The tab font's default: Windows Terminal's tab font, installed on every Windows 10/11.</summary>
+    public const string DefaultTabFont = "Segoe UI";
     public const int DefaultFontSize = 10;
     public const int MinFontSize = 6;
     public const int MaxFontSize = 36;
@@ -91,7 +91,7 @@ public sealed record AppSettings
     public string TabFont { get; init; } = DefaultTabFont;
 
     /// <summary>The tab font's width, where the family has it (Bahnschrift does).</summary>
-    public TabFontWidth TabFontWidth { get; init; } = TabFontWidth.Condensed;
+    public TabFontWidth TabFontWidth { get; init; } = TabFontWidth.Normal;
 
     public static AppSettings Current { get; private set; } = new();
 

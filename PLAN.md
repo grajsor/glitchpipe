@@ -1156,7 +1156,7 @@ settings are written to `%APPDATA%\ssh\settings.json`:
 | `interfaceFont` | Cascadia Mono | one installed monospace family; Theme.xaml's fallbacks stay behind it |
 | `terminalFont`, `terminalFontSize` | Cascadia Mono, 10 | a monospace family; 6–36 pt |
 | `tabTitle` | `name` | what a tab pill says: `userAtHost`, `userAtName`, `name` (the saved session's name, as SecureCRT) or `host`; a tab with no saved session (a target typed into the form) shows `user@host` in the name modes |
-| `tabFont`, `tabFontWidth` | Bahnschrift, `condensed` | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it. A font is a family name: `\`, `/` and `:` (and URI schemes) are refused as `font must be a font family name` |
+| `tabFont`, `tabFontWidth` | Segoe UI, `normal` (Windows Terminal's tab font) | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it. A font is a family name: `\`, `/` and `:` (and URI schemes) are refused as `font must be a font family name` |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
@@ -1369,9 +1369,11 @@ defaults.
   meanwhile (`Ctrl+Shift+T/W`), puts everything back. The order is not saved.
   Pills shrink before the strip clips: a title is at most 120 px and shrinks
   evenly with the space available, down to 40 px. Below that the strip scrolls
-  sideways — the wheel over it, the selected tab's pill brought into view, no
-  scroll bar drawn — so `+` stays reachable at the strip's right end however
-  many tabs are open. A truncated title scrolls on hover: after 0.7 s it moves
+  sideways — the wheel over it, the `‹` `›` arrows, the selected tab's pill
+  brought into view, no scroll bar drawn. The arrows show only while the tabs
+  overflow, each dimmed (never disabled, so a double-click on it never reaches the title bar) at its end; they, `+` and the `▾` tab menu sit fixed
+  at the strip's right end in that order, so they stay reachable however many
+  tabs are open. A truncated title scrolls on hover: after 0.7 s it moves
   left at 60 px/s until its end shows, pauses 1 s, returns at 60 px/s and
   pauses again while the pointer stays; leaving the pill or pressing it stops
   the scroll at once and restores the `…`. A title that fits never moves. It

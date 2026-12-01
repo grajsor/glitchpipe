@@ -183,9 +183,6 @@
                             </MultiTrigger.Conditions>
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource BtnHover}" />
                         </MultiTrigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Acc}" />
-                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -246,15 +243,62 @@
     </Style>
 
     <!-- ===================== 6.2 tab pills ===================== -->
-    <Style x:Key="TabPill" TargetType="Button">
+    <!-- A tab in the header, shaped like Windows Terminal's: 32 high on the
+         header's bottom edge, rounded on top, no border; the selected tab takes
+         the content's background, so it joins the terminal below it. The
+         title is the tab font at 12, Windows Terminal's tab size. -->
+    <Style x:Key="HeaderTab" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource Dim}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="VerticalAlignment" Value="Bottom" />
+        <Setter Property="Padding" Value="10,0,8,0" />
+        <Setter Property="Margin" Value="0,0,2,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="Transparent"
+                            BorderThickness="1,1,1,0"
+                            CornerRadius="8,8,0,0"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource RowHover}" />
+                            <Setter Property="Foreground" Value="{StaticResource Fg}" />
+                        </Trigger>
+                        <Trigger Property="Tag" Value="on">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Bg}" />
+                            <Setter Property="Foreground" Value="{StaticResource Bright}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- The header's buttons at the strip's right end: the scroll arrows
+         (while the tabs overflow), + (new tab) and the tab menu. Each is a
+         tab's 32 high on the header's bottom edge, so its glyph lines up with
+         the tab titles and the menu opens below the header; the visible box is
+         26 high and rounded, with a subtle Line border (the old pill's look). -->
+    <Style x:Key="HeaderButton" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="{StaticResource Line}" />
-        <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
-        <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="Padding" Value="12,3" />
-        <Setter Property="Margin" Value="0,0,4,0" />
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Margin" Value="2,0,0,0" />
+        <Setter Property="VerticalAlignment" Value="Bottom" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
@@ -263,33 +307,24 @@
                     <Border x:Name="Bd"
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
+                            BorderThickness="1"
                             CornerRadius="5"
+                            Margin="0,3,0,3"
                             SnapsToDevicePixels="True">
-                        <ContentPresenter Margin="{TemplateBinding Padding}"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center" />
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="Tag" Value="on">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource BtnBg}" />
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BtnLine}" />
-                            <Setter Property="Foreground" Value="{StaticResource Bright}" />
-                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource RowHover}" />
                             <Setter Property="Foreground" Value="{StaticResource Fg}" />
                         </Trigger>
-                        <MultiTrigger>
-                            <MultiTrigger.Conditions>
-                                <Condition Property="IsMouseOver" Value="True" />
-                                <Condition Property="Tag" Value="on" />
-                            </MultiTrigger.Conditions>
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource BtnHover}" />
-                            <Setter Property="Foreground" Value="{StaticResource Bright}" />
-                        </MultiTrigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Acc}" />
+                        <!-- A scroll arrow at its end: dimmed, hover-less, still
+                             enabled so it keeps its clicks (see SetArrowAtEnd). -->
+                        <Trigger Property="Tag" Value="end">
+                            <Setter TargetName="Bd" Property="Background" Value="Transparent" />
+                            <Setter Property="Foreground" Value="{StaticResource Dim}" />
+                            <Setter Property="Opacity" Value="0.45" />
+                            <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.45" />
@@ -438,11 +473,12 @@
     </Style>
 
     <!-- ===================== the bars (spec 9, stage 4) ===================== -->
-    <!-- The header is 32 (was 48; 38 in stage 4, then lower at the user's look) and the status line is a 20 row (was 24), each
-         about 20% lower; the buttons and fields on the status line get a
-         bar-sized class so they fit the row. -->
-    <sys:Double x:Key="HeaderHeight">32</sys:Double>
-    <GridLength x:Key="HeaderRowHeight">32</GridLength>
+    <!-- The header is 40, Windows Terminal's tab strip (was 48, then 38 and 32 in the
+         ui-redo), with 32 tabs on its bottom edge; the status line is a 20 row
+         (was 24); the buttons and fields on the status line get a bar-sized
+         class so they fit the row. -->
+    <sys:Double x:Key="HeaderHeight">40</sys:Double>
+    <GridLength x:Key="HeaderRowHeight">40</GridLength>
     <sys:Double x:Key="StatusBarHeight">20</sys:Double>
     <Thickness x:Key="StatusBarMargin">0,3,0,0</Thickness>
 

@@ -48,7 +48,7 @@ else is a thin frame around it.
 6. **Monospace everywhere.** `Cascadia Mono` first, then `Consolas`, then
    `Courier New`. It is what makes columns, ports, versions and messages line
    up. The one exception is a tab pill's title font (section 3).
-7. **Compact but not cramped.** The header is a 32 px row, the status line 20;
+7. **Compact but not cramped.** The header is a 40 px row (Windows Terminal's tab strip), the status line 20;
    a form row is about 27 px with 6 px between rows, a checkbox row 26 px
    apart, a table row 28 px, and the content area's margins are `8,6,8,6`.
 8. **Quiet motion.** Almost none: a 2 px busy line, a 150 ms drawer slide and
@@ -183,9 +183,10 @@ columns align. The interface font can be changed in Settings to any installed
 monospace family; the terminal font is chosen separately, per connection or as
 a default.
 
-The one deliberate exception: a tab pill's title uses `TabFont` (Bahnschrift,
-Segoe UI, condensed by default), a narrow proportional font, because a
-shrinking pill fits more of a name in it. The rest of the pill (badge, close)
+The one deliberate exception: a tab's title uses `TabFont` (Segoe UI at 12 px
+by default, Windows Terminal's tab font, so shh and a PowerShell window side by
+side look alike); any installed family can be chosen, a narrow one fitting
+more of a shrinking title. The rest of the pill (badge, close)
 stays in the interface font.
 
 ### Scale
@@ -197,7 +198,7 @@ stays in the interface font.
 | Section heading (`CONNECTION`, `ADD`) | 12 px | normal | `Dim` |
 | Tooltip, busy-line title, paste-box title | 12 px | normal | `Fg` / `Dim` |
 | Labels, notes, hints, status line, badges, table header, version | 11 px | normal | `Dim`, or the state colour |
-| Tab pill title | 13 px (the tab font) | normal | `Dim` / `Fg` / `Bright` |
+| Tab title | 12 px (the tab font) | normal | `Dim` / `Fg` / `Bright` |
 
 There are no 16, 18, 20 or 24 px headings. If something needs emphasis, use
 `Bright`, bold or spacing — not scale. Line height is WPF's normal line box at
@@ -249,7 +250,7 @@ column is 144 (16 characters), a number field 72 (5–6), a choice 200, a name
 ### Units
 
 Every number is a device-independent pixel (WPF's DIP, 1/96 inch). The system's
-scale factor turns it into device pixels; at 125 % a 32 px header is 40 device
+scale factor turns it into device pixels; at 125 % a 40 px header is 50 device
 pixels and the 1280 × 840 window 1600 × 1050. Fixed logical sizes are
 deliberate: a bigger window shows more rows, not bigger rows. The layout is
 relative; the components are not.
@@ -280,7 +281,7 @@ Use these values, or sums of them: `2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 24`.
 
 - Default **1280 × 840**; minimum **900 × 520**.
 - Maximized: an 8 px inset around the root.
-- The header is a **32 px** row; the caption area is **26 px** (the 6 px
+- The header is a **40 px** row; the caption area is **34 px** (the 6 px
   difference is the content area's top margin).
 - The content area sits below the header with `8,6,8,6`.
 - The status line is a **20 px** row with a **3 px** top margin, inside each
@@ -410,14 +411,26 @@ height 20, font 12, padding `4,0`, centred.
 
 **Brand button** (`BrandButton`) — the `>_ ssh v0.1` corner. Transparent,
 13 px, padding `8,3`, margin right 10, radius 5; hover `RowHover`; while the
-drawer is open, `BtnBg` fill and `BtnLine` border; focus `Acc` border. The app
+drawer is open, `BtnBg` fill and `BtnLine` border; no focus border. The app
 mark is a 20 × 20 rounded square (`Bg` fill, `BtnLine` outline, a bold `>_` in
 `Acc` at 9 px).
 
-**Tab pill** (`TabPill`) — transparent, 1 px `Line` border, `Dim` text,
-13 px, padding `12,3` (a session pill `4,3,12,3`; 26 px tall, 3 px of air in the 32 header), margin right 4, radius 5.
-Hover `RowHover` + `Fg`; active `BtnBg` + `BtnLine` + `Bright`; keyboard focus
-`Acc` border; disabled opacity 0.45. A connected SSH tab's 10 px activity mark
+**Header tab** (`HeaderTab`), a session's tab, shaped like Windows Terminal's: 32 px
+tall on the header's bottom edge (the header has no bottom line), rounded 8 on
+top only, no border, transparent, `Dim` text at 12 px, padding `10,0,8,0`,
+margin right 2. Hover `RowHover` + `Fg`; active `Bg` (the content's colour, so
+it joins the terminal below) + `Bright`. No focus outline on anything in the
+header (the user: no box around what is clicked in the bar).
+
+**Header button** (`HeaderButton`), `‹` `›`, `+` and the `▾` tab menu: 32 × 32
+(the arrows 24 wide) on the header's bottom edge, a tab's height, so the glyphs
+line up with the tab titles and the menu opens below the header. The visible
+box is 26 high (inset 3 top and bottom), radius 5, a subtle 1 px `Line` border,
+`Dim` 13 px glyph; hover `RowHover` + `Fg`; no focus border;
+disabled opacity 0.45. 2 px apart; 4 px after the last tab. The `ssh` mark is
+32 high on the same edge.
+
+A connected SSH tab's 10 px activity mark
 sits 4 px from the left edge and 4 px before the title: an `Ok` checkmark while
 quiet, an `Acc` exclamation point when the tab is not active and new output
 arrived.
@@ -425,7 +438,7 @@ arrived.
 **Tab close** (`TabClose`) — 18 × 18, transparent, `Dim` `×`, margin
 `8,0,-6,0`; hover `BtnHover` + `Bright`; pressed `BtnDown`.
 
-**Caption buttons** (`CaptionButton`, `CaptionButtonClose`) — 46 wide × 32
+**Caption buttons** (`CaptionButton`, `CaptionButtonClose`) — 46 wide × 40
 high, transparent, a 10 × 10 glyph with a 1 px stroke in `Dim`; hover `BtnBg` +
 `Bright`; pressed `BtnDown`. Close is the one red control: hover
 `CloseHover`, pressed `CloseDown`. They are out of the tab order.
@@ -557,17 +570,20 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ [▣] ssh v0.1 [▾] [bmr@nas ×] [pi · closed ×] [new ×] [+]      – □ ×          │
+│ [▣] ssh v0.1 [bmr@nas ×] [pi · closed ×] [new ×] [+][▾]       – □ ×          │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- A **32 px** row, `Panel`, a 1 px `Line` bottom, padding `14,0,8,0`.
-- Left: the brand button (20 × 20 mark, `ssh`, version), the `▾` tab menu, then
-  the pill strip, then `+`.
+- A **40 px** row, `Panel`, no bottom line, padding `14,0,8,0`; the brand, the
+  tabs and the buttons are 32 high on its bottom edge.
+- Left: the brand button (20 × 20 mark, `ssh`, version), then the tabs right
+  beside it, then, fixed at the strip's right end: `‹` `›` (only while the tabs
+  overflow), `+` and the `▾` tab menu. The four never scroll away.
 - Pills: a title (at most 120 px, shrinking to 40 with the strip), an optional
-  activity mark, a badge and a `×`; active `BtnBg`/`BtnLine`/`Bright`, others
-  transparent/`Line`/`Dim`. The strip scrolls sideways once the titles are at
-  40 px; `+` stays visible.
+  activity mark, a badge and a `×`; active `Bg`/`Bright` (joined to the
+  content), others transparent/`Dim`, no borders. The strip scrolls sideways once the titles are at
+  40 px: the wheel, `‹` `›` (120 px a press, each dimmed to 0.45 at its end but still enabled, so its clicks never fall through to the header's double-click maximize) and a
+  selection.
 - A truncated title scrolls on hover: 0.7 s delay, 60 px/s, a 1 s pause at each
   end, stopping when the pointer leaves or the pill is pressed.
 - Right: the caption buttons (minimize, maximize, close). Double-clicking the
@@ -700,7 +716,7 @@ Catalogue: `06-settings.png`.
 │ interface font  [ Cascadia Mono ▾ ]                         │
 │ terminal font   [ Cascadia Mono ▾ ]  size [ 13 ]            │
 │ tab title       [ user@host ▾ ]                             │
-│ tab font        [ Bahnschrift ▾ ]  width [ condensed ▾ ]    │
+│ tab font        [ Segoe UI ▾ ]     width [ normal ▾ ]       │
 │ CONNECTION                                                  │
 │ keepalive       [ 30 ]  seconds, 0 for off                  │
 │ compression     [ default (off) ▾ ]                         │
@@ -939,7 +955,7 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
   changed, non-empty message is announced once; terminal output is never
   announced.
 - **Targets:** buttons at least 20 px high on the status line and 24 px
-  elsewhere (`Button.Small`), caption buttons 46 × 32, table rows 28 px,
+  elsewhere (`Button.Small`), caption buttons 46 × 40, table rows 28 px,
   checkbox 14 px plus its full text label as the hit area.
 - **Type:** 13 px is the minimum for body text; 11 px is for labels, notes,
   badges and metadata, never a paragraph.
@@ -1058,7 +1074,13 @@ bounding rectangles (they need the published exe, not the fixture):
   source and folder are the right classes, the export note and passphrase do
   too, the table headers have no bright pixel (no white resize handle), and the
   `passwords` label sits in the label column, centred on its checkbox.
-- **`The_bars_are_slim`** — the header is 32 with everything centred in it; the
+- **`The_bars_are_slim`** — the header is 40; the `ssh` mark, `+`, `▾` and a
+  tab are 32 high on its bottom edge; the first tab is at most 14 from the mark,
+  `+` at most 8 after the last tab, then `▾`; one tab shows no arrows; the tab
+  menu opens below the header;
+- **`Many_tabs_scroll_with_fixed_arrows`** — 16 tabs: `‹ › + ▾` in that order
+  left of the caption buttons, the arrows walk to either end (dimmed there, still enabled)
+  and none of the four moves; the
   status line's `Reconnect` fits 20 and sits at the window's bottom.
 
 When a change moves a number, update the test with it in the same change; never

@@ -157,8 +157,8 @@ public sealed class AppSettingsTests
     {
         var defaults = new AppSettings();
         Assert.AreEqual(TabTitleMode.Name, defaults.TabTitle, "the session's name, as SecureCRT");
-        Assert.AreEqual("Bahnschrift", defaults.TabFont, "narrow and on every Windows 10/11");
-        Assert.AreEqual(TabFontWidth.Condensed, defaults.TabFontWidth);
+        Assert.AreEqual("Segoe UI", defaults.TabFont, "Windows Terminal's tab font, on every Windows 10/11");
+        Assert.AreEqual(TabFontWidth.Normal, defaults.TabFontWidth);
 
         string path = Path.Combine(Path.GetTempPath(), "ssh-settings-" + Guid.NewGuid().ToString("N") + ".json");
         string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");

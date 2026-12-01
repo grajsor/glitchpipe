@@ -71,7 +71,7 @@ public partial class MainWindow : Window
         _drawer = new Overlay(this, ContentArea, _drawerContent, OverlayKind.Drawer)
         {
             Shortcuts = HandleAppKey,
-            KeepOpenOn = IsInsideDrawerButton,
+            KeepOpenOn = IsInsideDrawerToggle,
         };
         _drawer.Closed += OnDrawerClosed;
         _drawer.Closed += () => RememberCloseReason(_drawer);
@@ -229,13 +229,18 @@ public partial class MainWindow : Window
         AutomationProperties.SetItemStatus(DrawerButton, open ? "on" : "off");
     }
 
-    /// <summary>A press on the drawer's button toggles the drawer itself rather than light-dismissing it.</summary>
-    private bool IsInsideDrawerButton(DependencyObject source)
+    /// <summary>
+    /// A press on the drawer's button toggles the drawer itself, and a press on
+    /// + while it is open keeps it open (+ opens the same launcher), rather than
+    /// light-dismissing it: + used to start the slide-out and reopen the drawer
+    /// in the middle of it, which left the drawer off its edge.
+    /// </summary>
+    private bool IsInsideDrawerToggle(DependencyObject source)
     {
         DependencyObject? current = source;
         while (current is not null)
         {
-            if (ReferenceEquals(current, DrawerButton))
+            if (ReferenceEquals(current, DrawerButton) || ReferenceEquals(current, NewTabButton))
             {
                 return true;
             }
@@ -286,10 +291,12 @@ public partial class MainWindow : Window
         }
 
 
-        double plus = NewTabButton.ActualWidth + NewTabButton.Margin.Left + NewTabButton.Margin.Right;
+        // The fixed buttons at the strip's right end: the scroll arrows (while
+        // shown), + and the tab menu.
+        double plus = StripButtons.ActualWidth + StripButtons.Margin.Left + StripButtons.Margin.Right;
         if (plus <= 0)
         {
-            plus = NewTabButton.DesiredSize.Width;
+            plus = StripButtons.DesiredSize.Width + StripButtons.Margin.Left + StripButtons.Margin.Right;
         }
 
         double forPills = Math.Max(0, available - plus);
@@ -359,6 +366,53 @@ public partial class MainWindow : Window
 
         return title.ActualWidth;
     }
+
+    /// <summary>One press of a scroll arrow moves the tabs this far: a full-width title.</summary>
+    private const double TabScrollStep = 120;
+
+    /// <summary>
+    /// The scroll arrows show while the tabs overflow the strip and go once
+    /// they would fit without them (so showing them never makes them go);
+    /// each is dimmed while there is nowhere to scroll its way.
+    /// </summary>
+    private void TabStripScroller_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        double arrows = TabScrollLeft.Width + TabScrollLeft.Margin.Left + TabScrollRight.Width + TabScrollRight.Margin.Left;
+        bool shown = TabScrollLeft.Visibility == Visibility.Visible;
+        bool overflow = shown
+            ? TabStripScroller.ExtentWidth > TabStripScroller.ViewportWidth + arrows + 0.5
+            : TabStripScroller.ScrollableWidth > 0.5;
+        if (overflow != shown)
+        {
+            Visibility visibility = overflow ? Visibility.Visible : Visibility.Collapsed;
+            TabScrollLeft.Visibility = visibility;
+            TabScrollRight.Visibility = visibility;
+            RequestStripLayout();
+        }
+
+        SetArrowAtEnd(TabScrollLeft, TabStripScroller.HorizontalOffset <= 0.5);
+        SetArrowAtEnd(TabScrollRight, TabStripScroller.HorizontalOffset >= TabStripScroller.ScrollableWidth - 0.5);
+    }
+
+    /// <summary>
+    /// An arrow at its end is dimmed (Tag "end", ItemStatus "end") but stays
+    /// enabled: a disabled button passes its clicks to the header, whose
+    /// double-click maximizes the window (the user's look). A press there
+    /// scrolls nowhere.
+    /// </summary>
+    private static void SetArrowAtEnd(Button arrow, bool atEnd)
+    {
+        string state = atEnd ? "end" : string.Empty;
+        arrow.Tag = state;
+        AutomationProperties.SetItemStatus(arrow, state);
+    }
+
+    private void TabScrollLeft_Click(object sender, RoutedEventArgs e) =>
+        TabStripScroller.ScrollToHorizontalOffset(Math.Max(0, TabStripScroller.HorizontalOffset - TabScrollStep));
+
+    private void TabScrollRight_Click(object sender, RoutedEventArgs e) =>
+        TabStripScroller.ScrollToHorizontalOffset(
+            Math.Min(TabStripScroller.ScrollableWidth, TabStripScroller.HorizontalOffset + TabScrollStep));
 
     private void TabStripScroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
