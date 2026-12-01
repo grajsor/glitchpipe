@@ -580,8 +580,12 @@ public sealed partial class AcceptanceTests
                 "clear; for i in 0 1 2 3 4 5 6 7; do printf \"\\e[4${i}m  \"; done; printf \"\\e[0m\\n\"; " +
                 "for i in 0 1 2 3 4 5 6 7; do printf \"\\e[10${i}m  \"; done; printf \"\\e[0m\\n\"; echo pal-$((1+1))");
             await page.WaitForAsync("pal-2");
-            await Task.Delay(300);
-            TerminalPixels shot = await page.CaptureAsync("pal-2", 0, 2);
+            // The buffer holds the text before a software renderer paints it:
+            // read until the last swatch is painted, then check every one.
+            TerminalPixels shot = await PixelsAsync(
+                () => page.CaptureAsync("pal-2", 0, 2).GetAwaiter().GetResult(),
+                s => s.Cell(14, 1) == Ansi16[15],
+                "the palette is painted");
             for (int i = 0; i < 16; i++)
             {
                 Assert.AreEqual(Ansi16[i], shot.Cell(2 * (i % 8), i / 8), $"ANSI colour {i}");
@@ -589,9 +593,11 @@ public sealed partial class AcceptanceTests
 
             await page.RunAsync("clear; for i in $(seq 0 255); do printf \"\\e[48;5;${i}m \"; done; printf \"\\e[0m\\n\"; echo cube-$((2+2))");
             await page.WaitForAsync("cube-4");
-            await Task.Delay(300);
             int columns = Grid(app).Columns;
-            shot = await page.CaptureAsync("cube-4", 0, (255 / columns) + 1);
+            shot = await PixelsAsync(
+                () => page.CaptureAsync("cube-4", 0, (255 / columns) + 1).GetAwaiter().GetResult(),
+                s => s.Cell(255 % columns, 255 / columns) == Xterm256(255),
+                "the 256 colours are painted");
             for (int i = 0; i < 256; i++)
             {
                 Assert.AreEqual(Xterm256(i), shot.Cell(i % columns, i / columns), $"256-colour index {i}");
@@ -601,8 +607,10 @@ public sealed partial class AcceptanceTests
                 "clear; awk 'BEGIN{for(i=0;i<80;i++)printf \"\\033[48;2;%d;%d;%dm \",i*3,255-i*3,128;print \"\\033[0m\"}'; " +
                 "printf '\\e[38;2;255;100;0mTRUE\\e[0m\\n'; echo grad-$((3+3))");
             await page.WaitForAsync("grad-6");
-            await Task.Delay(300);
-            shot = await page.CaptureAsync("grad-6", 0, 2);
+            shot = await PixelsAsync(
+                () => page.CaptureAsync("grad-6", 0, 2).GetAwaiter().GetResult(),
+                s => s.Cell(79, 0) == $"#{79 * 3:X2}{255 - (79 * 3):X2}80",
+                "the gradient is painted");
             for (int i = 0; i < 80; i++)
             {
                 Assert.AreEqual($"#{i * 3:X2}{255 - (i * 3):X2}80", shot.Cell(i, 0), $"24-bit cell {i}");
@@ -935,7 +943,7 @@ public sealed partial class AcceptanceTests
                 Short,
                 "the quiet background tab");
             Assert.IsTrue(HasActivityMark(app.Pills()[0]), "the quiet tab shows its mark");
-            (bool quietGreen, bool quietBlue, int checkWidth, _) = MarkColours(app, app.Pills()[0]);
+            (bool quietGreen, bool quietBlue, int checkWidth, _) = await PixelsAsync(() => MarkColours(app, app.Pills()[0]), m => m.Green || m.Blue, "the quiet mark is painted");
             Assert.IsTrue(quietGreen, "the quiet tab's mark is green");
             Assert.IsFalse(quietBlue, "the quiet tab's mark is not blue");
             Assert.IsTrue(checkWidth >= 4, $"the checkmark is {checkWidth} px wide");
@@ -954,7 +962,7 @@ public sealed partial class AcceptanceTests
                 "the background tab's new output");
             Assert.AreEqual("on", app.Pills()[1].Current.ItemStatus, "the active tab is on");
             Assert.IsTrue(HasActivityMark(app.Pills()[0]), "the background tab shows its mark");
-            (bool newGreen, bool newBlue, _, int bangWidth) = MarkColours(app, app.Pills()[0]);
+            (bool newGreen, bool newBlue, _, int bangWidth) = await PixelsAsync(() => MarkColours(app, app.Pills()[0]), m => m.Blue, "the new-output mark is painted");
             Assert.IsTrue(newBlue, "the new-output mark is blue");
             Assert.IsFalse(newGreen, "the new-output mark is not green");
             Assert.IsTrue(bangWidth + 2 < checkWidth, $"the exclamation point is {bangWidth} px wide, the checkmark {checkWidth} px");
@@ -967,7 +975,7 @@ public sealed partial class AcceptanceTests
                 Short,
                 "the mark to clear on activation");
             Assert.AreEqual("off", app.Pills()[1].Current.ItemStatus, "B is only off, not new output");
-            (bool clearedGreen, bool clearedBlue, _, _) = MarkColours(app, app.Pills()[0]);
+            (bool clearedGreen, bool clearedBlue, _, _) = await PixelsAsync(() => MarkColours(app, app.Pills()[0]), m => m.Green, "the cleared mark is painted");
             Assert.IsTrue(clearedGreen && !clearedBlue, "the mark is a green check again");
 
             // A full-screen program redraws the alternate screen; that is not
@@ -3536,6 +3544,26 @@ public sealed partial class AcceptanceTests
     }
 
     /// <summary>
+    /// Reads pixels until <paramref name="ready"/> holds, and returns that read.
+    /// What is on screen trails the state (a software renderer, a WPF repaint),
+    /// so a check reads the painted state, never the first frame after the
+    /// change. The caller's assertions then run on what was returned.
+    /// </summary>
+    private static async Task<T> PixelsAsync<T>(Func<T> read, Func<T, bool> ready, string what)
+    {
+        T last = default!;
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                last = read();
+                return ready(last);
+            },
+            Short,
+            what);
+        return last;
+    }
+
+    /// <summary>
     /// A capture once the row is painted as expected: every <paramref name="inked"/>
     /// cell has more than one colour, every <paramref name="blank"/> cell has one,
     /// and two captures in a row agree on all of them.
@@ -3879,12 +3907,15 @@ public sealed partial class AcceptanceTests
     public async Task Field_edges_meet_non_text_contrast()
     {
         await using AppDriver app = await StartAsync();
+        static string Edge((int Width, int Height, IReadOnlyList<string> Pixels) shot) => shot.Pixels[(shot.Height / 2) * shot.Width];
         app.Get("ProtocolCombo").SetFocus();
-        (int width, int height, IReadOnlyList<string> pixels) = app.ElementPixels(app.Get("UserField"));
-        Assert.AreEqual("#626B7D", pixels[((height / 2) * width)], "the unfocused field edge is FieldLine");
+        // WPF repaints after the focus moves: read until the edge shows the
+        // state the check is about (a wrong colour still times out here).
+        var unfocused = await PixelsAsync(() => app.ElementPixels(app.Get("UserField")), shot => Edge(shot) == "#626B7D", "the unfocused field edge is FieldLine");
+        Assert.AreEqual("#626B7D", Edge(unfocused), "the unfocused field edge is FieldLine");
         app.Get("UserField").SetFocus();
-        (width, height, pixels) = app.ElementPixels(app.Get("UserField"));
-        Assert.AreNotEqual("#626B7D", pixels[((height / 2) * width)], "the focused field keeps its focus colour");
+        var focused = await PixelsAsync(() => app.ElementPixels(app.Get("UserField")), shot => Edge(shot) != "#626B7D", "the focused field keeps its focus colour");
+        Assert.AreNotEqual("#626B7D", Edge(focused), "the focused field keeps its focus colour");
     }
 
     [TestMethod]
@@ -4157,7 +4188,11 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("Del", delete.Current.AcceleratorKey, "the row menu names Delete's shortcut");
 
         IntPtr menu = await NewWindowAsync(app, before, "the row menu");
-        (int width, _, IReadOnlyList<string> pixels) = AppDriver.WindowPixels(menu);
+        // A new window may not have painted yet: read until its top edge has.
+        (int width, _, IReadOnlyList<string> pixels) = await PixelsAsync(
+            () => AppDriver.WindowPixels(menu),
+            shot => shot.Pixels[shot.Width / 2] == "#3B4457",
+            "the menu is painted");
         string Pixel(int x, int y) => pixels[(y * width) + x];
         Assert.AreEqual("#3B4457", Pixel(width / 2, 0), "the menu edge is BtnLine");
         Assert.AreEqual("#1B1E24", Pixel(width / 2, 2), "the menu band is Panel");
@@ -6744,7 +6779,9 @@ public sealed partial class AcceptanceTests
             // differ; a steady one keeps them identical.
             await page.RunAsync("clear; echo blink-$((1+1))");
             await page.WaitForAsync("blink-2");
-            await Task.Delay(500);
+            // The marker row painted and still: from here only the cursor can
+            // change, so a frame that differs is a blink, not a late paint.
+            _ = await PaintedAsync(() => Shot(page, "blink-2"), [0, 1, 2, 3, 4, 5, 6], [8, 9], "the marker is painted");
             var frames = new HashSet<string>();
             for (int i = 0; i < 6; i++)
             {
