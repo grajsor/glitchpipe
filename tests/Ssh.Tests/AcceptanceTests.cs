@@ -2489,28 +2489,29 @@ public sealed partial class AcceptanceTests
 
         await using AppDriver app = await StartAsync();
         bool sawDialog = false;
-        for (int i = 0; i < 300; i++)
-        {
-            sawDialog |= app.Find("ConnectDialog") is not null;
-            AutomationElement[] pills = app.Pills();
-            if (pills.Length == 2 &&
-                pills[0].Current.ItemStatus.Contains("connected", StringComparison.Ordinal) &&
-                pills[1].Current.ItemStatus.Contains("failed", StringComparison.Ordinal))
+        await AppDriver.WaitAsync(
+            () =>
             {
-                break;
-            }
-
-            await Task.Delay(100);
-        }
+                sawDialog |= app.Find("ConnectDialog") is not null;
+                AutomationElement[] pills = app.Pills();
+                return pills.Length == 2 && pills[1].Current.ItemStatus.Contains("failed", StringComparison.Ordinal);
+            },
+            TimeSpan.FromSeconds(30),
+            "the bad startup tab fails");
 
         Assert.IsFalse(sawDialog, "no dialog for a failed startup tab");
         Assert.AreEqual(2, app.Pills().Length, "both startup tabs");
         Assert.IsTrue(app.Pills()[1].Current.ItemStatus.Contains("failed", StringComparison.Ordinal), "the bad tab is failed");
         AppDriver.Click(app.Pills()[0]);
         await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            () =>
+            {
+                sawDialog |= app.Find("ConnectDialog") is not null;
+                return app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal);
+            },
             Short,
             "the good startup tab is connected");
+        Assert.IsFalse(sawDialog, "no dialog while the good tab connected");
 
         AppDriver.Click(app.Pills()[1]);
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the failed tab's links");
