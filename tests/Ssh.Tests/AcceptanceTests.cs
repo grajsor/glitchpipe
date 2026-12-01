@@ -2663,6 +2663,65 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task The_pill_menu_is_the_tab_menu()
+    {
+        int port = FreePort();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", forwards = $"L {port}:127.0.0.1:2222" },
+                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        await app.OpenSavedInNewTabAsync("b");
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "b connects and is the active tab");
+
+        // a is the first pill and is not active; the menu key on it opens the tab menu.
+        IntPtr[] before = app.TopLevelWindows();
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        IntPtr menu = await NewWindowAsync(app, before, "a's pill menu");
+        AutomationElement root = AutomationElement.FromHandle(menu);
+        string[] items = [.. root
+            .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem))
+            .Cast<AutomationElement>()
+            .Select(item => item.Current.Name)];
+        Assert.AreEqual(
+            "Paste|Select All|Find…|Forwards…|Reset Screen and Scrollback|Duplicate Tab|Close Tab",
+            string.Join('|', items),
+            "a pill's menu is the tab menu");
+        int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
+        Assert.AreEqual(2, separators, "the tab menu's two separators");
+
+        // Duplicate Tab acts on a's tab without switching to it.
+        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "Duplicate Tab adds a third tab");
+        Assert.IsTrue(
+            AppDriver.PillText(app.Pills()[2]).StartsWith('a'),
+            $"the third pill's title starts with a: {AppDriver.PillText(app.Pills()[2])}");
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the duplicate connects");
+
+        // Forwards… makes a's tab active first, so the card shows a's set.
+        before = app.TopLevelWindows();
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        menu = await NewWindowAsync(app, before, "a's pill menu again");
+        AppDriver.Click(await app.WaitMenuItemAsync("Forwards…", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardAdd"), Short, "the Forwards card");
+        await WaitForwardRowAsync(app, $"L {port}:127.0.0.1:2222");
+    }
+
+    [TestMethod]
     public async Task The_tab_menu_shows_only_what_applies()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());

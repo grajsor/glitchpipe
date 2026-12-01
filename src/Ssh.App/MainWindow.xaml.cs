@@ -1227,7 +1227,7 @@ public partial class MainWindow : Window
 
     private void TabMenuButton_Click(object sender, RoutedEventArgs e)
     {
-        if (TabMenuButton.ContextMenu is not { } menu)
+        if (FindResource("TabMenu") is not ContextMenu menu)
         {
             return;
         }
@@ -1237,7 +1237,10 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
-    /// <summary>The window's one tab menu, for the active tab at the moment it opens.</summary>
+    /// <summary>
+    /// The window's one tab menu, for the tab it was opened on: ▾ opens it for the
+    /// active tab, a pill's right-click or menu key for that pill's tab.
+    /// </summary>
     private void TabMenu_Opened(object sender, RoutedEventArgs e)
     {
         if (sender is not ContextMenu menu)
@@ -1245,8 +1248,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        TabInfo? info = _active is null
-            ? null
+        TabInfo? info = menu.PlacementTarget is FrameworkElement { DataContext: TabInfo fromPill }
+            ? fromPill
             : TabInfos.FirstOrDefault(candidate => ReferenceEquals(candidate.View, _active));
         menu.DataContext = info;
         SessionView? view = info?.View;
@@ -1258,20 +1261,28 @@ public partial class MainWindow : Window
         bool reset = view?.TerminalShowing == true;
         bool tab = view is not null;
 
-        Show(TabMenuCopy, copy);
-        Show(TabMenuPaste, paste);
-        Show(TabMenuSelectAll, selectAll);
-        Show(TabMenuFind, find);
-        Show(TabMenuForwards, forwards);
-        Show(TabMenuReset, reset);
-        Show(TabMenuSeparator1, (copy || paste || selectAll || find || forwards) && reset);
-        Show(TabMenuSeparator2, copy || paste || selectAll || find || forwards || reset);
-        Show(TabMenuDuplicate, tab);
-        Show(TabMenuClose, tab);
+        ShowTabItem(menu, "TabMenuCopy", copy);
+        ShowTabItem(menu, "TabMenuPaste", paste);
+        ShowTabItem(menu, "TabMenuSelectAll", selectAll);
+        ShowTabItem(menu, "TabMenuFind", find);
+        ShowTabItem(menu, "TabMenuForwards", forwards);
+        ShowTabItem(menu, "TabMenuReset", reset);
+        ShowTabItem(menu, "TabMenuSeparator1", (copy || paste || selectAll || find || forwards) && reset);
+        ShowTabItem(menu, "TabMenuSeparator2", copy || paste || selectAll || find || forwards || reset);
+        ShowTabItem(menu, "TabMenuDuplicate", tab);
+        ShowTabItem(menu, "TabMenuClose", tab);
     }
 
-    private static void Show(UIElement element, bool visible) =>
-        element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>Shows or hides one item of the shared menu by the AutomationId its XAML carries.</summary>
+    private static void ShowTabItem(ContextMenu menu, string automationId, bool visible)
+    {
+        if (menu.Items
+            .OfType<FrameworkElement>()
+            .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == automationId) is { } element)
+        {
+            element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
 
     private void TabMenu_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -1289,23 +1300,39 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void TabMenuCopy_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.CopySelectionFromMenu();
+    private void TabMenuCopy_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.CopySelectionFromMenu();
 
-    private void TabMenuPaste_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.PasteFromMenu();
+    private void TabMenuPaste_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.PasteFromMenu();
 
-    private void TabMenuSelectAll_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.SelectAllFromMenu();
+    private void TabMenuSelectAll_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.SelectAllFromMenu();
 
-    private void TabMenuFind_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.OpenFind();
+    private void TabMenuFind_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.OpenFind();
 
     private void TabMenuForwards_Click(object sender, RoutedEventArgs e)
     {
-        if (ViewFromMenu(sender) is { HasForwardsMenu: true } view)
+        if (ActivateFromMenu(sender) is { HasForwardsMenu: true } view)
         {
             OpenForwards(view);
         }
     }
 
-    private void TabMenuReset_Click(object sender, RoutedEventArgs e) => ViewFromMenu(sender)?.ResetScreen();
+    private void TabMenuReset_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.ResetScreen();
+
+    /// <summary>
+    /// The menu's tab, made active first: the items about what a tab shows act on
+    /// the tab the menu came from, and a pill's menu can come from a tab that is
+    /// not the active one (spec 5).
+    /// </summary>
+    private SessionView? ActivateFromMenu(object sender)
+    {
+        SessionView? view = ViewFromMenu(sender);
+        if (view is not null && !ReferenceEquals(view, _active))
+        {
+            SelectTab(view);
+        }
+
+        return view;
+    }
 
     private static SessionView? ViewFromMenu(object sender)
     {
@@ -1338,8 +1365,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        // A copy connects like the original: same target, auth, key and
-        // terminal type (a password tab waits for its password).
+
         SavedSession? settings = view.DuplicateSettings();
         if (AddTab(focusTarget: settings is null) is { } copy && settings is not null)
         {
