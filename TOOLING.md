@@ -739,7 +739,7 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    one line per test with its time (`Passed <name> [12 s]`).
 4. **One step per phase:** `stage <phase>` (Build and publish, Fixture,
    Terminal-native tests, Acceptance and unit/live tests, Fixture-restart
-   tests) prints the VM's `gate.log` every 15 s as it grows, ends when its
+   tests) prints the VM's `gate.log` every 10 s as it grows, ends when its
    phase's line comes, and fails when the phase fails.
    - So Forgejo shows each phase as a step with its own time, and a red step
      where it broke.
@@ -752,7 +752,7 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    - **A cancelled job stops its run on the VM.** Forgejo's cancel stops only
      the runner's step, never the VM task. So every status poll also writes
      `C:\Users\test\<gate|focus>-heartbeat.txt`, and a run the runner started
-     (its request says `heartbeat`) has a watchdog. After 3 minutes without a
+     (its request says `heartbeat`) has a watchdog. After 30 seconds without a
      heartbeat, it writes `… done … failed: cancelled`, stops `testhost`,
      `Ssh.App` and `dotnet`, and ends the task. Runs started by `ci\focus.ps1`
      ask for no heartbeat.

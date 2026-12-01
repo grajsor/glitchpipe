@@ -36,7 +36,7 @@ try {
 
     # A run started by the CI runner asks for a heartbeat (C:\Users\test\
     # focus-heartbeat.txt, written on every status poll). A cancelled Forgejo
-    # job never tells the VM, so with no heartbeat for 3 minutes this task
+    # job never tells the VM, so with no heartbeat for 30 seconds this task
     # stops its own run: the test processes, then itself. ci\focus.ps1 runs
     # ask for none.
     if ($request.heartbeat -eq $true) {
@@ -45,9 +45,9 @@ try {
         $null = Start-Job -ArgumentList $PID, $heartbeat, $status, $id -ScriptBlock {
             param($parent, $beat, $statusFile, $runId)
             while ($true) {
-                Start-Sleep -Seconds 20
+                Start-Sleep -Seconds 5
                 $age = if (Test-Path $beat) { ((Get-Date) - (Get-Item $beat).LastWriteTime).TotalSeconds } else { 9999 }
-                if ($age -gt 180) {
+                if ($age -gt 30) {
                     "$runId focus done $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') failed: cancelled (no word from the runner for $([int]$age) s)" |
                         Out-File $statusFile -Append -Encoding utf8
                     Get-Process testhost, Ssh.App, dotnet -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

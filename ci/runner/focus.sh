@@ -107,7 +107,7 @@ EOF
 }
 
 # Every status poll also writes the heartbeat the VM task watches: with no
-# word from the runner for 3 minutes (the job was cancelled, or the runner
+# word from the runner for 30 seconds (the job was cancelled, or the runner
 # died), the task stops its run itself (ci/vm-focus.ps1).
 status() {
     s=$(vm "Set-Content -Path '$HEARTBEAT' -Value (Get-Date -Format o); Get-Content '$STATUS' -ErrorAction SilentlyContinue") || return 1

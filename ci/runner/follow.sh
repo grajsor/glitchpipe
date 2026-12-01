@@ -10,7 +10,7 @@
 # workflow shows each phase as a step of its own, with its time.
 
 FOLLOW_STATE=out/.follow
-POLL_SECONDS=15
+POLL_SECONDS=10   # also the heartbeat's tick: the VM stops a run after 30 s without one
 
 # Called by start: a job's steps share the workspace, never an older job's state.
 follow_reset() { rm -rf "$FOLLOW_STATE"; mkdir -p "$FOLLOW_STATE"; }
