@@ -634,7 +634,7 @@ public sealed class LayoutTests
         await using AppDriver app = await StartAsync();
         await app.OpenSettingsAsync();
 
-        AssertStartsAtValueEdge(
+        AssertStartsAtValueEdgeIn(
             app,
             "SettingsDialog",
             "InterfaceFontCombo", "TerminalFontCombo", "TabTitleCombo", "TabFontCombo", "KeepAliveDefaultField",
