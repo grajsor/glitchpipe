@@ -1247,13 +1247,23 @@ internal sealed class AppDriver : IAsyncDisposable
         {
             _ = PostMessage(edit, EmSelectAll, 0, -1);
             await Task.Delay(30);
+            // At a person's pace: since the build VM's 2026-12-01 update the
+            // dialog's autocomplete, which pops up as the path is typed, drops
+            // characters posted all at once.
             foreach (char character in path)
             {
                 if (!PostMessage(edit, WmChar, (nint)character, 1))
                 {
                     throw new InvalidOperationException($"posting '{character}' to the file name box failed");
                 }
+
+                await Task.Delay(10);
             }
+
+            // A completion the autocomplete appended is selected after the
+            // typed text; Delete removes it (and does nothing when there is none).
+            _ = PostMessage(edit, 0x0100, 0x2E, 0x01530001); // WM_KEYDOWN VK_DELETE
+            _ = PostMessage(edit, 0x0101, 0x2E, unchecked((nint)0xC1530001)); // WM_KEYUP VK_DELETE
 
             // Wait for the box to hold it, and keep holding it: a dialog that
             // fills in its own default a moment later must not win.
