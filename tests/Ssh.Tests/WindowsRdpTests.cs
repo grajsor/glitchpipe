@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -115,7 +116,7 @@ public sealed class WindowsRdpTests
     {
         await using AppDriver app = await StartAsync(Host, RdpPort, User, Password);
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
         StringAssert.Contains(TraceText(), "can-auto-reconnect ", "the logon reports whether the control can reconnect");
 
         foreach ((int width, int height) in Sizes)
@@ -141,9 +142,20 @@ public sealed class WindowsRdpTests
     [TestMethod]
     public async Task Switching_to_an_rdp_tab_gives_the_remote_desktop_the_keyboard()
     {
-        await using AppDriver app = await StartAsync(Host, RdpPort, User, Password);
+        // A second tab appears only when something connects: this one is a
+        // saved SSH session whose port refuses, so its tab ends at once.
+        int closedPort = ClosedPort();
+        string sessions = $$"""
+            { "version": 3, "sessions": [
+              { "name": "win", "folder": "", "host": {{Json(Host)}}, "port": {{RdpPort}}, "user": {{Json(User)}},
+                "auth": "password", "protocol": "rdp", "rdp": {} },
+              { "name": "other", "folder": "", "host": "127.0.0.1", "port": {{closedPort}}, "user": {{Json(User)}},
+                "auth": "password", "terminal": "xterm-256color" } ] }
+            """;
+        await using AppDriver app = await StartAsync(Host, RdpPort, User, Password, sessionsJson: sessions);
+        AppDriver.SavePasswordFor(_directory, SavedSession.TargetOf(User, "127.0.0.1", closedPort), Password);
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
 
         // The control takes the keyboard when it connects; this also proves
         // the check below can see the control's input window.
@@ -153,8 +165,10 @@ public sealed class WindowsRdpTests
         {
             if (round == 1)
             {
-                app.Invoke("NewTabButton");
+                await app.OpenSavedAsync("other");
                 await AppDriver.WaitAsync(() => app.Pills().Length == 2, TimeSpan.FromSeconds(15), "a second tab");
+                await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), TimeSpan.FromSeconds(20), "the other tab's ended state");
+                Log("round 1: the other tab ended");
             }
             else
             {
@@ -177,6 +191,9 @@ public sealed class WindowsRdpTests
     }
 
     private const string InputWindowClass = "IHWindowClass";
+
+    /// <summary>The host's own end of a session whose account is signing out from the previous connection.</summary>
+    private const string SignedOutEnd = "disconnected · you signed out of the remote session";
 
     private static string FocusedClass(AppDriver app)
     {
@@ -204,7 +221,8 @@ public sealed class WindowsRdpTests
         app.ResizeWhileModal(1000, 700);
         Log("resized to 1000x700 under the certificate question");
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        Assert.IsTrue(await WaitLoggedOnAsync(app, TimeSpan.FromSeconds(60)),
+            $"the first connection logs on: {Status(app)}");
         string connectSize = $"{started.Groups[1].Value}x{started.Groups[2].Value}";
         Assert.IsTrue(await WatchAsync(app, TimeSpan.FromSeconds(15), () => SizeText(app) != connectSize),
             $"the desktop is fitted to the resized window: {Status(app)}");
@@ -220,7 +238,7 @@ public sealed class WindowsRdpTests
         await using var relay = new TcpRelay(Host, RdpPort);
         await using AppDriver app = await StartAsync("127.0.0.1", relay.Port, User, Password);
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
         await Task.Delay(5000);
 
         relay.Drop();
@@ -229,7 +247,7 @@ public sealed class WindowsRdpTests
         {
             sawReconnecting |= app.Text("StatusLine").StartsWith("reconnecting · attempt ", StringComparison.Ordinal) &&
                 app.Text("RdpReconnectingText") == app.Text("StatusLine") && app.IsShown("RdpCancelReconnectButton");
-            return (IsConnected(app) && TraceText().Contains("auto-reconnected", StringComparison.Ordinal)) || app.IsShown("ConnectButton");
+            return (IsConnected(app) && TraceText().Contains("auto-reconnected", StringComparison.Ordinal)) || app.IsShown("StatusReconnect");
         });
         Assert.IsTrue(back && IsConnected(app), $"the tab comes back after a short drop: {Status(app)}");
         Assert.IsTrue(sawReconnecting, "the tab showed its own reconnecting line with a cancel");
@@ -249,7 +267,7 @@ public sealed class WindowsRdpTests
         await using var relay = new TcpRelay(Host, RdpPort);
         await using AppDriver app = await StartAsync("127.0.0.1", relay.Port, User, Password);
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
         await Task.Delay(5000);
 
         relay.StopListening();
@@ -263,7 +281,7 @@ public sealed class WindowsRdpTests
         await using var relay = new TcpRelay(Host, RdpPort);
         await using AppDriver app = await StartAsync("127.0.0.1", relay.Port, User, Password);
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
         await Task.Delay(5000);
 
         relay.StopListening();
@@ -271,11 +289,11 @@ public sealed class WindowsRdpTests
         Assert.IsTrue(await WatchAsync(app, TimeSpan.FromSeconds(30), () => app.IsShown("RdpCancelReconnectButton")),
             $"the reconnecting line offers cancel: {Status(app)}");
         app.Invoke("RdpCancelReconnectButton");
-        Assert.IsTrue(await WatchAsync(app, TimeSpan.FromSeconds(10), () => app.IsShown("ConnectButton")),
+        Assert.IsTrue(await WatchAsync(app, TimeSpan.FromSeconds(10), () => app.IsShown("StatusReconnect")),
             $"cancel ends the tab at once: {Status(app)}");
         Assert.IsTrue(Pill(app).EndsWith("closed", StringComparison.Ordinal), $"cancelling is not a failure: {Status(app)}");
-        Assert.AreEqual("you stopped reconnecting", app.Text("MessageLine"));
-        Assert.IsTrue(app.Get("ConnectButton").Current.IsEnabled, "Connect is usable again");
+        Assert.AreEqual("disconnected · you stopped reconnecting", app.Text("StatusLine"));
+        Assert.IsTrue(app.Get("StatusReconnect").Current.IsEnabled, "Reconnect is usable");
     }
 
     [TestMethod]
@@ -285,12 +303,12 @@ public sealed class WindowsRdpTests
     {
         await using AppDriver app = await StartAsync(Host, RdpPort, User + userSuffix, Password + passwordSuffix);
         bool ended = await WatchAsync(app, TimeSpan.FromSeconds(90), () =>
-            CredentialPromptOpen() || (app.IsShown("ConnectButton") && app.Text("MessageLine").Length > 0));
+            CredentialPromptOpen() || app.IsShown("StatusReconnect"));
         Assert.IsFalse(CredentialPromptOpen(), "Windows' credential prompt stays closed");
         Assert.IsTrue(ended, $"a wrong password ends the attempt: {Status(app)}");
         Assert.IsTrue(Pill(app).EndsWith("failed", StringComparison.Ordinal), Status(app));
-        Assert.AreEqual("login failed", app.Text("MessageLine"), TraceText());
-        Assert.IsTrue(app.Get("ConnectButton").Current.IsEnabled, "Connect is usable again");
+        Assert.AreEqual("disconnected · login failed", app.Text("StatusLine"), TraceText());
+        Assert.IsTrue(app.Get("StatusReconnect").Current.IsEnabled, "Reconnect is usable");
     }
 
     [TestMethod]
@@ -306,11 +324,17 @@ public sealed class WindowsRdpTests
         bool asked = false;
         await WatchAsync(app, Connect, () =>
         {
-            asked |= app.Text("MessageLine") == "enter password";
-            return asked || IsConnected(app) || app.IsShown("ConnectButton");
+            asked |= app.IsShown("PromptSecret");
+            return asked || IsConnected(app) || app.IsShown("StatusReconnect");
         });
         Assert.IsFalse(asked, "the saved password under the domain user's target is found");
         Assert.IsTrue(IsConnected(app), $"the domain user connects: {Status(app)}");
+
+        // A session closed between "connected" and the logon is aborted on the
+        // host, and the VM then signs that account out for about a minute:
+        // the next test's connection is accepted and signed out before its
+        // logon. Let this one log on, as a user's session does.
+        await LoggedOnAsync(app);
     }
 
     /// <summary>A log-off or disconnect from inside the session is a normal end, worded by the app.</summary>
@@ -321,7 +345,7 @@ public sealed class WindowsRdpTests
     {
         await using AppDriver app = await StartAsync(Host, RdpPort, User, Password);
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
 
         // A fresh logon may still be starting the shell: if Win+R did not land,
         // try once more.
@@ -331,12 +355,11 @@ public sealed class WindowsRdpTests
             await Task.Delay(TimeSpan.FromSeconds(8));
             RunInRemote(app, command);
             Log($"typed Win+R, {command}, Enter (attempt {attempt})");
-            ended = await WatchAsync(app, TimeSpan.FromSeconds(30), () => app.IsShown("ConnectButton"));
+            ended = await WatchAsync(app, TimeSpan.FromSeconds(30), () => app.IsShown("StatusReconnect"));
         }
 
         Assert.IsTrue(ended, $"{command} ends the tab: {Status(app)}");
         Assert.IsTrue(Pill(app).EndsWith("closed", StringComparison.Ordinal), $"a normal end is not a failure: {Status(app)}");
-        Assert.AreEqual(message, app.Text("MessageLine"));
         Assert.AreEqual($"disconnected · {message}", app.Text("StatusLine"));
         StringAssert.Contains(TraceText(), $"extended-reason {extendedReason}");
     }
@@ -347,7 +370,7 @@ public sealed class WindowsRdpTests
     {
         await using AppDriver app = await StartAsync(Host, RdpPort, User, Password, new Dictionary<string, string> { ["SSH_RDP_RESIZE"] = "reconnect" });
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
 
         // CanAutoReconnect can still be false at login-complete.
         await Task.Delay(5000);
@@ -367,8 +390,14 @@ public sealed class WindowsRdpTests
                     resizingSize = $"{resizing.Groups[1].Value}x{resizing.Groups[2].Value}";
                 }
 
-                return app.IsShown("ConnectButton") ||
-                    (IsConnected(app) && SizeText(app) != before && status.EndsWith(" · resized by reconnecting", StringComparison.Ordinal));
+                // The connected status appends its own suffixes after the resize
+                // clause (" · clipboard shared", an unverified certificate's,
+                // a jump's " · via …"), so the clause is matched exactly where
+                // it sits rather than as the end of the line.
+                bool resized = Regex.IsMatch(
+                    status, @"^connected · rdp · \d+×\d+ @\d+% · resized by reconnecting(?: · |$)");
+                return app.IsShown("StatusReconnect") ||
+                    (IsConnected(app) && SizeText(app) != before && resized);
             });
             Assert.IsTrue(landed && IsConnected(app), $"a {width}x{height} window reconnects at its size: {Status(app)}");
             StringAssert.Contains(TraceText(), $"resize reconnect-started {SizeText(app)}");
@@ -403,7 +432,7 @@ public sealed class WindowsRdpTests
 
         await using AppDriver app = await StartAsync(Host, RdpPort, User, Password, env, sessions);
         await ConnectedAsync(app);
-        await LoggedOnAsync();
+        await LoggedOnAsync(app);
         Match via = Regex.Match(app.Text("StatusLine"), @" · via jump \(:(\d+)\)");
         Assert.IsTrue(via.Success, Status(app));
         int port = int.Parse(via.Groups[1].Value, CultureInfo.InvariantCulture);
@@ -412,11 +441,11 @@ public sealed class WindowsRdpTests
         relay.StopListening();
         relay.Drop();
         var watch = Stopwatch.StartNew();
-        bool ended = await WatchAsync(app, TimeSpan.FromSeconds(15), () => app.IsShown("ConnectButton"));
-        Log($"connect screen after {watch.Elapsed.TotalSeconds:0.0} s (ended={ended})");
+        bool ended = await WatchAsync(app, TimeSpan.FromSeconds(15), () => app.IsShown("StatusReconnect"));
+        Log($"ended after {watch.Elapsed.TotalSeconds:0.0} s (ended={ended})");
         Assert.IsTrue(ended, $"the tab ends within 15 s of the jump host dropping: {Status(app)}");
         Assert.IsTrue(Pill(app).EndsWith("failed", StringComparison.Ordinal), Status(app));
-        StringAssert.StartsWith(app.Text("MessageLine"), "jump host jump: ");
+        StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · jump host jump: ");
         await AppDriver.WaitAsync(() => !IsPortOpen(port), TimeSpan.FromSeconds(10), "the tunnel port to close");
     }
 
@@ -425,6 +454,16 @@ public sealed class WindowsRdpTests
     private static string Env(string name) => Environment.GetEnvironmentVariable(name) ?? string.Empty;
 
     private static string Json(string value) => JsonSerializer.Serialize(value);
+
+    /// <summary>A loopback port nothing listens on: bound once, then freed.</summary>
+    private static int ClosedPort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
 
     private async Task<AppDriver> StartAsync(
         string host,
@@ -449,19 +488,61 @@ public sealed class WindowsRdpTests
 
     private async Task ConnectedAsync(AppDriver app)
     {
-        await WatchAsync(app, Connect, () => IsConnected(app) || (app.IsShown("ConnectButton") && app.Text("MessageLine").Length > 0));
+        await WatchAsync(app, Connect, () => IsConnected(app) || app.IsShown("StatusReconnect"));
         Assert.IsTrue(IsConnected(app), $"not connected: {Status(app)}");
     }
 
-    private async Task LoggedOnAsync()
+    /// <summary>
+    /// Windows reports the logon. A connection made while the account's
+    /// previous session is still signing out is accepted, then signed out
+    /// before the logon; the tab offers Reconnect, which is what a user
+    /// clicks. The second connection must report the logon just the same.
+    /// </summary>
+    private async Task LoggedOnAsync(AppDriver app)
+    {
+        if (await WaitLoggedOnAsync(app, TimeSpan.FromSeconds(60)))
+        {
+            return;
+        }
+
+        // Only the host signing the account's previous session out ends a
+        // connection before its logon without being this test's subject; any
+        // other end must fail here, not be retried out of sight.
+        Assert.AreEqual(SignedOutEnd, app.Text("StatusLine"),
+            $"the tab ended before the logon for another reason: {Status(app)}");
+        Log("no logon yet: the account's last session is still signing out; reconnecting");
+        app.Invoke("StatusReconnect");
+        Assert.IsTrue(await WaitLoggedOnAsync(app, Connect), $"Windows reports the logon after reconnecting: {Status(app)}");
+    }
+
+    private async Task<bool> WaitLoggedOnAsync(AppDriver app, TimeSpan timeout)
     {
         var watch = Stopwatch.StartNew();
-        while (watch.Elapsed < TimeSpan.FromSeconds(60) && !TraceText().Contains("login-complete", StringComparison.Ordinal))
+        while (watch.Elapsed < timeout)
         {
+            if (TraceText().Contains("login-complete", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (app.Dialog() is { } dialog)
+            {
+                string text = AppDriver.DialogText(dialog);
+                Log($"dialog '{dialog.Current.Name}': {text}");
+                Assert.IsTrue(app.AnswerRdpCertificateIfShown(), $"an unexpected dialog: {text}");
+                await Task.Delay(500);
+                continue;
+            }
+
+            if (app.IsShown("StatusReconnect"))
+            {
+                return false;
+            }
+
             await Task.Delay(250);
         }
 
-        Assert.IsTrue(TraceText().Contains("login-complete", StringComparison.Ordinal), "Windows reports the logon");
+        return TraceText().Contains("login-complete", StringComparison.Ordinal);
     }
 
     /// <summary>The control retries, never ends between attempts, then the tab ends failed.</summary>
@@ -474,14 +555,16 @@ public sealed class WindowsRdpTests
             string status = app.Text("StatusLine");
             sawReconnecting |= status.StartsWith("reconnecting · attempt ", StringComparison.Ordinal);
             Assert.IsFalse(status.StartsWith($"reconnecting · attempt {RdpControl.MaxReconnectAttempts + 1}", StringComparison.Ordinal), status);
-            return app.IsShown("ConnectButton");
+            return app.IsShown("StatusReconnect");
         });
         Log($"gave up after {watch.Elapsed.TotalSeconds:0} s");
         Assert.IsTrue(ended, $"the tab ends once the control gives up, {RdpControl.MaxReconnectAttempts} attempts: {Status(app)}");
         Assert.IsTrue(sawReconnecting, "the status showed the reconnect attempts");
         Assert.IsTrue(Pill(app).EndsWith("failed", StringComparison.Ordinal), Status(app));
-        Assert.AreNotEqual(string.Empty, app.Text("MessageLine"));
-        Assert.IsTrue(app.Get("ConnectButton").Current.IsEnabled, "Connect is usable again");
+        string status = app.Text("StatusLine");
+        StringAssert.StartsWith(status, "disconnected · ", Status(app));
+        Assert.AreNotEqual(string.Empty, status["disconnected · ".Length..], Status(app));
+        Assert.IsTrue(app.Get("StatusReconnect").Current.IsEnabled, "Reconnect is usable");
 
         string[] events = TraceText().Split('\n')
             .Where(line => line.Contains(" auto-reconnecting ", StringComparison.Ordinal) || line.Contains(" disconnected ", StringComparison.Ordinal))
@@ -540,7 +623,7 @@ public sealed class WindowsRdpTests
     private static string Pill(AppDriver app) => app.Pills() is { Length: > 0 } pills ? AppDriver.PillText(pills[0]) : string.Empty;
 
     private static string Status(AppDriver app) =>
-        $"status='{app.Text("StatusLine")}' message='{app.Text("MessageLine")}' pill='{Pill(app)}' connectScreen={app.IsShown("ConnectButton")}";
+        $"status='{app.Text("StatusLine")}' pill='{Pill(app)}' ended={app.IsShown("StatusReconnect")}";
 
     /// <summary>Windows' "Windows Security" credential prompt, which runs in CredentialUIBroker.</summary>
     private static bool CredentialPromptOpen() =>
@@ -549,12 +632,11 @@ public sealed class WindowsRdpTests
 
     private static async Task CloseTabAsync(AppDriver app)
     {
-        app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, TimeSpan.FromSeconds(15), "a second tab");
         AppDriver.Click(app.CloseTabButtons()[0]);
         Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1, TimeSpan.FromSeconds(15), "the rdp tab to close");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 0, TimeSpan.FromSeconds(15), "the rdp tab to close");
+        Assert.IsTrue(app.IsShown("EmptyState"), "the window shows no connections");
         Assert.IsFalse(app.HasExited);
     }
 
