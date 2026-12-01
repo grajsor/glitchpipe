@@ -106,6 +106,13 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>Every key-down the app's UI thread saw; set for every app this driver starts.</summary>
     public string KeyTracePath => _keyTracePath;
 
+    /// <summary>
+    /// The trace this app writes for <paramref name="suffix"/> (for example
+    /// <c>.clipboard.txt</c>): the key trace's path with that suffix, the same
+    /// path <see cref="StartAsync"/> put in the app's environment.
+    /// </summary>
+    public string TracePath(string suffix) => TracePathFor(_keyTracePath, suffix);
+
     public int ProcessId => _process.Id;
 
     /// <summary>Host-key prompts ConnectAsync answered with Yes.</summary>
@@ -140,9 +147,14 @@ internal sealed class AppDriver : IAsyncDisposable
         // A chord proves its key reached the app UI thread through this trace;
         // it is a test seam the app already has (MainWindow.TraceKeys). With
         // SSH_KEY_TRACE_DIR the trace outlives the test directory, so a failed
-        // gate keeps it.
+        // gate keeps it. The clipboard, press and credential traces sit beside
+        // it, with the same name and a suffix naming what they hold: a failed
+        // test can read them after its app is gone.
         string keyTracePath = KeyTracePathFor(directory, testName);
         info.Environment["SSH_KEY_TRACE"] = keyTracePath;
+        info.Environment["SSH_CLIPBOARD_TRACE"] = TracePathFor(keyTracePath, ".clipboard.txt");
+        info.Environment["SSH_PRESS_TRACE"] = TracePathFor(keyTracePath, ".press.txt");
+        info.Environment["SSH_CREDENTIAL_TRACE"] = TracePathFor(keyTracePath, ".credentials.txt");
         // A crash belongs to the test that caused it: without its own folder,
         // the next test's app would show "the last session ended with an error"
         // for a report another test wrote.
@@ -244,6 +256,10 @@ internal sealed class AppDriver : IAsyncDisposable
         Elapsed();
         return driver;
     }
+
+    /// <summary>One of the traces beside the key trace: same path, its own suffix.</summary>
+    private static string TracePathFor(string keyTracePath, string suffix) =>
+        Path.ChangeExtension(keyTracePath, suffix);
 
     /// <summary>The app's key trace: a persistent folder when the gate sets one, else the test folder.</summary>
     private static string KeyTracePathFor(string directory, string? testName)
