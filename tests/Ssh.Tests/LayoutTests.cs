@@ -556,6 +556,38 @@ public sealed class LayoutTests
     }
 
     [TestMethod]
+    public async Task The_forwards_editor_keeps_its_buttons_at_the_smallest_window()
+    {
+        await using AppDriver app = await StartAsync();
+        await EditWithAdvancedAsync(app, "WinCI-PF");
+        app.ResizeWhileModal(900, 520);
+        await AppDriver.WaitAsync(
+            () => Math.Abs(app.Window.Current.BoundingRectangle.Width - (900 * Scale(app))) <= 2,
+            Short,
+            "the smallest window");
+        app.Invoke("EditForwardsButton");
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardRows"), Short, "the editor");
+        foreach (int port in new[] { 5000, 5001, 5002, 5003 })
+        {
+            int before = app.CardRows().Length;
+            app.SetValue("ForwardLineField", $"L {port}:127.0.0.1:{port}");
+            app.Invoke("ForwardAdd");
+            await AppDriver.WaitAsync(() => app.CardRows().Length == before + 1, Short, $"the row for {port}");
+        }
+
+        Assert.AreEqual(6, app.CardRows().Length, "the card is taller than the dialog allows");
+
+        AutomationElement card = app.Get("ForwardsScroller");
+        var scroll = (ScrollPattern)card.GetCurrentPattern(ScrollPattern.Pattern);
+        Assert.IsTrue(scroll.Current.VerticallyScrollable, "the editor scrolls at the smallest window");
+        scroll.SetScrollPercent(ScrollPattern.NoScroll, 100);
+        await AppDriver.WaitAsync(() => app.Find("ForwardDone") is { } done && !done.Current.IsOffscreen, Short, "Done in view");
+        app.Invoke("ForwardDone");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardRows"), Short, "Done goes back to the form");
+        Assert.AreEqual(6, app.FormForwardRows().Length, "the working list came back");
+    }
+
+    [TestMethod]
     public async Task The_ssh_form_lines_up()
     {
         await using AppDriver app = await StartAsync();

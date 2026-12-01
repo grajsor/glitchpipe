@@ -8,7 +8,14 @@
              automation:AutomationProperties.Name="Forwards"
              automation:AutomationProperties.AutomationId="ForwardsCard">
     <!-- PLAN.md 3.5, DESIGNGUIDE 7.6 and 16.6, UI redo design 4 and 9: the one
-         forwards editor, on a live tab or on the form's saved list. -->
+         forwards editor, on a live tab or on the form's saved list. The scroller
+         keeps the buttons reachable when the dialog or the overlay caps the
+         card's height (the smallest window with several forwards). -->
+    <ScrollViewer x:Name="ForwardsScroller"
+                  VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  automation:AutomationProperties.Name="Forwards editor"
+                  automation:AutomationProperties.AutomationId="ForwardsScroller">
     <Border Style="{StaticResource Card}" HorizontalAlignment="Stretch" VerticalAlignment="Top" Padding="16,12">
         <Grid>
             <Grid.RowDefinitions>
@@ -233,4 +240,5 @@
             </Grid>
         </Grid>
     </Border>
+    </ScrollViewer>
 </UserControl>
