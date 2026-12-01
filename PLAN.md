@@ -415,8 +415,9 @@ while its native terminal is prepared (a terminal created while its tab is in
 the background never gets WPF's `Loaded`), then the first tab is selected and
 all connections start concurrently, so a slow host does not hold the others.
 Command-line targets are opened the same way. A background terminal created
-without that preparation fails after 15 s with `terminal could not start`; see
-the measurement in `UI-REDO-STAGE-2-FIXES-RESULT.md` (2026-11-30). A tab that needs the user (no saved password, a
+without that preparation fails after 15 s with `terminal could not start` (measured
+2026-11-30 on master and the build VM: both background key tabs of a startup
+set ended `terminal could not start: The operation has timed out.`). A tab that needs the user (no saved password, a
 passphrase, an unknown host key, `login as`) asks in that tab and waits; the
 others carry on. An unknown host key is still a modal message box, so those
 questions come one at a time. With none, the launcher drawer opens when saved
