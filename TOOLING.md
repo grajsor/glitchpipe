@@ -749,6 +749,13 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    - A ref whose `build.ps1` writes no phase lines prints its whole log in the
      first step.
    - The shared code is `ci/runner/follow.sh`.
+   - **A cancelled job stops its run on the VM.** Forgejo's cancel stops only
+     the runner's step, never the VM task. So every status poll also writes
+     `C:\Users\test\<gate|focus>-heartbeat.txt`, and a run the runner started
+     (its request says `heartbeat`) has a watchdog. After 3 minutes without a
+     heartbeat, it writes `… done … failed: cancelled`, stops `testhost`,
+     `Ssh.App` and `dotnet`, and ends the task. Runs started by `ci\focus.ps1`
+     ask for no heartbeat.
 5. `collect` prints `ci\run-summary.ps1`'s summary, in folded sections:
    - results per suite;
    - each failed test with its message (not folded);
