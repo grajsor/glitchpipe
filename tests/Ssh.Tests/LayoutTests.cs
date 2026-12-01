@@ -830,16 +830,19 @@ public sealed class LayoutTests
             double scale = Scale(app);
             Rect maximize = Bounds(app, "MaximizeButton");
             Assert.AreEqual(40, maximize.Height / scale, 1, "the header is 40, Windows Terminal's tab strip");
-            double centre = maximize.Top + (maximize.Height / 2);
-            foreach (string id in new[] { "NewTabButton", "TabMenuButton" })
+            foreach (string id in new[] { "DrawerButton", "NewTabButton", "TabMenuButton" })
             {
+                // The ssh mark, ▾ and + (as Windows Terminal's ∨ and +): the tabs' height on the header's
+                // bottom edge, so the glyphs line up with the tab titles (the
+                // user's look: centred in the header they sat too high).
                 Rect bounds = Bounds(app, id);
-                Assert.AreEqual(centre, bounds.Top + (bounds.Height / 2), scale, $"{id} is centred in the header");
-                // The user's look at the 32 header: 30 px pills touched its top. Every
-                // control in the header keeps at least 2 px of air above and below.
+                Assert.AreEqual(32, bounds.Height / scale, 1, $"{id} is as high as a tab: {bounds.Height / scale:0.#}");
+                Assert.AreEqual(maximize.Bottom, bounds.Bottom, scale, $"{id} stands on the header's bottom edge: {bounds} in {maximize}");
+                // The user's look at the 32 header: 30 px pills touched its top. Above
+                // the button, at least 2 px of air; below, it stands on the edge.
                 Assert.IsTrue(
-                    bounds.Top >= maximize.Top + (2 * scale) && bounds.Bottom <= maximize.Bottom - (2 * scale),
-                    $"{id} has air in the header: {bounds} in {maximize}");
+                    bounds.Top >= maximize.Top + (2 * scale),
+                    $"{id} has air above it in the header: {bounds} in {maximize}");
             }
 
             Rect window = app.Window.Current.BoundingRectangle;
@@ -874,6 +877,12 @@ public sealed class LayoutTests
                 reconnect.Top + (reconnect.Height / 2),
                 scale,
                 "the status line and Reconnect are centred together");
+
+            // The tab menu opens below the header, never over the first tab's title.
+            app.Invoke("TabMenuButton");
+            AutomationElement selectAll = await app.WaitMenuItemAsync("Select All", Short); // an ended tab has no Copy/Paste
+            Rect first = selectAll.Current.BoundingRectangle;
+            Assert.IsTrue(first.Top >= header.Bottom, $"the tab menu opens below the header: its first item at {first.Top:0}, the header ends at {header.Bottom:0}");
         }
     }
 
