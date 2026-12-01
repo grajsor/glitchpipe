@@ -78,19 +78,16 @@
     </Style>
 
     <!-- The form grid (UI redo design 1, 2): one label column, one value
-         column, and four widths named by what a field holds. Every form-like
-         surface uses these; no view carries a literal width or left margin. -->
+         column, and the widths named by what a field holds. Every form-like
+         surface uses these; no view carries a literal width or left margin.
+         (Stage 4: no screen uses the old line class any more, so it is gone.) -->
     <GridLength x:Key="LabelColumnWidth">144</GridLength>
-    <GridLength x:Key="ValueColumnWidth">500</GridLength>
-    <Thickness x:Key="ValueEdge">144,0,0,0</Thickness>
     <!-- number: a port, a size, seconds (5-6 characters). -->
     <sys:Double x:Key="NumberWidth">72</sys:Double>
     <!-- choice: a short fixed list (fits "Windows user (bmr)" and the arrow). -->
     <sys:Double x:Key="ChoiceWidth">200</sys:Double>
     <!-- name: a session, font, folder or key name, a password (fits 34 characters and the arrow). -->
     <sys:Double x:Key="NameWidth">336</sys:Double>
-    <!-- line: a whole line of text; the Settings page uses it till stage 4. -->
-    <sys:Double x:Key="LineWidth">592</sys:Double>
     <!-- The connection form's value column (revised 2026-12-01): the user row
          is a 200 choice, 12, the inline "if empty" label (72 px at 13 px), the
          gap and the if-empty choice, 200; 500 leaves the gap room for a wider
@@ -120,7 +117,7 @@
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
         <Setter Property="TextWrapping" Value="Wrap" />
         <Setter Property="Margin" Value="144,2,0,4" />
-        <Setter Property="MaxWidth" Value="736" />
+        <Setter Property="MaxWidth" Value="{StaticResource FormValueWidth}" />
         <Setter Property="HorizontalAlignment" Value="Left" />
     </Style>
 
