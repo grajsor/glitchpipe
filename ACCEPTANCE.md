@@ -295,22 +295,22 @@ state.
 
 `WindowsRdpTests` (`TestCategory=WindowsRdp`) check what only a real Windows
 RDP host shows. They are skipped unless a host is named; how to run them is in
-[TOOLING.md](TOOLING.md#windows-host-tests). Last run: 2026-11-26, Windows 11
-Enterprise, through a Raspberry Pi as the jump host.
+[TOOLING.md](TOOLING.md#windows-host-tests). Last run: 2026-12-01, Windows 11
+Enterprise (`wintest`), through a Raspberry Pi as the jump host.
 
 | Behaviour | Test |
 |---|---|
 | Connects, Windows reports the logon (`login-complete`), resizes in place | `Connects_logs_on_and_resizes_in_place` |
 | A window resized under the certificate question is fitted after the logon, never reported blocked | `A_resize_while_connecting_waits_for_the_logon` |
 | A short drop shows the tab's own `reconnecting · attempt N of 3` line with a cancel (not Windows' box), the control reconnects (`auto-reconnected`), and resizing works again | `A_short_drop_reconnects_and_resizes_again` |
-| A long drop: the control retries at most 3 times, never disconnects between attempts, and the tab ends `failed` | `A_long_drop_ends_the_tab_failed` |
-| Cancel on the reconnecting line ends the tab `closed`, `you stopped reconnecting` | `Cancelling_a_reconnect_closes_the_tab` |
-| A wrong password or an unknown user ends `failed` with `login failed`, and Windows' credential prompt stays closed | `Wrong_credentials_say_login_failed_with_no_prompt` |
-| Switching to a connected RDP tab gives the remote desktop the keyboard (its input window has the focus), twice in a row | `Switching_to_an_rdp_tab_gives_the_remote_desktop_the_keyboard` |
+| A long drop: the control retries at most 3 times, never disconnects between attempts, and the tab ends `failed` with its message on the status line and `Reconnect` | `A_long_drop_ends_the_tab_failed` |
+| Cancel on the reconnecting line ends the tab `closed` with `you stopped reconnecting` on the status line and `Reconnect` | `Cancelling_a_reconnect_closes_the_tab` |
+| A wrong password or an unknown user ends `failed` with `login failed` on the status line and `Reconnect`, and Windows' credential prompt stays closed | `Wrong_credentials_say_login_failed_with_no_prompt` |
+| Switching to a connected RDP tab gives the remote desktop the keyboard (its input window has the focus), twice in a row, the second tab being a saved session's | `Switching_to_an_rdp_tab_gives_the_remote_desktop_the_keyboard` |
 | A `DOMAIN\user` session finds its saved password | `A_domain_user_finds_its_saved_password` |
-| `logoff` and `tsdiscon` inside the session end the tab `closed`, worded by the app | `Ending_the_session_from_inside_closes_the_tab` |
+| `logoff` and `tsdiscon` inside the session end the tab `closed`, worded by the app on the status line, with `Reconnect` | `Ending_the_session_from_inside_closes_the_tab` |
 | Resizing by reconnecting (forced with `SSH_RDP_RESIZE=reconnect`) shows `resizing to {W}×{H} by reconnecting` and never starts with `reconnecting`, and lands at the new size | `A_resize_by_reconnecting_lands_at_the_new_size` |
-| Through a jump host, cutting the SSH connection ends the tab `failed` within 15 s as `jump host jump: …`, even after the control started reconnecting, and closes the tunnel port within 10 s | `Through_a_jump_host_a_dropped_tunnel_ends_the_tab_and_closes_its_port` |
+| Through a jump host, cutting the SSH connection ends the tab `failed` within 15 s as `jump host jump: …` on the status line, with `Reconnect`, even after the control started reconnecting, and closes the tunnel port within 10 s | `Through_a_jump_host_a_dropped_tunnel_ends_the_tab_and_closes_its_port` |
 
 ## By hand
 
