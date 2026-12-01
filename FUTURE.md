@@ -178,11 +178,12 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
     - a mouse-tracking program (weechat with its mouse on) gets its mouse
       moves as today. Whether it gets the underline should follow the queued
       Ctrl+click decision (links open even in mouse-tracking programs).
+  - **Decided (the user, 2026-12-01):** underline **always on hover**, as
+    Windows Terminal does, not only with `Ctrl` held; a tooltip with the URL
+    **only for OSC 8 links** (a plain URL already shows itself).
+  - **Picked up 2026-12-01:** the native half (the export) is built on the
+    development machine first, then the app half is a WSL round.
   - **To settle when picked up:**
-    - always, or only while `Ctrl` is held (Windows Terminal underlines on
-      plain hover);
-    - a tooltip with the URL, as Windows Terminal shows for OSC 8 links whose
-      text is not the URL;
     - cost: a link lookup per mouse move (throttle it to cell changes);
     - tests: a posted mouse move over a printed URL, then the renderer's
       hovered range (through the new export) covers the URL's cells; a move
