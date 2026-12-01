@@ -3273,6 +3273,193 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Hovering_a_link_underlines_it_and_shows_the_hand()
+    {
+        string hoverTrace = Path.Combine(_directory, "hover.txt");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_HOVER_TRACE"] = hoverTrace });
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync(
+            "printf 'see https://example.com/x now\\n'; " +
+            "printf '\\e]8;;https://osc.example/y\\e\\\\click here\\e]8;;\\e\\\\ plain\\n'");
+        await page.WaitForAsync("click here plain");
+
+        int[] urlCells = [.. Enumerable.Range(0, 21)];
+        int[] oscCells = [.. Enumerable.Range(0, 10)];
+        TerminalPixels urlBefore = Shot(page, "https://example.com/x");
+        string[][] urlBeforeCells = CellsOf(urlBefore, urlCells);
+        TerminalPixels oscBefore = Shot(page, "click here");
+        string[][] oscBeforeCells = CellsOf(oscBefore, oscCells);
+
+        (double ux, double uy) = page.CellCenter("https://example.com/x", 6);
+        await page.MouseAsync(Term.WmMouseMove, ux, uy, 0);
+        await AppDriver.WaitAsync(
+            () => AllCellsDiffer(urlBeforeCells, Shot(page, "https://example.com/x"), urlCells),
+            Short,
+            "the whole link is underlined");
+        TerminalPixels urlHovered = Shot(page, "https://example.com/x");
+        Assert.IsTrue(
+            CellPixels(urlHovered, 22).SequenceEqual(CellPixels(urlBefore, 22)),
+            "the underline ends with the link");
+        page.AskCursor();
+        await AppDriver.WaitAsync(() => LastTraceLine(hoverTrace) == "cursor hand", Short, "the hand over a link");
+
+        (double nx, double ny) = page.CellCenter("now", 1);
+        await page.MouseAsync(Term.WmMouseMove, nx, ny, 0);
+        await AppDriver.WaitAsync(
+            () => AllCellsMatch(urlBeforeCells, Shot(page, "https://example.com/x"), urlCells),
+            Short,
+            "moving off takes the underline away");
+        page.AskCursor();
+        await AppDriver.WaitAsync(() => LastTraceLine(hoverTrace) == "cursor default", Short, "the arrow off a link");
+
+        (double ox, double oy) = page.CellCenter("click here", 3);
+        await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
+        await AppDriver.WaitAsync(
+            () => AllCellsDiffer(oscBeforeCells, Shot(page, "click here"), oscCells),
+            Short,
+            "the whole link is underlined (OSC 8)");
+        TerminalPixels oscHovered = Shot(page, "click here");
+        Assert.IsTrue(
+            CellPixels(oscHovered, 11).SequenceEqual(CellPixels(oscBefore, 11)),
+            "the underline ends with the link (OSC 8)");
+        page.AskCursor();
+        await AppDriver.WaitAsync(() => LastTraceLine(hoverTrace) == "cursor hand", Short, "the hand over a link (OSC 8)");
+
+        (double px, double py) = page.CellCenter("click here plain", 11);
+        await page.MouseAsync(Term.WmMouseMove, px, py, 0);
+        await AppDriver.WaitAsync(
+            () => AllCellsMatch(oscBeforeCells, Shot(page, "click here"), oscCells),
+            Short,
+            "moving off takes the underline away (OSC 8)");
+        page.AskCursor();
+        await AppDriver.WaitAsync(() => LastTraceLine(hoverTrace) == "cursor default", Short, "the arrow off a link (OSC 8)");
+    }
+
+    [TestMethod]
+    public async Task The_link_underline_goes_on_leave_key_and_scroll()
+    {
+        string hoverTrace = Path.Combine(_directory, "hover.txt");
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_HOVER_TRACE"] = hoverTrace });
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync(
+            "PS1=$'\\x68over> '; seq 1 200; printf 'see https://example.com/x now\\n'; echo tail-$((50+2))");
+        await page.WaitForAsync("hover>");
+
+        int[] urlCells = [.. Enumerable.Range(0, 21)];
+        TerminalPixels before = page.CaptureVisible("https://example.com/x");
+        string[][] beforeCells = CellsOf(before, urlCells);
+        (double x, double y) = page.VisibleCellCenter("https://example.com/x", 6);
+
+        await page.MouseAsync(Term.WmMouseMove, x, y, 0);
+        await AppDriver.WaitAsync(
+            () => AllCellsDiffer(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            Short,
+            "the whole link is underlined");
+
+        await page.KeyAsync(0x11, 0x1D);
+        await Task.Delay(500); // negative window: Ctrl is a modifier and must keep the underline
+        Assert.IsTrue(
+            AllCellsDiffer(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            "Ctrl keeps the underline");
+
+        await page.MouseAsync(0x2A3, 0, 0, 0); // WM_MOUSELEAVE
+        await AppDriver.WaitAsync(
+            () => AllCellsMatch(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            Short,
+            "leaving takes the underline away");
+
+        await page.MouseAsync(Term.WmMouseMove, x, y, 0);
+        await AppDriver.WaitAsync(
+            () => AllCellsDiffer(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            Short,
+            "the whole link is underlined");
+        await page.KeyAsync(0x58, 0x2D);
+        await AppDriver.WaitAsync(
+            () => AllCellsMatch(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            Short,
+            "a key takes the underline away");
+        await page.CtrlAsync('u');
+
+        await page.MouseAsync(Term.WmMouseMove, x, y, 0);
+        await AppDriver.WaitAsync(
+            () => AllCellsDiffer(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            Short,
+            "the whole link is underlined");
+        await page.WheelAsync(up: true, ctrl: false);
+        await AppDriver.WaitAsync(
+            () => !page.VisibleText().Contains("see https", StringComparison.Ordinal),
+            Short,
+            "the link scrolls off screen");
+        await page.WheelAsync(up: false, ctrl: false);
+        await AppDriver.WaitAsync(
+            () => page.VisibleText().Contains("see https", StringComparison.Ordinal),
+            Short,
+            "the link scrolls back");
+        await AppDriver.WaitAsync(
+            () => AllCellsMatch(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            Short,
+            "scrolling takes the underline away");
+    }
+
+    private static TerminalPixels Shot(Term page, string reference) =>
+        page.CaptureAsync(reference, 0, 0).GetAwaiter().GetResult();
+
+    private static string[] CellPixels(TerminalPixels shot, int column) => [.. shot.CellPixels(column, 0)];
+
+    private static string[][] CellsOf(TerminalPixels shot, int[] columns) =>
+        [.. columns.Select(column => CellPixels(shot, column))];
+
+    private static bool AllCellsDiffer(string[][] before, TerminalPixels now, int[] columns)
+    {
+        for (int i = 0; i < columns.Length; i++)
+        {
+            if (before[i].SequenceEqual(now.CellPixels(columns[i], 0)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool AllCellsMatch(string[][] before, TerminalPixels now, int[] columns)
+    {
+        for (int i = 0; i < columns.Length; i++)
+        {
+            if (!before[i].SequenceEqual(now.CellPixels(columns[i], 0)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string LastTraceLine(string path)
+    {
+        try
+        {
+            return File.ReadAllLines(path).LastOrDefault() ?? string.Empty;
+        }
+        catch (IOException)
+        {
+            return string.Empty;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return string.Empty;
+        }
+    }
+
+    [TestMethod]
     public async Task An_rdp_session_asks_its_password_in_the_bar()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
