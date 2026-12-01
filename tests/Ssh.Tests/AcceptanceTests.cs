@@ -3289,9 +3289,12 @@ public sealed partial class AcceptanceTests
 
         int[] urlCells = [.. Enumerable.Range(0, 21)];
         int[] oscCells = [.. Enumerable.Range(0, 10)];
-        TerminalPixels urlBefore = Shot(page, "https://example.com/x");
+        // The buffer holds the text before the renderer has painted it (the
+        // VM's software renderer lags): the "before" pictures wait for paint.
+        int[] urlInked = [.. urlCells, 22, 23, 24];
+        TerminalPixels urlBefore = await PaintedAsync(() => Shot(page, "https://example.com/x"), urlInked, [21], "the URL line is painted");
         string[][] urlBeforeCells = CellsOf(urlBefore, urlCells);
-        TerminalPixels oscBefore = Shot(page, "click here");
+        TerminalPixels oscBefore = await PaintedAsync(() => Shot(page, "click here"), [0, 1, 2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 14, 15], [10], "the OSC 8 line is painted");
         string[][] oscBeforeCells = CellsOf(oscBefore, oscCells);
 
         (double ux, double uy) = page.CellCenter("https://example.com/x", 6);
@@ -3354,7 +3357,7 @@ public sealed partial class AcceptanceTests
         await page.WaitForAsync("hover>");
 
         int[] urlCells = [.. Enumerable.Range(0, 21)];
-        TerminalPixels before = page.CaptureVisible("https://example.com/x");
+        TerminalPixels before = await PaintedAsync(() => page.CaptureVisible("https://example.com/x"), [.. urlCells, 22, 23, 24], [21], "the URL line is painted");
         string[][] beforeCells = CellsOf(before, urlCells);
         (double x, double y) = page.VisibleCellCenter("https://example.com/x", 6);
 
@@ -3530,6 +3533,33 @@ public sealed partial class AcceptanceTests
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// A capture once the row is painted as expected: every <paramref name="inked"/>
+    /// cell has more than one colour, every <paramref name="blank"/> cell has one,
+    /// and two captures in a row agree on all of them.
+    /// </summary>
+    private static async Task<TerminalPixels> PaintedAsync(Func<TerminalPixels> shot, int[] inked, int[] blank, string what)
+    {
+        TerminalPixels? last = null;
+        TerminalPixels? painted = null;
+        int[] all = [.. inked, .. blank];
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                TerminalPixels now = shot();
+                bool done = last is not null &&
+                    all.All(column => last.CellPixels(column, 0).SequenceEqual(now.CellPixels(column, 0))) &&
+                    inked.All(column => now.CellPixels(column, 0).Distinct().Count() > 1) &&
+                    blank.All(column => now.CellPixels(column, 0).Distinct().Count() == 1);
+                last = now;
+                painted = done ? now : null;
+                return done;
+            },
+            Short,
+            what);
+        return painted!;
     }
 
     /// <summary>
