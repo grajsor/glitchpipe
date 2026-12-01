@@ -835,6 +835,11 @@ public sealed class LayoutTests
             {
                 Rect bounds = Bounds(app, id);
                 Assert.AreEqual(centre, bounds.Top + (bounds.Height / 2), scale, $"{id} is centred in the header");
+                // The user's look at the 32 header: 30 px pills touched its top. Every
+                // control in the header keeps at least 2 px of air above and below.
+                Assert.IsTrue(
+                    bounds.Top >= maximize.Top + (2 * scale) && bounds.Bottom <= maximize.Bottom - (2 * scale),
+                    $"{id} has air in the header: {bounds} in {maximize}");
             }
 
             Rect window = app.Window.Current.BoundingRectangle;

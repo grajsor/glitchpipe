@@ -143,7 +143,7 @@
                         Focusable="True"
                         IsTabStop="True"
                         Margin="8,0,4,0"
-                        Padding="8,5"
+                        Padding="8,3"
                         VerticalAlignment="Center"
                         ToolTip="tab menu"
                         Click="TabMenuButton_Click"
@@ -183,7 +183,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Button Style="{StaticResource TabPill}"
-                                                Padding="4,5,12,5"
+                                                Padding="4,3,12,3"
                                                 ContextMenu="{DynamicResource TabMenu}"
                                                 shell:WindowChrome.IsHitTestVisibleInChrome="True"
                                                 Tag="{Binding View.IsActive, Converter={StaticResource OnOff}}"

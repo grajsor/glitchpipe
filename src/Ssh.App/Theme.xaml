@@ -151,7 +151,7 @@
         <Setter Property="Foreground" Value="{StaticResource Fg}" />
         <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="Padding" Value="8,4" />
+        <Setter Property="Padding" Value="8,3" />
         <Setter Property="Margin" Value="0,0,10,0" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -253,7 +253,7 @@
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
         <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="Padding" Value="12,5" />
+        <Setter Property="Padding" Value="12,3" />
         <Setter Property="Margin" Value="0,0,4,0" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />

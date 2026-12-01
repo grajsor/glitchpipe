@@ -409,13 +409,13 @@ answers.
 height 20, font 12, padding `4,0`, centred.
 
 **Brand button** (`BrandButton`) — the `>_ ssh v0.1` corner. Transparent,
-13 px, padding `8,4`, margin right 10, radius 5; hover `RowHover`; while the
+13 px, padding `8,3`, margin right 10, radius 5; hover `RowHover`; while the
 drawer is open, `BtnBg` fill and `BtnLine` border; focus `Acc` border. The app
 mark is a 20 × 20 rounded square (`Bg` fill, `BtnLine` outline, a bold `>_` in
 `Acc` at 9 px).
 
 **Tab pill** (`TabPill`) — transparent, 1 px `Line` border, `Dim` text,
-13 px, padding `12,5` (a session pill `4,5,12,5`), margin right 4, radius 5.
+13 px, padding `12,3` (a session pill `4,3,12,3`; 26 px tall, 3 px of air in the 32 header), margin right 4, radius 5.
 Hover `RowHover` + `Fg`; active `BtnBg` + `BtnLine` + `Bright`; keyboard focus
 `Acc` border; disabled opacity 0.45. A connected SSH tab's 10 px activity mark
 sits 4 px from the left edge and 4 px before the title: an `Ok` checkmark while
