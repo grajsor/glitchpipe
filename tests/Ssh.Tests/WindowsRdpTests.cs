@@ -192,6 +192,9 @@ public sealed class WindowsRdpTests
 
     private const string InputWindowClass = "IHWindowClass";
 
+    /// <summary>The host's own end of a session whose account is signing out from the previous connection.</summary>
+    private const string SignedOutEnd = "disconnected · you signed out of the remote session";
+
     private static string FocusedClass(AppDriver app)
     {
         IntPtr focused = app.FocusedHwnd();
@@ -218,7 +221,8 @@ public sealed class WindowsRdpTests
         app.ResizeWhileModal(1000, 700);
         Log("resized to 1000x700 under the certificate question");
         await ConnectedAsync(app);
-        await LoggedOnAsync(app);
+        Assert.IsTrue(await WaitLoggedOnAsync(app, TimeSpan.FromSeconds(60)),
+            $"the first connection logs on: {Status(app)}");
         string connectSize = $"{started.Groups[1].Value}x{started.Groups[2].Value}";
         Assert.IsTrue(await WatchAsync(app, TimeSpan.FromSeconds(15), () => SizeText(app) != connectSize),
             $"the desktop is fitted to the resized window: {Status(app)}");
@@ -501,7 +505,11 @@ public sealed class WindowsRdpTests
             return;
         }
 
-        Assert.IsTrue(app.IsShown("StatusReconnect"), $"the tab ended before the logon and offers Reconnect: {Status(app)}");
+        // Only the host signing the account's previous session out ends a
+        // connection before its logon without being this test's subject; any
+        // other end must fail here, not be retried out of sight.
+        Assert.AreEqual(SignedOutEnd, app.Text("StatusLine"),
+            $"the tab ended before the logon for another reason: {Status(app)}");
         Log("no logon yet: the account's last session is still signing out; reconnecting");
         app.Invoke("StatusReconnect");
         Assert.IsTrue(await WaitLoggedOnAsync(app, Connect), $"Windows reports the logon after reconnecting: {Status(app)}");
