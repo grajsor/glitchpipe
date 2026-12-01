@@ -421,12 +421,13 @@ top only, no border, transparent, `Dim` text at 12 px, padding `10,0,8,0`,
 margin right 2. Hover `RowHover` + `Fg`; active `Bg` (the content's colour, so
 it joins the terminal below) + `Bright`; keyboard focus `Acc` outline.
 
-**Header button** (`HeaderButton`), the `▾` tab menu and `+`, as Windows
-Terminal's `∨` and `+`: flat, 36 × 32 on the header's bottom edge (a tab's
-height, so the glyphs line up with the tab titles and the menu opens below
-the header), `Dim` 13 px glyph, a radius-6 `RowHover` box on hover inset 2 top
-and bottom, keyboard focus `Acc` outline. The `ssh` mark is 32 high on the same
-edge.
+**Header button** (`HeaderButton`), `‹` `›`, `+` and the `▾` tab menu: 32 × 32
+(the arrows 24 wide) on the header's bottom edge, a tab's height, so the glyphs
+line up with the tab titles and the menu opens below the header. The visible
+box is 26 high (inset 3 top and bottom), radius 5, a subtle 1 px `Line` border,
+`Dim` 13 px glyph; hover `RowHover` + `Fg`; keyboard focus `Acc` border;
+disabled opacity 0.45. 2 px apart; 4 px after the last tab. The `ssh` mark is
+32 high on the same edge.
 
 A connected SSH tab's 10 px activity mark
 sits 4 px from the left edge and 4 px before the title: an `Ok` checkmark while
@@ -568,18 +569,20 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ [▣] ssh v0.1 [▾] [bmr@nas ×] [pi · closed ×] [new ×] [+]      – □ ×          │
+│ [▣] ssh v0.1 [bmr@nas ×] [pi · closed ×] [new ×] [+][▾]       – □ ×          │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- A **40 px** row, `Panel`, no bottom line, padding `14,0,8,0`; the brand, `▾`,
-  the tabs and `+` are 32 high on its bottom edge.
-- Left: the brand button (20 × 20 mark, `ssh`, version), the `▾` tab menu, then
-  the pill strip, then `+`.
+- A **40 px** row, `Panel`, no bottom line, padding `14,0,8,0`; the brand, the
+  tabs and the buttons are 32 high on its bottom edge.
+- Left: the brand button (20 × 20 mark, `ssh`, version), then the tabs right
+  beside it, then, fixed at the strip's right end: `‹` `›` (only while the tabs
+  overflow), `+` and the `▾` tab menu. The four never scroll away.
 - Pills: a title (at most 120 px, shrinking to 40 with the strip), an optional
   activity mark, a badge and a `×`; active `Bg`/`Bright` (joined to the
   content), others transparent/`Dim`, no borders. The strip scrolls sideways once the titles are at
-  40 px; `+` stays visible.
+  40 px: the wheel, `‹` `›` (120 px a press, each disabled at its end) and a
+  selection.
 - A truncated title scrolls on hover: 0.7 s delay, 60 px/s, a 1 s pause at each
   end, stopping when the pointer leaves or the pill is pressed.
 - Right: the caption buttons (minimize, maximize, close). Double-clicking the
@@ -1070,8 +1073,13 @@ bounding rectangles (they need the published exe, not the fixture):
   source and folder are the right classes, the export note and passphrase do
   too, the table headers have no bright pixel (no white resize handle), and the
   `passwords` label sits in the label column, centred on its checkbox.
-- **`The_bars_are_slim`** — the header is 40; the `ssh` mark, `▾`, `+` and a
-  tab are 32 high on its bottom edge; the tab menu opens below the header; the
+- **`The_bars_are_slim`** — the header is 40; the `ssh` mark, `+`, `▾` and a
+  tab are 32 high on its bottom edge; the first tab is at most 14 from the mark,
+  `+` at most 8 after the last tab, then `▾`; one tab shows no arrows; the tab
+  menu opens below the header;
+- **`Many_tabs_scroll_with_fixed_arrows`** — 16 tabs: `‹ › + ▾` in that order
+  left of the caption buttons, the arrows walk to either end (disabled there)
+  and none of the four moves; the
   status line's `Reconnect` fits 20 and sits at the window's bottom.
 
 When a change moves a number, update the test with it in the same change; never

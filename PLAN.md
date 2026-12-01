@@ -1369,9 +1369,11 @@ defaults.
   meanwhile (`Ctrl+Shift+T/W`), puts everything back. The order is not saved.
   Pills shrink before the strip clips: a title is at most 120 px and shrinks
   evenly with the space available, down to 40 px. Below that the strip scrolls
-  sideways — the wheel over it, the selected tab's pill brought into view, no
-  scroll bar drawn — so `+` stays reachable at the strip's right end however
-  many tabs are open. A truncated title scrolls on hover: after 0.7 s it moves
+  sideways — the wheel over it, the `‹` `›` arrows, the selected tab's pill
+  brought into view, no scroll bar drawn. The arrows show only while the tabs
+  overflow, each disabled at its end; they, `+` and the `▾` tab menu sit fixed
+  at the strip's right end in that order, so they stay reachable however many
+  tabs are open. A truncated title scrolls on hover: after 0.7 s it moves
   left at 60 px/s until its end shows, pauses 1 s, returns at 60 px/s and
   pauses again while the pointer stays; leaving the pill or pressing it stops
   the scroll at once and restores the `…`. A title that fits never moves. It

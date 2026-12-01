@@ -5,7 +5,7 @@
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 #   .\build.ps1 -Acceptance        # terminal-native, then the 171 non-Regression UI tests (opens windows)
-#   .\build.ps1 -Acceptance -Full  # all 187, with the 16 long-running core tests
+#   .\build.ps1 -Acceptance -Full  # all 188, with the 16 long-running core tests
 #   .\build.ps1 -Acceptance -Only "<filter>"  # build, publish, start the fixture, then only those tests
 #
 # The terminal-native tests run first alone: their native terminal windows

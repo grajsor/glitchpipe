@@ -865,6 +865,19 @@ public sealed class LayoutTests
             Assert.AreEqual(32, tab.Height / scale, 1, $"the tab is 32 high: {tab.Height / scale:0.#}");
             Assert.AreEqual(header.Bottom, tab.Bottom, scale, $"the tab stands on the header's bottom edge: {tab} in {header}");
 
+            // The order the user asked for: the ssh mark, the tabs close beside
+            // it, then + and the tab menu; no scroll arrows for one tab.
+            Rect brand = Bounds(app, "DrawerButton");
+            Rect plus = Bounds(app, "NewTabButton");
+            Rect tabMenu = Bounds(app, "TabMenuButton");
+            Rect minimize = Bounds(app, "MinimizeButton");
+            Assert.IsTrue((tab.Left - brand.Right) / scale <= 14, $"the first tab sits close to the ssh mark: {(tab.Left - brand.Right) / scale:0} apart");
+            Assert.IsTrue(tab.Right <= plus.Left, $"+ comes after the tab: {tab} then {plus}");
+            Assert.IsTrue((plus.Left - tab.Right) / scale <= 8, $"+ sits close to the last tab: {(plus.Left - tab.Right) / scale:0} apart");
+            Assert.IsTrue(plus.Right <= tabMenu.Left, $"the tab menu comes after +: {plus} then {tabMenu}");
+            Assert.IsTrue(tabMenu.Right <= minimize.Left, $"the tab menu is left of the caption buttons: {tabMenu}, {minimize}");
+            Assert.IsFalse(app.IsShown("TabScrollLeft") || app.IsShown("TabScrollRight"), "one tab needs no scroll arrows");
+
             Rect reconnect = Bounds(app, "StatusReconnect");
             Assert.IsTrue(reconnect.Height / scale <= 20, $"the bar's buttons fit 20: {reconnect.Height / scale:0.#}");
             Rect window = app.Window.Current.BoundingRectangle;
@@ -884,6 +897,71 @@ public sealed class LayoutTests
             Rect first = selectAll.Current.BoundingRectangle;
             Assert.IsTrue(first.Top >= header.Bottom, $"the tab menu opens below the header: its first item at {first.Top:0}, the header ends at {header.Bottom:0}");
         }
+    }
+
+    /// <summary>
+    /// More tabs than fit: the scroll arrows appear left of + and the tab menu,
+    /// and none of the four ever scrolls away; the arrows walk the strip to
+    /// either end and are disabled there.
+    /// </summary>
+    [TestMethod]
+    public async Task Many_tabs_scroll_with_fixed_arrows()
+    {
+        const int count = 16;
+        await using AppDriver app = await AppDriver.StartAsync(
+            Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_EXE")!,
+            _directory,
+            args: [.. Enumerable.Repeat("sshtest@127.0.0.1:1", count)],
+            testName: TestContext.TestName);
+        app.Resize(900, 520);
+        await AppDriver.WaitAsync(() => app.Pills().Length == count, Short, $"{count} tabs");
+        await AppDriver.WaitAsync(() => app.IsShown("TabScrollLeft") && app.IsShown("TabScrollRight"), Short, "the scroll arrows");
+
+        double scale = Scale(app);
+        Rect left = Bounds(app, "TabScrollLeft");
+        Rect right = Bounds(app, "TabScrollRight");
+        Rect plus = Bounds(app, "NewTabButton");
+        Rect tabMenu = Bounds(app, "TabMenuButton");
+        Rect minimize = Bounds(app, "MinimizeButton");
+        Assert.IsTrue(left.Right <= right.Left && right.Right <= plus.Left && plus.Right <= tabMenu.Left && tabMenu.Right <= minimize.Left,
+            $"the order is < > + menu, then the caption buttons: {left} {right} {plus} {tabMenu} {minimize}");
+
+        // To the left end: the first tab shows beside the ssh mark, < is disabled.
+        await PressUntilDisabledAsync(app, "TabScrollLeft", count);
+        AutomationElement first = app.Pills()[0];
+        Assert.IsFalse(first.Current.IsOffscreen, "the first tab shows at the left end");
+        Assert.IsTrue(first.Current.BoundingRectangle.Left >= Bounds(app, "DrawerButton").Right, "the first tab is right of the ssh mark");
+        Assert.IsTrue(app.Get("TabScrollRight").Current.IsEnabled, "> is enabled at the left end");
+
+        // To the right end: the last tab ends before the arrows, > is disabled.
+        await PressUntilDisabledAsync(app, "TabScrollRight", count);
+        AutomationElement last = app.Pills()[^1];
+        Assert.IsFalse(last.Current.IsOffscreen, "the last tab shows at the right end");
+        Assert.IsTrue(last.Current.BoundingRectangle.Right <= Bounds(app, "TabScrollLeft").Left + scale,
+            $"the last tab ends before the arrows: {last.Current.BoundingRectangle} and {Bounds(app, "TabScrollLeft")}");
+        Assert.IsTrue(app.Get("TabScrollLeft").Current.IsEnabled, "< is enabled at the right end");
+
+        // None of the fixed buttons moved while the tabs scrolled.
+        foreach ((string id, Rect before) in new[] { ("TabScrollLeft", left), ("TabScrollRight", right), ("NewTabButton", plus), ("TabMenuButton", tabMenu) })
+        {
+            Assert.AreEqual(before, Bounds(app, id), $"{id} stays put while the tabs scroll");
+        }
+    }
+
+    /// <summary>Presses a scroll arrow until it is disabled (at most <paramref name="limit"/> times), each press moving the strip.</summary>
+    private static async Task PressUntilDisabledAsync(AppDriver app, string id, int limit)
+    {
+        for (int press = 0; press < limit && app.Get(id).Current.IsEnabled; press++)
+        {
+            string before = string.Join(",", app.Pills().Select(pill => pill.Current.BoundingRectangle.Left.ToString("0", CultureInfo.InvariantCulture)));
+            app.Invoke(id);
+            await AppDriver.WaitAsync(
+                () => string.Join(",", app.Pills().Select(pill => pill.Current.BoundingRectangle.Left.ToString("0", CultureInfo.InvariantCulture))) != before,
+                Short,
+                $"{id} to move the tabs");
+        }
+
+        await AppDriver.WaitAsync(() => !app.Get(id).Current.IsEnabled, Short, $"{id} disabled at the end");
     }
 
     [TestMethod]

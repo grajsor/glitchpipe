@@ -291,15 +291,19 @@
         </Setter>
     </Style>
 
-    <!-- The header's ▾ (tab menu) and + (new tab), as Windows Terminal draws its
-         own: flat, the tabs' 32 height on the header's bottom edge, so their
-         glyphs line up with the tab titles and the menu opens below the header. -->
+    <!-- The header's buttons at the strip's right end: the scroll arrows
+         (while the tabs overflow), + (new tab) and the tab menu. Each is a
+         tab's 32 high on the header's bottom edge, so its glyph lines up with
+         the tab titles and the menu opens below the header; the visible box is
+         26 high and rounded, with a subtle Line border (the old pill's look). -->
     <Style x:Key="HeaderButton" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{StaticResource Line}" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="Width" Value="36" />
+        <Setter Property="Width" Value="32" />
         <Setter Property="Height" Value="32" />
+        <Setter Property="Margin" Value="2,0,0,0" />
         <Setter Property="VerticalAlignment" Value="Bottom" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -308,10 +312,10 @@
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Bd"
                             Background="{TemplateBinding Background}"
-                            BorderBrush="Transparent"
+                            BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="1"
-                            CornerRadius="6"
-                            Margin="0,2,0,2"
+                            CornerRadius="5"
+                            Margin="0,3,0,3"
                             SnapsToDevicePixels="True">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>

@@ -286,10 +286,12 @@ public partial class MainWindow : Window
         }
 
 
-        double plus = NewTabButton.ActualWidth + NewTabButton.Margin.Left + NewTabButton.Margin.Right;
+        // The fixed buttons at the strip's right end: the scroll arrows (while
+        // shown), + and the tab menu.
+        double plus = StripButtons.ActualWidth + StripButtons.Margin.Left + StripButtons.Margin.Right;
         if (plus <= 0)
         {
-            plus = NewTabButton.DesiredSize.Width;
+            plus = StripButtons.DesiredSize.Width + StripButtons.Margin.Left + StripButtons.Margin.Right;
         }
 
         double forPills = Math.Max(0, available - plus);
@@ -359,6 +361,40 @@ public partial class MainWindow : Window
 
         return title.ActualWidth;
     }
+
+    /// <summary>One press of a scroll arrow moves the tabs this far: a full-width title.</summary>
+    private const double TabScrollStep = 120;
+
+    /// <summary>
+    /// The scroll arrows show while the tabs overflow the strip and go once
+    /// they would fit without them (so showing them never makes them go);
+    /// each is enabled only while there is somewhere to scroll.
+    /// </summary>
+    private void TabStripScroller_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        double arrows = TabScrollLeft.Width + TabScrollLeft.Margin.Left + TabScrollRight.Width + TabScrollRight.Margin.Left;
+        bool shown = TabScrollLeft.Visibility == Visibility.Visible;
+        bool overflow = shown
+            ? TabStripScroller.ExtentWidth > TabStripScroller.ViewportWidth + arrows + 0.5
+            : TabStripScroller.ScrollableWidth > 0.5;
+        if (overflow != shown)
+        {
+            Visibility visibility = overflow ? Visibility.Visible : Visibility.Collapsed;
+            TabScrollLeft.Visibility = visibility;
+            TabScrollRight.Visibility = visibility;
+            RequestStripLayout();
+        }
+
+        TabScrollLeft.IsEnabled = TabStripScroller.HorizontalOffset > 0.5;
+        TabScrollRight.IsEnabled = TabStripScroller.HorizontalOffset < TabStripScroller.ScrollableWidth - 0.5;
+    }
+
+    private void TabScrollLeft_Click(object sender, RoutedEventArgs e) =>
+        TabStripScroller.ScrollToHorizontalOffset(Math.Max(0, TabStripScroller.HorizontalOffset - TabScrollStep));
+
+    private void TabScrollRight_Click(object sender, RoutedEventArgs e) =>
+        TabStripScroller.ScrollToHorizontalOffset(
+            Math.Min(TabStripScroller.ScrollableWidth, TabStripScroller.HorizontalOffset + TabScrollStep));
 
     private void TabStripScroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
