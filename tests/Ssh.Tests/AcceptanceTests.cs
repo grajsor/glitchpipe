@@ -2695,10 +2695,14 @@ public sealed partial class AcceptanceTests
             "two failed command-line tabs");
 
         Assert.AreEqual(0, app.ConnectDialogCount(), "no dialog for a command-line error");
+        // Each tab's status line shows once its click has selected it (the
+        // build VM got slower than an immediate read after its update).
         AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("a password cannot go on the command line", StringComparison.Ordinal), Short, "the first tab's status");
         StringAssert.Contains(app.Text("StatusLine"), "a password cannot go on the command line · type it in the tab", "the first message");
         Assert.IsTrue(app.IsShown("StatusReconnect"), "the first tab offers Reconnect");
         AppDriver.Click(app.Pills()[1]);
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("unknown option --bogus", StringComparison.Ordinal), Short, "the second tab's status");
         StringAssert.Contains(app.Text("StatusLine"), "unknown option --bogus", "the second message");
         Assert.IsTrue(app.IsShown("StatusReconnect"), "the second tab offers Reconnect");
     }
