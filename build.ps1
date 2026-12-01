@@ -4,8 +4,8 @@
 #   .\build.ps1              # build, the unit/live tests, then publish .\Ssh.App.exe
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-#   .\build.ps1 -Acceptance        # terminal-native, then the 166 non-Regression UI tests (opens windows)
-#   .\build.ps1 -Acceptance -Full  # all 182, with the 16 long-running core tests
+#   .\build.ps1 -Acceptance        # terminal-native, then the 168 non-Regression UI tests (opens windows)
+#   .\build.ps1 -Acceptance -Full  # all 184, with the 16 long-running core tests
 #   .\build.ps1 -Acceptance -Only "<filter>"  # build, publish, start the fixture, then only those tests
 #
 # The terminal-native tests run first alone: their native terminal windows
@@ -117,8 +117,10 @@ function Get-TestArgs {
     return $testArgs
 }
 
-# For CI (SSH_TEST_VERBOSE): each test's line says how far the run is,
-# "[015/075]: Passed <name> [1 s]". Lines that are not a test's pass through.
+# For CI (SSH_TEST_VERBOSE): each test's line says when it finished and how far
+# the run is, "13:02:11 [015/075]: Passed <name> [1 s]". The [n s] is the test
+# method's own time; the gap between two clock times also holds its setup and
+# cleanup (app start, fixture, dispose). Lines that are not a test's pass through.
 function Format-TestLine {
     param([int]$Total, [Parameter(ValueFromPipeline)][string]$Line)
     begin {
@@ -129,7 +131,7 @@ function Format-TestLine {
         if ($Line -match '^\s+(Passed|Failed|Skipped)\s') {
             $count++
             $of = if ($Total -gt 0) { $Total.ToString("D$width") } else { '?' }
-            Write-Host ('[{0}/{1}]: {2}' -f $count.ToString("D$width"), $of, $Line.TrimStart())
+            Write-Host ('{0} [{1}/{2}]: {3}' -f (Get-Date -Format 'HH:mm:ss'), $count.ToString("D$width"), $of, $Line.TrimStart())
         }
         else {
             Write-Host $Line

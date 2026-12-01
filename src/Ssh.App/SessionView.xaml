@@ -549,10 +549,14 @@
                                              automation:AutomationProperties.Name="Text to paste"
                                              automation:AutomationProperties.AutomationId="PasteBoxText" />
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
-                                        <Button Content="Paste"
+                                        <Button x:Name="PasteBoxPaste"
+                                                Content="Paste"
+                                                IsDefault="True"
                                                 Click="PasteBoxPaste_Click"
                                                 automation:AutomationProperties.AutomationId="PasteBoxPaste" />
-                                        <Button Content="Cancel"
+                                        <Button x:Name="PasteBoxCancel"
+                                                Content="Cancel"
+                                                IsCancel="True"
                                                 Margin="8,0,0,0"
                                                 Click="PasteBoxCancel_Click"
                                                 automation:AutomationProperties.AutomationId="PasteBoxCancel" />

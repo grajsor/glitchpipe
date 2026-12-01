@@ -2441,6 +2441,143 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestMethod]
+    public async Task The_paste_box_takes_the_keyboard()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            DataObject? original = SnapshotClipboard();
+            try
+            {
+                await page.RunAsync("cat > /tmp/paste-$$.txt");
+                SetClipboardText("one\ntwo");
+                await app.ChordAsync(
+                    0x56,
+                    ctrl: true,
+                    shift: true,
+                    until: () => app.Find("PasteBoxText") is not null); // Ctrl+Shift+V
+                AutomationElement box = await PasteBoxAsync(app);
+                Assert.AreEqual(
+                    PasteBoxWindow(app),
+                    app.FocusedHwnd(),
+                    "the paste box's window has the focus");
+                Assert.IsTrue(app.Get("PasteBoxPaste").Current.HasKeyboardFocus, "Paste is pre-selected");
+
+                await app.KeyAsync(0x0D);
+                await AppDriver.WaitAsync(
+                    () => app.Find("PasteBoxText") is null,
+                    Short,
+                    "Enter pastes");
+
+                // cat's last line has no line terminator: Enter completes it,
+                // then Ctrl+D is the only EOF the shell never sees.
+                await page.EnterAsync();
+                await page.CtrlAsync('d');
+                await page.RunAsync("echo cat-done-$((1+1))");
+                await page.WaitForAsync("cat-done-2");
+                await page.RunAsync(
+                    "echo one-$(grep -c '^one$' /tmp/paste-$$.txt) two-$(grep -c '^two$' /tmp/paste-$$.txt)");
+                await page.WaitForAsync("one-1 two-1");
+
+                await page.RunAsync("cat > /tmp/paste-$$.txt");
+                SetClipboardText("three\nfour");
+                await app.ChordAsync(
+                    0x56,
+                    ctrl: true,
+                    shift: true,
+                    until: () => app.Find("PasteBoxText") is not null); // Ctrl+Shift+V
+                box = await PasteBoxAsync(app);
+                box.SetFocus();
+                await app.KeyAsync(0x0D);
+                Assert.IsNotNull(app.Find("PasteBoxText"), "Enter in the text adds a line");
+                string edited = ((ValuePattern)box.GetCurrentPattern(ValuePattern.Pattern)).Current.Value;
+                Assert.AreEqual(
+                    3,
+                    edited.ReplaceLineEndings("\n").Split('\n').Length,
+                    "Enter in the text adds a line");
+                await app.ChordAsync(0x0D, ctrl: true);
+                await AppDriver.WaitAsync(
+                    () => app.Find("PasteBoxText") is null,
+                    Short,
+                    "Ctrl+Enter pastes");
+
+                await page.EnterAsync();
+                await page.CtrlAsync('d');
+                await page.RunAsync("echo cat-done-$((2+2))");
+                await page.WaitForAsync("cat-done-4");
+                await page.RunAsync(
+                    "echo three-$(grep -c '^three$' /tmp/paste-$$.txt) four-$(grep -c '^four$' /tmp/paste-$$.txt)");
+                await page.WaitForAsync("three-1 four-1");
+            }
+            finally
+            {
+                RestoreClipboard(original);
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task Escape_cancels_the_paste_box_by_keyboard()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            DataObject? original = SnapshotClipboard();
+            try
+            {
+                SetClipboardText("pasted-x-7\npasted-y-7");
+                await app.ChordAsync(
+                    0x56,
+                    ctrl: true,
+                    shift: true,
+                    until: () => app.Find("PasteBoxText") is not null); // Ctrl+Shift+V
+                _ = await PasteBoxAsync(app);
+                await app.KeyAsync(0x1B);
+                await AppDriver.WaitAsync(
+                    () => app.Find("PasteBoxText") is null,
+                    Short,
+                    "Escape cancels the box");
+
+                // A paste would sit in the shell's line editor; clear it so its
+                // echo is the only trace left on screen.
+                await page.CtrlAsync('c');
+                await page.RunAsync("echo esc-$((40+2))");
+                await page.WaitForAsync("esc-42");
+                Assert.IsFalse(page.Text().Contains("pasted-", StringComparison.Ordinal), "nothing was sent");
+                Assert.AreEqual(page.Hwnd, app.FocusedHwnd(), "the terminal has the keyboard again");
+            }
+            finally
+            {
+                RestoreClipboard(original);
+            }
+        }
+    }
+
+    /// <summary>The top-level window the paste box is in.</summary>
+    private static IntPtr PasteBoxWindow(AppDriver app)
+    {
+        foreach (IntPtr hwnd in app.TopLevelWindows())
+        {
+            try
+            {
+                if (AutomationElement.FromHandle(hwnd).FindFirst(
+                        TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.AutomationIdProperty, "PasteBoxText")) is not null)
+                {
+                    return hwnd;
+                }
+            }
+            catch (ElementNotAvailableException)
+            {
+                // Closed while looking.
+            }
+        }
+
+        Assert.Fail("the paste box's window is not found");
+        return IntPtr.Zero;
+    }
+
     /// <summary>The paste box's text field, once it shows.</summary>
     private static async Task<AutomationElement> PasteBoxAsync(AppDriver app)
     {
@@ -3119,8 +3256,19 @@ public sealed partial class AcceptanceTests
         (double tx, double ty) = page.CellCenter("https://example.com/x", 6);
         await page.MouseAsync(Term.WmLButtonDown, tx, ty, 1 | 8);
         await page.MouseAsync(Term.WmLButtonUp, tx, ty, 8);
-        await Task.Delay(500);
-        Assert.IsFalse(File.ReadAllText(opened).Contains("https://example.com/x\nhttps", StringComparison.Ordinal), "a tracking program keeps its click");
+        await AppDriver.WaitAsync(
+            () => Occurrences(File.ReadAllText(opened), "https://example.com/x") >= 2,
+            Short,
+            "a Ctrl+click on a link opens it in a tracking program");
+
+        (double nx, double ny) = page.CellCenter("now", 0);
+        await page.MouseAsync(Term.WmLButtonDown, nx, ny, 1 | 8);
+        await page.MouseAsync(Term.WmLButtonUp, nx, ny, 8);
+        await AppDriver.WaitAsync(
+            () => Occurrences(page.Text(), "^[[M") >= 2,
+            Short,
+            "a Ctrl+click off a link still goes to the program");
+        Assert.AreEqual(2, Occurrences(page.Text(), "^[[M"), "the link's click never reached the program");
         await page.RunAsync("printf '\\e[?1000l'");
     }
 

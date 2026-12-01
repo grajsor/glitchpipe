@@ -338,7 +338,7 @@ picked path.
 
 ### Gate timings
 
-`.\build.ps1 -Acceptance -Full` with 182 acceptance and 647 unit/live tests,
+`.\build.ps1 -Acceptance -Full` with 184 acceptance and 647 unit/live tests,
 hands off. Add a row when a machine or the fixture changes, so the times
 compare like with like. The totals are `build.ps1`'s phase table. The overlap
 column is the `tests (overlap)` phase where it was recorded, otherwise the
@@ -736,7 +736,10 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    `SSH_PHASE_STATUS`/`SSH_PHASE_ID`, so `build.ps1` adds a line as each
    phase starts and ends (`<id> phase start <name>`, `<id> phase done|failed
    <seconds> <name>`), and `SSH_TEST_VERBOSE=1`, so every test run prints
-   one line per test with its time (`Passed <name> [12 s]`).
+   one line per test with the clock time it finished and its own time
+   (`13:02:11 [015/075]: Passed <name> [12 s]`). The `[12 s]` is the test
+   method alone; the gap between two clock times also holds setup and
+   cleanup.
 4. **One step per phase:** `stage <phase>` (Build and publish, Fixture,
    Terminal-native tests, Acceptance and unit/live tests, Fixture-restart
    tests) prints the VM's `gate.log` every 10 s as it grows, ends when its
