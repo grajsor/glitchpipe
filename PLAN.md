@@ -182,14 +182,17 @@ No tab is made by opening the form. A tab appears only when **Connect** (or
 state: `no connections`, **New Connection** and **Saved Sessions**.
 
 - **The dialog:** the one connection form shows in a modal dialog over the
-  window: 784 wide, centred, titled like the form and kept centred over the
-  owner as it moves and resizes; it grows to the form up to the owner's height
+  window: as wide as the form grid (a 144 label column and a 500 value column),
+  the scroll bar's gutter and 16 px padding each side — about 695, so a field
+  never runs under the bar — centred, titled like the form and kept centred over
+  the owner as it moves and resizes; it grows to the form up to the owner's height
   minus 48 and never past it, and its actions
   (`Connect`, `Save`, `Save & Connect`, `Cancel`) stay pinned. The main window
   takes no input while it is open. Escape, Cancel or × closes it; closing the
   owner closes it too and exits the app.
 - **The form:** every option of the connection, in sections, one label column:
-  `CONNECTION` (host and port, user, `if empty`), `AUTHENTICATION` (method,
+  `CONNECTION` (host with its port, user with `if empty` on the same row),
+  `AUTHENTICATION` (method,
   password with `save password`, key with `Browse…`), `TERMINAL` (type, font
   and size), `SAVED SESSION` (name, folder, `connect at startup`); then `Show
   Advanced` (3.4, 3.5: `NETWORK`; `FORWARDING`, the session's forwards as a

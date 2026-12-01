@@ -1129,7 +1129,7 @@ public partial class MainWindow : Window
             _forwardsCard?.Close();
             var content = new ForwardsCard(view.LiveForwards)
             {
-                Width = (double)FindResource("DialogWidth"),
+                Width = FormMetrics.Width,
             };
             var card = new Overlay(this, ContentArea, content, OverlayKind.Card) { Shortcuts = HandleAppKey };
             card.Closed += OnOverlayClosed;

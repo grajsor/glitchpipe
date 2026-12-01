@@ -25,7 +25,7 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" MaxWidth="736" />
+                                <ColumnDefinition Width="*" MaxWidth="{StaticResource FormGridWidth}" />
                             </Grid.ColumnDefinitions>
                             <StackPanel x:Name="FormPanel">
                                 <TextBlock x:Name="FormTitle"
@@ -51,8 +51,8 @@
                                 </DockPanel>
                                 <DockPanel Style="{StaticResource FormRow}">
                                     <TextBlock Text="host" Style="{StaticResource FormLabel}" />
-                                    <!-- A line field with its port: the pair ends at the value column's edge. -->
-                                    <DockPanel Width="{StaticResource LineWidth}" HorizontalAlignment="Left">
+                                    <!-- Host and its port: the pair ends at the value column's edge. -->
+                                    <DockPanel Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
                                     <TextBox x:Name="PortField"
                                              DockPanel.Dock="Right"
                                              Width="{StaticResource NumberWidth}"
@@ -72,24 +72,34 @@
                                 </DockPanel>
                                 <DockPanel Style="{StaticResource FormRow}">
                                     <TextBlock Text="user" Style="{StaticResource FormLabel}" />
-                                    <TextBox x:Name="UserField"
-                                             Width="{StaticResource LineWidth}"
-                                             HorizontalAlignment="Left"
-                                             automation:AutomationProperties.Name="User"
-                                             automation:AutomationProperties.AutomationId="UserField" />
-                                </DockPanel>
-                                <DockPanel Style="{StaticResource FormRow}">
-                                    <TextBlock Text="if empty" Style="{StaticResource FormLabel}" />
-                                    <!-- PuTTY's "when username is not specified" (PLAN.md 3.2). -->
-                                    <ComboBox x:Name="UserModeCombo"
-                                              Width="{StaticResource ChoiceWidth}"
-                                              HorizontalAlignment="Left"
-                                              SelectedIndex="0"
-                                              automation:AutomationProperties.Name="If the user is empty"
-                                              automation:AutomationProperties.AutomationId="UserModeCombo">
-                                        <ComboBoxItem x:Name="WindowsUserItem" Content="Windows user" />
-                                        <ComboBoxItem Content="ask (login as)" />
-                                    </ComboBox>
+                                    <!-- The user and "if empty" on one row (UI redo design 2, revised 2026-12-01). -->
+                                    <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="12" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="UserField"
+                                                 Width="{StaticResource ChoiceWidth}"
+                                                 automation:AutomationProperties.Name="User"
+                                                 automation:AutomationProperties.AutomationId="UserField" />
+                                        <TextBlock Grid.Column="2"
+                                                   Text="if empty"
+                                                   Style="{StaticResource FieldLabel}"
+                                                   VerticalAlignment="Center" />
+                                        <!-- PuTTY's "when username is not specified" (PLAN.md 3.2). -->
+                                        <ComboBox x:Name="UserModeCombo"
+                                                  Grid.Column="4"
+                                                  Width="{StaticResource ChoiceWidth}"
+                                                  SelectedIndex="0"
+                                                  automation:AutomationProperties.Name="If the user is empty"
+                                                  automation:AutomationProperties.AutomationId="UserModeCombo">
+                                            <ComboBoxItem x:Name="WindowsUserItem" Content="Windows user" />
+                                            <ComboBoxItem Content="ask (login as)" />
+                                        </ComboBox>
+                                    </Grid>
                                 </DockPanel>
 
                                 <!-- ======== authentication ======== -->
@@ -132,15 +142,21 @@
                                 </DockPanel>
                                 <DockPanel x:Name="KeyRow" Style="{StaticResource FormRow}">
                                     <TextBlock x:Name="KeyLabel" Text="key" Style="{StaticResource FormLabel}" />
-                                    <ComboBox x:Name="KeyPathField"
-                                              Width="{StaticResource NameWidth}"
-                                              ToolTip="default: the keys OpenSSH tries in ~/.ssh; Browse… picks any other key file"
-                                              automation:AutomationProperties.Name="Key path"
-                                              automation:AutomationProperties.AutomationId="KeyPathField" />
-                                    <Button Content="Browse…"
-                                            Margin="8,0,0,0"
-                                            Click="BrowseKey_Click"
-                                            automation:AutomationProperties.AutomationId="BrowseKeyButton" />
+                                    <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ComboBox x:Name="KeyPathField"
+                                                  ToolTip="default: the keys OpenSSH tries in ~/.ssh; Browse… picks any other key file"
+                                                  automation:AutomationProperties.Name="Key path"
+                                                  automation:AutomationProperties.AutomationId="KeyPathField" />
+                                        <Button Grid.Column="1"
+                                                Content="Browse…"
+                                                Margin="8,0,0,0"
+                                                Click="BrowseKey_Click"
+                                                automation:AutomationProperties.AutomationId="BrowseKeyButton" />
+                                    </Grid>
                                 </DockPanel>
 
                                 <!-- ======== terminal ======== -->
@@ -161,20 +177,25 @@
                                 </DockPanel>
                                 <DockPanel x:Name="FontRow" Style="{StaticResource FormRow}">
                                     <TextBlock Text="font" Style="{StaticResource FormLabel}" />
-                                    <StackPanel Orientation="Horizontal">
+                                    <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
                                         <!-- default (the settings'), or a monospace family (PLAN.md 3.3). -->
                                         <ComboBox x:Name="FontCombo"
-                                                  Width="{StaticResource NameWidth}"
                                                   SelectedIndex="0"
                                                   automation:AutomationProperties.Name="Terminal font"
                                                   automation:AutomationProperties.AutomationId="FontCombo" />
-                                        <TextBlock Text="size" Style="{StaticResource FieldLabel}" Margin="12,0,8,0" />
+                                        <TextBlock Grid.Column="1" Text="size" Style="{StaticResource FieldLabel}" Margin="12,0,8,0" />
                                         <TextBox x:Name="FontSizeField"
+                                                 Grid.Column="2"
                                                  Width="{StaticResource NumberWidth}"
                                                  ToolTip="points; empty uses the default size"
                                                  automation:AutomationProperties.Name="Terminal font size"
                                                  automation:AutomationProperties.AutomationId="FontSizeField" />
-                                    </StackPanel>
+                                    </Grid>
                                 </DockPanel>
 
                                 <!-- ======== rdp ======== -->
@@ -231,7 +252,7 @@
                                 <DockPanel Style="{StaticResource FormRow}">
                                     <TextBlock Text="name" Style="{StaticResource FormLabel}" />
                                     <TextBox x:Name="FormName"
-                                             Width="{StaticResource LineWidth}"
+                                             Width="{StaticResource NameWidth}"
                                              HorizontalAlignment="Left"
                                              ToolTip="the saved session's name"
                                              automation:AutomationProperties.Name="Session name"
@@ -240,7 +261,7 @@
                                 <DockPanel Style="{StaticResource FormRow}">
                                     <TextBlock Text="folder" Style="{StaticResource FormLabel}" />
                                     <ComboBox x:Name="FormFolder"
-                                              Width="{StaticResource NameWidth}"
+                                              Width="{StaticResource ChoiceWidth}"
                                               HorizontalAlignment="Left"
                                               IsEditable="True"
                                               IsTextSearchEnabled="False"
@@ -300,7 +321,7 @@
                                         <DockPanel Style="{StaticResource FormRow}">
                                             <TextBlock Text="proxy" Style="{StaticResource FormLabel}" />
                                             <TextBox x:Name="ProxyField"
-                                                     Width="{StaticResource LineWidth}"
+                                                     Width="{StaticResource NameWidth}"
                                                      HorizontalAlignment="Left"
                                                      ToolTip="socks5://host:1080, socks4://host:1080 or http://[user@]host:3128; empty connects directly"
                                                      automation:AutomationProperties.Name="Proxy"
@@ -319,7 +340,7 @@
                                         <TextBlock Text="FORWARDING" Style="{StaticResource SectionHeading}" />
                                         <DockPanel Style="{StaticResource FormRow}">
                                             <TextBlock Text="ports" Style="{StaticResource FormLabel}" VerticalAlignment="Top" />
-                                            <StackPanel Width="{StaticResource LineWidth}" HorizontalAlignment="Left">
+                                            <StackPanel Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
                                                 <ItemsControl x:Name="FormForwardsList"
                                                               Focusable="False"
                                                               automation:AutomationProperties.Name="Port forwards"
@@ -388,7 +409,7 @@
                                         <DockPanel Style="{StaticResource FormRow}">
                                             <TextBlock Text="variables" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
                                             <TextBox x:Name="EnvironmentField"
-                                                     Width="{StaticResource LineWidth}"
+                                                     Width="{StaticResource NameWidth}"
                                                      HorizontalAlignment="Left"
                                                      MinHeight="54"
                                                      AcceptsReturn="True"

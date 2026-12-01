@@ -32,6 +32,7 @@ public partial class ConnectDialog : Window
         _form = form;
         _formTitle = title;
         Owner = owner;
+        Width = FormMetrics.Width;
         TitleText.Text = title;
         FormHost.Content = form;
         owner.SizeChanged += OnOwnerChanged;

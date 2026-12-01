@@ -23,6 +23,14 @@ public sealed class LayoutTests
     private const double Choice = 200;
     private const double Name = 336;
     private const double Line = 592;
+    // The form's value column (UI redo design 2, revised 2026-12-01): the user
+    // row is choice 200, 12, the inline "if empty" label (72 px at 13 px), the
+    // gap and the if-empty choice 200; 500 leaves the gap room for a wider
+    // interface font.
+    private const double ValueColumn = 500;
+
+    /// <summary>The dialog, as the app's FormMetrics.Width: 16 padding and a 1 px border each side, the 144 + 500 form grid and the scroll bar's gutter.</summary>
+    private static double Dialog => 34 + 144 + ValueColumn + SystemParameters.VerticalScrollBarWidth;
 
     // A checkbox row is tighter than a field row (the user, 2026-11-30: the
     // four rdp boxes "close together", between the old 19 and a field row's 33).
@@ -76,7 +84,7 @@ public sealed class LayoutTests
         Rect dialogBounds = dialog.Current.BoundingRectangle;
         Rect main = app.Window.Current.BoundingRectangle;
         double scale = Scale(app);
-        Assert.AreEqual(784, dialogBounds.Width / scale, 2, "the dialog is 784 wide");
+        Assert.AreEqual(Dialog, dialogBounds.Width / scale, 2, "the dialog is the DialogWidth constant wide");
         Assert.AreEqual(main.Left + (main.Width / 2), dialogBounds.Left + (dialogBounds.Width / 2), 2 * scale, "centred on the main window");
         Assert.IsTrue(dialogBounds.Top >= main.Top && dialogBounds.Bottom <= main.Bottom, $"the dialog is inside the main window: {dialogBounds} in {main}");
         Assert.AreEqual("new connection", app.Text("ConnectDialogTitle"), "the dialog's title");
@@ -477,6 +485,77 @@ public sealed class LayoutTests
 
 
     [TestMethod]
+    public async Task The_form_fields_stay_left_of_the_scroll_bar()
+    {
+        await using AppDriver app = await StartAsync();
+        await EditWithAdvancedAsync(app, "WinCI-PF");
+        await AssertFieldsLeftOfTheScrollBarAsync(app);
+
+        app.ResizeWhileModal(900, 520);
+        await AppDriver.WaitAsync(
+            () => Math.Abs(app.Window.Current.BoundingRectangle.Width - (900 * Scale(app))) <= 2,
+            Short,
+            "the smallest window");
+        await AssertFieldsLeftOfTheScrollBarAsync(app);
+    }
+
+    /// <summary>
+    /// Every field of the form ends left of the form's vertical scroll bar, so
+    /// the bar never covers one. Its x does not depend on the vertical offset,
+    /// so a field is measured where it is (a WPF form field has no
+    /// ScrollItemPattern to bring it into view with).
+    /// </summary>
+    private static async Task AssertFieldsLeftOfTheScrollBarAsync(AppDriver app)
+    {
+        AutomationElement scroller = FormScroller(app);
+        Rect area = scroller.Current.BoundingRectangle;
+        AutomationElement? bar = null;
+        await AppDriver.WaitAsync(
+            () => (bar = scroller
+                    .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ScrollBar))
+                    .Cast<AutomationElement>()
+                    .FirstOrDefault(candidate => Math.Abs(candidate.Current.BoundingRectangle.Right - area.Right) <= 2 * Scale(app))) is { } found &&
+                !found.Current.IsOffscreen,
+            Short,
+            "the form's vertical scroll bar");
+
+        double barLeft = bar!.Current.BoundingRectangle.Left;
+        Assert.IsTrue(bar.Current.BoundingRectangle.Height >= area.Height - (2 * Scale(app)), "it is the form's bar, not one inside a field");
+        foreach (string id in new[]
+        {
+            "TargetField", "PortField", "UserField", "UserModeCombo", "FormName", "FormFolder",
+            "ProxyField", "EnvironmentField", "FontSizeField", "KeyPathField",
+        })
+        {
+            if (app.Find(id) is not { } field)
+            {
+                continue; // where shown
+            }
+
+            Rect bounds = field.Current.BoundingRectangle;
+            Assert.IsFalse(bounds.IsEmpty, $"{id} has bounds");
+            Assert.IsTrue(bounds.Right <= barLeft, $"{id} ends left of the scroll bar: {bounds.Right:0} past {barLeft:0}");
+        }
+    }
+
+    [TestMethod]
+    public async Task User_and_if_empty_share_a_row()
+    {
+        await using AppDriver app = await StartAsync();
+        await EditWithAdvancedAsync(app, "WinCI-PF");
+
+        Rect user = Bounds(app, "UserField");
+        Rect mode = Bounds(app, "UserModeCombo");
+        double scale = Scale(app);
+        Assert.AreEqual(
+            user.Top + (user.Height / 2),
+            mode.Top + (mode.Height / 2),
+            2 * scale,
+            "the if empty choice is on the user field's row");
+        Assert.IsTrue(mode.Left >= user.Right, $"the if empty choice starts right of the user field: {mode.Left:0} in {user}");
+    }
+
+    [TestMethod]
     public async Task The_ssh_form_lines_up()
     {
         await using AppDriver app = await StartAsync();
@@ -484,17 +563,22 @@ public sealed class LayoutTests
 
         AssertStartsAtValueEdge(
             app,
-            "ProtocolCombo", "TargetField", "UserField", "UserModeCombo", "AuthCombo", "PasswordField",
+            "ProtocolCombo", "TargetField", "UserField", "AuthCombo", "PasswordField",
             "TerminalCombo", "FontCombo", "FormName", "FormFolder", "StartupCheck", "JumpCombo",
             "KeepAliveField", "CompressionCombo", "ProxyField", "ProxyPasswordField", "FormForwardsList",
             "EditForwardsButton", "ForwardsExposure", "X11Field", "EnvironmentField");
-        AssertSameWidth(app, Choice, "ProtocolCombo", "UserModeCombo", "AuthCombo", "TerminalCombo", "CompressionCombo");
-        AssertSameWidth(app, Name, "FontCombo", "FormFolder", "PasswordField", "ProxyPasswordField", "JumpCombo");
+        AssertSameWidth(app, Choice, "ProtocolCombo", "UserField", "UserModeCombo", "AuthCombo", "TerminalCombo", "FormFolder", "CompressionCombo");
+        AssertSameWidth(app, Name, "PasswordField", "ProxyPasswordField", "FormName", "ProxyField", "JumpCombo", "EnvironmentField");
         AssertSameWidth(app, Number, "PortField", "FontSizeField", "KeepAliveField");
-        AssertSameWidth(app, Line, "UserField", "FormName", "ProxyField", "FormForwardsList", "EnvironmentField");
+        AssertSameWidth(app, ValueColumn, "FormForwardsList");
 
-        double right = Bounds(app, "UserField").Right;
+        double right = Bounds(app, "UserModeCombo").Right;
         Assert.AreEqual(right, Bounds(app, "PortField").Right, 1, "host and port end at the value column's edge");
+        Assert.AreEqual(right, Bounds(app, "FontSizeField").Right, 1, "font and size end at the value column's edge");
+        Assert.AreEqual(right, Bounds(app, "FormForwardsList").Right, 1, "the forwards list is the value column");
+        app.SelectAuth("key");
+        await AppDriver.WaitAsync(() => app.Find("BrowseKeyButton") is not null, Short, "the key row");
+        Assert.AreEqual(right, Bounds(app, "BrowseKeyButton").Right, 1, "key and Browse… end at the value column's edge");
 
         AssertLabelsNotClipped(app, "Cascadia Mono");
     }
@@ -628,7 +712,7 @@ public sealed class LayoutTests
         await app.HideDrawerAsync();
         await app.EditSavedAsync("WinCI-PF");
         string[] rdp = ["ProtocolCombo", "TargetField", "UserField", "PasswordField", "RdpClipboardCheck", "RdpDrivesCheck", "RdpPrintersCheck", "RdpSmartCardsCheck", "RdpAudioCombo", "RdpKeysCombo", "FormName"];
-        string[] ssh = ["ProtocolCombo", "TargetField", "UserField", "UserModeCombo", "AuthCombo", "TerminalCombo", "FontCombo", "FormName"];
+        string[] ssh = ["ProtocolCombo", "TargetField", "UserField", "AuthCombo", "TerminalCombo", "FontCombo", "FormName"];
 
         foreach ((string protocol, string shown, string[] rows) in new[] { ("rdp", "RdpAudioCombo", rdp), ("ssh", "TerminalCombo", ssh), ("rdp", "RdpAudioCombo", rdp) })
         {
