@@ -380,8 +380,14 @@ public sealed class WindowsRdpTests
                     resizingSize = $"{resizing.Groups[1].Value}x{resizing.Groups[2].Value}";
                 }
 
+                // The connected status appends its own suffixes after the resize
+                // clause (" · clipboard shared", an unverified certificate's,
+                // a jump's " · via …"), so the clause is matched exactly where
+                // it sits rather than as the end of the line.
+                bool resized = Regex.IsMatch(
+                    status, @"^connected · rdp · \d+×\d+ @\d+% · resized by reconnecting(?: · |$)");
                 return app.IsShown("StatusReconnect") ||
-                    (IsConnected(app) && SizeText(app) != before && status.EndsWith(" · resized by reconnecting", StringComparison.Ordinal));
+                    (IsConnected(app) && SizeText(app) != before && resized);
             });
             Assert.IsTrue(landed && IsConnected(app), $"a {width}x{height} window reconnects at its size: {Status(app)}");
             StringAssert.Contains(TraceText(), $"resize reconnect-started {SizeText(app)}");
