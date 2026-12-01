@@ -3409,10 +3409,74 @@ public sealed partial class AcceptanceTests
             "scrolling takes the underline away");
     }
 
+    [TestMethod]
+    public async Task An_osc8_link_says_where_it_goes()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("a");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        await page.RunAsync(
+            "printf 'see https://example.com/x now\\n'; " +
+            "printf '\\e]8;;https://osc.example/y\\e\\\\click here\\e]8;;\\e\\\\ plain\\n'");
+        await page.WaitForAsync("click here plain");
+
+        (double ox, double oy) = page.CellCenter("click here", 3);
+        await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
+        await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "an OSC 8 link shows where it goes");
+        Assert.AreEqual(
+            "https://osc.example/y · Ctrl+click to open",
+            app.Get("LinkTip").Current.Name,
+            "the address and the hint");
+
+        System.Windows.Rect tip = TipWindow(app.Get("LinkTip"));
+        System.Windows.Rect terminal = page.Element.Current.BoundingRectangle;
+        System.Windows.Rect link = page.RectOf("click here");
+        double cellWidth = page.CellWidth("click here");
+        var cell = new System.Windows.Rect(
+            ox - (cellWidth / 2), oy - (link.Height / 2), cellWidth, link.Height);
+        cell.Offset(terminal.X, terminal.Y);
+        Assert.IsTrue(terminal.Contains(tip), "the tip stays inside the terminal");
+        Assert.IsFalse(tip.IntersectsWith(cell), "the tip never covers the link");
+
+        (double px, double py) = page.CellCenter("click here plain", 11);
+        await page.MouseAsync(Term.WmMouseMove, px, py, 0);
+        await AppDriver.WaitAsync(() => app.Find("LinkTip") is null, Short, "moving off hides the tip");
+
+        (double ux, double uy) = page.CellCenter("https://example.com/x", 6);
+        await page.MouseAsync(Term.WmMouseMove, ux, uy, 0);
+        await Task.Delay(1000); // negative window: twice the tip's delay
+        Assert.IsNull(app.Find("LinkTip"), "a detected URL has no tooltip");
+
+        (ox, oy) = page.CellCenter("click here", 3);
+        await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
+        await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "the tip comes back");
+        await page.MouseAsync(0x2A3, 0, 0, 0); // WM_MOUSELEAVE
+        await AppDriver.WaitAsync(() => app.Find("LinkTip") is null, Short, "leaving hides the tip");
+    }
+
     private static TerminalPixels Shot(Term page, string reference) =>
         page.CaptureAsync(reference, 0, 0).GetAwaiter().GetResult();
 
-    private static string[] CellPixels(TerminalPixels shot, int column) => [.. shot.CellPixels(column, 0)];
+    /// <summary>The rectangle of the top-level window holding an element (the tip's card, not just its text).</summary>
+    private static System.Windows.Rect TipWindow(AutomationElement element)
+    {
+        AutomationElement walk = element;
+        while (walk.Current.NativeWindowHandle == 0)
+        {
+            AutomationElement? parent = TreeWalker.RawViewWalker.GetParent(walk);
+            if (parent is null || parent == AutomationElement.RootElement)
+            {
+                break;
+            }
+
+            walk = parent;
+        }
+
+        return walk.Current.BoundingRectangle;
+    }    private static string[] CellPixels(TerminalPixels shot, int column) => [.. shot.CellPixels(column, 0)];
 
     private static string[][] CellsOf(TerminalPixels shot, int[] columns) =>
         [.. columns.Select(column => CellPixels(shot, column))];

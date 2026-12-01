@@ -154,12 +154,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private static readonly TimeSpan RetryGiveUp = SecondsFromEnvironment("SSH_RECONNECT_GIVEUP", 300);
     private DispatcherTimer? _retryTimer;
     private readonly DispatcherTimer _findTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private readonly DispatcherTimer _linkTipTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private bool _findOpen;
     private bool _linkPressSwallowed;
     private bool _takingPasteBoxFocus;
     private HwndSource? _pasteBoxSource;
     private (int Column, int Row)? _hoverCell;
     private HoveredLink _hoverLink;
+    private IntPtr _hoverPoint;
     private DateTime _lostAt;
     private int _retryAttempt;
     private bool _awaitingReconnect;
@@ -231,6 +233,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             _findTimer.Stop();
             RunFind(step: false, forward: false);
         };
+        _linkTipTimer.Tick += (_, _) => ShowLinkTip();
         WindowsUserItem.Content = $"Windows user ({Environment.UserName})";
         ShowDefaults();
         ApplyAuthVisibility(); // AuthCombo's first SelectionChanged runs before the rows below it exist
@@ -3731,6 +3734,48 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         _hoverCell = null;
         _hoverLink = HoveredLink.None;
+        HideLinkTip();
+    }
+
+    private void HideLinkTip()
+    {
+        _linkTipTimer.Stop();
+        LinkTip.IsOpen = false;
+    }
+
+    private void ShowLinkTip()
+    {
+        _linkTipTimer.Stop();
+        if (_hoverLink != HoveredLink.Osc8 || _hoverCell is not { } cell || _terminal is null)
+        {
+            return;
+        }
+
+        string? address = TerminalNative.HyperlinkAt(_terminal, cell.Column, cell.Row);
+        if (address is null)
+        {
+            return;
+        }
+
+        string text = $"{address} · Ctrl+click to open";
+        LinkTipText.Text = text;
+        AutomationProperties.SetName(LinkTipText, text);
+        LinkTipText.Measure(new Size(560, double.PositiveInfinity));
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double pointerX = (short)((long)_hoverPoint & 0xFFFF) / scale;
+        double pointerY = (short)(((long)_hoverPoint >> 16) & 0xFFFF) / scale;
+        double width = Math.Min(560, LinkTipText.DesiredSize.Width) + 16 + 2;
+        double height = LinkTipText.DesiredSize.Height + 16 + 2;
+        double left = Math.Clamp(pointerX, 0, Math.Max(0, TerminalHost.ActualWidth - width));
+        double top = pointerY + 20;
+        if (top + height > TerminalHost.ActualHeight)
+        {
+            top = pointerY - height - 8;
+        }
+
+        LinkTip.HorizontalOffset = left;
+        LinkTip.VerticalOffset = Math.Max(0, top);
+        LinkTip.IsOpen = true;
     }
 
     private static bool IsModifierKey(int virtualKey) =>
@@ -3891,8 +3936,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             (int column, int row) = CellAt(msg);
             if (_hoverCell != (column, row))
             {
+                _hoverPoint = msg.lParam;
+                HideLinkTip();
                 _hoverCell = (column, row);
                 _hoverLink = TerminalNative.SetHoveredCell(_terminal, column, row);
+                if (_hoverLink == HoveredLink.Osc8)
+                {
+                    _linkTipTimer.Start();
+                }
+
                 if (_hoverLink != HoveredLink.None && PointerOverTerminal())
                 {
                     var track = new TrackMouseEventStruct
@@ -3925,6 +3977,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (PasteBox.IsOpen && msg.message is WmLButtonDown or WmRButtonDown or WmMButtonDown)
         {
             PasteBox.IsOpen = false;
+        }
+
+        if (msg.message is WmLButtonDown or WmRButtonDown or WmMButtonDown)
+        {
+            HideLinkTip();
         }
 
         if (_findOpen && msg.message is WmLButtonDown or WmRButtonDown or WmMButtonDown)
