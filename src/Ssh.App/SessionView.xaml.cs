@@ -156,6 +156,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private readonly DispatcherTimer _findTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private bool _findOpen;
     private bool _linkPressSwallowed;
+    private bool _takingPasteBoxFocus;
+    private HwndSource? _pasteBoxSource;
     private DateTime _lostAt;
     private int _retryAttempt;
     private bool _awaitingReconnect;
@@ -3593,7 +3595,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         PasteBox.VerticalOffset = Math.Max(0, Math.Min(y + 12, TerminalHost.ActualHeight - 320));
         string normalized = text.ReplaceLineEndings("\n");
         int lines = normalized.TrimEnd('\n').Split('\n').Length;
-        PasteBoxTitle.Text = $"paste {lines} line{(lines == 1 ? string.Empty : "s")} · edit if you like, then Paste (Ctrl+Enter)";
+        PasteBoxTitle.Text = $"paste {lines} line{(lines == 1 ? string.Empty : "s")} · Enter pastes · click the text to edit";
         PasteBoxText.Text = normalized.ReplaceLineEndings(Environment.NewLine);
         if (Window.GetWindow(this) is { } window)
         {
@@ -3604,7 +3606,27 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         PasteBox.IsOpen = true;
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
-            PasteBoxText.Focus();
+            // A popup is a window of its own: without the Win32 focus the
+            // keyboard stays with the native terminal behind it. Taking that
+            // focus deactivates the main window first, which is not a reason
+            // to close the box; the popup's own deactivation is.
+            if (PresentationSource.FromVisual(PasteBox.Child) is HwndSource source && source.Handle != IntPtr.Zero)
+            {
+                _pasteBoxSource?.RemoveHook(PasteBoxWindowMessage);
+                source.AddHook(PasteBoxWindowMessage);
+                _pasteBoxSource = source;
+                _takingPasteBoxFocus = true;
+                try
+                {
+                    _ = SetFocus(source.Handle);
+                }
+                finally
+                {
+                    _takingPasteBoxFocus = false;
+                }
+            }
+
+            PasteBoxPaste.Focus();
             PasteBoxText.CaretIndex = PasteBoxText.Text.Length;
         });
     }
@@ -3621,7 +3643,33 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void PasteBoxCancel_Click(object sender, RoutedEventArgs e) => PasteBox.IsOpen = false;
 
-    private void ClosePasteBox(object? sender, EventArgs e) => PasteBox.IsOpen = false;
+    private void ClosePasteBox(object? sender, EventArgs e)
+    {
+        if (_takingPasteBoxFocus || !PasteBox.IsOpen)
+        {
+            return;
+        }
+
+        PasteBox.IsOpen = false;
+    }
+
+    private const int WmActivate = 0x0006;
+    private const int WaInactive = 0;
+
+    /// <summary>
+    /// The popup is the app's foreground window while the box is open: when it
+    /// goes inactive (another app, another window), the box closes as any
+    /// losing window does.
+    /// </summary>
+    private IntPtr PasteBoxWindowMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmActivate && ((long)wParam & 0xFFFF) == WaInactive && PasteBox.IsOpen)
+        {
+            PasteBox.IsOpen = false;
+        }
+
+        return IntPtr.Zero;
+    }
 
     private void PasteBoxText_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -3639,6 +3687,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void PasteBox_Closed(object? sender, EventArgs e)
     {
+        if (_pasteBoxSource is { } source)
+        {
+            source.RemoveHook(PasteBoxWindowMessage);
+            _pasteBoxSource = null;
+        }
+
         PasteBoxText.Clear(); // clipboard text does not linger in the box
         if (IsConnected && IsActive)
         {
