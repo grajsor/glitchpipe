@@ -481,6 +481,15 @@ public sealed class WindowsRdpTests
                 return true;
             }
 
+            if (app.Dialog() is { } dialog)
+            {
+                string text = AppDriver.DialogText(dialog);
+                Log($"dialog '{dialog.Current.Name}': {text}");
+                Assert.IsTrue(app.AnswerRdpCertificateIfShown(), $"an unexpected dialog: {text}");
+                await Task.Delay(500);
+                continue;
+            }
+
             if (app.IsShown("StatusReconnect"))
             {
                 return false;
