@@ -3303,7 +3303,7 @@ public sealed partial class AcceptanceTests
         TerminalPixels urlHovered = Shot(page, "https://example.com/x");
         Assert.IsTrue(
             CellPixels(urlHovered, 22).SequenceEqual(CellPixels(urlBefore, 22)),
-            "the underline ends with the link");
+            "the underline ends with the link; " + DiffReport(urlBefore, urlHovered, [0, 6, 20, 21, 22, 23, 24]));
         page.AskCursor();
         await AppDriver.WaitAsync(() => LastTraceLine(hoverTrace) == "cursor hand", Short, "the hand over a link");
 
@@ -3371,10 +3371,19 @@ public sealed partial class AcceptanceTests
             "Ctrl keeps the underline");
 
         await page.MouseAsync(0x2A3, 0, 0, 0); // WM_MOUSELEAVE
-        await AppDriver.WaitAsync(
-            () => AllCellsMatch(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
-            Short,
-            "leaving takes the underline away");
+        try
+        {
+            await AppDriver.WaitAsync(
+                () => AllCellsMatch(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+                Short,
+                "leaving takes the underline away");
+        }
+        catch (TimeoutException)
+        {
+            Assert.Fail("leaving takes the underline away; " +
+                DiffReport(before, page.CaptureVisible("https://example.com/x"), [0, 6, 20, 21, 22]) +
+                "; hover trace: " + string.Join(" | ", File.Exists(hoverTrace) ? File.ReadAllLines(hoverTrace).TakeLast(5) : []));
+        }
 
         await page.MouseAsync(Term.WmMouseMove, x, y, 0);
         await AppDriver.WaitAsync(
@@ -3521,6 +3530,62 @@ public sealed partial class AcceptanceTests
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// For a failure message: per cell, how many pixels differ strongly (a
+    /// channel moves more than 96, as background to text) and weakly (1–96,
+    /// as anti-aliasing), and the widest strong run in one pixel row.
+    /// </summary>
+    private static string DiffReport(TerminalPixels before, TerminalPixels now, int[] columns)
+    {
+        var parts = new List<string> { $"capture {now}" };
+        foreach (int column in columns)
+        {
+            string[] a = [.. before.CellPixels(column, 0)];
+            string[] b = [.. now.CellPixels(column, 0)];
+            int strong = 0, weak = 0;
+            int width = Math.Max(1, (int)Math.Round(now.CellWidth));
+            int widest = 0, run = 0;
+            for (int i = 0; i < Math.Min(a.Length, b.Length); i++)
+            {
+                if (i % width == 0)
+                {
+                    run = 0;
+                }
+
+                int delta = Delta(a[i], b[i]);
+                if (delta > 96)
+                {
+                    strong++;
+                    run++;
+                    widest = Math.Max(widest, run);
+                }
+                else
+                {
+                    run = 0;
+                    if (delta > 0)
+                    {
+                        weak++;
+                    }
+                }
+            }
+
+            parts.Add($"cell {column}: {a.Length}/{b.Length} px, strong {strong}, weak {weak}, widest strong run {widest}");
+        }
+
+        return string.Join("; ", parts);
+    }
+
+    private static int Delta(string a, string b)
+    {
+        int max = 0;
+        for (int i = 1; i < 7; i += 2)
+        {
+            max = Math.Max(max, Math.Abs(Convert.ToInt32(a.Substring(i, 2), 16) - Convert.ToInt32(b.Substring(i, 2), 16)));
+        }
+
+        return max;
     }
 
     private static bool AllCellsMatch(string[][] before, TerminalPixels now, int[] columns)
