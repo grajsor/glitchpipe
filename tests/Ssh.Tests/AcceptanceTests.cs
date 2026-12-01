@@ -1466,7 +1466,17 @@ public sealed partial class AcceptanceTests
                 await page.WheelAsync(up: true, ctrl: false);
             }
 
-            await AppDriver.WaitAsync(() => Seam().Contains("scrolled back", StringComparison.Ordinal), Short, "scrolled back");
+            try
+            {
+                await AppDriver.WaitAsync(() => Seam().Contains("scrolled back", StringComparison.Ordinal), Short, "scrolled back");
+            }
+            catch (TimeoutException ex)
+            {
+                throw new TimeoutException(
+                    $"{ex.Message}; seam={Seam()}; wheel presses:\n{TraceTail(app.TracePath(".press.txt"), 10, "msg=0x020A")}",
+                    ex);
+            }
+
             await page.WaitForAsync("replies-15", TimeSpan.FromSeconds(15));
             Assert.IsTrue(Seam().Contains("scrolled back", StringComparison.Ordinal), "a cursor-position report pulled the view down");
 
@@ -3314,7 +3324,10 @@ public sealed partial class AcceptanceTests
             AppDriver.Click(await app.WaitMenuItemAsync("Copy", Short));
             string? copied = null;
             await AppDriver.WaitAsync(() => (copied = ClipboardText()) is { } text && text != "ssh-menu-sentinel", Short, "Copy from the menu");
-            Assert.AreEqual("MenuCopyWord", copied!.Trim());
+            Assert.AreEqual(
+                "MenuCopyWord",
+                copied!.Trim(),
+                $"clipboard trace:\n{TraceTail(app.TracePath(".clipboard.txt"), 10)}");
             await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Copy");
 
             SetClipboardText("echo menu-paste-$((8+8))");
@@ -7454,14 +7467,32 @@ public sealed partial class AcceptanceTests
 
         await AppDriver.WaitAsync(() => app.SavedPassword("rdp:bmr@dc2.lan:3389") is not null, Short, "the moved rdp password");
         // The app writes the new target, then forgets the old one: wait for both.
-        await AppDriver.WaitAsync(() => app.SavedPassword("rdp:bmr@dc.lan:3389") is null, Short, "the old target is forgotten");
+        try
+        {
+            await AppDriver.WaitAsync(() => app.SavedPassword("rdp:bmr@dc.lan:3389") is null, Short, "the old target is forgotten");
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException(
+                $"{ex.Message}; message={app.Text("MessageLine")}; credentials:\n{TraceTail(app.TracePath(".credentials.txt"), 10)}",
+                ex);
+        }
 
         // A new port takes the SSH session's saved password along; it connects without asking.
         await app.EditSavedAsync("pw");
         app.SetValue("PortField", "2223");
         app.Invoke("SaveSessionButton");
         await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2223") is not null, Short, "the moved password");
-        await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2222") is null, Short, "the old target is forgotten");
+        try
+        {
+            await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2222") is null, Short, "the old target is forgotten");
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException(
+                $"{ex.Message}; message={app.Text("MessageLine")}; credentials:\n{TraceTail(app.TracePath(".credentials.txt"), 10)}",
+                ex);
+        }
         await app.OpenSavedAsync("pw");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connects with the moved password");
 
@@ -8043,6 +8074,23 @@ public sealed partial class AcceptanceTests
     }
 
     private static string TraceText(string path) => File.Exists(path) ? File.ReadAllText(path) : "(no trace file)";
+
+    /// <summary>The last <paramref name="lines"/> trace lines, optionally only those holding a fragment.</summary>
+    private static string TraceTail(string path, int lines, string? fragment = null)
+    {
+        string text = TraceText(path);
+        if (text == "(no trace file)")
+        {
+            return text;
+        }
+
+        string[] rows = text
+            .Split('\n')
+            .Select(row => row.TrimEnd('\r'))
+            .Where(row => row.Length > 0 && (fragment is null || row.Contains(fragment, StringComparison.Ordinal)))
+            .ToArray();
+        return rows.Length == 0 ? "(no matching lines)" : string.Join('\n', rows.TakeLast(lines));
+    }
 
     private static int TraceCount(string path, string fragment) => TraceText(path)
         .Split('\n')
