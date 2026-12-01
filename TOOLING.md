@@ -691,16 +691,19 @@ for milestones on `master`.
 | Trigger | Runs | Publishes |
 |---|---|---|
 | nightly, 01:00 UTC | `master`; skipped when `master` is the commit the last green nightly gated | never |
-| a pushed tag `YYMMDD.N` (`261129.1`) | that tag, stamped with its version | never |
+| a pushed tag `YYMMDD.N` (`261201.2`) | that tag, stamped with its version | **yes, when green**: the same run creates the release |
 | by hand: Actions → gate → Run workflow | the `ref` given (branch, tag or commit), `mode` `full` or `build-only` (`.\build.ps1 -NoTest`, under a minute, for checking the pipeline) | only with **publish** ticked, a `YYMMDD.N` tag as the ref and `mode` `full` |
 
 There is no `pull_request` trigger, and there must never be one: the
 repository is public, and the runner reaches the VM and the fixture.
 
-**To publish a release:** push the tag (`git tag 261129.1 && git push origin
-261129.1`); that run gates it. Then Run workflow with the tag as `ref` and
-**publish** ticked. That run gates it again and, if green, creates the release
-with `Ssh.App-<tag>.exe` attached. An existing release is never overwritten.
+**To publish a release:** push the tag (`git tag 261201.2 && git push origin
+261201.2`). That one run gates the tag and, if green, creates the release with
+`Ssh.App-<tag>.exe` attached (since 2026-12-01; before, the push only gated and
+a second run published). To retry a release whose run failed (a flaky test),
+Run workflow with the tag as `ref` and **publish** ticked: it gates the tag
+again and publishes if green. An existing release is never overwritten. The
+nightly and a by-hand run without **publish** never publish.
 `.\build.ps1 -Version <tag> -Release` does the same from any machine
 ([Publish](#publish)).
 

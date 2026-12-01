@@ -62,7 +62,9 @@ resolve() {
     mode=full; release=false; skip=false
     case $event in
         schedule) ref=master ;;
-        push) ref=${GITHUB_REF_NAME:?} ;;
+        # A pushed YYMMDD.N tag is a release: gate it and, if green, publish it
+        # in the same run (the by-hand publish stays for a retry).
+        push) ref=${GITHUB_REF_NAME:?}; release=true ;;
         workflow_dispatch)
             ref=${INPUT_REF:-master}
             mode=${INPUT_MODE:-full}
