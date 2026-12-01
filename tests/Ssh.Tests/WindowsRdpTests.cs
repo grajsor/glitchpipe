@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -141,7 +142,18 @@ public sealed class WindowsRdpTests
     [TestMethod]
     public async Task Switching_to_an_rdp_tab_gives_the_remote_desktop_the_keyboard()
     {
-        await using AppDriver app = await StartAsync(Host, RdpPort, User, Password);
+        // A second tab appears only when something connects: this one is a
+        // saved SSH session whose port refuses, so its tab ends at once.
+        int closedPort = ClosedPort();
+        string sessions = $$"""
+            { "version": 3, "sessions": [
+              { "name": "win", "folder": "", "host": {{Json(Host)}}, "port": {{RdpPort}}, "user": {{Json(User)}},
+                "auth": "password", "protocol": "rdp", "rdp": {} },
+              { "name": "other", "folder": "", "host": "127.0.0.1", "port": {{closedPort}}, "user": {{Json(User)}},
+                "auth": "password", "terminal": "xterm-256color" } ] }
+            """;
+        await using AppDriver app = await StartAsync(Host, RdpPort, User, Password, sessionsJson: sessions);
+        AppDriver.SavePasswordFor(_directory, SavedSession.TargetOf(User, "127.0.0.1", closedPort), Password);
         await ConnectedAsync(app);
         await LoggedOnAsync(app);
 
@@ -153,8 +165,10 @@ public sealed class WindowsRdpTests
         {
             if (round == 1)
             {
-                app.Invoke("NewTabButton");
+                await app.OpenSavedAsync("other");
                 await AppDriver.WaitAsync(() => app.Pills().Length == 2, TimeSpan.FromSeconds(15), "a second tab");
+                await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), TimeSpan.FromSeconds(20), "the other tab's ended state");
+                Log("round 1: the other tab ended");
             }
             else
             {
@@ -425,6 +439,16 @@ public sealed class WindowsRdpTests
 
     private static string Json(string value) => JsonSerializer.Serialize(value);
 
+    /// <summary>A loopback port nothing listens on: bound once, then freed.</summary>
+    private static int ClosedPort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
     private async Task<AppDriver> StartAsync(
         string host,
         int port,
@@ -588,12 +612,11 @@ public sealed class WindowsRdpTests
 
     private static async Task CloseTabAsync(AppDriver app)
     {
-        app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, TimeSpan.FromSeconds(15), "a second tab");
         AppDriver.Click(app.CloseTabButtons()[0]);
         Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
         app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1, TimeSpan.FromSeconds(15), "the rdp tab to close");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 0, TimeSpan.FromSeconds(15), "the rdp tab to close");
+        Assert.IsTrue(app.IsShown("EmptyState"), "the window shows no connections");
         Assert.IsFalse(app.HasExited);
     }
 
