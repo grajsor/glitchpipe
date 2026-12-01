@@ -19,7 +19,7 @@ on:
         options: [full, build-only]
         default: full
       publish:
-        description: 'Publish a release when green (the ref must be a YYMMDD.N tag)'
+        description: 'Publish a release when green (the ref must be a YYMMDD.N tag; with build-only it is an untested release)'
         type: boolean
         default: false
   push:

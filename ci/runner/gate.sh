@@ -80,7 +80,9 @@ resolve() {
     if [ "$event" = push ] && [ -z "$version" ]; then die "tag '$ref' is not YYMMDD.N with a real date"; fi
     if [ "$release" = true ]; then
         [ -n "$version" ] || die "publish needs a YYMMDD.N tag as the ref, not '$ref'"
-        [ "$mode" = full ] || die "publish needs mode full"
+        # By hand, build-only plus publish is an untested release: the build
+        # is stamped and published without the tests, and the release says so.
+        [ "$mode" = full ] || echo "publish with mode $mode: an untested release (no tests run)"
     fi
 
     sha=$(git ls-remote "$SERVER/$REPO.git" "refs/heads/$ref" "refs/tags/$ref" | head -n1 | cut -f1)
@@ -180,9 +182,17 @@ publish() {
     code=$(curl -s -o /dev/null -w '%{http_code}' -H "$auth" "$api/tags/$VERSION")
     [ "$code" = 200 ] || die "tag $VERSION is not on the server (HTTP $code)"
     code=$(curl -s -o /dev/null -w '%{http_code}' -H "$auth" "$api/releases/tags/$VERSION")
-    [ "$code" = 404 ] || die "release $VERSION already exists (HTTP $code); not overwriting it"
+    if [ "$code" = 200 ]; then
+        # An untested release went out first: this run (the tag push's full
+        # gate) is its check, not its publish. Never overwrite.
+        echo "release $VERSION already exists: not overwriting it ($SERVER/$REPO/releases/tag/$VERSION)"
+        return 0
+    fi
+    [ "$code" = 404 ] || die "cannot tell whether release $VERSION exists (HTTP $code)"
+    body="Gated: built and tested (full gate) on the build VM."
+    [ "${MODE:-full}" = full ] || body="Untested: built on the build VM without running the tests (mode $MODE)."
     id=$(curl -fsS -H "$auth" -H 'Content-Type: application/json' \
-        -d "$(jq -n --arg t "$VERSION" '{tag_name: $t, name: $t, draft: false, prerelease: false}')" \
+        -d "$(jq -n --arg t "$VERSION" --arg b "$body" '{tag_name: $t, name: $t, body: $b, draft: false, prerelease: false}')" \
         "$api/releases" | jq -r .id)
     curl -fsS -H "$auth" -F "attachment=@$exe" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe" \
         | jq -r '"attached \(.name) (\(.size) bytes)"'

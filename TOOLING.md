@@ -692,7 +692,7 @@ for milestones on `master`.
 |---|---|---|
 | nightly, 01:00 UTC | `master`; skipped when `master` is the commit the last green nightly gated | never |
 | a pushed tag `YYMMDD.N` (`261201.2`) | that tag, stamped with its version | **yes, when green**: the same run creates the release |
-| by hand: Actions → gate → Run workflow | the `ref` given (branch, tag or commit), `mode` `full` or `build-only` (`.\build.ps1 -NoTest`, under a minute, for checking the pipeline) | only with **publish** ticked, a `YYMMDD.N` tag as the ref and `mode` `full` |
+| by hand: Actions → gate → Run workflow | the `ref` given (branch, tag or commit), `mode` `full` or `build-only` (`.\build.ps1 -NoTest`, under a minute, for checking the pipeline) | only with **publish** ticked and a `YYMMDD.N` tag as the ref; with `mode` `build-only` it is an **untested release** |
 
 There is no `pull_request` trigger, and there must never be one: the
 repository is public, and the runner reaches the VM and the fixture.
@@ -704,6 +704,20 @@ a second run published). To retry a release whose run failed (a flaky test),
 Run workflow with the tag as `ref` and **publish** ticked: it gates the tag
 again and publishes if green. An existing release is never overwritten. The
 nightly and a by-hand run without **publish** never publish.
+
+**An untested release** (your call, when the code was already seen green
+elsewhere):
+1. Push the tag. It starts the usual full gate, which holds the `gate`
+   concurrency slot for about 20 minutes.
+2. Cancel that run: Cancel in Forgejo, or `POST
+   /api/v1/repos/bmr/shh/actions/runs/<run number>/cancel` with the release
+   token. Its VM task stops itself within about 30 s.
+3. Run workflow with the tag as `ref`, `mode` `build-only` and **publish**
+   ticked. It builds the stamped exe and publishes it in a few minutes, and
+   the release's text says `Untested: …`.
+
+A full gate of a tag whose release already exists says so at publish and stays
+green, so it can also be run afterwards as the tag's test check.
 `.\build.ps1 -Version <tag> -Release` does the same from any machine
 ([Publish](#publish)).
 
