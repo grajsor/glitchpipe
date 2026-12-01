@@ -6,7 +6,8 @@
 #
 #   focus.sh resolve   check the inputs; ref, filter, catalogue, id
 #   focus.sh start     fail fast if the VM is away; wait while it is busy; start shh-focus
-#   focus.sh wait      until "<id> focus done", at most WAIT_MINUTES
+#   focus.sh stage P   print the log until phase P of build.ps1 ends; fail if it fails
+#   focus.sh wait      print the log until "<id> focus done"; the whole run has at most WAIT_MINUTES
 #   focus.sh collect   copy the zip back and print the results; fail unless green
 #
 # The VM side is ci/vm-focus.ps1 (C:\Users\test\focus.ps1, task shh-focus),
@@ -17,6 +18,9 @@ VM=build-vm
 REPO_DIR='C:\Users\test\repos\shh'
 STATUS="$REPO_DIR\\artifacts\\focus.status"
 LOG="$REPO_DIR\\artifacts\\focus\\focus.log"
+SUMMARY="$REPO_DIR\\artifacts\\focus\\focus-summary.txt"
+TASK=shh-focus
+KIND=focus
 SERVER=https://scm.safehex.se
 REPO=bmr/shh
 WAIT_MINUTES=50   # the non-Regression acceptance set is the longest focused run
@@ -39,6 +43,9 @@ vmps() {
     fi
 }
 vm() { printf '%s\n' "$1" | vmps; }
+
+# follow, follow_reset and stream_log: the run's log and phases as it runs.
+. "$(dirname "$0")/follow.sh"
 
 resolve() {
     [ "${GITHUB_EVENT_NAME:-workflow_dispatch}" = workflow_dispatch ] \
@@ -84,6 +91,7 @@ start() {
     fi
 
     [ "$CATALOGUE" = true ] && cat=true || cat=false
+    follow_reset
     vmps >/dev/null <<EOF
 @{ id = '$ID'; ref = '$REF'; filter = '$FILTER'; catalogue = \$$cat } | ConvertTo-Json | Set-Content C:\\Users\\test\\focus-request.json
 Start-ScheduledTask -TaskName shh-focus
@@ -102,41 +110,20 @@ status() {
     printf '%s\n' "$s" | tr -d '\r'
 }
 
-wait_done() {
-    : "${ID:?}"
-    deadline=$(( $(date +%s) + WAIT_MINUTES * 60 ))
-    seen=
-    quiet=0
-    while [ "$(date +%s)" -lt "$deadline" ]; do
-        if s=$(status 2>/dev/null); then
-            quiet=0
-            new=$(printf '%s\n' "$s" | grep "^$ID " || true)
-            [ "$new" != "$seen" ] && printf '%s\n' "$new" | grep -vxF -- "$seen" || true
-            seen=$new
-            if printf '%s\n' "$new" | grep -q "^$ID focus done"; then return 0; fi
-            if state=$(vm '(Get-ScheduledTask -TaskName shh-focus).State' 2>/dev/null) &&
-                [ "$(printf '%s' "$state" | tr -d '\r\n')" != Running ]; then
-                sleep 10
-                status | grep -q "^$ID focus done" && return 0
-                die "shh-focus stopped without a verdict for $ID"
-            fi
-        else
-            quiet=$((quiet + 1))
-            [ $quiet -ge 10 ] && die "lost the build VM for 5 minutes"
-        fi
-        sleep 30
-    done
-    vm 'Stop-ScheduledTask -TaskName shh-focus' >/dev/null 2>&1 || true
-    die "no verdict after $WAIT_MINUTES minutes; shh-focus was stopped"
-}
+wait_done() { : "${ID:?}"; follow; }
+
+stage() { : "${ID:?}"; [ -n "${1:-}" ] || die "stage needs a phase name"; follow "$1"; }
 
 collect() {
     : "${ID:?}"
     mkdir -p out
     scp -q "$VM:C:/Users/test/repos/shh/artifacts/focus-$ID.zip" "out/focus-$ID.zip" 2>/dev/null \
         || echo "no result zip from the VM"
-    # The result lines, each failure with its message, and the phase table.
+    # The ref's ci/run-summary.ps1 output (folded sections), where it has one;
+    # otherwise the result lines, each failure and the phase table from the log.
     vmps <<EOF | tr -d '\r' || true
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+if (Test-Path '$SUMMARY') { Get-Content '$SUMMARY' -Encoding utf8; return }
 \$log = Get-Content '$LOG' -ErrorAction SilentlyContinue
 if (-not \$log) { 'no focus.log on the VM'; return }
 \$log | Select-String -Pattern '^\s*Failed ', '^\s*Error Message:', '^(Passed|Failed)!', '^\s+(Skipped|Passed|Failed)\s+\d' -Context 0,2 | ForEach-Object { \$_.ToString() }
@@ -156,7 +143,8 @@ EOF
 case ${1:-} in
     resolve) resolve ;;
     start) start ;;
+    stage) shift; stage "$*" ;;
     wait) wait_done ;;
     collect) collect ;;
-    *) die "usage: focus.sh resolve|start|wait|collect" ;;
+    *) die "usage: focus.sh resolve|start|stage <phase>|wait|collect" ;;
 esac
