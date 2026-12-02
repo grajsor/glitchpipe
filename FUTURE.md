@@ -256,6 +256,17 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
       last use) and a cap on how many;
     - the same list for a jump host's and an imported session's key.
 
+- **An RDP tab through a jump host with an encrypted key.** Since
+  login-prompts stage 6 an SSH tab asks a jump host's passphrase in its
+  terminal, and an RDP tab asks a jump host's password in its RDP dialog,
+  but an RDP tab whose jump host uses an encrypted key still stops with
+  `a jump host cannot ask for the passphrase`. Idea: the RDP dialog's login
+  page asks for the passphrase too (`Enter passphrase for <comment>`).
+  Also from stage 6: when an RDP target and its jump host both have no saved
+  password, the target's dialog comes before the jump host's (an SSH tab
+  asks the jump host first); reordering means asking the jump before the RDP
+  connect starts. Found in the stage 6 review, 2026-12-03.
+
 ## Questions
 
 ## Done
