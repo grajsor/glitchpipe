@@ -3225,9 +3225,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 : $"known_hosts has {string.Join(", ", question.OtherKnownTypes)} for {display}, " +
                   $"but the server sent a new {question.KeyType} key {question.Fingerprint}. " +
                   "This is expected only if the server's keys were changed on purpose · trust and remember?";
-            MessageBoxResult result = owner is null
-                ? MessageBox.Show(text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
-                : MessageBox.Show(owner, text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+            MessageBoxResult result = MessageBoxResult.No;
+            if (owner is MainWindow main)
+            {
+                // A native modal: the question card must not show behind it.
+                main.BeginNativeModal();
+                try
+                {
+                    result = MessageBox.Show(main, text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+                }
+                finally
+                {
+                    main.EndNativeModal();
+                }
+            }
+            else
+            {
+                result = MessageBox.Show(text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+            }
+
             accepted = result == MessageBoxResult.Yes;
             question.Accept = accepted;
         });

@@ -1433,7 +1433,11 @@ defaults.
   minimized. Questions are asked one at a time: a new one waits its turn
   rather than replacing the one on screen; while it waits its tab's pill shows
   a small `?` in `Warn`, and the pill whose question is on the card has its
-  border in `Warn`. Not over the terminal: WPF cannot
+  border in `Warn`. Behind a modal dialog (the connection form, Settings, the
+  native host-key prompt) the card hides and questions wait, and an app's
+  question also waits while one of the app's own overlays (the drawer, the
+  Forwards card, an import/export sheet) has the keyboard; the card sits above
+  those overlays. Not over the terminal: WPF cannot
   draw on the native window, but the card is a `Popup` window of its own; the
   terminal never resizes for a question.
 - **The one exception** is the unknown host-key prompt: a native dialog with

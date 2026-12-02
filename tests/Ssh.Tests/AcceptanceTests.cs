@@ -6905,6 +6905,39 @@ public sealed partial class AcceptanceTests
     /// <summary>The pill's HelpText, which carries its question state.</summary>
     private static string PillHelpText(AppDriver app, int index) => app.Pills()[index].Current.HelpText;
 
+    /// <summary>
+    /// A modal dialog disables the window: the question card hides and comes
+    /// back when the dialog closes, so no question shows behind it. Needs the
+    /// fixture.
+    /// </summary>
+    [TestMethod]
+    public async Task A_question_waits_behind_a_modal_dialog()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("new", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync(args: ["new"]);
+        app.Resize(900, 520);
+        await AppDriver.WaitAsync(
+            () => app.Pills() is { Length: 1 } pills &&
+                pills.All(pill => pill.Current.ItemStatus is "on" or "off" or "off · new output" && HasActivityMark(pill)),
+            TimeSpan.FromSeconds(20),
+            "one connected tab");
+
+        string title = app.PillTitle(0);
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        Assert.AreEqual($"close {title}?", await app.WaitConfirmAsync());
+
+        // Settings' modal disables the window: the card waits behind it.
+        await app.OpenSettingsAsync();
+        await Task.Delay(1000); // negative window: no question may show behind Settings
+        Assert.IsFalse(app.IsShown("ConfirmText"), "no question shows behind Settings");
+        app.Invoke("CancelSettingsButton");
+        Assert.AreEqual($"close {title}?", await app.WaitConfirmAsync(), "the question opens when Settings closes");
+
+        app.ConfirmCancel();
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the question gone");
+        Assert.AreEqual(1, app.Pills().Length, "the window is still open");
+    }
+
     private static async Task ActivePillOnScreenAsync(AppDriver app, int pills, int index = -1)
     {
         AutomationElement plus = app.Get("NewTabButton");

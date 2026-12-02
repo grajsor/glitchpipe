@@ -1615,6 +1615,12 @@ internal sealed class AppDriver : IAsyncDisposable
         ((WindowPattern)Window.GetCurrentPattern(WindowPattern.Pattern)).Close();
     }
 
+    /// <summary>
+    /// Posts WM_CLOSE to the main window. <see cref="Close"/>'s WindowPattern
+    /// is refused while a modal dialog disables the window.
+    /// </summary>
+    public void PostClose() => _ = PostMessage(new IntPtr(Window.Current.NativeWindowHandle), 0x0010, 0, 0);
+
     /// <summary>Bring the app window forward without any OS input.</summary>
     public void BringToFront() => SetForegroundWindow(new IntPtr(Window.Current.NativeWindowHandle));
 

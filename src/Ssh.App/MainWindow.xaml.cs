@@ -37,6 +37,7 @@ public partial class MainWindow : Window
     private bool _openingOverlay;
     private IInputElement? _focusBeforeAsk;
     private long _confirmShownAt;
+    private int _nativeModals;
     private string _crashNoticed = string.Empty;
     private bool _rdpClipboardNoticed;
     private readonly IReadOnlyList<CommandTarget> _commandTargets;
@@ -66,6 +67,7 @@ public partial class MainWindow : Window
         ClipboardWatch.Start(this);
         _ = new TabStripDrag(TabStrip, MoveTab);
         _questions.Changed += ShowCurrentQuestion;
+        IsEnabledChanged += (_, _) => ShowCurrentQuestion();
         TabStrip.SizeChanged += (_, _) => { RequestStripLayout(); PlaceQuestionCard(); };
         StripArea.SizeChanged += (_, _) => { RequestStripLayout(); PlaceQuestionCard(); };
         LocationChanged += (_, _) => PlaceQuestionCard();
@@ -77,6 +79,7 @@ public partial class MainWindow : Window
             KeepOpenOn = IsInsideDrawerToggle,
         };
         _drawer.Closed += OnDrawerClosed;
+        _drawer.Closed += ShowCurrentQuestion;
         _drawer.Closed += () => RememberCloseReason(_drawer);
         _drawerContent.OpenRequested += OpenSaved;
         _drawerContent.OpenInNewTabRequested += OpenSavedInNewTab;
@@ -905,7 +908,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (WindowState == WindowState.Minimized)
+        if (WindowState == WindowState.Minimized || QuestionBlocked(current))
         {
             _shownQuestion = current;
             QuestionPopup.IsOpen = false;
@@ -933,6 +936,7 @@ public partial class MainWindow : Window
         PlaceQuestionCard();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
+            BringQuestionCardToTop();
             TakeQuestionFocus(current);
             AutomationPeer? peer = UIElementAutomationPeer.FromElement(ConfirmText) ?? UIElementAutomationPeer.CreatePeerForElement(ConfirmText);
             peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
@@ -958,6 +962,56 @@ public partial class MainWindow : Window
             info.View.PillQuestion = state;
         }
     }
+
+    /// <summary>
+    /// True while the card may not show the question: a modal dialog (the
+    /// window disabled, or the native host-key prompt) is up, or an app
+    /// question would take the keyboard from an overlay being typed in.
+    /// </summary>
+    private bool QuestionBlocked(Question question) =>
+        !IsEnabled ||
+        _nativeModals > 0 ||
+        (question.Source == QuestionSource.App && !question.WasShown && AnyOverlayHasKeyboard());
+
+    private bool AnyOverlayHasKeyboard() =>
+        _drawer.HasKeyboard ||
+        _forwardsCard?.HasKeyboard == true ||
+        _importSheet?.HasKeyboard == true ||
+        _exportSheet?.HasKeyboard == true;
+
+    /// <summary>The host-key prompt is about to open: no card shows behind it.</summary>
+    internal void BeginNativeModal()
+    {
+        _nativeModals++;
+        ShowCurrentQuestion();
+    }
+
+    /// <summary>The native prompt closed: the line may show again.</summary>
+    internal void EndNativeModal()
+    {
+        _nativeModals = Math.Max(0, _nativeModals - 1);
+        if (_nativeModals == 0)
+        {
+            ShowCurrentQuestion();
+        }
+    }
+
+    /// <summary>The card is a popup above the app's overlays: set it there before it takes the focus.</summary>
+    private void BringQuestionCardToTop()
+    {
+        if (PresentationSource.FromVisual(ConfirmText) is HwndSource source && source.Handle != IntPtr.Zero)
+        {
+            _ = SetWindowPos(source.Handle, IntPtr.Zero, 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate);
+        }
+    }
+
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoActivate = 0x0010;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
 
     /// <summary>The card's own keys: Escape and the app's chords work while it has the keyboard.</summary>
     private void QuestionCard_PreviewKeyDown(object sender, KeyEventArgs e) => HandleAppKey(e);
@@ -1303,6 +1357,7 @@ public partial class MainWindow : Window
         var content = new ImportSheet();
         var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
         sheet.Closed += OnOverlayClosed;
+        sheet.Closed += ShowCurrentQuestion;
         sheet.Closed += () => RememberCloseReason(sheet);
         content.Done += () => FinishSheet(sheet, content.Result);
         _importContent = content;
@@ -1319,6 +1374,7 @@ public partial class MainWindow : Window
         var content = new ExportSheet();
         var sheet = new Overlay(this, ContentArea, content, OverlayKind.Sheet) { Shortcuts = HandleAppKey };
         sheet.Closed += OnOverlayClosed;
+        sheet.Closed += ShowCurrentQuestion;
         sheet.Closed += () => RememberCloseReason(sheet);
         content.Done += () => FinishSheet(sheet, content.Result);
         _exportContent = content;
@@ -1387,6 +1443,7 @@ public partial class MainWindow : Window
             };
             var card = new Overlay(this, ContentArea, content, OverlayKind.Card) { Shortcuts = HandleAppKey };
             card.Closed += OnOverlayClosed;
+            card.Closed += ShowCurrentQuestion;
             card.Closed += () => RememberCloseReason(card);
             card.Closed += () =>
             {
