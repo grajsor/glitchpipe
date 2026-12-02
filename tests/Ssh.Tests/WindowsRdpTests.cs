@@ -81,7 +81,7 @@ public sealed class WindowsRdpTests
     }
 
     [TestMethod]
-    public async Task A_bar_password_is_saved_after_the_logon_completes()
+    public async Task A_dialog_password_is_saved_after_the_logon_completes()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
@@ -91,21 +91,21 @@ public sealed class WindowsRdpTests
         await using AppDriver app = await AppDriver.StartAsync(
             Exe, _directory, new Dictionary<string, string> { ["SSH_RDP_TRACE"] = _trace });
         await app.OpenSavedAsync("win");
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Connect, "the bar's password field");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Connect, "the login dialog");
         // The field reaches UI Automation a moment before the tick beside it.
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSave"), Connect, "the bar's save tick");
-        ((TogglePattern)app.Get("PromptSave").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
-        app.SetValue("PromptSecret", Password + "-wrong");
-        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginSave"), Connect, "the dialog's save tick");
+        ((TogglePattern)app.Get("RdpLoginSave").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+        app.SetValue("RdpLoginPassword", Password + "-wrong");
+        app.Invoke("RdpLoginConnect");
         Assert.IsTrue(await WatchAsync(
             app,
             Connect,
-            () => app.IsShown("PromptSecret") && app.Text("SecretLabel").Contains("refused", StringComparison.Ordinal)),
-            "the refused password asks again in the bar");
+            () => app.IsShown("RdpLoginDialog") && app.Text("RdpLoginMessage").Contains("refused", StringComparison.Ordinal)),
+            "the refused password asks again in the dialog");
         Assert.IsNull(app.SavedPassword(SavedSession.RdpCredentialTargetOf(User, Host, RdpPort)), "a refused password stores nothing");
 
-        app.SetValue("PromptSecret", Password);
-        await app.KeyAsync(0x0D);
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
         Assert.IsTrue(await WatchAsync(app, Connect, () => TraceText().Contains("login-complete", StringComparison.Ordinal)),
             "Windows confirms the logon");
         Assert.AreEqual(Password, app.SavedPassword(SavedSession.RdpCredentialTargetOf(User, Host, RdpPort)), "the password is saved after the confirmed logon");
@@ -324,7 +324,7 @@ public sealed class WindowsRdpTests
         bool asked = false;
         await WatchAsync(app, Connect, () =>
         {
-            asked |= app.IsShown("PromptSecret");
+            asked |= app.IsShown("RdpLoginDialog");
             return asked || IsConnected(app) || app.IsShown("StatusReconnect");
         });
         Assert.IsFalse(asked, "the saved password under the domain user's target is found");

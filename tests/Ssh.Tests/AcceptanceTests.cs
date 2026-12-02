@@ -3986,7 +3986,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task An_rdp_session_asks_its_password_in_the_bar()
+    public async Task An_rdp_session_asks_its_password_in_a_dialog()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
@@ -3996,15 +3996,40 @@ public sealed partial class AcceptanceTests
         string tracePath = Path.Combine(_directory, "rdp-trace.txt");
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
         await app.OpenSavedAsync("xrdp");
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the RDP password bar");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the RDP login dialog");
+        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for rdp");
         Assert.IsFalse(app.IsShown("ConnectButton"), "the RDP form is not shown");
-        StringAssert.Contains(app.Text("SecretLabel"), $"password for sshtest@{FixtureHost.Address}");
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSave"), Short, "the save tick");
-        Assert.IsTrue(app.IsShown("PromptSave"), "a saved RDP session offers save");
-        Assert.AreEqual(ToggleState.Off, app.CheckBoxState("save password"), "save starts unticked");
-        ((TogglePattern)app.Get("PromptSave").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
-        app.SetValue("PromptSecret", Password);
-        await app.KeyAsync(0x0D);
+        StringAssert.Contains(app.Text("RdpLoginTarget"), $"sshtest@{FixtureHost.Address}:3390");
+        Assert.AreEqual("sshtest", app.Value("RdpLoginUser"));
+        await app.WaitFocusAsync("RdpLoginPassword", "the password box has the focus");
+        Assert.IsTrue(app.IsShown("RdpLoginSave"), "a saved RDP session offers save");
+        Assert.AreEqual(ToggleState.Off, ToggleOf(app, "RdpLoginSave"), "save starts unticked");
+
+        // An empty Connect says so and keeps the dialog.
+        app.Invoke("RdpLoginConnect");
+        await AppDriver.WaitAsync(
+            () => app.Text("RdpLoginMessage") == "enter the password", Short, "the empty password message");
+        Assert.IsTrue(app.IsShown("RdpLoginDialog"), "the dialog stays for an empty password");
+
+        Rect dialog = app.Find("RdpLoginDialog")!.Current.BoundingRectangle;
+        foreach (string id in new[] { "RdpLoginTarget", "RdpLoginUser", "RdpLoginPassword", "RdpLoginSave", "RdpLoginConnect", "RdpLoginCancel" })
+        {
+            Assert.IsTrue(dialog.Contains(app.Find(id)!.Current.BoundingRectangle), $"{id} sits inside the dialog");
+        }
+
+        Rect user = app.Find("RdpLoginUser")!.Current.BoundingRectangle;
+        Rect password = app.Find("RdpLoginPassword")!.Current.BoundingRectangle;
+        Assert.AreEqual(user.Left, password.Left, 0.5, "the fields line up");
+        Rect connect = app.Find("RdpLoginConnect")!.Current.BoundingRectangle;
+        Rect cancel = app.Find("RdpLoginCancel")!.Current.BoundingRectangle;
+        Assert.AreEqual(connect.Top, cancel.Top, 0.5, "Connect and Cancel sit on one row");
+        Assert.IsTrue(cancel.Left >= connect.Right - 0.5, "Cancel sits after Connect");
+        Assert.IsTrue(connect.Right > dialog.Left + (dialog.Width / 2), "the actions sit at the bottom right");
+        Assert.IsTrue(connect.Bottom <= dialog.Bottom && dialog.Bottom - connect.Bottom <= 24, "the actions sit at the bottom");
+
+        Toggle(app, "RdpLoginSave");
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
         try
         {
             await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(3));
@@ -4013,6 +4038,7 @@ public sealed partial class AcceptanceTests
         {
             // The certificate was answered on the first attempt.
         }
+
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected · rdp", StringComparison.Ordinal),
             TimeSpan.FromSeconds(30),
@@ -4025,6 +4051,25 @@ public sealed partial class AcceptanceTests
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the tab closes");
         Assert.IsNull(app.SavedPassword($"rdp:sshtest@{FixtureHost.Address}:3390"), "closing the tab stores nothing either");
+    }
+
+    [TestMethod]
+    public async Task Cancel_in_the_rdp_dialog_ends_the_tab_and_reconnect_asks_again()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("xrdp");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the RDP login dialog");
+        app.Invoke("RdpLoginCancel");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("login cancelled", StringComparison.Ordinal), Short, "the cancelled login");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's Reconnect");
+        app.Invoke("StatusReconnect");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "Reconnect asks again");
     }
 
     [TestMethod]
@@ -8960,12 +9005,11 @@ public sealed partial class AcceptanceTests
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
-        // A copy asks for the RDP password in the prompt bar (PLAN.md 3.13);
-        // Cancel gives up to the form, which holds the copied settings.
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the duplicate's rdp password bar");
-        await app.WaitFocusAsync("PromptSecret", "the duplicate's rdp password bar has the focus");
-        Assert.AreEqual($"password for sshtest@{FixtureHost.Address}", app.Text("SecretLabel"));
-        StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
+        // A copy asks for its RDP password in the dialog (PLAN.md 3.13);
+        // Escape gives up to the form, which holds the copied settings.
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the duplicate's rdp login dialog");
+        await app.WaitFocusAsync("RdpLoginPassword", "the duplicate's password box has the focus");
+        StringAssert.Contains(app.Text("RdpLoginTarget"), FixtureHost.Address);
         Note(app.FocusDiagnosis());
         await app.KeyAsync(0x1B);
         await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the form after Cancel");

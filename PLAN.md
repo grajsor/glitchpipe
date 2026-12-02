@@ -620,11 +620,14 @@ A saved session can be `protocol: rdp`: it opens in a tab like an SSH session,
 but in Windows' own Remote Desktop ActiveX control (`mstscax.dll`, the engine
 of `mstsc`) hosted inside the tab. The remote desktop is fitted to the tab
 instead of stretched: a resize sets the remote resolution. A saved RDP
-session opened outside the form with no stored password asks for it in the
-status prompt bar (`password for user@host`, `save password` when the session
-is saved with a user); the password is written under the `rdp:` credential
-target only after the RDP login succeeds. A Connect pressed in the form keeps
-the form's password question. The real signal is the control's `OnLoginComplete`: a ticked RDP bar
+session opened outside the form with no stored password asks in a centred
+dialog over the window: the target, `User` (pre-filled when known), `Password`,
+`save password` when the session is saved with a user, and Connect/Cancel. It
+opens when its tab is shown; a background RDP tab waits with `asks` on its pill.
+Escape or × give up to the form, Cancel ends the tab as `login cancelled` with
+Reconnect; the password is written under the `rdp:` credential target only after
+the RDP login succeeds. A Connect pressed in the form keeps the form's password
+question. The real signal is the control's `OnLoginComplete`: a ticked dialog
 password is saved then, and until then the status line says it is not saved yet
 (`Warn`). The 3 s assumed logon keeps the pending copy and decides nothing;
 a connection that ends without the confirmation saves nothing. xrdp never

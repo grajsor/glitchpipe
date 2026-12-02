@@ -180,6 +180,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private string? _saveOfferTarget;
     private string? _saveOfferPassword;
     private string _passwordStateTarget = string.Empty;
+    private RdpLoginPage? _rdpLoginPage;
+    private ModalDialog? _rdpLoginDialog;
+    private RdpLoginRequest? _pendingRdpLogin;
+    private string? _rdpLoginPassword;
+    private bool _rdpLoginSave;
+    private sealed record RdpLoginRequest(SavedSession Session, string? Message, bool CanSave, bool Save);
     private LoginReuse? _loginReuse;
     private LoginReuse? _pendingReuse;
     private string _font = string.Empty;
@@ -323,6 +329,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 {
                     PasteBox.IsOpen = false;
                     ClearHover();
+                }
+                else
+                {
+                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, ShowPendingRdpLogin);
                 }
 
                 // Watched, its output is seen as it arrives and raises nothing;
@@ -2173,6 +2183,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _disposed = true;
         _loginReuse = null;
         _pendingReuse = null;
+        _pendingRdpLogin = null;
+        CloseRdpLogin();
         HideForm();
         _barSecret = null;
         _barSaveSecret = null;
@@ -3034,6 +3046,102 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     /// <summary>
+    /// Asks for an RDP user and password in the modal dialog, or waits for the
+    /// tab to be shown when it is in the background (PLAN.md 3.13, goal 10).
+    /// </summary>
+    private void AskRdpLogin(SavedSession session, string? message, bool canSave, bool save = false)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (_disposed)
+        {
+            return;
+        }
+
+        _rdpSession = session;
+        if (!IsActive)
+        {
+            _pendingRdpLogin = new RdpLoginRequest(session, message, canSave, save);
+            SetBadge("asks", WarnBrush);
+            return;
+        }
+
+        ShowRdpLogin(session, message, canSave, save);
+    }
+
+    /// <summary>The tab was shown: open the question that waited for it.</summary>
+    private void ShowPendingRdpLogin()
+    {
+        if (_disposed || !IsActive || _pendingRdpLogin is not { } pending)
+        {
+            return;
+        }
+
+        _pendingRdpLogin = null;
+        ShowRdpLogin(pending.Session, pending.Message, pending.CanSave, pending.Save);
+    }
+
+    private void ShowRdpLogin(SavedSession session, string? message, bool canSave, bool save)
+    {
+        if (_disposed || _rdpLoginDialog is not null)
+        {
+            return;
+        }
+
+        Window? owner = OwnerWindow ?? Window.GetWindow(this);
+        if (owner is null)
+        {
+            CancelLogin();
+            return;
+        }
+
+        var page = new RdpLoginPage(
+            SavedSession.TargetOf(session.User, session.Host, session.Port),
+            session.User,
+            canSave,
+            message,
+            save);
+        var dialog = new ModalDialog(owner, page, "rdp login", "RdpLoginDialog");
+        _rdpLoginPage = page;
+        _rdpLoginDialog = dialog;
+        SetBadge("asks", WarnBrush);
+
+        // Escape and the caption × give up to the form, as the old bar's
+        // Cancel did; the page's Cancel button ends the tab (CancelLogin).
+        dialog.Cancelled += () =>
+        {
+            CloseRdpLogin();
+            ClearBadge();
+            SetStatus("not connected", DimBrush);
+            ShowForm();
+        };
+        page.Answered += answered =>
+        {
+            string user = page.User;
+            string password = page.Password;
+            bool save = page.Save;
+            CloseRdpLogin();
+            if (!answered || _disposed)
+            {
+                CancelLogin();
+                return;
+            }
+
+            _rdpLoginPassword = password;
+            _rdpLoginSave = save;
+            _ = ConnectRdpAsync(session with { User = user });
+        };
+        dialog.ShowOver();
+    }
+
+    private void CloseRdpLogin()
+    {
+        ModalDialog? dialog = _rdpLoginDialog;
+        _rdpLoginDialog = null;
+        _rdpLoginPage = null;
+        dialog?.CloseForm();
+    }
+
+    /// <summary>
     /// Opens an rdp session in this tab. It uses the session's saved password;
     /// the form's user/password asking is added with the rdp form fields.
     /// </summary>
@@ -3045,6 +3153,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
+        _rdpSession = session;
         (string user, string domain) = RdpDisplay.SplitUser(session.User);
         if (user.Length == 0)
         {
@@ -3059,7 +3168,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         // password is used, and only while the form has its target.
         string password = PasswordField.Password.Length > 0
             ? PasswordField.Password
-            : _barSecret ?? string.Empty;
+            : _rdpLoginPassword ?? _barSecret ?? string.Empty;
         if (password.Length == 0 && SavedRdpPasswordTarget(session.User, session.Host, session.Port) is { } credentialTarget)
         {
             password = SavedPasswords.Read(credentialTarget) ?? string.Empty;
@@ -3068,12 +3177,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (password.Length == 0 && !_connectFromForm)
         {
             bool canSave = session.Name.Length > 0 && user.Length > 0;
-            AskSecretInBar(
-                TypedSecretKind.Password,
-                $"password for {session.User}@{session.Host}",
-                canSave,
-                canSave ? SavedRdpPasswordTarget(session.User, session.Host, session.Port) : null,
-                () => _ = ConnectRdpAsync(session));
+            AskRdpLogin(session, message: null, canSave);
             return false;
         }
 
@@ -3084,6 +3188,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             AskIn(PasswordField);
             return false;
         }
+
+        if (_rdpLoginSave && session.Name.Length > 0 && user.Length > 0)
+        {
+            _barSecretKind = TypedSecretKind.Password;
+            _barSaveRequested = true;
+            _barSaveSecret = password;
+            _barSaveTarget = SavedRdpPasswordTarget(session.User, session.Host, session.Port);
+        }
+
+        _rdpLoginSave = false;
+        _rdpLoginPassword = null;
 
         if (_barSaveRequested && _barSecret is { Length: > 0 } barSecret)
         {
@@ -3345,13 +3460,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         DisposeRdpView();
         if (refused && saveRefused && refusedSession is not null && !_connectFromForm)
         {
-            AskSecretInBar(
-                TypedSecretKind.Password,
-                $"the server refused the password · password for {refusedSession.User}@{refusedSession.Host}",
-                refusedTarget is not null,
-                refusedTarget,
-                () => _ = ConnectRdpAsync(refusedSession));
-            PromptSave.IsChecked = saveRefused;
+            AskRdpLogin(refusedSession, "the server refused the password", refusedTarget is not null, save: true);
             return;
         }
     }
