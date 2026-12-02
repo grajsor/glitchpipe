@@ -401,8 +401,8 @@ are any.
 
 Deleting a session, closing a connected tab and closing the window ask in the
 header bar, with **Cancel** as the default. An SSH host key is asked in the
-tab's terminal; the one Windows dialog left on the login path is an RDP jump
-host's unknown key.
+tab's terminal; an RDP tab's jump host asks in the tab's own dialog, so no
+system dialog is left on the login path.
 
 ## Security in short
 

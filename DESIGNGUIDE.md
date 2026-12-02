@@ -867,6 +867,14 @@ Its other states share the row:
   value column when the session can keep one, and `Connect`/`Cancel` at the
   bottom right. It centres over the window; Cancel, Escape and × all end
   the tab the same way.
+- **RDP host-key page:** the same frame, title `rdp host key`, for a jump host
+  whose key is unknown: the SSH terminal's own words in `Fg` 12 px, wrapping
+  at the form width (`The authenticity of host '[host]:port' can't be
+  established.` and `ED25519 key fingerprint is SHA256:…`, or the
+  `known_hosts` sentence and `This is expected only if the server's keys were
+  changed on purpose.`), then `Accept and save` and `Cancel` at the bottom
+  right, 8 px apart. **Cancel is the default** and has the keyboard; Accept,
+  Cancel, Escape and × close the page, and only Accept trusts the key.
 - **Save offer:** after an SSH login with a password typed in the terminal,
   `save the password for user@host?` in `Warn` 12 px, `CharacterEllipsis`, at
   most 320 px, then `Save`, `Not now` and `Never` (`Button.Bar`, 8 px before
@@ -964,9 +972,9 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
   a multi-line paste opens the paste box (7.11).
 - Questions are asked in the app, never in a system dialog: the header bar
   (`MainWindow.Ask`, Cancel the default), a login question in its tab's
-  terminal, and the drawer's own questions in its message line. The one
-  exception is an RDP tab's unknown jump-host key: a native dialog with **No**
-  as the default.
+  terminal, an RDP tab's questions in its own dialog, and the drawer's own
+  questions in its message line. An unknown jump-host key is asked in the RDP
+  tab's dialog with Cancel as the default, as a security decision.
 
 ### Accessibility
 
@@ -1016,8 +1024,8 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
 - Use text + colour for every state.
 - Keep buttons neutral; make the action obvious by position and label.
 - Hide what does not apply; never show a greyed stand-in.
-- Ask questions in the header bar, the RDP login dialog, the prompt bar or the
-  drawer's message line, with Cancel the default.
+- Ask questions in the header bar, the RDP dialog (login and host key), the
+  prompt bar or the drawer's message line, with Cancel the default.
 - Test at 900 × 520 and at 100/125/150 % DPI.
 
 ### Don't
@@ -1032,7 +1040,7 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
 - Don't use colour alone to distinguish a state.
 - Don't put a literal width or `Margin="144` in a view; use the class.
 - Don't draw over the native terminal window; a card is its own popup.
-- Don't open a system dialog for anything but an unknown host key.
+- Don't open a system dialog at all: every question is in the app.
 - Don't show a password or passphrase in a list, a table or a message, and
   don't offer to store a passphrase.
 - Don't use terminal black, ANSI colours or a second accent outside the
