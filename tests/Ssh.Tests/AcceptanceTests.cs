@@ -9409,6 +9409,7 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task An_rdp_tab_connected_from_its_form_asks_its_jump_host_over_it()
     {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Empty); // the jump host is unknown
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
               { "name": "hop", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
