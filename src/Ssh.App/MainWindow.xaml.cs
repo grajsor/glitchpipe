@@ -31,14 +31,11 @@ public partial class MainWindow : Window
     private ExportSheet? _exportContent;
     private SessionView? _active;
     private SessionView? _pendingView;
-    private Action? _onConfirm;
-    private Action? _onCancel;
-    private Action<string?>? _onAnswer;
+    private readonly QuestionLine _questions = new();
+    private Question? _shownQuestion;
     private bool _closeConfirmed;
     private bool _openingOverlay;
-    private string _announcedQuestion = string.Empty;
     private IInputElement? _focusBeforeAsk;
-    private SessionView? _confirmNear;
     private long _confirmShownAt;
     private string _crashNoticed = string.Empty;
     private bool _rdpClipboardNoticed;
@@ -68,8 +65,11 @@ public partial class MainWindow : Window
         TraceKeys();
         ClipboardWatch.Start(this);
         _ = new TabStripDrag(TabStrip, MoveTab);
-        TabStrip.SizeChanged += (_, _) => RequestStripLayout();
-        StripArea.SizeChanged += (_, _) => RequestStripLayout();
+        _questions.Changed += ShowCurrentQuestion;
+        TabStrip.SizeChanged += (_, _) => { RequestStripLayout(); PlaceQuestionCard(); };
+        StripArea.SizeChanged += (_, _) => { RequestStripLayout(); PlaceQuestionCard(); };
+        LocationChanged += (_, _) => PlaceQuestionCard();
+        SizeChanged += (_, _) => PlaceQuestionCard();
         _drawerContent = new SessionDrawer();
         _drawer = new Overlay(this, ContentArea, _drawerContent, OverlayKind.Drawer)
         {
@@ -89,7 +89,7 @@ public partial class MainWindow : Window
         Loaded += async (_, _) =>
         {
             ShowCrashNotice();
-            await WaitForHeaderQuestionAsync();
+            await WaitForQuestionsAsync();
             await OpenStartupTabsAsync();
         };
     }
@@ -395,6 +395,7 @@ public partial class MainWindow : Window
 
         SetArrowAtEnd(TabScrollLeft, TabStripScroller.HorizontalOffset <= 0.5);
         SetArrowAtEnd(TabScrollRight, TabStripScroller.HorizontalOffset >= TabStripScroller.ScrollableWidth - 0.5);
+        PlaceQuestionCard();
     }
 
     /// <summary>
@@ -769,7 +770,7 @@ public partial class MainWindow : Window
     {
         if (view.IsConnected)
         {
-            Ask("close this session?", "Close", () => RemoveTab(view), near: view);
+            Ask($"close {view.TabTitle}?", "Close", () => RemoveTab(view), near: view);
             return;
         }
 
@@ -778,6 +779,18 @@ public partial class MainWindow : Window
 
     private void RemoveTab(SessionView view)
     {
+        foreach (Question removed in _questions.RemoveTab(view))
+        {
+            if (removed.IsKeyboard)
+            {
+                removed.OnAnswer?.Invoke(null);
+            }
+            else
+            {
+                removed.OnCancel?.Invoke();
+            }
+        }
+
         CloseDrawer();
         int index = Tabs.IndexOf(view);
         if (index < 0)
@@ -801,228 +814,284 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Asks a question in the header bar instead of a system dialog.
-    /// <paramref name="onYes"/> runs only for the action button; Cancel (the
-    /// default, and Escape) drops it. A new question replaces a pending one.
-    /// <paramref name="near"/> is the tab whose pill the question sits by; the
-    /// window's own questions pass none and stay at the bar's right end.
+    /// Asks a question in the card under <paramref name="near"/>'s pill, or at
+    /// the window's right when it is about the window. <paramref name="onYes"/>
+    /// runs only for the action button; Cancel (the default, and Escape) drops
+    /// it. A question the user caused opens at once; the one on screen waits
+    /// in line rather than being replaced.
     /// </summary>
-    public void Ask(string question, string yes, Action onYes, Action? onCancel = null, SessionView? near = null) =>
-        ShowAsk(question, yes, onYes, onCancel, showCancel: true, near);
+    public void Ask(string question, string yes, Action onYes, Action? onCancel = null, SessionView? near = null, QuestionSource source = QuestionSource.User) =>
+        Enqueue(new Question
+        {
+            Text = question,
+            Action = yes,
+            OnYes = onYes,
+            OnCancel = onCancel,
+            Tab = near,
+            Source = source,
+        });
 
-    /// <summary>A notice has one action; Escape dismisses it like the action.</summary>
-    public void AskNotice(string question, string action, Action onAction) =>
-        ShowAsk(question, action, onAction, onCancel: null, showCancel: false);
+    /// <summary>A notice has one action; Escape dismisses it without running the action.</summary>
+    public void AskNotice(string question, string action, Action onAction, SessionView? near = null) =>
+        Enqueue(new Question
+        {
+            Text = question,
+            Action = action,
+            ShowCancel = false,
+            OnYes = onAction,
+            Tab = near,
+            Source = QuestionSource.App,
+        });
 
     /// <summary>
-    /// A hidden keyboard-interactive prompt: an answer field in the header,
-    /// Cancel (the default) and Send; <paramref name="onAnswer"/> gets null on
-    /// Cancel or Escape.
+    /// A hidden keyboard-interactive prompt: the card's answer field, Cancel
+    /// and Send; <paramref name="onAnswer"/> gets null on Cancel or Escape.
+    /// <paramref name="onShown"/> runs once, when the card first shows it.
     /// </summary>
-    public void AskKeyboard(string tab, string prompt, Action<string?> onAnswer)
-    {
-        _onAnswer?.Invoke(null);
-        _onAnswer = onAnswer;
-        _onConfirm = null;
-        _onCancel = null;
-        if (ConfirmBar.Visibility != Visibility.Visible)
+    public void AskKeyboard(SessionView tab, string prompt, Action<string?> onAnswer, Action onShown) =>
+        Enqueue(new Question
         {
-            _focusBeforeAsk = Keyboard.FocusedElement;
-        }
-
-        ConfirmText.Text = $"{tab} asks: {prompt}";
-        AutomationProperties.SetHelpText(ConfirmText, ConfirmText.Text);
-        ConfirmYesButton.Content = "Send";
-        ConfirmAnswer.Password = string.Empty;
-        ConfirmAnswer.Visibility = Visibility.Visible;
-        ConfirmCancelButton.Visibility = Visibility.Visible;
-        ConfirmYesButton.IsDefault = true;
-        ConfirmCancelButton.IsDefault = false;
-        ConfirmBar.Visibility = Visibility.Visible;
-        _confirmShownAt = Environment.TickCount64;
-        PlaceConfirmRow(near: null);
-        _announcedQuestion = ConfirmText.Text;
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-        {
-            AutomationPeer? peer = UIElementAutomationPeer.FromElement(ConfirmText) ?? UIElementAutomationPeer.CreatePeerForElement(ConfirmText);
-            peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-            _ = ConfirmAnswer.Focus();
+            Text = $"{tab.TabTitle} asks: {prompt}",
+            Action = "Send",
+            IsKeyboard = true,
+            Tab = tab,
+            Source = QuestionSource.App,
+            OnAnswer = onAnswer,
+            OnShown = onShown,
         });
-    }
 
-    /// <summary>Closes the header's keyboard-interactive question without an answer.</summary>
-    public void CancelKeyboardQuestion()
+    /// <summary>Answers that tab's keyboard question on screen with null.</summary>
+    public void CancelKeyboardQuestion(SessionView tab)
     {
-        if (ConfirmBar.Visibility == Visibility.Visible)
+        if (_questions.Current is { IsKeyboard: true } current && ReferenceEquals(current.Tab, tab))
         {
             ConfirmCancel_Click(this, new RoutedEventArgs());
         }
     }
 
-    private void ShowAsk(string question, string yes, Action onYes, Action? onCancel, bool showCancel, SessionView? near = null)
+    /// <summary>
+    /// Adds a question to the line. The before-focus is remembered when the
+    /// line was empty, so answering the last one gives the keyboard back where
+    /// it was before the first question.
+    /// </summary>
+    private void Enqueue(Question question)
     {
-        Action? replaced = _onCancel;
-        _onAnswer?.Invoke(null);
-        _onAnswer = null;
-        _onConfirm = onYes;
-        _onCancel = onCancel;
-        replaced?.Invoke();
-        ConfirmAnswer.Password = string.Empty;
-        ConfirmAnswer.Visibility = Visibility.Collapsed;
-        ConfirmCancelButton.IsDefault = false;
-        if (ConfirmBar.Visibility != Visibility.Visible)
+        if (_questions.Current is null)
         {
             _focusBeforeAsk = Keyboard.FocusedElement;
         }
-        ConfirmText.Text = question;
-        AutomationProperties.SetHelpText(ConfirmText, question);
-        ConfirmYesButton.Content = yes;
-        ConfirmCancelButton.Visibility = showCancel ? Visibility.Visible : Visibility.Collapsed;
-        ConfirmBar.Visibility = Visibility.Visible;
-        _confirmShownAt = Environment.TickCount64;
-        PlaceConfirmRow(near);
-        bool announce = question != _announcedQuestion;
-        _announcedQuestion = question;
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-        {
-            if (announce)
-            {
-                AutomationPeer? peer = UIElementAutomationPeer.FromElement(ConfirmText) ?? UIElementAutomationPeer.CreatePeerForElement(ConfirmText);
-                peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-            }
 
-            if (showCancel)
-            {
-                ConfirmCancelButton.Focus();
-            }
-            else
-            {
-                ConfirmYesButton.Focus();
-            }
-        });
+        _questions.Add(question);
     }
 
     /// <summary>
-    /// Places the question's row by <paramref name="near"/>'s pill's ×: the
-    /// clicked × lies over the question's text, never over the action or
-    /// Cancel; when that does not fit near either end of the bar the whole row
-    /// moves to the side of the ×, clear of it. With no tab (or no ×) it goes
-    /// to the bar's right end, by the caption buttons, as today.
+    /// Shows the question on screen in the card, places it under the pill it
+    /// is about (or at the window's right), and closes the card when the line
+    /// is empty. Runs on every change of the line and after a window or strip
+    /// move.
     /// </summary>
-    private void PlaceConfirmRow(SessionView? near)
+    private void ShowCurrentQuestion()
     {
-        _confirmNear = near;
-        TabInfo? info = near is null
-            ? null
-            : TabInfos.FirstOrDefault(candidate => ReferenceEquals(candidate.View, near));
-        if (info is null ||
-            TabStrip.ItemContainerGenerator.ContainerFromItem(info) is not FrameworkElement pill ||
-            CloseButton(pill) is not { } close)
+        Question? current = _questions.Current;
+        if (current is null)
         {
-            ConfirmRow.HorizontalAlignment = HorizontalAlignment.Right;
-            ConfirmRow.Margin = new Thickness(0, 0, 10, 0);
+            CloseQuestionCard();
             return;
         }
 
-        // The row has to be measured before its width is known: the bar was
-        // laid out while the question was still collapsed. Its own margin
-        // would constrain that measure on a re-place, so measure without it.
-        ConfirmRow.Margin = new Thickness(0);
-        ConfirmBar.UpdateLayout();
-        double row = ConfirmRow.DesiredSize.Width;
-        double text = ConfirmText.DesiredSize.Width;
-        double xc = close.TranslatePoint(new Point(close.ActualWidth / 2, 0), ConfirmBar).X;
-        double xl = close.TranslatePoint(new Point(0, 0), ConfirmBar).X;
-        double xr = close.TranslatePoint(new Point(close.ActualWidth, 0), ConfirmBar).X;
-        double right = ConfirmBar.ActualWidth - 10;
-
-        // Centred over the × when both ends fit; otherwise end the whole row
-        // 8 DIP left of the × (near the right end) or start it 8 DIP right of
-        // the × (near the left end).
-        double x = xc - (text / 2);
-        if (x < 0 || x + row > right)
+        if (WindowState == WindowState.Minimized)
         {
-            x = x + row > right
-                ? Math.Max(0, xl - 8 - row)
-                : Math.Min(xr + 8, right - row);
+            _shownQuestion = current;
+            QuestionPopup.IsOpen = false;
+            return;
         }
 
-        ConfirmRow.HorizontalAlignment = HorizontalAlignment.Left;
-        ConfirmRow.Margin = new Thickness(Math.Max(0, x), 0, 0, 0);
+        bool fresh = !ReferenceEquals(_shownQuestion, current) || !QuestionPopup.IsOpen;
+        if (!fresh)
+        {
+            PlaceQuestionCard();
+            return;
+        }
+
+        _shownQuestion = current;
+        ConfirmText.Text = current.Text;
+        AutomationProperties.SetHelpText(ConfirmText, current.Text);
+        ConfirmYesButton.Content = current.Action;
+        ConfirmAnswer.Password = string.Empty;
+        ConfirmAnswer.Visibility = current.IsKeyboard ? Visibility.Visible : Visibility.Collapsed;
+        ConfirmCancelButton.Visibility = current.ShowCancel ? Visibility.Visible : Visibility.Collapsed;
+        ConfirmYesButton.IsDefault = current.IsKeyboard || !current.ShowCancel;
+        ConfirmCancelButton.IsDefault = current.ShowCancel && !current.IsKeyboard;
+        QuestionPopup.IsOpen = true;
+        _confirmShownAt = Environment.TickCount64;
+        PlaceQuestionCard();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            TakeQuestionFocus(current);
+            AutomationPeer? peer = UIElementAutomationPeer.FromElement(ConfirmText) ?? UIElementAutomationPeer.CreatePeerForElement(ConfirmText);
+            peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        });
+        if (!current.WasShown)
+        {
+            current.WasShown = true;
+            current.OnShown?.Invoke();
+        }
     }
 
-    /// <summary>The pill's × button: the element <c>CloseTabButtons()</c> returns.</summary>
-    private static Button? CloseButton(DependencyObject pill)
+    /// <summary>
+    /// Places the card: its top 4 DIP below the header, its left at the asking
+    /// pill's left edge (scrolled into view first if the strip hid it), clamped
+    /// inside the window; a question with no tab ends 10 DIP inside the
+    /// window's right edge.
+    /// </summary>
+    private void PlaceQuestionCard()
     {
-        if (pill is Button button &&
-            AutomationProperties.GetAutomationId(button) == "TabCloseButton")
+        Question? current = _questions.Current;
+        if (!QuestionPopup.IsOpen || current is null || QuestionPopup.Child is not FrameworkElement card)
         {
-            return button;
+            return;
         }
 
-        int count = VisualTreeHelper.GetChildrenCount(pill);
-        for (int child = 0; child < count; child++)
+        card.UpdateLayout();
+        double windowWidth = Root.ActualWidth;
+        double maximum = windowWidth - 10 - card.ActualWidth;
+        double left;
+        if (current.Tab is SessionView view &&
+            TabInfos.FirstOrDefault(info => ReferenceEquals(info.View, view)) is { } info &&
+            TabStrip.ItemContainerGenerator.ContainerFromItem(info) is FrameworkElement pill)
         {
-            if (CloseButton(VisualTreeHelper.GetChild(pill, child)) is { } found)
+            double at = pill.TranslatePoint(new Point(0, 0), TabStrip).X;
+            if (at < TabStripScroller.HorizontalOffset ||
+                at + pill.ActualWidth > TabStripScroller.HorizontalOffset + TabStripScroller.ViewportWidth)
             {
-                return found;
+                pill.BringIntoView();
+                TabStripScroller.UpdateLayout();
             }
+
+            left = pill.TranslatePoint(new Point(0, 0), Root).X;
+        }
+        else
+        {
+            left = maximum;
         }
 
-        return null;
+        QuestionPopup.HorizontalOffset = Math.Clamp(left, 10, Math.Max(10, maximum));
+        QuestionPopup.VerticalOffset = Root.RowDefinitions[0].ActualHeight + 4;
+
+        // A Relative popup keeps its screen place when the window moves; the
+        // same offsets do not make WPF re-position it, so nudge them once.
+        if (Math.Abs(QuestionPopup.HorizontalOffset - left) < 0.5)
+        {
+            QuestionPopup.HorizontalOffset = left + 0.5;
+            QuestionPopup.HorizontalOffset = left;
+        }
     }
 
-    /// <summary>Keeps an open question inside the bar when the window is resized.</summary>
-    private void ConfirmBar_SizeChanged(object sender, SizeChangedEventArgs e)
+    /// <summary>
+    /// Takes the Win32 focus into the card (a popup is a window of its own)
+    /// and then focuses its default control.
+    /// </summary>
+    private void TakeQuestionFocus(Question question)
     {
-        if (ConfirmBar.Visibility == Visibility.Visible)
+        if (PresentationSource.FromVisual(ConfirmText) is HwndSource source && source.Handle != IntPtr.Zero)
         {
-            PlaceConfirmRow(_confirmNear);
+            _ = SetFocus(source.Handle);
+        }
+
+        if (question.IsKeyboard)
+        {
+            _ = ConfirmAnswer.Focus();
+        }
+        else if (!question.ShowCancel)
+        {
+            _ = ConfirmYesButton.Focus();
+        }
+        else
+        {
+            _ = ConfirmCancelButton.Focus();
+        }
+    }
+
+    /// <summary>
+    /// Closes the card and gives the Win32 focus back to the main window, so
+    /// today's <see cref="RestoreAskFocus"/> can put it where it was.
+    /// </summary>
+    private void CloseQuestionCard()
+    {
+        if (_shownQuestion is null && !QuestionPopup.IsOpen)
+        {
+            return;
+        }
+
+        _shownQuestion = null;
+        QuestionPopup.IsOpen = false;
+        ConfirmAnswer.Clear();
+        ConfirmAnswer.Visibility = Visibility.Collapsed;
+        ConfirmYesButton.IsDefault = false;
+        ConfirmCancelButton.IsDefault = false;
+        ConfirmCancelButton.Visibility = Visibility.Visible;
+        if (PresentationSource.FromVisual(this) is HwndSource source && source.Handle != IntPtr.Zero)
+        {
+            _ = SetFocus(source.Handle);
         }
     }
 
     private void ConfirmYes_Click(object sender, RoutedEventArgs e)
     {
-        if (_onAnswer is { } answer)
+        Question? answered = _questions.Current;
+        if (answered is null)
         {
-            string typed = ConfirmAnswer.Password;
-            HideConfirm();
-            answer(typed);
-            RestoreAskFocus(Keyboard.FocusedElement);
             return;
         }
 
-        Action? onYes = _onConfirm;
-        _onConfirm = null;
-        _onCancel = null;
-        HideConfirm();
-        IInputElement? before = Keyboard.FocusedElement;
-        onYes?.Invoke();
-        RestoreAskFocus(before);
+        if (answered.IsKeyboard)
+        {
+            string typed = ConfirmAnswer.Password;
+            _questions.Finish();
+            answered.OnAnswer?.Invoke(typed);
+        }
+        else
+        {
+            _questions.Finish();
+            answered.OnYes?.Invoke();
+        }
+
+        RestoreAskFocus(Keyboard.FocusedElement);
     }
 
     private void ConfirmCancel_Click(object sender, RoutedEventArgs e)
     {
-        if (_onAnswer is { } answer)
+        Question? answered = _questions.Current;
+        if (answered is null)
         {
-            HideConfirm();
-            answer(null);
-            RestoreAskFocus(Keyboard.FocusedElement);
             return;
         }
 
-        Action? onCancel = _onCancel;
-        _onConfirm = null;
-        _onCancel = null;
-        HideConfirm();
-        IInputElement? before = Keyboard.FocusedElement;
-        onCancel?.Invoke();
-        RestoreAskFocus(before);
+        _questions.Finish();
+        if (answered.IsKeyboard)
+        {
+            answered.OnAnswer?.Invoke(null);
+        }
+        else
+        {
+            answered.OnCancel?.Invoke();
+        }
+
+        RestoreAskFocus(Keyboard.FocusedElement);
     }
 
-    /// <summary>The action keeps a focus it moved inside this window; otherwise the question's before-focus comes back.</summary>
+    /// <summary>
+    /// The action keeps a focus it moved inside this window; otherwise the
+    /// question's before-focus comes back. Never steals the keyboard from the
+    /// next question in line.
+    /// </summary>
     private void RestoreAskFocus(IInputElement? before)
     {
+        if (_questions.Current is not null && QuestionPopup.IsOpen)
+        {
+            return;
+        }
+
         IInputElement? after = Keyboard.FocusedElement;
         if (!ReferenceEquals(after, before) &&
             after is DependencyObject node &&
@@ -1040,32 +1109,16 @@ public partial class MainWindow : Window
         _active?.RefreshFocus();
     }
 
-    private void HideConfirm()
-    {
-        _onConfirm = null;
-        _onCancel = null;
-        _onAnswer = null;
-        _confirmNear = null;
-        _announcedQuestion = string.Empty;
-        ConfirmAnswer.Clear();
-        ConfirmAnswer.Visibility = Visibility.Collapsed;
-        ConfirmYesButton.IsDefault = false;
-        ConfirmCancelButton.IsDefault = false;
-        ConfirmCancelButton.Visibility = Visibility.Visible;
-        ConfirmBar.Visibility = Visibility.Collapsed;
-    }
-
     /// <summary>
-    /// For the system double-click time after a question opens, the bar
-    /// ignores mouse presses: the fast second click on the × that opened it
-    /// answers nothing and reaches neither the question's buttons nor the
-    /// caption beneath. The keyboard is never blocked.
+    /// For the system double-click time after a question appears, the card
+    /// ignores mouse presses: a fast second click on the × that opened it
+    /// answers nothing and reaches no button. The keyboard is never blocked.
     /// </summary>
     private bool ConfirmGuarded =>
-        ConfirmBar.IsVisible &&
+        QuestionPopup.IsOpen &&
         Environment.TickCount64 - _confirmShownAt < GetDoubleClickTime();
 
-    private void ConfirmBar_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    private void QuestionCard_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (ConfirmGuarded)
         {
@@ -1073,48 +1126,11 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// A caption press over the question while the guard runs is dropped, so
-    /// the double-click maximize sees nothing; outside the bar the caption
-    /// buttons and dragging the title are untouched.
-    /// </summary>
-    private IntPtr WindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
-    {
-        if (!ConfirmGuarded || message is not (WmNcLButtonDown or WmNcLButtonDblClk))
-        {
-            return IntPtr.Zero;
-        }
-
-        int x = unchecked((short)((long)lParam & 0xFFFF));
-        int y = unchecked((short)(((long)lParam >> 16) & 0xFFFF));
-        // Both corners through PointToScreen: lParam is in physical pixels,
-        // the bar's size in DIP.
-        var bounds = new Rect(
-            ConfirmBar.PointToScreen(new Point(0, 0)),
-            ConfirmBar.PointToScreen(new Point(ConfirmBar.ActualWidth, ConfirmBar.ActualHeight)));
-        if (!bounds.Contains(x, y))
-        {
-            return IntPtr.Zero;
-        }
-
-        handled = true;
-        return IntPtr.Zero;
-    }
-
-    protected override void OnSourceInitialized(EventArgs e)
-    {
-        base.OnSourceInitialized(e);
-        if (PresentationSource.FromVisual(this) is HwndSource source)
-        {
-            source.AddHook(WindowMessage);
-        }
-    }
-
-    private const int WmNcLButtonDown = 0x00A1;
-    private const int WmNcLButtonDblClk = 0x00A3;
-
     [DllImport("user32.dll")]
     private static extern uint GetDoubleClickTime();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetFocus(IntPtr hwnd);
 
     // ---------------------------------------------------------------- tabs
 
@@ -1169,7 +1185,7 @@ public partial class MainWindow : Window
     // -------------------------------------------------- settings, import, export
 
     /// <summary>The first RDP connect with clipboard sharing says what that means.</summary>
-    public void NoticeRdpClipboard(string host)
+    public void NoticeRdpClipboard(string host, SessionView tab)
     {
         WindowPlacement? saved = WindowPlacement.Load();
         _rdpClipboardNoticed = saved?.RdpClipboardNoticed ?? _rdpClipboardNoticed;
@@ -1192,7 +1208,8 @@ public partial class MainWindow : Window
         AskNotice(
             $"clipboard shared with {host} · the remote desktop can read what you copy",
             "OK",
-            () => { });
+            () => { },
+            near: tab);
     }
 
     private void ShowCrashNotice()
@@ -1228,26 +1245,26 @@ public partial class MainWindow : Window
             () => ExplorerOpener.SelectFile(report));
     }
 
-    /// <summary>The crash notice owns the header first; the connection dialog opens after it is answered.</summary>
-    private Task WaitForHeaderQuestionAsync()
+    /// <summary>The crash notice owns the question line first; the connection dialog opens after it is answered.</summary>
+    private Task WaitForQuestionsAsync()
     {
-        if (ConfirmBar.Visibility != Visibility.Visible)
+        if (_questions.Current is null)
         {
             return Task.CompletedTask;
         }
 
-        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        DependencyPropertyChangedEventHandler? handler = null;
-        handler = (_, _) =>
+        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Handler()
         {
-            if (ConfirmBar.Visibility != Visibility.Visible)
+            if (_questions.Current is null)
             {
-                ConfirmBar.IsVisibleChanged -= handler;
-                closed.TrySetResult();
+                _questions.Changed -= Handler;
+                answered.TrySetResult();
             }
-        };
-        ConfirmBar.IsVisibleChanged += handler;
-        return closed.Task;
+        }
+
+        _questions.Changed += Handler;
+        return answered.Task;
     }
 
 
@@ -1598,7 +1615,7 @@ public partial class MainWindow : Window
     /// </summary>
     private bool HandleAppKey(KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && ConfirmBar.Visibility == Visibility.Visible)
+        if (e.Key == Key.Escape && _questions.Current is not null && QuestionPopup.IsOpen)
         {
             e.Handled = true;
             ConfirmCancel_Click(this, e);
@@ -1724,6 +1741,14 @@ public partial class MainWindow : Window
         string name = maximized ? "Restore" : "Maximize";
         AutomationProperties.SetName(MaximizeButton, name);
         MaximizeButton.ToolTip = name;
+        if (WindowState == WindowState.Minimized)
+        {
+            QuestionPopup.IsOpen = false;
+        }
+        else if (_questions.Current is not null)
+        {
+            ShowCurrentQuestion();
+        }
     }
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)

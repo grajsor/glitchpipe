@@ -1417,18 +1417,20 @@ defaults.
   row with a 3 DIP top margin (was a 24 DIP row with 4), its buttons on a
   bar-sized class and its find and prompt fields 20 DIP high.
 - **Questions are asked in the app:** deleting a saved session, closing a
-  connected tab and closing the window with connected tabs ask in the
-  **header bar**, over the tab pills: the question in `Warn`, an action
-  (`Delete`, `Close`, `Close All`) and `Cancel`, the default (Escape too).
-  A tab's close question sits by that tab's pill's ×: the clicked × lies over
-  the question's text, never over Close or Cancel, and near the right end the
-  whole row sits left of the ×, clear of it, so its answer is a short move from
-  the × that was clicked. For the system double-click time after a question
-  appears, its bar ignores mouse presses, so the second click of a fast
-  double click on the × neither answers it nor reaches the caption beneath; the
-  keyboard is never blocked. The rest end at the right, by the caption buttons
-  (so the answer to the window's × is a short move away).
-  Not over the terminal: WPF cannot draw on the native window, and the
+  connected tab and closing the window with connected tabs ask in a **question
+  card**: a small window of its own under the header, never over the tab
+  strip, with the question in `Warn`, an action (`Delete`, `Close`, `Close
+  All`, `Paste`, `Send`, `OK`) and `Cancel`, the default (Escape too). A tab's
+  question hangs under that tab's pill and names it (`close db-2?`), so every
+  pill stays visible and a fast double click on the × hits no button: for the
+  system double-click time after the card appears, it ignores mouse presses;
+  the keyboard is never blocked. The window's own questions hang at the right,
+  under the caption buttons, so the answer to the window's × is a short move
+  away. The card stays until answered (a click elsewhere does not cancel it),
+  follows the window when it moves or resizes, and hides while the window is
+  minimized. Questions are asked one at a time: a new one waits its turn
+  rather than replacing the one on screen. Not over the terminal: WPF cannot
+  draw on the native window, but the card is a `Popup` window of its own; the
   terminal never resizes for a question.
 - **The one exception** is the unknown host-key prompt: a native dialog with
   **No** as the default. It is a security decision and must not be missed.

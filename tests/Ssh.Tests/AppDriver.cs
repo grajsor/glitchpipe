@@ -240,19 +240,21 @@ internal sealed class AppDriver : IAsyncDisposable
             throw;
         }
 
-        // The startup screen is ready: a tab, the dialog, the launcher drawer
-        // or the empty state. Without this, a test can reach the form before
-        // the window's Loaded work has opened it.
+        var driver = new AppDriver(process, directory, window!, keyTracePath);
+
+        // The startup screen is ready: a tab, the launcher drawer, the empty
+        // state, or the crash notice's question (a popup, so outside the main
+        // window's tree). Without this, a test can reach the form before the
+        // window's Loaded work has opened it.
         var started = new OrCondition(
             new PropertyCondition(AutomationElement.AutomationIdProperty, "TabPill"),
-            new PropertyCondition(AutomationElement.AutomationIdProperty, "EmptyNewConnection"),
-            new PropertyCondition(AutomationElement.AutomationIdProperty, "ConfirmText"));
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "EmptyNewConnection"));
         await WaitAsync(
-            () => window!.FindFirst(TreeScope.Descendants, started) is not null,
+            () => window!.FindFirst(TreeScope.Descendants, started) is not null ||
+                driver.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "ConfirmText")) is not null,
             TimeSpan.FromSeconds(15),
             "the first screen");
 
-        var driver = new AppDriver(process, directory, window!, keyTracePath);
         Elapsed();
         return driver;
     }
@@ -738,6 +740,16 @@ internal sealed class AppDriver : IAsyncDisposable
 
     /// <summary>The pills' accessible names, in strip order.</summary>
     public string[] PillNames() => [.. Pills().Select(pill => pill.Current.Name)];
+
+    /// <summary>The title a pill shows, from its <c>TabTitleText</c>.</summary>
+    public string PillTitle(int index)
+    {
+        AutomationElement title = Pills()[index].FindFirst(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "TabTitleText"))
+            ?? throw new InvalidOperationException($"pill {index} has no title");
+        return title.Current.Name;
+    }
 
     /// <summary>
     /// Drags an element: a press at its centre, eight moves 15 ms apart and a
@@ -1721,37 +1733,6 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     /// <summary>
-    /// A double click posted at <paramref name="element"/>'s centre (no OS
-    /// input): a move, then the press, release, double-click and release that
-    /// make up the second click, 30 ms apart. WPF hit-tests each message at
-    /// the posted point, so the second press lands wherever the question has
-    /// put that point by then.
-    /// </summary>
-    public static async Task PostDoubleClickAsync(IntPtr hwnd, AutomationElement element)
-    {
-        Rect bounds = element.Current.BoundingRectangle;
-        var point = new NativePoint
-        {
-            X = (int)Math.Round(bounds.X + (bounds.Width / 2)),
-            Y = (int)Math.Round(bounds.Y + (bounds.Height / 2)),
-        };
-        if (!ScreenToClient(hwnd, ref point))
-        {
-            throw new Win32Exception(Marshal.GetLastWin32Error());
-        }
-
-        _ = PostMessage(hwnd, WmMouseMove, 0, Point(point.X, point.Y));
-        await Task.Delay(30);
-        _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(point.X, point.Y));
-        await Task.Delay(30);
-        _ = PostMessage(hwnd, WmLButtonUp, 0, Point(point.X, point.Y));
-        await Task.Delay(30);
-        _ = PostMessage(hwnd, WmLButtonDblClk, MkLButton, Point(point.X, point.Y));
-        await Task.Delay(30);
-        _ = PostMessage(hwnd, WmLButtonUp, 0, Point(point.X, point.Y));
-    }
-
-    /// <summary>
     /// True while this terminal-services session is locked (or its input
     /// desktop is otherwise not this session's): Windows then drops posted
     /// mouse input, as the WSL machine's locked remote session does
@@ -2355,7 +2336,6 @@ internal sealed class AppDriver : IAsyncDisposable
     private const uint WmMouseMove = 0x200;
     private const uint WmLButtonDown = 0x201;
     private const uint WmLButtonUp = 0x202;
-    private const uint WmLButtonDblClk = 0x203;
     private const int MkLButton = 1;
 
     private static nint Point(double x, double y) => (nint)((((int)y & 0xFFFF) << 16) | ((int)x & 0xFFFF));

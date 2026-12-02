@@ -890,10 +890,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         SuspendDialogForPrompt();
         MainWindow? window;
-        string tab;
         try
         {
-            (window, tab) = Dispatcher.Invoke(() => (Window.GetWindow(this) as MainWindow, TabTitle));
+            (window, _) = Dispatcher.Invoke(() => (Window.GetWindow(this) as MainWindow, TabTitle));
         }
         catch (InvalidOperationException)
         {
@@ -915,7 +914,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         try
         {
-            window.Dispatcher.Invoke(() => window.AskKeyboard(tab, prompt, Receive));
+            window.Dispatcher.Invoke(() => window.AskKeyboard(this, prompt, Receive, () => { }));
         }
         catch (InvalidOperationException)
         {
@@ -929,7 +928,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 window.Dispatcher.Invoke(() =>
                 {
                     ResumeDialogAfterPrompt();
-                    window.CancelKeyboardQuestion();
+                    window.CancelKeyboardQuestion(this);
                 });
             }
             catch (InvalidOperationException)
@@ -1068,10 +1067,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         window.Ask(
-            $"the key is on a network share ({path}) · open it?",
+            $"{TabTitle}: the key is on a network share ({path}) · open it?",
             "Open",
             () => answer.TrySetResult(true),
-            () => answer.TrySetResult(false));
+            () => answer.TrySetResult(false),
+            near: this,
+            source: QuestionSource.App);
         return answer.Task;
     }
 
@@ -2996,7 +2997,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             SetStatus(_rdpConnectedStatus, _rdpConnectedBrush);
             if (_rdpClipboard && Window.GetWindow(this) is MainWindow window)
             {
-                window.NoticeRdpClipboard(TargetField.Text.Trim());
+                window.NoticeRdpClipboard(TargetField.Text.Trim(), this);
             }
 
             return;
@@ -3539,10 +3540,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             (double mib, int lines) = PasteFilter.SizeOf(filtered);
             string question = string.Create(
                 CultureInfo.InvariantCulture,
-                $"paste {mib:0.0} MiB ({lines:N0} lines) into this session?");
+                $"paste {mib:0.0} MiB ({lines:N0} lines) into {TabTitle}?");
             if (Window.GetWindow(this) is MainWindow window)
             {
-                window.Ask(question, "Paste", () => SendPasteText(filtered));
+                window.Ask(question, "Paste", () => SendPasteText(filtered), near: this);
             }
             else
             {

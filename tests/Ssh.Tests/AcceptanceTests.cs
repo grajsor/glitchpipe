@@ -1812,12 +1812,13 @@ public sealed partial class AcceptanceTests
         await app.ChordAsync(0x4F, ctrl: true, shift: true);
         await WaitChordAsync(app, () => !app.IsShown("SessionDrawer"), "the chord closed the drawer");
 
-        // A connected tab: Ctrl+Shift+W asks in the header; Cancel keeps it.
+        // A connected tab: Ctrl+Shift+W asks under its pill, naming it; Cancel keeps it.
         app.Invoke("EmptyNewConnection");
         await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+        string title = app.PillTitle(0);
         await app.ChordAsync(0x57, ctrl: true, shift: true);
         await WaitChordAsync(app, () => app.IsShown("ConfirmText"), "the chord asked to close the tab");
-        Assert.AreEqual("close this session?", app.Text("ConfirmText"), "the close question");
+        Assert.AreEqual($"close {title}?", app.Text("ConfirmText"), "the close question");
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Cancel keeps the tab");
     }
@@ -1902,6 +1903,7 @@ public sealed partial class AcceptanceTests
         (AppDriver app, Term page) = await ConnectedAsync();
         await using (app)
         {
+            string title = app.PillTitle(0);
             string before = page.Text();
             SetClipboardText(new string('x', 2 * 1024 * 1024));
             await AppDriver.WaitAsync(
@@ -1915,6 +1917,7 @@ public sealed partial class AcceptanceTests
                 until: () => app.IsShown("ConfirmText")); // Ctrl+Shift+V
             await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the huge-paste question");
             StringAssert.StartsWith(app.Text("ConfirmText"), "paste 2.0 MiB (");
+            StringAssert.EndsWith(app.Text("ConfirmText"), $" into {title}?");
             await app.WaitFocusAsync("ConfirmCancelButton", "Cancel is the default");
             app.ConfirmCancel();
             await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the question closes");
@@ -1931,6 +1934,7 @@ public sealed partial class AcceptanceTests
                 until: () => app.IsShown("ConfirmText"));
             await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the huge-paste question again");
             StringAssert.StartsWith(app.Text("ConfirmText"), "paste 2.0 MiB (");
+            StringAssert.EndsWith(app.Text("ConfirmText"), $" into {title}?");
             app.ConfirmYes();
 
             await AppDriver.WaitAsync(
@@ -2232,9 +2236,6 @@ public sealed partial class AcceptanceTests
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr window);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDoubleClickTime();
 
     private static string OneSession(string name, string user, string auth, string keyPath = "", string terminal = "xterm-256color", string folder = "") =>
         JsonSerializer.Serialize(new
@@ -2944,8 +2945,9 @@ public sealed partial class AcceptanceTests
         // No unconnected tab or RDP form exists any more: the form is a
         // dialog, and a tab is only made by Connect. Closing the last tab
         // leaves the empty state, where the tab menu has no tab to act on.
+        string lastTitle = app.PillTitle(0);
         AppDriver.Click(app.CloseTabButtons()[0]);
-        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+        Assert.AreEqual($"close {lastTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the last tab closed");
         (menu, _, items) = await TabMenuAsync(app);
@@ -2963,8 +2965,9 @@ public sealed partial class AcceptanceTests
         (menu, _, items) = await TabMenuAsync(app);
         Assert.AreEqual("Duplicate Tab|Close Tab", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
+        string rdpTitle = app.PillTitle(0);
         AppDriver.Click(app.CloseTabButtons()[0]);
-        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+        Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the RDP tab closed");
     }
@@ -4574,8 +4577,9 @@ public sealed partial class AcceptanceTests
                     () => page.VisibleText().Length > 2000,
                     TimeSpan.FromSeconds(5),
                     "the flood to fill the screen");
+                string floodTitle = app.PillTitle(app.Pills().Length - 1);
                 AppDriver.Click(app.CloseTabButtons()[^1]);
-                Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+                Assert.AreEqual($"close {floodTitle}?", await app.WaitConfirmAsync());
                 app.ConfirmYes();
                 await Task.Delay(3000);
                 Assert.IsFalse(app.HasExited, $"the app ended when a flooding tab was closed (round {round})");
@@ -4607,8 +4611,9 @@ public sealed partial class AcceptanceTests
         // not hold the UI thread while their teardown waits.
         for (int remaining = 2; remaining >= 1; remaining--)
         {
+            string title = app.PillTitle(app.Pills().Length - 1);
             AppDriver.Click(app.CloseTabButtons()[^1]);
-            Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+            Assert.AreEqual($"close {title}?", await app.WaitConfirmAsync());
             var watch = Stopwatch.StartNew();
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.Pills().Length == remaining, TimeSpan.FromSeconds(1), "the tab to close");
@@ -4740,8 +4745,9 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("net");
 
+        string title = app.PillTitle(0);
         string question = await app.WaitConfirmAsync();
-        Assert.AreEqual(@"the key is on a network share (\\127.0.0.1\nope\key) · open it?", question);
+        Assert.AreEqual($@"{title}: the key is on a network share (\\127.0.0.1\nope\key) · open it?", question);
         await app.WaitFocusAsync("ConfirmCancelButton", "Cancel is the default");
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the cancelled tab links");
@@ -5895,8 +5901,9 @@ public sealed partial class AcceptanceTests
             // Every pill has a close button; a connected tab asks first.
             AutomationElement[] closers = app.CloseTabButtons();
             Assert.AreEqual(2, closers.Length);
+            string copyTitle = app.PillTitle(1);
             AppDriver.Click(closers[1]);
-            Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+            Assert.AreEqual($"close {copyTitle}?", await app.WaitConfirmAsync());
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the closed tab");
 
@@ -5915,7 +5922,7 @@ public sealed partial class AcceptanceTests
             // 30135 (see MAINTENANCE-2-RESULT.md); the XAML sets Polite and the
             // manual NVDA item covers it. The accessible text is still asserted.
             StringAssert.Contains(app.Get("ConfirmText").Current.HelpText, "close", "the question is readable");
-            AssertQuestionSitsByTheCaptionButtons(app);
+            AssertQuestionHangsUnderTheCaptionButtons(app);
             app.ConfirmCancel();
             await Task.Delay(300);
             Assert.IsFalse(app.HasExited);
@@ -6405,18 +6412,22 @@ public sealed partial class AcceptanceTests
     }
 
     /// <summary>
-    /// The header's question sits at its right end, by the caption buttons:
-    /// after a click on the window's ×, its answer is a short move away, not
-    /// across the whole header. Cancel ends within 48 DIP of Minimize.
+    /// The window's question hangs in the card at the window's right, under
+    /// the caption buttons: after a click on the window's ×, its answer is a
+    /// short move away, not across the whole header. Its right edge is 10 DIP
+    /// inside the window's right edge (6–14 allows rounding and the padding).
     /// </summary>
-    internal static void AssertQuestionSitsByTheCaptionButtons(AppDriver app)
+    internal static void AssertQuestionHangsUnderTheCaptionButtons(AppDriver app)
     {
         double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
-        Rect cancel = app.Get("ConfirmCancelButton").Current.BoundingRectangle;
-        Rect yes = app.Get("ConfirmYesButton").Current.BoundingRectangle;
-        Rect minimize = app.Get("MinimizeButton").Current.BoundingRectangle;
-        double gap = (minimize.Left - cancel.Right) / scale;
-        Assert.IsTrue(gap >= 0 && gap <= 48, $"the question's Cancel ends {gap:0} DIP left of Minimize, not right by the caption buttons");
+        Rect card = Card(app);
+        double headerBottom = app.Get("MinimizeButton").Current.BoundingRectangle.Bottom / scale;
+        double windowRight = app.Window.Current.BoundingRectangle.Right / scale;
+        double gap = windowRight - card.Right;
+        Assert.IsTrue(card.Top >= headerBottom, "the window's question hangs below the header");
+        Assert.IsTrue(gap >= 6 && gap <= 14, "the window's question hangs at the right, under the caption buttons");
+        Rect yes = Dip(app.Get("ConfirmYesButton").Current.BoundingRectangle, scale);
+        Rect cancel = Dip(app.Get("ConfirmCancelButton").Current.BoundingRectangle, scale);
         Assert.IsTrue(yes.Right <= cancel.Left, "the action comes before Cancel");
     }
 
@@ -6436,7 +6447,7 @@ public sealed partial class AcceptanceTests
         {
             throw new TimeoutException(
                 $"{what}: no visible terminal; pills [{string.Join(" | ", app.PillNames())}], " +
-                $"status '{app.Text("StatusLine")}', confirm bar {app.IsShown("ConfirmCancelButton")}",
+                $"status '{app.Text("StatusLine")}', question card {app.IsShown("ConfirmCancelButton")}",
                 ex);
         }
     }
@@ -6599,8 +6610,9 @@ public sealed partial class AcceptanceTests
             // Tabs unmoved it would be the localhost tab.
             AppDriver.Click(app.Pills()[1]);
             await Task.Delay(200);
+            string middleTitle = app.PillTitle(1);
             AppDriver.Click(app.CloseTabButtons()[1]);
-            Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+            Assert.AreEqual($"close {middleTitle}?", await app.WaitConfirmAsync());
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the middle tab to close");
             Term shown = await VisibleTerminalAsync(app, "the tab after closing");
@@ -6656,10 +6668,11 @@ public sealed partial class AcceptanceTests
                             Note($"the mid-drag close: the posted drag did not reach the app (attempt {attempt} of 3)");
                         }
 
+                        string draggedTitle = app.PillTitle(2);
                         AppDriver.Click(app.CloseTabButtons()[2]);
                         if (app.IsShown("ConfirmCancelButton"))
                         {
-                            Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+                            Assert.AreEqual($"close {draggedTitle}?", await app.WaitConfirmAsync());
                             app.ConfirmYes();
                         }
 
@@ -6721,13 +6734,14 @@ public sealed partial class AcceptanceTests
     }
 
     /// <summary>
-    /// A tab's close question is placed so the × that was clicked lies over
-    /// its text, never over Close or Cancel; near the bar's right end the
-    /// whole row sits left of the × instead. The window's own question stays
-    /// by the caption buttons (DESIGNGUIDE 7.10). Needs the fixture.
+    /// A tab's question hangs in the card under that pill and names the tab;
+    /// every pill stays visible, the card is below the header and inside the
+    /// window, the clicked × is not inside it, and it follows the window. The
+    /// window's own question hangs at the right, under the caption buttons
+    /// (DESIGNGUIDE 7.10). Needs the fixture.
     /// </summary>
     [TestMethod]
-    public async Task The_close_question_sits_by_its_pill()
+    public async Task A_tab_question_hangs_under_its_pill_and_names_it()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("sshtest at the fixture", "sshtest", "key", Out("client_ed25519")));
         await using AppDriver app = await StartAsync(args: [.. Enumerable.Repeat("sshtest at the fixture", 6)]);
@@ -6739,79 +6753,74 @@ public sealed partial class AcceptanceTests
             "six connected tabs");
 
         double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
-        AutomationElement[] pills = app.Pills();
-        double windowLeft = app.Window.Current.BoundingRectangle.Left / scale;
-        double lastLeft = pills[^1].Current.BoundingRectangle.Left / scale;
+        Rect window = app.Window.Current.BoundingRectangle;
+        double windowLeft = window.Left / scale;
+        double windowRight = window.Right / scale;
+        double headerBottom = app.Get("MinimizeButton").Current.BoundingRectangle.Bottom / scale;
 
-        // The left-most pill: the clicked × lies over the question's text, so
-        // it is over neither button, and the answer stays inside the bar.
-        Rect leftX = Dip(app.CloseTabButtons()[0].Current.BoundingRectangle, scale);
-        double leftMid = leftX.Left + (leftX.Width / 2);
-        double leftY = leftX.Top + (leftX.Height / 2);
+        // The left-most pill: the card hangs under it, names it, and leaves
+        // every pill visible; the × that was clicked is not in the card.
+        string title = app.PillTitle(0);
+        Rect pill = Dip(app.Pills()[0].Current.BoundingRectangle, scale);
+        Rect close = Dip(app.CloseTabButtons()[0].Current.BoundingRectangle, scale);
         AppDriver.Click(app.CloseTabButtons()[0]);
-        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+        Assert.AreEqual($"close {title}?", await app.WaitConfirmAsync());
+        Assert.IsTrue(app.Pills().All(shown => !shown.Current.IsOffscreen), "every pill stays visible while the question is up");
+        Rect card = Card(app);
+        Assert.IsTrue(card.Top >= headerBottom, "the card hangs below the header");
+        Assert.IsFalse(card.Contains(close.Left + (close.Width / 2), close.Top + (close.Height / 2)), "the clicked × is not inside the card");
+        Assert.IsTrue(card.Left >= windowLeft && card.Right <= windowRight, "the card stays inside the window");
+        Assert.IsTrue(Math.Abs(card.Left - pill.Left) <= 4, "the card starts under its pill");
 
-        // A Grid has no UI Automation peer, so the bar's right edge is read
-        // where it ends, at the caption area's left edge.
-        double barRight = app.Get("MinimizeButton").Current.BoundingRectangle.Left / scale;
-        Rect text = Dip(app.Get("ConfirmText").Current.BoundingRectangle, scale);
-        Rect close = Dip(app.Get("ConfirmYesButton").Current.BoundingRectangle, scale);
-        Rect cancel = Dip(app.Get("ConfirmCancelButton").Current.BoundingRectangle, scale);
-        Assert.IsFalse(Contains(close, leftMid, leftY), "the clicked × is not under Close");
-        Assert.IsFalse(Contains(cancel, leftMid, leftY), "the clicked × is not under Cancel");
-        Assert.IsTrue(text.Left >= windowLeft && cancel.Right <= barRight, "the question stays inside the header");
-        Assert.IsTrue(Contains(text, leftMid, leftY), "the clicked × lies over the question's text");
-        Assert.IsTrue(close.Right <= cancel.Left, "the action comes before Cancel");
-        double width = cancel.Right - text.Left;
+        // It follows the window: moving the window moves the card with its pill.
+        app.Move(window.Left + 120, window.Top + 60);
+        await AppDriver.WaitAsync(() => Math.Abs(Card(app).Left - card.Left) > 1, Short, "the card to follow the window");
+        window = app.Window.Current.BoundingRectangle;
+        windowLeft = window.Left / scale;
+        windowRight = window.Right / scale;
+        Rect movedPill = Dip(app.Pills()[0].Current.BoundingRectangle, scale);
+        Assert.IsTrue(Math.Abs(Card(app).Left - movedPill.Left) <= 4, "the card follows the window");
 
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the question gone after Cancel");
         Assert.AreEqual(6, app.Pills().Length, "Cancel keeps the tab");
 
-        // The right-most pill: centred over its × the row would run past the
-        // bar, so the whole row sits left of the × instead.
-        // Setup: unpushed, the question would run at least 30 DIP past the
-        // bar, so a missing push fails clearly, not by a pixel of rounding.
-        double overrun = lastLeft + width - (barRight - 10);
-        Assert.IsTrue(overrun >= 30, $"setup: the right-most pill needs a push of only {overrun:0} DIP; open more tabs");
-        Rect rightX = Dip(app.CloseTabButtons()[^1].Current.BoundingRectangle, scale);
-        double rightMid = rightX.Left + (rightX.Width / 2);
-        double rightY = rightX.Top + (rightX.Height / 2);
-        AppDriver.Click(app.CloseTabButtons()[^1]);
-        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
-        text = Dip(app.Get("ConfirmText").Current.BoundingRectangle, scale);
-        close = Dip(app.Get("ConfirmYesButton").Current.BoundingRectangle, scale);
-        cancel = Dip(app.Get("ConfirmCancelButton").Current.BoundingRectangle, scale);
-        Assert.IsFalse(Contains(close, rightMid, rightY), "the clicked × is not under Close");
-        Assert.IsFalse(Contains(cancel, rightMid, rightY), "the clicked × is not under Cancel");
-        Assert.IsTrue(text.Left >= windowLeft && cancel.Right <= barRight, "the question stays inside the header");
-        Assert.IsTrue(cancel.Right <= rightX.Left - 4, "near the right end the row ends left of the ×");
+        // The right-most pill: its card is pushed left to stay in the window.
+        int last = app.Pills().Length - 1;
+        string lastTitle = app.PillTitle(last);
+        Rect lastX = Dip(app.CloseTabButtons()[last].Current.BoundingRectangle, scale);
+        AppDriver.Click(app.CloseTabButtons()[last]);
+        Assert.AreEqual($"close {lastTitle}?", await app.WaitConfirmAsync());
+        Assert.IsTrue(app.Pills().All(shown => !shown.Current.IsOffscreen), "every pill stays visible while the question is up");
+        card = Card(app);
+        Assert.IsTrue(card.Top >= headerBottom, "the card hangs below the header");
+        Assert.IsFalse(card.Contains(lastX.Left + (lastX.Width / 2), lastX.Top + (lastX.Height / 2)), "the clicked × is not inside the card");
+        Assert.IsTrue(card.Left >= windowLeft && card.Right <= windowRight, "the card stays inside the window");
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the question gone after Cancel");
 
-        // The keyboard close (Ctrl+Shift+W) asks by the active tab's × too.
+        // The keyboard close (Ctrl+Shift+W) asks for the active tab's card.
         AppDriver.Click(app.Pills()[2]);
         await AppDriver.WaitAsync(() => app.Pills()[2].Current.ItemStatus == "on", Short, "the third tab selected");
+        string chordTitle = app.PillTitle(2);
+        Rect chordPill = Dip(app.Pills()[2].Current.BoundingRectangle, scale);
         Rect chordX = Dip(app.CloseTabButtons()[2].Current.BoundingRectangle, scale);
-        double chordMid = chordX.Left + (chordX.Width / 2);
-        double chordY = chordX.Top + (chordX.Height / 2);
         await app.ChordAsync(0x57, ctrl: true, shift: true);
-        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
-        text = Dip(app.Get("ConfirmText").Current.BoundingRectangle, scale);
-        close = Dip(app.Get("ConfirmYesButton").Current.BoundingRectangle, scale);
-        cancel = Dip(app.Get("ConfirmCancelButton").Current.BoundingRectangle, scale);
-        Assert.IsFalse(Contains(close, chordMid, chordY), "the clicked × is not under Close");
-        Assert.IsFalse(Contains(cancel, chordMid, chordY), "the clicked × is not under Cancel");
-        Assert.IsTrue(text.Left >= windowLeft && cancel.Right <= barRight, "the question stays inside the header");
-        Assert.IsTrue(Contains(text, chordMid, chordY), "the clicked × lies over the question's text");
+        Assert.AreEqual($"close {chordTitle}?", await app.WaitConfirmAsync());
+        Assert.IsTrue(app.Pills().All(shown => !shown.Current.IsOffscreen), "every pill stays visible while the question is up");
+        card = Card(app);
+        Assert.IsTrue(card.Top >= headerBottom, "the card hangs below the header");
+        Assert.IsFalse(card.Contains(chordX.Left + (chordX.Width / 2), chordX.Top + (chordX.Height / 2)), "the clicked × is not inside the card");
+        Assert.IsTrue(card.Left >= windowLeft && card.Right <= windowRight, "the card stays inside the window");
+        Assert.IsTrue(Math.Abs(card.Left - chordPill.Left) <= 4, "the card starts under its pill");
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the question gone after Cancel");
         Assert.AreEqual(6, app.Pills().Length, "Cancel keeps the tab");
 
-        // The window's own question stays at the right end, by the caption buttons.
+        // The window's own question hangs at the right, under the caption buttons.
         app.Close();
         Assert.AreEqual("6 sessions open · close all?", await app.WaitConfirmAsync());
-        AssertQuestionSitsByTheCaptionButtons(app);
+        AssertQuestionHangsUnderTheCaptionButtons(app);
         app.ConfirmCancel();
     }
 
@@ -6819,71 +6828,16 @@ public sealed partial class AcceptanceTests
     private static Rect Dip(Rect physical, double scale) =>
         new(physical.Left / scale, physical.Top / scale, physical.Width / scale, physical.Height / scale);
 
-    /// <summary>True when the DIP point lies inside the DIP bounds.</summary>
-    private static bool Contains(Rect bounds, double x, double y) =>
-        x >= bounds.Left && x <= bounds.Right && y >= bounds.Top && y <= bounds.Bottom;
-
-    /// <summary>
-    /// A fast double click on a pill's × opens the close question and does
-    /// nothing else: for the system double-click time after it appears the
-    /// bar ignores presses, so the second click answers no question, closes
-    /// no tab and does not maximize the window. A slow answer still works.
-    /// Posted mouse input; Inconclusive when the desktop is locked or does
-    /// not route a posted press (ACCEPTANCE.md, By hand).
-    /// </summary>
-    [TestMethod]
-    public async Task A_fast_double_click_on_a_pills_close_only_asks()
+    /// <summary>The question card in DIP: the union of its controls and the card's 10 DIP padding.</summary>
+    private static Rect Card(AppDriver app)
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("new", "sshtest", "key", Out("client_ed25519")));
-        await using AppDriver app = await StartAsync(args: [.. Enumerable.Repeat("new", 3)]);
-        app.Resize(900, 520);
-        await AppDriver.WaitAsync(
-            () => app.Pills() is { Length: 3 } pills &&
-                pills.All(pill => pill.Current.ItemStatus is "on" or "off" or "off · new output" && HasActivityMark(pill)),
-            TimeSpan.FromSeconds(20),
-            "three connected tabs");
-        if (AppDriver.DesktopIsLocked())
-        {
-            Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; double-click × by hand (ACCEPTANCE.md)");
-        }
-
-        IntPtr main = new(app.Window.Current.NativeWindowHandle);
-        await AppDriver.PostDoubleClickAsync(main, app.CloseTabButtons()[0]);
-
-        // The drag tests' other environment: the session is active but WPF
-        // never routes the posted press, so no question appears. That is not
-        // a product failure (ACCEPTANCE.md: a posted press that never starts
-        // is skipped, with the reason).
-        try
-        {
-            await AppDriver.WaitAsync(() => app.IsShown("ConfirmCancelButton"), TimeSpan.FromSeconds(10), "the question in the header");
-        }
-        catch (TimeoutException ex)
-        {
-            Assert.Inconclusive(
-                $"the posted double click never opened the question ({ex.Message}); the desktop does not take posted mouse input; double-click × by hand (ACCEPTANCE.md)");
-        }
-
-        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
-
-        // A negative window: the second press was swallowed, so it must not
-        // have answered the question either way.
-        await Task.Delay(500);
-        Assert.AreEqual(3, app.Pills().Length, "the second press did not close the tab");
-        Assert.IsTrue(app.IsShown("ConfirmCancelButton"), "the question is still up");
-        Assert.IsFalse(IsMaximized(app), "the second press did not maximize the window");
-
-        // A slow answer is a real answer: after the double-click time, a
-        // press on Cancel acts.
-        await Task.Delay((int)GetDoubleClickTime());
-        AppDriver.Click(app.Get("ConfirmCancelButton"));
-        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the question gone after Cancel");
-        Assert.AreEqual(3, app.Pills().Length, "Cancel keeps the tab");
+        double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+        Rect text = Dip(app.Get("ConfirmText").Current.BoundingRectangle, scale);
+        Rect yes = Dip(app.Get("ConfirmYesButton").Current.BoundingRectangle, scale);
+        Rect cancel = Dip(app.Get("ConfirmCancelButton").Current.BoundingRectangle, scale);
+        Rect controls = Rect.Union(Rect.Union(text, yes), cancel);
+        return new Rect(controls.Left - 10, controls.Top - 10, controls.Width + 20, controls.Height + 20);
     }
-
-    private static bool IsMaximized(AppDriver app) =>
-        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState ==
-        WindowVisualState.Maximized;
 
     private static async Task ActivePillOnScreenAsync(AppDriver app, int pills, int index = -1)
     {
@@ -7719,8 +7673,9 @@ public sealed partial class AcceptanceTests
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Escape dismisses the notice");
 
+        string rdpTitle = app.PillTitle(0);
         AppDriver.Click(app.CloseTabButtons()[0]);
-        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+        Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.IsShown("EmptyNewConnection"), Short, "the empty state after the last tab");
 
@@ -7890,8 +7845,9 @@ public sealed partial class AcceptanceTests
         // Closing the only, connected tab asks, then leaves a fresh tab: the
         // app stays up (PLAN.md 7).
         Assert.AreEqual(1, app.Pills().Length);
+        string rdpTitle = app.PillTitle(0);
         AppDriver.Click(app.CloseTabButtons()[0]);
-        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+        Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.IsShown("EmptyNewConnection") && app.Pills().Length == 0, Short, "the empty state after the last tab");
         Assert.IsFalse(app.HasExited, "the app is still up");
@@ -8044,8 +8000,9 @@ public sealed partial class AcceptanceTests
         }
 
         // Closing the connected tab leaves the app up in its empty state.
+        string rdpTitle = app.PillTitle(0);
         AppDriver.Click(app.CloseTabButtons()[0]);
-        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+        Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the rdp tab closed");
         Assert.IsFalse(app.HasExited, "the app is still up");
@@ -8441,8 +8398,9 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(IsPortOpen(tunnelPort), "the tunnel is listening while the tab is open");
 
         // Closing the rdp tab closes its tunnel; the empty state keeps the app up.
+        string rdpTitle = app.PillTitle(0);
         AppDriver.Click(app.CloseTabButtons()[0]);
-        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+        Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the rdp tab closed");
         for (int i = 0; i < 50 && IsPortOpen(tunnelPort); i++)
@@ -8480,10 +8438,11 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, relay.Accepted, "the same click cannot start a second tunnel");
 
         // The other tab keeps the app up. The connecting tab may not ask.
+        string rdpTitle = app.PillTitle(0);
         AppDriver.Click(app.CloseTabButtons()[0]);
         if (app.IsShown("ConfirmCancelButton"))
         {
-            Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+            Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
             app.ConfirmYes();
         }
 
