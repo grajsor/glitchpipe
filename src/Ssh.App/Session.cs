@@ -252,6 +252,12 @@ public sealed partial class Session : IAsyncDisposable
     /// <summary>The password the server accepted; null when none was used.</summary>
     public string? PasswordUsed { get; private set; }
 
+    /// <summary>The passphrase that opened the jump host's key; kept in memory, never stored.</summary>
+    public string? JumpPassphraseUsed { get; private set; }
+
+    /// <summary>The password the jump host accepted; null when none was used.</summary>
+    public string? JumpPasswordUsed { get; private set; }
+
     public uint Columns { get; private set; } = 120;
 
     public uint Rows { get; private set; } = 40;
@@ -828,6 +834,8 @@ public sealed partial class Session : IAsyncDisposable
         _lastError = null;
         PassphraseUsed = null;
         PasswordUsed = null;
+        JumpPassphraseUsed = null;
+        JumpPasswordUsed = null;
         _handlerFailed = false;
         _writerFailed = false;
         ColorTermAdvertised = false;
@@ -1384,9 +1392,11 @@ public sealed partial class Session : IAsyncDisposable
         (string jumpUser, string jumpHost, int jumpPort) = ParseTarget(jump.Target);
         try
         {
-            (_jumpClient, _, _jumpKeys, _, _) = await ConnectClientAsync(
+            (_jumpClient, _, _jumpKeys, string? jumpPassphrase, string? jumpPassword) = await ConnectClientAsync(
                 jumpUser, jumpHost, jumpPort, jumpHost, jumpPort, jump.Auth, knownHosts, askHostKey, proxy, cancellationToken)
                 .ConfigureAwait(false);
+            JumpPassphraseUsed = jumpPassphrase;
+            JumpPasswordUsed = jumpPassword;
             var tunnel = new ForwardedPortLocal("127.0.0.1", 0, host, (uint)port);
             tunnel.Exception += (_, _) => { };
             _jumpClient.AddForwardedPort(tunnel);
@@ -1405,7 +1415,12 @@ public sealed partial class Session : IAsyncDisposable
             string message = ex.KeyPath is { Length: > 0 } encrypted
                 ? $"its key {DisplayKey(encrypted)} is encrypted, and a jump host cannot ask for the passphrase"
                 : ex.Message;
-            throw new SshConnectException($"jump host {jump.Name}: {message}", ex) { Retryable = ex.Retryable };
+            throw new SshConnectException($"jump host {jump.Name}: {message}", ex)
+            {
+                Retryable = ex.Retryable,
+                Cancelled = ex.Cancelled,
+                PasswordAllowed = ex.PasswordAllowed,
+            };
         }
         catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException)
         {

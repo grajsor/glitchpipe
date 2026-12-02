@@ -6141,6 +6141,112 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("hop", inner.GetProperty("jump").GetString());
     }
 
+    /// <summary><c>hop</c> asks for its password; <c>inner</c> is a key session through it.</summary>
+    private void SeedPasswordJump()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222) + KnownHostLine(2223));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "hop", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "password", "terminal": "xterm-256color" },
+              { "name": "inner", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2223, "user": "sshtest",
+                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "jump": "hop" } ] }
+            """);
+    }
+
+    [TestMethod]
+    public async Task A_jump_host_asks_its_password_in_the_terminal()
+    {
+        SeedPasswordJump();
+        await using AppDriver app = await StartAsync();
+        await OpenSavedSessionAsync(app, "inner");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.");
+        await term.WaitForAsync("Password:");
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the connection through the jump");
+        StringAssert.Contains(app.Text("StatusLine"), " · via jump hop");
+        Assert.IsFalse(term.Text().Contains(Password, StringComparison.Ordinal), "the jump password is not in the scrollback");
+        await Task.Delay(500); // negative window: the jump's password is never offered for saving
+        Assert.IsFalse(app.IsShown("SaveOfferSave"), "the jump password is never offered for saving");
+    }
+
+    [TestMethod]
+    public async Task A_wrong_jump_password_asks_again_and_three_end_the_tab()
+    {
+        SeedPasswordJump();
+        int offset = FixtureHost.ReadLog("kbd.log").Length;
+        await using AppDriver app = await StartAsync();
+        await OpenSavedSessionAsync(app, "inner");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:");
+        int prompts = Occurrences(term.Text(), "Password:");
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            await term.TypeAsync("definitely-wrong");
+            await term.EnterAsync();
+            if (attempt < 2)
+            {
+                await AppDriver.WaitAsync(
+                    () => Occurrences(term.Text(), "Password:") > prompts, Short, "the next password prompt");
+                prompts = Occurrences(term.Text(), "Password:");
+                StringAssert.Contains(term.Text(), "Access denied");
+            }
+        }
+
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab");
+        StringAssert.Contains(app.Text("StatusLine"), "disconnected · login failed");
+        Assert.IsFalse(
+            FixtureHost.ReadLog("kbd.log")[offset..].Contains("Connection from", StringComparison.Ordinal),
+            "the target is never contacted");
+    }
+
+    [TestMethod]
+    public async Task Escape_at_the_jump_hosts_question_ends_the_tab()
+    {
+        SeedPasswordJump();
+        await using AppDriver app = await StartAsync();
+        await OpenSavedSessionAsync(app, "inner");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:");
+        await term.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's Reconnect");
+        StringAssert.Contains(term.Text(), "^C");
+        Assert.AreEqual(1, Occurrences(term.Text(), "Password:"), "only the jump host asked");
+        Assert.IsFalse(term.Text().Contains("Accept and save?", StringComparison.Ordinal), "no target question was printed");
+        StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · login cancelled");
+    }
+
+    [TestMethod]
+    public async Task Duplicate_reuses_the_jump_password()
+    {
+        SeedPasswordJump();
+        await using AppDriver app = await StartAsync();
+        await OpenSavedSessionAsync(app, "inner");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:");
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the first connection");
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
+        Term copyTerm = await app.ActiveTerminalAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the copy connects");
+        Assert.IsFalse(copyTerm.Text().Contains("Password:", StringComparison.Ordinal), "the copy does not ask for the jump password");
+    }
+
     [TestMethod]
     public async Task The_agent_logs_in_without_a_key_file_or_password()
     {

@@ -483,7 +483,8 @@ positional targets on the command line, the startup sessions are skipped**
 - **Typed secrets are not kept:** a session that needed a typed password or
   passphrase ends in the tab with `Reconnect`; `r` or Reconnect asks again in
   that terminal (`Enter passphrase for …`, or the login lines), whatever the
-  session was connected from. A typed proxy password asks
+  session was connected from. A typed jump-host password or passphrase counts
+  the same way. A typed proxy password asks
   `Password for proxy …` there. Key, Kerberos and saved-password sessions
   retry on their own.
 
@@ -518,15 +519,19 @@ target, never the tunnel's `127.0.0.1` port.
 
 - **One hop.** The jump session's own jump host, proxy and advanced options
   are not used; its target, user and auth are.
-- **It must connect without asking,** because nothing can ask on the way: a
-  key without a passphrase, the agent, Kerberos, or a saved password. Otherwise the
-  message says which (`jump host hop needs a saved password (or key or
-  kerberos auth)`, `jump host hop: its key … is encrypted, and a jump host
-  cannot ask for the passphrase`). Unknown host keys still ask, one question
-  per host, in the tab's terminal (an RDP tab's jump host asks in its RDP
-  dialog). The jump host's own auth has no keyboard-interactive asker: a further
-  hidden prompt there fails with
-  `keyboard-interactive needs an answer only the window can ask`.
+- **The jump host's own login asks in the tab,** before the target's: its
+  lines come first, with its own host, in the terminal for an SSH target (and
+  in the RDP dialog for an RDP target). A key without a passphrase, the agent,
+  Kerberos or a saved password connects without asking. A typed password is
+  asked as `Please enter login information for <jump host>.` / `Username:
+  <jump user>` / `Password:`; a refused one says `Access denied` and asks
+  again, and three end the tab as `disconnected · login failed`. A passphrase
+  is asked as `Enter passphrase for <comment>:`. Escape/Ctrl+C ends the tab as
+  a cancelled login. The jump's password is never offered for saving (its
+  session editor saves it). Unknown host keys still ask, one question per
+  host, in the tab's terminal (an RDP tab's jump host asks in its RDP
+  dialog). The jump host's own keyboard-interactive prompts are asked in the
+  terminal too.
 - **Messages name the hop:** `jump host hop: authentication failed: …` (not
   retried), `jump host hop could not reach [db]:22: …` (retried, like an
   unreachable server).

@@ -25,7 +25,13 @@ namespace Ssh.App;
 /// What a duplicated SSH tab reuses for its first connect: the target and the
 /// passphrase or password that logged its original on. Held in memory only.
 /// </summary>
-public sealed record LoginReuse(string Target, string? Passphrase, string? Password);
+public sealed record LoginReuse(
+    string Target,
+    string? Passphrase,
+    string? Password,
+    string? JumpTarget = null,
+    string? JumpPassphrase = null,
+    string? JumpPassword = null);
 
 /// <summary>
 /// Mouse messages the app posts itself: <c>PostPick</c>'s synthetic
@@ -2488,6 +2494,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         bool loginHeaderShown = false;
         bool usernameShown = false;
         bool passwordAsked = false;
+        bool jumpTypedPassword = false;
+        bool jumpTypedPassphrase = false;
         FocusTerminal();
 
         if (askProxyInTerminal)
@@ -2538,6 +2546,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
         }
 
+        if (pendingReuse is { } jumpReuse && jump is not null &&
+            jumpReuse.JumpTarget is { Length: > 0 } reusedJumpTarget &&
+            string.Equals(reusedJumpTarget, jump.Target, StringComparison.OrdinalIgnoreCase))
+        {
+            // A duplicate reuses the jump's typed secret too (spec goal 11).
+            if (jumpReuse.JumpPassphrase is { Length: > 0 } reusedJumpPassphrase && jump.Auth.Kind == AuthKind.Key)
+            {
+                jump.Auth.Passphrase = reusedJumpPassphrase;
+            }
+
+            if (jumpReuse.JumpPassword is { Length: > 0 } reusedJumpPassword && jump.Auth.Kind == AuthKind.Password)
+            {
+                jump.Auth.Password = reusedJumpPassword;
+            }
+        }
+
         if (!_connectFromForm && auth.Kind == AuthKind.Password &&
             !string.IsNullOrEmpty(auth.Password) && !reusedPassword)
         {
@@ -2585,6 +2609,51 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
                 return AskLogin(question, hidden: true, cancellationToken);
             };
+        }
+
+        if (jump is not null)
+        {
+            // The jump host is a saved session too: its own login asks in this
+            // terminal first, before the target's (PLAN.md 3.9, spec goal 2).
+            // It has no form of its own, so this is set for a form connect as
+            // well; a saved password is used without asking.
+            (string jumpLoginUser, string jumpLoginHost, _) = Session.ParseTarget(jump.Target);
+            bool jumpHeaderShown = false;
+            bool jumpUserShown = false;
+            void ShowJumpHeader()
+            {
+                if (!jumpHeaderShown)
+                {
+                    _bridge.Show($"Please enter login information for {jumpLoginHost}.\r\n");
+                    jumpHeaderShown = true;
+                }
+
+                if (!jumpUserShown && jumpLoginUser.Length > 0)
+                {
+                    _bridge.Show($"Username: {jumpLoginUser}\r\n");
+                    jumpUserShown = true;
+                }
+            }
+
+            jump.Auth.AskPassphrase = (name, attempt) =>
+            {
+                jumpTypedPassphrase = true;
+                return AskLogin(
+                    attempt == 0
+                        ? $"Enter passphrase for {name}: "
+                        : $"Bad passphrase, try again for {name}: ",
+                    hidden: true,
+                    cancellationToken);
+            };
+            jump.Auth.AskPassword = attempt =>
+            {
+                jumpTypedPassword = true;
+                ShowJumpHeader();
+                return AskLogin(attempt == 0 ? "Password: " : "Access denied\r\nPassword: ", hidden: true, cancellationToken);
+            };
+            jump.Auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
+            jump.Auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
+            jump.Auth.ShowLoginText = text => _bridge.Show(text.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n");
         }
 
         auth.ProxyPassword = proxyPassword;
@@ -2655,13 +2724,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return false;
             }
 
-            if (!_connectFromForm && (auth.Kind == AuthKind.Password || passwordAsked) &&
-                ex.Message.StartsWith("authentication failed", StringComparison.Ordinal) &&
+            if (!_connectFromForm &&
+                (auth.Kind == AuthKind.Password || passwordAsked || jump is not null) &&
+                ex.Message.Contains("authentication failed", StringComparison.Ordinal) &&
                 !ex.Message.Contains("no answer within", StringComparison.Ordinal))
             {
                 // Three refused passwords (or the server's own limit) end the
-                // tab, including a refused key's password fallback. A question
-                // that timed out keeps its own message on the status line.
+                // tab, including a refused key's password fallback and a jump
+                // host's refused login. A question that timed out keeps its own
+                // message on the status line.
                 ShowEnded("login failed", "failed", BadBrush);
                 return false;
             }
@@ -2769,13 +2840,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ? TypedSecretKind.Passphrase
             : session.PasswordUsed is not null && (passwordAsked || !_usedSavedPassword)
                 ? TypedSecretKind.Password
+                : jumpTypedPassphrase ? TypedSecretKind.Passphrase
+                : jumpTypedPassword ? TypedSecretKind.Password
                 : typedProxyPassword ? TypedSecretKind.ProxyPassword : TypedSecretKind.None;
         ShowSaveOfferIfNeeded(session, passwordAsked);
-        _loginReuse = session.PassphraseUsed is not null || session.PasswordUsed is not null
+        _loginReuse = session.PassphraseUsed is not null || session.PasswordUsed is not null ||
+                      session.JumpPassphraseUsed is not null || session.JumpPasswordUsed is not null
             ? new LoginReuse(
                 SavedSession.TargetOf(session.User, session.Host, session.Port),
                 session.PassphraseUsed,
-                session.PasswordUsed)
+                session.PasswordUsed,
+                jump?.Target,
+                session.JumpPassphraseUsed,
+                session.JumpPasswordUsed)
             : null;
         ProxyPasswordField.Clear();
         return true;
