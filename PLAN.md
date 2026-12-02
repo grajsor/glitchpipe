@@ -174,6 +174,12 @@ takes leaves it.
   kept for a reconnect (3.7). A hidden terminal question never echoes, logs,
   traces or puts its answer in the scrollback, and keys typed while one is
   open are not in the key trace.
+- A password typed in a tab's terminal is offered for saving on its status
+  line after the login: `save the password for user@host?` with **Save** and
+  **Not now**. Save writes it to Credential Manager under the existing target
+  (replacing an older saved one); Not now leaves it unsaved. It stays until
+  the tab ends or reconnects, and it is never offered for a passphrase, a
+  proxy password or a password that came from the form or was already saved.
 - A paste is filtered like Windows Terminal: every C0/C1 control and DEL
   except tab, CR and LF is removed and LF becomes CR, so pasted text cannot
   carry an escape or a bracketed-paste marker.

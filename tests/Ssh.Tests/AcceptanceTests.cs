@@ -3221,12 +3221,13 @@ public sealed partial class AcceptanceTests
         await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the encrypted key logs in");
         Assert.IsFalse(term.Text().Contains("fixture-passphrase", StringComparison.Ordinal), "the passphrase is not in the scrollback");
+        await Task.Delay(500); // negative window: a passphrase must never bring the save offer
         Assert.IsFalse(app.IsShown("SaveOfferSave"), "a passphrase is never offered for saving");
         Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "a passphrase is never stored");
     }
 
     [TestMethod]
-    public async Task The_bar_saves_a_password_only_after_it_logs_in()
+    public async Task The_save_offer_saves_only_after_a_login()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
@@ -3234,24 +3235,33 @@ public sealed partial class AcceptanceTests
         await app.OpenSavedAsync("pw");
         Term term = await app.ActiveTerminalAsync();
         await term.WaitForAsync("Password:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
-        // Task 5: the save offer
-        // await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the save offer");
         await term.TypeAsync("definitely-wrong");
         await term.EnterAsync();
         await term.WaitForAsync("Access denied\nPassword:", Short);
+        Assert.IsFalse(app.IsShown("SaveOfferSave"), "no offer before a login");
         Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "a refused password stores nothing");
 
         await term.TypeAsync(Password);
         await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the right password");
-        // Task 5: the save offer
-        // Assert.AreEqual(Password, app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "the offer saves after the login");
+        await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the save offer");
+        Assert.AreEqual($"save the password for sshtest@{FixtureHost.Address}?", app.Text("SaveOfferText"));
+        Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "nothing saved before Save");
+        Assert.AreEqual(term.Hwnd, app.FocusedHwnd(), "the terminal keeps the keyboard");
 
-        // Task 5: the save offer
-        // await app.OpenSavedAsync("pw");
-        // await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the second tab");
-        // await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the saved password reconnects");
+        Rect window = app.Window.Current.BoundingRectangle;
+        Rect status = app.Find("StatusLine")!.Current.BoundingRectangle;
+        Rect save = app.Find("SaveOfferSave")!.Current.BoundingRectangle;
+        Rect notNow = app.Find("SaveOfferNotNow")!.Current.BoundingRectangle;
+        Assert.IsTrue(window.Contains(save) && window.Contains(notNow), "the save button sits inside the tab's status bar");
+        Assert.IsTrue(save.Left >= status.Right, "the offer sits right of the status text, inside the bar");
+        Assert.IsTrue(
+            Math.Abs(save.Top - status.Top) <= 8 && Math.Abs(save.Bottom - status.Bottom) <= 8,
+            "the offer sits on the status text's row");
+
+        app.Invoke("SaveOfferSave");
+        await AppDriver.WaitAsync(() => !app.IsShown("SaveOfferSave"), Short, "the offer after Save");
+        Assert.AreEqual(Password, app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "Save writes it");
     }
 
     [TestMethod]
@@ -3800,7 +3810,10 @@ public sealed partial class AcceptanceTests
         await term.TypeAsync(Password);
         await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the login");
-        Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "an unticked password is not stored");
+        await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the save offer");
+        app.Invoke("SaveOfferNotNow");
+        await AppDriver.WaitAsync(() => !app.IsShown("SaveOfferSave"), Short, "the offer after Not now");
+        Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "Not now saves nothing");
     }
 
     [TestMethod]
@@ -9241,6 +9254,10 @@ public sealed partial class AcceptanceTests
         await term.TypeAsync(Password);
         await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the right password connects");
+        await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the save offer after the typed password");
+        app.Invoke("SaveOfferSave");
+        await AppDriver.WaitAsync(() => !app.IsShown("SaveOfferSave"), Short, "the offer after Save");
+        Assert.AreEqual(Password, app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "Save replaces the refused saved password");
     }
 
     [TestMethod]

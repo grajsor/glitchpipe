@@ -171,6 +171,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool _awaitingReconnect;
     private TypedSecretKind _typedSecret;
     private SshConnectException? _retryFailure;
+    private string? _saveOfferTarget;
+    private string? _saveOfferPassword;
     private string _font = string.Empty;
     private int _fontSize;
 
@@ -1433,6 +1435,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void ShowEnded(string reason, string badge, Brush brush)
     {
         StopReconnect();
+        HideSaveOffer();
         _connectFromForm = false;
         _awaitingReconnect = true; // the status buttons (and r) may start again
         SetBadge(badge, brush);
@@ -2340,6 +2343,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             StopReconnect();
         }
 
+        HideSaveOffer();
+
         if (!TryFormTarget(out string target, out string targetError))
         {
             ShowMessage(targetError, "Bad");
@@ -2607,6 +2612,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         string loginUser = target.StartsWith('@') ? string.Empty : target[..target.IndexOf('@')];
         bool loginHeaderShown = false;
         bool usernameShown = false;
+        bool passwordAsked = false;
         FocusTerminal();
 
         if (askProxyInTerminal)
@@ -2662,6 +2668,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 cancellationToken);
             auth.AskPassword = attempt =>
             {
+                passwordAsked = true;
                 string question;
                 if (attempt == 0)
                 {
@@ -2860,9 +2867,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         // What a lost connection must ask for before it can retry (PLAN.md 3.7).
         _typedSecret = session.PassphraseUsed is not null
             ? TypedSecretKind.Passphrase
-            : session.PasswordUsed is not null && !_usedSavedPassword
+            : session.PasswordUsed is not null && (passwordAsked || !_usedSavedPassword)
                 ? TypedSecretKind.Password
                 : typedProxyPassword ? TypedSecretKind.ProxyPassword : TypedSecretKind.None;
+        ShowSaveOfferIfNeeded(session, passwordAsked);
         ProxyPasswordField.Clear();
         return true;
     }
@@ -2926,6 +2934,52 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             // The window is closing.
         }
     }
+
+    /// <summary>
+    /// A password typed in the terminal, for a session with a user, is
+    /// offered for Credential Manager on the status line. Never a passphrase,
+    /// a proxy password, a saved one or a form one.
+    /// </summary>
+    private void ShowSaveOfferIfNeeded(Session session, bool passwordAsked)
+    {
+        if (!passwordAsked || _connectFromForm ||
+            session.PasswordUsed is not { Length: > 0 } password ||
+            session.User.Length == 0)
+        {
+            return;
+        }
+
+        string target = SavedSession.TargetOf(session.User, session.Host, session.Port);
+        if (target.Length == 0)
+        {
+            return;
+        }
+
+        _saveOfferTarget = target;
+        _saveOfferPassword = password;
+        SaveOfferText.Text = $"save the password for {session.User}@{session.Host}?";
+        SaveOffer.Visibility = Visibility.Visible;
+        StatusLinks.Visibility = Visibility.Collapsed;
+    }
+
+    private void HideSaveOffer()
+    {
+        _saveOfferTarget = null;
+        _saveOfferPassword = null;
+        SaveOffer.Visibility = Visibility.Collapsed;
+    }
+
+    private void SaveOfferSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (_saveOfferTarget is { Length: > 0 } target && _saveOfferPassword is { Length: > 0 } secret)
+        {
+            SavedPasswords.Write(target, secret);
+        }
+
+        HideSaveOffer();
+    }
+
+    private void SaveOfferNotNow_Click(object sender, RoutedEventArgs e) => HideSaveOffer();
 
     /// <summary>
     /// Opens an rdp session in this tab. It uses the session's saved password;
@@ -4904,6 +4958,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// </summary>
     private void StartReconnect(string reason)
     {
+        HideSaveOffer();
         _awaitingReconnect = true;
         _connectFromForm = false;
         _lostAt = DateTime.UtcNow;
