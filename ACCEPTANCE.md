@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 173 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 190, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 174 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 191, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
