@@ -1506,10 +1506,17 @@ public sealed partial class Session : IAsyncDisposable
                     string? answer;
                     try
                     {
-                        if (!prompt.IsEchoed && !keyboardSecretUsed && lastPassword is not null)
+                        if (!prompt.IsEchoed && !keyboardSecretUsed)
                         {
                             keyboardSecretUsed = true;
-                            answer = lastPassword;
+                            answer = lastPassword ?? auth.Password;
+                            if (string.IsNullOrEmpty(answer) && auth.AskPassword is not null)
+                            {
+                                // The server asks keyboard-interactive without
+                                // offering "password": ask the one password in
+                                // the terminal, as ssh(1) would.
+                                answer = AnswerPassword(0);
+                            }
                         }
                         else
                         {

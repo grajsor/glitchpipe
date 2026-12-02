@@ -124,6 +124,13 @@ public partial class MainWindow : Window
                 return;
             }
 
+            // Keys typed at a hidden login question are secret: the trace
+            // records them only when no hidden question is open.
+            if (LoginPrompt.HiddenOpen > 0)
+            {
+                return;
+            }
+
             AppendKeyTrace(path, $"key=0x{(long)msg.wParam:X2} hwnd=0x{msg.hwnd:X} time={msg.time}");
         };
     }

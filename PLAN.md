@@ -66,8 +66,11 @@ The form's authentication `method` is one of:
   agent already holds is signed with by the agent, as ssh(1) does, and its
   passphrase is never asked (the match is by public key: the `.pub` beside
   the file, else the key file's clear header; only that key is offered, not
-  the agent's others; no agent costs no wait). Otherwise an encrypted key asks for
-  its passphrase in place, naming the file. A key path on a network share
+  the agent's others; no agent costs no wait). Otherwise an encrypted key asks
+  for its passphrase in the tab's terminal (`Enter passphrase for <name>: `,
+  hidden; `Bad passphrase, try again for <name>: ` after a wrong one, at most
+  three; Escape or Ctrl+C prints `^C` and ends the tab with Reconnect), where
+  `<name>` is the `.pub` comment else the file name. A key path on a network share
   (`\\server\…`, `//server/…`) asks in the header bar first:
   `the key is on a network share (…) · open it?`, Cancel the default; a
   device path (`\\?\`, `\\.\`) is refused with
@@ -92,28 +95,29 @@ The form's authentication `method` is one of:
   kind than asked (`ssh-rsa` for `rsa-sha2-512`) is refused, a malformed
   answer is a message, and `SSH_AUTH_SOCK` must be `\\.\pipe\` and a plain
   name.
-- **password:** answers the **first hidden prompt of a login**, once across
-  every keyboard-interactive request of that login; echoed prompts get an
-  empty answer. Every further hidden prompt is asked in the question card:
+- **password:** the password is asked when the server asks for it, on the
+  same connection and after the host-key check. A tab opened outside the
+  connection dialog asks in its own terminal: `Please enter login information
+  for <host>.`, then `Username: <user>` (printed) and `Password: ` (hidden).
+  With no user known, `Username: ` (echoed) is asked before the connection
+  opens. A saved password prints the three lines filled in (`Password: ` then
+  a newline, nothing shown) and the login goes on without waiting. A refused
+  password prints `Access denied` then `Password: ` again, up to three in
+  total or the server's own limit; then the tab ends
+  `disconnected · login failed` with `Reconnect` and `Edit Session…`. Escape
+  or Ctrl+C at a question prints `^C` and ends the tab the same way. The
+  asked password is never stored, and a reconnect asks again. The
+  keyboard-interactive fallback answers its first hidden prompt with the same
+  password; every further hidden prompt is asked in the question card:
   `<tab> asks: <prompt>`, with a hidden answer field, **Send**, the default
   (Enter); Cancel or Escape refuses the method
   (`authentication failed: keyboard-interactive was cancelled`); no answer
   within 120 s of the card showing it says `authentication failed: no answer
   within 120 s` (a prompt waiting behind another question has not started its
-  120 s). The
-  asked answer is never stored, and a reconnect asks again. If the tab was not
-  already in the form, a password or passphrase is asked in the **status
-  prompt bar** instead of the whole form: the target stays visible with `Edit
-  Session`, the bar has the label, a hidden field, `save password` only for a
-  password on a saved session with a user, and `Connect`; Enter connects,
-  Escape or `×` opens the connection dialog with `not connected`. A tab that asks in
-  the bar while it is in the background puts the cursor in the bar when it is
-  shown, and a bar that opens in a tab that is still being laid out takes the
-  cursor once the bar is. The password is
-  written to Credential Manager only when the tick is on **and that login
-  succeeded**; a passphrase never has the tick and is never stored. The form
-  keeps the question when Connect was pressed there, and the proxy password
-  stays in the form.
+  120 s). The connection dialog keeps every question when Connect was pressed
+  there. A proxy password is asked in the terminal before the login lines
+  (`Password for proxy <user>@<proxy>: `, hidden), or stays in the form when
+  Connect was pressed there.
 - **kerberos:** `gssapi-with-mic` (RFC 4462 section 3) with the Kerberos V5
   mechanism, through Windows SSPI: the logged-on user's ticket for
   `host/<host as typed>`. No GSSAPI key exchange (it would replace the
@@ -154,7 +158,7 @@ written; fkshh.4 bounds a forwarded channel's reads at 32 KiB, refuses a
 server channel with packet size 0, and runs forwarded channels on their own
 threads; fkshh.5 raises the server's open-failure reason for a direct-tcpip
 channel, so a forward can report a refused target), as package
-`SSH.NET 2026.0.1-fkshh.5`, the only source for SSH.NET
+`SSH.NET 2026.0.1-fkshh.6`, the only source for SSH.NET
 (`nuget.config`). The patch is written to be offered upstream; what upstream
 takes leaves it.
 
@@ -166,8 +170,10 @@ takes leaves it.
   for this Windows user (DPAPI). A proxy's password likewise, as
   `ssh:proxy:user@host:port`. Never in `sessions.json`, `recent.json`, a
   log, a message, an accessible name or the clipboard.
-- Password boxes are cleared after use. A typed password is not kept for a
-  reconnect (3.7).
+- Password boxes are cleared after use. A typed password or passphrase is not
+  kept for a reconnect (3.7). A hidden terminal question never echoes, logs,
+  traces or puts its answer in the scrollback, and keys typed while one is
+  open are not in the key trace.
 - A paste is filtered like Windows Terminal: every C0/C1 control and DEL
   except tab, CR and LF is removed and LF becomes CR, so pasted text cannot
   carry an escape or a bracketed-paste marker.
@@ -420,7 +426,7 @@ Command-line targets are opened the same way. A background terminal created
 without that preparation fails after 15 s with `terminal could not start` (measured
 2026-11-30 on master and the build VM: both background key tabs of a startup
 set ended `terminal could not start: The operation has timed out.`). A tab that needs the user (no saved password, a
-passphrase, an unknown host key, `login as`) asks in that tab and waits; the
+passphrase, an unknown host key, `login as`) asks in its terminal and waits; the
 others carry on. An unknown host key is still a modal message box, so those
 questions come one at a time. With none, the launcher drawer opens when saved
 sessions exist (else the connection dialog over the empty state). **With
@@ -454,11 +460,11 @@ positional targets on the command line, the startup sessions are skipped**
   retried automatically; a writer failure is retried only if the connection
   itself is gone.
 - **Typed secrets are not kept:** a session that needed a typed password or
-  passphrase ends in the tab with `Reconnect`; `r` or Reconnect asks in the
-  status bar (`password to reconnect` / `passphrase to reconnect`), whatever
-  the session was connected from. A typed proxy password opens the dialog with
-  `enter the proxy password to reconnect` (Advanced open). Key, Kerberos and
-  saved-password sessions retry on their own.
+  passphrase ends in the tab with `Reconnect`; `r` or Reconnect asks again in
+  that terminal (`Enter passphrase for …`, or the login lines), whatever the
+  session was connected from. A typed proxy password asks
+  `Password for proxy …` there. Key, Kerberos and saved-password sessions
+  retry on their own.
 
 ### 3.8 Proxy
 
