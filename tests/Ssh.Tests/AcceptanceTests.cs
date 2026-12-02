@@ -9370,7 +9370,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password connects");
         string log = FixtureHost.ReadLog("modern.log")[logOffset..];
         Assert.AreEqual(1, log.Split('\n').Count(line => line.Contains("Accepted password for sshtest", StringComparison.Ordinal)), "one accepted password on the key's connection");
-        Assert.AreEqual(1, log.Split('\n').Count(line => line.Contains("Connection from 127.0.0.1", StringComparison.Ordinal)), log);
+        Assert.AreEqual(1, log.Split('\n').Count(line => line.Contains("Connection from ", StringComparison.Ordinal)), $"one connection for the key and its password:\n{log}");
     }
     [TestMethod]
     public async Task Connect_form_key_field_lists_default_and_keys()
