@@ -436,13 +436,17 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 `connect at startup` is a session field. When the app starts, each such
 session opens in its own tab, in folder and name order: each tab is selected
 while its native terminal is prepared (a terminal created while its tab is in
-the background never gets WPF's `Loaded`), then the first tab is selected and
-all connections start concurrently, so a slow host does not hold the others.
+the background never gets WPF's `Loaded`), then the **right-most** tab is
+selected and all connections start concurrently, so a slow host does not hold
+the others. The right-most tab is active and has the keyboard whether or not
+it is asking; a tab on its left that is waiting for an answer says `asks` on
+its pill until it is shown.
 Command-line targets are opened the same way. A background terminal created
 without that preparation fails after 15 s with `terminal could not start` (measured
 2026-11-30 on master and the build VM: both background key tabs of a startup
 set ended `terminal could not start: The operation has timed out.`). A tab that needs the user (no saved password, a
-passphrase, an unknown host key, `login as`) asks in its terminal and waits; the
+passphrase, an unknown host key, `login as`, an RDP login) asks in its terminal
+or its RDP dialog and waits; the
 others carry on. An unknown SSH host key is asked in that tab's terminal; an
 RDP tab's jump host still uses a modal message box, so those questions come one
 at a time. With none, the launcher drawer opens when saved

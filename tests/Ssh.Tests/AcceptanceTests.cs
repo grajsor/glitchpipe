@@ -1925,6 +1925,13 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(20),
             "the three names");
 
+        // The right-most startup tab is active now; select the first one
+        // before the chord so its expected orders stay the same.
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(
+            () => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
+            Short,
+            "the first tab is active");
         Term first = await app.ActiveTerminalAsync();
         await first.MouseAsync(Term.WmLButtonDown, 20, 20, 1);
         await first.MouseAsync(Term.WmLButtonUp, 20, 20, 0);
@@ -6240,12 +6247,14 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "both startup tabs");
 
-        // Negative window: past the 15 s terminal deadline, before selecting the
-        // background tab (a selection would let its terminal load and hide the bug).
+        // The right-most tab is active now, so the first tab is the one in the
+        // background. Negative window: past the 15 s terminal deadline, before
+        // selecting the background tab (a selection would let its terminal load
+        // and hide the bug).
         var settle = Stopwatch.StartNew();
         while (settle.Elapsed < TimeSpan.FromSeconds(16))
         {
-            if (app.Pills()[1].Current.ItemStatus.Contains("failed", StringComparison.Ordinal))
+            if (app.Pills()[0].Current.ItemStatus.Contains("failed", StringComparison.Ordinal))
             {
                 break;
             }
@@ -6254,7 +6263,7 @@ public sealed partial class AcceptanceTests
         }
 
         Assert.IsFalse(
-            app.Pills()[1].Current.ItemStatus.Contains("failed", StringComparison.Ordinal),
+            app.Pills()[0].Current.ItemStatus.Contains("failed", StringComparison.Ordinal),
             "the background startup tab connects without being selected");
         foreach (AutomationElement pill in app.Pills())
         {
@@ -6265,6 +6274,59 @@ public sealed partial class AcceptanceTests
                 $"the tab '{pill.Current.Name}' connects");
         }
     }
+    [TestMethod]
+    public async Task Startup_makes_the_right_most_tab_active()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = true },
+                new { name = "c", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "three startup tabs");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(20),
+            "the right-most startup tab is active");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[1].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
+            Short,
+            "every waiting tab says asks");
+        Term c = await app.ActiveTerminalAsync();
+        Assert.AreEqual(c.Hwnd, app.FocusedHwnd(), "the right-most tab's terminal has the keyboard");
+    }
+
+    [TestMethod]
+    public async Task Startup_gives_the_keyboard_to_the_right_most_asking_tab()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "c", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = true },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 3 &&
+                  app.Pills()[2].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(20),
+            "the right-most asking tab says asks");
+        Term c = await app.ActiveTerminalAsync();
+        await c.WaitForAsync("Password:", Short);
+        Assert.AreEqual(c.Hwnd, app.FocusedHwnd(), "the asking right-most tab's terminal has the keyboard");
+    }
+
     [TestMethod]
     public async Task Startup_sessions_connect_in_their_own_tabs()
     {
@@ -6299,17 +6361,12 @@ public sealed partial class AcceptanceTests
                 () => app.Pills()[2].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
                 Short,
                 "the asking tab says asks");
-            // c-ask was not in the form, so its password is asked in the
-            // terminal, after the login header.
-            // The click moves the keyboard to c-ask's terminal; until it has,
-            // the OS focus is still the previous tab's terminal.
-            IntPtr focusBefore = app.FocusedHwnd();
-            AppDriver.Click(app.Pills()[2]);
+            // c-ask is the right-most startup tab, so it is active and its
+            // terminal already has the keyboard (goal 7).
             await AppDriver.WaitAsync(
-                () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal) &&
-                    app.FocusedHwnd() != focusBefore,
+                () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
                 Short,
-                "c-ask selected and its terminal given the keyboard");
+                "c-ask selected");
             Term ask = await app.ActiveTerminalAsync();
             await ask.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
             await ask.WaitForAsync("Username: sshtest", Short);
