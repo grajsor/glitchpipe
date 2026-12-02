@@ -1087,8 +1087,11 @@ public partial class MainWindow : Window
 
         int x = unchecked((short)((long)lParam & 0xFFFF));
         int y = unchecked((short)(((long)lParam >> 16) & 0xFFFF));
-        Point corner = ConfirmBar.PointToScreen(new Point(0, 0));
-        var bounds = new Rect(corner, new Size(ConfirmBar.ActualWidth, ConfirmBar.ActualHeight));
+        // Both corners through PointToScreen: lParam is in physical pixels,
+        // the bar's size in DIP.
+        var bounds = new Rect(
+            ConfirmBar.PointToScreen(new Point(0, 0)),
+            ConfirmBar.PointToScreen(new Point(ConfirmBar.ActualWidth, ConfirmBar.ActualHeight)));
         if (!bounds.Contains(x, y))
         {
             return IntPtr.Zero;
