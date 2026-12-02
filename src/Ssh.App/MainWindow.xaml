@@ -278,14 +278,18 @@
                      cannot draw on the native terminal window. Cancel is the default. -->
                 <Grid x:Name="ConfirmBar"
                       Grid.Column="2"
-                      Margin="14,0,0,0"
                       Panel.ZIndex="1"
                       Background="{StaticResource Panel}"
                       Visibility="Collapsed"
-                      shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <!-- At the right end, by the caption buttons: the window's × asks here,
-                         and its answer is a short move away, not across the header. -->
-                    <StackPanel Orientation="Horizontal"
+                      SizeChanged="ConfirmBar_SizeChanged"
+                      shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                      automation:AutomationProperties.AutomationId="ConfirmBar">
+                    <!-- The window's own close asks at the right end, by the caption
+                         buttons, so its answer is a short move away, not across the
+                         header. A tab's close question starts at that tab's pill
+                         instead (ShowAsk places the row there, pushed left to fit). -->
+                    <StackPanel x:Name="ConfirmRow"
+                                Orientation="Horizontal"
                                 HorizontalAlignment="Right"
                                 Margin="0,0,10,0"
                                 VerticalAlignment="Center">

@@ -37,6 +37,7 @@ public partial class MainWindow : Window
     private bool _openingOverlay;
     private string _announcedQuestion = string.Empty;
     private IInputElement? _focusBeforeAsk;
+    private SessionView? _confirmNear;
     private string _crashNoticed = string.Empty;
     private bool _rdpClipboardNoticed;
     private readonly IReadOnlyList<CommandTarget> _commandTargets;
@@ -766,7 +767,7 @@ public partial class MainWindow : Window
     {
         if (view.IsConnected)
         {
-            Ask("close this session?", "Close", () => RemoveTab(view));
+            Ask("close this session?", "Close", () => RemoveTab(view), near: view);
             return;
         }
 
@@ -801,9 +802,11 @@ public partial class MainWindow : Window
     /// Asks a question in the header bar instead of a system dialog.
     /// <paramref name="onYes"/> runs only for the action button; Cancel (the
     /// default, and Escape) drops it. A new question replaces a pending one.
+    /// <paramref name="near"/> is the tab whose pill the question sits by; the
+    /// window's own questions pass none and stay at the bar's right end.
     /// </summary>
-    public void Ask(string question, string yes, Action onYes, Action? onCancel = null) =>
-        ShowAsk(question, yes, onYes, onCancel, showCancel: true);
+    public void Ask(string question, string yes, Action onYes, Action? onCancel = null, SessionView? near = null) =>
+        ShowAsk(question, yes, onYes, onCancel, showCancel: true, near);
 
     /// <summary>A notice has one action; Escape dismisses it like the action.</summary>
     public void AskNotice(string question, string action, Action onAction) =>
@@ -834,6 +837,7 @@ public partial class MainWindow : Window
         ConfirmYesButton.IsDefault = true;
         ConfirmCancelButton.IsDefault = false;
         ConfirmBar.Visibility = Visibility.Visible;
+        PlaceConfirmRow(near: null);
         _announcedQuestion = ConfirmText.Text;
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
@@ -852,7 +856,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ShowAsk(string question, string yes, Action onYes, Action? onCancel, bool showCancel)
+    private void ShowAsk(string question, string yes, Action onYes, Action? onCancel, bool showCancel, SessionView? near = null)
     {
         Action? replaced = _onCancel;
         _onAnswer?.Invoke(null);
@@ -872,6 +876,7 @@ public partial class MainWindow : Window
         ConfirmYesButton.Content = yes;
         ConfirmCancelButton.Visibility = showCancel ? Visibility.Visible : Visibility.Collapsed;
         ConfirmBar.Visibility = Visibility.Visible;
+        PlaceConfirmRow(near);
         bool announce = question != _announcedQuestion;
         _announcedQuestion = question;
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
@@ -891,6 +896,47 @@ public partial class MainWindow : Window
                 ConfirmYesButton.Focus();
             }
         });
+    }
+
+    /// <summary>
+    /// Places the question's row: at <paramref name="near"/>'s pill's left
+    /// edge when the tab has one, pushed left just enough to stay inside the
+    /// bar, and at the bar's right end (by the caption buttons) otherwise. A
+    /// tab being removed has no pill, so its question goes to the right end
+    /// while it is asked.
+    /// </summary>
+    private void PlaceConfirmRow(SessionView? near)
+    {
+        _confirmNear = near;
+        TabInfo? info = near is null
+            ? null
+            : TabInfos.FirstOrDefault(candidate => ReferenceEquals(candidate.View, near));
+        if (info is null ||
+            TabStrip.ItemContainerGenerator.ContainerFromItem(info) is not FrameworkElement pill)
+        {
+            ConfirmRow.HorizontalAlignment = HorizontalAlignment.Right;
+            ConfirmRow.Margin = new Thickness(0, 0, 10, 0);
+            return;
+        }
+
+        // The row has to be measured before its width is known: the bar was
+        // laid out while the question was still collapsed. Its own margin
+        // would constrain that measure on a re-place, so measure without it.
+        ConfirmRow.Margin = new Thickness(0);
+        ConfirmBar.UpdateLayout();
+        double row = ConfirmRow.DesiredSize.Width;
+        double x = pill.TranslatePoint(new Point(0, 0), ConfirmBar).X;
+        ConfirmRow.HorizontalAlignment = HorizontalAlignment.Left;
+        ConfirmRow.Margin = new Thickness(Math.Clamp(x, 0, Math.Max(0, ConfirmBar.ActualWidth - 10 - row)), 0, 0, 0);
+    }
+
+    /// <summary>Keeps an open question inside the bar when the window is resized.</summary>
+    private void ConfirmBar_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (ConfirmBar.Visibility == Visibility.Visible)
+        {
+            PlaceConfirmRow(_confirmNear);
+        }
     }
 
     private void ConfirmYes_Click(object sender, RoutedEventArgs e)
@@ -957,6 +1003,7 @@ public partial class MainWindow : Window
         _onConfirm = null;
         _onCancel = null;
         _onAnswer = null;
+        _confirmNear = null;
         _announcedQuestion = string.Empty;
         ConfirmAnswer.Clear();
         ConfirmAnswer.Visibility = Visibility.Collapsed;

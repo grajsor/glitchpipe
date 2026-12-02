@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 171 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 188, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 172 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 189, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -121,6 +121,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Closing the last connected tab leaves the empty state (`no connections`, New Connection, Saved Sessions) and the app does not quit | `Closing_the_last_tab_leaves_the_empty_state` |
 | Dragging a pill reorders the tabs and the window's own order (closing picks the new neighbour); past the end it lands first or last; a drag does not select; a press on × that moves reorders nothing; a click and then a hover along the strip drags nothing; a tab closed while a pill is held ends the drag with nothing moved and the app up | `Tab_pills_reorder_by_dragging` |
 | Many tabs: the pill titles shrink evenly down to 40 DIP and the strip then scrolls, keeping the active pill in view; `+` stays on screen inside the window and left of the caption buttons at 12 and 13 tabs, at 1278 × 800 and at 900 × 520 | `Many_tabs_keep_the_new_tab_button_reachable` |
+| Closing a tab asks in the header by that tab's pill: the question starts at the pill's left edge (within 4 DIP) with the action before Cancel; a right-most pill's question is pushed left just enough to end 10 DIP inside the bar; `Ctrl+Shift+W` asks by the active tab's pill; Cancel keeps the tab and its pills; the window's own close question stays right-aligned by the caption buttons | `The_close_question_sits_by_its_pill` |
 | A background SSH tab that prints on its normal screen marks its pill `off · new output` and shows a blue exclamation point; a quiet connected tab shows a green checkmark; the active tab stays `on` and is `off` when it is not the marked one; activating the marked tab clears it; a full-screen program's alternate-screen redraws do not mark it | `A_background_tab_shows_new_output` |
 | The drawer opens from the `>_ ssh` corner over the running session (its left edge, below the header, 300 DIP wide, as tall as the content area) and closes with Escape and with the corner; the terminal has the keyboard again; `+` opens the connection dialog and adds no tab; the session keeps its size and the server sees no WINCH | `Drawer_opens_over_a_session_without_resizing_it` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
