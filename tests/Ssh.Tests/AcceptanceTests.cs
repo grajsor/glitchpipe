@@ -6053,7 +6053,15 @@ public sealed partial class AcceptanceTests
                 "the asking tab says asks");
             // c-ask was not in the form, so its password is asked in the
             // terminal, after the login header.
+            // The click moves the keyboard to c-ask's terminal; until it has,
+            // the OS focus is still the previous tab's terminal.
+            IntPtr focusBefore = app.FocusedHwnd();
             AppDriver.Click(app.Pills()[2]);
+            await AppDriver.WaitAsync(
+                () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal) &&
+                    app.FocusedHwnd() != focusBefore,
+                Short,
+                "c-ask selected and its terminal given the keyboard");
             Term ask = await app.ActiveTerminalAsync();
             await ask.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
             await ask.WaitForAsync("Username: sshtest", Short);
