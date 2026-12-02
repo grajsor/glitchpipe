@@ -6,7 +6,7 @@ public enum QuestionSource
     /// <summary>A close, a paste or another action the user just took: opens at once.</summary>
     User,
 
-    /// <summary>A notice, a network key or a keyboard prompt: waits at the back.</summary>
+    /// <summary>A notice or a network key: waits at the back.</summary>
     App,
 }
 
@@ -16,7 +16,7 @@ public sealed class Question
     /// <summary>The question itself, e.g. <c>close db-2?</c>.</summary>
     public required string Text { get; init; }
 
-    /// <summary>The action button's word: <c>Close</c>, <c>Paste</c>, <c>Send</c>, <c>OK</c>.</summary>
+    /// <summary>The action button's word: <c>Close</c>, <c>Paste</c>, <c>OK</c>.</summary>
     public required string Action { get; init; }
 
     /// <summary>False for a notice: one action and no Cancel.</summary>

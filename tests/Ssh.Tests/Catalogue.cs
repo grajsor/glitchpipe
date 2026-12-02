@@ -35,6 +35,7 @@ public sealed class Catalogue
             new { name = "pi5.local", folder = "home", host = "pi5.local", port = 22, user = "pi", auth = "key" },
             new { name = "ARM-Oracle ARKO", folder = "work", host = "10.0.0.1", port = 2222, user = "opc", auth = "key", keyPath = "~/.ssh/id_ed25519" },
             new { name = "winvm", folder = "work", host = "RDP_VM_HOST", port = 3389, user = "test", auth = "password", protocol = "rdp" },
+            new { name = "ask-user", folder = "work", host = "192.0.2.3", port = 22, user = "", askUser = true, auth = "password" },
         },
     });
 
@@ -142,6 +143,42 @@ public sealed class Catalogue
                 "the empty state");
             await Task.Delay(300);
             Shot(app, "13-empty-state");
+
+            // The terminal's own question: a saved session with no user asks
+            // Username: before it opens the connection (no server needed).
+            await app.OpenSavedAsync("ask-user");
+            Term term = await app.ActiveTerminalAsync();
+            await term.WaitForAsync("Username:", TimeSpan.FromSeconds(10));
+            await Task.Delay(300);
+            Shot(app, "17-terminal-question");
+            AppDriver.Click(app.CloseTabButtons()[0]);
+            if (app.IsShown("ConfirmCancelButton"))
+            {
+                _ = await app.WaitConfirmAsync();
+                app.ConfirmYes();
+            }
+
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"),
+                TimeSpan.FromSeconds(10),
+                "the question tab closed");
+
+            // RDP has no terminal, so its login is the tab's centred dialog.
+            await app.OpenSavedAsync("winvm");
+            await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), TimeSpan.FromSeconds(10), "the RDP login dialog");
+            await Task.Delay(300);
+            Shot(app, "18-rdp-login");
+            app.Invoke("RdpLoginCancel");
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").Contains("login cancelled", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(10),
+                "the cancelled RDP login");
+            AppDriver.Click(app.CloseTabButtons()[0]);
+            if (app.IsShown("ConfirmCancelButton"))
+            {
+                _ = await app.WaitConfirmAsync();
+                app.ConfirmYes();
+            }
         }
         finally
         {

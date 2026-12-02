@@ -91,7 +91,8 @@ form (a saved session, a reconnect, an encrypted key), an SSH tab asks in its
 terminal; an RDP tab asks in a centred dialog with the target, user, password
 and **save password** when the session can keep one. A password is written only
 after the login succeeds. Escape or × returns to the form with `not connected`;
-Cancel ends the tab.
+Cancel ends the tab. An RDP tab's jump host asks its unknown key in that same
+dialog, with **Cancel** the default.
 
 ### From the command line
 
