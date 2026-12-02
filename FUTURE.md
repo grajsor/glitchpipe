@@ -23,6 +23,25 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   order is saved in `sessions.json`. Also look at organising more generally
   (moving several sessions at once, folder order, where new and imported
   sessions land). Raised by the user on 2026-11-30.
+  - **2026-12-02, the user thinking further:** a switch may be one thing too
+    many. Auto-sort plus drag-to-place gets tricky: once you've arranged
+    things by hand, where does a new folder or session go? Sorted, it lands
+    somewhere you didn't choose. The user's alternative:
+    - **no auto-sort at all;**
+    - **new sessions and folders go to the bottom** of their folder;
+    - **you drag anything to where you want it,** and the place is saved;
+    - **a folder's right-click menu sorts its contents** on demand (A–Z,
+      Z–A, perhaps more).
+  - **To settle when picked up (suggestions wanted):**
+    - whether "sort" acts on one folder or on everything under it as well;
+    - whether imports (PuTTY, SecureCRT, ssh config, a file) land at the
+      bottom in their source order or sorted;
+    - what a sort sorts by besides the name (host, last used, protocol);
+    - whether folders stay above sessions, or mix;
+    - how today's sorted lists move over: keep them in their current sorted
+      order as the starting hand-made order;
+    - keyboard moves for the locked-desktop tests and for accessibility
+      (Alt+Up/Down), since dragging can't be tested there.
 
 - **Duplicate an SSH tab the way OpenSSH multiplexing does: a new shell on the
   same connection, not a new connection.** Today `Duplicate Tab` (PLAN.md
