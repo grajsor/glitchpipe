@@ -5375,19 +5375,54 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void StartBusy()
     {
         BusyLine.Visibility = Visibility.Visible;
-        if (SystemParameters.ClientAreaAnimation)
+        SweepBusyLine();
+    }
+
+    /// <summary>
+    /// A Cylon sweep: the glowing segment runs from the line's left edge to
+    /// its right edge and back, easing at each end. The width is read again
+    /// whenever the line is resized: a tab not yet laid out when its connect
+    /// starts (a startup or background tab) has no width then, and the
+    /// window may be resized while it connects. It keeps running while a
+    /// login question waits: the tab is waiting to continue.
+    /// </summary>
+    private void SweepBusyLine()
+    {
+        if (BusyLine.Visibility != Visibility.Visible)
         {
-            double end = Math.Max(BusyLine.ActualWidth, 400);
-            var animation = new DoubleAnimation(-180, end, TimeSpan.FromSeconds(1.1))
-            {
-                RepeatBehavior = RepeatBehavior.Forever,
-            };
-            BusyTransform.BeginAnimation(TranslateTransform.XProperty, animation);
+            return;
         }
-        else
+
+        double travel = BusyLine.ActualWidth - BusySegment.Width;
+        if (!SystemParameters.ClientAreaAnimation)
         {
             BusyTransform.BeginAnimation(TranslateTransform.XProperty, null);
-            BusyTransform.X = 0;
+            BusyTransform.X = Math.Max(0, travel / 2);
+            return;
+        }
+
+        if (BusyLine.ActualWidth <= 0)
+        {
+            // Not laid out yet: BusyLine_SizeChanged starts the sweep.
+            return;
+        }
+
+        // About 0.9 s per 600 DIP each way, so a wide window does not race.
+        double seconds = Math.Max(0.6, Math.Max(travel, 0) / 600 * 0.9);
+        var animation = new DoubleAnimation(0, Math.Max(travel, 0), TimeSpan.FromSeconds(seconds))
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+        };
+        BusyTransform.BeginAnimation(TranslateTransform.XProperty, animation);
+    }
+
+    private void BusyLine_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged)
+        {
+            SweepBusyLine();
         }
     }
 

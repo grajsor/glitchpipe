@@ -488,14 +488,27 @@
                      inside the card above the terminal, not on top of it. -->
                 <Grid x:Name="BusyLine"
                       Grid.Row="0"
+                      SizeChanged="BusyLine_SizeChanged"
                       ClipToBounds="True"
                       Background="Transparent"
                       Visibility="Collapsed">
+                    <!-- A Cylon sweep in Acc: a bright core fading out on both
+                         sides, running back and forth (SweepBusyLine). -->
                     <Rectangle x:Name="BusySegment"
-                               Width="180"
+                               Width="160"
                                Height="2"
-                               Fill="{StaticResource Acc}"
                                HorizontalAlignment="Left">
+                        <Rectangle.Fill>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                <GradientStop Color="#006EA8FE" Offset="0" />
+                                <GradientStop Color="#666EA8FE" Offset="0.3" />
+                                <GradientStop Color="#FF6EA8FE" Offset="0.46" />
+                                <GradientStop Color="#FFCFE2FF" Offset="0.5" />
+                                <GradientStop Color="#FF6EA8FE" Offset="0.54" />
+                                <GradientStop Color="#666EA8FE" Offset="0.7" />
+                                <GradientStop Color="#006EA8FE" Offset="1" />
+                            </LinearGradientBrush>
+                        </Rectangle.Fill>
                         <Rectangle.RenderTransform>
                             <TranslateTransform x:Name="BusyTransform" />
                         </Rectangle.RenderTransform>

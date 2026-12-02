@@ -302,7 +302,11 @@ The largest radius in the system is 6. No 12–16 px “friendly” cards.
 
 - Every bordered element: **1 px**. No 2 px borders for emphasis.
 - Focus: **1 px `Acc`** on the control's own border; never a glow.
-- The busy line: **2 px** `Acc` at the top of the terminal card.
+- The busy line: **2 px** `Acc` at the top of the terminal card, swept like a
+  Cylon eye: a 160 px glow (a light core fading to nothing on both sides)
+  runs from the left edge to the right and back, easing at each end, about
+  0.9 s per 600 DIP each way. It runs the whole time the tab connects,
+  including while a login question waits for an answer.
 - There is no elevation system. A card is a slightly lighter surface with a
   1 px border; a popup is `Panel` with a `BtnLine` border; no shadows.
 
