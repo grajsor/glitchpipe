@@ -1420,10 +1420,11 @@ defaults.
   connected tab and closing the window with connected tabs ask in the
   **header bar**, over the tab pills: the question in `Warn`, an action
   (`Delete`, `Close`, `Close All`) and `Cancel`, the default (Escape too).
-  A tab's close question starts at that tab's pill, pushed left just enough
-  to stay inside the bar, so its answer is a short move from the × that was
-  clicked; the rest end at the right, by the caption buttons (so the answer
-  to the window's × is a short move away).
+  A tab's close question sits by that tab's pill's ×: the clicked × lies over
+  the question's text, never over Close or Cancel, and near the right end the
+  whole row sits left of the ×, clear of it, so its answer is a short move from
+  the × that was clicked. The rest end at the right, by the caption buttons (so
+  the answer to the window's × is a short move away).
   Not over the terminal: WPF cannot draw on the native window, and the
   terminal never resizes for a question.
 - **The one exception** is the unknown host-key prompt: a native dialog with

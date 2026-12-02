@@ -6718,17 +6718,17 @@ public sealed partial class AcceptanceTests
     }
 
     /// <summary>
-    /// A tab's close question starts at that tab's pill, and one that would
-    /// run past the bar's right edge is pushed left just enough to stay
-    /// inside it. The window's own question stays by the caption buttons
-    /// (DESIGNGUIDE 7.10). Needs the fixture.
+    /// A tab's close question is placed so the × that was clicked lies over
+    /// its text, never over Close or Cancel; near the bar's right end the
+    /// whole row sits left of the × instead. The window's own question stays
+    /// by the caption buttons (DESIGNGUIDE 7.10). Needs the fixture.
     /// </summary>
     [TestMethod]
     public async Task The_close_question_sits_by_its_pill()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("new", "sshtest", "key", Out("client_ed25519")));
-        await using AppDriver app = await StartAsync(args: [.. Enumerable.Repeat("new", 6)]);
-        app.Resize(900, 520);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("sshtest at the fixture", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync(args: [.. Enumerable.Repeat("sshtest at the fixture", 6)]);
+        app.Resize(1200, 520);
         await AppDriver.WaitAsync(
             () => app.Pills() is { Length: 6 } pills &&
                 pills.All(pill => pill.Current.ItemStatus is "on" or "off" or "off · new output" && HasActivityMark(pill)),
@@ -6737,53 +6737,70 @@ public sealed partial class AcceptanceTests
 
         double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
         AutomationElement[] pills = app.Pills();
-        double pill0Left = pills[0].Current.BoundingRectangle.Left / scale;
-        double pill2Left = pills[2].Current.BoundingRectangle.Left / scale;
+        double windowLeft = app.Window.Current.BoundingRectangle.Left / scale;
         double lastLeft = pills[^1].Current.BoundingRectangle.Left / scale;
 
-        // The left-most pill: the question starts at its left edge, and the
-        // action comes before Cancel.
+        // The left-most pill: the clicked × lies over the question's text, so
+        // it is over neither button, and the answer stays inside the bar.
+        Rect leftX = Dip(app.CloseTabButtons()[0].Current.BoundingRectangle, scale);
+        double leftMid = leftX.Left + (leftX.Width / 2);
+        double leftY = leftX.Top + (leftX.Height / 2);
         AppDriver.Click(app.CloseTabButtons()[0]);
         Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
-        Rect text = app.Get("ConfirmText").Current.BoundingRectangle;
-        Rect yes = app.Get("ConfirmYesButton").Current.BoundingRectangle;
-        Rect cancel = app.Get("ConfirmCancelButton").Current.BoundingRectangle;
-        double fromPill = (text.Left / scale) - pill0Left;
-        Assert.IsTrue(Math.Abs(fromPill) <= 4, $"the question starts {fromPill:0} DIP from the closed pill's left edge");
-        Assert.IsTrue(yes.Right <= cancel.Left, "the action comes before Cancel");
-        double width = (cancel.Right - text.Left) / scale;
 
-        // The bar is only measurable while a question is up: read it here. A
-        // Grid has no UI Automation peer, so the bar's right edge is read
+        // A Grid has no UI Automation peer, so the bar's right edge is read
         // where it ends, at the caption area's left edge.
         double barRight = app.Get("MinimizeButton").Current.BoundingRectangle.Left / scale;
+        Rect text = Dip(app.Get("ConfirmText").Current.BoundingRectangle, scale);
+        Rect close = Dip(app.Get("ConfirmYesButton").Current.BoundingRectangle, scale);
+        Rect cancel = Dip(app.Get("ConfirmCancelButton").Current.BoundingRectangle, scale);
+        Assert.IsFalse(Contains(close, leftMid, leftY), "the clicked × is not under Close");
+        Assert.IsFalse(Contains(cancel, leftMid, leftY), "the clicked × is not under Cancel");
+        Assert.IsTrue(text.Left >= windowLeft && cancel.Right <= barRight, "the question stays inside the header");
+        Assert.IsTrue(Contains(text, leftMid, leftY), "the clicked × lies over the question's text");
+        Assert.IsTrue(close.Right <= cancel.Left, "the action comes before Cancel");
+        double width = cancel.Right - text.Left;
+
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the question gone after Cancel");
         Assert.AreEqual(6, app.Pills().Length, "Cancel keeps the tab");
 
-        // The right-most pill: its question would run past the bar, so it is
-        // placed to end just inside the bar's right edge instead.
+        // The right-most pill: centred over its × the row would run past the
+        // bar, so the whole row sits left of the × instead.
         // Setup: unpushed, the question would run at least 30 DIP past the
         // bar, so a missing push fails clearly, not by a pixel of rounding.
         double overrun = lastLeft + width - (barRight - 10);
         Assert.IsTrue(overrun >= 30, $"setup: the right-most pill needs a push of only {overrun:0} DIP; open more tabs");
+        Rect rightX = Dip(app.CloseTabButtons()[^1].Current.BoundingRectangle, scale);
+        double rightMid = rightX.Left + (rightX.Width / 2);
+        double rightY = rightX.Top + (rightX.Height / 2);
         AppDriver.Click(app.CloseTabButtons()[^1]);
         Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
-        double pushedRight = app.Get("ConfirmCancelButton").Current.BoundingRectangle.Right / scale;
-        Assert.IsTrue(
-            pushedRight <= barRight && barRight - pushedRight <= 14,
-            $"Cancel ends {barRight - pushedRight:0} DIP inside the bar's right edge: pushed just enough");
-        Assert.IsTrue(app.Get("ConfirmText").Current.BoundingRectangle.Left / scale < lastLeft, "pushed left of the pill, not past the bar");
+        text = Dip(app.Get("ConfirmText").Current.BoundingRectangle, scale);
+        close = Dip(app.Get("ConfirmYesButton").Current.BoundingRectangle, scale);
+        cancel = Dip(app.Get("ConfirmCancelButton").Current.BoundingRectangle, scale);
+        Assert.IsFalse(Contains(close, rightMid, rightY), "the clicked × is not under Close");
+        Assert.IsFalse(Contains(cancel, rightMid, rightY), "the clicked × is not under Cancel");
+        Assert.IsTrue(text.Left >= windowLeft && cancel.Right <= barRight, "the question stays inside the header");
+        Assert.IsTrue(cancel.Right <= rightX.Left - 4, "near the right end the row ends left of the ×");
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the question gone after Cancel");
 
-        // The keyboard close (Ctrl+Shift+W) asks by the active tab's pill too.
+        // The keyboard close (Ctrl+Shift+W) asks by the active tab's × too.
         AppDriver.Click(app.Pills()[2]);
         await AppDriver.WaitAsync(() => app.Pills()[2].Current.ItemStatus == "on", Short, "the third tab selected");
+        Rect chordX = Dip(app.CloseTabButtons()[2].Current.BoundingRectangle, scale);
+        double chordMid = chordX.Left + (chordX.Width / 2);
+        double chordY = chordX.Top + (chordX.Height / 2);
         await app.ChordAsync(0x57, ctrl: true, shift: true);
         Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
-        double chordFromPill = (app.Get("ConfirmText").Current.BoundingRectangle.Left / scale) - pill2Left;
-        Assert.IsTrue(Math.Abs(chordFromPill) <= 4, $"the chord's question starts {chordFromPill:0} DIP from the active pill's left edge");
+        text = Dip(app.Get("ConfirmText").Current.BoundingRectangle, scale);
+        close = Dip(app.Get("ConfirmYesButton").Current.BoundingRectangle, scale);
+        cancel = Dip(app.Get("ConfirmCancelButton").Current.BoundingRectangle, scale);
+        Assert.IsFalse(Contains(close, chordMid, chordY), "the clicked × is not under Close");
+        Assert.IsFalse(Contains(cancel, chordMid, chordY), "the clicked × is not under Cancel");
+        Assert.IsTrue(text.Left >= windowLeft && cancel.Right <= barRight, "the question stays inside the header");
+        Assert.IsTrue(Contains(text, chordMid, chordY), "the clicked × lies over the question's text");
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the question gone after Cancel");
         Assert.AreEqual(6, app.Pills().Length, "Cancel keeps the tab");
@@ -6794,6 +6811,14 @@ public sealed partial class AcceptanceTests
         AssertQuestionSitsByTheCaptionButtons(app);
         app.ConfirmCancel();
     }
+
+    /// <summary>A physical-pixel bounds rectangle as DIP.</summary>
+    private static Rect Dip(Rect physical, double scale) =>
+        new(physical.Left / scale, physical.Top / scale, physical.Width / scale, physical.Height / scale);
+
+    /// <summary>True when the DIP point lies inside the DIP bounds.</summary>
+    private static bool Contains(Rect bounds, double x, double y) =>
+        x >= bounds.Left && x <= bounds.Right && y >= bounds.Top && y <= bounds.Bottom;
 
     private static async Task ActivePillOnScreenAsync(AppDriver app, int pills, int index = -1)
     {

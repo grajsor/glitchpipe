@@ -588,8 +588,9 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   end, stopping when the pointer leaves or the pill is pressed.
 - Right: the caption buttons (minimize, maximize, close). Double-clicking the
   header, outside a button, maximizes.
-- Questions are asked in this row, over the pills: a tab's question starts at
-  its pill and the window's is right-aligned against the caption buttons (7.10).
+- Questions are asked in this row, over the pills: a tab's question sits by its
+  pill's ×, with the clicked × over the question's text (7.10), and the
+  window's is right-aligned against the caption buttons.
 
 The `▾` and a pill's right-click open the same tab menu (section 6); `▾` acts
 on the active tab, a pill's menu on that pill's tab.
@@ -862,10 +863,11 @@ Closing a connected tab, or the window with connected tabs, replaces the pill
 strip with one line: the question in `Warn` (`close this session?`,
 `2 sessions open · close all?`), the action (`Close`, `Close All`) and
 `Cancel` (the default; Escape too), all `Button.Small`. A tab's close question
-starts at that tab's pill's left edge, pushed left just enough to stay inside
-the bar (the action before `Cancel`, and never under the pointer, so a
-double-click on × cannot close a tab); the window's own question stays
-right-aligned against the caption buttons (10 px from minimize). A
+sits by that tab's pill's ×: the clicked × lies over the question's text, never
+over `Close` or `Cancel`, and near the right end the whole row sits left of the
+×, clear of it (the action before `Cancel`), so a double-click on × cannot
+close a tab; the window's own question stays right-aligned against the caption
+buttons (10 px from minimize). A
 keyboard-interactive question reads `<tab> asks: <prompt>` with a hidden
 150 px `ConfirmAnswer`, `Send` (the default), and `Cancel`; the field takes
 the focus when it appears

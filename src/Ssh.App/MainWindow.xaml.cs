@@ -899,11 +899,11 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Places the question's row: at <paramref name="near"/>'s pill's left
-    /// edge when the tab has one, pushed left just enough to stay inside the
-    /// bar, and at the bar's right end (by the caption buttons) otherwise. A
-    /// tab being removed has no pill, so its question goes to the right end
-    /// while it is asked.
+    /// Places the question's row by <paramref name="near"/>'s pill's ×: the
+    /// clicked × lies over the question's text, never over the action or
+    /// Cancel; when that does not fit near either end of the bar the whole row
+    /// moves to the side of the ×, clear of it. With no tab (or no ×) it goes
+    /// to the bar's right end, by the caption buttons, as today.
     /// </summary>
     private void PlaceConfirmRow(SessionView? near)
     {
@@ -912,7 +912,8 @@ public partial class MainWindow : Window
             ? null
             : TabInfos.FirstOrDefault(candidate => ReferenceEquals(candidate.View, near));
         if (info is null ||
-            TabStrip.ItemContainerGenerator.ContainerFromItem(info) is not FrameworkElement pill)
+            TabStrip.ItemContainerGenerator.ContainerFromItem(info) is not FrameworkElement pill ||
+            CloseButton(pill) is not { } close)
         {
             ConfirmRow.HorizontalAlignment = HorizontalAlignment.Right;
             ConfirmRow.Margin = new Thickness(0, 0, 10, 0);
@@ -925,9 +926,46 @@ public partial class MainWindow : Window
         ConfirmRow.Margin = new Thickness(0);
         ConfirmBar.UpdateLayout();
         double row = ConfirmRow.DesiredSize.Width;
-        double x = pill.TranslatePoint(new Point(0, 0), ConfirmBar).X;
+        double text = ConfirmText.DesiredSize.Width;
+        double xc = close.TranslatePoint(new Point(close.ActualWidth / 2, 0), ConfirmBar).X;
+        double xl = close.TranslatePoint(new Point(0, 0), ConfirmBar).X;
+        double xr = close.TranslatePoint(new Point(close.ActualWidth, 0), ConfirmBar).X;
+        double right = ConfirmBar.ActualWidth - 10;
+
+        // Centred over the × when both ends fit; otherwise end the whole row
+        // 8 DIP left of the × (near the right end) or start it 8 DIP right of
+        // the × (near the left end).
+        double x = xc - (text / 2);
+        if (x < 0 || x + row > right)
+        {
+            x = x + row > right
+                ? Math.Max(0, xl - 8 - row)
+                : Math.Min(xr + 8, right - row);
+        }
+
         ConfirmRow.HorizontalAlignment = HorizontalAlignment.Left;
-        ConfirmRow.Margin = new Thickness(Math.Clamp(x, 0, Math.Max(0, ConfirmBar.ActualWidth - 10 - row)), 0, 0, 0);
+        ConfirmRow.Margin = new Thickness(Math.Max(0, x), 0, 0, 0);
+    }
+
+    /// <summary>The pill's × button: the element <c>CloseTabButtons()</c> returns.</summary>
+    private static Button? CloseButton(DependencyObject pill)
+    {
+        if (pill is Button button &&
+            AutomationProperties.GetAutomationId(button) == "TabCloseButton")
+        {
+            return button;
+        }
+
+        int count = VisualTreeHelper.GetChildrenCount(pill);
+        for (int child = 0; child < count; child++)
+        {
+            if (CloseButton(VisualTreeHelper.GetChild(pill, child)) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Keeps an open question inside the bar when the window is resized.</summary>
