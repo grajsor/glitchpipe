@@ -249,6 +249,7 @@
          title is the tab font at 12, Windows Terminal's tab size. -->
     <Style x:Key="HeaderTab" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Height" Value="32" />
@@ -262,7 +263,7 @@
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Bd"
                             Background="{TemplateBinding Background}"
-                            BorderBrush="Transparent"
+                            BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="1,1,1,0"
                             CornerRadius="8,8,0,0"
                             SnapsToDevicePixels="True">
@@ -283,6 +284,13 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <!-- The pill whose question is on the card (spec "The pill it is
+                 about"): its border is the question colour. -->
+            <DataTrigger Binding="{Binding View.PillQuestion}" Value="question open">
+                <Setter Property="BorderBrush" Value="{StaticResource Warn}" />
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
 
     <!-- The header's buttons at the strip's right end: the scroll arrows

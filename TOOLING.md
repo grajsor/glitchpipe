@@ -362,7 +362,7 @@ picked path.
 
 ### Gate timings
 
-`.\build.ps1 -Acceptance -Full` with 188 acceptance and 647 unit/live tests,
+`.\build.ps1 -Acceptance -Full` with 189 acceptance and 647 unit/live tests,
 hands off. Add a row when a machine or the fixture changes, so the times
 compare like with like. The totals are `build.ps1`'s phase table. The overlap
 column is the `tests (overlap)` phase where it was recorded, otherwise the

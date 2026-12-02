@@ -169,9 +169,17 @@
                                                 MouseDown="TabPill_MouseDown"
                                                 automation:AutomationProperties.Name="{Binding View.TabAutomationName}"
                                                 automation:AutomationProperties.ItemStatus="{Binding View.PillStatus}"
+                                                automation:AutomationProperties.HelpText="{Binding View.PillQuestion}"
                                                 automation:AutomationProperties.AutomationId="TabPill">
 
                                             <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="?"
+                                                           Foreground="{StaticResource Warn}"
+                                                           FontSize="12"
+                                                           Margin="0,0,4,0"
+                                                           VerticalAlignment="Center"
+                                                           Visibility="{Binding View.ShowsQuestionMark, Converter={StaticResource BoolToVis}}"
+                                                           automation:AutomationProperties.AutomationId="TabQuestionMark" />
                                                 <Image Style="{StaticResource TabActivityMark}"
                                                        Visibility="{Binding View.ShowsActivityMark, Converter={StaticResource BoolToVis}}"
                                                        automation:AutomationProperties.AutomationId="TabActivityMark" />
@@ -273,51 +281,6 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- Questions are asked here, over the tab pills, not in a system
-                     dialog (the host-key prompt excepted). Not over the terminal: WPF
-                     cannot draw on the native terminal window. Cancel is the default. -->
-                <Grid x:Name="ConfirmBar"
-                      Grid.Column="2"
-                      Margin="14,0,0,0"
-                      Panel.ZIndex="1"
-                      Background="{StaticResource Panel}"
-                      Visibility="Collapsed"
-                      shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <!-- At the right end, by the caption buttons: the window's × asks here,
-                         and its answer is a short move away, not across the header. -->
-                    <StackPanel Orientation="Horizontal"
-                                HorizontalAlignment="Right"
-                                Margin="0,0,10,0"
-                                VerticalAlignment="Center">
-                        <TextBlock x:Name="ConfirmText"
-                                   Foreground="{StaticResource Warn}"
-                                   VerticalAlignment="Center"
-                                   automation:AutomationProperties.AutomationId="ConfirmText"
-                                   automation:AutomationProperties.LiveSetting="Polite" />
-                        <PasswordBox x:Name="ConfirmAnswer"
-                                     Width="150"
-                                     Margin="10,0,0,0"
-                                     VerticalAlignment="Center"
-                                     Visibility="Collapsed"
-                                     shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                                     automation:AutomationProperties.Name="Answer"
-                                     automation:AutomationProperties.AutomationId="ConfirmAnswer" />
-                        <Button x:Name="ConfirmYesButton"
-                                Style="{StaticResource Button.Small}"
-                                Margin="14,0,0,0"
-                                Click="ConfirmYes_Click"
-                                shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                                automation:AutomationProperties.AutomationId="ConfirmYesButton" />
-                        <Button x:Name="ConfirmCancelButton"
-                                Content="Cancel"
-                                Style="{StaticResource Button.Small}"
-                                Margin="6,0,0,0"
-                                Click="ConfirmCancel_Click"
-                                shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                                automation:AutomationProperties.AutomationId="ConfirmCancelButton" />
-                    </StackPanel>
-                </Grid>
-
                 <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Style="{StaticResource CaptionButton}"
                             Click="Minimize_Click"
@@ -381,5 +344,54 @@
                 </StackPanel>
             </Grid>
         </Grid>
+
+        <!-- A question hangs in this card under the pill it is about, or at the
+             window's right under the caption buttons (DESIGNGUIDE 7.10). It is
+             a popup of its own, so it can hang over the native terminal, which
+             WPF cannot draw on; it never covers the pills. For the system
+             double-click time after it appears it ignores mouse presses. -->
+        <Popup x:Name="QuestionPopup"
+               Placement="Relative"
+               PlacementTarget="{Binding ElementName=Root}"
+               StaysOpen="True"
+               AllowsTransparency="True"
+               PopupAnimation="None"
+               HorizontalOffset="10"
+               VerticalOffset="44">
+            <Border Style="{StaticResource Card}"
+                    Padding="10"
+                    PreviewMouseDown="QuestionCard_PreviewMouseDown"
+                    PreviewKeyDown="QuestionCard_PreviewKeyDown">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="ConfirmText"
+                               Foreground="{StaticResource Warn}"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap"
+                               MaxWidth="560"
+                               automation:AutomationProperties.AutomationId="ConfirmText"
+                               automation:AutomationProperties.LiveSetting="Polite" />
+                    <PasswordBox x:Name="ConfirmAnswer"
+                                 Width="150"
+                                 Margin="8,0,0,0"
+                                 VerticalAlignment="Center"
+                                 Visibility="Collapsed"
+                                 automation:AutomationProperties.Name="Answer"
+                                 automation:AutomationProperties.AutomationId="ConfirmAnswer" />
+                    <Button x:Name="ConfirmYesButton"
+                            Style="{StaticResource Button.Small}"
+                            Margin="8,0,0,0"
+                            VerticalAlignment="Center"
+                            Click="ConfirmYes_Click"
+                            automation:AutomationProperties.AutomationId="ConfirmYesButton" />
+                    <Button x:Name="ConfirmCancelButton"
+                            Content="Cancel"
+                            Style="{StaticResource Button.Small}"
+                            Margin="8,0,0,0"
+                            VerticalAlignment="Center"
+                            Click="ConfirmCancel_Click"
+                            automation:AutomationProperties.AutomationId="ConfirmCancelButton" />
+                </StackPanel>
+            </Border>
+        </Popup>
     </Grid>
 </Window>

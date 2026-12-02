@@ -94,11 +94,13 @@ The form's authentication `method` is one of:
   name.
 - **password:** answers the **first hidden prompt of a login**, once across
   every keyboard-interactive request of that login; echoed prompts get an
-  empty answer. Every further hidden prompt is asked in the header:
+  empty answer. Every further hidden prompt is asked in the question card:
   `<tab> asks: <prompt>`, with a hidden answer field, **Send**, the default
   (Enter); Cancel or Escape refuses the method
   (`authentication failed: keyboard-interactive was cancelled`); no answer
-  within 120 s says `authentication failed: no answer within 120 s`. The
+  within 120 s of the card showing it says `authentication failed: no answer
+  within 120 s` (a prompt waiting behind another question has not started its
+  120 s). The
   asked answer is never stored, and a reconnect asks again. If the tab was not
   already in the form, a password or passphrase is asked in the **status
   prompt bar** instead of the whole form: the target stays visible with `Edit
@@ -1416,13 +1418,30 @@ defaults.
   is a 32 DIP row (was 48) with a 26 DIP caption, and the status line a 20 DIP
   row with a 3 DIP top margin (was a 24 DIP row with 4), its buttons on a
   bar-sized class and its find and prompt fields 20 DIP high.
-- **Questions are asked in the app:** deleting a saved session, closing a
-  connected tab and closing the window with connected tabs ask in the
-  **header bar**, over the tab pills, at its right end by the caption
-  buttons (so the answer to the window's × is a short move away): the
-  question in `Warn`, an action (`Delete`, `Close`, `Close All`) and
-  `Cancel`, the default (Escape too).
-  Not over the terminal: WPF cannot draw on the native window, and the
+- **Questions are asked in the app:** closing a connected tab, closing the
+  window with connected tabs, a huge paste, a key on a network share and the
+  notices ask in a **question card** (deleting a saved session asks inside the
+  drawer, on its own line): a small window of its own under the header, never over the tab
+  strip, with the question in `Warn`, an action (`Close`, `Close
+  All`, `Paste`, `Send`, `OK`) and `Cancel`, the default (Escape too). A tab's
+  question hangs under that tab's pill and names it (`close db-2?`), so every
+  pill stays visible and a fast double click on the × hits no button: for the
+  system double-click time after the card appears, it ignores mouse presses;
+  the keyboard is never blocked. The window's own questions hang at the right,
+  under the caption buttons, so the answer to the window's × is a short move
+  away. The card stays until answered (a click elsewhere does not cancel it),
+  follows the window when it moves or resizes, and hides while the window is
+  minimized. Questions are asked one at a time: a new one never replaces the one on
+  screen. One the user just caused (a close, a paste) opens at once and the
+  one it covers waits first in line, unless that is a shown 2FA prompt; the
+  app's own questions wait at the back; while a question waits, its tab's pill shows
+  a small `?` in `Warn`, and the pill whose question is on the card has its
+  border in `Warn`. Behind a modal dialog (the connection form, Settings, the
+  native host-key prompt) the card hides and questions wait, and an app's
+  question also waits while one of the app's own overlays (the drawer, the
+  Forwards card, an import/export sheet) has the keyboard; the card sits above
+  those overlays. Not over the terminal: WPF cannot
+  draw on the native window, but the card is a `Popup` window of its own; the
   terminal never resizes for a question.
 - **The one exception** is the unknown host-key prompt: a native dialog with
   **No** as the default. It is a security decision and must not be missed.
