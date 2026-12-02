@@ -6727,19 +6727,19 @@ public sealed partial class AcceptanceTests
     public async Task The_close_question_sits_by_its_pill()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("new", "sshtest", "key", Out("client_ed25519")));
-        await using AppDriver app = await StartAsync(args: [.. Enumerable.Repeat("new", 5)]);
+        await using AppDriver app = await StartAsync(args: [.. Enumerable.Repeat("new", 6)]);
         app.Resize(900, 520);
         await AppDriver.WaitAsync(
-            () => app.Pills() is { Length: 5 } pills &&
+            () => app.Pills() is { Length: 6 } pills &&
                 pills.All(pill => pill.Current.ItemStatus is "on" or "off" or "off · new output" && HasActivityMark(pill)),
             TimeSpan.FromSeconds(20),
-            "five connected tabs");
+            "six connected tabs");
 
         double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
         AutomationElement[] pills = app.Pills();
         double pill0Left = pills[0].Current.BoundingRectangle.Left / scale;
         double pill2Left = pills[2].Current.BoundingRectangle.Left / scale;
-        double pill4Left = pills[4].Current.BoundingRectangle.Left / scale;
+        double lastLeft = pills[^1].Current.BoundingRectangle.Left / scale;
 
         // The left-most pill: the question starts at its left edge, and the
         // action comes before Cancel.
@@ -6759,19 +6759,21 @@ public sealed partial class AcceptanceTests
         double barRight = app.Get("MinimizeButton").Current.BoundingRectangle.Left / scale;
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the question gone after Cancel");
-        Assert.AreEqual(5, app.Pills().Length, "Cancel keeps the tab");
+        Assert.AreEqual(6, app.Pills().Length, "Cancel keeps the tab");
 
         // The right-most pill: its question would run past the bar, so it is
         // placed to end just inside the bar's right edge instead.
-        double room = pill4Left + width - (barRight - 10);
-        Assert.IsTrue(room > 0, $"setup: the right-most pill is too far left to need the push ({room:0} DIP of room)");
-        AppDriver.Click(app.CloseTabButtons()[4]);
+        // Setup: unpushed, the question would run at least 30 DIP past the
+        // bar, so a missing push fails clearly, not by a pixel of rounding.
+        double overrun = lastLeft + width - (barRight - 10);
+        Assert.IsTrue(overrun >= 30, $"setup: the right-most pill needs a push of only {overrun:0} DIP; open more tabs");
+        AppDriver.Click(app.CloseTabButtons()[^1]);
         Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
         double pushedRight = app.Get("ConfirmCancelButton").Current.BoundingRectangle.Right / scale;
         Assert.IsTrue(
             pushedRight <= barRight && barRight - pushedRight <= 14,
             $"Cancel ends {barRight - pushedRight:0} DIP inside the bar's right edge: pushed just enough");
-        Assert.IsTrue(app.Get("ConfirmText").Current.BoundingRectangle.Left / scale < pill4Left, "pushed left of the pill, not past the bar");
+        Assert.IsTrue(app.Get("ConfirmText").Current.BoundingRectangle.Left / scale < lastLeft, "pushed left of the pill, not past the bar");
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the question gone after Cancel");
 
@@ -6784,11 +6786,11 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(Math.Abs(chordFromPill) <= 4, $"the chord's question starts {chordFromPill:0} DIP from the active pill's left edge");
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the question gone after Cancel");
-        Assert.AreEqual(5, app.Pills().Length, "Cancel keeps the tab");
+        Assert.AreEqual(6, app.Pills().Length, "Cancel keeps the tab");
 
         // The window's own question stays at the right end, by the caption buttons.
         app.Close();
-        Assert.AreEqual("5 sessions open · close all?", await app.WaitConfirmAsync());
+        Assert.AreEqual("6 sessions open · close all?", await app.WaitConfirmAsync());
         AssertQuestionSitsByTheCaptionButtons(app);
         app.ConfirmCancel();
     }

@@ -282,8 +282,7 @@
                       Background="{StaticResource Panel}"
                       Visibility="Collapsed"
                       SizeChanged="ConfirmBar_SizeChanged"
-                      shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                      automation:AutomationProperties.AutomationId="ConfirmBar">
+                      shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <!-- The window's own close asks at the right end, by the caption
                          buttons, so its answer is a short move away, not across the
                          header. A tab's close question starts at that tab's pill
