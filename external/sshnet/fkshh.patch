@@ -1295,6 +1295,174 @@ index 0000000..79568ba
 +        }
 +    }
 +}
+diff --git a/src/Renci.SshNet/PromptedPasswordAuthenticationMethod.cs b/src/Renci.SshNet/PromptedPasswordAuthenticationMethod.cs
+new file mode 100644
+index 0000000..58286ac
+--- /dev/null
++++ b/src/Renci.SshNet/PromptedPasswordAuthenticationMethod.cs
+@@ -0,0 +1,162 @@
++#nullable enable
++using System;
++using System.Runtime.ExceptionServices;
++using System.Text;
++using System.Threading;
++
++using Renci.SshNet.Messages;
++using Renci.SshNet.Messages.Authentication;
++
++namespace Renci.SshNet
++{
++    /// <summary>
++    /// Provides password authentication that asks for the password during the
++    /// logon and retries on the same connection when the server refuses it.
++    /// </summary>
++    public sealed class PromptedPasswordAuthenticationMethod : AuthenticationMethod
++    {
++        private readonly Func<int, string?> _askPassword;
++        private readonly int _maxAttempts;
++        private readonly AutoResetEvent _authenticationCompleted = new(initialState: false);
++        private AuthenticationResult _authenticationResult = AuthenticationResult.Failure;
++        private Exception? _exception;
++        private int _attempts;
++        private bool _cancelled;
++        private bool _isDisposed;
++
++        /// <summary>
++        /// Initializes a new instance of the <see cref="PromptedPasswordAuthenticationMethod"/> class.
++        /// </summary>
++        /// <param name="username">The username.</param>
++        /// <param name="askPassword">Asks for the password for the given attempt (0, 1, ...); <see langword="null"/> cancels.</param>
++        /// <param name="maxAttempts">The most passwords to send.</param>
++        /// <exception cref="ArgumentException"><paramref name="username"/> is whitespace or <see langword="null"/>.</exception>
++        /// <exception cref="ArgumentNullException"><paramref name="askPassword"/> is <see langword="null"/>.</exception>
++        public PromptedPasswordAuthenticationMethod(string username, Func<int, string?> askPassword, int maxAttempts = 3)
++            : base(username)
++        {
++            ArgumentNullException.ThrowIfNull(askPassword);
++
++            _askPassword = askPassword;
++            _maxAttempts = maxAttempts;
++        }
++
++        /// <summary>
++        /// Gets the name of the authentication method.
++        /// </summary>
++        public override string Name
++        {
++            get { return "password"; }
++        }
++
++        /// <summary>
++        /// Gets a value indicating whether <c>askPassword</c> returned <see langword="null"/>.
++        /// </summary>
++        public bool Cancelled
++        {
++            get { return _cancelled; }
++        }
++
++        /// <summary>
++        /// Gets the number of passwords sent.
++        /// </summary>
++        public int Attempts
++        {
++            get { return _attempts; }
++        }
++
++        /// <summary>
++        /// Authenticates the specified session.
++        /// </summary>
++        /// <param name="session">The session to authenticate.</param>
++        /// <returns>The result of the authentication process.</returns>
++        /// <exception cref="ArgumentNullException"><paramref name="session"/> is <see langword="null"/>.</exception>
++        public override AuthenticationResult Authenticate(Session session)
++        {
++            ArgumentNullException.ThrowIfNull(session);
++
++            session.UserAuthenticationSuccessReceived += Session_UserAuthenticationSuccessReceived;
++            session.UserAuthenticationFailureReceived += Session_UserAuthenticationFailureReceived;
++
++            try
++            {
++                for (var attempt = 0; attempt < _maxAttempts; attempt++)
++                {
++                    var password = _askPassword(attempt);
++                    if (password is null)
++                    {
++                        _cancelled = true;
++                        return AuthenticationResult.Failure;
++                    }
++
++                    _attempts++;
++                    _authenticationResult = AuthenticationResult.Failure;
++                    _exception = null;
++
++                    session.SendMessage(new RequestMessagePassword(
++                        ServiceName.Connection,
++                        Username,
++                        Encoding.UTF8.GetBytes(password)));
++                    session.WaitOnHandle(_authenticationCompleted);
++
++                    if (_exception is not null)
++                    {
++                        ExceptionDispatchInfo.Capture(_exception).Throw();
++                    }
++
++                    if (_authenticationResult == AuthenticationResult.Success)
++                    {
++                        return _authenticationResult;
++                    }
++
++                    if (_authenticationResult != AuthenticationResult.Failure
++                        || AllowedAuthentications is null
++                        || Array.IndexOf(AllowedAuthentications, "password") < 0
++                        || attempt + 1 >= _maxAttempts)
++                    {
++                        return _authenticationResult;
++                    }
++                }
++
++                return _authenticationResult;
++            }
++            finally
++            {
++                session.UserAuthenticationSuccessReceived -= Session_UserAuthenticationSuccessReceived;
++                session.UserAuthenticationFailureReceived -= Session_UserAuthenticationFailureReceived;
++            }
++        }
++
++        private void Session_UserAuthenticationSuccessReceived(object? sender, MessageEventArgs<SuccessMessage> e)
++        {
++            _authenticationResult = AuthenticationResult.Success;
++            _ = _authenticationCompleted.Set();
++        }
++
++        private void Session_UserAuthenticationFailureReceived(object? sender, MessageEventArgs<FailureMessage> e)
++        {
++            _authenticationResult = e.Message.PartialSuccess
++                ? AuthenticationResult.PartialSuccess
++                : AuthenticationResult.Failure;
++            AllowedAuthentications = e.Message.AllowedAuthentications;
++            _ = _authenticationCompleted.Set();
++        }
++
++        /// <inheritdoc/>
++        protected override void Dispose(bool disposing)
++        {
++            if (_isDisposed)
++            {
++                return;
++            }
++
++            if (disposing)
++            {
++                _authenticationCompleted.Dispose();
++                _isDisposed = true;
++            }
++
++            base.Dispose(disposing);
++        }
++    }
++}
 diff --git a/src/Renci.SshNet/Session.cs b/src/Renci.SshNet/Session.cs
 index ac548b2..458715b 100644
 --- a/src/Renci.SshNet/Session.cs
@@ -1484,7 +1652,7 @@ index 47fd8a1..ecdd63a 100644
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.5",
++  "version": "2026.0.1-fkshh.6",
    "assemblyVersion": {
      "precision": "revision"
    },

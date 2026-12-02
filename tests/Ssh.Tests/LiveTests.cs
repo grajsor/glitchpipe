@@ -1652,6 +1652,47 @@ public sealed class LiveTests
         Assert.IsFalse(refused.Retryable, refused.Message);
     }
 
+    [TestMethod]
+    public void A_prompted_password_retries_on_the_same_connection()
+    {
+        int logOffset = FixtureHost.ReadLog("modern.log").Length;
+        var method = new Renci.SshNet.PromptedPasswordAuthenticationMethod(
+            PasswordUser,
+            attempt => attempt == 0 ? "definitely-wrong" : Password);
+        var connectionInfo = new Renci.SshNet.ConnectionInfo(TestHost, ModernPort, PasswordUser, method);
+
+        using (var client = new Renci.SshNet.SshClient(connectionInfo))
+        {
+            client.Connect();
+            Assert.IsTrue(client.IsConnected);
+        }
+
+        Assert.AreEqual(2, method.Attempts);
+        Assert.IsFalse(method.Cancelled);
+        string log = FixtureHost.ReadLog("modern.log")[logOffset..];
+        Assert.AreEqual(
+            1,
+            log.Split('\n').Count(line => line.Contains("Failed password for sshtest", StringComparison.Ordinal)),
+            log);
+        Assert.AreEqual(
+            1,
+            log.Split('\n').Count(line => line.Contains("Accepted password for sshtest", StringComparison.Ordinal)),
+            log);
+    }
+
+    [TestMethod]
+    public void A_prompted_password_can_be_cancelled()
+    {
+        var method = new Renci.SshNet.PromptedPasswordAuthenticationMethod(PasswordUser, _ => null);
+        var connectionInfo = new Renci.SshNet.ConnectionInfo(TestHost, ModernPort, PasswordUser, method);
+
+        using var client = new Renci.SshNet.SshClient(connectionInfo);
+        Assert.ThrowsExactly<Renci.SshNet.Common.SshAuthenticationException>(() => client.Connect());
+
+        Assert.IsTrue(method.Cancelled);
+        Assert.AreEqual(0, method.Attempts);
+    }
+
     // Kerberos (gssapi-with-mic) against the fixture realm on 2225; the
     // context is MIT GSS-API in WSL (WslKerberosContext).
 

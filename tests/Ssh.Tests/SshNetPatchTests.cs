@@ -31,6 +31,19 @@ public sealed class SshNetPatchTests
     }
 
     [TestMethod]
+    public void The_prompted_password_method_asks_during_the_logon()
+    {
+        string patch = File.ReadAllText(Path.Combine(FixtureHost.RepoRoot, "external", "sshnet", "fkshh.patch"));
+        int start = patch.IndexOf("class PromptedPasswordAuthenticationMethod", StringComparison.Ordinal);
+        Assert.IsTrue(start >= 0, "the patch has no PromptedPasswordAuthenticationMethod");
+        int end = patch.IndexOf("\ndiff --git ", start + 1, StringComparison.Ordinal);
+        string section = end < 0 ? patch[start..] : patch[start..end];
+        StringAssert.Contains(section, "public bool Cancelled");
+        StringAssert.Contains(section, "public int Attempts");
+        StringAssert.Contains(patch, "\"version\": \"2026.0.1-fkshh.6\"");
+    }
+
+    [TestMethod]
     public void No_channel_reads_into_a_server_sized_buffer()
     {
         string patch = File.ReadAllText(Path.Combine(FixtureHost.RepoRoot, "external", "sshnet", "fkshh.patch"));
