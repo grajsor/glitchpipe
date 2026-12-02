@@ -4061,6 +4061,47 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_background_rdp_tab_asks_when_shown()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "a-rdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {}, "startup": true },
+              { "name": "b-rdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {}, "startup": true },
+              { "name": "c-key", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "startup": true } ] }
+            """);
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "three startup tabs");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "the key tab is active");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal) &&
+                  app.Pills()[1].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(20),
+            "both background RDP tabs say asks");
+
+        await Task.Delay(1000); // negative window: a tab that is not shown must not open a dialog
+        Assert.IsNull(app.Find("RdpLoginDialog"), "no dialog for a background tab");
+
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the shown RDP tab asks");
+        Assert.AreEqual("sshtest", app.Value("RdpLoginUser"));
+        app.Invoke("RdpLoginCancel");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[0].Current.ItemStatus.Contains("failed", StringComparison.Ordinal), Short, "the cancelled tab");
+
+        // The second tab was waiting without ever being shown; closing it
+        // must not open a dialog for a tab that is gone.
+        AppDriver.Click(app.CloseTabButtons()[1]);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the waiting tab closes");
+        await Task.Delay(1000);
+        Assert.IsNull(app.Find("RdpLoginDialog"), "a tab closed while it waits opens nothing");
+    }
+
+    [TestMethod]
     public async Task Cancel_in_the_rdp_dialog_ends_the_tab_and_reconnect_asks_again()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
