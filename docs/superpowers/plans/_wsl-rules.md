@@ -127,5 +127,6 @@ rules.
    test read for races, timeouts counted as success, and assertions that
    can't fail. The report is not the vet.
 2. The user looks at any new or changed screen.
-3. A focus run of `TestCategory=Acceptance` on the build VM.
+3. A focus run on the build VM of the round's affected tests only. The full
+   Acceptance set runs in the nightly, never before a daytime merge.
 4. Propose the merge. Never dispatch a gate.
