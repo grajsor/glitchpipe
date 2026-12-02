@@ -1496,9 +1496,9 @@ public sealed partial class Session : IAsyncDisposable
 
             AddPasswordMethod();
             var keyboard = new KeyboardInteractiveAuthenticationMethod(user);
-            var policy = new KeyboardInteractivePolicy(
-                auth.AskPassword is null ? auth.Password : null,
-                auth.AskKeyboardPrompt);
+            // The first hidden prompt gets the password below; the policy only
+            // asks for the further ones (a 2FA code), never sends it again.
+            var policy = new KeyboardInteractivePolicy(null, auth.AskKeyboardPrompt);
             bool keyboardSecretUsed = false;
             keyboard.AuthenticationPrompt += (_, e) =>
             {
