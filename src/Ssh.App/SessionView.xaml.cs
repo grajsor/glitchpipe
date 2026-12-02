@@ -92,6 +92,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private Brush _badgeBrush = Brushes.Gray;
     private bool _hasBadge;
     private bool _hasActivity;
+    private bool _showsQuestionMark;
+    private string _pillQuestion = string.Empty;
     private bool _isActive;
     private string _stateWord = string.Empty;
     private string _announcedState = string.Empty;
@@ -883,17 +885,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void SecretEdit_Click(object sender, RoutedEventArgs e) => CancelBarSecret();
 
     /// <summary>
-    /// A further hidden prompt is asked in the header; the SSH thread waits,
-    /// the UI thread never does. Cancel/Escape returns null; 120 s times out.
+    /// A further hidden prompt is asked in the question card; the SSH thread
+    /// waits, the UI thread never does. Its 120 s starts when the card shows
+    /// it, not when it is asked (it may wait its turn behind another
+    /// question). Cancel/Escape returns null.
     /// </summary>
     private string? AskKeyboardPrompt(string prompt)
     {
         SuspendDialogForPrompt();
         MainWindow? window;
-        string tab;
         try
         {
-            (window, tab) = Dispatcher.Invoke(() => (Window.GetWindow(this) as MainWindow, TabTitle));
+            (window, _) = Dispatcher.Invoke(() => (Window.GetWindow(this) as MainWindow, TabTitle));
         }
         catch (InvalidOperationException)
         {
@@ -907,6 +910,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         string? answer = null;
         using var answered = new ManualResetEventSlim();
+        using var shown = new ManualResetEventSlim();
         void Receive(string? text)
         {
             answer = text;
@@ -915,11 +919,29 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         try
         {
-            window.Dispatcher.Invoke(() => window.AskKeyboard(tab, prompt, Receive));
+            window.Dispatcher.Invoke(() => window.AskKeyboard(this, prompt, Receive, shown.Set));
         }
         catch (InvalidOperationException)
         {
             return null; // the window closed before it could ask
+        }
+
+        // No timeout before it is shown: the prompt waits its turn. A tab
+        // removed while it waits answers it null, which ends this wait.
+        // A tab disposed without RemoveTab (the window closing) ends it too.
+        int signalled;
+        while ((signalled = WaitHandle.WaitAny([shown.WaitHandle, answered.WaitHandle], TimeSpan.FromSeconds(1))) == WaitHandle.WaitTimeout)
+        {
+            if (Volatile.Read(ref _disposed))
+            {
+                return null;
+            }
+        }
+
+        if (signalled == 1)
+        {
+            window.Dispatcher.Invoke(ResumeDialogAfterPrompt);
+            return answer;
         }
 
         if (!answered.Wait(TimeSpan.FromSeconds(120)))
@@ -929,7 +951,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 window.Dispatcher.Invoke(() =>
                 {
                     ResumeDialogAfterPrompt();
-                    window.CancelKeyboardQuestion();
+                    window.CancelKeyboardQuestion(this);
                 });
             }
             catch (InvalidOperationException)
@@ -975,6 +997,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     /// <summary>The mark is for a connected SSH tab; RDP and every other state show their word.</summary>
     public bool ShowsActivityMark => _connected && _rdpView is null;
+
+    /// <summary>
+    /// This tab's question state (PLAN.md 7): "" when none, "question open"
+    /// when its question is on the card, "question waiting" when another
+    /// question is on screen first.
+    /// </summary>
+    public string PillQuestion
+    {
+        get => _pillQuestion;
+        set
+        {
+            if (Set(ref _pillQuestion, value))
+            {
+                ShowsQuestionMark = value == "question waiting";
+            }
+        }
+    }
+
+    /// <summary>True while this tab's question waits behind the one on screen.</summary>
+    public bool ShowsQuestionMark
+    {
+        get => _showsQuestionMark;
+        private set => Set(ref _showsQuestionMark, value);
+    }
 
     /// <summary>The pill's UI Automation status (PLAN.md 7): on/off, a state word, then new output.</summary>
     public string PillStatus
@@ -1066,12 +1112,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return Task.FromResult(false);
         }
 
+        SuspendDialogForPrompt();
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Done(bool opened)
+        {
+            ResumeDialogAfterPrompt();
+            answer.TrySetResult(opened);
+        }
+
         window.Ask(
-            $"the key is on a network share ({path}) · open it?",
+            $"{TabTitle}: the key is on a network share ({path}) · open it?",
             "Open",
-            () => answer.TrySetResult(true),
-            () => answer.TrySetResult(false));
+            () => Done(true),
+            () => Done(false),
+            near: this,
+            source: QuestionSource.App);
         return answer.Task;
     }
 
@@ -2996,7 +3051,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             SetStatus(_rdpConnectedStatus, _rdpConnectedBrush);
             if (_rdpClipboard && Window.GetWindow(this) is MainWindow window)
             {
-                window.NoticeRdpClipboard(TargetField.Text.Trim());
+                window.NoticeRdpClipboard(TargetField.Text.Trim(), this);
             }
 
             return;
@@ -3180,9 +3235,27 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 : $"known_hosts has {string.Join(", ", question.OtherKnownTypes)} for {display}, " +
                   $"but the server sent a new {question.KeyType} key {question.Fingerprint}. " +
                   "This is expected only if the server's keys were changed on purpose · trust and remember?";
-            MessageBoxResult result = owner is null
-                ? MessageBox.Show(text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
-                : MessageBox.Show(owner, text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+            MessageBoxResult result = MessageBoxResult.No;
+            if (owner is MainWindow main)
+            {
+                // A native modal: the question card must not show behind it.
+                main.BeginNativeModal();
+                try
+                {
+                    result = MessageBox.Show(main, text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+                }
+                finally
+                {
+                    main.EndNativeModal();
+                }
+            }
+            else
+            {
+                result = owner is null
+                    ? MessageBox.Show(text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
+                    : MessageBox.Show(owner, text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+            }
+
             accepted = result == MessageBoxResult.Yes;
             question.Accept = accepted;
         });
@@ -3539,10 +3612,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             (double mib, int lines) = PasteFilter.SizeOf(filtered);
             string question = string.Create(
                 CultureInfo.InvariantCulture,
-                $"paste {mib:0.0} MiB ({lines:N0} lines) into this session?");
+                $"paste {mib:0.0} MiB ({lines:N0} lines) into {TabTitle}?");
             if (Window.GetWindow(this) is MainWindow window)
             {
-                window.Ask(question, "Paste", () => SendPasteText(filtered));
+                window.Ask(question, "Paste", () => SendPasteText(filtered), near: this);
             }
             else
             {

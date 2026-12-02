@@ -581,15 +581,17 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   overflow), `+` and the `▾` tab menu. The four never scroll away.
 - Pills: a title (at most 120 px, shrinking to 40 with the strip), an optional
   activity mark, a badge and a `×`; active `Bg`/`Bright` (joined to the
-  content), others transparent/`Dim`, no borders. The strip scrolls sideways once the titles are at
+  content), others transparent/`Dim`; the pill whose question is on the card
+  has a `Warn` border, and a waiting question shows a small `?` in `Warn`
+  before the title. The strip scrolls sideways once the titles are at
   40 px: the wheel, `‹` `›` (120 px a press, each dimmed to 0.45 at its end but still enabled, so its clicks never fall through to the header's double-click maximize) and a
   selection.
 - A truncated title scrolls on hover: 0.7 s delay, 60 px/s, a 1 s pause at each
   end, stopping when the pointer leaves or the pill is pressed.
 - Right: the caption buttons (minimize, maximize, close). Double-clicking the
   header, outside a button, maximizes.
-- Questions are asked in this row, over the pills, right-aligned against the
-  caption buttons (7.10).
+- Questions hang in a card below this row, under the pill they are about; the
+  window's hangs at the right, under the caption buttons (7.10).
 
 The `▾` and a pill's right-click open the same tab menu (section 6); `▾` acts
 on the active tab, a pill's menu on that pill's tab.
@@ -853,20 +855,32 @@ Its other states share the row:
   where saving is allowed, `Connect` and `×`; the form stays hidden behind a
   `Dim` target and `Edit Session`.
 
-### 7.10 The header bar's questions
+### 7.10 The question card
 
 Catalogue: the header shots (`08-tab-menu.png`, `14-ended-tab.png`); the
 question state itself is not captured this round (it needs a connected tab).
 
-Closing a connected tab, or the window with connected tabs, replaces the pill
-strip with one line right-aligned against the caption buttons (10 px from
-minimize): the question in `Warn` (`close this session?`,
-`2 sessions open · close all?`), the action (`Close`, `Close All`) and
-`Cancel` (the default; Escape too), all `Button.Small`. A keyboard-interactive
-question reads `<tab> asks: <prompt>` with a hidden 150 px `ConfirmAnswer`,
-`Send` (the default), and `Cancel`; the field takes the focus when it appears
-and is cleared when the bar closes. Never over the terminal: WPF cannot draw on
-the native window, and the terminal never resizes for a question.
+A question hangs in a card, its own `Popup` window 4 px below the header: the
+question in `Warn`, the action (`Close`, `Close All`, `Paste`, `Send`, `OK`)
+and `Cancel` (the default; Escape too), all `Button.Small`, 8 px apart; a
+keyboard question adds the hidden 150 px `ConfirmAnswer`, `Send` default. The
+card is the `Card` border (padded 10 px), its text wrapping at 560 px. A tab's
+question hangs under that tab's pill, its left edge at the pill's left edge
+(clamped inside the window), and names the tab: `close db-2?`, `paste 1.2 MiB
+(34,000 lines) into db-2?`, `db-2: the key is on a network share (…) · open
+it?`, `db-2 asks: <prompt>`. The window's own question (`2 sessions open ·
+close all?`) and questions with no tab hang at the right, 10 px inside the
+window's right edge, under the caption buttons. The card follows the window
+when it moves or resizes and hides while the window is minimized. It stays
+until answered: a click elsewhere does not cancel it, and only one question is
+on screen, the next waiting its turn. Behind a modal dialog (the connection
+form, Settings, the native host-key prompt) the card hides and questions wait
+until it closes; an app's question waits while an overlay is being typed in,
+and the card sits above the overlays. For the system double-click time after
+the card appears it ignores mouse presses (its buttons see nothing; the
+keyboard is never blocked). Never over the terminal: WPF cannot draw on the
+native window, but the card is a `Popup`; the terminal never resizes for a
+question.
 
 ### 7.11 The paste box
 

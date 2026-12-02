@@ -632,8 +632,9 @@ public sealed class WindowsRdpTests
 
     private static async Task CloseTabAsync(AppDriver app)
     {
+        string title = app.PillTitle(0);
         AppDriver.Click(app.CloseTabButtons()[0]);
-        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+        Assert.AreEqual($"close {title}?", await app.WaitConfirmAsync());
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 0, TimeSpan.FromSeconds(15), "the rdp tab to close");
         Assert.IsTrue(app.IsShown("EmptyState"), "the window shows no connections");

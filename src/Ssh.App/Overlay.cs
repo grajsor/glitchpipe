@@ -69,6 +69,23 @@ public sealed class Overlay
 
     public bool IsOpen => _open;
 
+    /// <summary>True while this overlay is open and its popup (or a child of it) has the Win32 focus.</summary>
+    public bool HasKeyboard
+    {
+        get
+        {
+            if (!_open ||
+                PresentationSource.FromVisual(_content) is not HwndSource source ||
+                source.Handle == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            IntPtr focus = GetFocus();
+            return focus != IntPtr.Zero && (focus == source.Handle || IsChild(source.Handle, focus));
+        }
+    }
+
     /// <summary>
     /// Why the overlay last closed: <c>explicit</c>, <c>Escape</c>, a press in
     /// the window or the terminal (with its message and handle), the window
@@ -524,4 +541,7 @@ public sealed class Overlay
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetFocus(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetFocus();
 }

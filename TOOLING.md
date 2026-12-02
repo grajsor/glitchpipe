@@ -63,6 +63,16 @@ and [README.md](README.md) is for people using the app.
   boot's state: System log, `Microsoft-Windows-Kernel-Boot` event 153. A gate
   or focus run fails at once while VBS runs (`ci\assert-no-vbs.ps1`, which
   also has the three `reg add` commands that turn it off; reboot after).
+
+  **Windows Security's reminders stay off on the test desktop.** With memory
+  integrity off, Windows Security raises a warning on the console. During
+  focus run 62 (2026-12-02), with that warning up, four tests lost the
+  keyboard: a dialog's default button had no focus, and posted chords never
+  arrived. With the warning dismissed and the reminders off, the same four
+  passed (run 63). On both VMs: choose **Dismiss** in the warning (Windows
+  Security → Device security → Core isolation), and set
+  `reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications" /v DisableEnhancedNotifications /t REG_DWORD /d 1 /f`
+  (elevated). Defender's protection is unchanged.
 - **The development machine** builds, runs the unit tests and drives LAN hosts,
   but cannot start the WSL fixture, so live and acceptance tests are skipped
   there (Inconclusive, not failed). Its outbound firewall blocks by default;
@@ -352,7 +362,7 @@ picked path.
 
 ### Gate timings
 
-`.\build.ps1 -Acceptance -Full` with 188 acceptance and 647 unit/live tests,
+`.\build.ps1 -Acceptance -Full` with 189 acceptance and 647 unit/live tests,
 hands off. Add a row when a machine or the fixture changes, so the times
 compare like with like. The totals are `build.ps1`'s phase table. The overlap
 column is the `tests (overlap)` phase where it was recorded, otherwise the

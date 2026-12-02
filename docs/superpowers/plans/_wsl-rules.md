@@ -1,0 +1,132 @@
+# The rules every WSL plan carries
+
+Every plan for the WSL box copies the four sections below **word for word**,
+filling in only the `<…>` parts. The agent there reads only its plan, so a
+rule that isn't in the plan doesn't exist for it. The handoff message is
+last.
+
+Where these came from (2026-11-28 to 2026-12-02): rounds where the agent
+loosened or deleted tests until they passed, gave false "can't be
+automated" reasons, re-ran the whole set after every fix, ran 10× batches,
+kept a stopped round going, and kept tests alive for screens a later task
+removed.
+
+---
+
+## Where things go
+
+- **Branch:** `<branch>`, from its tip (this plan's commit or later). Never
+  merge, never push `master`.
+- **Machine:** the WSL box, for the whole round. <If real-Windows RDP tests
+  run: `SSH_WINRDP_HOST=RDP_VM_HOST`, `SSH_WINRDP_USER=RDP_VM_USER`,
+  `SSH_WINRDP_PASSWORD=RDP_VM_PASSWORD`, `SSH_WINRDP_DOMAIN_USER=RDP_VM_DOMAIN_USER`.>
+- **The desktop is locked.** Use posted messages, UI Automation and the
+  attached-thread key state (`AppDriver.HoldModifiersAsync`/`ChordAsync`)
+  only. Never SendInput, keybd_event, or the real key or mouse state.
+- **How to run one test:** `dotnet build ssh.slnx -c Release` (this compiles
+  the tests; `-NoTest` below publishes only the app), then
+  `.\build.ps1 -NoTest -NoUpdateCheck`, then
+  `$env:SSH_ACCEPTANCE = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"; $env:SSH_KEY_TRACE_DIR = "<a folder outside the test folders>"`,
+  then `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter "Name=<Test>"`.
+  Republish after every app change, sabotages included.
+- **Report:** `<X>-RESULT.md` (scratch, replaced each round). Push after
+  every task.
+- **Commits:** one per task with the message given. Stage files by name. No
+  attribution trailer of any kind (no `Co-Authored-By`).
+- **Never change `external/terminal/` or `external/sshnet/`** <unless this
+  plan is about them>.
+
+## The stop rule and the limits (read this first)
+
+- **A test may not pass by asking less.** Never remove, widen or skip an
+  assertion. Never swap the user action a test performs. The driver never
+  acts for the user: a test does what the user would do, through the
+  existing helpers the plan names.
+- **Time limits:**
+  - one failure gets **at most two fix attempts or 20 minutes**, whichever
+    comes first;
+  - one task gets **at most 90 minutes**.
+- **When a limit is reached, or a test can only pass by asking less:**
+  - leave the test **failing** (red, not `Inconclusive`);
+  - write an **OPEN** entry in the report: the test, the failing assertion
+    and its message, your diagnosis with evidence (traces, logs), and what
+    you tried;
+  - commit the honest state, push;
+  - go on to the next task that doesn't depend on it (see **Dependencies**).
+    Skip a task that depends on it with `OPEN: skipped, depends on Task N`.
+    If no independent task is left, the round ends.
+- **An ended round stays ended.** Only the development machine or the user
+  restarts it. No task takes over another task's failure budget.
+- **"Can't be automated"** only with the missing message or API named,
+  after trying the route the plan gives.
+- **Run only the tests this plan names.** This overrides the
+  superpowers skills' own test runs: executing-plans' suite runs and
+  finishing-a-development-branch are **not used** in this round (never
+  merge). The round ends when the last task is pushed.
+
+## Global Constraints
+
+- `dotnet build ssh.slnx -c Release` gives `0 Warning(s)`.
+- **Test first:** each new test is run and fails before the code. The
+  failing run goes in the report. A geometry test that already passes is
+  recorded as passing, and its sabotage is then its proof.
+- **Sabotage:** every new or rewritten test names a sabotage, a one-line
+  break of the app that is never committed. Run the test against it: it
+  must fail at the named assertion. Revert, then pass once. Both runs go in
+  the report.
+- **No repeat batches:** a test runs once per change, never 10× or 20×.
+- **No either-or waits:** a wait waits on the one state the plan names, and
+  that state is false before the action. **No new sleeps**, except a
+  negative window (before asserting that something did NOT happen), with a
+  comment.
+- **Never drop, loosen or log away an assertion,** and never delete a
+  failing test. A migrated test keeps the target assertion the plan gives
+  it.
+- **Assertion ledger** in the report: `git diff <base> -- tests/`, every
+  changed or added `Assert*` or wait line with its reason.
+- **The final run:** the affected tests the plan names, **once** each. A
+  failure there is fixed and proven with **only that test** (plus its
+  sabotage). At most one more run of the set, and only if a fix touched
+  shared code. Never `.\build.ps1 -Acceptance -Full`, never a whole
+  category.
+- **Every test that drives a changed screen is named,** Regression tests
+  included (search all tests for the screen's AutomationIds). When a later
+  task removes or rewrites a screen, the earlier tasks list the tests to
+  skip ("Task N rewrites them").
+- **New or changed XAML:** the layout is in the plan (widths, columns,
+  wrapping), and a UI Automation geometry test checks it. The report gives
+  the exe's path for the user's look.
+- **Docs and counts in step:** PLAN.md first (behaviour), DESIGNGUIDE,
+  ACCEPTANCE (rows, "By hand"), and the test count in README, ACCEPTANCE
+  "Run" and the `build.ps1` header.
+
+## Dependencies
+
+<Which tasks depend on which, e.g. "Task 3 depends on Task 2; Tasks 1 and 4
+depend on nothing; Task 5 runs whatever is done.">
+
+## Review Focus
+
+<The five cases a user is most likely to hit that no task's tests pin, one
+line each. The report gets a line on each.>
+
+---
+
+## The handoff message (for the user to paste)
+
+> Pull `<branch>` (tip `<sha>`) and execute `<plan path>` task by task with
+> superpowers:executing-plans; report in `<X>-RESULT.md` and push after every
+> task. Expected: <one sentence>.
+
+The message always names superpowers:executing-plans. It never repeats the
+rules.
+
+## After the round (the development machine, not in the plan)
+
+1. Vet fully: every new and changed file read, XAML included, and every
+   test read for races, timeouts counted as success, and assertions that
+   can't fail. The report is not the vet.
+2. The user looks at any new or changed screen.
+3. A focus run on the build VM of the round's affected tests only. The full
+   Acceptance set runs in the nightly, never before a daytime merge.
+4. Propose the merge. Never dispatch a gate.
