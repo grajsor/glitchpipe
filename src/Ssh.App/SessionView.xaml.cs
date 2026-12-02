@@ -781,6 +781,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void FindClose_Click(object sender, RoutedEventArgs e) => CloseFind();
 
+    /// <summary>
     /// A keyboard-interactive question in this tab's terminal: the connection
     /// dialog steps aside, the terminal takes the keyboard when this tab is
     /// active, and the question's own timer ends it. A timer timeout is a

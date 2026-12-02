@@ -5,9 +5,9 @@ namespace Ssh.App;
 
 /// <summary>
 /// The RDP dialog's page for an unknown jump host key: the same words as the
-/// SSH tab's terminal question (stage 2), with Accept and save and Cancel. No
-/// is the default, as the native box had; the owner decides what an answer
-/// means and closes the dialog (PLAN.md 3.13).
+/// SSH tab's terminal question (stage 2), with Accept and save and Cancel.
+/// Cancel is the default, as the native box's No was; the owner decides what
+/// an answer means and closes the dialog (PLAN.md 3.13).
 /// </summary>
 public partial class RdpHostKeyPage : UserControl
 {
