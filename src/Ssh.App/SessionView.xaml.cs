@@ -2653,18 +2653,36 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             jump.Auth.AskPassphrase = (name, attempt) =>
             {
                 jumpTypedPassphrase = true;
-                return AskLogin(
-                    attempt == 0
-                        ? $"Enter passphrase for {name}: "
-                        : $"Bad passphrase, try again for {name}: ",
-                    hidden: true,
-                    cancellationToken);
+                SuspendDialogForPrompt();
+                FocusTerminalOnUi();
+                try
+                {
+                    return AskLogin(
+                        attempt == 0
+                            ? $"Enter passphrase for {name}: "
+                            : $"Bad passphrase, try again for {name}: ",
+                        hidden: true,
+                        cancellationToken);
+                }
+                finally
+                {
+                    ResumeDialogAfterPrompt();
+                }
             };
             jump.Auth.AskPassword = attempt =>
             {
                 jumpTypedPassword = true;
                 ShowJumpHeader();
-                return AskLogin(attempt == 0 ? "Password: " : "Access denied\r\nPassword: ", hidden: true, cancellationToken);
+                SuspendDialogForPrompt();
+                FocusTerminalOnUi();
+                try
+                {
+                    return AskLogin(attempt == 0 ? "Password: " : "Access denied\r\nPassword: ", hidden: true, cancellationToken);
+                }
+                finally
+                {
+                    ResumeDialogAfterPrompt();
+                }
             };
             jump.Auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
             jump.Auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
