@@ -1428,6 +1428,7 @@ public sealed partial class Session : IAsyncDisposable
         bool loginCancelled = false;
         string? passphraseUsed = null;
         string? lastPassword = null;
+        bool passwordMethodRan = false;
         if (auth.Kind == AuthKind.Key)
         {
             try
@@ -1506,7 +1507,15 @@ public sealed partial class Session : IAsyncDisposable
                     string? answer;
                     try
                     {
-                        if (!prompt.IsEchoed && !keyboardSecretUsed)
+                        if (!prompt.IsEchoed && !keyboardSecretUsed && (loginCancelled || passwordMethodRan))
+                        {
+                            // The password method already had its tries, or the
+                            // user cancelled it: keyboard-interactive must not
+                            // ask again or resend a refused password.
+                            keyboardSecretUsed = true;
+                            answer = null;
+                        }
+                        else if (!prompt.IsEchoed && !keyboardSecretUsed)
                         {
                             keyboardSecretUsed = true;
                             answer = lastPassword ?? auth.Password;
@@ -1634,6 +1643,7 @@ public sealed partial class Session : IAsyncDisposable
 
         string? AnswerPassword(int attempt)
         {
+            passwordMethodRan = true;
             if (attempt == 0 && !string.IsNullOrEmpty(auth.Password))
             {
                 lastPassword = auth.Password;

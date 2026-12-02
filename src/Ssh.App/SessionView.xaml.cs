@@ -2711,7 +2711,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 }
                 else
                 {
-                    question = "Access denied\r\nPassword: ";
+                    // A reused password goes in silently: its refusal still
+                    // says which host and user are asking.
+                    question = string.Concat(
+                        "Access denied\r\n",
+                        loginHeaderShown ? string.Empty : $"Please enter login information for {hostForLogin}.\r\n",
+                        usernameShown ? string.Empty : $"Username: {loginUser}\r\n",
+                        "Password: ");
+                    loginHeaderShown = true;
+                    usernameShown = true;
                 }
 
                 return AskLogin(question, hidden: true, cancellationToken);

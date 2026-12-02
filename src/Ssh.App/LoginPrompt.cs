@@ -250,6 +250,8 @@ public sealed class LoginPrompt
 
     private void Finish()
     {
+        // The answer is handed over once; the editor keeps no copy of it.
+        _line.Clear();
         _asking = false;
         if (_hidden)
         {
