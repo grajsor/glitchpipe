@@ -647,6 +647,13 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 - Every row is a `FormRow`: a `FormLabel` in the 144 column, then its value at
   the value edge in a 72 / 200 / 336 / 500 field. Host + port, font + size and
   the user row's inline `if empty` end at the value edge.
+- The password row's state line is a `Status` sentence in a horizontal
+  `PasswordStateRow` (margin `144,3,0,0`, below the password row): `saved · leave empty to use it` with
+  `Forget saved password`, or `never offered` with `ask again`, both
+  `Button.Small`, 8 px apart, inside the value column. Both show
+  when a password is saved and its target is also marked never. The row is
+  also shown for a key session whose target has a never mark. A small
+  button, not a link: the app has no link style.
 - `Show Advanced` reveals the network, forwarding and environment sections; the
   button then reads `Hide Advanced`.
 - RDP shows the `RDP` section instead of `TERMINAL`: four `FormCheck` boxes 26
@@ -860,10 +867,10 @@ Its other states share the row:
   behind a `Dim` target and `Edit Session`.
 - **Save offer:** after an SSH login with a password typed in the terminal,
   `save the password for user@host?` in `Warn` 12 px, `CharacterEllipsis`, at
-  most 320 px, then `Save` and `Not now` (`Button.Bar`, 8 px before Save and
-  6 px between). The offer sits right of the status text, inside the bar; it
-  never takes the keyboard and the terminal keeps it. It stays until Save,
-  Not now, the tab ending or reconnecting.
+  most 320 px, then `Save`, `Not now` and `Never` (`Button.Bar`, 8 px before
+  Save and 6 px between). The offer sits right of the status text, inside the
+  bar; it never takes the keyboard and the terminal keeps it. It stays until
+  Save, Not now, Never, the tab ending or reconnecting.
 
 ### 7.10 The question card
 

@@ -2719,6 +2719,158 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task The_editor_forgets_a_saved_password_at_once()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "pw", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
+                new { name = "pw2", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
+            },
+        }));
+        string target = $"sshtest@{FixtureHost.Address}:2222";
+        await using AppDriver app = await StartAsync();
+        app.SavePassword(target, Password);
+        await app.EditSavedAsync("pw");
+        Assert.AreEqual("saved · leave empty to use it", app.Text("PasswordState"));
+        Assert.IsTrue(app.IsShown("ForgetPasswordButton"));
+
+        Rect field = app.Find("PasswordField")!.Current.BoundingRectangle;
+        Rect forget = app.Find("ForgetPasswordButton")!.Current.BoundingRectangle;
+        Assert.IsTrue(forget.Right <= field.Right + 0.5, "the button stays in the value column");
+        Assert.IsTrue(forget.Top >= field.Bottom, "the button sits below the password field");
+
+        app.Invoke("ForgetPasswordButton");
+        await AppDriver.WaitAsync(
+            () => app.SavedPassword(target) is null, Short, "forgotten at once, before Save");
+        Assert.IsNull(app.SavedPassword(target), "forgotten at once, before Save");
+        Assert.AreEqual(string.Empty, app.Text("PasswordState"));
+        Assert.IsFalse(app.IsShown("ForgetPasswordButton"));
+        Assert.AreEqual(ToggleState.Off, ToggleOf(app, "SavePasswordCheck"));
+
+        // The other session with the same target has forgotten it too.
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the editor closed");
+        await app.EditSavedAsync("pw2");
+        Assert.AreEqual(string.Empty, app.Text("PasswordState"), "the same target is forgotten for both");
+        Assert.IsFalse(app.IsShown("ForgetPasswordButton"));
+    }
+
+    [TestMethod]
+    public async Task Ask_again_clears_the_never_mark()
+    {
+        string target = $"sshtest@{FixtureHost.Address}:2222";
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
+        File.WriteAllText(
+            Path.Combine(_directory, "settings.json"),
+            $$"""{ "neverOfferSave": ["{{target}}"] }""");
+        await using AppDriver app = await StartAsync();
+        await app.EditSavedAsync("pw");
+        Assert.AreEqual("never offered", app.Text("PasswordState"));
+        Assert.IsTrue(app.IsShown("AskAgainButton"));
+        Rect stateField = app.Find("PasswordField")!.Current.BoundingRectangle;
+        Rect ask = app.Find("AskAgainButton")!.Current.BoundingRectangle;
+        Assert.IsTrue(ask.Right <= stateField.Right + 0.5, "ask again stays in the value column");
+
+        app.Invoke("AskAgainButton");
+        await AppDriver.WaitAsync(MarkGone, Short, "the mark is gone from settings.json");
+        Assert.IsFalse(
+            File.ReadAllText(app.SettingsPath).Contains(target, StringComparison.Ordinal),
+            "the mark is gone from settings.json");
+        Assert.AreEqual(string.Empty, app.Text("PasswordState"));
+        Assert.IsFalse(app.IsShown("AskAgainButton"));
+
+        bool MarkGone()
+        {
+            try
+            {
+                return !File.ReadAllText(app.SettingsPath).Contains(target, StringComparison.Ordinal);
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+        }
+
+        // The offer comes back for that target.
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the editor closed");
+        await app.OpenSavedAsync("pw");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:", Short);
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the login");
+        await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the offer comes back after ask again");
+    }
+
+    [TestMethod]
+    public async Task A_settings_write_failure_keeps_the_offer_and_the_app()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
+        string blocked = Path.Combine(_directory, "settings-blocked");
+        Directory.CreateDirectory(blocked);
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_SETTINGS"] = blocked });
+        await app.OpenSavedAsync("pw");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:", Short);
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the login");
+        await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the save offer");
+
+        app.Get("SaveOfferNever").SetFocus();
+        app.Invoke("SaveOfferNever");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("settings could not be saved", StringComparison.Ordinal),
+            Short,
+            "the failed settings write is reported");
+        Assert.IsFalse(app.HasExited, "the app is still up after the failed write");
+        Assert.IsTrue(app.IsShown("SaveOfferSave"), "the offer stays because nothing was stored");
+    }
+
+    [TestMethod]
+    public async Task Ask_again_reaches_a_never_mark_from_a_refused_key_session()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(
+            Path.Combine(_directory, "sessions.json"),
+            OneSession("refused", "sshtest", "key", Out("host_ed25519")));
+        string target = $"sshtest@{FixtureHost.Address}:2222";
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("refused");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:", Short);
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password fallback");
+        await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the save offer");
+        app.Invoke("SaveOfferNever");
+        await AppDriver.WaitAsync(() => !app.IsShown("SaveOfferSave"), Short, "the offer after Never");
+        StringAssert.Contains(File.ReadAllText(app.SettingsPath), $"\"{target}\"", "the mark was stored");
+
+        // The saved session is key auth, but its target now carries a never mark.
+        await app.EditSavedAsync("refused");
+        Assert.AreEqual("never offered", app.Text("PasswordState"));
+        Assert.IsTrue(app.IsShown("AskAgainButton"));
+        app.Invoke("AskAgainButton");
+        await AppDriver.WaitAsync(
+            () => !File.ReadAllText(app.SettingsPath).Contains(target, StringComparison.Ordinal),
+            Short,
+            "the mark is gone from settings.json");
+        Assert.AreEqual(string.Empty, app.Text("PasswordState"));
+        Assert.IsFalse(app.IsShown("AskAgainButton"));
+    }
+
+    [TestMethod]
     public async Task A_failed_startup_tab_opens_no_dialog()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
@@ -3328,6 +3480,57 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.IsShown("SaveOfferSave"), Short, "the offer after Save");
         Assert.AreEqual(Password, app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "Save writes it");
         Assert.AreEqual(term.Hwnd, app.FocusedHwnd(), "the terminal keeps the keyboard after Save");
+    }
+
+    [TestMethod]
+    public async Task Never_stops_the_save_offer_for_that_user_and_host()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("pw");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:", Short);
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the login");
+        await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the save offer");
+
+        Rect window = app.Window.Current.BoundingRectangle;
+        Rect status = app.Find("StatusLine")!.Current.BoundingRectangle;
+        Rect notNow = app.Find("SaveOfferNotNow")!.Current.BoundingRectangle;
+        Assert.IsNotNull(app.Find("SaveOfferNever"), "the Never button exists");
+        Rect never = app.Find("SaveOfferNever")!.Current.BoundingRectangle;
+        Assert.IsTrue(window.Contains(never), "Never sits inside the tab's status bar");
+        Assert.IsTrue(never.Left >= notNow.Right, "Never sits right of Not now on the status row");
+        Assert.IsTrue(
+            Math.Abs(never.Top - status.Top) <= 8 && Math.Abs(never.Bottom - status.Bottom) <= 8,
+            "Never sits on the status text's row");
+
+        string target = $"sshtest@{FixtureHost.Address}:2222";
+        app.Get("SaveOfferNever").SetFocus();
+        app.Invoke("SaveOfferNever");
+        await AppDriver.WaitAsync(() => !app.IsShown("SaveOfferSave"), Short, "the offer after Never");
+        Assert.IsNull(app.SavedPassword(target), "Never saves nothing");
+        StringAssert.Contains(File.ReadAllText(app.SettingsPath), $"\"{target}\"", "the never mark is in settings.json");
+        Assert.AreEqual(term.Hwnd, app.FocusedHwnd(), "the terminal has the keyboard after Never");
+
+        await app.ExitAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab links");
+        await term.TypeAsync("r");
+        await AppDriver.WaitAsync(
+            () => app.Pills() is { Length: > 0 } pills &&
+                  pills[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal) &&
+                  term.Text().Contains("Password:", StringComparison.Ordinal),
+            Short,
+            "the reconnect asks for the password in the terminal");
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the reconnect");
+        await Task.Delay(500); // negative window: a target marked never must not offer again
+        Assert.IsFalse(app.IsShown("SaveOfferSave"), "no offer for a target marked never");
     }
 
     [TestMethod]

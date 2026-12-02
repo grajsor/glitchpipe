@@ -179,6 +179,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private SshConnectException? _retryFailure;
     private string? _saveOfferTarget;
     private string? _saveOfferPassword;
+    private string _passwordStateTarget = string.Empty;
     private LoginReuse? _loginReuse;
     private LoginReuse? _pendingReuse;
     private string _font = string.Empty;
@@ -1578,10 +1579,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             session.Forwards.Length > 0 || session.Proxy.Length > 0 || session.Jump.Length > 0 || session.ForwardAgent ||
             session.X11.Length > 0);
         StartupCheck.IsChecked = session.Startup;
-        bool saved = session.Auth == SavedSessionAuth.Password && session.Name.Length > 0 &&
-            SavedPasswords.Exists(session.Protocol == SessionProtocol.Rdp ? session.RdpCredentialTarget : session.Target);
-        SavePasswordCheck.IsChecked = saved;
-        PasswordState.Text = saved ? "saved · leave empty to use it" : string.Empty;
+        _passwordStateTarget = CredentialTargetOf(session);
+        UpdatePasswordState(session);
         ApplyAuthVisibility();
         ApplyProtocolVisibility();
         _openingSaved = false;
@@ -2971,7 +2970,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         string target = SavedSession.TargetOf(session.User, session.Host, session.Port);
-        if (target.Length == 0)
+        if (target.Length == 0 || AppSettings.Current.NeverOffers(target))
         {
             return;
         }
@@ -2999,15 +2998,37 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 SavedPasswords.Write(target, secret);
             }
         }
-        finally
+        catch (Win32Exception ex)
         {
-            HideSaveOffer();
-            FocusTerminal();
+            ShowMessage($"the password could not be saved: {ex.Message}", "Bad");
+            return;
         }
+
+        HideSaveOffer();
+        FocusTerminal();
     }
 
     private void SaveOfferNotNow_Click(object sender, RoutedEventArgs e)
     {
+        HideSaveOffer();
+        FocusTerminal();
+    }
+
+    private void SaveOfferNever_Click(object sender, RoutedEventArgs e)
+    {
+        if (_saveOfferTarget is { Length: > 0 } target)
+        {
+            try
+            {
+                AppSettings.Save(AppSettings.Current.WithNeverOffer(target, true));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                ShowMessage($"settings could not be saved: {ex.Message}", "Bad");
+                return;
+            }
+        }
+
         HideSaveOffer();
         FocusTerminal();
     }
@@ -3558,9 +3579,75 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         PasswordRow.Visibility = passwordRow;
         Visibility saveBox = password && !_passphraseMode ? Visibility.Visible : Visibility.Collapsed;
         SavePasswordCheck.Visibility = saveBox;
-        PasswordState.Visibility = PasswordState.Text.Length > 0 ? saveBox : Visibility.Collapsed;
+        PasswordStateRow.Visibility =
+            !_passphraseMode &&
+            (PasswordState.Text.Length > 0 || ForgetPasswordButton.Visibility == Visibility.Visible ||
+             AskAgainButton.Visibility == Visibility.Visible)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         KeyLabel.Visibility = key ? Visibility.Visible : Visibility.Collapsed;
         KeyRow.Visibility = key ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// The password state under the row for a named session:
+    /// <c>saved · leave empty to use it</c> with Forget, or
+    /// <c>never offered</c> with ask again. Never is independent of the auth
+    /// method, so a mark made by a key session's password fallback still has
+    /// its undo. Both buttons show when a password is saved and the target is
+    /// also marked never.
+    /// </summary>
+    private void UpdatePasswordState(SavedSession session, bool resetSaveChoice = true)
+    {
+        bool named = session.Name.Length > 0;
+        bool saved = named && session.Auth == SavedSessionAuth.Password &&
+            SavedPasswords.Exists(_passwordStateTarget);
+        bool never = named && AppSettings.Current.NeverOffers(_passwordStateTarget);
+        if (resetSaveChoice)
+        {
+            SavePasswordCheck.IsChecked = saved;
+        }
+
+        PasswordState.Text = saved ? "saved · leave empty to use it" : never ? "never offered" : string.Empty;
+        ForgetPasswordButton.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
+        AskAgainButton.Visibility = never ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ForgetPasswordButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_passwordStateTarget.Length > 0)
+        {
+            try
+            {
+                SavedPasswords.Delete(_passwordStateTarget);
+            }
+            catch (Win32Exception ex)
+            {
+                ShowMessage($"the saved password could not be forgotten: {ex.Message}", "Bad");
+                return;
+            }
+        }
+
+        SavePasswordCheck.IsChecked = false;
+        UpdatePasswordState(_linkedSession ?? new SavedSession());
+    }
+
+    private void AskAgainButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_passwordStateTarget.Length > 0)
+        {
+            try
+            {
+                AppSettings.Save(AppSettings.Current.WithNeverOffer(_passwordStateTarget, false));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                ShowMessage($"settings could not be saved: {ex.Message}", "Bad");
+                return;
+            }
+        }
+
+        UpdatePasswordState(_linkedSession ?? new SavedSession(), resetSaveChoice: false);
     }
 
     /// <summary>Starts the native terminal; call it while the tab is selected, so a background startup tab can load it.</summary>

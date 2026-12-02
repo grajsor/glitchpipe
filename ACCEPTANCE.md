@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 180 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 197, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 185 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 202, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -66,7 +66,11 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | An encrypted key asks for its passphrase in place; wrong → `wrong passphrase for the key`; right → connected | **R** `Encrypted_key_asks_for_its_passphrase_in_place` |
 | An encrypted key opened outside the form asks `Enter passphrase for ssh-fixture:` in its terminal; the passphrase is not in the scrollback and is never offered for saving | `An_encrypted_key_asks_its_passphrase_in_the_terminal` |
 | A saved password session without a stored password asks in its terminal, not the form: `Please enter login information…`, `Username:`, `Password:`; the terminal has the keyboard; a typed password is not in the scrollback or the key trace; a session with no user asks `Username:` first; Escape prints `^C` and ends the tab with Reconnect; a form Connect still asks in the form | `A_saved_session_asks_its_password_in_the_terminal`, `A_typed_password_is_not_traced_or_shown`, `A_session_with_no_user_asks_the_user_name_in_the_terminal`, `Escape_at_a_login_question_ends_the_tab`, `Connect_in_the_form_still_asks_in_the_form` |
-| A password typed in the terminal is offered for saving on the status line after the login (`save the password for user@host?`); it sits right of the status text, inside the bar, and the terminal keeps the keyboard; Save writes it, Not now saves nothing, and a passphrase is never offered | `The_save_offer_saves_only_after_a_login`, `A_saved_session_asks_its_password_in_the_terminal`, `An_encrypted_key_asks_its_passphrase_in_the_terminal` |
+| A password typed in the terminal is offered for saving on the status line after the login (`save the password for user@host?`); it sits right of the status text, inside the bar, and the terminal keeps the keyboard; Save writes it, Not now saves nothing, Never writes the target to `settings.json` and saves nothing, and a reconnect after Never is not offered again; a passphrase is never offered | `The_save_offer_saves_only_after_a_login`, `Never_stops_the_save_offer_for_that_user_and_host`, `A_saved_session_asks_its_password_in_the_terminal`, `An_encrypted_key_asks_its_passphrase_in_the_terminal` |
+| The never list is case-insensitive and one entry per target; port 22 and :2222 differ; a missing, null or wrong-typed `neverOfferSave` reads empty and the rest of the settings file still loads | `AppSettingsTests.The_never_list_reads_writes_and_ignores_case`, `AppSettingsTests.A_bad_never_list_reads_as_empty` |
+| The editor's saved state offers `Forget saved password`, which deletes the stored password at once (before Save), clears `save password`, and clears the saved state for every session with that target (a target also marked never then shows `never offered`); the button stays in the value column below the password field | `The_editor_forgets_a_saved_password_at_once` |
+| A never-offered target's editor shows `never offered` and `ask again`, including a saved key session whose password fallback marked it; ask again removes the target from `settings.json`, clears the state, and the next login offers Save again | `Ask_again_clears_the_never_mark`, `Ask_again_reaches_a_never_mark_from_a_refused_key_session` |
+| A failed `settings.json` write from Never reports `settings could not be saved`, keeps the app and the offer, and stores nothing | `A_settings_write_failure_keeps_the_offer_and_the_app` |
 | A lost typed-password session asks for the password to reconnect in its terminal and keeps its old output | `Five_tabs_and_a_server_going_away` (rewritten) |
 | A closed port fails before any question: no `Password:` before the server answers, the ended tab offers Reconnect, and a later form Connect says `password is empty` with no login attempt | `A_closed_port_asks_no_password` |
 | Password on 2222 and keyboard-interactive on 2223; a wrong one → `authentication failed: the server refused the password`, pill `failed` | **R** `Password_keyboard_interactive_and_wrong_passwords` |

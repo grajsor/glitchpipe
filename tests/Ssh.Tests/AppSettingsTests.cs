@@ -251,4 +251,62 @@ public sealed class AppSettingsTests
         CollectionAssert.Contains(MonospaceFonts.All.ToArray(), "Consolas");
         CollectionAssert.DoesNotContain(MonospaceFonts.All.ToArray(), "Arial");
     }
+
+    [TestMethod]
+    public void The_never_list_reads_writes_and_ignores_case()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "ssh-never-" + Guid.NewGuid().ToString("N") + ".json");
+        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
+        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
+        try
+        {
+            File.WriteAllText(path, """{ "neverOfferSave": ["bmr@Host:2222"] }""");
+            AppSettings loaded = AppSettings.Load();
+            Assert.IsTrue(loaded.NeverOffers("bmr@host:2222"), "membership ignores case");
+            Assert.IsFalse(loaded.NeverOffers("bmr@host"), "port 22 is a different target");
+
+            AppSettings added = loaded.WithNeverOffer("bmr@host:2222", true);
+            Assert.AreEqual(1, added.NeverOfferSave.Count, "the target is added once, whatever its case");
+            AppSettings removed = added.WithNeverOffer("BMR@HOST:2222", false);
+            Assert.AreEqual(0, removed.NeverOfferSave.Count, "removal ignores case");
+
+            AppSettings.Save(added);
+            Assert.AreEqual(1, AppSettings.Load().NeverOfferSave.Count, "the list survives a round trip");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
+            File.Delete(path);
+            _ = AppSettings.Load();
+        }
+    }
+
+    [TestMethod]
+    public void A_bad_never_list_reads_as_empty()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "ssh-never-bad-" + Guid.NewGuid().ToString("N") + ".json");
+        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
+        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
+        try
+        {
+            foreach (string json in new[]
+            {
+                """{ "neverOfferSave": 5, "rightClickPastes": false }""",
+                """{ "neverOfferSave": null, "rightClickPastes": false }""",
+                """{ "neverOfferSave": [1, null], "rightClickPastes": false }""",
+            })
+            {
+                File.WriteAllText(path, json);
+                AppSettings loaded = AppSettings.Load();
+                Assert.AreEqual(0, loaded.NeverOfferSave.Count, json);
+                Assert.IsFalse(loaded.RightClickPastes, "the rest of the file still loads");
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
+            File.Delete(path);
+            _ = AppSettings.Load();
+        }
+    }
 }
