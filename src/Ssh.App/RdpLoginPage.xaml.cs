@@ -10,13 +10,19 @@ namespace Ssh.App;
 /// </summary>
 public partial class RdpLoginPage : UserControl
 {
-    public RdpLoginPage(string target, string user, bool canSave, string? message, bool save = false)
+    public RdpLoginPage(string target, string user, bool canSave, string? message, bool save = false, bool lockUser = false)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(user);
         InitializeComponent();
         LoginTarget.Text = target;
         UserField.Text = user;
+        UserField.IsReadOnly = lockUser;
+        if (lockUser)
+        {
+            UserField.ToolTip = "the jump host's saved user";
+        }
+
         SaveCheck.Visibility = canSave ? Visibility.Visible : Visibility.Collapsed;
         SaveCheck.IsChecked = canSave && save;
         if (message is { Length: > 0 })

@@ -103,7 +103,8 @@ The form's authentication `method` is one of:
   connection dialog asks in its own terminal: `Please enter login information
   for <host>.`, then `Username: <user>` (printed) and `Password: ` (hidden).
   With no user known, `Username: ` (echoed) is asked before the connection
-  opens. A saved password prints the three lines filled in (`Password: ` then
+  opens, and the status line says `connecting to <host>[:port]` with no bare
+  `@`. A saved password prints the three lines filled in (`Password: ` then
   a newline, nothing shown) and the login goes on without waiting. A refused
   password prints `Access denied` then `Password: ` again, up to three in
   total or the server's own limit; then the tab ends
@@ -483,7 +484,8 @@ positional targets on the command line, the startup sessions are skipped**
 - **Typed secrets are not kept:** a session that needed a typed password or
   passphrase ends in the tab with `Reconnect`; `r` or Reconnect asks again in
   that terminal (`Enter passphrase for …`, or the login lines), whatever the
-  session was connected from. A typed proxy password asks
+  session was connected from. A typed jump-host password or passphrase counts
+  the same way. A typed proxy password asks
   `Password for proxy …` there. Key, Kerberos and saved-password sessions
   retry on their own.
 
@@ -518,15 +520,19 @@ target, never the tunnel's `127.0.0.1` port.
 
 - **One hop.** The jump session's own jump host, proxy and advanced options
   are not used; its target, user and auth are.
-- **It must connect without asking,** because nothing can ask on the way: a
-  key without a passphrase, the agent, Kerberos, or a saved password. Otherwise the
-  message says which (`jump host hop needs a saved password (or key or
-  kerberos auth)`, `jump host hop: its key … is encrypted, and a jump host
-  cannot ask for the passphrase`). Unknown host keys still ask, one question
-  per host, in the tab's terminal (an RDP tab's jump host asks in its RDP
-  dialog). The jump host's own auth has no keyboard-interactive asker: a further
-  hidden prompt there fails with
-  `keyboard-interactive needs an answer only the window can ask`.
+- **The jump host's own login asks in the tab,** before the target's: its
+  lines come first, with its own host, in the terminal for an SSH target (and
+  in the RDP dialog for an RDP target). A key without a passphrase, the agent,
+  Kerberos or a saved password connects without asking. A typed password is
+  asked as `Please enter login information for <jump host>.` / `Username:
+  <jump user>` / `Password:`; a refused one says `Access denied` and asks
+  again, and three end the tab as `disconnected · login failed`. A passphrase
+  is asked as `Enter passphrase for <comment>:`. Escape/Ctrl+C ends the tab as
+  a cancelled login. The jump's password is never offered for saving (its
+  session editor saves it). Unknown host keys still ask, one question per
+  host, in the tab's terminal (an RDP tab's jump host asks in its RDP
+  dialog). The jump host's own keyboard-interactive prompts are asked in the
+  terminal too.
 - **Messages name the hop:** `jump host hop: authentication failed: …` (not
   retried), `jump host hop could not reach [db]:22: …` (retried, like an
   unreachable server).
@@ -642,6 +648,14 @@ key` page: the SSH terminal's own words, `Accept and save`/`Cancel` with
 Cancel the default. It also waits until the tab is shown and opens when
 another modal closes; closing the tab declines it and releases the connect
 thread. A declined key ends the tab as `host key for … was not trusted`.
+
+A jump host whose password is not saved asks in the same dialog too, before
+the RDP logon: title `rdp login`, the target line `jump host <name> ·
+<user>@<host>[:port]`, the user fixed, the password focused, no `save
+password`; Connect returns it to the tunnel, Cancel/Escape/× ends the tab as
+`login cancelled`, and a refused one reopens with `the server refused the
+password`. It waits for the tab to be shown and for another modal to close,
+like the host-key page.
 
 - **Interop:** declared by hand, with no `COMReference`, `tlbimp` or `aximp`.
   Every interface ID, DISPID, vtable slot and enum value is read from the

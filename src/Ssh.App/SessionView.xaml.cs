@@ -25,7 +25,13 @@ namespace Ssh.App;
 /// What a duplicated SSH tab reuses for its first connect: the target and the
 /// passphrase or password that logged its original on. Held in memory only.
 /// </summary>
-public sealed record LoginReuse(string Target, string? Passphrase, string? Password);
+public sealed record LoginReuse(
+    string Target,
+    string? Passphrase,
+    string? Password,
+    string? JumpTarget = null,
+    string? JumpPassphrase = null,
+    string? JumpPassword = null);
 
 /// <summary>
 /// Mouse messages the app posts itself: <c>PostPick</c>'s synthetic
@@ -186,6 +192,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private RdpHostKeyRequest? _rdpHostKeyRequest;
     private Window? _rdpHostKeyWaitOwner;
     private sealed record RdpHostKeyRequest(HostKeyQuestion Question, ManualResetEventSlim Done);
+    private ModalDialog? _rdpJumpLoginDialog;
+    private RdpJumpLoginRequest? _rdpJumpLoginRequest;
+    private Window? _rdpJumpLoginWaitOwner;
+    private sealed record RdpJumpLoginRequest(JumpHost Jump, int Attempt, ManualResetEventSlim Done)
+    {
+        public string? Answer { get; set; }
+    }
     private LoginReuse? _loginReuse;
     private LoginReuse? _pendingReuse;
     private string _font = string.Empty;
@@ -334,6 +347,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 {
                     _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, ShowPendingRdpLogin);
                     _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, ShowPendingRdpHostKey);
+                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, ShowPendingRdpJumpLogin);
                 }
 
                 // Watched, its output is seen as it arrives and raises nothing;
@@ -2059,8 +2073,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             AnswerRdpHostKey(hostKeyRequest, accepted: false);
         }
 
+        if (_rdpJumpLoginRequest is { } jumpLoginRequest)
+        {
+            // Likewise for the jump host's password page.
+            AnswerRdpJumpLogin(jumpLoginRequest, null);
+        }
+
         StopWaitingForRdpLoginOwner();
         StopWaitingForRdpHostKeyOwner();
+        StopWaitingForRdpJumpLoginOwner();
         CloseRdpLogin();
         HideForm();
         _rdpPendingSave = null;
@@ -2452,7 +2473,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _askedField = null;
         SetBadge("connecting", AccBrush);
         ShowMessage(string.Empty, "Dim");
-        SetStatus($"connecting to {target}", DimBrush);
+        SetStatus($"connecting to {(target.StartsWith('@') ? target[1..] : target)}", DimBrush);
         StartBusy();
 
         try
@@ -2488,6 +2509,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         bool loginHeaderShown = false;
         bool usernameShown = false;
         bool passwordAsked = false;
+        bool jumpTypedPassword = false;
+        bool jumpTypedPassphrase = false;
         FocusTerminal();
 
         if (askProxyInTerminal)
@@ -2538,6 +2561,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
         }
 
+        if (pendingReuse is { } jumpReuse && jump is not null &&
+            jumpReuse.JumpTarget is { Length: > 0 } reusedJumpTarget &&
+            string.Equals(reusedJumpTarget, jump.Target, StringComparison.OrdinalIgnoreCase))
+        {
+            // A duplicate reuses the jump's typed secret too (spec goal 11).
+            if (jumpReuse.JumpPassphrase is { Length: > 0 } reusedJumpPassphrase && jump.Auth.Kind == AuthKind.Key)
+            {
+                jump.Auth.Passphrase = reusedJumpPassphrase;
+            }
+
+            if (jumpReuse.JumpPassword is { Length: > 0 } reusedJumpPassword && jump.Auth.Kind == AuthKind.Password)
+            {
+                jump.Auth.Password = reusedJumpPassword;
+            }
+        }
+
         if (!_connectFromForm && auth.Kind == AuthKind.Password &&
             !string.IsNullOrEmpty(auth.Password) && !reusedPassword)
         {
@@ -2585,6 +2624,69 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
                 return AskLogin(question, hidden: true, cancellationToken);
             };
+        }
+
+        if (jump is not null)
+        {
+            // The jump host is a saved session too: its own login asks in this
+            // terminal first, before the target's (PLAN.md 3.9, spec goal 2).
+            // It has no form of its own, so this is set for a form connect as
+            // well; a saved password is used without asking.
+            (string jumpLoginUser, string jumpLoginHost, _) = Session.ParseTarget(jump.Target);
+            bool jumpHeaderShown = false;
+            bool jumpUserShown = false;
+            void ShowJumpHeader()
+            {
+                if (!jumpHeaderShown)
+                {
+                    _bridge.Show($"Please enter login information for {jumpLoginHost}.\r\n");
+                    jumpHeaderShown = true;
+                }
+
+                if (!jumpUserShown && jumpLoginUser.Length > 0)
+                {
+                    _bridge.Show($"Username: {jumpLoginUser}\r\n");
+                    jumpUserShown = true;
+                }
+            }
+
+            jump.Auth.AskPassphrase = (name, attempt) =>
+            {
+                jumpTypedPassphrase = true;
+                SuspendDialogForPrompt();
+                FocusTerminalOnUi();
+                try
+                {
+                    return AskLogin(
+                        attempt == 0
+                            ? $"Enter passphrase for {name}: "
+                            : $"Bad passphrase, try again for {name}: ",
+                        hidden: true,
+                        cancellationToken);
+                }
+                finally
+                {
+                    ResumeDialogAfterPrompt();
+                }
+            };
+            jump.Auth.AskPassword = attempt =>
+            {
+                jumpTypedPassword = true;
+                ShowJumpHeader();
+                SuspendDialogForPrompt();
+                FocusTerminalOnUi();
+                try
+                {
+                    return AskLogin(attempt == 0 ? "Password: " : "Access denied\r\nPassword: ", hidden: true, cancellationToken);
+                }
+                finally
+                {
+                    ResumeDialogAfterPrompt();
+                }
+            };
+            jump.Auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
+            jump.Auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
+            jump.Auth.ShowLoginText = text => _bridge.Show(text.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n");
         }
 
         auth.ProxyPassword = proxyPassword;
@@ -2655,13 +2757,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return false;
             }
 
-            if (!_connectFromForm && (auth.Kind == AuthKind.Password || passwordAsked) &&
-                ex.Message.StartsWith("authentication failed", StringComparison.Ordinal) &&
+            if (!_connectFromForm &&
+                (auth.Kind == AuthKind.Password || passwordAsked || jump is not null) &&
+                ex.Message.Contains("authentication failed", StringComparison.Ordinal) &&
                 !ex.Message.Contains("no answer within", StringComparison.Ordinal))
             {
                 // Three refused passwords (or the server's own limit) end the
-                // tab, including a refused key's password fallback. A question
-                // that timed out keeps its own message on the status line.
+                // tab, including a refused key's password fallback and a jump
+                // host's refused login. A question that timed out keeps its own
+                // message on the status line.
                 ShowEnded("login failed", "failed", BadBrush);
                 return false;
             }
@@ -2769,13 +2873,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ? TypedSecretKind.Passphrase
             : session.PasswordUsed is not null && (passwordAsked || !_usedSavedPassword)
                 ? TypedSecretKind.Password
+                : jumpTypedPassphrase ? TypedSecretKind.Passphrase
+                : jumpTypedPassword ? TypedSecretKind.Password
                 : typedProxyPassword ? TypedSecretKind.ProxyPassword : TypedSecretKind.None;
         ShowSaveOfferIfNeeded(session, passwordAsked);
-        _loginReuse = session.PassphraseUsed is not null || session.PasswordUsed is not null
+        _loginReuse = session.PassphraseUsed is not null || session.PasswordUsed is not null ||
+                      session.JumpPassphraseUsed is not null || session.JumpPasswordUsed is not null
             ? new LoginReuse(
                 SavedSession.TargetOf(session.User, session.Host, session.Port),
                 session.PassphraseUsed,
-                session.PasswordUsed)
+                session.PasswordUsed,
+                jump?.Target,
+                session.JumpPassphraseUsed,
+                session.JumpPasswordUsed)
             : null;
         ProxyPasswordField.Clear();
         return true;
@@ -3140,6 +3250,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 ShowConnectScreen();
                 return false;
             }
+
+            if (jump is { Auth.Kind: AuthKind.Password } jumpForLogin)
+            {
+                // The jump host has no form and no terminal: its password is
+                // asked in this tab's dialog, before the target's own dialog
+                // (PLAN.md 3.9, spec goal 2).
+                jumpForLogin.Auth.AskPassword = attempt => AskRdpJumpPasswordInRdpDialog(jumpForLogin, attempt);
+            }
         }
 
         // The user, password and jump checks passed. The tunnel can take
@@ -3173,6 +3291,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 _connecting = false;
                 ConnectButton.IsEnabled = true;
                 ClearBadge();
+                if (ex.Cancelled)
+                {
+                    // Cancel/Escape at the jump host's password page ends the
+                    // tab as any cancelled login (PLAN.md 3.9).
+                    CancelLogin();
+                    return false;
+                }
+
                 SetStatus("not connected", DimBrush);
                 ShowMessage(ex.Message, "Bad");
                 ShowConnectScreen();
@@ -3598,6 +3724,153 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             StopWaitingForRdpHostKeyOwner();
             ShowPendingRdpHostKey();
+        }
+    }
+
+    /// <summary>
+    /// An RDP tab's jump host asks its password in the tab's dialog: there is
+    /// no terminal, and the jump has no form. Runs on the connect thread and
+    /// waits for the answer; the page waits for the tab to be shown and for
+    /// another modal to close, as the host-key page does (PLAN.md 3.9).
+    /// </summary>
+    private string? AskRdpJumpPasswordInRdpDialog(JumpHost jump, int attempt)
+    {
+        ArgumentNullException.ThrowIfNull(jump);
+        if (_disposed)
+        {
+            return null;
+        }
+
+        using var done = new ManualResetEventSlim(false);
+        var request = new RdpJumpLoginRequest(jump, attempt, done);
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => ShowRdpJumpLoginWhenReady(request));
+        done.Wait();
+        return _disposed ? null : request.Answer;
+    }
+
+    private void ShowRdpJumpLoginWhenReady(RdpJumpLoginRequest request)
+    {
+        if (_disposed)
+        {
+            AnswerRdpJumpLogin(request, null);
+            return;
+        }
+
+        _rdpJumpLoginRequest = request;
+        if (!IsActive)
+        {
+            SetBadge("asks", WarnBrush);
+            return;
+        }
+
+        ShowRdpJumpLogin(request);
+    }
+
+    private void ShowPendingRdpJumpLogin()
+    {
+        if (_disposed || !IsActive || _rdpJumpLoginRequest is not { } request || _rdpJumpLoginDialog is not null)
+        {
+            return;
+        }
+
+        ShowRdpJumpLogin(request);
+    }
+
+    private void ShowRdpJumpLogin(RdpJumpLoginRequest request)
+    {
+        if (_disposed || _rdpJumpLoginDialog is not null)
+        {
+            return;
+        }
+
+        Window? owner = OwnerWindow ?? Window.GetWindow(this);
+        if (owner is null)
+        {
+            AnswerRdpJumpLogin(request, null);
+            return;
+        }
+
+        if (!owner.IsEnabled)
+        {
+            SetBadge("asks", WarnBrush);
+            WaitForRdpJumpLoginOwner(owner);
+            return;
+        }
+
+        StopWaitingForRdpJumpLoginOwner();
+        (string jumpUser, _, _) = Session.ParseTarget(request.Jump.Target);
+        var page = new RdpLoginPage(
+            $"jump host {request.Jump.Name} · {request.Jump.Target}",
+            jumpUser,
+            canSave: false,
+            request.Attempt == 0 ? "jump host" : "the server refused the password",
+            save: false,
+            lockUser: true);
+        var dialog = new ModalDialog(owner, page, "rdp login", "RdpLoginDialog");
+        _rdpJumpLoginDialog = dialog;
+        SetBadge("asks", WarnBrush);
+
+        dialog.Cancelled += () => AnswerRdpJumpLogin(request, null);
+        page.Answered += answered =>
+        {
+            string? password = answered ? page.Password : null;
+            page.ClearSecret();
+            AnswerRdpJumpLogin(request, password);
+        };
+        dialog.ShowOver();
+    }
+
+    private void AnswerRdpJumpLogin(RdpJumpLoginRequest request, string? answer)
+    {
+        if (request.Done.IsSet && !ReferenceEquals(_rdpJumpLoginRequest, request))
+        {
+            return;
+        }
+
+        request.Answer = answer;
+        if (ReferenceEquals(_rdpJumpLoginRequest, request))
+        {
+            _rdpJumpLoginRequest = null;
+            StopWaitingForRdpJumpLoginOwner();
+            ModalDialog? dialog = _rdpJumpLoginDialog;
+            _rdpJumpLoginDialog = null;
+            dialog?.CloseForm();
+            if (answer is not null && !_disposed)
+            {
+                SetBadge("connecting", AccBrush);
+            }
+        }
+
+        request.Done.Set();
+    }
+
+    private void WaitForRdpJumpLoginOwner(Window owner)
+    {
+        if (ReferenceEquals(_rdpJumpLoginWaitOwner, owner))
+        {
+            return;
+        }
+
+        StopWaitingForRdpJumpLoginOwner();
+        _rdpJumpLoginWaitOwner = owner;
+        owner.IsEnabledChanged += OnRdpJumpLoginOwnerEnabled;
+    }
+
+    private void StopWaitingForRdpJumpLoginOwner()
+    {
+        if (_rdpJumpLoginWaitOwner is { } owner)
+        {
+            owner.IsEnabledChanged -= OnRdpJumpLoginOwnerEnabled;
+            _rdpJumpLoginWaitOwner = null;
+        }
+    }
+
+    private void OnRdpJumpLoginOwnerEnabled(object? sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true)
+        {
+            StopWaitingForRdpJumpLoginOwner();
+            ShowPendingRdpJumpLogin();
         }
     }
 

@@ -178,13 +178,9 @@ public sealed record SavedSession
         AuthRequest auth;
         if (Auth == SavedSessionAuth.Password)
         {
-            if (SavedPasswords.Read(Target) is not { } password)
-            {
-                error = $"jump host {Name} needs a saved password (or key, agent or kerberos auth)";
-                return false;
-            }
-
-            auth = new AuthRequest { Kind = AuthKind.Password, Password = password };
+            // Without a saved password the tab asks for it, as it asks for the
+            // target's (PLAN.md 3.9): the jump is a saved session too.
+            auth = new AuthRequest { Kind = AuthKind.Password, Password = SavedPasswords.Read(Target) };
         }
         else
         {
