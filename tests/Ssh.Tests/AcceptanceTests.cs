@@ -4297,6 +4297,10 @@ public sealed partial class AcceptanceTests
         Term term = await app.ActiveTerminalAsync();
         await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
         await term.WaitForAsync("Username:", Short);
+        Assert.AreEqual(
+            $"connecting to {FixtureHost.Address}:2222",
+            app.Text("StatusLine"),
+            "no bare @ while the user is unknown");
         await term.TypeAsync("sshtest");
         await term.EnterAsync();
         await term.WaitForAsync("Username: sshtest", Short);

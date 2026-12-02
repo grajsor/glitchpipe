@@ -2473,7 +2473,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _askedField = null;
         SetBadge("connecting", AccBrush);
         ShowMessage(string.Empty, "Dim");
-        SetStatus($"connecting to {target}", DimBrush);
+        SetStatus($"connecting to {(target.StartsWith('@') ? target[1..] : target)}", DimBrush);
         StartBusy();
 
         try
