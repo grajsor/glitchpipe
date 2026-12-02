@@ -390,23 +390,52 @@ public sealed partial class AcceptanceTests
         // This test is about the host-key question itself.
         await using AppDriver app = await StartAsync(trustFixtureHost: false);
 
-        // First connection asks, No is the default, No leaves nothing behind.
+        // First connection asks in the terminal; an empty answer asks again,
+        // a non-answer asks again, and n declines without writing known_hosts.
         app.SetValue("TargetField", Modern);
         app.SelectAuth("key");
         await app.PickKeyAsync(Out("client_ed25519"));
         app.Invoke("ConnectButton");
-        AutomationElement dialog = await app.WaitDialogAsync(Short);
-        string question = AppDriver.DialogText(dialog);
-        StringAssert.Contains(question, $"first connection to [{FixtureHost.Address}]:2222 · ED25519 SHA256:");
-        StringAssert.Contains(question, "trust and remember?");
-        Assert.IsTrue(AppDriver.DialogButton(dialog, "No").Current.HasKeyboardFocus, "No must be the default button");
-        AppDriver.Click(AppDriver.DialogButton(dialog, "No"));
+        Term term = await app.ActiveTerminalAsync();
+        await WaitHostKeyAsync(app, term);
+        StringAssert.Contains(term.Text(), $"The authenticity of host '[{FixtureHost.Address}]:2222' can't be established.");
+        StringAssert.Contains(term.Text(), "ED25519 key fingerprint is SHA256:");
+        Assert.IsNull(app.Dialog(), "no system dialog for the host key");
+
+        int prompts = Occurrences(term.Text(), "Accept and save? (y/n):");
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => Occurrences(term.Text(), "Please type y or n:") == 1, Short, "an empty answer asks again");
+        await AppDriver.WaitAsync(
+            () => Occurrences(term.Text(), "Accept and save? (y/n):") > prompts, Short, "the question asks again");
+        await term.TypeAsync("maybe");
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => Occurrences(term.Text(), "Please type y or n:") == 2, Short, "a non-answer asks again");
+        await term.TypeAsync("n");
+        await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("MessageLine").Contains("was not trusted", StringComparison.Ordinal), Short, "the not-trusted message");
         Assert.AreEqual($"host key for [{FixtureHost.Address}]:2222 was not trusted", app.Text("MessageLine"));
         Assert.IsFalse(File.Exists(app.KnownHostsPath), "declining must not write known_hosts");
+        Assert.AreEqual(0, app.HostKeyPrompts, "no system message box for the host key");
 
-        // Every key type connects; only the first connection asks.
-        foreach (string key in new[] { "client_ed25519", "client_ecdsa384", "client_rsa3072" })
+        // The next connection accepts in the terminal, and remembers the key.
+        app.Invoke("ConnectButton");
+        await WaitHostKeyAsync(app, term);
+        await term.TypeAsync("yes");
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "yes accepts and saves");
+        string[] lines = File.ReadAllLines(app.KnownHostsPath);
+        Assert.AreEqual(1, lines.Length);
+        StringAssert.StartsWith(lines[0], $"[{FixtureHost.Address}]:2222 ssh-ed25519 ");
+
+        await app.ExitAsync();
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("disconnected", StringComparison.Ordinal), Short, "disconnect");
+        await app.EditSessionAsync();
+
+        // Every key type connects; only the first connection asked.
+        foreach (string key in new[] { "client_ecdsa384", "client_rsa3072" })
         {
             string status = await app.ConnectAsync(Modern, keyPath: Out(key));
             StringAssert.StartsWith(status, $"connected · mlkem768x25519-sha256 · {AllowList.Cipher[0]} · ssh-ed25519 SHA256:");
@@ -420,16 +449,16 @@ public sealed partial class AcceptanceTests
 
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
-        Assert.AreEqual(1, app.HostKeyPrompts, "a remembered key must not ask again");
-        string[] lines = File.ReadAllLines(app.KnownHostsPath);
-        Assert.AreEqual(1, lines.Length);
-        StringAssert.StartsWith(lines[0], $"[{FixtureHost.Address}]:2222 ssh-ed25519 ");
+        Assert.AreEqual(0, app.HostKeyPrompts, "a remembered key must not open a message box");
+        Assert.AreEqual(1, File.ReadAllLines(app.KnownHostsPath).Length);
 
         // A new tab to the same host does not ask either.
         app.Invoke("NewTabButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null && app.Pills().Length == 1, Short, "the dialog from + with one tab");
         _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
-        Assert.AreEqual(1, app.HostKeyPrompts);
+        Term fresh = await app.ActiveTerminalAsync();
+        Assert.IsFalse(fresh.Text().Contains("Accept and save? (y/n):", StringComparison.Ordinal), "a remembered key is not asked again");
+        Assert.AreEqual(0, app.HostKeyPrompts);
     }
 
     [TestMethod]
@@ -521,16 +550,26 @@ public sealed partial class AcceptanceTests
         app.SelectAuth("password");
         app.SetValue("PasswordField", Password);
         app.Invoke("ConnectButton");
-        AutomationElement dialog = await app.WaitDialogAsync(Short);
-        string text = AppDriver.DialogText(dialog);
+        Term term = await app.ActiveTerminalAsync();
+        await WaitHostKeyAsync(app, term);
+        string text = term.Text();
         StringAssert.Contains(text, $"known_hosts has ECDSA for [{FixtureHost.Address}]:2222, but the server sent a new ED25519 key SHA256:");
-        StringAssert.Contains(text, "trust and remember?");
-        Assert.IsFalse(text.Contains("first connection", StringComparison.Ordinal), "this is not a first connection");
-        Assert.IsTrue(AppDriver.DialogButton(dialog, "No").Current.HasKeyboardFocus, "No must be the default button");
+        StringAssert.Contains(text, "This is expected only if the server's keys were changed on purpose.");
+        Assert.IsFalse(text.Contains("The authenticity of host", StringComparison.Ordinal), "this is not a first connection");
+        Assert.IsNull(app.Dialog(), "no system dialog for the host key");
 
-        AppDriver.Click(AppDriver.DialogButton(dialog, "No"));
+        // An empty answer asks again; n declines and known_hosts keeps one line.
+        int prompts = Occurrences(text, "Accept and save? (y/n):");
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => Occurrences(term.Text(), "Please type y or n:") == 1, Short, "an empty answer asks again");
+        await AppDriver.WaitAsync(
+            () => Occurrences(term.Text(), "Accept and save? (y/n):") > prompts, Short, "the question asks again");
+        await term.TypeAsync("n");
+        await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("MessageLine").Contains("was not trusted", StringComparison.Ordinal), Short, "the not-trusted message");
         Assert.AreEqual(1, File.ReadAllLines(app.KnownHostsPath).Length, "declining must not append");
+        Assert.AreEqual(0, app.HostKeyPrompts, "no system message box for the host key");
     }
 
     // ============================================================ terminal
@@ -738,7 +777,8 @@ public sealed partial class AcceptanceTests
     [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Five_tabs_and_a_server_going_away()
     {
-        // This test answers the one host-key prompt itself and counts it.
+        // This test answers the one host-key prompt in the terminal and counts
+        // the message boxes (none).
         await using AppDriver app = await StartAsync(trustFixtureHost: false);
         var pages = new List<Term>();
         for (int i = 0; i < 5; i++)
@@ -748,9 +788,28 @@ public sealed partial class AcceptanceTests
                 await app.OpenNewConnectionAsync();
             }
 
-            _ = i % 2 == 0
-                ? await app.ConnectAsync(Modern, password: Password)
-                : await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+            if (i == 0)
+            {
+                app.SetValue("TargetField", Modern);
+                app.SelectAuth("password");
+                app.SetValue("PasswordField", Password);
+                app.Invoke("ConnectButton");
+                Term first = await app.ActiveTerminalAsync();
+                await WaitHostKeyAsync(app, first);
+                await first.TypeAsync("yes");
+                await first.EnterAsync();
+                await AppDriver.WaitAsync(
+                    () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                    Short,
+                    "the first tab connects after the host key");
+            }
+            else
+            {
+                _ = i % 2 == 0
+                    ? await app.ConnectAsync(Modern, password: Password)
+                    : await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
+            }
+
             Term page = await app.ActiveTerminalAsync();
             Assert.IsFalse(pages.Contains(page), "each tab has its own terminal");
             pages.Add(page);
@@ -758,7 +817,7 @@ public sealed partial class AcceptanceTests
             await page.WaitForAsync("load average");
         }
 
-        Assert.AreEqual(1, app.HostKeyPrompts);
+        Assert.AreEqual(0, app.HostKeyPrompts, "the host key was asked in the terminal, not a message box");
         Note($"five connected tabs running top: {app.WorkingSetMb():0} MB working set, {app.WorkingSetMb(privateBytes: true):0} MB private (one process)");
 
         // Every tab kept its program and output while hidden.
@@ -4237,6 +4296,14 @@ public sealed partial class AcceptanceTests
         Short,
         "the tab asks in its terminal");
 
+    /// <summary>The host-key question is the open one, not an earlier login's line.</summary>
+    private static Task WaitHostKeyAsync(AppDriver app, Term term) => AppDriver.WaitAsync(
+        () => app.Pills() is { Length: > 0 } pills &&
+              pills[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal) &&
+              term.Text().Contains("Accept and save? (y/n):", StringComparison.Ordinal),
+        Short,
+        "the host-key question in the terminal");
+
     private static string TotpCode() => Totp.Code(
         Totp.Base32(File.ReadAllText(Path.Combine(FixtureHost.RepoRoot, "tests", "sshd", "totp_secret")).Trim()),
         DateTimeOffset.UtcNow);
@@ -5640,13 +5707,30 @@ public sealed partial class AcceptanceTests
         await app.WaitSavedAsync("inner");
         await app.EditSavedAsync("inner");
 
-        // Both first connections ask (hop's key, then inner's); then it is through.
+        // Both first connections ask in the terminal (hop's key, then inner's).
         // (Save cleared the password box: it is typed again, as a user would.)
         app.SetValue("PasswordField", Password);
-        StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
-        Assert.AreEqual(2, app.HostKeyPrompts, "one question per host");
-        StringAssert.Contains(app.Text("StatusLine"), " · via jump hop");
+        app.Invoke("ConnectButton");
         Term term = await app.ActiveTerminalAsync();
+        await WaitHostKeyAsync(app, term);
+        await term.TypeAsync("y");
+        await term.EnterAsync();
+        int prompts = Occurrences(term.Text(), "Accept and save? (y/n):");
+        await AppDriver.WaitAsync(
+            () => Occurrences(term.Text(), "Accept and save? (y/n):") > prompts &&
+                  app.Pills() is { Length: > 0 } pills &&
+                  pills[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
+            Short,
+            "the target's host-key question");
+        await term.TypeAsync("yes");
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the tunnel and target connect");
+        Assert.AreEqual(0, app.HostKeyPrompts, "both questions were in the terminal");
+        Assert.AreEqual(2, File.ReadAllLines(app.KnownHostsPath).Length, "one question per host");
+        StringAssert.Contains(app.Text("StatusLine"), " · via jump hop");
         await term.RunAsync("echo inner-$((7*6))");
         await term.WaitForAsync("inner-42");
 

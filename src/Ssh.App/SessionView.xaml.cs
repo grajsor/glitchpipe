@@ -2715,7 +2715,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 _columns,
                 _rows,
                 KnownHostsPath,
-                AskHostKey,
+                AskHostKeyInTerminal,
                 terminal: _terminalType,
                 options: options,
                 cancellationToken: cancellationToken);
@@ -3112,7 +3112,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             tunnel = new Session();
             try
             {
-                connectPort = await tunnel.OpenTunnelAsync(jump, session.Host, session.Port, KnownHostsPath, AskHostKey);
+                connectPort = await tunnel.OpenTunnelAsync(jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInBox);
                 connectHost = "127.0.0.1";
                 via = $"{jump.Name} (:{connectPort})";
             }
@@ -3399,7 +3399,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => view.Dispose());
     }
 
-    private bool AskHostKey(HostKeyQuestion question)
+    /// <summary>
+    /// An RDP tab's jump host asks in the native box, as before (until stage 4
+    /// gives the RDP tab its own dialog). No is the default.
+    /// </summary>
+    private bool AskHostKeyInBox(HostKeyQuestion question)
     {
         if (_disposed)
         {
@@ -3441,6 +3445,72 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             question.Accept = accepted;
         });
         return accepted;
+    }
+
+    /// <summary>
+    /// An SSH tab asks its host-key question in its terminal, as OpenSSH does:
+    /// the answer is echoed, <c>y</c>/<c>yes</c> accepts, <c>n</c>/<c>no</c>
+    /// declines, anything else asks again, and Escape/Ctrl+C declines. There
+    /// is no timer: the server's own grace time applies.
+    /// </summary>
+    private bool AskHostKeyInTerminal(HostKeyQuestion question)
+    {
+        if (_disposed)
+        {
+            return false;
+        }
+
+        string display = Session.DisplayHost(question.Host, question.Port);
+        SuspendDialogForPrompt();
+        FocusTerminalOnUi();
+        try
+        {
+            if (question.OtherKnownTypes.Count == 0)
+            {
+                _bridge.Show($"The authenticity of host '{display}' can't be established.\r\n");
+                _bridge.Show($"{question.KeyType} key fingerprint is {question.Fingerprint}.\r\n");
+            }
+            else
+            {
+                _bridge.Show(
+                    $"known_hosts has {string.Join(", ", question.OtherKnownTypes)} for {display}, " +
+                    $"but the server sent a new {question.KeyType} key {question.Fingerprint}.\r\n");
+                _bridge.Show("This is expected only if the server's keys were changed on purpose.\r\n");
+            }
+
+            CancellationToken cancel = _connectCancel?.Token ?? CancellationToken.None;
+            while (!_disposed)
+            {
+                string? answer = AskLogin("Accept and save? (y/n): ", hidden: false, cancel);
+                if (answer is null)
+                {
+                    break;
+                }
+
+                string choice = answer.Trim();
+                if (choice.Equals("y", StringComparison.OrdinalIgnoreCase) ||
+                    choice.Equals("yes", StringComparison.OrdinalIgnoreCase))
+                {
+                    question.Accept = true;
+                    return true;
+                }
+
+                if (choice.Equals("n", StringComparison.OrdinalIgnoreCase) ||
+                    choice.Equals("no", StringComparison.OrdinalIgnoreCase))
+                {
+                    break;
+                }
+
+                _bridge.Show("Please type y or n: \r\n");
+            }
+
+            question.Accept = false;
+            return false;
+        }
+        finally
+        {
+            ResumeDialogAfterPrompt();
+        }
     }
 
     private void EnterPassphraseMode()
