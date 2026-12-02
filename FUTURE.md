@@ -236,6 +236,26 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
   Raised by the user on 2026-12-01.
 
+- **A key file chosen for one session is offered in every session's key
+  list.** Today the `key` drop-down holds `default` and the `id_*` files in
+  `~/.ssh` (`SessionView.LoadKeys`); a file picked with `Browse…` elsewhere
+  (say `D:\keys	estcluster_ed25519`) is added only to that one tab's list
+  (`ChooseKey`), so the next session for the same test cluster has to browse
+  for it again. Idea: every key path any saved session uses, plus every file
+  picked with `Browse…`, shows in every session's drop-down, after the
+  `~/.ssh` keys. The user, 2026-12-02: "you often reuse the same keys across
+  a test-cluster so that makes sense that if you've already used a key, it
+  should be in the dropdown for the other hosts."
+  - **To settle when picked up:**
+    - where the list comes from: only the keys saved sessions use (read from
+      `sessions.json`, nothing new stored), or also every file ever browsed
+      to (kept in `settings.json` or a small recent-keys file);
+    - whether a key no session uses any more drops out of the list, and
+      whether a missing file is shown greyed, hidden or removed;
+    - the order (the `~/.ssh` keys first, then the others by name or by
+      last use) and a cap on how many;
+    - the same list for a jump host's and an imported session's key.
+
 ## Questions
 
 ## Done
