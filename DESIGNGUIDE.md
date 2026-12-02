@@ -867,14 +867,14 @@ Catalogue: the header shots (`08-tab-menu.png`, `14-ended-tab.png`); the
 question state itself is not captured this round (it needs a connected tab).
 
 A question hangs in a card, its own `Popup` window 4 px below the header: the
-question in `Warn`, the action (`Close`, `Close All`, `Paste`, `Send`, `OK`)
-and `Cancel` (the default; Escape too), all `Button.Small`, 8 px apart; a
-keyboard question adds the hidden 150 px `ConfirmAnswer`, `Send` default. The
-card is the `Card` border (padded 10 px), its text wrapping at 560 px. A tab's
+question in `Warn`, the action (`Close`, `Close All`, `Paste`, `OK`) and
+`Cancel` (the default; Escape too), all `Button.Small`, 8 px apart. The card
+is the `Card` border (padded 10 px), its text wrapping at 560 px. A tab's
 question hangs under that tab's pill, its left edge at the pill's left edge
 (clamped inside the window), and names the tab: `close db-2?`, `paste 1.2 MiB
 (34,000 lines) into db-2?`, `db-2: the key is on a network share (…) · open
-it?`, `db-2 asks: <prompt>`. The window's own question (`2 sessions open ·
+it?`. No app question has an answer field; a login prompt is asked in its
+tab's terminal. The window's own question (`2 sessions open ·
 close all?`) and questions with no tab hang at the right, 10 px inside the
 window's right edge, under the caption buttons. The card follows the window
 when it moves or resizes and hides while the window is minimized. It stays

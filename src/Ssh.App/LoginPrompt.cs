@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace Ssh.App;
@@ -24,6 +25,20 @@ public sealed class LoginPrompt
     {
         ArgumentNullException.ThrowIfNull(show);
         _show = show;
+    }
+
+    /// <summary>
+    /// How long a question waits for its answer, read once per process from
+    /// <c>SSH_LOGIN_PROMPT_SECONDS</c> (the test seam); 120 s otherwise.
+    /// </summary>
+    public static int TimeoutSeconds { get; } = ReadTimeoutSeconds();
+
+    private static int ReadTimeoutSeconds()
+    {
+        string? text = Environment.GetEnvironmentVariable("SSH_LOGIN_PROMPT_SECONDS");
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) && seconds > 0
+            ? seconds
+            : 120;
     }
 
     /// <summary>The number of hidden questions waiting, process-wide.</summary>

@@ -1627,7 +1627,7 @@ public sealed partial class Session : IAsyncDisposable
             string message = loginCancelled
                 ? "login cancelled"
                 : promptTimedOut
-                    ? "authentication failed: no answer within 120 s"
+                    ? $"authentication failed: no answer within {LoginPrompt.TimeoutSeconds} s"
                     : refusedPrompt
                         ? auth.AskKeyboardPrompt is null
                             ? "keyboard-interactive needs an answer only the window can ask"

@@ -885,85 +885,55 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void SecretEdit_Click(object sender, RoutedEventArgs e) => CancelBarSecret();
 
     /// <summary>
-    /// A further hidden prompt is asked in the question card; the SSH thread
-    /// waits, the UI thread never does. Its 120 s starts when the card shows
-    /// it, not when it is asked (it may wait its turn behind another
-    /// question). Cancel/Escape returns null.
+    /// A keyboard-interactive question in this tab's terminal: the connection
+    /// dialog steps aside, the terminal takes the keyboard when this tab is
+    /// active, and the question's own timer ends it. A timer timeout is a
+    /// <see cref="TimeoutException"/>; Cancel/Escape returns null.
     /// </summary>
-    private string? AskKeyboardPrompt(string prompt)
+    private string? AskTimed(string text, bool hidden, CancellationToken connectToken)
     {
+        string question = text.EndsWith(' ') ? text : text + " ";
         SuspendDialogForPrompt();
-        MainWindow? window;
+        FocusTerminalOnUi();
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(connectToken);
+        timer.CancelAfter(TimeSpan.FromSeconds(LoginPrompt.TimeoutSeconds));
         try
         {
-            (window, _) = Dispatcher.Invoke(() => (Window.GetWindow(this) as MainWindow, TabTitle));
-        }
-        catch (InvalidOperationException)
-        {
-            return null;
-        }
-
-        if (window is null)
-        {
-            return null;
-        }
-
-        string? answer = null;
-        using var answered = new ManualResetEventSlim();
-        using var shown = new ManualResetEventSlim();
-        void Receive(string? text)
-        {
-            answer = text;
-            answered.Set();
-        }
-
-        try
-        {
-            window.Dispatcher.Invoke(() => window.AskKeyboard(this, prompt, Receive, shown.Set));
-        }
-        catch (InvalidOperationException)
-        {
-            return null; // the window closed before it could ask
-        }
-
-        // No timeout before it is shown: the prompt waits its turn. A tab
-        // removed while it waits answers it null, which ends this wait.
-        // A tab disposed without RemoveTab (the window closing) ends it too.
-        int signalled;
-        while ((signalled = WaitHandle.WaitAny([shown.WaitHandle, answered.WaitHandle], TimeSpan.FromSeconds(1))) == WaitHandle.WaitTimeout)
-        {
-            if (Volatile.Read(ref _disposed))
+            string? answer = AskLogin(question, hidden, timer.Token);
+            if (answer is null && timer.IsCancellationRequested && !connectToken.IsCancellationRequested)
             {
-                return null;
+                throw new TimeoutException();
             }
-        }
 
-        if (signalled == 1)
-        {
-            window.Dispatcher.Invoke(ResumeDialogAfterPrompt);
             return answer;
         }
-
-        if (!answered.Wait(TimeSpan.FromSeconds(120)))
+        finally
         {
-            try
-            {
-                window.Dispatcher.Invoke(() =>
-                {
-                    ResumeDialogAfterPrompt();
-                    window.CancelKeyboardQuestion(this);
-                });
-            }
-            catch (InvalidOperationException)
-            {
-                // already closing
-            }
+            ResumeDialogAfterPrompt();
+        }
+    }
 
-            throw new TimeoutException();
+    private void FocusTerminalOnUi()
+    {
+        if (_disposed)
+        {
+            return;
         }
 
-        window.Dispatcher.Invoke(ResumeDialogAfterPrompt);
-        return answer;
+        if (Dispatcher.CheckAccess())
+        {
+            FocusTerminal();
+            return;
+        }
+
+        try
+        {
+            Dispatcher.Invoke(FocusTerminal);
+        }
+        catch (TaskCanceledException)
+        {
+            // The window is closing.
+        }
     }
 
     /// <summary>A command-line target that cannot be used shows in this tab's form.</summary>
@@ -2561,8 +2531,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             };
         }
 
-        auth.AskKeyboardPrompt = AskKeyboardPrompt;
-
         if (auth.Kind == AuthKind.Key && auth.KeyPath.Length > 0)        {
             PathKind kind = PathKinds.Of(auth.KeyPath);
             if (kind == PathKind.Device)
@@ -2585,6 +2553,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _connectCancel?.Dispose();
         _connectCancel = new CancellationTokenSource();
         CancellationToken cancellationToken = _connectCancel.Token;
+
+        // Every SSH connect asks the server's keyboard-interactive prompts in
+        // this tab's terminal, whether the form or the drawer started it.
+        auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
+        auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
+        auth.ShowLoginText = text => _bridge.Show(text.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n");
 
         ShowTerminalSurface();
         SetConnecting(true);
@@ -2796,10 +2770,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
 
             if (!_connectFromForm && (auth.Kind == AuthKind.Password || passwordAsked) &&
-                ex.Message.StartsWith("authentication failed", StringComparison.Ordinal))
+                ex.Message.StartsWith("authentication failed", StringComparison.Ordinal) &&
+                !ex.Message.Contains("no answer within", StringComparison.Ordinal))
             {
                 // Three refused passwords (or the server's own limit) end the
-                // tab, including a refused key's password fallback.
+                // tab, including a refused key's password fallback. A question
+                // that timed out keeps its own message on the status line.
                 ShowEnded("login failed", "failed", BadBrush);
                 return false;
             }

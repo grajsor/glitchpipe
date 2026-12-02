@@ -4127,7 +4127,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task A_second_hidden_prompt_is_asked_in_the_header()
+    public async Task A_second_hidden_prompt_is_asked_in_the_terminal()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2223));
         await using AppDriver app = await StartAsync();
@@ -4138,39 +4138,44 @@ public sealed partial class AcceptanceTests
         app.SetValue("PasswordField", Password);
         app.Invoke("ConnectButton");
 
-        await AppDriver.WaitAsync(() => app.IsShown("ConfirmAnswer"), Short, "the header answer field");
-        StringAssert.Contains(app.Text("ConfirmText"), "asks: Verification code:");
-        await app.WaitFocusAsync("ConfirmAnswer", "the answer field has the focus");
-        app.SetValue("ConfirmAnswer", Code());
-        await app.KeyAsync(0x0D);
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Verification code:", Short);
+        await WaitAskingAsync(app, term);
+        Assert.IsNull(app.Find("ConfirmText"), "no card asks for the code");
+        string code = TotpCode();
+        await term.TypeAsync(code);
+        await term.EnterAsync();
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Enter sends the code");
+        Assert.IsFalse(term.Text().Contains(code, StringComparison.Ordinal), "the code is not in the scrollback");
 
-        Term page = await app.ActiveTerminalAsync();
-        await page.RunAsync("echo ended-$((3*4))");
-        await page.WaitForAsync("ended-12");
-        await page.RunAsync("exit");
+        await term.RunAsync("echo ended-$((3*4))");
+        await term.WaitForAsync("ended-12");
+        await term.RunAsync("exit");
         await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
         app.Invoke("StatusEditSession");
         await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after Edit Session");
         app.SetValue("PasswordField", Password);
         app.Invoke("ConnectButton");
-        await AppDriver.WaitAsync(() => app.IsShown("ConfirmAnswer"), Short, "the question after a reconnect");
-        app.SetValue("ConfirmAnswer", Code());
-        app.Invoke("ConfirmYesButton");
+        await term.WaitForAsync("Verification code:", Short);
+        await WaitAskingAsync(app, term);
+        Assert.IsNull(app.Find("ConfirmText"), "no card asks for the code");
+        code = TotpCode();
+        await term.TypeAsync(code);
+        await term.EnterAsync();
         await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Send still works");
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the code sends again");
+        Assert.IsFalse(term.Text().Contains(code, StringComparison.Ordinal), "the code is not in the scrollback");
 
-        page = await app.ActiveTerminalAsync();
-        await page.RunAsync("exit");
+        await term.RunAsync("exit");
         await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links again");
         app.Invoke("StatusEditSession");
         await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form before the third login");
         app.SetValue("PasswordField", Password);
         app.Invoke("ConnectButton");
-        await AppDriver.WaitAsync(() => app.IsShown("ConfirmAnswer"), Short, "the question before Escape");
-        app.SetValue("ConfirmAnswer", Code());
-        await app.KeyAsync(0x1B);
+        await term.WaitForAsync("Verification code:", Short);
+        await WaitAskingAsync(app, term);
+        await term.EscapeAsync();
         await AppDriver.WaitAsync(
             () => app.Text("MessageLine") == "authentication failed: keyboard-interactive was cancelled",
             Short,
@@ -4178,9 +4183,11 @@ public sealed partial class AcceptanceTests
 
         app.SetValue("PasswordField", Password);
         app.Invoke("ConnectButton");
-        await AppDriver.WaitAsync(() => app.IsShown("ConfirmAnswer"), Short, "the question after the cancelled login");
-        app.SetValue("ConfirmAnswer", Code());
-        app.Invoke("ConfirmYesButton");
+        await term.WaitForAsync("Verification code:", Short);
+        await WaitAskingAsync(app, term);
+        code = TotpCode();
+        await term.TypeAsync(code);
+        await term.EnterAsync();
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the login after Escape");
         await app.ChordAsync(0x57, ctrl: true, shift: true);
@@ -4188,11 +4195,52 @@ public sealed partial class AcceptanceTests
         await app.KeyAsync(0x0D);
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Enter keeps a plain question's tab");
         Assert.AreEqual(1, app.Pills().Length, "Enter on a yes/no question still means Cancel");
-
-        static string Code() => Totp.Code(
-            Totp.Base32(File.ReadAllText(Path.Combine(FixtureHost.RepoRoot, "tests", "sshd", "totp_secret")).Trim()),
-            DateTimeOffset.UtcNow);
     }
+
+    [TestMethod]
+    public async Task A_2fa_prompt_waits_and_times_out_in_the_terminal()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2223));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new[]
+            {
+                new { name = "2fa", folder = "", host = FixtureHost.Address, port = 2223, user = "sshtest2fa", auth = "password", keyPath = "", terminal = "xterm-256color" },
+            },
+        }));
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_LOGIN_PROMPT_SECONDS"] = "3" });
+        await app.OpenSavedAsync("2fa");
+
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:", Short);
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await term.WaitForAsync("Verification code:", Short);
+        await WaitAskingAsync(app, term);
+
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("no answer within 3 s", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(15),
+            "the question times out and names the seam's seconds");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab offers Reconnect");
+    }
+
+    /// <summary>
+    /// The prompt is a new one, not the previous login's line still in the
+    /// scrollback: the tab says <c>asks</c> while the terminal shows it.
+    /// </summary>
+    private static Task WaitAskingAsync(AppDriver app, Term term) => AppDriver.WaitAsync(
+        () => app.Pills() is { Length: > 0 } pills &&
+              pills[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal) &&
+              term.Text().Contains("Verification code:", StringComparison.Ordinal),
+        Short,
+        "the tab asks in its terminal");
+
+    private static string TotpCode() => Totp.Code(
+        Totp.Base32(File.ReadAllText(Path.Combine(FixtureHost.RepoRoot, "tests", "sshd", "totp_secret")).Trim()),
+        DateTimeOffset.UtcNow);
+
 
     [TestMethod]
     public async Task A_form_error_reaches_the_message_line()

@@ -108,14 +108,14 @@ The form's authentication `method` is one of:
   or Ctrl+C at a question prints `^C` and ends the tab the same way. The
   asked password is never stored, and a reconnect asks again. The
   keyboard-interactive fallback answers its first hidden prompt with the same
-  password; every further hidden prompt is asked in the question card:
-  `<tab> asks: <prompt>`, with a hidden answer field, **Send**, the default
-  (Enter); Cancel or Escape refuses the method
+  password; every further prompt is asked in the terminal, echoed ones showing
+  what is typed and hidden ones nothing, and the server's instruction text is
+  printed above them as plain text. Cancel or Escape refuses the method
   (`authentication failed: keyboard-interactive was cancelled`); no answer
-  within 120 s of the card showing it says `authentication failed: no answer
-  within 120 s` (a prompt waiting behind another question has not started its
-  120 s). The connection dialog keeps every question when Connect was pressed
-  there. A proxy password is asked in the terminal before the login lines
+  within 120 s of printing it says `authentication failed: no answer within
+  120 s`. A connect from the connection dialog asks in the terminal too: the
+  dialog steps aside and comes back after the question. A proxy password is
+  asked in the terminal before the login lines
   (`Password for proxy <user>@<proxy>: `, hidden), or stays in the form when
   Connect was pressed there.
 - **kerberos:** `gssapi-with-mic` (RFC 4462 section 3) with the Kerberos V5
@@ -1374,9 +1374,7 @@ defaults.
   remembers the keyboard's owner when it appears; Yes, Cancel and a notice's
   action give it back, unless the action itself focused a field. The drawer's
   questions return to the tree and the acted-on row, or the next row after a
-  delete. A keyboard-interactive question adds a hidden answer field to the
-  header bar, focused when shown, with **Send** the default (Enter); Cancel
-  or Escape refuses; its answer is dropped as soon as it is handed to the login. A pill can be
+  delete. A pill can be
   dragged along the strip to reorder the tabs: it follows the pointer and the
   others slide aside (150 ms, none with Windows' animations off); dropping it
   moves the tab, so `Ctrl+Tab`, `Alt+1…9` and closing go by the new order. A

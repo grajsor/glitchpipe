@@ -532,6 +532,7 @@ code can already read or replace those files.
 
 | Variable | Effect |
 |---|---|
+| `SSH_LOGIN_PROMPT_SECONDS` | how long a terminal login question waits for an answer, in seconds (default 120; the timeout test uses 3) |
 | `SSH_ACCEPTANCE=1`, `SSH_ACCEPTANCE_EXE` | run the UI tests, against that exe |
 | `SSH_ACCEPTANCE_UIA=1`, `SSH_ACCEPTANCE_UIA_FILE` | count UI Automation queries, `GetText` calls and characters; write the totals to that file at assembly cleanup |
 | `SSH_ACCEPTANCE_TIME=1`, `SSH_ACCEPTANCE_TIME_FILE` | count app starts, waits, terminal waits, connects and posted-input delays; write the totals to that file at assembly cleanup |

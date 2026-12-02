@@ -796,14 +796,7 @@ public partial class MainWindow : Window
     {
         foreach (Question removed in _questions.RemoveTab(view))
         {
-            if (removed.IsKeyboard)
-            {
-                removed.OnAnswer?.Invoke(null);
-            }
-            else
-            {
-                removed.OnCancel?.Invoke();
-            }
+            removed.OnCancel?.Invoke();
         }
 
         CloseDrawer();
@@ -859,32 +852,6 @@ public partial class MainWindow : Window
         });
 
     /// <summary>
-    /// A hidden keyboard-interactive prompt: the card's answer field, Cancel
-    /// and Send; <paramref name="onAnswer"/> gets null on Cancel or Escape.
-    /// <paramref name="onShown"/> runs once, when the card first shows it.
-    /// </summary>
-    public void AskKeyboard(SessionView tab, string prompt, Action<string?> onAnswer, Action onShown) =>
-        Enqueue(new Question
-        {
-            Text = $"{tab.TabTitle} asks: {prompt}",
-            Action = "Send",
-            IsKeyboard = true,
-            Tab = tab,
-            Source = QuestionSource.App,
-            OnAnswer = onAnswer,
-            OnShown = onShown,
-        });
-
-    /// <summary>Answers that tab's keyboard question on screen with null.</summary>
-    public void CancelKeyboardQuestion(SessionView tab)
-    {
-        if (_questions.Current is { IsKeyboard: true } current && ReferenceEquals(current.Tab, tab))
-        {
-            ConfirmCancel_Click(this, new RoutedEventArgs());
-        }
-    }
-
-    /// <summary>
     /// Adds a question to the line. The before-focus is remembered when the
     /// line was empty, so answering the last one gives the keyboard back where
     /// it was before the first question.
@@ -933,11 +900,9 @@ public partial class MainWindow : Window
         ConfirmText.Text = current.Text;
         AutomationProperties.SetHelpText(ConfirmText, current.Text);
         ConfirmYesButton.Content = current.Action;
-        ConfirmAnswer.Password = string.Empty;
-        ConfirmAnswer.Visibility = current.IsKeyboard ? Visibility.Visible : Visibility.Collapsed;
         ConfirmCancelButton.Visibility = current.ShowCancel ? Visibility.Visible : Visibility.Collapsed;
-        ConfirmYesButton.IsDefault = current.IsKeyboard || !current.ShowCancel;
-        ConfirmCancelButton.IsDefault = current.ShowCancel && !current.IsKeyboard;
+        ConfirmYesButton.IsDefault = !current.ShowCancel;
+        ConfirmCancelButton.IsDefault = current.ShowCancel;
         QuestionPopup.IsOpen = true;
         _confirmShownAt = Environment.TickCount64;
         PlaceQuestionCard();
@@ -1087,11 +1052,7 @@ public partial class MainWindow : Window
             _ = SetFocus(source.Handle);
         }
 
-        if (question.IsKeyboard)
-        {
-            _ = ConfirmAnswer.Focus();
-        }
-        else if (!question.ShowCancel)
+        if (!question.ShowCancel)
         {
             _ = ConfirmYesButton.Focus();
         }
@@ -1114,8 +1075,6 @@ public partial class MainWindow : Window
 
         _shownQuestion = null;
         QuestionPopup.IsOpen = false;
-        ConfirmAnswer.Clear();
-        ConfirmAnswer.Visibility = Visibility.Collapsed;
         ConfirmYesButton.IsDefault = false;
         ConfirmCancelButton.IsDefault = false;
         ConfirmCancelButton.Visibility = Visibility.Visible;
@@ -1133,17 +1092,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (answered.IsKeyboard)
-        {
-            string typed = ConfirmAnswer.Password;
-            _questions.Finish();
-            answered.OnAnswer?.Invoke(typed);
-        }
-        else
-        {
-            _questions.Finish();
-            answered.OnYes?.Invoke();
-        }
+        _questions.Finish();
+        answered.OnYes?.Invoke();
 
         RestoreAskFocus(Keyboard.FocusedElement);
     }
@@ -1157,14 +1107,7 @@ public partial class MainWindow : Window
         }
 
         _questions.Finish();
-        if (answered.IsKeyboard)
-        {
-            answered.OnAnswer?.Invoke(null);
-        }
-        else
-        {
-            answered.OnCancel?.Invoke();
-        }
+        answered.OnCancel?.Invoke();
 
         RestoreAskFocus(Keyboard.FocusedElement);
     }
