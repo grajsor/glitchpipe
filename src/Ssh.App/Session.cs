@@ -46,6 +46,18 @@ public sealed class AuthRequest
     /// <summary>Asks for a further hidden keyboard-interactive prompt; null refuses it.</summary>
     public Func<string, string?>? AskKeyboardPrompt { get; set; }
 
+    /// <summary>
+    /// Asks for an echoed keyboard-interactive prompt; null answers it empty,
+    /// as this app did before stage 2.
+    /// </summary>
+    public Func<string, string?>? AskEchoedPrompt { get; set; }
+
+    /// <summary>
+    /// The server's keyboard-interactive instruction, sanitized by
+    /// <see cref="KeyboardInteractivePolicy.LoginText"/>, once per request.
+    /// </summary>
+    public Action<string>? ShowLoginText { get; set; }
+
     /// <summary>Display names of the keys offered, for refusal messages.</summary>
     public IReadOnlyList<string> KeyPaths { get; set; } = [];
 
@@ -1498,10 +1510,16 @@ public sealed partial class Session : IAsyncDisposable
             var keyboard = new KeyboardInteractiveAuthenticationMethod(user);
             // The first hidden prompt gets the password below; the policy only
             // asks for the further ones (a 2FA code), never sends it again.
-            var policy = new KeyboardInteractivePolicy(null, auth.AskKeyboardPrompt);
+            var policy = new KeyboardInteractivePolicy(null, auth.AskKeyboardPrompt, auth.AskEchoedPrompt);
             bool keyboardSecretUsed = false;
             keyboard.AuthenticationPrompt += (_, e) =>
             {
+                if (auth.ShowLoginText is { } showLoginText &&
+                    !string.IsNullOrEmpty(e.Instruction))
+                {
+                    showLoginText(KeyboardInteractivePolicy.LoginText(e.Instruction));
+                }
+
                 foreach (AuthenticationPrompt prompt in e.Prompts)
                 {
                     string? answer;

@@ -33,7 +33,14 @@ public sealed class KeyboardInteractiveTests
     }
 
     [TestMethod]
-    public void Echoed_prompts_are_empty()
+    public void An_echoed_prompt_goes_to_the_echoed_asker()
+    {
+        var policy = new KeyboardInteractivePolicy(null, null, text => "typed:" + text);
+        Assert.AreEqual("typed:Login token:", policy.Answer("Login token: ", echoed: true));
+    }
+
+    [TestMethod]
+    public void Without_an_echoed_asker_an_echoed_prompt_is_empty()
     {
         var policy = new KeyboardInteractivePolicy("pw", _ => throw new InvalidOperationException("ask"));
         Assert.AreEqual(string.Empty, policy.Answer(Echoed("login as:")));
@@ -71,5 +78,19 @@ public sealed class KeyboardInteractiveTests
         string safe = KeyboardInteractivePolicy.PromptText(longPrompt);
         Assert.AreEqual(KeyboardInteractivePolicy.MaxPrompt, safe.Length);
         Assert.IsFalse(safe.Any(char.IsControl));
+    }
+
+    [TestMethod]
+    public void Login_text_is_shown_safely()
+    {
+        string safe = KeyboardInteractivePolicy.LoginText("a\u001b[2Jb\r\nc");
+        Assert.AreEqual("a [2Jb\nc", safe);
+        Assert.IsFalse(safe.Contains('\u001b'), "ESC is never left in the text");
+
+        string elevenLines = string.Join('\n', Enumerable.Range(1, 11));
+        Assert.AreEqual(10, KeyboardInteractivePolicy.LoginText(elevenLines).Split('\n').Length, "at most 10 lines");
+
+        string longLine = new('x', 300);
+        Assert.AreEqual(200, KeyboardInteractivePolicy.LoginText(longLine).Length, "a line is at most 200 characters");
     }
 }

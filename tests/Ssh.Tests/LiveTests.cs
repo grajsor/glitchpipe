@@ -1896,6 +1896,47 @@ public sealed class LiveTests
     }
 
     [TestMethod]
+    public async Task The_server_text_and_the_code_prompt_reach_the_callbacks()
+    {
+        int offset = FixtureHost.ReadLog("kbd.log").Length;
+        byte[] secret = Totp.Base32(File.ReadAllText(Path.Combine(RepoRoot, "tests", "sshd", "totp_secret")).Trim());
+        var shown = new List<string>();
+        var prompts = new List<string>();
+        int echoed = 0;
+        AuthRequest auth = PasswordAuth();
+        auth.ShowLoginText = shown.Add;
+        auth.AskEchoedPrompt = _ =>
+        {
+            echoed++;
+            return null;
+        };
+        auth.AskKeyboardPrompt = prompt =>
+        {
+            prompts.Add(prompt);
+            return Totp.Code(secret, DateTimeOffset.UtcNow);
+        };
+        var session = new Session();
+        try
+        {
+            await session.ConnectAsync(
+                $"sshtest2fa@{TestHost}:{KeyboardPort}", auth, 120, 40, NewKnownHostsPath(), _ => true);
+            Assert.IsTrue(session.IsConnected);
+            Assert.AreEqual(1, prompts.Count, string.Join(" | ", prompts));
+            StringAssert.Contains(prompts[0], "Verification code");
+            Assert.AreEqual(0, echoed, "the fixture's prompts are hidden");
+            Assert.IsFalse(
+                string.Concat(shown).Contains('\u001b'),
+                $"no ESC reaches the terminal: {string.Join(" | ", shown)}");
+            string log = FixtureHost.ReadLog("kbd.log")[offset..];
+            Assert.IsFalse(log.Contains("Failed keyboard-interactive for sshtest2fa", StringComparison.Ordinal), log);
+        }
+        finally
+        {
+            await session.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
     public async Task A_cancelled_second_prompt_fails_the_login()
     {
         AuthRequest auth = PasswordAuth();
