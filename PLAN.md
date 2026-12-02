@@ -441,7 +441,7 @@ selected and all connections start concurrently, so a slow host does not hold
 the others. The right-most tab is active and has the keyboard whether or not
 it is asking; a tab on its left that is waiting for an answer says `asks` on
 its pill until it is shown.
-Command-line targets are opened the same way. A background terminal created
+Command-line targets are opened the same way, but their first tab is selected. A background terminal created
 without that preparation fails after 15 s with `terminal could not start` (measured
 2026-11-30 on master and the build VM: both background key tabs of a startup
 set ended `terminal could not start: The operation has timed out.`). A tab that needs the user (no saved password, a

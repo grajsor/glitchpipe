@@ -87,10 +87,11 @@ every client. Method, every per-process number and how to rerun it:
 ## Using it
 
 If a tab needs a password or key passphrase and you were not already in the
-form (a saved session, a reconnect, an encrypted key), it asks in the status
-bar: the target stays visible with **Edit Session**; **save password** appears
-only for a saved password session, and is written only after the login
-succeeds. Escape or × returns to the form with `not connected`.
+form (a saved session, a reconnect, an encrypted key), an SSH tab asks in its
+terminal; an RDP tab asks in a centred dialog with the target, user, password
+and **save password** when the session can keep one. A password is written only
+after the login succeeds. Escape or × returns to the form with `not connected`;
+Cancel ends the tab.
 
 ### From the command line
 

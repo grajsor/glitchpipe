@@ -37,8 +37,19 @@ public partial class RdpLoginPage : UserControl
 
     public bool Save => SaveCheck.IsChecked == true;
 
+    /// <summary>The password is handed over; the page keeps no copy.</summary>
+    public void ClearSecret() => PasswordField.Clear();
+
     private void Connect_Click(object sender, RoutedEventArgs e)
     {
+        if (User.Length == 0)
+        {
+            LoginMessage.Text = "enter the user";
+            LoginMessage.Visibility = Visibility.Visible;
+            _ = UserField.Focus();
+            return;
+        }
+
         if (Password.Length == 0)
         {
             LoginMessage.Text = "enter the password";

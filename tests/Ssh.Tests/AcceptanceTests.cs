@@ -4018,6 +4018,17 @@ public sealed partial class AcceptanceTests
             () => app.Text("RdpLoginMessage") == "enter the password", Short, "the empty password message");
         Assert.IsTrue(app.IsShown("RdpLoginDialog"), "the dialog stays for an empty password");
 
+        // An empty user is refused the same way: the password must not be
+        // carried into a later connect under another user.
+        app.SetValue("RdpLoginUser", "");
+        app.SetValue("RdpLoginPassword", "leak-check");
+        app.Invoke("RdpLoginConnect");
+        await AppDriver.WaitAsync(
+            () => app.Text("RdpLoginMessage") == "enter the user", Short, "the empty user message");
+        Assert.IsTrue(app.IsShown("RdpLoginDialog"), "the dialog stays for an empty user");
+        app.SetValue("RdpLoginUser", "sshtest");
+        app.SetValue("RdpLoginPassword", Password);
+
         Rect dialog = app.Find("RdpLoginDialog")!.Current.BoundingRectangle;
         foreach (string id in new[] { "RdpLoginTarget", "RdpLoginUser", "RdpLoginPassword", "RdpLoginSave", "RdpLoginConnect", "RdpLoginCancel" })
         {

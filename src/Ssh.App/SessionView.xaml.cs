@@ -185,6 +185,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private RdpLoginRequest? _pendingRdpLogin;
     private string? _rdpLoginPassword;
     private bool _rdpLoginSave;
+    private Window? _rdpLoginWaitOwner;
     private sealed record RdpLoginRequest(SavedSession Session, string? Message, bool CanSave, bool Save);
     private LoginReuse? _loginReuse;
     private LoginReuse? _pendingReuse;
@@ -2184,6 +2185,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _loginReuse = null;
         _pendingReuse = null;
         _pendingRdpLogin = null;
+        StopWaitingForRdpLoginOwner();
         CloseRdpLogin();
         HideForm();
         _barSecret = null;
@@ -3094,6 +3096,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
+        // Another modal (Settings, the connection form) owns the window: keep
+        // the request and open the dialog when that modal closes, rather than
+        // stacking a second ModalDialog and re-enabling the owner early.
+        if (!owner.IsEnabled)
+        {
+            _pendingRdpLogin = new RdpLoginRequest(session, message, canSave, save);
+            SetBadge("asks", WarnBrush);
+            WaitForRdpLoginOwner(owner);
+            return;
+        }
+
+        StopWaitingForRdpLoginOwner();
         var page = new RdpLoginPage(
             SavedSession.TargetOf(session.User, session.Host, session.Port),
             session.User,
@@ -3137,8 +3151,39 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         ModalDialog? dialog = _rdpLoginDialog;
         _rdpLoginDialog = null;
+        _rdpLoginPage?.ClearSecret();
         _rdpLoginPage = null;
         dialog?.CloseForm();
+    }
+
+    private void WaitForRdpLoginOwner(Window owner)
+    {
+        if (ReferenceEquals(_rdpLoginWaitOwner, owner))
+        {
+            return;
+        }
+
+        StopWaitingForRdpLoginOwner();
+        _rdpLoginWaitOwner = owner;
+        owner.IsEnabledChanged += OnRdpLoginOwnerEnabled;
+    }
+
+    private void StopWaitingForRdpLoginOwner()
+    {
+        if (_rdpLoginWaitOwner is { } owner)
+        {
+            owner.IsEnabledChanged -= OnRdpLoginOwnerEnabled;
+            _rdpLoginWaitOwner = null;
+        }
+    }
+
+    private void OnRdpLoginOwnerEnabled(object? sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true)
+        {
+            StopWaitingForRdpLoginOwner();
+            ShowPendingRdpLogin();
+        }
     }
 
     /// <summary>
@@ -3157,7 +3202,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         (string user, string domain) = RdpDisplay.SplitUser(session.User);
         if (user.Length == 0)
         {
-            // RDP has no single sign-on here: an empty user is always asked.
+            // No secret from a dialog is carried into a later connect under a
+            // different user.
+            _rdpLoginPassword = null;
+            _rdpLoginSave = false;
             ShowMessage("login as: enter the user name", "Warn");
             ShowConnectScreen();
             AskIn(UserField);
