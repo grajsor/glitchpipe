@@ -865,8 +865,8 @@ Its other states share the row:
 - **RDP login dialog:** the connection dialog's frame, title `rdp login`, with
   the target in `Dim` 12 px, `user` and `password` rows, `save password` in the
   value column when the session can keep one, and `Connect`/`Cancel` at the
-  bottom right. It centres over the window; Escape or × return to the form,
-  Cancel ends the tab.
+  bottom right. It centres over the window; Cancel, Escape and × all end
+  the tab the same way.
 - **Save offer:** after an SSH login with a password typed in the terminal,
   `save the password for user@host?` in `Warn` 12 px, `CharacterEllipsis`, at
   most 320 px, then `Save`, `Not now` and `Never` (`Button.Bar`, 8 px before

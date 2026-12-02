@@ -3119,14 +3119,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _rdpLoginDialog = dialog;
         SetBadge("asks", WarnBrush);
 
-        // Escape and the caption × give up to the form, as the old bar's
-        // Cancel did; the page's Cancel button ends the tab (CancelLogin).
+        // Escape, the caption × and the page's Cancel all end the tab the
+        // same way (the user, 2026-12-02); Edit Session… on the status line
+        // still opens the form.
         dialog.Cancelled += () =>
         {
             CloseRdpLogin();
-            ClearBadge();
-            SetStatus("not connected", DimBrush);
-            ShowForm();
+            if (!_disposed)
+            {
+                CancelLogin();
+            }
         };
         page.Answered += answered =>
         {

@@ -628,8 +628,8 @@ session opened outside the form with no stored password asks in a centred
 dialog over the window: the target, `User` (pre-filled when known), `Password`,
 `save password` when the session is saved with a user, and Connect/Cancel. It
 opens when its tab is shown; a background RDP tab waits with `asks` on its pill.
-Escape or × give up to the form, Cancel ends the tab as `login cancelled` with
-Reconnect; the password is written under the `rdp:` credential target only after
+Cancel, Escape and × all end the tab as `login cancelled` with Reconnect
+(Edit Session… opens the form); the password is written under the `rdp:` credential target only after
 the RDP login succeeds. A Connect pressed in the form keeps the form's password
 question. The real signal is the control's `OnLoginComplete`: a ticked dialog
 password is saved then, and until then the status line says it is not saved yet

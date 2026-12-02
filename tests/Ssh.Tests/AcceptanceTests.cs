@@ -9115,18 +9115,22 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
         // A copy asks for its RDP password in the dialog (PLAN.md 3.13);
-        // Escape gives up to the form, which holds the copied settings.
+        // Escape ends the copy's login like Cancel, and Edit Session… opens
+        // the form, which holds the copied settings.
         await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the duplicate's rdp login dialog");
         await app.WaitFocusAsync("RdpLoginPassword", "the duplicate's password box has the focus");
         StringAssert.Contains(app.Text("RdpLoginTarget"), FixtureHost.Address);
         Note(app.FocusDiagnosis());
         await app.KeyAsync(0x1B);
-        await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the form after Cancel");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "Escape ends the copy's login with Reconnect");
+        StringAssert.Contains(app.Text("StatusLine"), "login cancelled", "Escape ends the login as Cancel does");
+        Assert.IsNull(app.Find("RdpLoginDialog"), "the dialog is gone after Escape");
+        app.Invoke("StatusEditSession");
+        await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the form after Edit Session");
         Assert.AreEqual(FixtureHost.Address, app.Value("TargetField"));
         Assert.AreEqual("3390", app.Value("PortField"));
         Assert.AreEqual("sshtest", app.Value("UserField"));
         Assert.AreEqual("rdp", app.ComboSelection("ProtocolCombo"));
-        Assert.AreEqual("not connected", app.Text("StatusLine"), "a copy that gave up its password is not connected");
     }
 
     [TestMethod]
