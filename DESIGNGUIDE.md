@@ -862,9 +862,11 @@ Its other states share the row:
 - **Busy:** `connecting to …` with `Cancel` on the right, `Button.Bar`.
 - **Find bar:** a 220 px `BarField`, `↑`/`↓`, a `Dim` count (`1 of 3`) or `Bad`
   `no match`, and `×`; the status text is hidden while it is open.
-- **Prompt bar (RDP only):** the label, a hidden `BarSecret` (200 px), `save
-  password` where saving is allowed, `Connect` and `×`; the form stays hidden
-  behind a `Dim` target and `Edit Session`.
+- **RDP login dialog:** the connection dialog's frame, title `rdp login`, with
+  the target in `Dim` 12 px, `user` and `password` rows, `save password` in the
+  value column when the session can keep one, and `Connect`/`Cancel` at the
+  bottom right. It centres over the window; Cancel, Escape and × all end
+  the tab the same way.
 - **Save offer:** after an SSH login with a password typed in the terminal,
   `save the password for user@host?` in `Warn` 12 px, `CharacterEllipsis`, at
   most 320 px, then `Save`, `Not now` and `Never` (`Button.Bar`, 8 px before
@@ -1014,8 +1016,8 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
 - Use text + colour for every state.
 - Keep buttons neutral; make the action obvious by position and label.
 - Hide what does not apply; never show a greyed stand-in.
-- Ask questions in the header bar, the prompt bar or the drawer's message line,
-  with Cancel the default.
+- Ask questions in the header bar, the RDP login dialog, the prompt bar or the
+  drawer's message line, with Cancel the default.
 - Test at 900 × 520 and at 100/125/150 % DPI.
 
 ### Don't

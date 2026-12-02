@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 185 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 202, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 189 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 206, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -139,7 +139,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The drawer opens from the `>_ ssh` corner over the running session (its left edge, below the header, 300 DIP wide, as tall as the content area) and closes with Escape and with the corner; the terminal has the keyboard again; `+` opens the connection dialog and adds no tab; the session keeps its size and the server sees no WINCH | `Drawer_opens_over_a_session_without_resizing_it` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
-| Startup sessions open in their own tabs, titled by their sessions' names before they connect; one without a saved password waits with the `asks` state word, and its terminal takes the keyboard when the tab is shown | `Startup_sessions_connect_in_their_own_tabs` |
+| Startup sessions open in their own tabs, titled by their sessions' names before they connect; the right-most tab is active and its terminal has the keyboard; one without a saved password waits with the `asks` state word, and its terminal takes the keyboard when the tab is shown; a right-most asking tab has the keyboard at `Password:` | `Startup_makes_the_right_most_tab_active`, `Startup_gives_the_keyboard_to_the_right_most_asking_tab`, `Startup_sessions_connect_in_their_own_tabs` |
 | A held startup host does not block the next startup tab connecting | `Startup_does_not_wait_for_an_unreachable_host` |
 | The tab title follows the setting (name by default, user@name, host, user@host) on an open tab when saved; a typed connection shows user@host; a condensed tab font makes the title narrower | `Tab_titles_and_the_tab_font_follow_the_settings`, `TabTitlesTests` |
 | Every terminal type reaches `$TERM`; `COLORTERM=truecolor` is advertised | `LiveTests` |
@@ -155,7 +155,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Import and Export are on the form's grid: the source (name) and folder (choice) start at the sheet's value edge, the export passwords box, its `passwords` label and the note do too, the two passphrase boxes are choice-wide from that edge, and the table header has no bright pixel (no white resize handle) | `Import_and_export_line_up` |
 | The header matches Windows Terminal's tab strip: 40 high (caption 34), the `ssh` mark, a tab, `+` and `▾` 32 high on its bottom edge and below the window's top; the first tab close to the mark, then `+`, then `▾`, left of the caption buttons, no scroll arrows for one tab; the tab menu opens below the header; on an ended tab `Reconnect` fits 20, sits at the window's bottom and is centred with the status line | `The_bars_are_slim` |
 | More tabs than fit: `‹` `›` appear left of `+` and `▾`; the arrows walk the strip to either end, each dimmed there but still enabled (a disabled arrow passed a double-click to the header, which maximized the window), and none of the four buttons moves | `Many_tabs_scroll_with_fixed_arrows` |
-| A background startup tab prepares its terminal while selected, then connects while the first tab is selected; two key-auth startup tabs both connect | `Background_startup_tabs_connect` |
+| A background startup tab prepares its terminal while selected, then connects while the right-most tab is active; two key-auth startup tabs both connect | `Background_startup_tabs_connect` |
 | A saved password or key refused on an opened (drawer) session asks in the terminal, with pill `asks` and no dialog; the typed password connects | `A_refused_saved_password_on_open_asks_in_the_terminal`, `A_refused_key_on_open_asks_the_password_in_the_terminal` |
 | An opened session whose jump names a missing session ends `failed` with `jump host … is not a saved session` on the status line and no dialog | `A_jump_that_is_not_saved_says_so_on_open` |
 | The dialog's Cancel on a reconnect closes it and keeps the ended tab (links and terminal output); a late login is disposed when it completes and never reconnects | `Cancel_stops_a_reconnect_from_edit_session` |
@@ -199,7 +199,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A cut connection is a loss and `exit` is not; a terminal handler failure ends the tab and is not retried; an unreachable server is retryable and a refused password is not | `LiveTests` (`Closed_says_whether_…`, `A_terminal_handler_failure_ends_the_session`, `A_refused_port_is_retryable_…`) |
 | A password session waits for `r`, which asks for the password in the terminal; the others stay closed | **R** `Five_tabs_and_a_server_going_away` |
 | A lost session with a typed passphrase asks for the passphrase in its terminal; a typed proxy password asks `Password for proxy …` there | `Reconnect_asks_for_the_passphrase`, `Reconnect_asks_for_the_proxy_password` |
-| An RDP session opened outside the form with no stored password asks in the bar; the assumed logon keeps the save pending (`password not saved yet…`), xrdp never confirms and stores nothing even after the tab closes, and on a Windows host the password is stored only after `OnLoginComplete` | `An_rdp_session_asks_its_password_in_the_bar`, `WindowsRdpTests.A_bar_password_is_saved_after_the_logon_completes` (Windows VM) |
+| An RDP session opened outside the form with no stored password asks in a centred dialog: the target, `User` pre-filled, `Password` focused, `save password`, Connect/Cancel at the bottom right on one row and inside the dialog; an empty Connect says `enter the password` and keeps the dialog; the assumed logon keeps the save pending (`password not saved yet…`), xrdp never confirms and stores nothing even after the tab closes, and on a Windows host the password is stored only after `OnLoginComplete` | `An_rdp_session_asks_its_password_in_a_dialog`, `WindowsRdpTests.A_dialog_password_is_saved_after_the_logon_completes` (Windows VM) |
+| Cancel in the RDP dialog ends the tab with `login cancelled` and Reconnect asks again; Escape ends it the same way, and Edit Session… opens the form | `Cancel_in_the_rdp_dialog_ends_the_tab_and_reconnect_asks_again`, `Duplicate_tab_of_an_rdp_tab` |
 | RDP from the form: the protocol shows the RDP settings and hides the SSH fields, port 22 becomes 3389 only while it is the default, an empty user asks `login as`, the password is asked and saved under `rdp:user@host:port`, never the SSH target; an unsaved form never uses the stored credential | `Rdp_form_asks_and_an_unsaved_form_keeps_its_credential` |
 | An RDP connection to a closed port shows the control's description with a `failed` pill, keeps the dialog and re-enables Connect | `Rdp_a_refused_connection_says_why` |
 | RDP clipboard/printers/audio/keys round-trip through the form | `Rdp_settings_are_saved_from_the_form` |
@@ -228,7 +229,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A failed write leaves the old file and no temporary; two parallel writers leave one complete file; a lock held by another window gives up after its timeout with `another window is saving …`; a lock whose owner ended is taken over | `SafeFileTests` |
 | The drawer's rows and the filter come from the model: sessions without a folder first, folders by name with their counts, a filter over name, folder, host and user, collapsed folders opened by a match, drop targets | `SessionTreeTests` |
 | An RDP startup session connects in its own tab | `An_rdp_startup_session_connects_in_its_own_tab` |
-| Duplicating an RDP tab fills the form and asks for the password, and the bar takes the keyboard | `Duplicate_tab_of_an_rdp_tab` |
+| Duplicating an RDP tab asks for the password in the dialog, which takes the keyboard; Escape ends its login like Cancel, and Edit Session… shows the copied settings | `Duplicate_tab_of_an_rdp_tab` |
 | The xrdp fixture listens on 3390 | `LiveTests.The_xrdp_fixture_listens` |
 | Save a password and a key session, restart, edit one, delete the other (Cancel, then Delete) | **R** `Saved_sessions_round_trip_edit_and_delete` |
 | The drawer over a connected RDP tab opens and closes without the status size changing and never `resizing` | `Rdp_opens_a_saved_session_and_fits_the_tab` |

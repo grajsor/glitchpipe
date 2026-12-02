@@ -436,13 +436,17 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 `connect at startup` is a session field. When the app starts, each such
 session opens in its own tab, in folder and name order: each tab is selected
 while its native terminal is prepared (a terminal created while its tab is in
-the background never gets WPF's `Loaded`), then the first tab is selected and
-all connections start concurrently, so a slow host does not hold the others.
-Command-line targets are opened the same way. A background terminal created
+the background never gets WPF's `Loaded`), then the **right-most** tab is
+selected and all connections start concurrently, so a slow host does not hold
+the others. The right-most tab is active and has the keyboard whether or not
+it is asking; a tab on its left that is waiting for an answer says `asks` on
+its pill until it is shown.
+Command-line targets are opened the same way, but their first tab is selected. A background terminal created
 without that preparation fails after 15 s with `terminal could not start` (measured
 2026-11-30 on master and the build VM: both background key tabs of a startup
 set ended `terminal could not start: The operation has timed out.`). A tab that needs the user (no saved password, a
-passphrase, an unknown host key, `login as`) asks in its terminal and waits; the
+passphrase, an unknown host key, `login as`, an RDP login) asks in its terminal
+or its RDP dialog and waits; the
 others carry on. An unknown SSH host key is asked in that tab's terminal; an
 RDP tab's jump host still uses a modal message box, so those questions come one
 at a time. With none, the launcher drawer opens when saved
@@ -620,11 +624,14 @@ A saved session can be `protocol: rdp`: it opens in a tab like an SSH session,
 but in Windows' own Remote Desktop ActiveX control (`mstscax.dll`, the engine
 of `mstsc`) hosted inside the tab. The remote desktop is fitted to the tab
 instead of stretched: a resize sets the remote resolution. A saved RDP
-session opened outside the form with no stored password asks for it in the
-status prompt bar (`password for user@host`, `save password` when the session
-is saved with a user); the password is written under the `rdp:` credential
-target only after the RDP login succeeds. A Connect pressed in the form keeps
-the form's password question. The real signal is the control's `OnLoginComplete`: a ticked RDP bar
+session opened outside the form with no stored password asks in a centred
+dialog over the window: the target, `User` (pre-filled when known), `Password`,
+`save password` when the session is saved with a user, and Connect/Cancel. It
+opens when its tab is shown; a background RDP tab waits with `asks` on its pill.
+Cancel, Escape and × all end the tab as `login cancelled` with Reconnect
+(Edit Session… opens the form); the password is written under the `rdp:` credential target only after
+the RDP login succeeds. A Connect pressed in the form keeps the form's password
+question. The real signal is the control's `OnLoginComplete`: a ticked dialog
 password is saved then, and until then the status line says it is not saved yet
 (`Warn`). The 3 s assumed logon keeps the pending copy and decides nothing;
 a connection that ends without the confirmation saves nothing. xrdp never

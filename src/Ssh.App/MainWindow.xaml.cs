@@ -504,7 +504,9 @@ public partial class MainWindow : Window
             }
         }
 
-        SelectTab(Tabs[0]);
+        // The right-most startup tab is active: it has the keyboard, and a tab
+        // on its left that is asking waits until it is shown (PLAN.md 3.6, goal 7).
+        SelectTab(Tabs[^1]);
         var starts = pending.Select(pair => StartupTabAsync(pair.View, pair.Session)).ToList();
         await Task.WhenAll(starts);
 

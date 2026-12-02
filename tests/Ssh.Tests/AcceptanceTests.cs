@@ -1925,6 +1925,13 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(20),
             "the three names");
 
+        // The right-most startup tab is active now; select the first one
+        // before the chord so its expected orders stay the same.
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(
+            () => app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
+            Short,
+            "the first tab is active");
         Term first = await app.ActiveTerminalAsync();
         await first.MouseAsync(Term.WmLButtonDown, 20, 20, 1);
         await first.MouseAsync(Term.WmLButtonUp, 20, 20, 0);
@@ -3986,7 +3993,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task An_rdp_session_asks_its_password_in_the_bar()
+    public async Task An_rdp_session_asks_its_password_in_a_dialog()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
@@ -3996,15 +4003,51 @@ public sealed partial class AcceptanceTests
         string tracePath = Path.Combine(_directory, "rdp-trace.txt");
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
         await app.OpenSavedAsync("xrdp");
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the RDP password bar");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the RDP login dialog");
+        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for rdp");
         Assert.IsFalse(app.IsShown("ConnectButton"), "the RDP form is not shown");
-        StringAssert.Contains(app.Text("SecretLabel"), $"password for sshtest@{FixtureHost.Address}");
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSave"), Short, "the save tick");
-        Assert.IsTrue(app.IsShown("PromptSave"), "a saved RDP session offers save");
-        Assert.AreEqual(ToggleState.Off, app.CheckBoxState("save password"), "save starts unticked");
-        ((TogglePattern)app.Get("PromptSave").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
-        app.SetValue("PromptSecret", Password);
-        await app.KeyAsync(0x0D);
+        StringAssert.Contains(app.Text("RdpLoginTarget"), $"sshtest@{FixtureHost.Address}:3390");
+        Assert.AreEqual("sshtest", app.Value("RdpLoginUser"));
+        await app.WaitFocusAsync("RdpLoginPassword", "the password box has the focus");
+        Assert.IsTrue(app.IsShown("RdpLoginSave"), "a saved RDP session offers save");
+        Assert.AreEqual(ToggleState.Off, ToggleOf(app, "RdpLoginSave"), "save starts unticked");
+
+        // An empty Connect says so and keeps the dialog.
+        app.Invoke("RdpLoginConnect");
+        await AppDriver.WaitAsync(
+            () => app.Text("RdpLoginMessage") == "enter the password", Short, "the empty password message");
+        Assert.IsTrue(app.IsShown("RdpLoginDialog"), "the dialog stays for an empty password");
+
+        // An empty user is refused the same way: the password must not be
+        // carried into a later connect under another user.
+        app.SetValue("RdpLoginUser", "");
+        app.SetValue("RdpLoginPassword", "leak-check");
+        app.Invoke("RdpLoginConnect");
+        await AppDriver.WaitAsync(
+            () => app.Text("RdpLoginMessage") == "enter the user", Short, "the empty user message");
+        Assert.IsTrue(app.IsShown("RdpLoginDialog"), "the dialog stays for an empty user");
+        app.SetValue("RdpLoginUser", "sshtest");
+        app.SetValue("RdpLoginPassword", Password);
+
+        Rect dialog = app.Find("RdpLoginDialog")!.Current.BoundingRectangle;
+        foreach (string id in new[] { "RdpLoginTarget", "RdpLoginUser", "RdpLoginPassword", "RdpLoginSave", "RdpLoginConnect", "RdpLoginCancel" })
+        {
+            Assert.IsTrue(dialog.Contains(app.Find(id)!.Current.BoundingRectangle), $"{id} sits inside the dialog");
+        }
+
+        Rect user = app.Find("RdpLoginUser")!.Current.BoundingRectangle;
+        Rect password = app.Find("RdpLoginPassword")!.Current.BoundingRectangle;
+        Assert.AreEqual(user.Left, password.Left, 0.5, "the fields line up");
+        Rect connect = app.Find("RdpLoginConnect")!.Current.BoundingRectangle;
+        Rect cancel = app.Find("RdpLoginCancel")!.Current.BoundingRectangle;
+        Assert.AreEqual(connect.Top, cancel.Top, 0.5, "Connect and Cancel sit on one row");
+        Assert.IsTrue(cancel.Left >= connect.Right - 0.5, "Cancel sits after Connect");
+        Assert.IsTrue(connect.Right > dialog.Left + (dialog.Width / 2), "the actions sit at the bottom right");
+        Assert.IsTrue(connect.Bottom <= dialog.Bottom && dialog.Bottom - connect.Bottom <= 24, "the actions sit at the bottom");
+
+        Toggle(app, "RdpLoginSave");
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
         try
         {
             await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(3));
@@ -4013,6 +4056,7 @@ public sealed partial class AcceptanceTests
         {
             // The certificate was answered on the first attempt.
         }
+
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected · rdp", StringComparison.Ordinal),
             TimeSpan.FromSeconds(30),
@@ -4025,6 +4069,66 @@ public sealed partial class AcceptanceTests
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the tab closes");
         Assert.IsNull(app.SavedPassword($"rdp:sshtest@{FixtureHost.Address}:3390"), "closing the tab stores nothing either");
+    }
+
+    [TestMethod]
+    public async Task A_background_rdp_tab_asks_when_shown()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "a-rdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {}, "startup": true },
+              { "name": "b-rdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {}, "startup": true },
+              { "name": "c-key", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "startup": true } ] }
+            """);
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "three startup tabs");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "the key tab is active");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal) &&
+                  app.Pills()[1].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(20),
+            "both background RDP tabs say asks");
+
+        await Task.Delay(1000); // negative window: a tab that is not shown must not open a dialog
+        Assert.IsNull(app.Find("RdpLoginDialog"), "no dialog for a background tab");
+
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the shown RDP tab asks");
+        Assert.AreEqual("sshtest", app.Value("RdpLoginUser"));
+        app.Invoke("RdpLoginCancel");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[0].Current.ItemStatus.Contains("failed", StringComparison.Ordinal), Short, "the cancelled tab");
+
+        // The second tab was waiting without ever being shown; closing it
+        // must not open a dialog for a tab that is gone.
+        AppDriver.Click(app.CloseTabButtons()[1]);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the waiting tab closes");
+        await Task.Delay(1000);
+        Assert.IsNull(app.Find("RdpLoginDialog"), "a tab closed while it waits opens nothing");
+    }
+
+    [TestMethod]
+    public async Task Cancel_in_the_rdp_dialog_ends_the_tab_and_reconnect_asks_again()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("xrdp");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the RDP login dialog");
+        app.Invoke("RdpLoginCancel");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("login cancelled", StringComparison.Ordinal), Short, "the cancelled login");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's Reconnect");
+        app.Invoke("StatusReconnect");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "Reconnect asks again");
     }
 
     [TestMethod]
@@ -6195,12 +6299,14 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "both startup tabs");
 
-        // Negative window: past the 15 s terminal deadline, before selecting the
-        // background tab (a selection would let its terminal load and hide the bug).
+        // The right-most tab is active now, so the first tab is the one in the
+        // background. Negative window: past the 15 s terminal deadline, before
+        // selecting the background tab (a selection would let its terminal load
+        // and hide the bug).
         var settle = Stopwatch.StartNew();
         while (settle.Elapsed < TimeSpan.FromSeconds(16))
         {
-            if (app.Pills()[1].Current.ItemStatus.Contains("failed", StringComparison.Ordinal))
+            if (app.Pills()[0].Current.ItemStatus.Contains("failed", StringComparison.Ordinal))
             {
                 break;
             }
@@ -6209,7 +6315,7 @@ public sealed partial class AcceptanceTests
         }
 
         Assert.IsFalse(
-            app.Pills()[1].Current.ItemStatus.Contains("failed", StringComparison.Ordinal),
+            app.Pills()[0].Current.ItemStatus.Contains("failed", StringComparison.Ordinal),
             "the background startup tab connects without being selected");
         foreach (AutomationElement pill in app.Pills())
         {
@@ -6220,6 +6326,59 @@ public sealed partial class AcceptanceTests
                 $"the tab '{pill.Current.Name}' connects");
         }
     }
+    [TestMethod]
+    public async Task Startup_makes_the_right_most_tab_active()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = true },
+                new { name = "c", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "three startup tabs");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(20),
+            "the right-most startup tab is active");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[1].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
+            Short,
+            "every waiting tab says asks");
+        Term c = await app.ActiveTerminalAsync();
+        Assert.AreEqual(c.Hwnd, app.FocusedHwnd(), "the right-most tab's terminal has the keyboard");
+    }
+
+    [TestMethod]
+    public async Task Startup_gives_the_keyboard_to_the_right_most_asking_tab()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "c", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = true },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 3 &&
+                  app.Pills()[2].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(20),
+            "the right-most asking tab says asks");
+        Term c = await app.ActiveTerminalAsync();
+        await c.WaitForAsync("Password:", Short);
+        Assert.AreEqual(c.Hwnd, app.FocusedHwnd(), "the asking right-most tab's terminal has the keyboard");
+    }
+
     [TestMethod]
     public async Task Startup_sessions_connect_in_their_own_tabs()
     {
@@ -6254,17 +6413,12 @@ public sealed partial class AcceptanceTests
                 () => app.Pills()[2].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
                 Short,
                 "the asking tab says asks");
-            // c-ask was not in the form, so its password is asked in the
-            // terminal, after the login header.
-            // The click moves the keyboard to c-ask's terminal; until it has,
-            // the OS focus is still the previous tab's terminal.
-            IntPtr focusBefore = app.FocusedHwnd();
-            AppDriver.Click(app.Pills()[2]);
+            // c-ask is the right-most startup tab, so it is active and its
+            // terminal already has the keyboard (goal 7).
             await AppDriver.WaitAsync(
-                () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal) &&
-                    app.FocusedHwnd() != focusBefore,
+                () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
                 Short,
-                "c-ask selected and its terminal given the keyboard");
+                "c-ask selected");
             Term ask = await app.ActiveTerminalAsync();
             await ask.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
             await ask.WaitForAsync("Username: sshtest", Short);
@@ -8960,20 +9114,23 @@ public sealed partial class AcceptanceTests
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
-        // A copy asks for the RDP password in the prompt bar (PLAN.md 3.13);
-        // Cancel gives up to the form, which holds the copied settings.
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the duplicate's rdp password bar");
-        await app.WaitFocusAsync("PromptSecret", "the duplicate's rdp password bar has the focus");
-        Assert.AreEqual($"password for sshtest@{FixtureHost.Address}", app.Text("SecretLabel"));
-        StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
+        // A copy asks for its RDP password in the dialog (PLAN.md 3.13);
+        // Escape ends the copy's login like Cancel, and Edit Session… opens
+        // the form, which holds the copied settings.
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the duplicate's rdp login dialog");
+        await app.WaitFocusAsync("RdpLoginPassword", "the duplicate's password box has the focus");
+        StringAssert.Contains(app.Text("RdpLoginTarget"), FixtureHost.Address);
         Note(app.FocusDiagnosis());
         await app.KeyAsync(0x1B);
-        await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the form after Cancel");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "Escape ends the copy's login with Reconnect");
+        StringAssert.Contains(app.Text("StatusLine"), "login cancelled", "Escape ends the login as Cancel does");
+        Assert.IsNull(app.Find("RdpLoginDialog"), "the dialog is gone after Escape");
+        app.Invoke("StatusEditSession");
+        await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the form after Edit Session");
         Assert.AreEqual(FixtureHost.Address, app.Value("TargetField"));
         Assert.AreEqual("3390", app.Value("PortField"));
         Assert.AreEqual("sshtest", app.Value("UserField"));
         Assert.AreEqual("rdp", app.ComboSelection("ProtocolCombo"));
-        Assert.AreEqual("not connected", app.Text("StatusLine"), "a copy that gave up its password is not connected");
     }
 
     [TestMethod]
