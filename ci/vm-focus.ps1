@@ -93,6 +93,11 @@ try {
     $buildArgs = @{ Acceptance = $true; Only = $filter; NoUpdateCheck = $true }
     if ($request.PSObject.Properties['windowsRdp'] -and $request.windowsRdp) { $buildArgs.WindowsRdp = $true }
 
+    # A VM with VBS running is 3.5 times slower (the ref's own check, where it
+    # has one).
+    $vbsCheck = Join-Path $repo 'ci\assert-no-vbs.ps1'
+    if (Test-Path $vbsCheck) { & $vbsCheck }
+
     $global:LASTEXITCODE = 0
     & (Join-Path $repo 'build.ps1') @buildArgs *>&1 |
         Tee-Object (Join-Path $out 'focus.log')

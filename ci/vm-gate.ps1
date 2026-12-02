@@ -40,6 +40,9 @@ if ($Version) { $buildArgs.Version = $Version }
 $fgScript = 'C:\Users\test\fg.ps1'
 $fg = if (Test-Path $fgScript) { Start-Job -FilePath $fgScript } else { $null }
 try {
+    # A VM with VBS running is 3.5 times slower: the run would time out and
+    # measure the VM, not the app.
+    if ($Mode -ne 'build-only') { & (Join-Path $repo 'ci\assert-no-vbs.ps1') }
     $global:LASTEXITCODE = 0
     & (Join-Path $repo 'build.ps1') @buildArgs *>&1 | Tee-Object $log
     if ($LASTEXITCODE -ne 0) { throw "build.ps1 exited with $LASTEXITCODE" }

@@ -52,6 +52,17 @@ and [README.md](README.md) is for people using the app.
   (`C:\Users\test\probe.ps1`) is the same kind of task, for ad-hoc
   diagnostics in the session. The VM is about twice as slow as the WSL box
   (see [Gate timings](#gate-timings)).
+
+  **Virtualization-based security stays off on both Windows VMs** (this one
+  and `wintest`). They are KVM guests; with VBS on, Windows runs as a guest
+  of its own hypervisor inside them. The 2026-12-01 update (build 26300)
+  turned it on, with memory integrity and Credential Guard, and every test got
+  about 3.5 times slower: nightly run 57 ran out of time at 126 of 184. Focus
+  run 58 against 59 shows the same tests before and after it was turned off
+  (`Connect_screen_saves_and_connects` 51 s → 11 s). The boot log shows each
+  boot's state: System log, `Microsoft-Windows-Kernel-Boot` event 153. A gate
+  or focus run fails at once while VBS runs (`ci\assert-no-vbs.ps1`, which
+  also has the three `reg add` commands that turn it off; reboot after).
 - **The development machine** builds, runs the unit tests and drives LAN hosts,
   but cannot start the WSL fixture, so live and acceptance tests are skipped
   there (Inconclusive, not failed). Its outbound firewall blocks by default;
