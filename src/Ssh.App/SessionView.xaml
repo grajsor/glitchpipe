@@ -682,6 +682,34 @@
                         automation:AutomationProperties.AutomationId="PromptCancel"
                         Click="PromptCancel_Click" />
             </StackPanel>
+            <StackPanel x:Name="SaveOffer"
+                        Grid.Column="1"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                <TextBlock x:Name="SaveOfferText"
+                           Style="{StaticResource Status}"
+                           Foreground="{StaticResource Warn}"
+                           FontSize="12"
+                           TextTrimming="CharacterEllipsis"
+                           MaxWidth="320"
+                           VerticalAlignment="Center"
+                           automation:AutomationProperties.AutomationId="SaveOfferText" />
+                <Button x:Name="SaveOfferSave"
+                        Content="Save"
+                        Style="{StaticResource Button.Bar}"
+                        Margin="8,0,0,0"
+                        Click="SaveOfferSave_Click"
+                        automation:AutomationProperties.Name="Save password"
+                        automation:AutomationProperties.AutomationId="SaveOfferSave" />
+                <Button x:Name="SaveOfferNotNow"
+                        Content="Not now"
+                        Style="{StaticResource Button.Bar}"
+                        Margin="6,0,0,0"
+                        Click="SaveOfferNotNow_Click"
+                        automation:AutomationProperties.Name="Not now"
+                        automation:AutomationProperties.AutomationId="SaveOfferNotNow" />
+            </StackPanel>
             <StackPanel x:Name="StatusLinks"
                         Grid.Column="1"
                         Orientation="Horizontal"

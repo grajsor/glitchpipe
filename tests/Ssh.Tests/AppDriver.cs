@@ -2375,6 +2375,18 @@ internal sealed class AppDriver : IAsyncDisposable
             try
             {
                 Query();
+                // The OS focus is the truth after a tab switch: the native
+                // terminal window may not be in the window's UIA tree yet.
+                IntPtr focusedHwnd = FocusedHwnd();
+                if (focusedHwnd != IntPtr.Zero)
+                {
+                    AutomationElement direct = AutomationElement.FromHandle(focusedHwnd);
+                    if (direct.Current.ClassName == "WPFTermControl")
+                    {
+                        return Term.For(direct);
+                    }
+                }
+
                 AutomationElement[] all =
                 [
                     .. Window.FindAll(TreeScope.Descendants, new OrCondition(TerminalCondition, TerminalCardCondition)).Cast<AutomationElement>()

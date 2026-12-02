@@ -22,6 +22,12 @@ using Microsoft.Terminal.Wpf;
 namespace Ssh.App;
 
 /// <summary>
+/// What a duplicated SSH tab reuses for its first connect: the target and the
+/// passphrase or password that logged its original on. Held in memory only.
+/// </summary>
+public sealed record LoginReuse(string Target, string? Passphrase, string? Password);
+
+/// <summary>
 /// Mouse messages the app posts itself: <c>PostPick</c>'s synthetic
 /// double-click (a Shift+click's pick). An overlay ignores these, so a
 /// terminal gesture still in flight cannot close a drawer or card it opened.
@@ -86,6 +92,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     // Output goes from the session straight into the native control; it parses
     // synchronously on the session's reader thread, which is the backpressure.
     private readonly TerminalBridge _bridge = new();
+    private readonly LoginPrompt _login;
 
     private string _tabTitle = "new";
     private string _badgeText = string.Empty;
@@ -170,6 +177,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool _awaitingReconnect;
     private TypedSecretKind _typedSecret;
     private SshConnectException? _retryFailure;
+    private string? _saveOfferTarget;
+    private string? _saveOfferPassword;
+    private LoginReuse? _loginReuse;
+    private LoginReuse? _pendingReuse;
     private string _font = string.Empty;
     private int _fontSize;
 
@@ -250,6 +261,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         FontCombo.DropDownOpened += (_, _) => FillFonts();
 
         _bridge.Resized += OnTerminalResized;
+        _login = new LoginPrompt(_bridge.Show);
         _bridge.InputWithoutSession += OnInputWithoutSession;
         _bridge.ActivityArrived += OnActivityArrived;
 
@@ -839,18 +851,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
     }
 
-    private string TakeBarSecret()
-    {
-        string secret = _barSecret ?? string.Empty;
-        if (_barSaveRequested && secret.Length > 0)
-        {
-            _barSaveSecret = secret;
-        }
-
-        _barSecret = null;
-        return secret;
-    }
-
     private void SaveBarSecretIfNeeded()
     {
         if (_barSaveRequested && _barSecretKind == TypedSecretKind.Password &&
@@ -1177,17 +1177,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// (so its saved password applies) while the target is unchanged. Null
     /// when the form has no valid connection.
     /// </summary>
-    public SavedSession? DuplicateSettings()
+    public (SavedSession? Settings, LoginReuse? Reuse) DuplicateSettings()
     {
         if (!TryReadForm("tab", out SavedSession session, out _))
         {
-            return null;
+            return (null, null);
         }
 
         if (session.Protocol == SessionProtocol.Rdp)
         {
             // A copy asks for the rdp password again; the saved one is per session.
-            return session with { Name = string.Empty };
+            return (session with { Name = string.Empty }, null);
         }
 
         if (_tabForwards is { } tabForwards)
@@ -1198,13 +1198,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         bool same = _linkedSession is { } linked &&
             string.Equals(linked.Target, session.Target, StringComparison.OrdinalIgnoreCase);
-        return session with { Name = same ? _linkedSession!.Name : string.Empty };
+        return (session with { Name = same ? _linkedSession!.Name : string.Empty }, _loginReuse);
     }
 
     /// <summary>Fills the form from a session and connects; a named one links the tab to it.</summary>
-    public async Task OpenSavedSessionAsync(SavedSession session)
+    public async Task OpenSavedSessionAsync(SavedSession session, LoginReuse? reuse = null)
     {
         _connectFromForm = false;
+        _pendingReuse = reuse;
         ApplySavedSession(session);
         if (session.Name.Length == 0)
         {
@@ -1214,19 +1215,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (session.Protocol == SessionProtocol.Rdp)
         {
             _ = await ConnectRdpAsync(session);
-            return;
-        }
-
-        if (session.Auth == SavedSessionAuth.Password &&
-            (SavedPasswordTarget() is not { } saved || !SavedPasswords.Exists(saved)))
-        {
-            bool canSave = session.Name.Length > 0 && session.EffectiveUser.Length > 0;
-            AskSecretInBar(
-                TypedSecretKind.Password,
-                $"password for {session.EffectiveUser}@{session.Host}",
-                canSave,
-                canSave ? CredentialTargetOf(session) : null,
-                () => _ = ConnectAsync());
             return;
         }
 
@@ -1247,6 +1235,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         if (IsConnected && _terminal is not null)
+        {
+            FocusTerminal();
+            return;
+        }
+
+        if (_login.IsAsking && _terminal is not null)
         {
             FocusTerminal();
             return;
@@ -1286,8 +1280,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     // ------------------------------------------------ connect screen (PLAN.md 3.1)
-
-    private static string linkedTarget(string target) => target;
 
     /// <summary>The connect form, in its modal dialog whenever the tab is not connected.</summary>
     private void ShowConnectScreen()
@@ -1452,6 +1444,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void ShowEnded(string reason, string badge, Brush brush)
     {
         StopReconnect();
+        HideSaveOffer();
+        _connectFromForm = false;
         _awaitingReconnect = true; // the status buttons (and r) may start again
         SetBadge(badge, brush);
         SetStatus($"disconnected · {reason}", brush);
@@ -2208,6 +2202,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public void DisposeSession()
     {
         _disposed = true;
+        _loginReuse = null;
+        _pendingReuse = null;
         HideForm();
         _barSecret = null;
         _barSaveSecret = null;
@@ -2341,6 +2337,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
+        LoginReuse? pendingReuse = _pendingReuse;
+        _pendingReuse = null;
+
         if (IsRdp)
         {
             string formName = FormName.Text.Trim() is { Length: > 0 } typed ? typed : "tab";
@@ -2357,6 +2356,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             StopReconnect();
         }
+
+        HideSaveOffer();
 
         if (!TryFormTarget(out string target, out string targetError))
         {
@@ -2430,16 +2431,24 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         // A proxy with a user needs its password: typed, else the saved one.
         string? proxyPassword = null;
         bool typedProxyPassword = false;
+        bool askProxyInTerminal = false;
         if (proxy is { User.Length: > 0 })
         {
             typedProxyPassword = ProxyPasswordField.Password.Length > 0;
             proxyPassword = typedProxyPassword ? ProxyPasswordField.Password : SavedPasswords.Read(proxy.CredentialTarget);
             if (string.IsNullOrEmpty(proxyPassword))
             {
-                ShowAdvanced(true);
-                ShowMessage($"enter the password for proxy {proxy.Display}", "Warn");
-                AskIn(ProxyPasswordField);
-                return false;
+                if (!_connectFromForm)
+                {
+                    askProxyInTerminal = true;
+                }
+                else
+                {
+                    ShowAdvanced(true);
+                    ShowMessage($"enter the password for proxy {proxy.Display}", "Warn");
+                    AskIn(ProxyPasswordField);
+                    return false;
+                }
             }
         }
 
@@ -2481,7 +2490,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _forwardAgentAsked = options.ForwardAgent;
         _x11Asked = options.X11;
 
-        if (target.StartsWith('@'))
+        if (target.StartsWith('@') && _connectFromForm)
         {
             // PuTTY's "login as:", in the form: Enter connects with the name.
             ShowMessage("login as: enter the user name", "Warn");
@@ -2492,7 +2501,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         AuthRequest auth;
         if (_passphraseMode)
         {
-            string passphrase = PasswordField.Password.Length > 0 ? PasswordField.Password : TakeBarSecret();
+            string passphrase = PasswordField.Password;
             if (passphrase.Length == 0)
             {
                 ShowMessage("key is encrypted — enter passphrase", "Warn");
@@ -2519,7 +2528,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             // A typed password wins; otherwise a linked password session uses
             // its saved one (PLAN.md 2.4).
-            string password = PasswordField.Password.Length > 0 ? PasswordField.Password : TakeBarSecret();
+            string password = PasswordField.Password;
             _usedSavedPassword = false;
             if (password.Length == 0 && SavedPasswordTarget() is { } saved &&
                 SavedPasswords.Read(saved) is { } stored)
@@ -2528,7 +2537,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 _usedSavedPassword = true;
             }
 
-            if (password.Length == 0)
+            if (password.Length == 0 && _connectFromForm)
             {
                 ShowMessage("password is empty", "Warn");
                 AskIn(PasswordField);
@@ -2613,6 +2622,110 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
+        string hostForLogin = TargetField.Text.Trim();
+        string loginUser = target.StartsWith('@') ? string.Empty : target[..target.IndexOf('@')];
+        bool loginHeaderShown = false;
+        bool usernameShown = false;
+        bool passwordAsked = false;
+        FocusTerminal();
+
+        if (askProxyInTerminal)
+        {
+            proxyPassword = await Task.Run(
+                () => AskLogin($"Password for proxy {proxy!.User}@{proxy.Host}: ", hidden: true, cancellationToken));
+            if (proxyPassword is null)
+            {
+                return CancelLogin();
+            }
+
+            typedProxyPassword = true;
+        }
+
+        if (!_connectFromForm && loginUser.Length == 0)
+        {
+            _bridge.Show($"Please enter login information for {hostForLogin}.\r\n");
+            loginHeaderShown = true;
+            do
+            {
+                string? asked = await Task.Run(() => AskLogin("Username: ", hidden: false, cancellationToken));
+                if (asked is null)
+                {
+                    return CancelLogin();
+                }
+
+                loginUser = asked.Trim();
+            }
+            while (loginUser.Length == 0);
+
+            usernameShown = true;
+            UserField.Text = loginUser;
+            target = loginUser + target[target.IndexOf('@')..];
+        }
+
+        bool reusedPassword = false;
+        if (pendingReuse is { } reuse && string.Equals(reuse.Target, target, StringComparison.OrdinalIgnoreCase))
+        {
+            if (reuse.Passphrase is { Length: > 0 } passphrase && auth.Kind == AuthKind.Key)
+            {
+                auth.Passphrase = passphrase;
+            }
+
+            if (reuse.Password is { Length: > 0 } password && auth.Kind is AuthKind.Key or AuthKind.Password)
+            {
+                auth.Password = password;
+                reusedPassword = true;
+            }
+        }
+
+        if (!_connectFromForm && auth.Kind == AuthKind.Password &&
+            !string.IsNullOrEmpty(auth.Password) && !reusedPassword)
+        {
+            _bridge.Show(string.Concat(
+                loginHeaderShown ? string.Empty : $"Please enter login information for {hostForLogin}.\r\n",
+                usernameShown ? string.Empty : $"Username: {loginUser}\r\n",
+                "Password: \r\n"));
+            loginHeaderShown = true;
+            usernameShown = true;
+        }
+
+        if (!_connectFromForm)
+        {
+            auth.AskPassphrase = (name, attempt) => AskLogin(
+                attempt == 0
+                    ? $"Enter passphrase for {name}: "
+                    : $"Bad passphrase, try again for {name}: ",
+                hidden: true,
+                cancellationToken);
+            auth.AskPassword = attempt =>
+            {
+                passwordAsked = true;
+                string question;
+                if (attempt == 0)
+                {
+                    question = string.Concat(
+                        loginHeaderShown ? string.Empty : $"Please enter login information for {hostForLogin}.\r\n",
+                        usernameShown ? string.Empty : $"Username: {loginUser}\r\n",
+                        "Password: ");
+                    loginHeaderShown = true;
+                    usernameShown = true;
+                }
+                else
+                {
+                    // A reused password goes in silently: its refusal still
+                    // says which host and user are asking.
+                    question = string.Concat(
+                        "Access denied\r\n",
+                        loginHeaderShown ? string.Empty : $"Please enter login information for {hostForLogin}.\r\n",
+                        usernameShown ? string.Empty : $"Username: {loginUser}\r\n",
+                        "Password: ");
+                    loginHeaderShown = true;
+                    usernameShown = true;
+                }
+
+                return AskLogin(question, hidden: true, cancellationToken);
+            };
+        }
+
         auth.ProxyPassword = proxyPassword;
         _delegationAsked = auth is { Kind: AuthKind.Kerberos, DelegateKerberos: true };
         var session = new Session();
@@ -2676,48 +2789,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return false;
             }
 
-            // A session opened outside the form asks for the refused password or
-            // the refused key's password in the status bar, before the tab could
-            // be ended underneath it.
-            if (!_connectFromForm && auth.Kind == AuthKind.Password &&
+            if (ex.Cancelled)
+            {
+                ShowEnded("login cancelled", "failed", BadBrush);
+                return false;
+            }
+
+            if (!_connectFromForm && (auth.Kind == AuthKind.Password || passwordAsked) &&
                 ex.Message.StartsWith("authentication failed", StringComparison.Ordinal))
             {
-                bool save = _barSaveRequested;
-                string prompt = $"{ex.Message.Replace("authentication failed: ", string.Empty, StringComparison.Ordinal)} · password for {target}";
-                AskSecretInBar(
-                    TypedSecretKind.Password,
-                    prompt,
-                    _barSaveTarget is not null,
-                    _barSaveTarget,
-                    () => _ = ConnectAsync());
-                PromptSave.IsChecked = save;
-                return false;
-            }
-
-            if (!_connectFromForm && auth.Kind == AuthKind.Key && ex.KeyPath is { Length: > 0 })
-            {
-                string barKey = ex.KeyPath;
-                _keyPath = barKey;
-                _passphraseMode = true;
-                AskSecretInBar(
-                    TypedSecretKind.Passphrase,
-                    $"passphrase for {Path.GetFileName(barKey)}",
-                    allowSave: false,
-                    saveTarget: null,
-                    () => _ = ConnectAsync());
-                return false;
-            }
-
-            if (!_connectFromForm && auth.Kind == AuthKind.Key && ex.PasswordAllowed)
-            {
-                AuthCombo.SelectedIndex = 1;
-                bool canSave = _linkedSession is { Name.Length: > 0 } linked && linked.EffectiveUser.Length > 0;
-                AskSecretInBar(
-                    TypedSecretKind.Password,
-                    $"{ex.Message} · password for {linkedTarget(target)}",
-                    canSave,
-                    canSave ? CredentialTargetOf(_linkedSession!) : null,
-                    () => _ = ConnectAsync());
+                // Three refused passwords (or the server's own limit) end the
+                // tab, including a refused key's password fallback.
+                ShowEnded("login failed", "failed", BadBrush);
                 return false;
             }
 
@@ -2814,7 +2897,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         ApplyAuthVisibility();
         SetTitleParts(session.User, session.Host);
         ClearBadge();
-        SaveBarSecretIfNeeded();
         ShowMessage(string.Empty, "Dim");
         AddRecent(target);
         UpdateConnectedStatus();
@@ -2822,13 +2904,136 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         HideForm();
         FocusTerminal();
         // What a lost connection must ask for before it can retry (PLAN.md 3.7).
-        _typedSecret = auth.Passphrase is not null
+        _typedSecret = session.PassphraseUsed is not null
             ? TypedSecretKind.Passphrase
-            : auth.Kind == AuthKind.Password && !_usedSavedPassword
+            : session.PasswordUsed is not null && (passwordAsked || !_usedSavedPassword)
                 ? TypedSecretKind.Password
                 : typedProxyPassword ? TypedSecretKind.ProxyPassword : TypedSecretKind.None;
+        ShowSaveOfferIfNeeded(session, passwordAsked);
+        _loginReuse = session.PassphraseUsed is not null || session.PasswordUsed is not null
+            ? new LoginReuse(
+                SavedSession.TargetOf(session.User, session.Host, session.Port),
+                session.PassphraseUsed,
+                session.PasswordUsed)
+            : null;
         ProxyPasswordField.Clear();
         return true;
+    }
+
+    /// <summary>The login question was cancelled: the terminal stays, the tab ends as any cancel does.</summary>
+    private bool CancelLogin()
+    {
+        if (_disposed)
+        {
+            return false;
+        }
+
+        SetConnecting(false);
+        StopBusy();
+        ShowEnded("login cancelled", "failed", BadBrush);
+        return false;
+    }
+
+    /// <summary>
+    /// A question in the terminal: the tab's pill says <c>asks</c> while the
+    /// connect thread waits, then it is connecting again.
+    /// </summary>
+    private string? AskLogin(string question, bool hidden, CancellationToken cancel)
+    {
+        SetBadgeOnUi("asks", WarnBrush);
+        try
+        {
+            return _login.Ask(question, hidden, cancel);
+        }
+        finally
+        {
+            SetBadgeOnUi("connecting", AccBrush);
+        }
+    }
+
+    private void SetBadgeOnUi(string text, Brush brush)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (Dispatcher.CheckAccess())
+        {
+            SetBadge(text, brush);
+            return;
+        }
+
+        try
+        {
+            Dispatcher.Invoke(() =>
+            {
+                if (!_disposed)
+                {
+                    SetBadge(text, brush);
+                }
+            });
+        }
+        catch (TaskCanceledException)
+        {
+            // The window is closing.
+        }
+    }
+
+    /// <summary>
+    /// A password typed in the terminal, for a session with a user, is
+    /// offered for Credential Manager on the status line. Never a passphrase,
+    /// a proxy password, a saved one or a form one.
+    /// </summary>
+    private void ShowSaveOfferIfNeeded(Session session, bool passwordAsked)
+    {
+        if (!passwordAsked || _connectFromForm ||
+            session.PasswordUsed is not { Length: > 0 } password ||
+            session.User.Length == 0)
+        {
+            return;
+        }
+
+        string target = SavedSession.TargetOf(session.User, session.Host, session.Port);
+        if (target.Length == 0)
+        {
+            return;
+        }
+
+        _saveOfferTarget = target;
+        _saveOfferPassword = password;
+        SaveOfferText.Text = $"save the password for {session.User}@{session.Host}?";
+        SaveOffer.Visibility = Visibility.Visible;
+        StatusLinks.Visibility = Visibility.Collapsed;
+    }
+
+    private void HideSaveOffer()
+    {
+        _saveOfferTarget = null;
+        _saveOfferPassword = null;
+        SaveOffer.Visibility = Visibility.Collapsed;
+    }
+
+    private void SaveOfferSave_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_saveOfferTarget is { Length: > 0 } target && _saveOfferPassword is { Length: > 0 } secret)
+            {
+                SavedPasswords.Write(target, secret);
+            }
+        }
+        finally
+        {
+            HideSaveOffer();
+            FocusTerminal();
+        }
+    }
+
+    private void SaveOfferNotNow_Click(object sender, RoutedEventArgs e)
+    {
+        HideSaveOffer();
+        FocusTerminal();
     }
 
     /// <summary>
@@ -3576,6 +3781,34 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// </summary>
     private void Paste(IntPtr point = default)
     {
+        if (_login.IsAsking)
+        {
+            // A login question takes the clipboard as one line, filtered like
+            // the server's paste: LF becomes CR, controls are dropped, and a
+            // trailing newline submits the answer.
+            string loginText;
+            try
+            {
+                if (!Clipboard.ContainsText())
+                {
+                    TracePaste("no-text", 0);
+                    return;
+                }
+
+                loginText = Clipboard.GetText();
+            }
+            catch (ExternalException)
+            {
+                TracePaste("clipboard-locked", 0);
+                return;
+            }
+
+            string filteredLogin = PasteFilter.Filter(loginText);
+            TracePaste("login", filteredLogin.Length);
+            _ = _login.Feed(filteredLogin);
+            return;
+        }
+
         if (_session is null)
         {
             TracePaste("no-session", 0);
@@ -4552,7 +4785,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// </summary>
     private static void TraceTerminalKey(string source, MSG msg, string decision, int before, int after)
     {
-        if (KeyTracePath is null)
+        if (KeyTracePath is null || LoginPrompt.HiddenOpen > 0)
         {
             return;
         }
@@ -4581,7 +4814,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private static void TraceWpfKey(KeyEventArgs e, string decision, int before, int after)
     {
-        if (KeyTracePath is null)
+        if (KeyTracePath is null || LoginPrompt.HiddenOpen > 0)
         {
             return;
         }
@@ -4808,6 +5041,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// </summary>
     private void StartReconnect(string reason)
     {
+        HideSaveOffer();
         _awaitingReconnect = true;
         _connectFromForm = false;
         _lostAt = DateTime.UtcNow;
@@ -4888,6 +5122,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// <summary><c>r</c> reconnects now (and starts another five minutes); Escape gives up.</summary>
     private void OnInputWithoutSession(string text)
     {
+        if (_login.Feed(text))
+        {
+            return;
+        }
+
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, async () =>
         {
             if (!_awaitingReconnect || _connecting || IsConnected)
@@ -4902,62 +5141,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 ShowStatusLinks(true);
                 AfterFailure();
             }
-            else if (text is "r" or "R" && _typedSecret != TypedSecretKind.None)
-            {
-                // The secret was never kept: ask for the one the session used.
-                StopReconnect();
-                if (_typedSecret != TypedSecretKind.ProxyPassword)
-                {
-                    TypedSecretKind kind = _typedSecret;
-                    if (kind == TypedSecretKind.Passphrase)
-                    {
-                        _passphraseMode = true;
-                    }
-
-                    bool canSave = kind == TypedSecretKind.Password &&
-                        _linkedSession is { Name.Length: > 0 } linked && linked.EffectiveUser.Length > 0;
-                    AskSecretInBar(
-                        kind,
-                        kind == TypedSecretKind.Passphrase ? "passphrase to reconnect" : "password to reconnect",
-                        canSave,
-                        canSave ? CredentialTargetOf(_linkedSession!) : null,
-                        () => _ = ReconnectWithBarAsync());
-                    return;
-                }
-
-                bool askProxy = false;
-                bool askPassword = false;
-                string message;
-                switch (_typedSecret)
-                {
-                    case TypedSecretKind.Passphrase:
-                        EnterPassphraseMode();
-                        message = "enter the key's passphrase to reconnect";
-                        break;
-
-                    case TypedSecretKind.ProxyPassword:
-                        ShowAdvanced(true);
-                        message = "enter the proxy password to reconnect";
-                        askProxy = true;
-                        break;
-
-                    default:
-                        message = "enter the password to reconnect";
-                        askPassword = true;
-                        break;
-                }
-
-                ShowMessage(message, "Warn");
-                ShowForm();
-                if (askProxy)
-                {
-                    AskIn(ProxyPasswordField);
-                }
-                else if (askPassword)
-                {
-                    AskIn(PasswordField);
-                }
-            }
             else if (text is "r" or "R")
             {
                 _retryTimer?.Stop();
@@ -4966,13 +5149,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 await RetryAsync();
             }
         });
-    }
-
-    private async Task ReconnectWithBarAsync()
-    {
-        _awaitingReconnect = true;
-        _lostAt = DateTime.UtcNow;
-        await RetryAsync();
     }
 
     private void UpdateConnectedStatus()
@@ -5290,7 +5466,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private async void SessionView_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         int before = KeyTracePath is null ? 0 : ScrolledBack();
-        if (_connecting && e.Key == Key.Escape)
+        if (_connecting && e.Key == Key.Escape && !_login.IsAsking)
         {
             e.Handled = true;
             _connectCancel?.Cancel();
@@ -5299,7 +5475,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         // WPF sees keys before the native terminal does; these two are ours.
-        if (IsConnected && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key is Key.C or Key.V)
+        if ((IsConnected || _login.IsAsking) &&
+            Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key is Key.C or Key.V)
         {
             e.Handled = true;
             if (e.Key == Key.C)

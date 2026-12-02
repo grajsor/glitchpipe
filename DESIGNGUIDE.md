@@ -851,9 +851,15 @@ Its other states share the row:
 - **Busy:** `connecting to …` with `Cancel` on the right, `Button.Bar`.
 - **Find bar:** a 220 px `BarField`, `↑`/`↓`, a `Dim` count (`1 of 3`) or `Bad`
   `no match`, and `×`; the status text is hidden while it is open.
-- **Prompt bar:** the label, a hidden `BarSecret` (200 px), `save password`
-  where saving is allowed, `Connect` and `×`; the form stays hidden behind a
-  `Dim` target and `Edit Session`.
+- **Prompt bar (RDP only):** the label, a hidden `BarSecret` (200 px), `save
+  password` where saving is allowed, `Connect` and `×`; the form stays hidden
+  behind a `Dim` target and `Edit Session`.
+- **Save offer:** after an SSH login with a password typed in the terminal,
+  `save the password for user@host?` in `Warn` 12 px, `CharacterEllipsis`, at
+  most 320 px, then `Save` and `Not now` (`Button.Bar`, 8 px before Save and
+  6 px between). The offer sits right of the status text, inside the bar; it
+  never takes the keyboard and the terminal keeps it. It stays until Save,
+  Not now, the tab ending or reconnecting.
 
 ### 7.10 The question card
 

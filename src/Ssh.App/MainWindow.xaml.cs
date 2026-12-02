@@ -124,6 +124,13 @@ public partial class MainWindow : Window
                 return;
             }
 
+            // Keys typed at a hidden login question are secret: the trace
+            // records them only when no hidden question is open.
+            if (LoginPrompt.HiddenOpen > 0)
+            {
+                return;
+            }
+
             AppendKeyTrace(path, $"key=0x{(long)msg.wParam:X2} hwnd=0x{msg.hwnd:X} time={msg.time}");
         };
     }
@@ -1681,11 +1688,12 @@ public partial class MainWindow : Window
         }
 
         // A copy connects like the original: same target, auth, key and
-        // terminal type (a password tab waits for its password).
-        SavedSession? settings = view.DuplicateSettings();
+        // terminal type; a typed password or unlocked key is reused from
+        // memory (never written), and an RDP copy asks again.
+        (SavedSession? settings, LoginReuse? reuse) = view.DuplicateSettings();
         if (AddTab(focusTarget: settings is null) is { } copy && settings is not null)
         {
-            await copy.OpenSavedSessionAsync(settings);
+            await copy.OpenSavedSessionAsync(settings, reuse);
         }
     }
 

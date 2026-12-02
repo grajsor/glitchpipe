@@ -840,13 +840,13 @@ public sealed partial class AcceptanceTests
         }
 
         // Reconnecting one tab leaves the others closed. The password is asked
-        // again in the tab's prompt bar: it is never kept.
+        // again in the tab's terminal: it is never kept.
         Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab offers Reconnect");
         await pages[0].TypeAsync("r");
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the reconnect prompt bar");
-        StringAssert.Contains(app.Text("SecretLabel"), "password to reconnect");
-        app.SetValue("PromptSecret", Password);
-        await app.KeyAsync(0x0D);
+        await pages[0].WaitForAsync("Password:", Short);
+        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
+        await pages[0].TypeAsync(Password);
+        await pages[0].EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the reconnect");
         Assert.IsTrue(await pages[0].ContainsAsync("load average"), "the old output is still there");
         Assert.IsTrue(app.Pills().Skip(1).Take(4).All(p =>
@@ -2973,20 +2973,22 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Escape_in_the_bar_shows_the_form()
+    public async Task Escape_at_a_login_question_ends_the_tab()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("pw");
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the prompt bar");
-        await app.WaitFocusAsync("PromptSecret", "the prompt bar's field");
-        Note(app.FocusDiagnosis());
-        await app.KeyAsync(0x1B);
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the form after Escape");
-        Assert.IsFalse(app.IsShown("PromptSecret"), "the bar is hidden");
-        Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value, "the field is empty");
-        Assert.AreEqual("not connected", app.Text("StatusLine"));
+
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:", Short);
+        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
+        await term.EscapeAsync();
+        await AppDriver.WaitAsync(() => term.Text().Contains("^C", StringComparison.Ordinal), Short, "the ^C in the terminal");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's Reconnect");
+        Assert.IsFalse(app.Find("ConnectDialog") is not null, "no form after Escape");
+        Assert.IsFalse(app.IsShown("PasswordField"), "the form is not shown");
+        StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · login cancelled");
     }
 
     [TestMethod]
@@ -3204,48 +3206,64 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task An_encrypted_key_asks_its_passphrase_in_the_bar()
+    public async Task An_encrypted_key_asks_its_passphrase_in_the_terminal()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("enc", "sshtest", "key", Out("client_ed25519_enc")));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("enc");
 
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the passphrase bar");
-        StringAssert.Contains(app.Text("SecretLabel"), "passphrase for client_ed25519_enc");
-        Assert.IsFalse(app.IsShown("PromptSave"), "a passphrase is never saved");
-        app.SetValue("PromptSecret", "fixture-passphrase");
-        await app.KeyAsync(0x0D);
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Enter passphrase for ssh-fixture:", Short);
+        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
+        Assert.IsFalse(app.IsShown("PromptSave"), "a passphrase is never offered for saving");
+        await term.TypeAsync("fixture-passphrase");
+        await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the encrypted key logs in");
+        Assert.IsFalse(term.Text().Contains("fixture-passphrase", StringComparison.Ordinal), "the passphrase is not in the scrollback");
+        await Task.Delay(500); // negative window: a passphrase must never bring the save offer
+        Assert.IsFalse(app.IsShown("SaveOfferSave"), "a passphrase is never offered for saving");
         Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "a passphrase is never stored");
     }
 
     [TestMethod]
-    public async Task The_bar_saves_a_password_only_after_it_logs_in()
+    public async Task The_save_offer_saves_only_after_a_login()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("pw");
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the prompt bar's secret field");
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSave"), Short, "the save tick");
-        ((TogglePattern)app.Get("PromptSave").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
-        app.SetValue("PromptSecret", "definitely-wrong");
-        await app.KeyAsync(0x0D);
-        await AppDriver.WaitAsync(
-            () => app.IsShown("PromptSecret") && app.Text("SecretLabel").Contains("refused", StringComparison.Ordinal),
-            Short,
-            "the refused password asks again in the bar");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:", Short);
+        await term.TypeAsync("definitely-wrong");
+        await term.EnterAsync();
+        await term.WaitForAsync("Access denied\nPassword:", Short);
+        Assert.IsFalse(app.IsShown("SaveOfferSave"), "no offer before a login");
         Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "a refused password stores nothing");
 
-        app.SetValue("PromptSecret", Password);
-        await app.KeyAsync(0x0D);
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the right password");
-        Assert.AreEqual(Password, app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "the tick saves after the login");
+        await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the save offer");
+        Assert.AreEqual($"save the password for sshtest@{FixtureHost.Address}?", app.Text("SaveOfferText"));
+        Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "nothing saved before Save");
+        Assert.AreEqual(term.Hwnd, app.FocusedHwnd(), "the terminal keeps the keyboard");
 
-        await app.OpenSavedAsync("pw");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the second tab");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the saved password reconnects");
+        Rect window = app.Window.Current.BoundingRectangle;
+        Rect status = app.Find("StatusLine")!.Current.BoundingRectangle;
+        Rect save = app.Find("SaveOfferSave")!.Current.BoundingRectangle;
+        Rect notNow = app.Find("SaveOfferNotNow")!.Current.BoundingRectangle;
+        Assert.IsTrue(window.Contains(save) && window.Contains(notNow), "the save button sits inside the tab's status bar");
+        Assert.IsTrue(save.Left >= status.Right, "the offer sits right of the status text, inside the bar");
+        Assert.IsTrue(
+            Math.Abs(save.Top - status.Top) <= 8 && Math.Abs(save.Bottom - status.Bottom) <= 8,
+            "the offer sits on the status text's row");
+
+        app.Get("SaveOfferSave").SetFocus();
+        app.Invoke("SaveOfferSave");
+        await AppDriver.WaitAsync(() => !app.IsShown("SaveOfferSave"), Short, "the offer after Save");
+        Assert.AreEqual(Password, app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "Save writes it");
+        Assert.AreEqual(term.Hwnd, app.FocusedHwnd(), "the terminal keeps the keyboard after Save");
     }
 
     [TestMethod]
@@ -3743,7 +3761,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task A_secret_typed_in_the_bar_is_not_reused()
+    public async Task A_closed_port_asks_no_password()
     {
         const int closedPort = 2226;
         Assert.IsFalse(IsPortOpen(closedPort), $"{closedPort} is closed");
@@ -3759,40 +3777,157 @@ public sealed partial class AcceptanceTests
         }));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("gone");
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the bar for the closed host");
-        app.SetValue("PromptSecret", "typed-once");
-        await app.KeyAsync(0x0D);
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the failed tab links");
+        Term term = await app.ActiveTerminalAsync();
+        Assert.IsFalse(term.Text().Contains("Password:", StringComparison.Ordinal), "nothing is asked before the server answers");
+        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         await app.EditSessionAsync();
-        Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value, "the bar's secret is not in the form");
+        Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value, "no secret is in the form");
 
         app.SetValue("PortField", "2222");
         app.Invoke("ConnectButton");
         await AppDriver.WaitAsync(() => app.Text("MessageLine") == "password is empty", Short, "the empty form password");
         string log = FixtureHost.ReadLog("modern.log")[logOffset..];
-        Assert.IsFalse(log.Contains("Failed password for sshtest", StringComparison.Ordinal), $"the stale secret reached sshd:\n{log}");
+        Assert.IsFalse(log.Contains("Failed password for sshtest", StringComparison.Ordinal), $"a stale secret reached sshd:\n{log}");
     }
 
     [TestMethod]
-    public async Task A_saved_session_asks_its_password_in_the_bar()
+    public async Task A_saved_session_asks_its_password_in_the_terminal()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("pw");
 
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the prompt bar's secret field");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
+        await term.WaitForAsync("Username: sshtest", Short);
+        await term.WaitForAsync("Password:", Short);
+        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         Assert.IsFalse(app.IsShown("ConnectButton"), "the connect form is not shown");
-        await app.WaitFocusAsync("PromptSecret", "the secret field's focus");
+        Assert.AreEqual(term.Hwnd, app.FocusedHwnd(), "the terminal has the keyboard");
         StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "asks", "the pill says asks");
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSave"), Short, "the save tick");
-        Assert.IsTrue(app.IsShown("PromptSave"), "a saved password session offers save");
-        Assert.AreEqual(ToggleState.Off, app.CheckBoxState("save password"), "save starts unticked");
+        // Task 5: the save offer
 
-        app.SetValue("PromptSecret", Password);
-        await app.KeyAsync(0x0D);
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the login");
-        Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "an unticked password is not stored");
+        await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the save offer");
+        app.Get("SaveOfferNotNow").SetFocus();
+        app.Invoke("SaveOfferNotNow");
+        await AppDriver.WaitAsync(() => !app.IsShown("SaveOfferSave"), Short, "the offer after Not now");
+        Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "Not now saves nothing");
+        Assert.AreEqual(term.Hwnd, app.FocusedHwnd(), "the terminal keeps the keyboard after Not now");
+    }
+
+    [TestMethod]
+    public async Task A_session_with_no_user_asks_the_user_name_in_the_terminal()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new[]
+            {
+                new { name = "nouser", folder = "", host = FixtureHost.Address, port = 2222, user = "", askUser = true, auth = "password", keyPath = "", terminal = "xterm-256color" },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("nouser");
+
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
+        await term.WaitForAsync("Username:", Short);
+        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
+        await term.TypeAsync("sshtest");
+        await term.EnterAsync();
+        await term.WaitForAsync("Username: sshtest", Short);
+        await term.WaitForAsync("Password:", Short);
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the user name and password connect");
+    }
+
+    [TestMethod]
+    public async Task A_pasted_password_submits_at_a_login_question()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("pw");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:", Short);
+
+        DataObject? clipboard = SnapshotClipboard();
+        try
+        {
+            SetClipboardText(Password + "\r");
+            await term.RightClickAsync(50, 50, shift: true);
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "the pasted password logs in without Enter");
+            Assert.IsFalse(term.Text().Contains(Password, StringComparison.Ordinal), "the pasted password is not in the scrollback");
+        }
+        finally
+        {
+            RestoreClipboard(clipboard);
+        }
+    }
+
+    [TestMethod]
+    public async Task Three_wrong_passwords_after_a_refused_key_end_the_tab()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        await using AppDriver app = await StartAsync();
+        File.WriteAllText(app.SessionsPath, OneSession("refused", "sshtest", "key", Out("host_ed25519")));
+        await app.OpenSavedAsync("refused");
+
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
+        await term.WaitForAsync("Password:", Short);
+        await term.TypeAsync("wrong-key-1");
+        await term.EnterAsync();
+        await term.WaitForAsync("Access denied\nPassword:", Short);
+        await term.TypeAsync("wrong-key-2");
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => Occurrences(term.Text(), "Access denied") == 2,
+            Short,
+            "the second Access denied");
+        await term.TypeAsync("wrong-key-3");
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine") == "disconnected · login failed",
+            Short,
+            "three refused passwords after a refused key end the tab");
+        Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab offers Reconnect");
+    }
+
+    [TestMethod]
+    public async Task A_typed_password_is_not_traced_or_shown()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("pw");
+
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:", Short);
+        int traceOffset = TraceText(app.KeyTracePath).Length;
+        // A key-down at the hidden question: recorded by the key trace unless
+        // the hidden question suppresses it.
+        await term.KeyAsync(0x08, 0x0E);
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password logs in");
+
+        string trace = TraceText(app.KeyTracePath);
+        string added = trace.Length > traceOffset ? trace[traceOffset..] : string.Empty;
+        Assert.IsFalse(
+            added.Contains("key=", StringComparison.Ordinal),
+            $"keys typed at a hidden question are not traced:\n{added}");
+        Assert.IsFalse(term.Text().Contains(Password, StringComparison.Ordinal), "the password is not in the scrollback");
     }
 
     [TestMethod]
@@ -4485,7 +4620,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task R_after_exit_asks_its_password_in_the_bar()
+    public async Task R_after_exit_asks_its_password_in_the_terminal()
     {
         await using AppDriver app = await StartAsync();
         StringAssert.StartsWith(await app.ConnectAsync(Modern, password: Password), "connected");
@@ -4493,9 +4628,12 @@ public sealed partial class AcceptanceTests
         await app.ExitAsync();
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's links");
         await term.TypeAsync("r");
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the password bar");
-        StringAssert.Contains(app.Text("SecretLabel"), "password to reconnect", "the bar asks for the reconnect password");
+        await term.WaitForAsync("Password:", Short);
+        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         Assert.IsFalse(app.Find("ConnectDialog") is not null, "no dialog for a typed password");
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password reconnects");
     }
     [TestMethod]
     public async Task Connecting_can_be_cancelled()
@@ -4647,16 +4785,11 @@ public sealed partial class AcceptanceTests
         {
             await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
             await term.TypeAsync("r");
-            // A typed passphrase on a tab that is not in the form is asked again
-            // in the status prompt bar (PLAN.md 3.5); the proxy password is the
-            // exception and stays in the form (see the test above).
-            await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the passphrase bar");
-            Assert.AreEqual("passphrase to reconnect", app.Text("SecretLabel"));
-            await app.WaitFocusAsync("PromptSecret", "the passphrase bar's field has the focus");
-
-            app.SetValue("PromptSecret", "fixture-passphrase");
+            await term.WaitForAsync("Enter passphrase for ssh-fixture:", Short);
+            Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
+            await term.TypeAsync("fixture-passphrase");
             await StartFixtureAsync();
-            await app.KeyAsync(0x0D);
+            await term.EnterAsync();
             await AppDriver.WaitAsync(
                 () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
                 Short,
@@ -4695,16 +4828,12 @@ public sealed partial class AcceptanceTests
         {
             await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
             await term.TypeAsync("r");
-            await AppDriver.WaitAsync(
-                () => app.Text("MessageLine") == "enter the proxy password to reconnect",
-                Short,
-                "the proxy password prompt");
-            Assert.IsTrue(app.IsShown("ProxyPasswordField"), "the proxy password field is visible");
-            await app.WaitFocusAsync("ProxyPasswordField", "the proxy password field has the focus");
-
-            app.SetValue("ProxyPasswordField", "proxy-pw");
+            await term.WaitForAsync("Password for proxy px@", Short);
+            Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
+            await term.TypeAsync("proxy-pw");
             await StartFixtureAsync();
-            StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+            await term.EnterAsync();
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "reconnected through the proxy");
         }
         finally
         {
@@ -5749,10 +5878,9 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Startup_sessions_connect_in_their_own_tabs()
     {
-        // Known host key, so no prompt; one key session, one password session
-        // with a saved password, one without (it must wait in its tab).
-        string hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ')[..2] is [string type, string blob] ? $"[{FixtureHost.Address}]:2222 {type} {blob}\n" : throw new InvalidOperationException();
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), hostKey);
+        // Known host keys for every fixture port, so no host-key prompt hides
+        // the login question.
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
             version = 2,
@@ -5777,23 +5905,23 @@ public sealed partial class AcceptanceTests
                 TimeSpan.FromSeconds(20),
                 "two tabs connected, titled by their sessions' names (the default tab title)");
             Assert.AreEqual("c-ask tab", app.Pills()[2].Current.Name, "the asking session is titled by its name before it connects");
-            StringAssert.Contains(app.Pills()[2].Current.ItemStatus, "asks", "the asking tab says asks");
-            ((InvokePattern)app.Pills()[2].GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-            // c-ask was not in the form, so its password is asked in the status
-            // prompt bar (PLAN.md 3.5); Cancel gives up to the form, which still
-            // holds the startup session's port.
-            await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "c-ask asks for its password in the bar");
-            Note($"focused before the bar focus check: '{AutomationElement.FocusedElement?.Current.AutomationId}'");
-            await app.WaitFocusAsync("PromptSecret", "the background tab's password bar has the focus when shown");
-            StringAssert.Contains(app.Text("SecretLabel"), "password for sshtest@");
-            StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
-            Note(app.FocusDiagnosis());
-        await app.KeyAsync(0x1B);
-            await AppDriver.WaitAsync(() => app.IsShown("PasswordField"), Short, "the form after Cancel");
-            Assert.AreEqual("2223", app.Value("PortField"));
-            Assert.AreEqual("not connected", app.Text("StatusLine"));
-            app.SetValue("PasswordField", Password);
-            StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+            await AppDriver.WaitAsync(
+                () => app.Pills()[2].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
+                Short,
+                "the asking tab says asks");
+            // c-ask was not in the form, so its password is asked in the
+            // terminal, after the login header.
+            AppDriver.Click(app.Pills()[2]);
+            Term ask = await app.ActiveTerminalAsync();
+            await ask.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
+            await ask.WaitForAsync("Username: sshtest", Short);
+            await ask.WaitForAsync("Password:", Short);
+            Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
+            Note($"focused before the terminal check: '{AutomationElement.FocusedElement?.Current.AutomationId}'");
+            Assert.AreEqual(ask.Hwnd, app.FocusedHwnd(), "the asking tab's terminal has the keyboard");
+            await ask.TypeAsync(Password);
+            await ask.EnterAsync();
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c-ask connects");
             await AppDriver.WaitAsync(
                 () => !app.Pills()[2].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
                 Short,
@@ -5873,28 +6001,16 @@ public sealed partial class AcceptanceTests
 
             await ArrowKeysReachTheShellAsync(app, page);
 
-            // Duplicate tab connects a second tab like the first. The copy has
-            // the same target and auth; a password is never kept, so a
-            // connected tab asks in the status prompt bar (PLAN.md 3.5). Escape
-            // gives up to the form, which still holds the copied fields.
+            // Duplicate tab connects a second tab like the first; the copy
+            // reuses the typed password from memory and does not ask.
             await app.OpenContextMenuAsync(app.Pills()[0]);
             AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
             AppDriver.Click(duplicate);
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
-            await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the duplicated tab's password bar");
-            await app.WaitFocusAsync("PromptSecret", "the duplicated tab's password bar has the focus");
-            Assert.AreEqual($"password for sshtest@{FixtureHost.Address}", app.Text("SecretLabel"));
-            StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
-            Note(app.FocusDiagnosis());
-        await app.KeyAsync(0x1B);
-            await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the form after Cancel");
-            Assert.AreEqual(FixtureHost.Address, app.Value("TargetField"));
-            Assert.AreEqual("2222", app.Value("PortField"));
-            Assert.AreEqual("sshtest", app.Value("UserField"));
-            Assert.AreEqual("not connected", app.Text("StatusLine"));
-            app.SetValue("PasswordField", Password);
-            StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
             Term copy = await app.ActiveTerminalAsync();
+            await Task.Delay(500); // negative window: the copy must not ask
+            Assert.IsFalse(copy.Text().Contains("Password:", StringComparison.Ordinal), "the duplicated tab does not ask");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the duplicated tab connects");
             await copy.RunAsync("echo copy-$((1+1))");
             await copy.WaitForAsync("copy-2");
 
@@ -5931,6 +6047,46 @@ public sealed partial class AcceptanceTests
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.HasExited, Short, "the window to close");
         }
+    }
+
+    [TestMethod]
+    public async Task Duplicate_reuses_the_unlocked_key()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("enc", "sshtest", "key", Out("client_ed25519_enc")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("enc");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Enter passphrase for ssh-fixture:", Short);
+        await term.TypeAsync("fixture-passphrase");
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the original connects");
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
+        AppDriver.Click(duplicate);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
+        Term copy = await app.ActiveTerminalAsync();
+        await Task.Delay(500); // negative window: the copy must not ask
+        Assert.IsFalse(copy.Text().Contains("Enter passphrase", StringComparison.Ordinal), "the copy does not ask for the passphrase");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the copy connects");
+
+        // The copy holds its own unlocked key: a copy of the copy works after
+        // the original has gone.
+        string originalTitle = app.PillTitle(0);
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        Assert.AreEqual($"close {originalTitle}?", await app.WaitConfirmAsync());
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the original closed");
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AutomationElement third = await app.WaitMenuItemAsync("Duplicate Tab", Short);
+        AppDriver.Click(third);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the third tab");
+        Term thirdTerm = await app.ActiveTerminalAsync();
+        await Task.Delay(500); // negative window: the copy of the copy must not ask
+        Assert.IsFalse(thirdTerm.Text().Contains("Enter passphrase", StringComparison.Ordinal), "the copy of the copy does not ask either");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the third tab connects");
     }
 
     /// <summary>
@@ -9104,13 +9260,14 @@ public sealed partial class AcceptanceTests
         await using (AppDriver app = await StartAsync(env))
         {
             await app.OpenSavedAsync("pw");
-            // A saved session opened outside the form asks in the status prompt
-            // bar (PLAN.md 3.5).
-            await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the password bar");
-            Assert.AreEqual($"password for sshtest@{FixtureHost.Address}", app.Text("SecretLabel"));
-            await app.WaitFocusAsync("PromptSecret", "the password bar's focus");
-            app.SetValue("PromptSecret", Password);
-            await app.KeyAsync(0x0D);
+            // A saved session opened outside the form asks in its terminal.
+            Term term = await app.ActiveTerminalAsync();
+            await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
+            await term.WaitForAsync("Username: sshtest", Short);
+            await term.WaitForAsync("Password:", Short);
+            Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
+            await term.TypeAsync(Password);
+            await term.EnterAsync();
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "password session");
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
             string[] properties = document.RootElement.GetProperty("sessions")[0]
@@ -9144,7 +9301,7 @@ public sealed partial class AcceptanceTests
         StringAssert.Contains(app.Text("StatusLine"), "is not a saved session", "the reason is on the status line");
     }
     [TestMethod]
-    public async Task A_refused_saved_password_on_open_asks_in_the_bar()
+    public async Task A_refused_saved_password_on_open_asks_in_the_terminal()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         await using AppDriver app = await StartAsync();
@@ -9152,32 +9309,68 @@ public sealed partial class AcceptanceTests
         AppDriver.SavePasswordFor(_directory, $"sshtest@{FixtureHost.Address}:2222", "definitely-wrong");
         await app.OpenSavedAsync("pw");
 
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the password bar");
-        StringAssert.Contains(app.Text("SecretLabel"), "password for");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Access denied\nPassword:", Short);
+        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         Assert.IsFalse(app.Find("ConnectDialog") is not null, "no dialog for the opened session");
-        StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "asks", "the pill says asks");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
+            Short,
+            "the pill says asks");
 
-        app.SetValue("PromptSecret", Password);
-        await app.KeyAsync(0x0D);
+        await term.TypeAsync("wrong-one");
+        await term.EnterAsync();
+        await term.WaitForAsync("Access denied\nPassword:", Short);
+        await AppDriver.WaitAsync(
+            () => Occurrences(term.Text(), "Access denied") == 2,
+            Short,
+            "the second Access denied");
+        await term.TypeAsync("wrong-two");
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine") == "disconnected · login failed",
+            Short,
+            "three refused passwords end the tab");
+        Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab offers Reconnect");
+
+        int accessDenied = Occurrences(term.Text(), "Access denied");
+        app.Invoke("StatusReconnect");
+        await AppDriver.WaitAsync(
+            () => Occurrences(term.Text(), "Access denied") > accessDenied,
+            Short,
+            "the reconnect asks again");
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the right password connects");
+        await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the save offer after the typed password");
+        app.Invoke("SaveOfferSave");
+        await AppDriver.WaitAsync(() => !app.IsShown("SaveOfferSave"), Short, "the offer after Save");
+        Assert.AreEqual(Password, app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "Save replaces the refused saved password");
     }
 
     [TestMethod]
-    public async Task A_refused_key_on_open_asks_the_password_in_the_bar()
+    public async Task A_refused_key_on_open_asks_the_password_in_the_terminal()
     {
+        int logOffset = FixtureHost.ReadLog("modern.log").Length;
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         await using AppDriver app = await StartAsync();
         File.WriteAllText(app.SessionsPath, OneSession("refused", "sshtest", "key", Out("host_ed25519")));
         await app.OpenSavedAsync("refused");
 
-        await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the refused key's password bar");
-        StringAssert.Contains(app.Text("SecretLabel"), "password for");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
+        await term.WaitForAsync("Username: sshtest", Short);
+        await term.WaitForAsync("Password:", Short);
+        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         Assert.IsFalse(app.Find("ConnectDialog") is not null, "no dialog for the opened session");
         StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "asks", "the pill says asks");
 
-        app.SetValue("PromptSecret", Password);
-        await app.KeyAsync(0x0D);
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password connects");
+        string log = FixtureHost.ReadLog("modern.log")[logOffset..];
+        Assert.AreEqual(1, log.Split('\n').Count(line => line.Contains("Accepted password for sshtest", StringComparison.Ordinal)), "one accepted password on the key's connection");
+        Assert.AreEqual(1, log.Split('\n').Count(line => line.Contains("Connection from ", StringComparison.Ordinal)), $"one connection for the key and its password:\n{log}");
     }
     [TestMethod]
     public async Task Connect_form_key_field_lists_default_and_keys()
