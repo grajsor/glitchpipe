@@ -1693,6 +1693,90 @@ public sealed class LiveTests
         Assert.AreEqual(0, method.Attempts);
     }
 
+    [TestMethod]
+    public async Task An_encrypted_key_asks_its_passphrase_through_the_callback()
+    {
+        var seen = new List<(string Name, int Attempt)>();
+        AuthRequest auth = KeyAuth("client_ed25519_enc");
+        auth.AskPassphrase = (name, attempt) =>
+        {
+            seen.Add((name, attempt));
+            return attempt == 0 ? "wrong" : Passphrase;
+        };
+
+        (Session session, _) = await OpenShellAsync(ModernPort, auth);
+        await using (session)
+        {
+            Assert.AreEqual(2, seen.Count);
+            Assert.AreEqual(("ssh-fixture", 0), seen[0]);
+            Assert.AreEqual(("ssh-fixture", 1), seen[1]);
+            Assert.AreEqual(Passphrase, session.PassphraseUsed);
+        }
+    }
+
+    [TestMethod]
+    public async Task A_password_is_asked_after_the_host_key()
+    {
+        bool hostKeySeen = false;
+        bool askedAfterHostKey = false;
+        int asked = 0;
+        var auth = new AuthRequest { Kind = AuthKind.Password };
+        auth.AskPassword = _ =>
+        {
+            asked++;
+            askedAfterHostKey = hostKeySeen;
+            return Password;
+        };
+
+        (Session session, _) = await OpenShellAsync(
+            ModernPort,
+            auth,
+            ask: _ =>
+            {
+                hostKeySeen = true;
+                return true;
+            });
+        await using (session)
+        {
+            Assert.AreEqual(1, asked);
+            Assert.IsTrue(askedAfterHostKey, "the password is asked after the host key");
+            Assert.AreEqual(Password, session.PasswordUsed);
+        }
+    }
+
+    [TestMethod]
+    public async Task A_refused_saved_password_asks_again()
+    {
+        var attempts = new List<int>();
+        AuthRequest auth = PasswordAuth("definitely-wrong");
+        auth.AskPassword = attempt =>
+        {
+            attempts.Add(attempt);
+            return Password;
+        };
+
+        (Session session, _) = await OpenShellAsync(ModernPort, auth);
+        await using (session)
+        {
+            Assert.AreEqual(1, attempts.Count);
+            Assert.AreEqual(1, attempts[0]);
+            Assert.AreEqual(Password, session.PasswordUsed);
+        }
+    }
+
+    [TestMethod]
+    public async Task A_cancelled_question_ends_the_connect()
+    {
+        var auth = new AuthRequest { Kind = AuthKind.Password };
+        auth.AskPassword = _ => null;
+
+        SshConnectException? error = await ConnectFailureAsync(ModernPort, auth);
+
+        Assert.IsNotNull(error);
+        Assert.IsTrue(error.Cancelled);
+        Assert.AreEqual("login cancelled", error.Message);
+    }
+
     // Kerberos (gssapi-with-mic) against the fixture realm on 2225; the
     // context is MIT GSS-API in WSL (WslKerberosContext).
 

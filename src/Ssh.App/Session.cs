@@ -30,6 +30,19 @@ public sealed class AuthRequest
 
     public string? Password { get; set; }
 
+    /// <summary>
+    /// Asks for an encrypted key's passphrase (display name, attempt); null
+    /// cancels. Used only when the key is opened without a passphrase and the
+    /// agent has no unlocked copy.
+    /// </summary>
+    public Func<string, int, string?>? AskPassphrase { get; set; }
+
+    /// <summary>
+    /// Asks for a password (attempt); null cancels. Used when no password is
+    /// set, and again after the server refuses a saved or typed one.
+    /// </summary>
+    public Func<int, string?>? AskPassword { get; set; }
+
     /// <summary>Asks for a further hidden keyboard-interactive prompt; null refuses it.</summary>
     public Func<string, string?>? AskKeyboardPrompt { get; set; }
 
@@ -133,6 +146,9 @@ public sealed class SshConnectException : Exception
     /// </summary>
     public bool PasswordAllowed { get; init; }
 
+    /// <summary>The user cancelled a login question (passphrase or password).</summary>
+    public bool Cancelled { get; init; }
+
     /// <summary>
     /// The server could not be reached or the connection broke: trying again
     /// later may work. False for refusals (auth, host key, algorithms).
@@ -217,6 +233,12 @@ public sealed partial class Session : IAsyncDisposable
     public int Port { get; private set; } = 22;
 
     public string User { get; private set; } = string.Empty;
+
+    /// <summary>The passphrase that opened the key; kept in memory, never stored.</summary>
+    public string? PassphraseUsed { get; private set; }
+
+    /// <summary>The password the server accepted; null when none was used.</summary>
+    public string? PasswordUsed { get; private set; }
 
     public uint Columns { get; private set; } = 120;
 
@@ -564,13 +586,13 @@ public sealed partial class Session : IAsyncDisposable
         return blob;
     }
 
-    private static List<PrivateKeyFile> LoadExplicitKey(AuthRequest auth)
+    private static (List<PrivateKeyFile> Keys, string? PassphraseUsed) LoadExplicitKey(AuthRequest auth)
     {
         string keyPath = ResolveKeyPath(auth.KeyPath);
         auth.KeyPaths = [DisplayKey(auth.KeyPath)];
         try
         {
-            return [OpenKey(keyPath, auth.Passphrase)];
+            return ([OpenKey(keyPath, auth.Passphrase)], string.IsNullOrEmpty(auth.Passphrase) ? null : auth.Passphrase);
         }
         catch (SshPassPhraseNullOrEmptyException ex)
         {
@@ -594,14 +616,14 @@ public sealed partial class Session : IAsyncDisposable
         }
         catch (Exception ex) when (ex is SshException or CryptographicException)
         {
-            string message = ex is SshException && ex.Message.Contains("random check bytes", StringComparison.OrdinalIgnoreCase)
+            string message = IsWrongPassphrase(ex)
                 ? "wrong passphrase for the key"
                 : OneLine(ex.Message);
             throw new SshConnectException(message, ex);
         }
     }
 
-    private static List<PrivateKeyFile> LoadDefaultKeys(AuthRequest auth)
+    private static (List<PrivateKeyFile> Keys, string? PassphraseUsed) LoadDefaultKeys(AuthRequest auth)
     {
         IReadOnlyList<string> candidates = DefaultKeyFiles();
         if (candidates.Count == 0)
@@ -631,7 +653,7 @@ public sealed partial class Session : IAsyncDisposable
         if (unencrypted.Count > 0)
         {
             auth.KeyPaths = unencrypted.Select(item => DisplayKey(item.Path)).ToArray();
-            return unencrypted.Select(item => item.File).ToList();
+            return (unencrypted.Select(item => item.File).ToList(), null);
         }
 
         string encryptedPath = encrypted[0];
@@ -648,15 +670,80 @@ public sealed partial class Session : IAsyncDisposable
         {
             var file = OpenKey(encryptedPath, auth.Passphrase);
             auth.KeyPaths = [DisplayKey(encryptedPath)];
-            return [file];
+            return ([file], auth.Passphrase);
         }
         catch (Exception ex) when (ex is SshException or CryptographicException)
         {
-            string message = ex is SshException && ex.Message.Contains("random check bytes", StringComparison.OrdinalIgnoreCase)
+            string message = IsWrongPassphrase(ex)
                 ? $"wrong passphrase for the key {DisplayKey(encryptedPath)}"
                 : OneLine(ex.Message);
             throw new SshConnectException(message, ex);
         }
+    }
+
+    /// <summary>
+    /// Asks for the passphrase at most three times, as ssh(1) does; a null
+    /// answer cancels the login, and three wrong ones fail as before.
+    /// </summary>
+    private static (List<PrivateKeyFile> Keys, string? PassphraseUsed) AskForEncryptedKey(
+        string keyPath,
+        AuthRequest auth,
+        bool isDefault)
+    {
+        string name = KeyDisplayName(keyPath);
+        for (int attempt = 0; ; attempt++)
+        {
+            string? passphrase = auth.AskPassphrase!(name, attempt);
+            if (passphrase is null)
+            {
+                throw new SshConnectException("login cancelled") { Cancelled = true };
+            }
+
+            try
+            {
+                var file = OpenKey(keyPath, passphrase);
+                auth.KeyPaths = [DisplayKey(keyPath)];
+                return ([file], passphrase);
+            }
+            catch (Exception ex) when (IsWrongPassphrase(ex))
+            {
+                if (attempt == 2)
+                {
+                    string message = isDefault
+                        ? $"wrong passphrase for the key {DisplayKey(keyPath)}"
+                        : "wrong passphrase for the key";
+                    throw new SshConnectException(message, ex);
+                }
+            }
+        }
+    }
+
+    private static bool IsWrongPassphrase(Exception ex) =>
+        ex is CryptographicException ||
+        (ex is SshException && ex.Message.Contains("random check bytes", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The key's .pub comment, else its file name.</summary>
+    private static string KeyDisplayName(string path)
+    {
+        string resolved = ResolveKeyPath(path);
+        try
+        {
+            string publicKey = resolved + ".pub";
+            if (File.Exists(publicKey))
+            {
+                string[] parts = File.ReadAllText(publicKey).Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length == 3 && parts[2].Trim().Length > 0)
+                {
+                    return parts[2].Trim();
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The file name is the fallback.
+        }
+
+        return Path.GetFileName(resolved);
     }
 
     /// <summary>
@@ -727,6 +814,8 @@ public sealed partial class Session : IAsyncDisposable
         Rows = Math.Max(rows, 1);
         _hostKeyReject = null;
         _lastError = null;
+        PassphraseUsed = null;
+        PasswordUsed = null;
         _handlerFailed = false;
         _writerFailed = false;
         ColorTermAdvertised = false;
@@ -755,9 +844,11 @@ public sealed partial class Session : IAsyncDisposable
         SshClient client;
         ConnectionInfo connectionInfo;
         List<PrivateKeyFile> keyFiles;
+        string? passphraseUsed;
+        string? passwordUsed;
         try
         {
-            (client, connectionInfo, keyFiles) = await ConnectClientAsync(
+            (client, connectionInfo, keyFiles, passphraseUsed, passwordUsed) = await ConnectClientAsync(
                 user, host, port, connectHost, connectPort, auth, knownHosts, askHostKey, proxy, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -810,6 +901,8 @@ public sealed partial class Session : IAsyncDisposable
         Host = host;
         Port = port;
         User = user;
+        PassphraseUsed = passphraseUsed;
+        PasswordUsed = passwordUsed;
         KeyExchangeAlgorithm = connectionInfo.CurrentKeyExchangeAlgorithm ?? string.Empty;
         CipherAlgorithm = connectionInfo.CurrentClientEncryption ?? string.Empty;
         MacAlgorithm = connectionInfo.CurrentClientHmacAlgorithm ?? string.Empty;
@@ -1279,7 +1372,7 @@ public sealed partial class Session : IAsyncDisposable
         (string jumpUser, string jumpHost, int jumpPort) = ParseTarget(jump.Target);
         try
         {
-            (_jumpClient, _, _jumpKeys) = await ConnectClientAsync(
+            (_jumpClient, _, _jumpKeys, _, _) = await ConnectClientAsync(
                 jumpUser, jumpHost, jumpPort, jumpHost, jumpPort, jump.Auth, knownHosts, askHostKey, proxy, cancellationToken)
                 .ConfigureAwait(false);
             var tunnel = new ForwardedPortLocal("127.0.0.1", 0, host, (uint)port);
@@ -1315,7 +1408,7 @@ public sealed partial class Session : IAsyncDisposable
     /// known_hosts, Kerberos and messages), <paramref name="connectHost"/> and
     /// <paramref name="connectPort"/> where to dial (a jump host's tunnel).
     /// </summary>
-    private async Task<(SshClient Client, ConnectionInfo Info, List<PrivateKeyFile> Keys)> ConnectClientAsync(
+    private async Task<(SshClient Client, ConnectionInfo Info, List<PrivateKeyFile> Keys, string? PassphraseUsed, string? PasswordUsed)> ConnectClientAsync(
         string user,
         string host,
         int port,
@@ -1332,11 +1425,18 @@ public sealed partial class Session : IAsyncDisposable
         IGssapiContext? kerberos = null;
         bool refusedPrompt = false;
         bool promptTimedOut = false;
+        bool loginCancelled = false;
+        string? passphraseUsed = null;
+        string? lastPassword = null;
         if (auth.Kind == AuthKind.Key)
         {
             try
             {
-                keyFiles.AddRange(string.IsNullOrWhiteSpace(auth.KeyPath) ? LoadDefaultKeys(auth) : LoadExplicitKey(auth));
+                (List<PrivateKeyFile> loaded, string? passphrase) = string.IsNullOrWhiteSpace(auth.KeyPath)
+                    ? LoadDefaultKeys(auth)
+                    : LoadExplicitKey(auth);
+                keyFiles.AddRange(loaded);
+                passphraseUsed = passphrase;
                 methods.Add(new PrivateKeyAuthenticationMethod(
                     user,
                     keyFiles.Select(key => new RecordingKeySource(AllowList.OnlyAllowed(key), this)).ToArray()));
@@ -1353,11 +1453,26 @@ public sealed partial class Session : IAsyncDisposable
                 IPrivateKeySource? agent = await Task.Run(() => SshAgent.KeysFor(publicKeys), cancellationToken).ConfigureAwait(false);
                 if (agent is null)
                 {
-                    throw;
-                }
+                    if (auth.AskPassphrase is null)
+                    {
+                        throw;
+                    }
 
-                auth.KeyPaths = [.. encrypted.Select(path => $"{DisplayKey(path)} (in the agent)")];
-                methods.Add(new PrivateKeyAuthenticationMethod(user, new RecordingKeySource(agent, this)));
+                    (List<PrivateKeyFile> loaded, string? passphrase) = AskForEncryptedKey(
+                        ResolveKeyPath(ex.KeyPath),
+                        auth,
+                        isDefault: string.IsNullOrWhiteSpace(auth.KeyPath));
+                    keyFiles.AddRange(loaded);
+                    passphraseUsed = passphrase;
+                    methods.Add(new PrivateKeyAuthenticationMethod(
+                        user,
+                        keyFiles.Select(key => new RecordingKeySource(AllowList.OnlyAllowed(key), this)).ToArray()));
+                }
+                else
+                {
+                    auth.KeyPaths = [.. encrypted.Select(path => $"{DisplayKey(path)} (in the agent)")];
+                    methods.Add(new PrivateKeyAuthenticationMethod(user, new RecordingKeySource(agent, this)));
+                }
             }
         }
         else if (auth.Kind == AuthKind.Agent)
@@ -1373,14 +1488,17 @@ public sealed partial class Session : IAsyncDisposable
         }
         else
         {
-            if (string.IsNullOrEmpty(auth.Password))
+            if (string.IsNullOrEmpty(auth.Password) && auth.AskPassword is null)
             {
                 throw new SshConnectException("no password entered");
             }
 
-            var password = new PasswordAuthenticationMethod(user, auth.Password);
+            AddPasswordMethod();
             var keyboard = new KeyboardInteractiveAuthenticationMethod(user);
-            var policy = new KeyboardInteractivePolicy(auth.Password, auth.AskKeyboardPrompt);
+            var policy = new KeyboardInteractivePolicy(
+                auth.AskPassword is null ? auth.Password : null,
+                auth.AskKeyboardPrompt);
+            bool keyboardSecretUsed = false;
             keyboard.AuthenticationPrompt += (_, e) =>
             {
                 foreach (AuthenticationPrompt prompt in e.Prompts)
@@ -1388,7 +1506,15 @@ public sealed partial class Session : IAsyncDisposable
                     string? answer;
                     try
                     {
-                        answer = policy.Answer(prompt);
+                        if (!prompt.IsEchoed && !keyboardSecretUsed && lastPassword is not null)
+                        {
+                            keyboardSecretUsed = true;
+                            answer = lastPassword;
+                        }
+                        else
+                        {
+                            answer = policy.Answer(prompt);
+                        }
                     }
                     catch (TimeoutException)
                     {
@@ -1405,8 +1531,12 @@ public sealed partial class Session : IAsyncDisposable
                     prompt.Response = answer;
                 }
             };
-            methods.Add(password);
             methods.Add(keyboard);
+        }
+
+        if (auth.Kind == AuthKind.Key && auth.AskPassword is not null)
+        {
+            AddPasswordMethod();
         }
 
         var connectionInfo = new ConnectionInfo(
@@ -1460,13 +1590,15 @@ public sealed partial class Session : IAsyncDisposable
         catch (Exception ex)
         {
             (kerberos as IDisposable)?.Dispose();
-            string message = promptTimedOut
-                ? "authentication failed: no answer within 120 s"
-                : refusedPrompt
-                    ? auth.AskKeyboardPrompt is null
-                        ? "keyboard-interactive needs an answer only the window can ask"
-                        : "authentication failed: keyboard-interactive was cancelled"
-                    : DescribeConnectError(ex, auth, host, port);
+            string message = loginCancelled
+                ? "login cancelled"
+                : promptTimedOut
+                    ? "authentication failed: no answer within 120 s"
+                    : refusedPrompt
+                        ? auth.AskKeyboardPrompt is null
+                            ? "keyboard-interactive needs an answer only the window can ask"
+                            : "authentication failed: keyboard-interactive was cancelled"
+                        : DescribeConnectError(ex, auth, host, port);
             // After a refused key the server lists the methods that can still
             // succeed; ssh(1) goes on to ask for a password when one is there.
             bool passwordAllowed = auth.Kind == AuthKind.Key && ex is SshAuthenticationException &&
@@ -1474,13 +1606,43 @@ public sealed partial class Session : IAsyncDisposable
                 allowed.Any(method => method is "password" or "keyboard-interactive");
             DisposeKeys(keyFiles);
             client.Dispose();
-            throw new SshConnectException(message, ex) { PasswordAllowed = passwordAllowed, Retryable = IsRetryable(ex) };
+            throw new SshConnectException(message, ex)
+            {
+                Cancelled = loginCancelled,
+                PasswordAllowed = passwordAllowed,
+                Retryable = IsRetryable(ex),
+            };
         }
 
         // The context's only use was authentication.
         (kerberos as IDisposable)?.Dispose();
 
-        return (client, connectionInfo, keyFiles);
+        return (client, connectionInfo, keyFiles, passphraseUsed, lastPassword);
+
+        void AddPasswordMethod()
+        {
+            int maxAttempts = auth.AskPassword is null ? 1 : 3;
+            methods.Add(new PromptedPasswordAuthenticationMethod(user, AnswerPassword, maxAttempts));
+        }
+
+        string? AnswerPassword(int attempt)
+        {
+            if (attempt == 0 && !string.IsNullOrEmpty(auth.Password))
+            {
+                lastPassword = auth.Password;
+                return auth.Password;
+            }
+
+            string? answer = auth.AskPassword?.Invoke(attempt);
+            if (answer is null)
+            {
+                loginCancelled = true;
+                return null;
+            }
+
+            lastPassword = answer;
+            return answer;
+        }
     }
 
     private void DisposeJump()
