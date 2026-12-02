@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
@@ -38,6 +39,7 @@ public partial class MainWindow : Window
     private string _announcedQuestion = string.Empty;
     private IInputElement? _focusBeforeAsk;
     private SessionView? _confirmNear;
+    private long _confirmShownAt;
     private string _crashNoticed = string.Empty;
     private bool _rdpClipboardNoticed;
     private readonly IReadOnlyList<CommandTarget> _commandTargets;
@@ -837,6 +839,7 @@ public partial class MainWindow : Window
         ConfirmYesButton.IsDefault = true;
         ConfirmCancelButton.IsDefault = false;
         ConfirmBar.Visibility = Visibility.Visible;
+        _confirmShownAt = Environment.TickCount64;
         PlaceConfirmRow(near: null);
         _announcedQuestion = ConfirmText.Text;
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
@@ -876,6 +879,7 @@ public partial class MainWindow : Window
         ConfirmYesButton.Content = yes;
         ConfirmCancelButton.Visibility = showCancel ? Visibility.Visible : Visibility.Collapsed;
         ConfirmBar.Visibility = Visibility.Visible;
+        _confirmShownAt = Environment.TickCount64;
         PlaceConfirmRow(near);
         bool announce = question != _announcedQuestion;
         _announcedQuestion = question;
@@ -1050,6 +1054,64 @@ public partial class MainWindow : Window
         ConfirmCancelButton.Visibility = Visibility.Visible;
         ConfirmBar.Visibility = Visibility.Collapsed;
     }
+
+    /// <summary>
+    /// For the system double-click time after a question opens, the bar
+    /// ignores mouse presses: the fast second click on the × that opened it
+    /// answers nothing and reaches neither the question's buttons nor the
+    /// caption beneath. The keyboard is never blocked.
+    /// </summary>
+    private bool ConfirmGuarded =>
+        ConfirmBar.IsVisible &&
+        Environment.TickCount64 - _confirmShownAt < GetDoubleClickTime();
+
+    private void ConfirmBar_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (ConfirmGuarded)
+        {
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>
+    /// A caption press over the question while the guard runs is dropped, so
+    /// the double-click maximize sees nothing; outside the bar the caption
+    /// buttons and dragging the title are untouched.
+    /// </summary>
+    private IntPtr WindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (!ConfirmGuarded || message is not (WmNcLButtonDown or WmNcLButtonDblClk))
+        {
+            return IntPtr.Zero;
+        }
+
+        int x = unchecked((short)((long)lParam & 0xFFFF));
+        int y = unchecked((short)(((long)lParam >> 16) & 0xFFFF));
+        Point corner = ConfirmBar.PointToScreen(new Point(0, 0));
+        var bounds = new Rect(corner, new Size(ConfirmBar.ActualWidth, ConfirmBar.ActualHeight));
+        if (!bounds.Contains(x, y))
+        {
+            return IntPtr.Zero;
+        }
+
+        handled = true;
+        return IntPtr.Zero;
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        if (PresentationSource.FromVisual(this) is HwndSource source)
+        {
+            source.AddHook(WindowMessage);
+        }
+    }
+
+    private const int WmNcLButtonDown = 0x00A1;
+    private const int WmNcLButtonDblClk = 0x00A3;
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
 
     // ---------------------------------------------------------------- tabs
 

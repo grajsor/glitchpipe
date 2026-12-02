@@ -1721,6 +1721,37 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     /// <summary>
+    /// A double click posted at <paramref name="element"/>'s centre (no OS
+    /// input): a move, then the press, release, double-click and release that
+    /// make up the second click, 30 ms apart. WPF hit-tests each message at
+    /// the posted point, so the second press lands wherever the question has
+    /// put that point by then.
+    /// </summary>
+    public static async Task PostDoubleClickAsync(IntPtr hwnd, AutomationElement element)
+    {
+        Rect bounds = element.Current.BoundingRectangle;
+        var point = new NativePoint
+        {
+            X = (int)Math.Round(bounds.X + (bounds.Width / 2)),
+            Y = (int)Math.Round(bounds.Y + (bounds.Height / 2)),
+        };
+        if (!ScreenToClient(hwnd, ref point))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+
+        _ = PostMessage(hwnd, WmMouseMove, 0, Point(point.X, point.Y));
+        await Task.Delay(30);
+        _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(point.X, point.Y));
+        await Task.Delay(30);
+        _ = PostMessage(hwnd, WmLButtonUp, 0, Point(point.X, point.Y));
+        await Task.Delay(30);
+        _ = PostMessage(hwnd, WmLButtonDblClk, MkLButton, Point(point.X, point.Y));
+        await Task.Delay(30);
+        _ = PostMessage(hwnd, WmLButtonUp, 0, Point(point.X, point.Y));
+    }
+
+    /// <summary>
     /// True while this terminal-services session is locked (or its input
     /// desktop is otherwise not this session's): Windows then drops posted
     /// mouse input, as the WSL machine's locked remote session does
@@ -2324,6 +2355,7 @@ internal sealed class AppDriver : IAsyncDisposable
     private const uint WmMouseMove = 0x200;
     private const uint WmLButtonDown = 0x201;
     private const uint WmLButtonUp = 0x202;
+    private const uint WmLButtonDblClk = 0x203;
     private const int MkLButton = 1;
 
     private static nint Point(double x, double y) => (nint)((((int)y & 0xFFFF) << 16) | ((int)x & 0xFFFF));

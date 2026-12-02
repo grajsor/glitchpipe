@@ -282,11 +282,14 @@
                       Background="{StaticResource Panel}"
                       Visibility="Collapsed"
                       SizeChanged="ConfirmBar_SizeChanged"
+                      PreviewMouseDown="ConfirmBar_PreviewMouseDown"
                       shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <!-- The window's own close asks at the right end, by the caption
                          buttons, so its answer is a short move away, not across the
-                         header. A tab's close question starts at that tab's pill
-                         instead (ShowAsk places the row there, pushed left to fit). -->
+                         header. A tab's close question sits by that tab's pill's ×
+                         instead (ShowAsk places the row so the clicked × is over the
+                         question's text, clear of Close and Cancel). For the
+                         double-click time after it opens, the bar ignores presses. -->
                     <StackPanel x:Name="ConfirmRow"
                                 Orientation="Horizontal"
                                 HorizontalAlignment="Right"

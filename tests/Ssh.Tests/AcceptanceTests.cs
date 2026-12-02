@@ -2233,6 +2233,9 @@ public sealed partial class AcceptanceTests
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr window);
 
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
+
     private static string OneSession(string name, string user, string auth, string keyPath = "", string terminal = "xterm-256color", string folder = "") =>
         JsonSerializer.Serialize(new
         {
@@ -6819,6 +6822,68 @@ public sealed partial class AcceptanceTests
     /// <summary>True when the DIP point lies inside the DIP bounds.</summary>
     private static bool Contains(Rect bounds, double x, double y) =>
         x >= bounds.Left && x <= bounds.Right && y >= bounds.Top && y <= bounds.Bottom;
+
+    /// <summary>
+    /// A fast double click on a pill's × opens the close question and does
+    /// nothing else: for the system double-click time after it appears the
+    /// bar ignores presses, so the second click answers no question, closes
+    /// no tab and does not maximize the window. A slow answer still works.
+    /// Posted mouse input; Inconclusive when the desktop is locked or does
+    /// not route a posted press (ACCEPTANCE.md, By hand).
+    /// </summary>
+    [TestMethod]
+    public async Task A_fast_double_click_on_a_pills_close_only_asks()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("new", "sshtest", "key", Out("client_ed25519")));
+        await using AppDriver app = await StartAsync(args: [.. Enumerable.Repeat("new", 3)]);
+        app.Resize(900, 520);
+        await AppDriver.WaitAsync(
+            () => app.Pills() is { Length: 3 } pills &&
+                pills.All(pill => pill.Current.ItemStatus is "on" or "off" or "off · new output" && HasActivityMark(pill)),
+            TimeSpan.FromSeconds(20),
+            "three connected tabs");
+        if (AppDriver.DesktopIsLocked())
+        {
+            Assert.Inconclusive("the desktop is locked, and posted mouse input cannot reach it; double-click × by hand (ACCEPTANCE.md)");
+        }
+
+        IntPtr main = new(app.Window.Current.NativeWindowHandle);
+        await AppDriver.PostDoubleClickAsync(main, app.CloseTabButtons()[0]);
+
+        // The drag tests' other environment: the session is active but WPF
+        // never routes the posted press, so no question appears. That is not
+        // a product failure (ACCEPTANCE.md: a posted press that never starts
+        // is skipped, with the reason).
+        try
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmCancelButton"), TimeSpan.FromSeconds(10), "the question in the header");
+        }
+        catch (TimeoutException ex)
+        {
+            Assert.Inconclusive(
+                $"the posted double click never opened the question ({ex.Message}); the desktop does not take posted mouse input; double-click × by hand (ACCEPTANCE.md)");
+        }
+
+        Assert.AreEqual("close this session?", await app.WaitConfirmAsync());
+
+        // A negative window: the second press was swallowed, so it must not
+        // have answered the question either way.
+        await Task.Delay(500);
+        Assert.AreEqual(3, app.Pills().Length, "the second press did not close the tab");
+        Assert.IsTrue(app.IsShown("ConfirmCancelButton"), "the question is still up");
+        Assert.IsFalse(IsMaximized(app), "the second press did not maximize the window");
+
+        // A slow answer is a real answer: after the double-click time, a
+        // press on Cancel acts.
+        await Task.Delay((int)GetDoubleClickTime());
+        AppDriver.Click(app.Get("ConfirmCancelButton"));
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the question gone after Cancel");
+        Assert.AreEqual(3, app.Pills().Length, "Cancel keeps the tab");
+    }
+
+    private static bool IsMaximized(AppDriver app) =>
+        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState ==
+        WindowVisualState.Maximized;
 
     private static async Task ActivePillOnScreenAsync(AppDriver app, int pills, int index = -1)
     {

@@ -866,8 +866,10 @@ strip with one line: the question in `Warn` (`close this session?`,
 sits by that tab's pill's ×: the clicked × lies over the question's text, never
 over `Close` or `Cancel`, and near the right end the whole row sits left of the
 ×, clear of it (the action before `Cancel`), so a double-click on × cannot
-close a tab; the window's own question stays right-aligned against the caption
-buttons (10 px from minimize). A
+close a tab; for the system double-click time after a question appears, its bar
+ignores mouse presses (its buttons and the caption beneath see nothing; the
+keyboard is never blocked); the window's own question stays right-aligned
+against the caption buttons (10 px from minimize). A
 keyboard-interactive question reads `<tab> asks: <prompt>` with a hidden
 150 px `ConfirmAnswer`, `Send` (the default), and `Cancel`; the field takes
 the focus when it appears

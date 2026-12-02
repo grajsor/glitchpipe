@@ -1423,8 +1423,11 @@ defaults.
   A tab's close question sits by that tab's pill's ×: the clicked × lies over
   the question's text, never over Close or Cancel, and near the right end the
   whole row sits left of the ×, clear of it, so its answer is a short move from
-  the × that was clicked. The rest end at the right, by the caption buttons (so
-  the answer to the window's × is a short move away).
+  the × that was clicked. For the system double-click time after a question
+  appears, its bar ignores mouse presses, so the second click of a fast
+  double click on the × neither answers it nor reaches the caption beneath; the
+  keyboard is never blocked. The rest end at the right, by the caption buttons
+  (so the answer to the window's × is a short move away).
   Not over the terminal: WPF cannot draw on the native window, and the
   terminal never resizes for a question.
 - **The one exception** is the unknown host-key prompt: a native dialog with
