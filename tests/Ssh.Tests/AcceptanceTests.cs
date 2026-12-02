@@ -9424,7 +9424,20 @@ public sealed partial class AcceptanceTests
         app.Invoke("ConnectButton");
 
         // The jump host's key is unknown: its page opens over the form.
-        await AppDriver.WaitAsync(() => app.IsShown("RdpHostKeyDialog"), Short, "the jump host's key page over the form");
+        try
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("RdpHostKeyDialog"), Short, "the jump host's key page over the form");
+        }
+        catch (TimeoutException ex)
+        {
+            // What the tab was doing instead, so a hang says where it waits.
+            AutomationElement? box = app.Dialog();
+            throw new TimeoutException(
+                $"{ex.Message}; status '{app.Text("StatusLine")}', message '{app.Text("MessageLine")}', " +
+                $"pill '{app.Pills().FirstOrDefault()?.Current.ItemStatus}', form shown {app.IsShown("ConnectButton")}, " +
+                $"login page {app.IsShown("RdpLoginDialog")}, system box '{(box is null ? string.Empty : AppDriver.DialogText(box))}'",
+                ex);
+        }
         StringAssert.Contains(app.Text("RdpHostKeyText"), $"The authenticity of host '[{FixtureHost.Address}]:2222' can't be established.");
         app.Invoke("RdpHostKeyAccept");
 
