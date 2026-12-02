@@ -648,6 +648,14 @@ Cancel the default. It also waits until the tab is shown and opens when
 another modal closes; closing the tab declines it and releases the connect
 thread. A declined key ends the tab as `host key for … was not trusted`.
 
+A jump host whose password is not saved asks in the same dialog too, before
+the RDP logon: title `rdp login`, the target line `jump host <name> ·
+<user>@<host>[:port]`, the user fixed, the password focused, no `save
+password`; Connect returns it to the tunnel, Cancel/Escape/× ends the tab as
+`login cancelled`, and a refused one reopens with `the server refused the
+password`. It waits for the tab to be shown and for another modal to close,
+like the host-key page.
+
 - **Interop:** declared by hand, with no `COMReference`, `tlbimp` or `aximp`.
   Every interface ID, DISPID, vtable slot and enum value is read from the
   installed `mstscax.dll`'s type library (`LoadTypeLibEx`) and recorded, with

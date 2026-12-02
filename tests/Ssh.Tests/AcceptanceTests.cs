@@ -9367,6 +9367,35 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task An_rdp_tab_asks_its_jump_hosts_password_in_its_dialog()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "hop", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "password", "terminal": "xterm-256color" },
+              { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "jump": "hop", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("xrdp-tunnel");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the jump host's login dialog");
+        StringAssert.Contains(app.Text("RdpLoginTarget"), "jump host hop");
+        Assert.IsFalse(app.IsShown("RdpLoginSave"), "a jump password is not saved from here");
+        await app.WaitFocusAsync("RdpLoginPassword", "the jump password box has the focus");
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
+        await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
+                  app.Text("StatusLine").Contains(" · via hop (:", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the rdp tab through the jump");
+    }
+
+    [TestMethod]
     public async Task Closing_an_rdp_tab_while_its_tunnel_opens_leaves_nothing_behind()
     {
         await using var relay = new TcpRelay(2222, holdUpstream: true);
@@ -9776,7 +9805,7 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task An_rdp_jump_must_be_a_saved_ssh_session_with_a_password()
+    public async Task An_rdp_jump_must_be_an_ssh_session()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
@@ -9791,11 +9820,13 @@ public sealed partial class AcceptanceTests
 
         await using AppDriver app = await StartAsync();
         await OpenSavedSessionAsync(app, "xrdp-tunnel");
-        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the failed RDP tab links");
-        StringAssert.Contains(
-            app.Text("StatusLine"),
-            "jump host modern needs a saved password (or key, agent or kerberos auth)",
-            "the jump password message");
+
+        // A password jump asks in the dialog; Cancel ends the login.
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the jump host's dialog");
+        StringAssert.Contains(app.Text("RdpLoginTarget"), "jump host modern");
+        app.Invoke("RdpLoginCancel");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the cancelled login");
+        StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · login cancelled");
         await app.EditSessionAsync();
 
         // A jump that is not an SSH session is refused before any connect.
