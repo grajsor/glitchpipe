@@ -2787,10 +2787,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 return false;
             }
 
-            if (!_connectFromForm && auth.Kind == AuthKind.Password &&
+            if (!_connectFromForm && (auth.Kind == AuthKind.Password || passwordAsked) &&
                 ex.Message.StartsWith("authentication failed", StringComparison.Ordinal))
             {
-                // Three refused passwords (or the server's own limit) end the tab.
+                // Three refused passwords (or the server's own limit) end the
+                // tab, including a refused key's password fallback.
                 ShowEnded("login failed", "failed", BadBrush);
                 return false;
             }
@@ -3007,15 +3008,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void SaveOfferSave_Click(object sender, RoutedEventArgs e)
     {
-        if (_saveOfferTarget is { Length: > 0 } target && _saveOfferPassword is { Length: > 0 } secret)
+        try
         {
-            SavedPasswords.Write(target, secret);
+            if (_saveOfferTarget is { Length: > 0 } target && _saveOfferPassword is { Length: > 0 } secret)
+            {
+                SavedPasswords.Write(target, secret);
+            }
         }
-
-        HideSaveOffer();
+        finally
+        {
+            HideSaveOffer();
+            FocusTerminal();
+        }
     }
 
-    private void SaveOfferNotNow_Click(object sender, RoutedEventArgs e) => HideSaveOffer();
+    private void SaveOfferNotNow_Click(object sender, RoutedEventArgs e)
+    {
+        HideSaveOffer();
+        FocusTerminal();
+    }
 
     /// <summary>
     /// Opens an rdp session in this tab. It uses the session's saved password;
@@ -3762,6 +3773,34 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// </summary>
     private void Paste(IntPtr point = default)
     {
+        if (_login.IsAsking)
+        {
+            // A login question takes the clipboard as one line, filtered like
+            // the server's paste: LF becomes CR, controls are dropped, and a
+            // trailing newline submits the answer.
+            string loginText;
+            try
+            {
+                if (!Clipboard.ContainsText())
+                {
+                    TracePaste("no-text", 0);
+                    return;
+                }
+
+                loginText = Clipboard.GetText();
+            }
+            catch (ExternalException)
+            {
+                TracePaste("clipboard-locked", 0);
+                return;
+            }
+
+            string filteredLogin = PasteFilter.Filter(loginText);
+            TracePaste("login", filteredLogin.Length);
+            _ = _login.Feed(filteredLogin);
+            return;
+        }
+
         if (_session is null)
         {
             TracePaste("no-session", 0);
@@ -4738,7 +4777,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// </summary>
     private static void TraceTerminalKey(string source, MSG msg, string decision, int before, int after)
     {
-        if (KeyTracePath is null)
+        if (KeyTracePath is null || LoginPrompt.HiddenOpen > 0)
         {
             return;
         }
@@ -4767,7 +4806,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private static void TraceWpfKey(KeyEventArgs e, string decision, int before, int after)
     {
-        if (KeyTracePath is null)
+        if (KeyTracePath is null || LoginPrompt.HiddenOpen > 0)
         {
             return;
         }
@@ -5428,7 +5467,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         // WPF sees keys before the native terminal does; these two are ours.
-        if (IsConnected && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key is Key.C or Key.V)
+        if ((IsConnected || _login.IsAsking) &&
+            Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key is Key.C or Key.V)
         {
             e.Handled = true;
             if (e.Key == Key.C)

@@ -3259,9 +3259,11 @@ public sealed partial class AcceptanceTests
             Math.Abs(save.Top - status.Top) <= 8 && Math.Abs(save.Bottom - status.Bottom) <= 8,
             "the offer sits on the status text's row");
 
+        app.Get("SaveOfferSave").SetFocus();
         app.Invoke("SaveOfferSave");
         await AppDriver.WaitAsync(() => !app.IsShown("SaveOfferSave"), Short, "the offer after Save");
         Assert.AreEqual(Password, app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "Save writes it");
+        Assert.AreEqual(term.Hwnd, app.FocusedHwnd(), "the terminal keeps the keyboard after Save");
     }
 
     [TestMethod]
@@ -3811,9 +3813,11 @@ public sealed partial class AcceptanceTests
         await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the login");
         await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the save offer");
+        app.Get("SaveOfferNotNow").SetFocus();
         app.Invoke("SaveOfferNotNow");
         await AppDriver.WaitAsync(() => !app.IsShown("SaveOfferSave"), Short, "the offer after Not now");
         Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "Not now saves nothing");
+        Assert.AreEqual(term.Hwnd, app.FocusedHwnd(), "the terminal keeps the keyboard after Not now");
     }
 
     [TestMethod]
@@ -3845,6 +3849,62 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_pasted_password_submits_at_a_login_question()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("pw");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:", Short);
+
+        DataObject? clipboard = SnapshotClipboard();
+        try
+        {
+            SetClipboardText(Password + "\r");
+            await term.RightClickAsync(50, 50, shift: true);
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "the pasted password logs in without Enter");
+            Assert.IsFalse(term.Text().Contains(Password, StringComparison.Ordinal), "the pasted password is not in the scrollback");
+        }
+        finally
+        {
+            RestoreClipboard(clipboard);
+        }
+    }
+
+    [TestMethod]
+    public async Task Three_wrong_passwords_after_a_refused_key_end_the_tab()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        await using AppDriver app = await StartAsync();
+        File.WriteAllText(app.SessionsPath, OneSession("refused", "sshtest", "key", Out("host_ed25519")));
+        await app.OpenSavedAsync("refused");
+
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
+        await term.WaitForAsync("Password:", Short);
+        await term.TypeAsync("wrong-key-1");
+        await term.EnterAsync();
+        await term.WaitForAsync("Access denied\nPassword:", Short);
+        await term.TypeAsync("wrong-key-2");
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => Occurrences(term.Text(), "Access denied") == 2,
+            Short,
+            "the second Access denied");
+        await term.TypeAsync("wrong-key-3");
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine") == "disconnected · login failed",
+            Short,
+            "three refused passwords after a refused key end the tab");
+        Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab offers Reconnect");
+    }
+
+    [TestMethod]
     public async Task A_typed_password_is_not_traced_or_shown()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
@@ -3857,7 +3917,7 @@ public sealed partial class AcceptanceTests
         int traceOffset = TraceText(app.KeyTracePath).Length;
         // A key-down at the hidden question: recorded by the key trace unless
         // the hidden question suppresses it.
-        await term.KeyAsync(0x26, 0x48, extended: true);
+        await term.KeyAsync(0x08, 0x0E);
         await term.TypeAsync(Password);
         await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password logs in");
@@ -3865,7 +3925,7 @@ public sealed partial class AcceptanceTests
         string trace = TraceText(app.KeyTracePath);
         string added = trace.Length > traceOffset ? trace[traceOffset..] : string.Empty;
         Assert.IsFalse(
-            added.Split('\n').Any(line => line.StartsWith("key=", StringComparison.Ordinal)),
+            added.Contains("key=", StringComparison.Ordinal),
             $"keys typed at a hidden question are not traced:\n{added}");
         Assert.IsFalse(term.Text().Contains(Password, StringComparison.Ordinal), "the password is not in the scrollback");
     }

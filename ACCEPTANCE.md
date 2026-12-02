@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 177 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 194, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 179 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 196, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -86,6 +86,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A saved password connects without asking; a refused one says `the server refused the saved password` and waits | `Saved_password_connects_and_a_refused_one_asks` |
 | A saved password refused on open asks `Access denied` and `Password:` in the terminal; the third refusal ends `disconnected · login failed` with Reconnect, and the right password then connects; its offer replaces the refused saved password on Save | `A_refused_saved_password_on_open_asks_in_the_terminal` |
 | A refused key on open falls back to the login lines in the terminal on the same connection and the typed password connects | `A_refused_key_on_open_asks_the_password_in_the_terminal` |
+| Three wrong passwords after a refused key end `disconnected · login failed` with Reconnect | `Three_wrong_passwords_after_a_refused_key_end_the_tab` |
+| A Shift+right-click paste at `Password:` takes the whole line, a trailing newline submits it, and nothing is echoed | `A_pasted_password_submits_at_a_login_question` |
 | Edit in the drawer fills the form; an RDP session keeps its `rdp` block and moves its saved password to the new `rdp:` target with its host; an SSH session moves its password with its port; key auth forgets it | `Editing_an_rdp_session_keeps_its_settings_and_moves_its_password` |
 | Kerberos logs in with `gssapi-with-mic` and sshd checks the MIC; a principal not allowed for the user is refused; a context error reaches the message; a server without Kerberos says so | `LiveTests.Kerberos_…` (MIT GSS-API in WSL or the container) |
 | The form offers `kerberos`, with neither key nor password; against the fixture SSPI's own failure reaches the message line; `delegate kerberos ticket` is saved | `Empty_user_asks_like_putty_and_kerberos_is_offered` |

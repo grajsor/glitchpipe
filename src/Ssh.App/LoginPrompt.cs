@@ -132,7 +132,7 @@ public sealed class LoginPrompt
                     return true;
                 }
 
-                if (key == '\r')
+                if (key is '\r' or '\n')
                 {
                     Submit();
                     return true;

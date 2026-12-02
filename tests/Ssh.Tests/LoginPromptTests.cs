@@ -84,12 +84,15 @@ public sealed class LoginPromptTests
     {
         var shown = new StringBuilder();
         var prompt = new LoginPrompt(text => shown.Append(text));
-        Task<string?> asking = Start(prompt, "Password: ", hidden: true);
+        Task<string?> lf = Start(prompt, "Password: ", hidden: true);
 
-        Assert.IsTrue(prompt.Feed("pw\rrest"));
+        Assert.IsTrue(prompt.Feed("pw\nrest"));
+        Assert.AreEqual("pw", lf.GetAwaiter().GetResult());
 
-        Assert.AreEqual("pw", asking.GetAwaiter().GetResult());
-        Assert.AreEqual("Password: \r\n", shown.ToString());
+        Task<string?> cr = Start(prompt, "Password: ", hidden: true);
+        Assert.IsTrue(prompt.Feed("pw2\rrest"));
+        Assert.AreEqual("pw2", cr.GetAwaiter().GetResult());
+        Assert.AreEqual("Password: \r\nPassword: \r\n", shown.ToString());
     }
 
     [TestMethod]
