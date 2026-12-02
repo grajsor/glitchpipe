@@ -1744,6 +1744,29 @@ public sealed class LiveTests
         }
     }
 
+    /// <summary>
+    /// A person answering the host-key question takes longer than the
+    /// connection's 10 s timeout: the answer must still count (the user,
+    /// 2026-12-02: the question "timed out almost instantly").
+    /// </summary>
+    [TestMethod]
+    public async Task A_slow_host_key_answer_still_connects()
+    {
+        var auth = new AuthRequest { Kind = AuthKind.Password, Password = Password };
+        (Session session, _) = await OpenShellAsync(
+            ModernPort,
+            auth,
+            ask: _ =>
+            {
+                Thread.Sleep(TimeSpan.FromSeconds(13));
+                return true;
+            });
+        await using (session)
+        {
+            Assert.IsTrue(session.IsConnected, "a host key accepted after 13 s still connects");
+        }
+    }
+
     [TestMethod]
     public async Task A_refused_saved_password_asks_again()
     {
