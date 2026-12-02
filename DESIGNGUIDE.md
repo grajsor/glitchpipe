@@ -407,11 +407,11 @@ answers.
 
 **`Button.Bar`** — based on `Button.Small`, `MinHeight` 20, padding `8,0`,
 11 px. Everything that shares the 20 px status line: `FindPrev`, `FindNext`,
-`FindClose`, `PromptGo`, `PromptCancel`, `StatusReconnect`,
+`FindClose`, the save offer's `Save`/`Not now`/`Never`, `StatusReconnect`,
 `StatusEditSession`, `Cancel` (the busy line's).
 
-**`BarField` / `BarSecret`** — the status line's `TextBox` and `PasswordBox`:
-height 20, font 12, padding `4,0`, centred.
+**`BarField`** — the status line's `TextBox`: height 20, font 12, padding
+`4,0`, centred.
 
 **Brand button** (`BrandButton`) — the `>_ ssh v0.1` corner. Transparent,
 13 px, padding `8,3`, margin right 10, radius 5; hover `RowHover`; while the
@@ -866,7 +866,15 @@ Its other states share the row:
   the target in `Dim` 12 px, `user` and `password` rows, `save password` in the
   value column when the session can keep one, and `Connect`/`Cancel` at the
   bottom right. It centres over the window; Cancel, Escape and × all end
-  the tab the same way.
+  the tab the same way. Catalogue: `18-rdp-login.png`.
+- **RDP host-key page:** the same frame, title `rdp host key`, for a jump host
+  whose key is unknown: the SSH terminal's own words in `Fg` 12 px, wrapping
+  at the form width (`The authenticity of host '[host]:port' can't be
+  established.` and `ED25519 key fingerprint is SHA256:…`, or the
+  `known_hosts` sentence and `This is expected only if the server's keys were
+  changed on purpose.`), then `Accept and save` and `Cancel` at the bottom
+  right, 8 px apart. **Cancel is the default** and has the keyboard; Accept,
+  Cancel, Escape and × close the page, and only Accept trusts the key.
 - **Save offer:** after an SSH login with a password typed in the terminal,
   `save the password for user@host?` in `Warn` 12 px, `CharacterEllipsis`, at
   most 320 px, then `Save`, `Not now` and `Never` (`Button.Bar`, 8 px before
@@ -877,6 +885,7 @@ Its other states share the row:
 ### 7.10 The question card
 
 Catalogue: the header shots (`08-tab-menu.png`, `14-ended-tab.png`); the
+login question in a tab's terminal is `17-terminal-question.png`; the
 question state itself is not captured this round (it needs a connected tab).
 
 A question hangs in a card, its own `Popup` window 4 px below the header: the
@@ -893,7 +902,7 @@ window's right edge, under the caption buttons. The card follows the window
 when it moves or resizes and hides while the window is minimized. It stays
 until answered: a click elsewhere does not cancel it, and only one question is
 on screen, the next waiting its turn. Behind a modal dialog (the connection
-form, Settings, an RDP jump host's native host-key prompt) the card hides and questions wait
+form, Settings, an RDP tab's login or host-key page) the card hides and questions wait
 until it closes; an app's question waits while an overlay is being typed in,
 and the card sits above the overlays. For the system double-click time after
 the card appears it ignores mouse presses (its buttons see nothing; the
@@ -954,8 +963,8 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
   `Ctrl+Shift+V` paste.
 - `F2` rename a drawer row; `Del` delete it; `Shift+F10` or the menu key opens
   its menu.
-- `Esc` closes the header bar's question, the dialog, a card, the find bar, or
-  the prompt bar, in that order of what is open.
+- `Esc` closes the header bar's question, the dialog, a card, or the find bar,
+  in that order of what is open.
 - Copy is at once, as SecureCRT: a double-click or `Shift`+click copies a word,
   a drag what it selected, `Ctrl+Shift+C` the selection; a right press with the
   marked text still on screen copies it and clears the marker, and the next
@@ -964,9 +973,9 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
   a multi-line paste opens the paste box (7.11).
 - Questions are asked in the app, never in a system dialog: the header bar
   (`MainWindow.Ask`, Cancel the default), a login question in its tab's
-  terminal, and the drawer's own questions in its message line. The one
-  exception is an RDP tab's unknown jump-host key: a native dialog with **No**
-  as the default.
+  terminal, an RDP tab's questions in its own dialog, and the drawer's own
+  questions in its message line. An unknown jump-host key is asked in the RDP
+  tab's dialog with Cancel as the default, as a security decision.
 
 ### Accessibility
 
@@ -1016,7 +1025,7 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
 - Use text + colour for every state.
 - Keep buttons neutral; make the action obvious by position and label.
 - Hide what does not apply; never show a greyed stand-in.
-- Ask questions in the header bar, the RDP login dialog, the prompt bar or the
+- Ask questions in the header bar, the RDP dialog (login and host key), or the
   drawer's message line, with Cancel the default.
 - Test at 900 × 520 and at 100/125/150 % DPI.
 
@@ -1032,7 +1041,7 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
 - Don't use colour alone to distinguish a state.
 - Don't put a literal width or `Margin="144` in a view; use the class.
 - Don't draw over the native terminal window; a card is its own popup.
-- Don't open a system dialog for anything but an unknown host key.
+- Don't open a system dialog at all: every question is in the app.
 - Don't show a password or passphrase in a list, a table or a message, and
   don't offer to store a passphrase.
 - Don't use terminal black, ANSI colours or a second accent outside the
@@ -1060,7 +1069,8 @@ Every UI change in a future round ships its catalogue, and the vet looks at it.
 The current set: `01-new-form`, `02-new-advanced-a/b`, `03-ssh-edit-a/b`,
 `05-rdp-edit-a/b`, `06-settings`, `07-drawer`, `08-tab-menu`, `09-pill-menu`,
 `10-import`, `11-export`, `12-smallest-window-a/b`, `13-empty-state`,
-`14-ended-tab`, `15-form-forwards`, `16-forwards-editor`.
+`14-ended-tab`, `15-form-forwards`, `16-forwards-editor`,
+`17-terminal-question`, `18-rdp-login`.
 
 ### The geometry tests
 

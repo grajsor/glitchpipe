@@ -34,8 +34,8 @@ to this file first.
   type and SHA256 fingerprint (and says so when the host is known but with
   other key types), then `Accept and save? (y/n): `. `y`/`yes` accepts,
   `n`/`no` declines, anything else asks again, and Escape or Ctrl+C declines.
-  An RDP tab's jump-host question stays a native dialog with **No** as the
-  default until stage 4.
+  An RDP tab's jump host asks the same question in the tab's own RDP dialog,
+  with **Cancel** as the default, and waits until the tab is shown.
 - A changed key is a hard failure with no override.
 - Key types `known_hosts` already holds for a host are asked for first.
 - `@revoked` (including patterns) always wins; `@cert-authority` is ignored.
@@ -448,8 +448,8 @@ set ended `terminal could not start: The operation has timed out.`). A tab that 
 passphrase, an unknown host key, `login as`, an RDP login) asks in its terminal
 or its RDP dialog and waits; the
 others carry on. An unknown SSH host key is asked in that tab's terminal; an
-RDP tab's jump host still uses a modal message box, so those questions come one
-at a time. With none, the launcher drawer opens when saved
+RDP tab's jump host asks in the tab's RDP dialog, which opens when that tab is
+shown. With none, the launcher drawer opens when saved
 sessions exist (else the connection dialog over the empty state). **With
 positional targets on the command line, the startup sessions are skipped**
 (3.1).
@@ -523,8 +523,8 @@ target, never the tunnel's `127.0.0.1` port.
   message says which (`jump host hop needs a saved password (or key or
   kerberos auth)`, `jump host hop: its key … is encrypted, and a jump host
   cannot ask for the passphrase`). Unknown host keys still ask, one question
-  per host, in the tab's terminal (an RDP tab's jump host keeps the native
-  box). The jump host's own auth has no keyboard-interactive asker: a further
+  per host, in the tab's terminal (an RDP tab's jump host asks in its RDP
+  dialog). The jump host's own auth has no keyboard-interactive asker: a further
   hidden prompt there fails with
   `keyboard-interactive needs an answer only the window can ask`.
 - **Messages name the hop:** `jump host hop: authentication failed: …` (not
@@ -636,6 +636,12 @@ password is saved then, and until then the status line says it is not saved yet
 (`Warn`). The 3 s assumed logon keeps the pending copy and decides nothing;
 a connection that ends without the confirmation saves nothing. xrdp never
 confirms, so it never saves and keeps the warning while connected.
+
+A jump host whose key is unknown asks in the same dialog, as the `rdp host
+key` page: the SSH terminal's own words, `Accept and save`/`Cancel` with
+Cancel the default. It also waits until the tab is shown and opens when
+another modal closes; closing the tab declines it and releases the connect
+thread. A declined key ends the tab as `host key for … was not trusted`.
 
 - **Interop:** declared by hand, with no `COMReference`, `tlbimp` or `aximp`.
   Every interface ID, DISPID, vtable slot and enum value is read from the
@@ -1448,7 +1454,7 @@ defaults.
 - **The bars** are slimmer than stage 3's, about 20% each (spec 9): the header
   is a 32 DIP row (was 48) with a 26 DIP caption, and the status line a 20 DIP
   row with a 3 DIP top margin (was a 24 DIP row with 4), its buttons on a
-  bar-sized class and its find and prompt fields 20 DIP high.
+  bar-sized class and its find field 20 DIP high.
 - **Questions are asked in the app:** closing a connected tab, closing the
   window with connected tabs, a huge paste, a key on a network share and the
   notices ask in a **question card** (deleting a saved session asks inside the
@@ -1468,14 +1474,15 @@ defaults.
   app's own questions wait at the back; while a question waits, its tab's pill shows
   a small `?` in `Warn`, and the pill whose question is on the card has its
   border in `Warn`. Behind a modal dialog (the connection form, Settings, an
-  RDP jump host's native host-key prompt) the card hides and questions wait, and an app's
+  RDP tab's login or host-key page) the card hides and questions wait, and an app's
   question also waits while one of the app's own overlays (the drawer, the
   Forwards card, an import/export sheet) has the keyboard; the card sits above
   those overlays. Not over the terminal: WPF cannot
   draw on the native window, but the card is a `Popup` window of its own; the
   terminal never resizes for a question.
-- **The one exception** is an RDP tab's unknown jump-host key: a native dialog
-  with **No** as the default. It is a security decision and must not be missed.
+- **An RDP tab's unknown jump-host key** is asked in that tab's RDP dialog,
+  never a system dialog, with **Cancel** as the default. It is a security
+  decision and must not be missed.
 
 The tab strip relayouts on add, remove, move, resize, a title change and a
 tab-font setting, coalesced to one loaded-priority pass; it does not use

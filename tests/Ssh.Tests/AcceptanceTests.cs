@@ -908,7 +908,6 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab offers Reconnect");
         await pages[0].TypeAsync("r");
         await pages[0].WaitForAsync("Password:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         await pages[0].TypeAsync(Password);
         await pages[0].EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the reconnect");
@@ -3205,7 +3204,6 @@ public sealed partial class AcceptanceTests
 
         Term term = await app.ActiveTerminalAsync();
         await term.WaitForAsync("Password:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         await term.EscapeAsync();
         await AppDriver.WaitAsync(() => term.Text().Contains("^C", StringComparison.Ordinal), Short, "the ^C in the terminal");
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's Reconnect");
@@ -3425,7 +3423,6 @@ public sealed partial class AcceptanceTests
         app.Invoke("ConnectButton");
         await AppDriver.WaitAsync(() => app.Text("MessageLine") == "password is empty", Short, "the form's empty password");
         await app.WaitFocusAsync("PasswordField", "the password box's focus");
-        Assert.IsFalse(app.IsShown("PromptSecret"), "the form path does not use the bar");
     }
 
     [TestMethod]
@@ -3438,8 +3435,6 @@ public sealed partial class AcceptanceTests
 
         Term term = await app.ActiveTerminalAsync();
         await term.WaitForAsync("Enter passphrase for ssh-fixture:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
-        Assert.IsFalse(app.IsShown("PromptSave"), "a passphrase is never offered for saving");
         await term.TypeAsync("fixture-passphrase");
         await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the encrypted key logs in");
@@ -4004,7 +3999,6 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
         await app.OpenSavedAsync("xrdp");
         await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the RDP login dialog");
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for rdp");
         Assert.IsFalse(app.IsShown("ConnectButton"), "the RDP form is not shown");
         StringAssert.Contains(app.Text("RdpLoginTarget"), $"sshtest@{FixtureHost.Address}:3390");
         Assert.AreEqual("sshtest", app.Value("RdpLoginUser"));
@@ -4113,6 +4107,102 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task An_rdp_tab_asks_its_jump_host_key_in_its_dialog()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "keys"));
+        File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Empty); // the jump host is unknown
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
+              { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("xrdp-tunnel");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpHostKeyDialog"), Short, "the jump host's key dialog");
+        StringAssert.Contains(
+            app.Text("RdpHostKeyText"),
+            $"The authenticity of host '[{FixtureHost.Address}]:2222' can't be established.");
+        Assert.IsNull(app.Dialog(), "no system dialog for the jump host's key");
+        await app.WaitFocusAsync("RdpHostKeyCancel", "Cancel is the default");
+
+        Rect dialog = app.Find("RdpHostKeyDialog")!.Current.BoundingRectangle;
+        foreach (string id in new[] { "RdpHostKeyText", "RdpHostKeyAccept", "RdpHostKeyCancel" })
+        {
+            Assert.IsTrue(dialog.Contains(app.Find(id)!.Current.BoundingRectangle), $"{id} sits inside the dialog");
+        }
+
+        Rect accept = app.Find("RdpHostKeyAccept")!.Current.BoundingRectangle;
+        Rect cancel = app.Find("RdpHostKeyCancel")!.Current.BoundingRectangle;
+        Assert.AreEqual(accept.Top, cancel.Top, 0.5, "Accept and Cancel sit on one row");
+        Assert.IsTrue(cancel.Left >= accept.Right - 0.5, "Cancel sits after Accept");
+        Assert.IsTrue(accept.Right > dialog.Left + (dialog.Width / 2), "the actions sit at the bottom right");
+        Assert.IsTrue(accept.Bottom <= dialog.Bottom && dialog.Bottom - accept.Bottom <= 24, "the actions sit at the bottom");
+
+        // Declining writes nothing and ends the tab as the box did.
+        app.Invoke("RdpHostKeyCancel");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("was not trusted", StringComparison.Ordinal), Short, "the declined key's ending");
+        StringAssert.Contains(app.Text("StatusLine"), $"host key for [{FixtureHost.Address}]:2222 was not trusted");
+        Assert.IsFalse(
+            File.Exists(app.KnownHostsPath) && File.ReadAllText(app.KnownHostsPath).Length > 0,
+            "declining writes nothing");
+
+        // Reconnect asks again; accepting saves the jump host's key and the
+        // saved RDP password reaches the connected tab (no login dialog).
+        app.Invoke("StatusReconnect");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpHostKeyDialog"), Short, "Reconnect asks the key again");
+        app.Invoke("RdpHostKeyAccept");
+        await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the connected rdp tab");
+        string[] lines = File.ReadAllLines(app.KnownHostsPath);
+        Assert.AreEqual(1, lines.Length, "one line for the jump host's key");
+        StringAssert.Contains(lines[0], $"[{FixtureHost.Address}]:2222");
+        Assert.AreEqual(0, app.HostKeyPrompts);
+    }
+
+    [TestMethod]
+    public async Task A_background_rdp_tab_waits_with_its_jump_host_key()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "keys"));
+        File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Empty); // the jump host is unknown
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
+              { "name": "a-rdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {}, "startup": true },
+              { "name": "b-key", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "startup": true } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "two startup tabs");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "the key tab is active");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(20),
+            "the background RDP tab says asks");
+
+        await Task.Delay(1000); // negative window: a tab that is not shown must not open a page
+        Assert.IsNull(app.Find("RdpHostKeyDialog"), "no page for a background tab");
+
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(() => app.IsShown("RdpHostKeyDialog"), Short, "the shown RDP tab asks");
+        app.Invoke("RdpHostKeyCancel");
+    }
+
+    [TestMethod]
     public async Task Cancel_in_the_rdp_dialog_ends_the_tab_and_reconnect_asks_again()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
@@ -4151,7 +4241,6 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the failed tab links");
         Term term = await app.ActiveTerminalAsync();
         Assert.IsFalse(term.Text().Contains("Password:", StringComparison.Ordinal), "nothing is asked before the server answers");
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         await app.EditSessionAsync();
         Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value, "no secret is in the form");
 
@@ -4174,7 +4263,6 @@ public sealed partial class AcceptanceTests
         await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
         await term.WaitForAsync("Username: sshtest", Short);
         await term.WaitForAsync("Password:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         Assert.IsFalse(app.IsShown("ConnectButton"), "the connect form is not shown");
         Assert.AreEqual(term.Hwnd, app.FocusedHwnd(), "the terminal has the keyboard");
         StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "asks", "the pill says asks");
@@ -4209,7 +4297,6 @@ public sealed partial class AcceptanceTests
         Term term = await app.ActiveTerminalAsync();
         await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
         await term.WaitForAsync("Username:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         await term.TypeAsync("sshtest");
         await term.EnterAsync();
         await term.WaitForAsync("Username: sshtest", Short);
@@ -5059,7 +5146,6 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's links");
         await term.TypeAsync("r");
         await term.WaitForAsync("Password:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         Assert.IsFalse(app.Find("ConnectDialog") is not null, "no dialog for a typed password");
         await term.TypeAsync(Password);
         await term.EnterAsync();
@@ -5216,7 +5302,6 @@ public sealed partial class AcceptanceTests
             await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
             await term.TypeAsync("r");
             await term.WaitForAsync("Enter passphrase for ssh-fixture:", Short);
-            Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
             await term.TypeAsync("fixture-passphrase");
             await StartFixtureAsync();
             await term.EnterAsync();
@@ -5259,7 +5344,6 @@ public sealed partial class AcceptanceTests
             await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
             await term.TypeAsync("r");
             await term.WaitForAsync("Password for proxy px@", Short);
-            Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
             await term.TypeAsync("proxy-pw");
             await StartFixtureAsync();
             await term.EnterAsync();
@@ -6423,7 +6507,6 @@ public sealed partial class AcceptanceTests
             await ask.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
             await ask.WaitForAsync("Username: sshtest", Short);
             await ask.WaitForAsync("Password:", Short);
-            Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
             Note($"focused before the terminal check: '{AutomationElement.FocusedElement?.Current.AutomationId}'");
             Assert.AreEqual(ask.Hwnd, app.FocusedHwnd(), "the asking tab's terminal has the keyboard");
             await ask.TypeAsync(Password);
@@ -9775,7 +9858,6 @@ public sealed partial class AcceptanceTests
             await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
             await term.WaitForAsync("Username: sshtest", Short);
             await term.WaitForAsync("Password:", Short);
-            Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
             await term.TypeAsync(Password);
             await term.EnterAsync();
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "password session");
@@ -9821,7 +9903,6 @@ public sealed partial class AcceptanceTests
 
         Term term = await app.ActiveTerminalAsync();
         await term.WaitForAsync("Access denied\nPassword:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         Assert.IsFalse(app.Find("ConnectDialog") is not null, "no dialog for the opened session");
         await AppDriver.WaitAsync(
             () => app.Pills()[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
@@ -9871,7 +9952,6 @@ public sealed partial class AcceptanceTests
         await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
         await term.WaitForAsync("Username: sshtest", Short);
         await term.WaitForAsync("Password:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         Assert.IsFalse(app.Find("ConnectDialog") is not null, "no dialog for the opened session");
         StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "asks", "the pill says asks");
 

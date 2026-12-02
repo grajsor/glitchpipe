@@ -91,7 +91,8 @@ form (a saved session, a reconnect, an encrypted key), an SSH tab asks in its
 terminal; an RDP tab asks in a centred dialog with the target, user, password
 and **save password** when the session can keep one. A password is written only
 after the login succeeds. Escape or × returns to the form with `not connected`;
-Cancel ends the tab.
+Cancel ends the tab. An RDP tab's jump host asks its unknown key in that same
+dialog, with **Cancel** the default.
 
 ### From the command line
 
@@ -401,8 +402,8 @@ are any.
 
 Deleting a session, closing a connected tab and closing the window ask in the
 header bar, with **Cancel** as the default. An SSH host key is asked in the
-tab's terminal; the one Windows dialog left on the login path is an RDP jump
-host's unknown key.
+tab's terminal; an RDP tab's jump host asks in the tab's own dialog, so no
+system dialog is left on the login path.
 
 ## Security in short
 
@@ -456,8 +457,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # build, run the unit/live tests, publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 189 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 206, with the 16 long-running core tests
+.\build.ps1 -Acceptance        # then the 192 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 208, with the 16 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
@@ -491,7 +492,7 @@ provide four sshd instances (2222–2225), an xrdp server (3390) and a Kerberos
 realm. Its instances, keys and password, the test switches and how to run a
 single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 647 unit and live tests cover `known_hosts`, the allow-list as
+The 664 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
@@ -509,7 +510,7 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 206 acceptance tests (`TestCategory=Acceptance`, only with
+The 208 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse, and never a system
 setting; but each test window takes focus, so don't type while they run. The

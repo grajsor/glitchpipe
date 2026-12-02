@@ -6,7 +6,7 @@ namespace Ssh.Tests;
 /// <summary>
 /// The line of questions (spec "One at a time"): one is on screen, the rest
 /// wait in the order they will open; a user's question goes in front, an app's
-/// waits at the back, and a shown keyboard prompt is never pushed back.
+/// waits at the back.
 /// </summary>
 [TestClass]
 public sealed class QuestionLineTests
@@ -48,27 +48,6 @@ public sealed class QuestionLineTests
         Assert.IsTrue(line.Add(c));
         Assert.AreSame(c, line.Current);
         AssertWaiting(line, a, b);
-    }
-
-    [TestMethod]
-    public void A_shown_keyboard_question_is_never_pushed_back()
-    {
-        var shown = new QuestionLine();
-        var k = Question("Enter the code", keyboard: true);
-        var c = Question("c");
-        _ = shown.Add(k);
-        k.WasShown = true;
-        Assert.IsTrue(shown.Add(c));
-        Assert.AreSame(k, shown.Current);
-        AssertWaiting(shown, c);
-
-        var notShown = new QuestionLine();
-        var pending = Question("Enter the code", keyboard: true);
-        var d = Question("d");
-        _ = notShown.Add(pending);
-        Assert.IsTrue(notShown.Add(d));
-        Assert.AreSame(d, notShown.Current);
-        AssertWaiting(notShown, pending);
     }
 
     [TestMethod]
@@ -182,15 +161,13 @@ public sealed class QuestionLineTests
     private static Question Question(
         string text,
         QuestionSource source = QuestionSource.User,
-        object? tab = null,
-        bool keyboard = false) =>
+        object? tab = null) =>
         new()
         {
             Text = text,
             Action = "Close",
             Source = source,
             Tab = tab,
-            IsKeyboard = keyboard,
         };
 
     private static void AssertWaiting(QuestionLine line, params Question[] expected)

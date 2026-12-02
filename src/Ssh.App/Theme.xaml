@@ -503,13 +503,6 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
 
-    <Style x:Key="BarSecret" TargetType="PasswordBox" BasedOn="{StaticResource {x:Type PasswordBox}}">
-        <Setter Property="Height" Value="{StaticResource StatusBarHeight}" />
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="Padding" Value="4,0" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
-
     <!-- ===================== 6.1 caption buttons ===================== -->
     <Style x:Key="CaptionButton" TargetType="Button">
         <Setter Property="Width" Value="46" />

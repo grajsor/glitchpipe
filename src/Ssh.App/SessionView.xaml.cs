@@ -141,15 +141,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// <summary>True once this tab has had a live session; an ended tab is not discarded by Cancel.</summary>
     internal bool HasConnected { get; private set; }
 
-    // The prompt bar's secret mode (Task 3): the field is never the form's.
-    private bool _barSecretOpen;
-    private TypedSecretKind _barSecretKind;
-    private string? _barSecret;
-    private string? _barSaveSecret;
-    private bool _barSaveRequested;
-    private bool _barAllowSave;
-    private string? _barSaveTarget;
-    private Action? _barContinue;
+    // The RDP password waiting for the server to confirm the logon before it
+    // is written to Credential Manager (PLAN.md 3.13).
+    private sealed record RdpPendingSave(string Target, string Password);
+    private RdpPendingSave? _rdpPendingSave;
     private bool _connectFromForm;
 
     /// <summary>The field the form is waiting for (<see cref="AskIn"/>); it keeps the focus when the tab comes back.</summary>
@@ -187,6 +182,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private bool _rdpLoginSave;
     private Window? _rdpLoginWaitOwner;
     private sealed record RdpLoginRequest(SavedSession Session, string? Message, bool CanSave, bool Save);
+    private ModalDialog? _rdpHostKeyDialog;
+    private RdpHostKeyRequest? _rdpHostKeyRequest;
+    private Window? _rdpHostKeyWaitOwner;
+    private sealed record RdpHostKeyRequest(HostKeyQuestion Question, ManualResetEventSlim Done);
     private LoginReuse? _loginReuse;
     private LoginReuse? _pendingReuse;
     private string _font = string.Empty;
@@ -334,6 +333,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 else
                 {
                     _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, ShowPendingRdpLogin);
+                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, ShowPendingRdpHostKey);
                 }
 
                 // Watched, its output is seen as it arrives and raises nothing;
@@ -781,121 +781,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void FindClose_Click(object sender, RoutedEventArgs e) => CloseFind();
 
-    // ------------------------------------------------------- prompt bar: secret
-
-    private void AskSecretInBar(TypedSecretKind kind, string prompt, bool allowSave, string? saveTarget, Action connect)
-    {
-        SuspendDialogForPrompt();
-        _barSecretOpen = true;
-        _barSecretKind = kind;
-        _barAllowSave = allowSave;
-        _barSaveTarget = saveTarget;
-        _barContinue = connect;
-        _barSaveRequested = false;
-        ConnectScreen.Visibility = Visibility.Collapsed;
-        TerminalCard.Visibility = Visibility.Collapsed;
-        RdpCard.Visibility = Visibility.Collapsed;
-        SecretSurface.Visibility = Visibility.Visible;
-        SecretTarget.Text = _linkedSession is { Name.Length: > 0 } session
-            ? $"{session.Name} · {session.EffectiveUser}@{session.Host}"
-            : TargetField.Text;
-        FindBar.Visibility = Visibility.Collapsed;
-        SecretBar.Visibility = Visibility.Visible;
-        StatusText.Visibility = Visibility.Collapsed;
-        SecretLabel.Text = prompt;
-        PromptSecret.Clear();
-        PromptSave.IsChecked = false;
-        PromptSave.Visibility = allowSave ? Visibility.Visible : Visibility.Collapsed;
-        SetBadge("asks", WarnBrush);
-        SetStatus(prompt, WarnBrush);
-        // The bar can open in a tab that has not been laid out yet (a duplicate,
-        // a new tab), where a synchronous Focus() lands nowhere. Defer it like
-        // AskIn does; a background tab shown later is handled by RefreshFocus.
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-        {
-            if (_disposed || !IsActive || !_barSecretOpen)
-            {
-                return;
-            }
-
-            _ = FocusAsked(PromptSecret);
-        });
-    }
-
-    private void SubmitBarSecret()
-    {
-        if (!_barSecretOpen || PromptSecret.Password.Length == 0)
-        {
-            return;
-        }
-
-        _barSecret = PromptSecret.Password;
-        _barSaveRequested = _barAllowSave && PromptSave.IsChecked == true;
-        PromptSecret.Clear();
-        CloseBarSecret(showForm: false);
-        SetStatus("connecting", DimBrush);
-        _barContinue?.Invoke();
-    }
-
-    private void CancelBarSecret()
-    {
-        _barSecret = null;
-        _barSaveSecret = null;
-        PromptSecret.Clear();
-        CloseBarSecret(showForm: true);
-    }
-
-    private void CloseBarSecret(bool showForm)
-    {
-        ResumeDialogAfterPrompt();
-        _barSecretOpen = false;
-        SecretBar.Visibility = Visibility.Collapsed;
-        SecretSurface.Visibility = Visibility.Collapsed;
-        StatusText.Visibility = Visibility.Visible;
-        if (showForm)
-        {
-            ClearBadge();
-            SetStatus("not connected", DimBrush);
-            // Deferred: the Escape that cancelled the bar must finish its key
-            // route before the dialog takes the keyboard, or the same key can
-            // cancel the dialog it just opened.
-            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, ShowForm);
-        }
-    }
-
-    private void SaveBarSecretIfNeeded()
-    {
-        if (_barSaveRequested && _barSecretKind == TypedSecretKind.Password &&
-            _barSaveTarget is { Length: > 0 } target && _barSaveSecret is { Length: > 0 } secret)
-        {
-            SavedPasswords.Write(target, secret);
-        }
-
-        _barSaveRequested = false;
-        _barSecret = null;
-        _barSaveSecret = null;
-    }
-
-    private void PromptGo_Click(object sender, RoutedEventArgs e) => SubmitBarSecret();
-
-    private void PromptCancel_Click(object sender, RoutedEventArgs e) => CancelBarSecret();
-
-    private void PromptSecret_PreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            e.Handled = true;
-            SubmitBarSecret();
-        }
-        else if (e.Key == Key.Escape)
-        {
-            e.Handled = true;
-            CancelBarSecret();
-        }
-    }
-
-    private void SecretEdit_Click(object sender, RoutedEventArgs e) => CancelBarSecret();
-
     /// <summary>
     /// A keyboard-interactive question in this tab's terminal: the connection
     /// dialog steps aside, the terminal takes the keyboard when this tab is
@@ -1231,24 +1116,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (!_connecting)
         {
             LoadSavedSessions();
-        }
-
-        // A tab that asked for a password in the status prompt bar while it was
-        // in the background puts the keyboard in the bar when it is shown
-        // (PLAN.md 3.5). AskSecretInBar's own focus ran while the tab was
-        // hidden; do it again now that the bar is laid out and shown.
-        if (_barSecretOpen)
-        {
-            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-            {
-                if (_disposed || !IsActive || !_barSecretOpen)
-                {
-                    return;
-                }
-
-                _ = FocusAsked(PromptSecret);
-            });
-            return;
         }
 
         TargetField.Focus();
@@ -2185,11 +2052,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _loginReuse = null;
         _pendingReuse = null;
         _pendingRdpLogin = null;
+        if (_rdpHostKeyRequest is { } hostKeyRequest)
+        {
+            // The connect thread is waiting on the jump host's key: release it
+            // with a decline so closing the tab leaves nothing blocked.
+            AnswerRdpHostKey(hostKeyRequest, accepted: false);
+        }
+
         StopWaitingForRdpLoginOwner();
+        StopWaitingForRdpHostKeyOwner();
         CloseRdpLogin();
         HideForm();
-        _barSecret = null;
-        _barSaveSecret = null;
+        _rdpPendingSave = null;
 
         // First, before anything is destroyed: the session's reader thread
         // stops delivering here. The network teardown below runs in the
@@ -2768,8 +2642,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             await session.DisposeAsync();
             SetConnecting(false);
             StopBusy();
-            _barSecret = null;
-            _barSaveSecret = null;
+            _rdpPendingSave = null;
             if (retrying)
             {
                 _retryFailure = ex;
@@ -2844,8 +2717,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             await session.DisposeAsync();
             SetConnecting(false);
             StopBusy();
-            _barSecret = null;
-            _barSaveSecret = null;
+            _rdpPendingSave = null;
             if (retrying)
             {
                 _retryFailure = new SshConnectException(ex.Message, ex) { Retryable = true };
@@ -3218,7 +3090,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         // password is used, and only while the form has its target.
         string password = PasswordField.Password.Length > 0
             ? PasswordField.Password
-            : _rdpLoginPassword ?? _barSecret ?? string.Empty;
+            : _rdpLoginPassword ?? string.Empty;
         if (password.Length == 0 && SavedRdpPasswordTarget(session.User, session.Host, session.Port) is { } credentialTarget)
         {
             password = SavedPasswords.Read(credentialTarget) ?? string.Empty;
@@ -3241,20 +3113,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         if (_rdpLoginSave && session.Name.Length > 0 && user.Length > 0)
         {
-            _barSecretKind = TypedSecretKind.Password;
-            _barSaveRequested = true;
-            _barSaveSecret = password;
-            _barSaveTarget = SavedRdpPasswordTarget(session.User, session.Host, session.Port);
+            _rdpPendingSave = new RdpPendingSave(
+                SavedRdpPasswordTarget(session.User, session.Host, session.Port) ?? string.Empty,
+                password);
         }
 
         _rdpLoginSave = false;
         _rdpLoginPassword = null;
-
-        if (_barSaveRequested && _barSecret is { Length: > 0 } barSecret)
-        {
-            _barSaveSecret = barSecret;
-            _barSecret = null;
-        }
 
         // The jump host is looked up before the tab says it is connecting: a
         // missing or non-ssh jump is an answer, not a connection attempt.
@@ -3298,7 +3163,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             tunnel = new Session();
             try
             {
-                connectPort = await tunnel.OpenTunnelAsync(jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInBox);
+                connectPort = await tunnel.OpenTunnelAsync(jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog);
                 connectHost = "127.0.0.1";
                 via = $"{jump.Name} (:{connectPort})";
             }
@@ -3434,6 +3299,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         SetStatus(text, WarnBrush);
     }
 
+    /// <summary>
+    /// Writes the RDP password the dialog offered once the server confirms the
+    /// logon, then forgets it either way (PLAN.md 3.13).
+    /// </summary>
+    private void SaveRdpPasswordIfConfirmed()
+    {
+        if (_rdpPendingSave is { Target.Length: > 0, Password.Length: > 0 } pending)
+        {
+            SavedPasswords.Write(pending.Target, pending.Password);
+        }
+
+        _rdpPendingSave = null;
+    }
+
     private void OnRdpLoggedOn()
     {
         if (_disposed)
@@ -3441,7 +3320,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        SaveBarSecretIfNeeded();
+        SaveRdpPasswordIfConfirmed();
         if (_rdpConnectedStatus.Length > 0)
         {
             SetStatus(_rdpConnectedStatus, _rdpConnectedBrush);
@@ -3455,7 +3334,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        if (_barSaveRequested && _barSecretKind == TypedSecretKind.Password)
+        if (_rdpPendingSave is not null)
         {
             SetStatus("password not saved yet: the server has not confirmed the logon", WarnBrush);
         }
@@ -3469,12 +3348,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         bool refused = end.Failed && string.Equals(end.Message, "login failed", StringComparison.Ordinal);
-        bool saveRefused = _barSaveRequested;
+        bool saveRefused = _rdpPendingSave is not null;
         SavedSession? refusedSession = _rdpSession;
         string? refusedTarget = _rdpSaveTarget;
-        _barSecret = null;
-        _barSaveSecret = null;
-        _barSaveRequested = false;
+        _rdpPendingSave = null;
 
         // The tunnel is the tab's only way to the host. When the control ends
         // the tab because the local tunnel died, its generic network message
@@ -3580,51 +3457,148 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     /// <summary>
-    /// An RDP tab's jump host asks in the native box, as before (until stage 4
-    /// gives the RDP tab its own dialog). No is the default.
+    /// An RDP tab's jump host asks its unknown key in the tab's own dialog, as
+    /// an SSH tab asks in its terminal (PLAN.md 3.13). Runs on the connect
+    /// thread: the page opens on the UI thread when the tab is shown and no
+    /// other modal is up, and this thread waits for the answer. Closing the
+    /// tab declines and releases it.
     /// </summary>
-    private bool AskHostKeyInBox(HostKeyQuestion question)
+    private bool AskHostKeyInRdpDialog(HostKeyQuestion question)
     {
+        ArgumentNullException.ThrowIfNull(question);
         if (_disposed)
         {
             return false;
         }
 
-        bool accepted = false;
-        Dispatcher.Invoke(() =>
-        {
-            Window? owner = Window.GetWindow(this);
-            string display = Session.DisplayHost(question.Host, question.Port);
-            string text = question.OtherKnownTypes.Count == 0
-                ? $"first connection to {display} · {question.KeyType} {question.Fingerprint} · trust and remember?"
-                : $"known_hosts has {string.Join(", ", question.OtherKnownTypes)} for {display}, " +
-                  $"but the server sent a new {question.KeyType} key {question.Fingerprint}. " +
-                  "This is expected only if the server's keys were changed on purpose · trust and remember?";
-            MessageBoxResult result = MessageBoxResult.No;
-            if (owner is MainWindow main)
-            {
-                // A native modal: the question card must not show behind it.
-                main.BeginNativeModal();
-                try
-                {
-                    result = MessageBox.Show(main, text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-                }
-                finally
-                {
-                    main.EndNativeModal();
-                }
-            }
-            else
-            {
-                result = owner is null
-                    ? MessageBox.Show(text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
-                    : MessageBox.Show(owner, text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-            }
+        using var done = new ManualResetEventSlim(false);
+        var request = new RdpHostKeyRequest(question, done);
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => ShowRdpHostKeyWhenReady(request));
+        done.Wait();
+        return !_disposed && question.Accept;
+    }
 
-            accepted = result == MessageBoxResult.Yes;
-            question.Accept = accepted;
-        });
-        return accepted;
+    /// <summary>The request reached the UI thread: wait for the tab, then open the page.</summary>
+    private void ShowRdpHostKeyWhenReady(RdpHostKeyRequest request)
+    {
+        if (_disposed)
+        {
+            AnswerRdpHostKey(request, accepted: false);
+            return;
+        }
+
+        _rdpHostKeyRequest = request;
+        if (!IsActive)
+        {
+            SetBadge("asks", WarnBrush);
+            return;
+        }
+
+        ShowRdpHostKey(request);
+    }
+
+    /// <summary>The tab was shown: open the key page that waited for it.</summary>
+    private void ShowPendingRdpHostKey()
+    {
+        if (_disposed || !IsActive || _rdpHostKeyRequest is not { } request || _rdpHostKeyDialog is not null)
+        {
+            return;
+        }
+
+        ShowRdpHostKey(request);
+    }
+
+    private void ShowRdpHostKey(RdpHostKeyRequest request)
+    {
+        if (_disposed || _rdpHostKeyDialog is not null)
+        {
+            return;
+        }
+
+        Window? owner = OwnerWindow ?? Window.GetWindow(this);
+        if (owner is null)
+        {
+            AnswerRdpHostKey(request, accepted: false);
+            return;
+        }
+
+        // Another modal (Settings, the connection form) owns the window: keep
+        // the request and open the page when that modal closes, rather than
+        // stacking a second ModalDialog and re-enabling the owner early.
+        if (!owner.IsEnabled)
+        {
+            SetBadge("asks", WarnBrush);
+            WaitForRdpHostKeyOwner(owner);
+            return;
+        }
+
+        StopWaitingForRdpHostKeyOwner();
+        var page = new RdpHostKeyPage(request.Question);
+        var dialog = new ModalDialog(owner, page, "rdp host key", "RdpHostKeyDialog");
+        _rdpHostKeyDialog = dialog;
+        SetBadge("asks", WarnBrush);
+
+        // Accept, Cancel, Escape and the caption × all close the page; only
+        // Accept trusts the key. A declined key keeps the box's ending.
+        dialog.Cancelled += () => AnswerRdpHostKey(request, accepted: false);
+        page.Answered += accepted => AnswerRdpHostKey(request, accepted);
+        dialog.ShowOver();
+    }
+
+    private void AnswerRdpHostKey(RdpHostKeyRequest request, bool accepted)
+    {
+        // A page event can arrive after the tab closed and declined already:
+        // the first answer is the only one.
+        if (request.Done.IsSet && !ReferenceEquals(_rdpHostKeyRequest, request))
+        {
+            return;
+        }
+
+        request.Question.Accept = accepted;
+        if (ReferenceEquals(_rdpHostKeyRequest, request))
+        {
+            _rdpHostKeyRequest = null;
+            StopWaitingForRdpHostKeyOwner();
+            ModalDialog? dialog = _rdpHostKeyDialog;
+            _rdpHostKeyDialog = null;
+            dialog?.CloseForm();
+            if (accepted && !_disposed)
+            {
+                SetBadge("connecting", AccBrush);
+            }
+        }
+
+        request.Done.Set();
+    }
+
+    private void WaitForRdpHostKeyOwner(Window owner)
+    {
+        if (ReferenceEquals(_rdpHostKeyWaitOwner, owner))
+        {
+            return;
+        }
+
+        StopWaitingForRdpHostKeyOwner();
+        _rdpHostKeyWaitOwner = owner;
+        owner.IsEnabledChanged += OnRdpHostKeyOwnerEnabled;
+    }
+
+    private void StopWaitingForRdpHostKeyOwner()
+    {
+        if (_rdpHostKeyWaitOwner is { } owner)
+        {
+            owner.IsEnabledChanged -= OnRdpHostKeyOwnerEnabled;
+            _rdpHostKeyWaitOwner = null;
+        }
+    }
+
+    private void OnRdpHostKeyOwnerEnabled(object? sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true)
+        {
+            StopWaitingForRdpHostKeyOwner();
+            ShowPendingRdpHostKey();
+        }
     }
 
     /// <summary>
@@ -3698,17 +3672,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _passphraseMode = true;
         PasswordField.Clear();
         ApplyAuthVisibility();
-        if (!_connectFromForm)
-        {
-            AskSecretInBar(
-                TypedSecretKind.Passphrase,
-                $"passphrase for {Path.GetFileName(_keyPath)}",
-                allowSave: false,
-                saveTarget: null,
-                () => _ = ConnectAsync());
-            return;
-        }
-
         AskIn(PasswordField);
     }
 
