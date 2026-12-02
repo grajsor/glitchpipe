@@ -1,0 +1,161 @@
+namespace Ssh.App;
+
+/// <summary>Who caused a question: the user's own action, or the app on its own.</summary>
+public enum QuestionSource
+{
+    /// <summary>A close, a paste or another action the user just took: opens at once.</summary>
+    User,
+
+    /// <summary>A notice, a network key or a keyboard prompt: waits at the back.</summary>
+    App,
+}
+
+/// <summary>One question the app wants answered, and what its answer runs.</summary>
+public sealed class Question
+{
+    /// <summary>The question itself, e.g. <c>close db-2?</c>.</summary>
+    public required string Text { get; init; }
+
+    /// <summary>The action button's word: <c>Close</c>, <c>Paste</c>, <c>Send</c>, <c>OK</c>.</summary>
+    public required string Action { get; init; }
+
+    /// <summary>False for a notice: one action and no Cancel.</summary>
+    public bool ShowCancel { get; init; } = true;
+
+    /// <summary>True when the card adds the hidden answer field and answers with <see cref="OnAnswer"/>.</summary>
+    public bool IsKeyboard { get; init; }
+
+    /// <summary>The tab (a SessionView) it is about; null for the window's own.</summary>
+    public object? Tab { get; init; }
+
+    /// <summary>Whether the user or the app caused it; decides where it joins the line.</summary>
+    public QuestionSource Source { get; init; }
+
+    /// <summary>Runs when the action is taken; null for a keyboard question.</summary>
+    public Action? OnYes { get; init; }
+
+    /// <summary>Runs when Cancel or Escape answers it; null for a notice.</summary>
+    public Action? OnCancel { get; init; }
+
+    /// <summary>Keyboard questions: the typed text, or null on Cancel.</summary>
+    public Action<string?>? OnAnswer { get; init; }
+
+    /// <summary>Runs once, the first time the card shows this question.</summary>
+    public Action? OnShown { get; init; }
+
+    /// <summary>True once the card has shown it; a shown keyboard prompt is never pushed back.</summary>
+    public bool WasShown { get; set; }
+}
+
+/// <summary>
+/// The questions in order (spec "One at a time"): <see cref="Current"/> is on
+/// screen; <see cref="Waiting"/> is what follows it. The user's questions go
+/// in front, the app's at the back, and the same tab and text is asked once.
+/// </summary>
+public sealed class QuestionLine
+{
+    private readonly List<Question> _waiting = [];
+
+    /// <summary>The question on screen, or null when there is none.</summary>
+    public Question? Current { get; private set; }
+
+    /// <summary>The questions after it, in the order they will open.</summary>
+    public IReadOnlyList<Question> Waiting => _waiting;
+
+    /// <summary>After every change of <see cref="Current"/> or <see cref="Waiting"/>.</summary>
+    public event Action? Changed;
+
+    /// <summary>
+    /// Joins the line. A user's question opens at once and pushes the one on
+    /// screen back to the front, unless that one is a shown keyboard prompt;
+    /// an app's question waits at the back. False when the same tab and text
+    /// is already asked or waiting.
+    /// </summary>
+    public bool Add(Question question)
+    {
+        if (Same(Current, question) || _waiting.Exists(waiting => Same(waiting, question)))
+        {
+            return false;
+        }
+
+        if (Current is null)
+        {
+            Current = question;
+        }
+        else if (question.Source == QuestionSource.User &&
+                 !(Current.IsKeyboard && Current.WasShown))
+        {
+            _waiting.Insert(0, Current);
+            Current = question;
+        }
+        else
+        {
+            _waiting.Add(question);
+        }
+
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>Removes <see cref="Current"/> and opens the first waiting one; returns what was on screen.</summary>
+    public Question? Finish()
+    {
+        Question? finished = Current;
+        if (finished is null)
+        {
+            return null;
+        }
+
+        Current = _waiting.Count > 0 ? _waiting[0] : null;
+        if (_waiting.Count > 0)
+        {
+            _waiting.RemoveAt(0);
+        }
+
+        Changed?.Invoke();
+        return finished;
+    }
+
+    /// <summary>
+    /// Removes the current and waiting questions about <paramref name="tab"/>,
+    /// in order. Runs no callback: the caller cancels each returned question.
+    /// </summary>
+    public IReadOnlyList<Question> RemoveTab(object tab)
+    {
+        var removed = new List<Question>();
+        if (Current is not null && ReferenceEquals(Current.Tab, tab))
+        {
+            removed.Add(Current);
+            Current = _waiting.Count > 0 ? _waiting[0] : null;
+            if (_waiting.Count > 0)
+            {
+                _waiting.RemoveAt(0);
+            }
+        }
+
+        for (int index = 0; index < _waiting.Count;)
+        {
+            if (ReferenceEquals(_waiting[index].Tab, tab))
+            {
+                removed.Add(_waiting[index]);
+                _waiting.RemoveAt(index);
+            }
+            else
+            {
+                index++;
+            }
+        }
+
+        if (removed.Count > 0)
+        {
+            Changed?.Invoke();
+        }
+
+        return removed;
+    }
+
+    private static bool Same(Question? asked, Question question) =>
+        asked is not null &&
+        ReferenceEquals(asked.Tab, question.Tab) &&
+        asked.Text == question.Text;
+}
