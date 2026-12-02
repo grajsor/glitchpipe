@@ -71,6 +71,13 @@ public sealed class KeyboardInteractiveTests
     }
 
     [TestMethod]
+    public void An_echoed_asker_that_returns_null_refuses()
+    {
+        var policy = new KeyboardInteractivePolicy(null, null, _ => null);
+        Assert.IsNull(policy.Answer("Login token: ", echoed: true));
+    }
+
+    [TestMethod]
     public void Prompt_text_is_shown_safely()
     {
         Assert.AreEqual("Code: [31m fake", KeyboardInteractivePolicy.PromptText("Code:\u001b[31m\r\nfake"));

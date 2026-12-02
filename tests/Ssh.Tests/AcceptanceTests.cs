@@ -426,6 +426,11 @@ public sealed partial class AcceptanceTests
         await term.EnterAsync();
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "yes accepts and saves");
+        string firstStatus = app.Text("StatusLine");
+        StringAssert.StartsWith(firstStatus, $"connected · mlkem768x25519-sha256 · {AllowList.Cipher[0]} · ssh-ed25519 SHA256:");
+        StringAssert.Matches(firstStatus, new System.Text.RegularExpressions.Regex(@" · \d+×\d+$"));
+        Assert.AreEqual($"sshtest@{FixtureHost.Address} tab", app.Pills()[0].Current.Name);
+        Assert.IsFalse(app.IsShown("TargetField"), "a connected tab has no connect row");
         string[] lines = File.ReadAllLines(app.KnownHostsPath);
         Assert.AreEqual(1, lines.Length);
         StringAssert.StartsWith(lines[0], $"[{FixtureHost.Address}]:2222 ssh-ed25519 ");
@@ -4234,6 +4239,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("ConnectButton");
         await term.WaitForAsync("Verification code:", Short);
         await WaitAskingAsync(app, term);
+        Assert.IsNull(app.Find("ConfirmText"), "no card asks for the code");
         await term.EscapeAsync();
         await AppDriver.WaitAsync(
             () => app.Text("MessageLine") == "authentication failed: keyboard-interactive was cancelled",
@@ -4244,11 +4250,13 @@ public sealed partial class AcceptanceTests
         app.Invoke("ConnectButton");
         await term.WaitForAsync("Verification code:", Short);
         await WaitAskingAsync(app, term);
+        Assert.IsNull(app.Find("ConfirmText"), "no card asks for the code");
         code = TotpCode();
         await term.TypeAsync(code);
         await term.EnterAsync();
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the login after Escape");
+        Assert.IsFalse(term.Text().Contains(code, StringComparison.Ordinal), "the code is not in the scrollback");
         await app.ChordAsync(0x57, ctrl: true, shift: true);
         _ = await app.WaitConfirmAsync();
         await app.KeyAsync(0x0D);
@@ -5713,6 +5721,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("ConnectButton");
         Term term = await app.ActiveTerminalAsync();
         await WaitHostKeyAsync(app, term);
+        StringAssert.Contains(term.Text(), $"The authenticity of host '[{FixtureHost.Address}]:2222'", "hop's key asks first");
         await term.TypeAsync("y");
         await term.EnterAsync();
         int prompts = Occurrences(term.Text(), "Accept and save? (y/n):");
@@ -5722,6 +5731,7 @@ public sealed partial class AcceptanceTests
                   pills[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
             Short,
             "the target's host-key question");
+        StringAssert.Contains(term.Text(), $"The authenticity of host '[{FixtureHost.Address}]:2223'", "the target's key asks second");
         await term.TypeAsync("yes");
         await term.EnterAsync();
         await AppDriver.WaitAsync(

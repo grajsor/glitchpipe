@@ -1440,7 +1440,7 @@ defaults.
   notices ask in a **question card** (deleting a saved session asks inside the
   drawer, on its own line): a small window of its own under the header, never over the tab
   strip, with the question in `Warn`, an action (`Close`, `Close
-  All`, `Paste`, `Send`, `OK`) and `Cancel`, the default (Escape too). A tab's
+  All`, `Paste`, `OK`) and `Cancel`, the default (Escape too). A tab's
   question hangs under that tab's pill and names it (`close db-2?`), so every
   pill stays visible and a fast double click on the × hits no button: for the
   system double-click time after the card appears, it ignores mouse presses;

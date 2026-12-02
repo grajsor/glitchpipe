@@ -880,7 +880,7 @@ window's right edge, under the caption buttons. The card follows the window
 when it moves or resizes and hides while the window is minimized. It stays
 until answered: a click elsewhere does not cancel it, and only one question is
 on screen, the next waiting its turn. Behind a modal dialog (the connection
-form, Settings, the native host-key prompt) the card hides and questions wait
+form, Settings, an RDP jump host's native host-key prompt) the card hides and questions wait
 until it closes; an app's question waits while an overlay is being typed in,
 and the card sits above the overlays. For the system double-click time after
 the card appears it ignores mouse presses (its buttons see nothing; the
@@ -950,10 +950,10 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
   `Ctrl+Shift+V` or `Shift+Insert`, bracketed when the remote asked for it, and
   a multi-line paste opens the paste box (7.11).
 - Questions are asked in the app, never in a system dialog: the header bar
-  (`MainWindow.Ask`, Cancel the default), a password or passphrase in the status
-  line's prompt bar, and the drawer's own questions in its message line. The
-  one exception is the unknown host-key prompt: a native dialog with **No** as
-  the default.
+  (`MainWindow.Ask`, Cancel the default), a login question in its tab's
+  terminal, and the drawer's own questions in its message line. The one
+  exception is an RDP tab's unknown jump-host key: a native dialog with **No**
+  as the default.
 
 ### Accessibility
 

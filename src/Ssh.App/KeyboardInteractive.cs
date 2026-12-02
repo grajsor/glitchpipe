@@ -41,7 +41,9 @@ public sealed class KeyboardInteractivePolicy
     {
         if (echoed)
         {
-            return _askEchoed?.Invoke(PromptText(request)) ?? string.Empty;
+            // No asker answers empty, as this app did before stage 2; an
+            // asker that returns null is a refusal, not an empty answer.
+            return _askEchoed is { } ask ? ask(PromptText(request)) : string.Empty;
         }
 
         if (!_secretUsed && _secret is not null)

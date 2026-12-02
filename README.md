@@ -136,8 +136,9 @@ the right.
    for 24-bit colour in programs that support it; `xterm` for old servers.
    Next to it, **font** and **size** for this connection's terminal; `default`
    and empty use the [Settings](#settings) page's.
-5. **Connect**, or press Enter. The first connection to a host shows its key's
-   fingerprint and asks, with **No** as the default.
+5. **Connect**, or press Enter. The first connection to a host prints its key's
+   fingerprint in the tab's terminal and asks `Accept and save? (y/n):`;
+   `y`/`yes` accepts, `n`/`no` declines.
 
 If the server refuses your key but still accepts a password, fkshh switches to
 password and asks for it, the way `ssh` does.
@@ -398,15 +399,17 @@ terminal type and size, then `zlib`, forwards and refused variables when there
 are any.
 
 Deleting a session, closing a connected tab and closing the window ask in the
-header bar, with **Cancel** as the default. The only Windows dialog is the
-question about a server's unknown host key.
+header bar, with **Cancel** as the default. An SSH host key is asked in the
+tab's terminal; the one Windows dialog left on the login path is an RDP jump
+host's unknown key.
 
 ## Security in short
 
 - **Host keys** are checked against `~/.ssh/known_hosts` (plain, hashed,
   patterns, `[host]:port`, `@revoked`) before anything is sent. An unknown key
-  asks with **No** as the default; a changed key is a hard failure with no
-  override; a new key type for a known host is announced as such. Accepted
+  asks in the terminal (`y`/`yes` accepts, `n`/`no` declines); a changed key is
+  a hard failure with no override; a new key type for a known host is announced
+  as such. Accepted
   keys are appended in OpenSSH's format; existing lines are never rewritten.
 - **Only modern algorithms** are offered: ML-KEM and sntrup761 hybrids,
   curve25519 and ECDH key exchange; ed25519, ECDSA and `rsa-sha2-*` host
