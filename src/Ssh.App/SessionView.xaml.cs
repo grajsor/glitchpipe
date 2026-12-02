@@ -22,6 +22,12 @@ using Microsoft.Terminal.Wpf;
 namespace Ssh.App;
 
 /// <summary>
+/// What a duplicated SSH tab reuses for its first connect: the target and the
+/// passphrase or password that logged its original on. Held in memory only.
+/// </summary>
+public sealed record LoginReuse(string Target, string? Passphrase, string? Password);
+
+/// <summary>
 /// Mouse messages the app posts itself: <c>PostPick</c>'s synthetic
 /// double-click (a Shift+click's pick). An overlay ignores these, so a
 /// terminal gesture still in flight cannot close a drawer or card it opened.
@@ -173,6 +179,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private SshConnectException? _retryFailure;
     private string? _saveOfferTarget;
     private string? _saveOfferPassword;
+    private LoginReuse? _loginReuse;
+    private LoginReuse? _pendingReuse;
     private string _font = string.Empty;
     private int _fontSize;
 
@@ -1169,17 +1177,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// (so its saved password applies) while the target is unchanged. Null
     /// when the form has no valid connection.
     /// </summary>
-    public SavedSession? DuplicateSettings()
+    public (SavedSession? Settings, LoginReuse? Reuse) DuplicateSettings()
     {
         if (!TryReadForm("tab", out SavedSession session, out _))
         {
-            return null;
+            return (null, null);
         }
 
         if (session.Protocol == SessionProtocol.Rdp)
         {
             // A copy asks for the rdp password again; the saved one is per session.
-            return session with { Name = string.Empty };
+            return (session with { Name = string.Empty }, null);
         }
 
         if (_tabForwards is { } tabForwards)
@@ -1190,13 +1198,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         bool same = _linkedSession is { } linked &&
             string.Equals(linked.Target, session.Target, StringComparison.OrdinalIgnoreCase);
-        return session with { Name = same ? _linkedSession!.Name : string.Empty };
+        return (session with { Name = same ? _linkedSession!.Name : string.Empty }, _loginReuse);
     }
 
     /// <summary>Fills the form from a session and connects; a named one links the tab to it.</summary>
-    public async Task OpenSavedSessionAsync(SavedSession session)
+    public async Task OpenSavedSessionAsync(SavedSession session, LoginReuse? reuse = null)
     {
         _connectFromForm = false;
+        _pendingReuse = reuse;
         ApplySavedSession(session);
         if (session.Name.Length == 0)
         {
@@ -2193,6 +2202,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public void DisposeSession()
     {
         _disposed = true;
+        _loginReuse = null;
+        _pendingReuse = null;
         HideForm();
         _barSecret = null;
         _barSaveSecret = null;
@@ -2325,6 +2336,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             return false;
         }
+
+        LoginReuse? pendingReuse = _pendingReuse;
+        _pendingReuse = null;
 
         if (IsRdp)
         {
@@ -2648,7 +2662,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             target = loginUser + target[target.IndexOf('@')..];
         }
 
-        if (!_connectFromForm && auth.Kind == AuthKind.Password && !string.IsNullOrEmpty(auth.Password))
+        bool reusedPassword = false;
+        if (pendingReuse is { } reuse && string.Equals(reuse.Target, target, StringComparison.OrdinalIgnoreCase))
+        {
+            if (reuse.Passphrase is { Length: > 0 } passphrase && auth.Kind == AuthKind.Key)
+            {
+                auth.Passphrase = passphrase;
+            }
+
+            if (reuse.Password is { Length: > 0 } password && auth.Kind is AuthKind.Key or AuthKind.Password)
+            {
+                auth.Password = password;
+                reusedPassword = true;
+            }
+        }
+
+        if (!_connectFromForm && auth.Kind == AuthKind.Password &&
+            !string.IsNullOrEmpty(auth.Password) && !reusedPassword)
         {
             _bridge.Show(string.Concat(
                 loginHeaderShown ? string.Empty : $"Please enter login information for {hostForLogin}.\r\n",
@@ -2871,6 +2901,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 ? TypedSecretKind.Password
                 : typedProxyPassword ? TypedSecretKind.ProxyPassword : TypedSecretKind.None;
         ShowSaveOfferIfNeeded(session, passwordAsked);
+        _loginReuse = session.PassphraseUsed is not null || session.PasswordUsed is not null
+            ? new LoginReuse(
+                SavedSession.TargetOf(session.User, session.Host, session.Port),
+                session.PassphraseUsed,
+                session.PasswordUsed)
+            : null;
         ProxyPasswordField.Clear();
         return true;
     }

@@ -1351,8 +1351,10 @@ defaults.
   and a state word (`connecting`, `asks`, `retrying`, `closed`, `failed`); a
   tab linked to a saved session shows its name before it connects, and `new`
   is only for a truly empty tab. `+` opens the launcher or the dialog; a tab is made only by Connect; × or middle-click closes one; the pill menu has
-  `Close Tab` and `Duplicate Tab` (the same target, auth, key and terminal,
-  connecting at once or asking for the password). **The tab menu** is one menu,
+  `Close Tab` and `Duplicate Tab` (the same target, auth, key and terminal;
+  the original's unlocked key and typed password are reused from memory, never
+  written, so the copy does not ask, and a copy still holds its own so a copy
+  of a copy works; RDP asks again). **The tab menu** is one menu,
   not one per pill (spec 5): `▾` left of the strip opens it for the active tab,
   and a pill's right-click or menu key opens the same menu for that pill's tab
   (whether or not it is active). It has Copy (a selection), Paste (connected),

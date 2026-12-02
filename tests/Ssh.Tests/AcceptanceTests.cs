@@ -5941,28 +5941,16 @@ public sealed partial class AcceptanceTests
 
             await ArrowKeysReachTheShellAsync(app, page);
 
-            // Duplicate tab connects a second tab like the first. The copy has
-            // the same target and auth; a password is never kept, so a
-            // connected tab asks in the status prompt bar (PLAN.md 3.5). Escape
-            // gives up to the form, which still holds the copied fields.
+            // Duplicate tab connects a second tab like the first; the copy
+            // reuses the typed password from memory and does not ask.
             await app.OpenContextMenuAsync(app.Pills()[0]);
             AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
             AppDriver.Click(duplicate);
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
-            await AppDriver.WaitAsync(() => app.IsShown("PromptSecret"), Short, "the duplicated tab's password bar");
-            await app.WaitFocusAsync("PromptSecret", "the duplicated tab's password bar has the focus");
-            Assert.AreEqual($"password for sshtest@{FixtureHost.Address}", app.Text("SecretLabel"));
-            StringAssert.Contains(app.Text("SecretTarget"), FixtureHost.Address);
-            Note(app.FocusDiagnosis());
-        await app.KeyAsync(0x1B);
-            await AppDriver.WaitAsync(() => app.IsShown("TargetField"), Short, "the form after Cancel");
-            Assert.AreEqual(FixtureHost.Address, app.Value("TargetField"));
-            Assert.AreEqual("2222", app.Value("PortField"));
-            Assert.AreEqual("sshtest", app.Value("UserField"));
-            Assert.AreEqual("not connected", app.Text("StatusLine"));
-            app.SetValue("PasswordField", Password);
-            StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
             Term copy = await app.ActiveTerminalAsync();
+            await Task.Delay(500); // negative window: the copy must not ask
+            Assert.IsFalse(copy.Text().Contains("Password:", StringComparison.Ordinal), "the duplicated tab does not ask");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the duplicated tab connects");
             await copy.RunAsync("echo copy-$((1+1))");
             await copy.WaitForAsync("copy-2");
 
@@ -5999,6 +5987,46 @@ public sealed partial class AcceptanceTests
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.HasExited, Short, "the window to close");
         }
+    }
+
+    [TestMethod]
+    public async Task Duplicate_reuses_the_unlocked_key()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("enc", "sshtest", "key", Out("client_ed25519_enc")));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("enc");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Enter passphrase for ssh-fixture:", Short);
+        await term.TypeAsync("fixture-passphrase");
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the original connects");
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
+        AppDriver.Click(duplicate);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
+        Term copy = await app.ActiveTerminalAsync();
+        await Task.Delay(500); // negative window: the copy must not ask
+        Assert.IsFalse(copy.Text().Contains("Enter passphrase", StringComparison.Ordinal), "the copy does not ask for the passphrase");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the copy connects");
+
+        // The copy holds its own unlocked key: a copy of the copy works after
+        // the original has gone.
+        string originalTitle = app.PillTitle(0);
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        Assert.AreEqual($"close {originalTitle}?", await app.WaitConfirmAsync());
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the original closed");
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AutomationElement third = await app.WaitMenuItemAsync("Duplicate Tab", Short);
+        AppDriver.Click(third);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the third tab");
+        Term thirdTerm = await app.ActiveTerminalAsync();
+        await Task.Delay(500); // negative window: the copy of the copy must not ask
+        Assert.IsFalse(thirdTerm.Text().Contains("Enter passphrase", StringComparison.Ordinal), "the copy of the copy does not ask either");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the third tab connects");
     }
 
     /// <summary>
