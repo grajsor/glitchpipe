@@ -1719,9 +1719,24 @@ public sealed partial class AcceptanceTests
         const string sentinel = "ssh-copy-sentinel";
         SetClipboardText(sentinel);
         await gesture();
+        string copied = await WaitCopiedAsync(sentinel, what + " to copy");
+        return copied.Trim();
+    }
+
+    /// <summary>
+    /// Waits until the clipboard holds a copy: text that is neither the
+    /// sentinel the test put there nor empty. The app never copies empty text
+    /// (SessionView.CopyText), so an empty read is a write still in progress
+    /// (build VM run 59), not the copy.
+    /// </summary>
+    private static async Task<string> WaitCopiedAsync(string sentinel, string what)
+    {
         string? copied = null;
-        await AppDriver.WaitAsync(() => (copied = ClipboardText()) is { } text && text != sentinel, Short, what + " to copy");
-        return copied!.Trim();
+        await AppDriver.WaitAsync(
+            () => (copied = ClipboardText()) is { Length: > 0 } text && text != sentinel,
+            Short,
+            what);
+        return copied!;
     }
 
     private static Task<(double X, double Y)> CellAsync(Term page, string needle, int offset) =>
@@ -3795,12 +3810,8 @@ public sealed partial class AcceptanceTests
             AppDriver.Click(await app.WaitMenuItemAsync("Select All", Short));
             await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Select All");
             await app.ChordAsync(0x43, ctrl: true, shift: true);
-            string? copied = null;
-            await AppDriver.WaitAsync(
-                () => (copied = ClipboardText()) is { } text && text != "ssh-select-all-sentinel",
-                Short,
-                "the Select All copy");
-            string all = copied!.TrimEnd();
+            string copied = await WaitCopiedAsync("ssh-select-all-sentinel", "the Select All copy");
+            string all = copied.TrimEnd();
             string lastLine = page.Text().TrimEnd().Split('\n').Last(line => line.Trim().Length > 0).TrimEnd();
             StringAssert.StartsWith(all, first, "the copy starts at the first line the terminal holds");
             StringAssert.Contains(all, "end-42", "the copy reaches the output end");
@@ -3885,11 +3896,10 @@ public sealed partial class AcceptanceTests
 
             (IntPtr menu, _, _) = await TabMenuAsync(app);
             AppDriver.Click(await app.WaitMenuItemAsync("Copy", Short));
-            string? copied = null;
-            await AppDriver.WaitAsync(() => (copied = ClipboardText()) is { } text && text != "ssh-menu-sentinel", Short, "Copy from the menu");
+            string copied = await WaitCopiedAsync("ssh-menu-sentinel", "Copy from the menu");
             Assert.AreEqual(
                 "MenuCopyWord",
-                copied!.Trim(),
+                copied.Trim(),
                 $"clipboard trace:\n{TraceTail(app.TracePath(".clipboard.txt"), 10)}");
             await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Copy");
 
