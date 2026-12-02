@@ -1053,15 +1053,19 @@ public partial class MainWindow : Window
             left = maximum;
         }
 
-        QuestionPopup.HorizontalOffset = Math.Clamp(left, 10, Math.Max(10, maximum));
+        double placed = Math.Clamp(left, 10, Math.Max(10, maximum));
+        bool unchanged = Math.Abs(QuestionPopup.HorizontalOffset - placed) < 0.5;
+        QuestionPopup.HorizontalOffset = placed;
         QuestionPopup.VerticalOffset = Root.RowDefinitions[0].ActualHeight + 4;
 
         // A Relative popup keeps its screen place when the window moves; the
         // same offsets do not make WPF re-position it, so nudge them once.
-        if (Math.Abs(QuestionPopup.HorizontalOffset - left) < 0.5)
+        // Compared with the clamped place: a card pushed in from the right
+        // edge must follow the window too.
+        if (unchanged)
         {
-            QuestionPopup.HorizontalOffset = left + 0.5;
-            QuestionPopup.HorizontalOffset = left;
+            QuestionPopup.HorizontalOffset = placed + 0.5;
+            QuestionPopup.HorizontalOffset = placed;
         }
     }
 

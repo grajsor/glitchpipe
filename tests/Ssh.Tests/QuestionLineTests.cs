@@ -131,6 +131,28 @@ public sealed class QuestionLineTests
     }
 
     [TestMethod]
+    public void Removing_a_tab_leaves_none_of_its_questions_on_screen()
+    {
+        var line = new QuestionLine();
+        object t1 = new();
+        object t2 = new();
+        var a = Question("a", QuestionSource.App, t1);
+        var c = Question("c", QuestionSource.App, t1);
+        var b = Question("b", QuestionSource.App, t2);
+        _ = line.Add(a);
+        _ = line.Add(c);
+        _ = line.Add(b);
+
+        Question[] removed = [.. line.RemoveTab(t1)];
+
+        Assert.AreEqual(2, removed.Length);
+        Assert.AreSame(a, removed[0]);
+        Assert.AreSame(c, removed[1]);
+        Assert.AreSame(b, line.Current, "the removed tab's waiting question does not take the screen");
+        AssertWaiting(line);
+    }
+
+    [TestMethod]
     public void Changed_fires_on_every_change()
     {
         var line = new QuestionLine();

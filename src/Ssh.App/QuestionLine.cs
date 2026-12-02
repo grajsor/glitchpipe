@@ -123,16 +123,14 @@ public sealed class QuestionLine
     public IReadOnlyList<Question> RemoveTab(object tab)
     {
         var removed = new List<Question>();
-        if (Current is not null && ReferenceEquals(Current.Tab, tab))
+        bool currentGoes = Current is not null && ReferenceEquals(Current.Tab, tab);
+        if (currentGoes)
         {
-            removed.Add(Current);
-            Current = _waiting.Count > 0 ? _waiting[0] : null;
-            if (_waiting.Count > 0)
-            {
-                _waiting.RemoveAt(0);
-            }
+            removed.Add(Current!);
         }
 
+        // The waiting ones go before the next is chosen, so a second question
+        // of the same tab never takes the screen.
         for (int index = 0; index < _waiting.Count;)
         {
             if (ReferenceEquals(_waiting[index].Tab, tab))
@@ -143,6 +141,15 @@ public sealed class QuestionLine
             else
             {
                 index++;
+            }
+        }
+
+        if (currentGoes)
+        {
+            Current = _waiting.Count > 0 ? _waiting[0] : null;
+            if (_waiting.Count > 0)
+            {
+                _waiting.RemoveAt(0);
             }
         }
 

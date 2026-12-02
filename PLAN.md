@@ -1418,10 +1418,11 @@ defaults.
   is a 32 DIP row (was 48) with a 26 DIP caption, and the status line a 20 DIP
   row with a 3 DIP top margin (was a 24 DIP row with 4), its buttons on a
   bar-sized class and its find and prompt fields 20 DIP high.
-- **Questions are asked in the app:** deleting a saved session, closing a
-  connected tab and closing the window with connected tabs ask in a **question
-  card**: a small window of its own under the header, never over the tab
-  strip, with the question in `Warn`, an action (`Delete`, `Close`, `Close
+- **Questions are asked in the app:** closing a connected tab, closing the
+  window with connected tabs, a huge paste, a key on a network share and the
+  notices ask in a **question card** (deleting a saved session asks inside the
+  drawer, on its own line): a small window of its own under the header, never over the tab
+  strip, with the question in `Warn`, an action (`Close`, `Close
   All`, `Paste`, `Send`, `OK`) and `Cancel`, the default (Escape too). A tab's
   question hangs under that tab's pill and names it (`close db-2?`), so every
   pill stays visible and a fast double click on the × hits no button: for the
@@ -1430,8 +1431,10 @@ defaults.
   under the caption buttons, so the answer to the window's × is a short move
   away. The card stays until answered (a click elsewhere does not cancel it),
   follows the window when it moves or resizes, and hides while the window is
-  minimized. Questions are asked one at a time: a new one waits its turn
-  rather than replacing the one on screen; while it waits its tab's pill shows
+  minimized. Questions are asked one at a time: a new one never replaces the one on
+  screen. One the user just caused (a close, a paste) opens at once and the
+  one it covers waits first in line, unless that is a shown 2FA prompt; the
+  app's own questions wait at the back; while a question waits, its tab's pill shows
   a small `?` in `Warn`, and the pill whose question is on the card has its
   border in `Warn`. Behind a modal dialog (the connection form, Settings, the
   native host-key prompt) the card hides and questions wait, and an app's

@@ -928,7 +928,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         // No timeout before it is shown: the prompt waits its turn. A tab
         // removed while it waits answers it null, which ends this wait.
-        if (WaitHandle.WaitAny([shown.WaitHandle, answered.WaitHandle]) == 1)
+        // A tab disposed without RemoveTab (the window closing) ends it too.
+        int signalled;
+        while ((signalled = WaitHandle.WaitAny([shown.WaitHandle, answered.WaitHandle], TimeSpan.FromSeconds(1))) == WaitHandle.WaitTimeout)
+        {
+            if (Volatile.Read(ref _disposed))
+            {
+                return null;
+            }
+        }
+
+        if (signalled == 1)
         {
             window.Dispatcher.Invoke(ResumeDialogAfterPrompt);
             return answer;
@@ -3241,7 +3251,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
             else
             {
-                result = MessageBox.Show(text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+                result = owner is null
+                    ? MessageBox.Show(text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
+                    : MessageBox.Show(owner, text, "ssh", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
             }
 
             accepted = result == MessageBoxResult.Yes;
