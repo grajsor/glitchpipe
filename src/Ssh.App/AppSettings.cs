@@ -81,10 +81,10 @@ public sealed record AppSettings
     /// <summary>
     /// Credential targets whose save offer was dismissed with Never. Read
     /// leniently: a missing, null or wrong-typed value is an empty list and
-    /// the rest of the file still loads (PLAN.md 10.3).
+    /// the rest of the file still loads (PLAN.md 2.4).
     /// </summary>
     [JsonConverter(typeof(NeverOfferSaveConverter))]
-    public NeverOfferList NeverOfferSave { get; init; } = NeverOfferList.Empty;
+    public NeverOfferList NeverOfferSave { get; init; } = NeverOfferList.CreateEmpty();
 
     /// <summary>A paste with a line break opens the paste box to edit it first.</summary>
     public bool EditMultiLinePaste { get; init; } = true;
@@ -115,7 +115,8 @@ public sealed record AppSettings
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ssh", "recent.json");
 
     /// <summary>Reads the file into <see cref="Current"/>; a missing or bad file means the defaults.</summary>
-    public static AppSettings Load()    {
+    public static AppSettings Load()
+    {
         try
         {
             if (File.Exists(FilePath) &&
@@ -265,7 +266,7 @@ internal sealed class NeverOfferSaveConverter : JsonConverter<NeverOfferList>
         if (reader.TokenType != JsonTokenType.StartArray)
         {
             reader.Skip();
-            return NeverOfferList.Empty;
+            return NeverOfferList.CreateEmpty();
         }
 
         List<string> targets = [];
@@ -305,7 +306,7 @@ internal sealed class NeverOfferSaveConverter : JsonConverter<NeverOfferList>
 /// </summary>
 public sealed class NeverOfferList : List<string>, IEquatable<NeverOfferList>
 {
-    public static NeverOfferList Empty { get; } = [];
+    public static NeverOfferList CreateEmpty() => new();
 
     public NeverOfferList()
     {
@@ -334,7 +335,8 @@ public sealed class NeverOfferList : List<string>, IEquatable<NeverOfferList>
 }
 
 /// <summary>Every installed font family, for the tab font (any family, PLAN.md 5).</summary>
-public static class InstalledFonts{
+public static class InstalledFonts
+{
     private static readonly Lazy<IReadOnlyList<string>> Installed = new(() => Fonts.SystemFontFamilies
         .Select(family => family.Source)
         .Distinct(StringComparer.OrdinalIgnoreCase)

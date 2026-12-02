@@ -292,6 +292,7 @@ public sealed class AppSettingsTests
             foreach (string json in new[]
             {
                 """{ "neverOfferSave": 5, "rightClickPastes": false }""",
+                """{ "neverOfferSave": null, "rightClickPastes": false }""",
                 """{ "neverOfferSave": [1, null], "rightClickPastes": false }""",
             })
             {

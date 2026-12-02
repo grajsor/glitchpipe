@@ -134,33 +134,34 @@
                                                       ToolTip="kept in Windows Credential Manager, never in a file"
                                                       automation:AutomationProperties.AutomationId="SavePasswordCheck" />
                                         </StackPanel>
-                                        <StackPanel x:Name="PasswordStateRow"
-                                                    Orientation="Horizontal"
-                                                    Margin="0,3,0,0">
-                                            <TextBlock x:Name="PasswordState"
-                                                       Style="{StaticResource Status}"
-                                                       TextTrimming="CharacterEllipsis"
-                                                       VerticalAlignment="Center"
-                                                       automation:AutomationProperties.AutomationId="PasswordState" />
-                                            <Button x:Name="ForgetPasswordButton"
-                                                    Content="Forget saved password"
-                                                    Style="{StaticResource Button.Small}"
-                                                    Margin="8,0,0,0"
-                                                    Visibility="Collapsed"
-                                                    Click="ForgetPasswordButton_Click"
-                                                    automation:AutomationProperties.Name="Forget saved password"
-                                                    automation:AutomationProperties.AutomationId="ForgetPasswordButton" />
-                                            <Button x:Name="AskAgainButton"
-                                                    Content="ask again"
-                                                    Style="{StaticResource Button.Small}"
-                                                    Margin="8,0,0,0"
-                                                    Visibility="Collapsed"
-                                                    Click="AskAgainButton_Click"
-                                                    automation:AutomationProperties.Name="ask again"
-                                                    automation:AutomationProperties.AutomationId="AskAgainButton" />
-                                        </StackPanel>
                                     </StackPanel>
                                 </DockPanel>
+                                <StackPanel x:Name="PasswordStateRow"
+                                            Orientation="Horizontal"
+                                            Margin="144,3,0,0"
+                                            Visibility="Collapsed">
+                                    <TextBlock x:Name="PasswordState"
+                                               Style="{StaticResource Status}"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center"
+                                               automation:AutomationProperties.AutomationId="PasswordState" />
+                                    <Button x:Name="ForgetPasswordButton"
+                                            Content="Forget saved password"
+                                            Style="{StaticResource Button.Small}"
+                                            Margin="8,0,0,0"
+                                            Visibility="Collapsed"
+                                            Click="ForgetPasswordButton_Click"
+                                            automation:AutomationProperties.Name="Forget saved password"
+                                            automation:AutomationProperties.AutomationId="ForgetPasswordButton" />
+                                    <Button x:Name="AskAgainButton"
+                                            Content="ask again"
+                                            Style="{StaticResource Button.Small}"
+                                            Margin="8,0,0,0"
+                                            Visibility="Collapsed"
+                                            Click="AskAgainButton_Click"
+                                            automation:AutomationProperties.Name="ask again"
+                                            automation:AutomationProperties.AutomationId="AskAgainButton" />
+                                </StackPanel>
                                 <DockPanel x:Name="KeyRow" Style="{StaticResource FormRow}">
                                     <TextBlock x:Name="KeyLabel" Text="key" Style="{StaticResource FormLabel}" />
                                     <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">

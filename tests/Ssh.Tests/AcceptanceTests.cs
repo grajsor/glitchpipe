@@ -2772,6 +2772,9 @@ public sealed partial class AcceptanceTests
         await app.EditSavedAsync("pw");
         Assert.AreEqual("never offered", app.Text("PasswordState"));
         Assert.IsTrue(app.IsShown("AskAgainButton"));
+        Rect stateField = app.Find("PasswordField")!.Current.BoundingRectangle;
+        Rect ask = app.Find("AskAgainButton")!.Current.BoundingRectangle;
+        Assert.IsTrue(ask.Right <= stateField.Right + 0.5, "ask again stays in the value column");
 
         app.Invoke("AskAgainButton");
         await AppDriver.WaitAsync(MarkGone, Short, "the mark is gone from settings.json");
@@ -2804,6 +2807,67 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the login");
         await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the offer comes back after ask again");
+    }
+
+    [TestMethod]
+    public async Task A_settings_write_failure_keeps_the_offer_and_the_app()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
+        string blocked = Path.Combine(_directory, "settings-blocked");
+        Directory.CreateDirectory(blocked);
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_SETTINGS"] = blocked });
+        await app.OpenSavedAsync("pw");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:", Short);
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the login");
+        await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the save offer");
+
+        app.Get("SaveOfferNever").SetFocus();
+        app.Invoke("SaveOfferNever");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("settings could not be saved", StringComparison.Ordinal),
+            Short,
+            "the failed settings write is reported");
+        Assert.IsFalse(app.HasExited, "the app is still up after the failed write");
+        Assert.IsTrue(app.IsShown("SaveOfferSave"), "the offer stays because nothing was stored");
+    }
+
+    [TestMethod]
+    public async Task Ask_again_reaches_a_never_mark_from_a_refused_key_session()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(
+            Path.Combine(_directory, "sessions.json"),
+            OneSession("refused", "sshtest", "key", Out("host_ed25519")));
+        string target = $"sshtest@{FixtureHost.Address}:2222";
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("refused");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:", Short);
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password fallback");
+        await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the save offer");
+        app.Invoke("SaveOfferNever");
+        await AppDriver.WaitAsync(() => !app.IsShown("SaveOfferSave"), Short, "the offer after Never");
+        StringAssert.Contains(File.ReadAllText(app.SettingsPath), $"\"{target}\"", "the mark was stored");
+
+        // The saved session is key auth, but its target now carries a never mark.
+        await app.EditSavedAsync("refused");
+        Assert.AreEqual("never offered", app.Text("PasswordState"));
+        Assert.IsTrue(app.IsShown("AskAgainButton"));
+        app.Invoke("AskAgainButton");
+        await AppDriver.WaitAsync(
+            () => !File.ReadAllText(app.SettingsPath).Contains(target, StringComparison.Ordinal),
+            Short,
+            "the mark is gone from settings.json");
+        Assert.AreEqual(string.Empty, app.Text("PasswordState"));
+        Assert.IsFalse(app.IsShown("AskAgainButton"));
     }
 
     [TestMethod]

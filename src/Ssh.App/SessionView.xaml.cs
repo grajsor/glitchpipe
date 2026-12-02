@@ -2998,11 +2998,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 SavedPasswords.Write(target, secret);
             }
         }
-        finally
+        catch (Win32Exception ex)
         {
-            HideSaveOffer();
-            FocusTerminal();
+            ShowMessage($"the password could not be saved: {ex.Message}", "Bad");
+            return;
         }
+
+        HideSaveOffer();
+        FocusTerminal();
     }
 
     private void SaveOfferNotNow_Click(object sender, RoutedEventArgs e)
@@ -3015,7 +3018,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         if (_saveOfferTarget is { Length: > 0 } target)
         {
-            AppSettings.Save(AppSettings.Current.WithNeverOffer(target, true));
+            try
+            {
+                AppSettings.Save(AppSettings.Current.WithNeverOffer(target, true));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                ShowMessage($"settings could not be saved: {ex.Message}", "Bad");
+                return;
+            }
         }
 
         HideSaveOffer();
@@ -3569,26 +3580,34 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         Visibility saveBox = password && !_passphraseMode ? Visibility.Visible : Visibility.Collapsed;
         SavePasswordCheck.Visibility = saveBox;
         PasswordStateRow.Visibility =
-            PasswordState.Text.Length > 0 || ForgetPasswordButton.Visibility == Visibility.Visible ||
-            AskAgainButton.Visibility == Visibility.Visible
-                ? saveBox
+            !_passphraseMode &&
+            (PasswordState.Text.Length > 0 || ForgetPasswordButton.Visibility == Visibility.Visible ||
+             AskAgainButton.Visibility == Visibility.Visible)
+                ? Visibility.Visible
                 : Visibility.Collapsed;
         KeyLabel.Visibility = key ? Visibility.Visible : Visibility.Collapsed;
         KeyRow.Visibility = key ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>
-    /// The password state under the box for a named password session:
+    /// The password state under the row for a named session:
     /// <c>saved · leave empty to use it</c> with Forget, or
-    /// <c>never offered</c> with ask again. Both buttons show when a password
-    /// is saved and the target is also marked never.
+    /// <c>never offered</c> with ask again. Never is independent of the auth
+    /// method, so a mark made by a key session's password fallback still has
+    /// its undo. Both buttons show when a password is saved and the target is
+    /// also marked never.
     /// </summary>
-    private void UpdatePasswordState(SavedSession session)
+    private void UpdatePasswordState(SavedSession session, bool resetSaveChoice = true)
     {
-        bool namedPassword = session.Auth == SavedSessionAuth.Password && session.Name.Length > 0;
-        bool saved = namedPassword && SavedPasswords.Exists(_passwordStateTarget);
-        bool never = namedPassword && AppSettings.Current.NeverOffers(_passwordStateTarget);
-        SavePasswordCheck.IsChecked = saved;
+        bool named = session.Name.Length > 0;
+        bool saved = named && session.Auth == SavedSessionAuth.Password &&
+            SavedPasswords.Exists(_passwordStateTarget);
+        bool never = named && AppSettings.Current.NeverOffers(_passwordStateTarget);
+        if (resetSaveChoice)
+        {
+            SavePasswordCheck.IsChecked = saved;
+        }
+
         PasswordState.Text = saved ? "saved · leave empty to use it" : never ? "never offered" : string.Empty;
         ForgetPasswordButton.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
         AskAgainButton.Visibility = never ? Visibility.Visible : Visibility.Collapsed;
@@ -3598,7 +3617,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         if (_passwordStateTarget.Length > 0)
         {
-            SavedPasswords.Delete(_passwordStateTarget);
+            try
+            {
+                SavedPasswords.Delete(_passwordStateTarget);
+            }
+            catch (Win32Exception ex)
+            {
+                ShowMessage($"the saved password could not be forgotten: {ex.Message}", "Bad");
+                return;
+            }
         }
 
         SavePasswordCheck.IsChecked = false;
@@ -3609,10 +3636,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     {
         if (_passwordStateTarget.Length > 0)
         {
-            AppSettings.Save(AppSettings.Current.WithNeverOffer(_passwordStateTarget, false));
+            try
+            {
+                AppSettings.Save(AppSettings.Current.WithNeverOffer(_passwordStateTarget, false));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                ShowMessage($"settings could not be saved: {ex.Message}", "Bad");
+                return;
+            }
         }
 
-        UpdatePasswordState(_linkedSession ?? new SavedSession());
+        UpdatePasswordState(_linkedSession ?? new SavedSession(), resetSaveChoice: false);
     }
 
     /// <summary>Starts the native terminal; call it while the tab is selected, so a background startup tab can load it.</summary>
