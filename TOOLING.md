@@ -448,7 +448,10 @@ yours is read or written: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_CREDENTIAL_PREFIX` (Credential
 Manager entries are stored as `ssh-test-<folder>:` and deleted when the test's app
 is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent` pipe, or none); `SSH_OPEN_URI` makes a link open append its URI to a file instead of launching a browser.
-The clipboard is snapshotted around the tests that use it.
+The clipboard is snapshotted around the tests that use it. A copy test first
+puts a sentinel on the clipboard and waits for text that is neither that
+sentinel nor empty (`WaitCopiedAsync`): the app never copies empty text, so an
+empty read is a write still in progress (build VM run 59), not the copy.
 
 Modifier chords (`Ctrl+Shift+T`, `Ctrl+Shift+V`, `Ctrl+Shift+PageUp/PageDown`)
 are pressed by `AppDriver.ChordAsync` without OS input: one dedicated thread
