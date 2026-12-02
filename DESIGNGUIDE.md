@@ -581,7 +581,9 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   overflow), `+` and the `▾` tab menu. The four never scroll away.
 - Pills: a title (at most 120 px, shrinking to 40 with the strip), an optional
   activity mark, a badge and a `×`; active `Bg`/`Bright` (joined to the
-  content), others transparent/`Dim`, no borders. The strip scrolls sideways once the titles are at
+  content), others transparent/`Dim`; the pill whose question is on the card
+  has a `Warn` border, and a waiting question shows a small `?` in `Warn`
+  before the title. The strip scrolls sideways once the titles are at
   40 px: the wheel, `‹` `›` (120 px a press, each dimmed to 0.45 at its end but still enabled, so its clicks never fall through to the header's double-click maximize) and a
   selection.
 - A truncated title scrolls on hover: 0.7 s delay, 60 px/s, a 1 s pause at each

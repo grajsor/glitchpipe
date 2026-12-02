@@ -94,11 +94,13 @@ The form's authentication `method` is one of:
   name.
 - **password:** answers the **first hidden prompt of a login**, once across
   every keyboard-interactive request of that login; echoed prompts get an
-  empty answer. Every further hidden prompt is asked in the header:
+  empty answer. Every further hidden prompt is asked in the question card:
   `<tab> asks: <prompt>`, with a hidden answer field, **Send**, the default
   (Enter); Cancel or Escape refuses the method
   (`authentication failed: keyboard-interactive was cancelled`); no answer
-  within 120 s says `authentication failed: no answer within 120 s`. The
+  within 120 s of the card showing it says `authentication failed: no answer
+  within 120 s` (a prompt waiting behind another question has not started its
+  120 s). The
   asked answer is never stored, and a reconnect asks again. If the tab was not
   already in the form, a password or passphrase is asked in the **status
   prompt bar** instead of the whole form: the target stays visible with `Edit
@@ -1429,7 +1431,9 @@ defaults.
   away. The card stays until answered (a click elsewhere does not cancel it),
   follows the window when it moves or resizes, and hides while the window is
   minimized. Questions are asked one at a time: a new one waits its turn
-  rather than replacing the one on screen. Not over the terminal: WPF cannot
+  rather than replacing the one on screen; while it waits its tab's pill shows
+  a small `?` in `Warn`, and the pill whose question is on the card has its
+  border in `Warn`. Not over the terminal: WPF cannot
   draw on the native window, but the card is a `Popup` window of its own; the
   terminal never resizes for a question.
 - **The one exception** is the unknown host-key prompt: a native dialog with

@@ -333,10 +333,15 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>The first text in a pill: its title (the badge's text comes after it).</summary>
+    /// <summary>
+    /// The title text in a pill. It is looked up by its automation id: the
+    /// pill's question mark is a TextBlock too and comes before the title, and
+    /// a collapsed, empty-width "title" would keep the strip relayouting.
+    /// </summary>
     private static TextBlock? FirstText(DependencyObject parent)
     {
-        if (parent is TextBlock text)
+        if (parent is TextBlock text &&
+            AutomationProperties.GetAutomationId(text) == "TabTitleText")
         {
             return text;
         }
@@ -892,6 +897,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void ShowCurrentQuestion()
     {
+        UpdatePillQuestions();
         Question? current = _questions.Current;
         if (current is null)
         {
@@ -937,6 +943,24 @@ public partial class MainWindow : Window
             current.OnShown?.Invoke();
         }
     }
+
+    /// <summary>Each pill's question state: open for the card's question, waiting for the rest of the line.</summary>
+    private void UpdatePillQuestions()
+    {
+        Question? current = _questions.Current;
+        foreach (TabInfo info in TabInfos)
+        {
+            string state = current is not null && ReferenceEquals(current.Tab, info.View)
+                ? "question open"
+                : _questions.Waiting.Any(waiting => ReferenceEquals(waiting.Tab, info.View))
+                    ? "question waiting"
+                    : string.Empty;
+            info.View.PillQuestion = state;
+        }
+    }
+
+    /// <summary>The card's own keys: Escape and the app's chords work while it has the keyboard.</summary>
+    private void QuestionCard_PreviewKeyDown(object sender, KeyEventArgs e) => HandleAppKey(e);
 
     /// <summary>
     /// Places the card: its top 4 DIP below the header, its left at the asking

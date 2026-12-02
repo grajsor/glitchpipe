@@ -6839,6 +6839,72 @@ public sealed partial class AcceptanceTests
         return new Rect(controls.Left - 10, controls.Top - 10, controls.Width + 20, controls.Height + 20);
     }
 
+    /// <summary>
+    /// Two questions wait their turn: the first stays on the card and its pill
+    /// says question open; the second opens at once (the user's own action),
+    /// the first goes back in line and its pill says question waiting with a
+    /// `?` mark; answering the second brings the first back, and the same
+    /// question asked twice does not queue. Needs the fixture.
+    /// </summary>
+    [TestMethod]
+    public async Task Questions_wait_their_turn()
+    {
+        // Distinct titles: the two questions are otherwise the same text and
+        // "the first question comes back" could not tell them apart.
+        object Session(string name) => new
+        {
+            name,
+            folder = "",
+            host = FixtureHost.Address,
+            port = 2222,
+            user = "sshtest",
+            auth = "key",
+            keyPath = Out("client_ed25519"),
+            terminal = "xterm-256color",
+        };
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new[] { Session("tab-one"), Session("tab-two"), Session("tab-three") },
+        }));
+        await using AppDriver app = await StartAsync(args: ["tab-one", "tab-two", "tab-three"]);
+        app.Resize(900, 520);
+        await AppDriver.WaitAsync(
+            () => app.Pills() is { Length: 3 } pills &&
+                pills.All(pill => pill.Current.ItemStatus is "on" or "off" or "off · new output" && HasActivityMark(pill)),
+            TimeSpan.FromSeconds(20),
+            "three connected tabs");
+
+        string firstTitle = app.PillTitle(0);
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        Assert.AreEqual($"close {firstTitle}?", await app.WaitConfirmAsync());
+        Assert.AreEqual("question open", PillHelpText(app, 0), "the first tab's question is on the card");
+
+        AppDriver.Click(app.Pills()[1]);
+        await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus == "on", Short, "the second tab selected");
+        string secondTitle = app.PillTitle(1);
+        await app.ChordAsync(0x57, ctrl: true, shift: true);
+        await AppDriver.WaitAsync(() => app.Text("ConfirmText") == $"close {secondTitle}?", Short, "the second question on the card");
+
+        Assert.AreEqual("question waiting", PillHelpText(app, 0), "the first tab shows its waiting question");
+        Assert.IsTrue(app.IsShown("TabQuestionMark"), "the waiting mark is on a pill");
+        Assert.AreEqual("question open", PillHelpText(app, 1));
+
+        // The same question again must not queue a second copy.
+        await app.ChordAsync(0x57, ctrl: true, shift: true);
+        await Task.Delay(500); // negative window: no second copy may join the line
+        app.ConfirmCancel();
+        await AppDriver.WaitAsync(() => app.Text("ConfirmText") == $"close {firstTitle}?", Short, "the first question comes back");
+
+        app.ConfirmCancel();
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the card gone");
+        Assert.AreEqual(3, app.Pills().Length, "Cancel keeps the tabs");
+        Assert.IsTrue(app.Pills().All(pill => pill.Current.HelpText.Length == 0), "no question state is left on a pill");
+    }
+
+    /// <summary>The pill's HelpText, which carries its question state.</summary>
+    private static string PillHelpText(AppDriver app, int index) => app.Pills()[index].Current.HelpText;
+
     private static async Task ActivePillOnScreenAsync(AppDriver app, int pills, int index = -1)
     {
         AutomationElement plus = app.Get("NewTabButton");

@@ -92,6 +92,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private Brush _badgeBrush = Brushes.Gray;
     private bool _hasBadge;
     private bool _hasActivity;
+    private bool _showsQuestionMark;
+    private string _pillQuestion = string.Empty;
     private bool _isActive;
     private string _stateWord = string.Empty;
     private string _announcedState = string.Empty;
@@ -883,8 +885,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void SecretEdit_Click(object sender, RoutedEventArgs e) => CancelBarSecret();
 
     /// <summary>
-    /// A further hidden prompt is asked in the header; the SSH thread waits,
-    /// the UI thread never does. Cancel/Escape returns null; 120 s times out.
+    /// A further hidden prompt is asked in the question card; the SSH thread
+    /// waits, the UI thread never does. Its 120 s starts when the card shows
+    /// it, not when it is asked (it may wait its turn behind another
+    /// question). Cancel/Escape returns null.
     /// </summary>
     private string? AskKeyboardPrompt(string prompt)
     {
@@ -906,6 +910,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         string? answer = null;
         using var answered = new ManualResetEventSlim();
+        using var shown = new ManualResetEventSlim();
         void Receive(string? text)
         {
             answer = text;
@@ -914,11 +919,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         try
         {
-            window.Dispatcher.Invoke(() => window.AskKeyboard(this, prompt, Receive, () => { }));
+            window.Dispatcher.Invoke(() => window.AskKeyboard(this, prompt, Receive, shown.Set));
         }
         catch (InvalidOperationException)
         {
             return null; // the window closed before it could ask
+        }
+
+        // No timeout before it is shown: the prompt waits its turn. A tab
+        // removed while it waits answers it null, which ends this wait.
+        if (WaitHandle.WaitAny([shown.WaitHandle, answered.WaitHandle]) == 1)
+        {
+            window.Dispatcher.Invoke(ResumeDialogAfterPrompt);
+            return answer;
         }
 
         if (!answered.Wait(TimeSpan.FromSeconds(120)))
@@ -974,6 +987,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     /// <summary>The mark is for a connected SSH tab; RDP and every other state show their word.</summary>
     public bool ShowsActivityMark => _connected && _rdpView is null;
+
+    /// <summary>
+    /// This tab's question state (PLAN.md 7): "" when none, "question open"
+    /// when its question is on the card, "question waiting" when another
+    /// question is on screen first.
+    /// </summary>
+    public string PillQuestion
+    {
+        get => _pillQuestion;
+        set
+        {
+            if (Set(ref _pillQuestion, value))
+            {
+                ShowsQuestionMark = value == "question waiting";
+            }
+        }
+    }
+
+    /// <summary>True while this tab's question waits behind the one on screen.</summary>
+    public bool ShowsQuestionMark
+    {
+        get => _showsQuestionMark;
+        private set => Set(ref _showsQuestionMark, value);
+    }
 
     /// <summary>The pill's UI Automation status (PLAN.md 7): on/off, a state word, then new output.</summary>
     public string PillStatus
@@ -1065,12 +1102,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return Task.FromResult(false);
         }
 
+        SuspendDialogForPrompt();
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Done(bool opened)
+        {
+            ResumeDialogAfterPrompt();
+            answer.TrySetResult(opened);
+        }
+
         window.Ask(
             $"{TabTitle}: the key is on a network share ({path}) · open it?",
             "Open",
-            () => answer.TrySetResult(true),
-            () => answer.TrySetResult(false),
+            () => Done(true),
+            () => Done(false),
             near: this,
             source: QuestionSource.App);
         return answer.Task;
