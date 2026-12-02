@@ -1464,7 +1464,7 @@ index 0000000..58286ac
 +    }
 +}
 diff --git a/src/Renci.SshNet/Session.cs b/src/Renci.SshNet/Session.cs
-index ac548b2..458715b 100644
+index ac548b2..b3b0ebd 100644
 --- a/src/Renci.SshNet/Session.cs
 +++ b/src/Renci.SshNet/Session.cs
 @@ -402,6 +402,11 @@ public string ClientVersion
@@ -1479,6 +1479,24 @@ index ac548b2..458715b 100644
          /// <summary>
          /// Occurs when <see cref="KeyExchangeDhGroupExchangeGroup"/> message is received from the server.
          /// </summary>
+@@ -610,7 +615,7 @@ public void Connect()
+                 _ = ThreadAbstraction.ExecuteThreadLongRunning(MessageListener);
+ 
+                 // Wait for key exchange to be completed
+-                WaitOnHandle(_keyExchangeCompletedWaitHandle.WaitHandle);
++                WaitForKeyExchange();
+ 
+                 // If sessionId is not set then its not connected
+                 if (SessionId is null)
+@@ -735,7 +740,7 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
+                 _ = ThreadAbstraction.ExecuteThreadLongRunning(MessageListener);
+ 
+                 // Wait for key exchange to be completed
+-                WaitOnHandle(_keyExchangeCompletedWaitHandle.WaitHandle);
++                WaitForKeyExchange();
+ 
+                 // If sessionId is not set then its not connected
+                 if (SessionId is null)
 @@ -1665,6 +1670,11 @@ internal void OnUserAuthenticationPublicKeyReceived(PublicKeyMessage message)
              UserAuthenticationPublicKeyReceived?.Invoke(this, new MessageEventArgs<PublicKeyMessage>(message));
          }
@@ -1491,7 +1509,58 @@ index ac548b2..458715b 100644
          /// <summary>
          /// Called when <see cref="GlobalRequestMessage"/> message received.
          /// </summary>
-@@ -2184,6 +2194,29 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
+@@ -1796,7 +1806,49 @@ internal void OnChannelFailureReceived(ChannelFailureMessage message)
+ 
+         private void KeyExchange_HostKeyReceived(object sender, HostKeyEventArgs e)
+         {
+-            HostKeyReceived?.Invoke(this, e);
++            // fkshh: the user's answer to a host-key question does not count
++            // against the key exchange's timeout (see WaitForKeyExchange).
++            _askingHostKey = true;
++            try
++            {
++                HostKeyReceived?.Invoke(this, e);
++            }
++            finally
++            {
++                _hostKeyAnsweredAt = Environment.TickCount64;
++                _askingHostKey = false;
++            }
++        }
++
++        private volatile bool _askingHostKey;
++        private long _hostKeyAnsweredAt = long.MinValue;
++
++        /// <summary>
++        /// Waits for the key exchange like <see cref="WaitOnHandle(WaitHandle)"/>,
++        /// but a timeout while the host key is being asked about, or within one
++        /// timeout of its answer, waits again: a person answering is not a
++        /// silent server.
++        /// </summary>
++        private void WaitForKeyExchange()
++        {
++            while (true)
++            {
++                try
++                {
++                    WaitOnHandle(_keyExchangeCompletedWaitHandle.WaitHandle);
++                    return;
++                }
++                catch (SshOperationTimeoutException)
++                {
++                    var answeredAt = Interlocked.Read(ref _hostKeyAnsweredAt);
++                    var recentlyAnswered = answeredAt != long.MinValue &&
++                        Environment.TickCount64 - answeredAt < (long)ConnectionInfo.Timeout.TotalMilliseconds;
++                    if (!_askingHostKey && !recentlyAnswered)
++                    {
++                        throw;
++                    }
++                }
++            }
+         }
+ 
+         /// <summary>
+@@ -2184,6 +2236,29 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
              return new ChannelDirectTcpip(this, NextChannelNumber, InitialLocalWindowSize, LocalChannelDataPacketSize);
          }
  
@@ -1645,14 +1714,14 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/version.json b/version.json
-index 47fd8a1..ecdd63a 100644
+index 47fd8a1..6a65e44 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.6",
++  "version": "2026.0.1-fkshh.7",
    "assemblyVersion": {
      "precision": "revision"
    },

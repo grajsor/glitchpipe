@@ -370,13 +370,6 @@
                                MaxWidth="560"
                                automation:AutomationProperties.AutomationId="ConfirmText"
                                automation:AutomationProperties.LiveSetting="Polite" />
-                    <PasswordBox x:Name="ConfirmAnswer"
-                                 Width="150"
-                                 Margin="8,0,0,0"
-                                 VerticalAlignment="Center"
-                                 Visibility="Collapsed"
-                                 automation:AutomationProperties.Name="Answer"
-                                 automation:AutomationProperties.AutomationId="ConfirmAnswer" />
                     <Button x:Name="ConfirmYesButton"
                             Style="{StaticResource Button.Small}"
                             Margin="8,0,0,0"

@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 179 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 196, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 180 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 197, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -49,10 +49,10 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Item | Test |
 |---|---|
 | ed25519, ecdsa and rsa keys reach a shell; the status line shows `mlkem768x25519-sha256 · <cipher> · ssh-ed25519 SHA256:… · cols×rows` | **R** `Host_key_prompt_and_every_key_type` |
-| The first connection asks with **No** as the default; No → `host key for [127.0.0.1]:2222 was not trusted`, nothing appended; later connections and new tabs don't ask; one `[127.0.0.1]:2222` line | **R** same |
+| The first connection asks in the terminal: `The authenticity of host '[127.0.0.1]:2222' can't be established.`, `ED25519 key fingerprint is SHA256:`, `Accept and save? (y/n):`; empty and `maybe` ask again; `n` → `host key for [127.0.0.1]:2222 was not trusted`, nothing appended; `yes` accepts and later connections and new tabs don't ask; one `[127.0.0.1]:2222` line | **R** same |
 | A changed key fails with both fingerprints and no prompt | **R** `Changed_key_and_legacy_server_fail_inline_without_a_prompt` |
 | A legacy-only server fails before auth: `no common key exchange: server offers only …` | **R** same |
-| A new key type for a known host is announced as such, **No** default, nothing appended | **R** `A_new_key_type_for_a_known_host_is_announced_with_no_as_default` |
+| A new key type for a known host is announced in the terminal with today's text, an empty answer asks again, **n** declines, and nothing is appended | **R** `A_new_key_type_for_a_known_host_is_announced_with_no_as_default` |
 | Key types known_hosts holds are negotiated first; `@revoked` wins (including a tab-separated marker); hashed and wildcard lines match; two parallel first connects write one line | `LiveTests` (`A_tab_separated_revoked_key_fails_hard`), `KnownHostsTests` (`Parallel_appends_write_one_line`) |
 | Only allow-listed algorithms are offered; compression only when asked; user keys never sign with SHA-1 | `AllowListTests`, `LiveTests.An_rsa_key_never_offers_sha1` |
 | The terminal binaries the app ships are exactly the committed build of microsoft/terminal (`external/terminal/bin/SHA256SUMS`), and the patch's four exports are there | `TerminalBridgeTests.Terminal_binaries_are_our_own_build` |
@@ -70,7 +70,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A lost typed-password session asks for the password to reconnect in its terminal and keeps its old output | `Five_tabs_and_a_server_going_away` (rewritten) |
 | A closed port fails before any question: no `Password:` before the server answers, the ended tab offers Reconnect, and a later form Connect says `password is empty` with no login attempt | `A_closed_port_asks_no_password` |
 | Password on 2222 and keyboard-interactive on 2223; a wrong one → `authentication failed: the server refused the password`, pill `failed` | **R** `Password_keyboard_interactive_and_wrong_passwords` |
-| The password answers the first hidden prompt once; the second is asked in the header (`asks: Verification code:`), a wrong/cancelled answer fails with the exact text, and a reconnect asks again | `A_second_hidden_prompt_is_asked_in_the_header`, `LiveTests.Two_hidden_prompts_send_the_password_once_and_ask_the_code`, `LiveTests.A_cancelled_second_prompt_fails_the_login`, `KeyboardInteractiveTests` |
+| The password answers the first hidden prompt once; the second is asked in the terminal (`Verification code:`), the code is not in the scrollback, no card asks for it, Escape fails with the exact cancelled text, a reconnect asks again, and no answer ends the tab with the seam's seconds in `no answer within … s` | `A_second_hidden_prompt_is_asked_in_the_terminal`, `A_2fa_prompt_waits_and_times_out_in_the_terminal`, `LiveTests.Two_hidden_prompts_send_the_password_once_and_ask_the_code`, `LiveTests.A_cancelled_second_prompt_fails_the_login`, `KeyboardInteractiveTests` |
 | `default` offers the unencrypted `id_*` keys together, asks for the first encrypted one, names every refused key, and says when there are none | `LiveTests` (`Default_key_…`, `Refused_default_keys_are_all_named`) |
 | A certificate beside the key logs in a key that is not in authorized_keys (ed25519, and RSA with `rsa-sha2-512-cert-v01`); one for another principal is refused; one for another key is named | `LiveTests` (`A_certificate_next_to_the_key_logs_in`, `A_certificate_for_another_principal_is_refused`, `A_certificate_for_another_key_is_named`) |
 | Agent keys log in: ed25519, RSA signing with `rsa-sha2-512`, and a certificate the agent holds; no agent, an empty agent and refused keys each say so; a pipe that accepts but never answers says `the SSH agent did not answer within N s` | `LiveTests` (`Agent_keys_log_in_and_sign_with_sha2`, `No_agent_an_empty_one_and_refused_keys_say_so`), `AgentTimeoutTests.A_pipe_that_never_answers_times_out`, with `TestAgent` |
@@ -202,7 +202,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A resize or disconnect description asked of an RDP control that was never created returns its fallback instead of throwing | `RdpControlTests.A_control_that_is_not_created_does_not_throw_from_resize_or_describe` |
 | An RDP tab fits the tab: the status size is even, at least 200 and matches the remote display; a resize changes both; it shows no activity mark; closing it, the only tab, asks and leaves the empty state, the app up | `Rdp_opens_a_saved_session_and_fits_the_tab` |
 | A window resized while an RDP tab is still connecting (the certificate question is up) is fitted once the desktop connects, in place, and the remote display matches | `Rdp_a_resize_while_connecting_is_fitted_once_connected` |
-| An RDP tab through an SSH jump: the jump's host key is asked first, then the certificate; the status ends `via modern (:port)`; closing the tab closes the tunnel | `Rdp_through_an_ssh_session` |
+| An RDP tab through an SSH jump: the jump's host key is checked first (the native box if unknown), then the certificate; the status ends `via modern (:port)`; closing the tab closes the tunnel | `Rdp_through_an_ssh_session` |
 | An RDP jump that is not an SSH session is refused; a password jump with no saved password is named | `An_rdp_jump_must_be_a_saved_ssh_session_with_a_password` |
 | A dropped RDP connection either comes back at `connected · rdp · …` or ends `failed` within the control's budget; it never stays on `reconnecting`, and the app stays up | **R** `Rdp_a_dropped_connection_never_hangs_on_reconnecting` |
 | A remote log-off ends the RDP tab `closed` (grey message), not `failed`, and the terminal stays with Reconnect / Edit Session… | `Rdp_a_remote_log_off_closes_the_tab_quietly` |
@@ -335,7 +335,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **A double-click on `‹` or `›` at its end** (a small window, many tabs): the window does not maximize. Posted clicks do not reach WPF's buttons, so this is checked by hand; the test checks the arrow stays enabled.
 - [ ] **+ twice fast** (about 0.2 s apart) with saved sessions: the drawer stays open against the window's left edge, never halfway across the window. A posted press does not reproduce the old fault (a reopen during the slide-out), so this is checked by hand.
 - [ ] **Double-click a pill's × fast:** the question opens, the tab stays, the window does not maximize; a moment later Cancel and Close work.
-- [ ] **An unknown host key's dialog up while another tab asks:** the question opens after the dialog is answered.
+- [ ] **An RDP jump host's unknown key up while another tab asks:** the question opens after the dialog is answered.
 - [ ] **Paste a password at `Password:`** (a password manager): the whole line is taken, Enter submits it, it logs on, and nothing of it is shown in the terminal.
 - [ ] **A real host of yours,** key or password: the first connection asks
       with its fingerprint and appends one line; a host known under another

@@ -30,9 +30,12 @@ to this file first.
 ### 2.1 Host keys
 
 - Verified against OpenSSH `known_hosts` before any authentication.
-- An unknown key asks, in a native dialog with **No** as the default. It names
-  the key type and SHA256 fingerprint, and says so when the host is known but
-  with other key types.
+- An unknown key asks in the tab's terminal, as OpenSSH does: it names the key
+  type and SHA256 fingerprint (and says so when the host is known but with
+  other key types), then `Accept and save? (y/n): `. `y`/`yes` accepts,
+  `n`/`no` declines, anything else asks again, and Escape or Ctrl+C declines.
+  An RDP tab's jump-host question stays a native dialog with **No** as the
+  default until stage 4.
 - A changed key is a hard failure with no override.
 - Key types `known_hosts` already holds for a host are asked for first.
 - `@revoked` (including patterns) always wins; `@cert-authority` is ignored.
@@ -108,14 +111,14 @@ The form's authentication `method` is one of:
   or Ctrl+C at a question prints `^C` and ends the tab the same way. The
   asked password is never stored, and a reconnect asks again. The
   keyboard-interactive fallback answers its first hidden prompt with the same
-  password; every further hidden prompt is asked in the question card:
-  `<tab> asks: <prompt>`, with a hidden answer field, **Send**, the default
-  (Enter); Cancel or Escape refuses the method
+  password; every further prompt is asked in the terminal, echoed ones showing
+  what is typed and hidden ones nothing, and the server's instruction text is
+  printed above them as plain text. Cancel or Escape refuses the method
   (`authentication failed: keyboard-interactive was cancelled`); no answer
-  within 120 s of the card showing it says `authentication failed: no answer
-  within 120 s` (a prompt waiting behind another question has not started its
-  120 s). The connection dialog keeps every question when Connect was pressed
-  there. A proxy password is asked in the terminal before the login lines
+  within 120 s of printing it says `authentication failed: no answer within
+  120 s`. A connect from the connection dialog asks in the terminal too: the
+  dialog steps aside and comes back after the question. A proxy password is
+  asked in the terminal before the login lines
   (`Password for proxy <user>@<proxy>: `, hidden), or stays in the form when
   Connect was pressed there.
 - **kerberos:** `gssapi-with-mic` (RFC 4462 section 3) with the Kerberos V5
@@ -433,8 +436,9 @@ without that preparation fails after 15 s with `terminal could not start` (measu
 2026-11-30 on master and the build VM: both background key tabs of a startup
 set ended `terminal could not start: The operation has timed out.`). A tab that needs the user (no saved password, a
 passphrase, an unknown host key, `login as`) asks in its terminal and waits; the
-others carry on. An unknown host key is still a modal message box, so those
-questions come one at a time. With none, the launcher drawer opens when saved
+others carry on. An unknown SSH host key is asked in that tab's terminal; an
+RDP tab's jump host still uses a modal message box, so those questions come one
+at a time. With none, the launcher drawer opens when saved
 sessions exist (else the connection dialog over the empty state). **With
 positional targets on the command line, the startup sessions are skipped**
 (3.1).
@@ -508,8 +512,9 @@ target, never the tunnel's `127.0.0.1` port.
   message says which (`jump host hop needs a saved password (or key or
   kerberos auth)`, `jump host hop: its key … is encrypted, and a jump host
   cannot ask for the passphrase`). Unknown host keys still ask, one question
-  per host. A jump host has no window to ask in: a further hidden
-  keyboard-interactive prompt there fails with
+  per host, in the tab's terminal (an RDP tab's jump host keeps the native
+  box). The jump host's own auth has no keyboard-interactive asker: a further
+  hidden prompt there fails with
   `keyboard-interactive needs an answer only the window can ask`.
 - **Messages name the hop:** `jump host hop: authentication failed: …` (not
   retried), `jump host hop could not reach [db]:22: …` (retried, like an
@@ -1374,9 +1379,7 @@ defaults.
   remembers the keyboard's owner when it appears; Yes, Cancel and a notice's
   action give it back, unless the action itself focused a field. The drawer's
   questions return to the tree and the acted-on row, or the next row after a
-  delete. A keyboard-interactive question adds a hidden answer field to the
-  header bar, focused when shown, with **Send** the default (Enter); Cancel
-  or Escape refuses; its answer is dropped as soon as it is handed to the login. A pill can be
+  delete. A pill can be
   dragged along the strip to reorder the tabs: it follows the pointer and the
   others slide aside (150 ms, none with Windows' animations off); dropping it
   moves the tab, so `Ctrl+Tab`, `Alt+1…9` and closing go by the new order. A
@@ -1437,7 +1440,7 @@ defaults.
   notices ask in a **question card** (deleting a saved session asks inside the
   drawer, on its own line): a small window of its own under the header, never over the tab
   strip, with the question in `Warn`, an action (`Close`, `Close
-  All`, `Paste`, `Send`, `OK`) and `Cancel`, the default (Escape too). A tab's
+  All`, `Paste`, `OK`) and `Cancel`, the default (Escape too). A tab's
   question hangs under that tab's pill and names it (`close db-2?`), so every
   pill stays visible and a fast double click on the × hits no button: for the
   system double-click time after the card appears, it ignores mouse presses;
@@ -1447,18 +1450,18 @@ defaults.
   follows the window when it moves or resizes, and hides while the window is
   minimized. Questions are asked one at a time: a new one never replaces the one on
   screen. One the user just caused (a close, a paste) opens at once and the
-  one it covers waits first in line, unless that is a shown 2FA prompt; the
+  one it covers waits first in line; the
   app's own questions wait at the back; while a question waits, its tab's pill shows
   a small `?` in `Warn`, and the pill whose question is on the card has its
-  border in `Warn`. Behind a modal dialog (the connection form, Settings, the
-  native host-key prompt) the card hides and questions wait, and an app's
+  border in `Warn`. Behind a modal dialog (the connection form, Settings, an
+  RDP jump host's native host-key prompt) the card hides and questions wait, and an app's
   question also waits while one of the app's own overlays (the drawer, the
   Forwards card, an import/export sheet) has the keyboard; the card sits above
   those overlays. Not over the terminal: WPF cannot
   draw on the native window, but the card is a `Popup` window of its own; the
   terminal never resizes for a question.
-- **The one exception** is the unknown host-key prompt: a native dialog with
-  **No** as the default. It is a security decision and must not be missed.
+- **The one exception** is an RDP tab's unknown jump-host key: a native dialog
+  with **No** as the default. It is a security decision and must not be missed.
 
 The tab strip relayouts on add, remove, move, resize, a title change and a
 tab-font setting, coalesced to one loaded-priority pass; it does not use

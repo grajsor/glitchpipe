@@ -333,9 +333,10 @@ native-dialog tests. Tests only see public types: there is no
 
 An acceptance test starts with the fixture's host keys trusted for ports
 2222-2225 (`AcceptanceTests.StartAsync` writes them into the test's
-`known_hosts` when the test has not written its own), so the native host-key
-prompt and its 200 ms wait do not slow every connect down. The tests about the
-question pass `trustFixtureHost: false` and drive the prompt themselves
+`known_hosts` when the test has not written its own), so the host-key question
+(and an RDP jump host's native box) does not slow every connect down. The tests
+about the question pass `trustFixtureHost: false` and drive the terminal
+question themselves
 (`Host_key_prompt_and_every_key_type`,
 `A_new_key_type_for_a_known_host_is_announced_with_no_as_default`,
 `A_jump_host_is_another_saved_session`, `Five_tabs_and_a_server_going_away`).
@@ -532,6 +533,7 @@ code can already read or replace those files.
 
 | Variable | Effect |
 |---|---|
+| `SSH_LOGIN_PROMPT_SECONDS` | how long a keyboard-interactive prompt waits for an answer in the terminal, in seconds (default 120; the timeout test uses 3) |
 | `SSH_ACCEPTANCE=1`, `SSH_ACCEPTANCE_EXE` | run the UI tests, against that exe |
 | `SSH_ACCEPTANCE_UIA=1`, `SSH_ACCEPTANCE_UIA_FILE` | count UI Automation queries, `GetText` calls and characters; write the totals to that file at assembly cleanup |
 | `SSH_ACCEPTANCE_TIME=1`, `SSH_ACCEPTANCE_TIME_FILE` | count app starts, waits, terminal waits, connects and posted-input delays; write the totals to that file at assembly cleanup |

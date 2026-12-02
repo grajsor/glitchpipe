@@ -885,85 +885,55 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void SecretEdit_Click(object sender, RoutedEventArgs e) => CancelBarSecret();
 
     /// <summary>
-    /// A further hidden prompt is asked in the question card; the SSH thread
-    /// waits, the UI thread never does. Its 120 s starts when the card shows
-    /// it, not when it is asked (it may wait its turn behind another
-    /// question). Cancel/Escape returns null.
+    /// A keyboard-interactive question in this tab's terminal: the connection
+    /// dialog steps aside, the terminal takes the keyboard when this tab is
+    /// active, and the question's own timer ends it. A timer timeout is a
+    /// <see cref="TimeoutException"/>; Cancel/Escape returns null.
     /// </summary>
-    private string? AskKeyboardPrompt(string prompt)
+    private string? AskTimed(string text, bool hidden, CancellationToken connectToken)
     {
+        string question = text.EndsWith(' ') ? text : text + " ";
         SuspendDialogForPrompt();
-        MainWindow? window;
+        FocusTerminalOnUi();
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(connectToken);
+        timer.CancelAfter(TimeSpan.FromSeconds(LoginPrompt.TimeoutSeconds));
         try
         {
-            (window, _) = Dispatcher.Invoke(() => (Window.GetWindow(this) as MainWindow, TabTitle));
-        }
-        catch (InvalidOperationException)
-        {
-            return null;
-        }
-
-        if (window is null)
-        {
-            return null;
-        }
-
-        string? answer = null;
-        using var answered = new ManualResetEventSlim();
-        using var shown = new ManualResetEventSlim();
-        void Receive(string? text)
-        {
-            answer = text;
-            answered.Set();
-        }
-
-        try
-        {
-            window.Dispatcher.Invoke(() => window.AskKeyboard(this, prompt, Receive, shown.Set));
-        }
-        catch (InvalidOperationException)
-        {
-            return null; // the window closed before it could ask
-        }
-
-        // No timeout before it is shown: the prompt waits its turn. A tab
-        // removed while it waits answers it null, which ends this wait.
-        // A tab disposed without RemoveTab (the window closing) ends it too.
-        int signalled;
-        while ((signalled = WaitHandle.WaitAny([shown.WaitHandle, answered.WaitHandle], TimeSpan.FromSeconds(1))) == WaitHandle.WaitTimeout)
-        {
-            if (Volatile.Read(ref _disposed))
+            string? answer = AskLogin(question, hidden, timer.Token);
+            if (answer is null && timer.IsCancellationRequested && !connectToken.IsCancellationRequested)
             {
-                return null;
+                throw new TimeoutException();
             }
-        }
 
-        if (signalled == 1)
-        {
-            window.Dispatcher.Invoke(ResumeDialogAfterPrompt);
             return answer;
         }
-
-        if (!answered.Wait(TimeSpan.FromSeconds(120)))
+        finally
         {
-            try
-            {
-                window.Dispatcher.Invoke(() =>
-                {
-                    ResumeDialogAfterPrompt();
-                    window.CancelKeyboardQuestion(this);
-                });
-            }
-            catch (InvalidOperationException)
-            {
-                // already closing
-            }
+            ResumeDialogAfterPrompt();
+        }
+    }
 
-            throw new TimeoutException();
+    private void FocusTerminalOnUi()
+    {
+        if (_disposed)
+        {
+            return;
         }
 
-        window.Dispatcher.Invoke(ResumeDialogAfterPrompt);
-        return answer;
+        if (Dispatcher.CheckAccess())
+        {
+            FocusTerminal();
+            return;
+        }
+
+        try
+        {
+            Dispatcher.Invoke(FocusTerminal);
+        }
+        catch (TaskCanceledException)
+        {
+            // The window is closing.
+        }
     }
 
     /// <summary>A command-line target that cannot be used shows in this tab's form.</summary>
@@ -2561,8 +2531,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             };
         }
 
-        auth.AskKeyboardPrompt = AskKeyboardPrompt;
-
         if (auth.Kind == AuthKind.Key && auth.KeyPath.Length > 0)        {
             PathKind kind = PathKinds.Of(auth.KeyPath);
             if (kind == PathKind.Device)
@@ -2585,6 +2553,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _connectCancel?.Dispose();
         _connectCancel = new CancellationTokenSource();
         CancellationToken cancellationToken = _connectCancel.Token;
+
+        // Every SSH connect asks the server's keyboard-interactive prompts in
+        // this tab's terminal, whether the form or the drawer started it.
+        auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
+        auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
+        auth.ShowLoginText = text => _bridge.Show(text.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n");
 
         ShowTerminalSurface();
         SetConnecting(true);
@@ -2741,7 +2715,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 _columns,
                 _rows,
                 KnownHostsPath,
-                AskHostKey,
+                AskHostKeyInTerminal,
                 terminal: _terminalType,
                 options: options,
                 cancellationToken: cancellationToken);
@@ -2796,10 +2770,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
 
             if (!_connectFromForm && (auth.Kind == AuthKind.Password || passwordAsked) &&
-                ex.Message.StartsWith("authentication failed", StringComparison.Ordinal))
+                ex.Message.StartsWith("authentication failed", StringComparison.Ordinal) &&
+                !ex.Message.Contains("no answer within", StringComparison.Ordinal))
             {
                 // Three refused passwords (or the server's own limit) end the
-                // tab, including a refused key's password fallback.
+                // tab, including a refused key's password fallback. A question
+                // that timed out keeps its own message on the status line.
                 ShowEnded("login failed", "failed", BadBrush);
                 return false;
             }
@@ -3136,7 +3112,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             tunnel = new Session();
             try
             {
-                connectPort = await tunnel.OpenTunnelAsync(jump, session.Host, session.Port, KnownHostsPath, AskHostKey);
+                connectPort = await tunnel.OpenTunnelAsync(jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInBox);
                 connectHost = "127.0.0.1";
                 via = $"{jump.Name} (:{connectPort})";
             }
@@ -3423,7 +3399,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => view.Dispose());
     }
 
-    private bool AskHostKey(HostKeyQuestion question)
+    /// <summary>
+    /// An RDP tab's jump host asks in the native box, as before (until stage 4
+    /// gives the RDP tab its own dialog). No is the default.
+    /// </summary>
+    private bool AskHostKeyInBox(HostKeyQuestion question)
     {
         if (_disposed)
         {
@@ -3465,6 +3445,72 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             question.Accept = accepted;
         });
         return accepted;
+    }
+
+    /// <summary>
+    /// An SSH tab asks its host-key question in its terminal, as OpenSSH does:
+    /// the answer is echoed, <c>y</c>/<c>yes</c> accepts, <c>n</c>/<c>no</c>
+    /// declines, anything else asks again, and Escape/Ctrl+C declines. There
+    /// is no timer: the server's own grace time applies.
+    /// </summary>
+    private bool AskHostKeyInTerminal(HostKeyQuestion question)
+    {
+        if (_disposed)
+        {
+            return false;
+        }
+
+        string display = Session.DisplayHost(question.Host, question.Port);
+        SuspendDialogForPrompt();
+        FocusTerminalOnUi();
+        try
+        {
+            if (question.OtherKnownTypes.Count == 0)
+            {
+                _bridge.Show($"The authenticity of host '{display}' can't be established.\r\n");
+                _bridge.Show($"{question.KeyType} key fingerprint is {question.Fingerprint}.\r\n");
+            }
+            else
+            {
+                _bridge.Show(
+                    $"known_hosts has {string.Join(", ", question.OtherKnownTypes)} for {display}, " +
+                    $"but the server sent a new {question.KeyType} key {question.Fingerprint}.\r\n");
+                _bridge.Show("This is expected only if the server's keys were changed on purpose.\r\n");
+            }
+
+            CancellationToken cancel = _connectCancel?.Token ?? CancellationToken.None;
+            while (!_disposed)
+            {
+                string? answer = AskLogin("Accept and save? (y/n): ", hidden: false, cancel);
+                if (answer is null)
+                {
+                    break;
+                }
+
+                string choice = answer.Trim();
+                if (choice.Equals("y", StringComparison.OrdinalIgnoreCase) ||
+                    choice.Equals("yes", StringComparison.OrdinalIgnoreCase))
+                {
+                    question.Accept = true;
+                    return true;
+                }
+
+                if (choice.Equals("n", StringComparison.OrdinalIgnoreCase) ||
+                    choice.Equals("no", StringComparison.OrdinalIgnoreCase))
+                {
+                    break;
+                }
+
+                _bridge.Show("Please type y or n: \r\n");
+            }
+
+            question.Accept = false;
+            return false;
+        }
+        finally
+        {
+            ResumeDialogAfterPrompt();
+        }
     }
 
     private void EnterPassphraseMode()
@@ -5329,19 +5375,54 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private void StartBusy()
     {
         BusyLine.Visibility = Visibility.Visible;
-        if (SystemParameters.ClientAreaAnimation)
+        SweepBusyLine();
+    }
+
+    /// <summary>
+    /// A Cylon sweep: the glowing segment runs from the line's left edge to
+    /// its right edge and back, easing at each end. The width is read again
+    /// whenever the line is resized: a tab not yet laid out when its connect
+    /// starts (a startup or background tab) has no width then, and the
+    /// window may be resized while it connects. It keeps running while a
+    /// login question waits: the tab is waiting to continue.
+    /// </summary>
+    private void SweepBusyLine()
+    {
+        if (BusyLine.Visibility != Visibility.Visible)
         {
-            double end = Math.Max(BusyLine.ActualWidth, 400);
-            var animation = new DoubleAnimation(-180, end, TimeSpan.FromSeconds(1.1))
-            {
-                RepeatBehavior = RepeatBehavior.Forever,
-            };
-            BusyTransform.BeginAnimation(TranslateTransform.XProperty, animation);
+            return;
         }
-        else
+
+        double travel = BusyLine.ActualWidth - BusySegment.Width;
+        if (!SystemParameters.ClientAreaAnimation)
         {
             BusyTransform.BeginAnimation(TranslateTransform.XProperty, null);
-            BusyTransform.X = 0;
+            BusyTransform.X = Math.Max(0, travel / 2);
+            return;
+        }
+
+        if (BusyLine.ActualWidth <= 0)
+        {
+            // Not laid out yet: BusyLine_SizeChanged starts the sweep.
+            return;
+        }
+
+        // About 0.9 s per 600 DIP each way, so a wide window does not race.
+        double seconds = Math.Max(0.6, Math.Max(travel, 0) / 600 * 0.9);
+        var animation = new DoubleAnimation(0, Math.Max(travel, 0), TimeSpan.FromSeconds(seconds))
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+        };
+        BusyTransform.BeginAnimation(TranslateTransform.XProperty, animation);
+    }
+
+    private void BusyLine_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged)
+        {
+            SweepBusyLine();
         }
     }
 

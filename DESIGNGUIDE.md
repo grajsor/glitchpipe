@@ -302,7 +302,11 @@ The largest radius in the system is 6. No 12–16 px “friendly” cards.
 
 - Every bordered element: **1 px**. No 2 px borders for emphasis.
 - Focus: **1 px `Acc`** on the control's own border; never a glow.
-- The busy line: **2 px** `Acc` at the top of the terminal card.
+- The busy line: **2 px** `Acc` at the top of the terminal card, swept like a
+  Cylon eye: a 160 px glow (a light core fading to nothing on both sides)
+  runs from the left edge to the right and back, easing at each end, about
+  0.9 s per 600 DIP each way. It runs the whole time the tab connects,
+  including while a login question waits for an answer.
 - There is no elevation system. A card is a slightly lighter surface with a
   1 px border; a popup is `Panel` with a `BtnLine` border; no shadows.
 
@@ -867,20 +871,20 @@ Catalogue: the header shots (`08-tab-menu.png`, `14-ended-tab.png`); the
 question state itself is not captured this round (it needs a connected tab).
 
 A question hangs in a card, its own `Popup` window 4 px below the header: the
-question in `Warn`, the action (`Close`, `Close All`, `Paste`, `Send`, `OK`)
-and `Cancel` (the default; Escape too), all `Button.Small`, 8 px apart; a
-keyboard question adds the hidden 150 px `ConfirmAnswer`, `Send` default. The
-card is the `Card` border (padded 10 px), its text wrapping at 560 px. A tab's
+question in `Warn`, the action (`Close`, `Close All`, `Paste`, `OK`) and
+`Cancel` (the default; Escape too), all `Button.Small`, 8 px apart. The card
+is the `Card` border (padded 10 px), its text wrapping at 560 px. A tab's
 question hangs under that tab's pill, its left edge at the pill's left edge
 (clamped inside the window), and names the tab: `close db-2?`, `paste 1.2 MiB
 (34,000 lines) into db-2?`, `db-2: the key is on a network share (…) · open
-it?`, `db-2 asks: <prompt>`. The window's own question (`2 sessions open ·
+it?`. No app question has an answer field; a login prompt is asked in its
+tab's terminal. The window's own question (`2 sessions open ·
 close all?`) and questions with no tab hang at the right, 10 px inside the
 window's right edge, under the caption buttons. The card follows the window
 when it moves or resizes and hides while the window is minimized. It stays
 until answered: a click elsewhere does not cancel it, and only one question is
 on screen, the next waiting its turn. Behind a modal dialog (the connection
-form, Settings, the native host-key prompt) the card hides and questions wait
+form, Settings, an RDP jump host's native host-key prompt) the card hides and questions wait
 until it closes; an app's question waits while an overlay is being typed in,
 and the card sits above the overlays. For the system double-click time after
 the card appears it ignores mouse presses (its buttons see nothing; the
@@ -950,10 +954,10 @@ remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
   `Ctrl+Shift+V` or `Shift+Insert`, bracketed when the remote asked for it, and
   a multi-line paste opens the paste box (7.11).
 - Questions are asked in the app, never in a system dialog: the header bar
-  (`MainWindow.Ask`, Cancel the default), a password or passphrase in the status
-  line's prompt bar, and the drawer's own questions in its message line. The
-  one exception is the unknown host-key prompt: a native dialog with **No** as
-  the default.
+  (`MainWindow.Ask`, Cancel the default), a login question in its tab's
+  terminal, and the drawer's own questions in its message line. The one
+  exception is an RDP tab's unknown jump-host key: a native dialog with **No**
+  as the default.
 
 ### Accessibility
 
