@@ -9399,6 +9399,50 @@ public sealed partial class AcceptanceTests
             "the rdp tab through the jump");
     }
 
+    /// <summary>
+    /// The user's case (2026-12-03): an RDP session through a jump host,
+    /// connected from its own connection form. The form stays open while the
+    /// tab connects, so the jump host's key page and password page must not
+    /// wait for it to close (they did, and the tab hung at <c>asks</c>): the
+    /// form steps aside for each page and the tab connects.
+    /// </summary>
+    [TestMethod]
+    public async Task An_rdp_tab_connected_from_its_form_asks_its_jump_host_over_it()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "hop", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "password", "terminal": "xterm-256color" },
+              { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "jump": "hop", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+
+        await using AppDriver app = await StartAsync();
+        await app.EditSavedAsync("xrdp-tunnel");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the session's form");
+        app.Invoke("ConnectButton");
+
+        // The jump host's key is unknown: its page opens over the form.
+        await AppDriver.WaitAsync(() => app.IsShown("RdpHostKeyDialog"), Short, "the jump host's key page over the form");
+        StringAssert.Contains(app.Text("RdpHostKeyText"), $"The authenticity of host '[{FixtureHost.Address}]:2222' can't be established.");
+        app.Invoke("RdpHostKeyAccept");
+
+        // Then the jump host's password, also over the form.
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the jump host's password page over the form");
+        StringAssert.Contains(app.Text("RdpLoginTarget"), "jump host hop");
+        await app.WaitFocusAsync("RdpLoginPassword", "the jump password box has the focus");
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
+        await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
+                  app.Text("StatusLine").Contains(" · via hop (:", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the rdp tab through the jump, connected from its form");
+        Assert.AreEqual(1, File.ReadAllLines(app.KnownHostsPath).Count(line => line.Contains(":2222", StringComparison.Ordinal)), "the accepted jump key is kept");
+    }
+
     [TestMethod]
     public async Task Closing_an_rdp_tab_while_its_tunnel_opens_leaves_nothing_behind()
     {

@@ -3648,9 +3648,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        // Another modal (Settings, the connection form) owns the window: keep
+        // This tab's own connection form steps aside, as it does for a
+        // terminal question; another modal (Settings) owns the window: keep
         // the request and open the page when that modal closes, rather than
         // stacking a second ModalDialog and re-enabling the owner early.
+        StepOwnFormAsideFor(owner);
         if (!owner.IsEnabled)
         {
             SetBadge("asks", WarnBrush);
@@ -3688,6 +3690,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ModalDialog? dialog = _rdpHostKeyDialog;
             _rdpHostKeyDialog = null;
             dialog?.CloseForm();
+            ResumeDialogAfterPrompt();
             if (accepted && !_disposed)
             {
                 SetBadge("connecting", AccBrush);
@@ -3724,6 +3727,24 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             StopWaitingForRdpHostKeyOwner();
             ShowPendingRdpHostKey();
+        }
+    }
+
+    /// <summary>
+    /// A connect started from this tab's own connection form keeps that form
+    /// open (and the window disabled) while it connects. An RDP page asked
+    /// meanwhile (the jump host's key or password) must not wait for that
+    /// form to close, which it never does while the connect waits: the form
+    /// steps aside as it does for a terminal question (SuspendDialogForPrompt)
+    /// and comes back when the page is answered (2026-12-03: an RDP tab via a
+    /// jump host, connected from its form, hung at `asks`).
+    /// </summary>
+    private void StepOwnFormAsideFor(Window owner)
+    {
+        if (!owner.IsEnabled && _dialog is { IsLoaded: true, IsSuspended: false } dialog &&
+            ReferenceEquals(dialog.Owner, owner))
+        {
+            SuspendDialogForPrompt();
         }
     }
 
@@ -3790,6 +3811,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
+        StepOwnFormAsideFor(owner);
         if (!owner.IsEnabled)
         {
             SetBadge("asks", WarnBrush);
@@ -3835,6 +3857,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ModalDialog? dialog = _rdpJumpLoginDialog;
             _rdpJumpLoginDialog = null;
             dialog?.CloseForm();
+            ResumeDialogAfterPrompt();
             if (answer is not null && !_disposed)
             {
                 SetBadge("connecting", AccBrush);
