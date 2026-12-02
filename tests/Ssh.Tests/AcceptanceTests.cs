@@ -3331,6 +3331,57 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task Never_stops_the_save_offer_for_that_user_and_host()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("pw");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:", Short);
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the login");
+        await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the save offer");
+
+        Rect window = app.Window.Current.BoundingRectangle;
+        Rect status = app.Find("StatusLine")!.Current.BoundingRectangle;
+        Rect notNow = app.Find("SaveOfferNotNow")!.Current.BoundingRectangle;
+        Assert.IsNotNull(app.Find("SaveOfferNever"), "the Never button exists");
+        Rect never = app.Find("SaveOfferNever")!.Current.BoundingRectangle;
+        Assert.IsTrue(window.Contains(never), "Never sits inside the tab's status bar");
+        Assert.IsTrue(never.Left >= notNow.Right, "Never sits right of Not now on the status row");
+        Assert.IsTrue(
+            Math.Abs(never.Top - status.Top) <= 8 && Math.Abs(never.Bottom - status.Bottom) <= 8,
+            "Never sits on the status text's row");
+
+        string target = $"sshtest@{FixtureHost.Address}:2222";
+        app.Get("SaveOfferNever").SetFocus();
+        app.Invoke("SaveOfferNever");
+        await AppDriver.WaitAsync(() => !app.IsShown("SaveOfferSave"), Short, "the offer after Never");
+        Assert.IsNull(app.SavedPassword(target), "Never saves nothing");
+        StringAssert.Contains(File.ReadAllText(app.SettingsPath), $"\"{target}\"", "the never mark is in settings.json");
+        Assert.AreEqual(term.Hwnd, app.FocusedHwnd(), "the terminal has the keyboard after Never");
+
+        await app.ExitAsync();
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab links");
+        await term.TypeAsync("r");
+        await AppDriver.WaitAsync(
+            () => app.Pills() is { Length: > 0 } pills &&
+                  pills[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal) &&
+                  term.Text().Contains("Password:", StringComparison.Ordinal),
+            Short,
+            "the reconnect asks for the password in the terminal");
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the reconnect");
+        await Task.Delay(500); // negative window: a target marked never must not offer again
+        Assert.IsFalse(app.IsShown("SaveOfferSave"), "no offer for a target marked never");
+    }
+
+    [TestMethod]
     public async Task Ctrl_click_opens_a_link_and_nothing_else()
     {
         string opened = Path.Combine(_directory, "opened.txt");

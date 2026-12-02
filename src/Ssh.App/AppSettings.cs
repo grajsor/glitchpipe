@@ -78,6 +78,14 @@ public sealed record AppSettings
     /// <summary>A plain right-click pastes; off means only Shift+right-click does.</summary>
     public bool RightClickPastes { get; init; } = true;
 
+    /// <summary>
+    /// Credential targets whose save offer was dismissed with Never. Read
+    /// leniently: a missing, null or wrong-typed value is an empty list and
+    /// the rest of the file still loads (PLAN.md 10.3).
+    /// </summary>
+    [JsonConverter(typeof(NeverOfferSaveConverter))]
+    public NeverOfferList NeverOfferSave { get; init; } = NeverOfferList.Empty;
+
     /// <summary>A paste with a line break opens the paste box to edit it first.</summary>
     public bool EditMultiLinePaste { get; init; } = true;
 
@@ -107,8 +115,7 @@ public sealed record AppSettings
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ssh", "recent.json");
 
     /// <summary>Reads the file into <see cref="Current"/>; a missing or bad file means the defaults.</summary>
-    public static AppSettings Load()
-    {
+    public static AppSettings Load()    {
         try
         {
             if (File.Exists(FilePath) &&
@@ -141,6 +148,24 @@ public sealed record AppSettings
         ArgumentNullException.ThrowIfNull(settings);
         SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(settings, JsonOptions));
         Current = settings;
+    }
+
+    /// <summary>True when this Credential Manager target's save offer is marked never (case-insensitive).</summary>
+    public bool NeverOffers(string target) =>
+        NeverOfferSave.Any(item => string.Equals(item, target, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>This settings copy with <paramref name="target"/> added once or removed, ignoring case.</summary>
+    public AppSettings WithNeverOffer(string target, bool never)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        List<string> targets =
+            [.. NeverOfferSave.Where(item => !string.Equals(item, target, StringComparison.OrdinalIgnoreCase))];
+        if (never)
+        {
+            targets.Add(target);
+        }
+
+        return this with { NeverOfferSave = new NeverOfferList(targets) };
     }
 
     public static bool TryValidate(AppSettings settings, out string error)
@@ -225,9 +250,91 @@ public sealed record AppSettings
     }
 }
 
-/// <summary>Every installed font family, for the tab font (any family, PLAN.md 5).</summary>
-public static class InstalledFonts
+/// <summary>
+/// <see cref="AppSettings.NeverOfferSave"/> writes a string array and reads
+/// only the strings from whatever is there: a number, null, an object or a
+/// mixed array becomes an empty or partial list instead of failing the whole
+/// settings file (the rest still loads).
+/// </summary>
+internal sealed class NeverOfferSaveConverter : JsonConverter<NeverOfferList>
 {
+    public override bool HandleNull => true;
+
+    public override NeverOfferList Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartArray)
+        {
+            reader.Skip();
+            return NeverOfferList.Empty;
+        }
+
+        List<string> targets = [];
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        {
+            if (reader.TokenType == JsonTokenType.String)
+            {
+                if (reader.GetString() is { Length: > 0 } target)
+                {
+                    targets.Add(target);
+                }
+            }
+            else
+            {
+                reader.Skip();
+            }
+        }
+
+        return new NeverOfferList(targets);
+    }
+
+    public override void Write(Utf8JsonWriter writer, NeverOfferList value, JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        foreach (string target in value)
+        {
+            writer.WriteStringValue(target);
+        }
+
+        writer.WriteEndArray();
+    }
+}
+
+/// <summary>
+/// The "never offer" targets, with value equality so an <see cref="AppSettings"/>
+/// round trip through the file compares equal to the settings that were saved.
+/// </summary>
+public sealed class NeverOfferList : List<string>, IEquatable<NeverOfferList>
+{
+    public static NeverOfferList Empty { get; } = [];
+
+    public NeverOfferList()
+    {
+    }
+
+    public NeverOfferList(IEnumerable<string> targets)
+        : base(targets)
+    {
+    }
+
+    public bool Equals(NeverOfferList? other) =>
+        other is not null && Count == other.Count && this.SequenceEqual(other, StringComparer.Ordinal);
+
+    public override bool Equals(object? obj) => obj is NeverOfferList other && Equals(other);
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        foreach (string target in this)
+        {
+            hash.Add(target, StringComparer.Ordinal);
+        }
+
+        return hash.ToHashCode();
+    }
+}
+
+/// <summary>Every installed font family, for the tab font (any family, PLAN.md 5).</summary>
+public static class InstalledFonts{
     private static readonly Lazy<IReadOnlyList<string>> Installed = new(() => Fonts.SystemFontFamilies
         .Select(family => family.Source)
         .Distinct(StringComparer.OrdinalIgnoreCase)

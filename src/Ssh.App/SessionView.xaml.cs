@@ -2971,7 +2971,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         string target = SavedSession.TargetOf(session.User, session.Host, session.Port);
-        if (target.Length == 0)
+        if (target.Length == 0 || AppSettings.Current.NeverOffers(target))
         {
             return;
         }
@@ -3008,6 +3008,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void SaveOfferNotNow_Click(object sender, RoutedEventArgs e)
     {
+        HideSaveOffer();
+        FocusTerminal();
+    }
+
+    private void SaveOfferNever_Click(object sender, RoutedEventArgs e)
+    {
+        if (_saveOfferTarget is { Length: > 0 } target)
+        {
+            AppSettings.Save(AppSettings.Current.WithNeverOffer(target, true));
+        }
+
         HideSaveOffer();
         FocusTerminal();
     }

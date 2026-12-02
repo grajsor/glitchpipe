@@ -860,10 +860,10 @@ Its other states share the row:
   behind a `Dim` target and `Edit Session`.
 - **Save offer:** after an SSH login with a password typed in the terminal,
   `save the password for user@host?` in `Warn` 12 px, `CharacterEllipsis`, at
-  most 320 px, then `Save` and `Not now` (`Button.Bar`, 8 px before Save and
-  6 px between). The offer sits right of the status text, inside the bar; it
-  never takes the keyboard and the terminal keeps it. It stays until Save,
-  Not now, the tab ending or reconnecting.
+  most 320 px, then `Save`, `Not now` and `Never` (`Button.Bar`, 8 px before
+  Save and 6 px between). The offer sits right of the status text, inside the
+  bar; it never takes the keyboard and the terminal keeps it. It stays until
+  Save, Not now, Never, the tab ending or reconnecting.
 
 ### 7.10 The question card
 

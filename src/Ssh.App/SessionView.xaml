@@ -722,6 +722,13 @@
                         Click="SaveOfferNotNow_Click"
                         automation:AutomationProperties.Name="Not now"
                         automation:AutomationProperties.AutomationId="SaveOfferNotNow" />
+                <Button x:Name="SaveOfferNever"
+                        Content="Never"
+                        Style="{StaticResource Button.Bar}"
+                        Margin="6,0,0,0"
+                        Click="SaveOfferNever_Click"
+                        automation:AutomationProperties.Name="Never offer for this user and host"
+                        automation:AutomationProperties.AutomationId="SaveOfferNever" />
             </StackPanel>
             <StackPanel x:Name="StatusLinks"
                         Grid.Column="1"
