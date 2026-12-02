@@ -37,7 +37,6 @@ public partial class MainWindow : Window
     private bool _openingOverlay;
     private IInputElement? _focusBeforeAsk;
     private long _confirmShownAt;
-    private int _nativeModals;
     private string _crashNoticed = string.Empty;
     private bool _rdpClipboardNoticed;
     private readonly IReadOnlyList<CommandTarget> _commandTargets;
@@ -939,12 +938,11 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// True while the card may not show the question: a modal dialog (the
-    /// window disabled, or the native host-key prompt) is up, or an app
-    /// question would take the keyboard from an overlay being typed in.
+    /// window disabled) is up, or an app question would take the keyboard
+    /// from an overlay being typed in.
     /// </summary>
     private bool QuestionBlocked(Question question) =>
         !IsEnabled ||
-        _nativeModals > 0 ||
         (question.Source == QuestionSource.App && !question.WasShown && AnyOverlayHasKeyboard());
 
     private bool AnyOverlayHasKeyboard() =>
@@ -952,23 +950,6 @@ public partial class MainWindow : Window
         _forwardsCard?.HasKeyboard == true ||
         _importSheet?.HasKeyboard == true ||
         _exportSheet?.HasKeyboard == true;
-
-    /// <summary>The host-key prompt is about to open: no card shows behind it.</summary>
-    internal void BeginNativeModal()
-    {
-        _nativeModals++;
-        ShowCurrentQuestion();
-    }
-
-    /// <summary>The native prompt closed: the line may show again.</summary>
-    internal void EndNativeModal()
-    {
-        _nativeModals = Math.Max(0, _nativeModals - 1);
-        if (_nativeModals == 0)
-        {
-            ShowCurrentQuestion();
-        }
-    }
 
     /// <summary>The card is a popup above the app's overlays: set it there before it takes the focus.</summary>
     private void BringQuestionCardToTop()

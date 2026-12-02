@@ -908,7 +908,6 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab offers Reconnect");
         await pages[0].TypeAsync("r");
         await pages[0].WaitForAsync("Password:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         await pages[0].TypeAsync(Password);
         await pages[0].EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the reconnect");
@@ -3205,7 +3204,6 @@ public sealed partial class AcceptanceTests
 
         Term term = await app.ActiveTerminalAsync();
         await term.WaitForAsync("Password:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         await term.EscapeAsync();
         await AppDriver.WaitAsync(() => term.Text().Contains("^C", StringComparison.Ordinal), Short, "the ^C in the terminal");
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's Reconnect");
@@ -3425,7 +3423,6 @@ public sealed partial class AcceptanceTests
         app.Invoke("ConnectButton");
         await AppDriver.WaitAsync(() => app.Text("MessageLine") == "password is empty", Short, "the form's empty password");
         await app.WaitFocusAsync("PasswordField", "the password box's focus");
-        Assert.IsFalse(app.IsShown("PromptSecret"), "the form path does not use the bar");
     }
 
     [TestMethod]
@@ -3438,8 +3435,6 @@ public sealed partial class AcceptanceTests
 
         Term term = await app.ActiveTerminalAsync();
         await term.WaitForAsync("Enter passphrase for ssh-fixture:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
-        Assert.IsFalse(app.IsShown("PromptSave"), "a passphrase is never offered for saving");
         await term.TypeAsync("fixture-passphrase");
         await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the encrypted key logs in");
@@ -4004,7 +3999,6 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
         await app.OpenSavedAsync("xrdp");
         await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the RDP login dialog");
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for rdp");
         Assert.IsFalse(app.IsShown("ConnectButton"), "the RDP form is not shown");
         StringAssert.Contains(app.Text("RdpLoginTarget"), $"sshtest@{FixtureHost.Address}:3390");
         Assert.AreEqual("sshtest", app.Value("RdpLoginUser"));
@@ -4247,7 +4241,6 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the failed tab links");
         Term term = await app.ActiveTerminalAsync();
         Assert.IsFalse(term.Text().Contains("Password:", StringComparison.Ordinal), "nothing is asked before the server answers");
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         await app.EditSessionAsync();
         Assert.AreEqual(string.Empty, ((ValuePattern)app.Get("PasswordField").GetCurrentPattern(ValuePattern.Pattern)).Current.Value, "no secret is in the form");
 
@@ -4270,7 +4263,6 @@ public sealed partial class AcceptanceTests
         await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
         await term.WaitForAsync("Username: sshtest", Short);
         await term.WaitForAsync("Password:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         Assert.IsFalse(app.IsShown("ConnectButton"), "the connect form is not shown");
         Assert.AreEqual(term.Hwnd, app.FocusedHwnd(), "the terminal has the keyboard");
         StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "asks", "the pill says asks");
@@ -4305,7 +4297,6 @@ public sealed partial class AcceptanceTests
         Term term = await app.ActiveTerminalAsync();
         await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
         await term.WaitForAsync("Username:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         await term.TypeAsync("sshtest");
         await term.EnterAsync();
         await term.WaitForAsync("Username: sshtest", Short);
@@ -5155,7 +5146,6 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's links");
         await term.TypeAsync("r");
         await term.WaitForAsync("Password:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         Assert.IsFalse(app.Find("ConnectDialog") is not null, "no dialog for a typed password");
         await term.TypeAsync(Password);
         await term.EnterAsync();
@@ -5312,7 +5302,6 @@ public sealed partial class AcceptanceTests
             await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
             await term.TypeAsync("r");
             await term.WaitForAsync("Enter passphrase for ssh-fixture:", Short);
-            Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
             await term.TypeAsync("fixture-passphrase");
             await StartFixtureAsync();
             await term.EnterAsync();
@@ -5355,7 +5344,6 @@ public sealed partial class AcceptanceTests
             await term.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
             await term.TypeAsync("r");
             await term.WaitForAsync("Password for proxy px@", Short);
-            Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
             await term.TypeAsync("proxy-pw");
             await StartFixtureAsync();
             await term.EnterAsync();
@@ -6519,7 +6507,6 @@ public sealed partial class AcceptanceTests
             await ask.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
             await ask.WaitForAsync("Username: sshtest", Short);
             await ask.WaitForAsync("Password:", Short);
-            Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
             Note($"focused before the terminal check: '{AutomationElement.FocusedElement?.Current.AutomationId}'");
             Assert.AreEqual(ask.Hwnd, app.FocusedHwnd(), "the asking tab's terminal has the keyboard");
             await ask.TypeAsync(Password);
@@ -9871,7 +9858,6 @@ public sealed partial class AcceptanceTests
             await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
             await term.WaitForAsync("Username: sshtest", Short);
             await term.WaitForAsync("Password:", Short);
-            Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
             await term.TypeAsync(Password);
             await term.EnterAsync();
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "password session");
@@ -9917,7 +9903,6 @@ public sealed partial class AcceptanceTests
 
         Term term = await app.ActiveTerminalAsync();
         await term.WaitForAsync("Access denied\nPassword:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         Assert.IsFalse(app.Find("ConnectDialog") is not null, "no dialog for the opened session");
         await AppDriver.WaitAsync(
             () => app.Pills()[0].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
@@ -9967,7 +9952,6 @@ public sealed partial class AcceptanceTests
         await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
         await term.WaitForAsync("Username: sshtest", Short);
         await term.WaitForAsync("Password:", Short);
-        Assert.IsFalse(app.IsShown("PromptSecret"), "no bar for an ssh question");
         Assert.IsFalse(app.Find("ConnectDialog") is not null, "no dialog for the opened session");
         StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "asks", "the pill says asks");
 

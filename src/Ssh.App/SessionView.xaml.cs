@@ -141,15 +141,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// <summary>True once this tab has had a live session; an ended tab is not discarded by Cancel.</summary>
     internal bool HasConnected { get; private set; }
 
-    // The prompt bar's secret mode (Task 3): the field is never the form's.
-    private bool _barSecretOpen;
-    private TypedSecretKind _barSecretKind;
-    private string? _barSecret;
-    private string? _barSaveSecret;
-    private bool _barSaveRequested;
-    private bool _barAllowSave;
-    private string? _barSaveTarget;
-    private Action? _barContinue;
+    // The RDP password waiting for the server to confirm the logon before it
+    // is written to Credential Manager (PLAN.md 3.13).
+    private sealed record RdpPendingSave(string Target, string Password);
+    private RdpPendingSave? _rdpPendingSave;
     private bool _connectFromForm;
 
     /// <summary>The field the form is waiting for (<see cref="AskIn"/>); it keeps the focus when the tab comes back.</summary>
@@ -786,122 +781,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     private void FindClose_Click(object sender, RoutedEventArgs e) => CloseFind();
 
-    // ------------------------------------------------------- prompt bar: secret
-
-    private void AskSecretInBar(TypedSecretKind kind, string prompt, bool allowSave, string? saveTarget, Action connect)
-    {
-        SuspendDialogForPrompt();
-        _barSecretOpen = true;
-        _barSecretKind = kind;
-        _barAllowSave = allowSave;
-        _barSaveTarget = saveTarget;
-        _barContinue = connect;
-        _barSaveRequested = false;
-        ConnectScreen.Visibility = Visibility.Collapsed;
-        TerminalCard.Visibility = Visibility.Collapsed;
-        RdpCard.Visibility = Visibility.Collapsed;
-        SecretSurface.Visibility = Visibility.Visible;
-        SecretTarget.Text = _linkedSession is { Name.Length: > 0 } session
-            ? $"{session.Name} · {session.EffectiveUser}@{session.Host}"
-            : TargetField.Text;
-        FindBar.Visibility = Visibility.Collapsed;
-        SecretBar.Visibility = Visibility.Visible;
-        StatusText.Visibility = Visibility.Collapsed;
-        SecretLabel.Text = prompt;
-        PromptSecret.Clear();
-        PromptSave.IsChecked = false;
-        PromptSave.Visibility = allowSave ? Visibility.Visible : Visibility.Collapsed;
-        SetBadge("asks", WarnBrush);
-        SetStatus(prompt, WarnBrush);
-        // The bar can open in a tab that has not been laid out yet (a duplicate,
-        // a new tab), where a synchronous Focus() lands nowhere. Defer it like
-        // AskIn does; a background tab shown later is handled by RefreshFocus.
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-        {
-            if (_disposed || !IsActive || !_barSecretOpen)
-            {
-                return;
-            }
-
-            _ = FocusAsked(PromptSecret);
-        });
-    }
-
-    private void SubmitBarSecret()
-    {
-        if (!_barSecretOpen || PromptSecret.Password.Length == 0)
-        {
-            return;
-        }
-
-        _barSecret = PromptSecret.Password;
-        _barSaveRequested = _barAllowSave && PromptSave.IsChecked == true;
-        PromptSecret.Clear();
-        CloseBarSecret(showForm: false);
-        SetStatus("connecting", DimBrush);
-        _barContinue?.Invoke();
-    }
-
-    private void CancelBarSecret()
-    {
-        _barSecret = null;
-        _barSaveSecret = null;
-        PromptSecret.Clear();
-        CloseBarSecret(showForm: true);
-    }
-
-    private void CloseBarSecret(bool showForm)
-    {
-        ResumeDialogAfterPrompt();
-        _barSecretOpen = false;
-        SecretBar.Visibility = Visibility.Collapsed;
-        SecretSurface.Visibility = Visibility.Collapsed;
-        StatusText.Visibility = Visibility.Visible;
-        if (showForm)
-        {
-            ClearBadge();
-            SetStatus("not connected", DimBrush);
-            // Deferred: the Escape that cancelled the bar must finish its key
-            // route before the dialog takes the keyboard, or the same key can
-            // cancel the dialog it just opened.
-            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, ShowForm);
-        }
-    }
-
-    private void SaveBarSecretIfNeeded()
-    {
-        if (_barSaveRequested && _barSecretKind == TypedSecretKind.Password &&
-            _barSaveTarget is { Length: > 0 } target && _barSaveSecret is { Length: > 0 } secret)
-        {
-            SavedPasswords.Write(target, secret);
-        }
-
-        _barSaveRequested = false;
-        _barSecret = null;
-        _barSaveSecret = null;
-    }
-
-    private void PromptGo_Click(object sender, RoutedEventArgs e) => SubmitBarSecret();
-
-    private void PromptCancel_Click(object sender, RoutedEventArgs e) => CancelBarSecret();
-
-    private void PromptSecret_PreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            e.Handled = true;
-            SubmitBarSecret();
-        }
-        else if (e.Key == Key.Escape)
-        {
-            e.Handled = true;
-            CancelBarSecret();
-        }
-    }
-
-    private void SecretEdit_Click(object sender, RoutedEventArgs e) => CancelBarSecret();
-
-    /// <summary>
     /// A keyboard-interactive question in this tab's terminal: the connection
     /// dialog steps aside, the terminal takes the keyboard when this tab is
     /// active, and the question's own timer ends it. A timer timeout is a
@@ -1236,24 +1115,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         if (!_connecting)
         {
             LoadSavedSessions();
-        }
-
-        // A tab that asked for a password in the status prompt bar while it was
-        // in the background puts the keyboard in the bar when it is shown
-        // (PLAN.md 3.5). AskSecretInBar's own focus ran while the tab was
-        // hidden; do it again now that the bar is laid out and shown.
-        if (_barSecretOpen)
-        {
-            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-            {
-                if (_disposed || !IsActive || !_barSecretOpen)
-                {
-                    return;
-                }
-
-                _ = FocusAsked(PromptSecret);
-            });
-            return;
         }
 
         TargetField.Focus();
@@ -2201,8 +2062,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         StopWaitingForRdpHostKeyOwner();
         CloseRdpLogin();
         HideForm();
-        _barSecret = null;
-        _barSaveSecret = null;
+        _rdpPendingSave = null;
 
         // First, before anything is destroyed: the session's reader thread
         // stops delivering here. The network teardown below runs in the
@@ -2781,8 +2641,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             await session.DisposeAsync();
             SetConnecting(false);
             StopBusy();
-            _barSecret = null;
-            _barSaveSecret = null;
+            _rdpPendingSave = null;
             if (retrying)
             {
                 _retryFailure = ex;
@@ -2857,8 +2716,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             await session.DisposeAsync();
             SetConnecting(false);
             StopBusy();
-            _barSecret = null;
-            _barSaveSecret = null;
+            _rdpPendingSave = null;
             if (retrying)
             {
                 _retryFailure = new SshConnectException(ex.Message, ex) { Retryable = true };
@@ -3231,7 +3089,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         // password is used, and only while the form has its target.
         string password = PasswordField.Password.Length > 0
             ? PasswordField.Password
-            : _rdpLoginPassword ?? _barSecret ?? string.Empty;
+            : _rdpLoginPassword ?? string.Empty;
         if (password.Length == 0 && SavedRdpPasswordTarget(session.User, session.Host, session.Port) is { } credentialTarget)
         {
             password = SavedPasswords.Read(credentialTarget) ?? string.Empty;
@@ -3254,20 +3112,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         if (_rdpLoginSave && session.Name.Length > 0 && user.Length > 0)
         {
-            _barSecretKind = TypedSecretKind.Password;
-            _barSaveRequested = true;
-            _barSaveSecret = password;
-            _barSaveTarget = SavedRdpPasswordTarget(session.User, session.Host, session.Port);
+            _rdpPendingSave = new RdpPendingSave(
+                SavedRdpPasswordTarget(session.User, session.Host, session.Port) ?? string.Empty,
+                password);
         }
 
         _rdpLoginSave = false;
         _rdpLoginPassword = null;
-
-        if (_barSaveRequested && _barSecret is { Length: > 0 } barSecret)
-        {
-            _barSaveSecret = barSecret;
-            _barSecret = null;
-        }
 
         // The jump host is looked up before the tab says it is connecting: a
         // missing or non-ssh jump is an answer, not a connection attempt.
@@ -3447,6 +3298,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         SetStatus(text, WarnBrush);
     }
 
+    /// <summary>
+    /// Writes the RDP password the dialog offered once the server confirms the
+    /// logon, then forgets it either way (PLAN.md 3.13).
+    /// </summary>
+    private void SaveRdpPasswordIfConfirmed()
+    {
+        if (_rdpPendingSave is { Target.Length: > 0, Password.Length: > 0 } pending)
+        {
+            SavedPasswords.Write(pending.Target, pending.Password);
+        }
+
+        _rdpPendingSave = null;
+    }
+
     private void OnRdpLoggedOn()
     {
         if (_disposed)
@@ -3454,7 +3319,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        SaveBarSecretIfNeeded();
+        SaveRdpPasswordIfConfirmed();
         if (_rdpConnectedStatus.Length > 0)
         {
             SetStatus(_rdpConnectedStatus, _rdpConnectedBrush);
@@ -3468,7 +3333,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        if (_barSaveRequested && _barSecretKind == TypedSecretKind.Password)
+        if (_rdpPendingSave is not null)
         {
             SetStatus("password not saved yet: the server has not confirmed the logon", WarnBrush);
         }
@@ -3482,12 +3347,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         bool refused = end.Failed && string.Equals(end.Message, "login failed", StringComparison.Ordinal);
-        bool saveRefused = _barSaveRequested;
+        bool saveRefused = _rdpPendingSave is not null;
         SavedSession? refusedSession = _rdpSession;
         string? refusedTarget = _rdpSaveTarget;
-        _barSecret = null;
-        _barSaveSecret = null;
-        _barSaveRequested = false;
+        _rdpPendingSave = null;
 
         // The tunnel is the tab's only way to the host. When the control ends
         // the tab because the local tunnel died, its generic network message
@@ -3808,17 +3671,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _passphraseMode = true;
         PasswordField.Clear();
         ApplyAuthVisibility();
-        if (!_connectFromForm)
-        {
-            AskSecretInBar(
-                TypedSecretKind.Passphrase,
-                $"passphrase for {Path.GetFileName(_keyPath)}",
-                allowSave: false,
-                saveTarget: null,
-                () => _ = ConnectAsync());
-            return;
-        }
-
         AskIn(PasswordField);
     }
 
