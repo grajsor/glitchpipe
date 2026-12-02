@@ -647,6 +647,12 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 - Every row is a `FormRow`: a `FormLabel` in the 144 column, then its value at
   the value edge in a 72 / 200 / 336 / 500 field. Host + port, font + size and
   the user row's inline `if empty` end at the value edge.
+- The password row's state line is a `Status` sentence in a horizontal
+  `PasswordStateRow` (margin `0,3,0,0`): `saved · leave empty to use it` with
+  `Forget saved password`, or `never offered` with `ask again`, both
+  `Button.Small` 8 px after the text and inside the value column. Both show
+  when a password is saved and its target is also marked never. A small
+  button, not a link: the app has no link style.
 - `Show Advanced` reveals the network, forwarding and environment sections; the
   button then reads `Hide Advanced`.
 - RDP shows the `RDP` section instead of `TERMINAL`: four `FormCheck` boxes 26

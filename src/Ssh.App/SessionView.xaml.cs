@@ -179,6 +179,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private SshConnectException? _retryFailure;
     private string? _saveOfferTarget;
     private string? _saveOfferPassword;
+    private string _passwordStateTarget = string.Empty;
     private LoginReuse? _loginReuse;
     private LoginReuse? _pendingReuse;
     private string _font = string.Empty;
@@ -1578,10 +1579,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             session.Forwards.Length > 0 || session.Proxy.Length > 0 || session.Jump.Length > 0 || session.ForwardAgent ||
             session.X11.Length > 0);
         StartupCheck.IsChecked = session.Startup;
-        bool saved = session.Auth == SavedSessionAuth.Password && session.Name.Length > 0 &&
-            SavedPasswords.Exists(session.Protocol == SessionProtocol.Rdp ? session.RdpCredentialTarget : session.Target);
-        SavePasswordCheck.IsChecked = saved;
-        PasswordState.Text = saved ? "saved · leave empty to use it" : string.Empty;
+        _passwordStateTarget = CredentialTargetOf(session);
+        UpdatePasswordState(session);
         ApplyAuthVisibility();
         ApplyProtocolVisibility();
         _openingSaved = false;
@@ -3569,9 +3568,51 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         PasswordRow.Visibility = passwordRow;
         Visibility saveBox = password && !_passphraseMode ? Visibility.Visible : Visibility.Collapsed;
         SavePasswordCheck.Visibility = saveBox;
-        PasswordState.Visibility = PasswordState.Text.Length > 0 ? saveBox : Visibility.Collapsed;
+        PasswordStateRow.Visibility =
+            PasswordState.Text.Length > 0 || ForgetPasswordButton.Visibility == Visibility.Visible ||
+            AskAgainButton.Visibility == Visibility.Visible
+                ? saveBox
+                : Visibility.Collapsed;
         KeyLabel.Visibility = key ? Visibility.Visible : Visibility.Collapsed;
         KeyRow.Visibility = key ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// The password state under the box for a named password session:
+    /// <c>saved · leave empty to use it</c> with Forget, or
+    /// <c>never offered</c> with ask again. Both buttons show when a password
+    /// is saved and the target is also marked never.
+    /// </summary>
+    private void UpdatePasswordState(SavedSession session)
+    {
+        bool namedPassword = session.Auth == SavedSessionAuth.Password && session.Name.Length > 0;
+        bool saved = namedPassword && SavedPasswords.Exists(_passwordStateTarget);
+        bool never = namedPassword && AppSettings.Current.NeverOffers(_passwordStateTarget);
+        SavePasswordCheck.IsChecked = saved;
+        PasswordState.Text = saved ? "saved · leave empty to use it" : never ? "never offered" : string.Empty;
+        ForgetPasswordButton.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
+        AskAgainButton.Visibility = never ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ForgetPasswordButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_passwordStateTarget.Length > 0)
+        {
+            SavedPasswords.Delete(_passwordStateTarget);
+        }
+
+        SavePasswordCheck.IsChecked = false;
+        UpdatePasswordState(_linkedSession ?? new SavedSession());
+    }
+
+    private void AskAgainButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_passwordStateTarget.Length > 0)
+        {
+            AppSettings.Save(AppSettings.Current.WithNeverOffer(_passwordStateTarget, false));
+        }
+
+        UpdatePasswordState(_linkedSession ?? new SavedSession());
     }
 
     /// <summary>Starts the native terminal; call it while the tab is selected, so a background startup tab can load it.</summary>

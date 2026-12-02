@@ -252,7 +252,11 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   or, after New Session, as a new one. `save password` ticked with a typed
   password saves it; unticked forgets it; ticked and empty keeps it. A changed
   target moves a saved password, and switching away from password auth forgets
-  it (unless another session uses that target).
+  it (unless another session uses that target). The password row's state says
+  `saved · leave empty to use it` with `Forget saved password`, which deletes
+  the stored password at once (not on Save); `never offered` with `ask again`
+  clears a save-offer Never mark. Both show when the password is saved and the
+  target is also marked never.
 - **Save & Connect** saves, then connects with what was typed.
 - **After a failure:** the dialog stays; a field that is waiting for an answer
   keeps the keyboard, otherwise `Connect` has it, so Enter tries again. The
