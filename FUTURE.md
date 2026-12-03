@@ -90,6 +90,11 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   lists SFTP as out of scope, so picking this up changes that line too.
   Raised by the user on 2026-12-03.
 
+- **Auto-update from Forgejo's releases page.** The app finds a newer release
+  there and updates itself. Each release is tagged `YYMMDD.N` and has its exe
+  attached as `Ssh.App-<tag>.exe`. To settle when picked up: how the download
+  is verified, since the exe is unsigned. Raised by the user on 2026-12-03.
+
 ## Questions
 
 ## Done
