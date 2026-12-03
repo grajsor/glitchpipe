@@ -8579,7 +8579,14 @@ public sealed partial class AcceptanceTests
             AutomationElement taskbar = TaskbarButton(app)
                 ?? throw new AssertFailedException("no taskbar button for the app window");
             int explorerPid = taskbar.Current.ProcessId;
+            Note($"taskbar: '{taskbar.Current.Name}' {taskbar.Current.BoundingRectangle} pid {explorerPid}");
             await RealInput.ClickAsync(taskbar, IntPtr.Zero, right: true);
+            await Task.Delay(800); // let the jump list open for the diagnostic
+            string explorerNames = string.Join(" | ", AutomationElement.RootElement
+                .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ProcessIdProperty, explorerPid))
+                .Cast<AutomationElement>().Where(element => element.Current.Name.Length > 0)
+                .Select(element => element.Current.ControlType.ProgrammaticName + ":" + element.Current.Name).Distinct().Take(40));
+            Note($"explorer: {explorerNames}");
             AutomationElement? saved = null;
             await AppDriver.WaitAsync(
                 () => (saved = JumpListItem("Saved Sessions", explorerPid)) is not null,
