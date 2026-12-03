@@ -7627,6 +7627,27 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => SavedFolders(app) == "one,three,two", Short, "three one place down");
     }
 
+    [TestMethod]
+    public async Task A_start_deletes_an_old_unpacked_copy_of_the_app()
+    {
+        string old = Path.Combine(Path.GetTempPath(), ".net", "Ssh.App", "test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(old);
+        await File.WriteAllTextAsync(Path.Combine(old, "app.dll"), "old");
+        Directory.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-2));
+        try
+        {
+            await using AppDriver app = await StartAsync();
+            await AppDriver.WaitAsync(() => !Directory.Exists(old), Short, "the old copy deleted");
+        }
+        finally
+        {
+            if (Directory.Exists(old))
+            {
+                Directory.Delete(old, recursive: true);
+            }
+        }
+    }
+
     private static readonly string[] ThreeFolders = ["one", "two", "three"];
 
     /// <summary>The folders in the saved file's order.</summary>
