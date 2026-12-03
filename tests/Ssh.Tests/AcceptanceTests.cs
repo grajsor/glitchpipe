@@ -8428,6 +8428,16 @@ public sealed partial class AcceptanceTests
         RealInput.SkipUnlessAvailable();
         await using AppDriver app = await StartAsync();
         await AppDriver.WaitAsync(() => app.Find("NewTabButton") is not null, Short, "the new tab button");
+        // The app opens the connection dialog at startup when there are no sessions;
+        // close it so this test's real click is what opens it.
+        if (app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is not null)
+        {
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(
+                () => app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is null,
+                Short,
+                "the startup dialog closed");
+        }
         app.BringToFront();
         RealInput.BringToForeground(app.MainWindowHandle);
         Note($"window {app.Window.Current.BoundingRectangle}; newtab {app.Find("NewTabButton")!.Current.BoundingRectangle}; foreground {app.MainWindowHandle}");
