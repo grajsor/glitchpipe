@@ -22,7 +22,7 @@ internal static class RealInput
 {
     private const uint InputMouse = 0;
     private const uint InputKeyboard = 1;
-    private const uint MouseMoveAbsolute = 0x0001;
+    private const uint MouseMoveAbsolute = 0x0001 | 0x8000; // MOVE | ABSOLUTE
     private const uint LeftDown = 0x0002;
     private const uint LeftUp = 0x0004;
     private const uint RightDown = 0x0008;
