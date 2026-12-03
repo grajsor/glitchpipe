@@ -83,6 +83,103 @@ public sealed class SavedSessionStoreTests
     private SavedSessionStore Store => new(_path);
 
     [TestMethod]
+    public void A_version_4_file_keeps_the_order_it_showed_and_saves_as_version_5()
+    {
+        Write("""
+            { "version": 4, "folders": ["work", "home"], "sessions": [
+              { "name": "z", "folder": "work", "host": "z.lan" },
+              { "name": "a", "folder": "work", "host": "a.lan" },
+              { "name": "m", "folder": "home", "host": "m.lan" } ] }
+            """);
+
+        var store = new SavedSessionStore(_path);
+        SavedSessionLoadResult loaded = store.Load();
+        Assert.AreEqual(
+            "a,m,z",
+            string.Join(',', loaded.Sessions.Select(session => session.Name)),
+            "a v4 file keeps the order it showed (by name)");
+        AssertFolders(loaded.Folders, "home", "work");
+
+        store.Save(loaded.Sessions);
+        StringAssert.Contains(File.ReadAllText(_path), "\"version\": 5", "written back as v5");
+        Assert.IsTrue(File.Exists(Path.Combine(_directory, "sessions.v4.json")), "the v4 backup");
+    }
+
+    [TestMethod]
+    public void Moves_stay_in_the_folder_and_at_the_edges()
+    {
+        SavedSession[] all =
+            [Session("a"), Session("b"), Session("c"), Session("x", folder: "home"), Session("y", folder: "home")];
+
+        Assert.AreEqual("b,a,c,x,y", Join(SavedSessionStore.Move(all, "b", -1)));
+        Assert.AreEqual("a,c,b,x,y", Join(SavedSessionStore.Move(all, "b", 1)));
+        Assert.AreEqual("a,b,c,y,x", Join(SavedSessionStore.Move(all, "y", -1)));
+        Assert.AreEqual("a,b,c,x,y", Join(SavedSessionStore.Move(all, "c", 1)), "no cross-folder move");
+        Assert.AreEqual("a,b,c,x,y", Join(SavedSessionStore.Move(all, "x", -1)), "the top of its folder");
+        Assert.AreEqual("a,b,c,x,y", Join(SavedSessionStore.Move(all, "a", -1)), "the top row");
+    }
+
+    [TestMethod]
+    public void A_folder_sorts_ignoring_case_and_a_session_moves_between_rows()
+    {
+        SavedSession[] all = [Session("zeta"), Session("alpha"), Session("Mid"), Session("x", folder: "home")];
+
+        Assert.AreEqual("alpha,Mid,zeta,x", Join(SavedSessionStore.SortFolder(all, string.Empty, descending: false)));
+        Assert.AreEqual("zeta,Mid,alpha,x", Join(SavedSessionStore.SortFolder(all, string.Empty, descending: true)));
+
+        Assert.AreEqual(
+            "zeta,x,alpha,Mid",
+            Join(SavedSessionStore.MoveTo(all, "x", string.Empty, 1)),
+            "x lands at the second top-level row");
+        Assert.AreEqual("home,work", string.Join(',', SavedSessionStore.MoveFolder(["work", "home"], "work", 1)));
+    }
+
+    private static string Join(IReadOnlyList<SavedSession> sessions) => string.Join(',', Names(sessions));
+
+    private static string[] Names(IReadOnlyList<SavedSession> sessions) => [.. sessions.Select(session => session.Name)];
+
+    [TestMethod]
+    public void An_old_file_of_any_version_keeps_the_order_it_showed()
+    {
+        foreach (int version in new[] { 1, 2, 3 })
+        {
+            File.Delete(_path);
+            foreach (string old in Directory.GetFiles(_directory, "sessions.v*.json"))
+            {
+                File.Delete(old);
+            }
+
+            // v1 had no folders: its sessions are top-level and keep the sorted order.
+            string json = version == 1
+                ? $$"""
+                    { "version": 1, "sessions": [
+                      { "name": "b", "target": "bmr@b.lan:22", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
+                      { "name": "A", "target": "bmr@a.lan:22", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
+                      { "name": "c", "target": "bmr@c.lan:22", "auth": "key", "keyPath": "", "terminal": "xterm-256color" } ] }
+                    """
+                : $$"""
+                    { "version": {{version}}, "sessions": [
+                      { "name": "b", "folder": "zz", "host": "b.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
+                      { "name": "A", "folder": "aa", "host": "a.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
+                      { "name": "c", "folder": "zz", "host": "c.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" } ] }
+                    """;
+            Write(json);
+
+            var store = new SavedSessionStore(_path);
+            SavedSessionLoadResult loaded = store.Load();
+            Assert.IsNull(loaded.Error, $"v{version}");
+            Assert.AreEqual("A,b,c", string.Join(',', loaded.Sessions.Select(session => session.Name)), $"v{version} keeps the order it showed");
+            Assert.AreEqual(version == 1 ? string.Empty : "aa,zz", string.Join(',', loaded.Folders), $"v{version} folders keep the order they showed");
+
+            store.Save(loaded.Sessions);
+            using JsonDocument saved = JsonDocument.Parse(File.ReadAllText(_path));
+            Assert.AreEqual(5, saved.RootElement.GetProperty("version").GetInt32(), $"v{version} saves as v5");
+            string[] names = [.. saved.RootElement.GetProperty("sessions").EnumerateArray().Select(session => session.GetProperty("name").GetString()!)];
+            Assert.AreEqual("A,b,c", string.Join(',', names), $"v{version} saves that order");
+        }
+    }
+
+    [TestMethod]
     public void A_file_over_the_size_cap_is_refused()
     {
         File.WriteAllText(_path, new string('x', (int)SavedSessionStore.MaxFileBytes + 1));
@@ -160,7 +257,7 @@ public sealed class SavedSessionStoreTests
     };
 
     [TestMethod]
-    public void A_version_2_file_is_ssh_and_saves_as_version_4_with_a_backup()
+    public void A_version_2_file_is_ssh_and_saves_as_version_5_with_a_backup()
     {
         const string version2 = """
             {
@@ -180,7 +277,7 @@ public sealed class SavedSessionStoreTests
 
         store.Save(loaded.Sessions);
         string saved = File.ReadAllText(_path);
-        StringAssert.Contains(saved, "\"version\": 4");
+        StringAssert.Contains(saved, "\"version\": 5");
         StringAssert.Contains(saved, "\"protocol\": \"ssh\"");
         Assert.IsFalse(saved.Contains("\"rdp\"", StringComparison.Ordinal), "an ssh session has no rdp block");
         string backupPath = Path.Combine(_directory, "sessions.v2.json");
@@ -326,7 +423,7 @@ public sealed class SavedSessionStoreTests
         SavedSessionLoadResult loaded = store.Load();
 
         Assert.IsNull(loaded.Error);
-        Assert.AreEqual(4, loaded.Version);
+        Assert.AreEqual(5, loaded.Version);
         CollectionAssert.AreEqual(sessions, loaded.Sessions.ToArray());
         Assert.AreEqual("bmr@nas.lan", loaded.Sessions[0].Target);
         Assert.AreEqual("root@pi:2200", loaded.Sessions[1].Target);
@@ -420,7 +517,7 @@ public sealed class SavedSessionStoreTests
         string backupPath = Path.Combine(_directory, "sessions.v3.json");
         CollectionAssert.AreEqual(original, File.ReadAllBytes(backupPath), "the original bytes are kept");
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(_path));
-        Assert.AreEqual(4, document.RootElement.GetProperty("version").GetInt32());
+        Assert.AreEqual(5, document.RootElement.GetProperty("version").GetInt32());
         AssertFolders(
             [.. document.RootElement.GetProperty("folders").EnumerateArray().Select(folder => folder.GetString() ?? string.Empty)],
             "home",
@@ -707,7 +804,7 @@ public sealed class SavedSessionStoreTests
 
         store.Save(loaded.Sessions);
         Assert.AreEqual(version1, File.ReadAllText(store.BackupPath));
-        Assert.IsTrue(File.ReadAllText(_path).Contains("\"version\": 4", StringComparison.Ordinal));
+        Assert.IsTrue(File.ReadAllText(_path).Contains("\"version\": 5", StringComparison.Ordinal));
 
         string backup = File.ReadAllText(store.BackupPath);
         store.Save([loaded.Sessions[0]]);
@@ -784,14 +881,14 @@ public sealed class SavedSessionStoreTests
     }
 
     [TestMethod]
-    public void Save_is_atomic_and_writes_version_4()
+    public void Save_is_atomic_and_writes_version_5()
     {
         var store = Store;
         store.Save([Session()]);
 
         Assert.IsTrue(File.Exists(_path));
         Assert.IsFalse(File.Exists(_path + ".tmp"));
-        Assert.IsTrue(File.ReadAllText(_path).Contains("\"version\": 4", StringComparison.Ordinal));
+        Assert.IsTrue(File.ReadAllText(_path).Contains("\"version\": 5", StringComparison.Ordinal));
     }
 
     [TestMethod]

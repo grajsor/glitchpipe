@@ -9,16 +9,32 @@ public sealed class CommandLineTests
     private static SavedSession Saved(string name) => new() { Name = name, Host = "saved.lan", User = "me" };
 
     private static IReadOnlyList<CommandTarget> Parse(params string[] args) =>
-        CommandLine.Parse(args, name => name.Equals("nas", StringComparison.OrdinalIgnoreCase) ? Saved("nas") : null);
+        CommandLine.Parse(args, name => name.Equals("nas", StringComparison.OrdinalIgnoreCase) ? Saved("nas") : null).Targets;
 
     [TestMethod]
     public void Options_are_skipped_and_targets_kept()
     {
         IReadOnlyList<CommandTarget> targets = CommandLine.Parse(
             ["--size", "900x520", "--screenshot", "x.png", "nas"],
-            name => name == "nas" ? Saved("nas") : null);
+            name => name == "nas" ? Saved("nas") : null).Targets;
         Assert.AreEqual(1, targets.Count);
         Assert.AreEqual("nas", targets[0].Session?.Name);
+    }
+
+    [TestMethod]
+    public void Drawer_and_new_are_switches()
+    {
+        ParsedCommandLine line = CommandLine.Parse(
+            ["--drawer", "nas"],
+            name => name == "nas" ? Saved("nas") : null);
+        Assert.IsTrue(line.OpenDrawer);
+        Assert.IsFalse(line.NewConnection);
+        Assert.AreEqual("nas", line.Targets[0].Session?.Name);
+
+        ParsedCommandLine fresh = CommandLine.Parse(["--new"], _ => null);
+        Assert.IsFalse(fresh.OpenDrawer);
+        Assert.IsTrue(fresh.NewConnection);
+        Assert.AreEqual(0, fresh.Targets.Count);
     }
 
     [TestMethod]
@@ -77,7 +93,7 @@ public sealed class CommandLineTests
     [TestMethod]
     public void A_saved_name_beats_a_parse()
     {
-        CommandTarget one = CommandLine.Parse(["u@h"], _ => Saved("u@h")).Single();
+        CommandTarget one = CommandLine.Parse(["u@h"], _ => Saved("u@h")).Targets.Single();
         Assert.AreEqual("u@h", one.Session?.Name);
         Assert.IsNull(one.Target);
     }

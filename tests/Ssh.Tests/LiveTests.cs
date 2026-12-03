@@ -133,6 +133,119 @@ public sealed class LiveTests
 
     // ------------------------------------------------------------- helpers
 
+    [TestMethod]
+    public async Task A_shared_shell_runs_on_the_same_connection()
+    {
+        RequireFixture();
+        (Session first, ShellCapture firstOut) = await OpenShellAsync(ModernPort, PasswordAuth());
+        try
+        {
+            await WriteAsync(first, "echo pid-$$-end\n");
+            string firstPid = await SharedPidAsync(firstOut);
+            // The first connection's line is already in the log: the shared
+            // shell must add none (another test's line can still be in flight).
+            await Task.Delay(100);
+            int logOffset = FixtureHost.ReadLog("modern.log").Length;
+            Session? second = first.OpenSharedShell(120, 40, out string? refusal);
+            Assert.IsNotNull(second, refusal);
+            await using (second)
+            {
+                var secondOut = new ShellCapture();
+                second.DataReceived += data => secondOut.Append(data.ToArray());
+                await WriteAsync(second, "echo pid-$$-end\n");
+                string secondPid = await SharedPidAsync(secondOut);
+                Assert.AreNotEqual(firstPid, secondPid, "two shells");
+                Assert.IsTrue(second.IsShared);
+                Assert.AreEqual(2, second.SharedCount);
+
+                string log = FixtureHost.ReadLog("modern.log")[logOffset..];
+                int connections = log.Split("Connection from", StringSplitOptions.None).Length - 1;
+                Assert.AreEqual(
+                    0,
+                    connections,
+                    $"the shared shell adds no connection: offset {logOffset}, total {logOffset + log.Length}\n{log}");
+            }
+        }
+        finally
+        {
+            await first.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task Closing_the_first_keeps_the_shared_shell()
+    {
+        RequireFixture();
+        (Session first, _) = await OpenShellAsync(ModernPort, PasswordAuth());
+        Session? second = first.OpenSharedShell(120, 40, out string? refusal);
+        Assert.IsNotNull(second, refusal);
+        try
+        {
+            var secondOut = new ShellCapture();
+            second.DataReceived += data => secondOut.Append(data.ToArray());
+            await first.DisposeAsync();
+            await WriteAsync(second, "echo still-ok\n");
+            Assert.IsTrue(await secondOut.WaitForAsync("still-ok", TimeSpan.FromSeconds(10)), secondOut.Text);
+            Assert.IsFalse(second.IsShared, "the only session left");
+            Assert.AreEqual(1, second.SharedCount);
+        }
+        finally
+        {
+            await second.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task A_dropped_connection_closes_every_shell_on_it()
+    {
+        RequireFixture();
+        (Session first, _) = await OpenShellAsync(ModernPort, PasswordAuth());
+        Session? second = first.OpenSharedShell(120, 40, out string? refusal);
+        Assert.IsNotNull(second, refusal);
+        try
+        {
+            var firstClosed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var secondClosed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            first.Closed += reason => firstClosed.TrySetResult(reason);
+            second.Closed += reason => secondClosed.TrySetResult(reason);
+            _ = FixtureHost.Run("ssh_kill.sh");
+
+            Task both = Task.WhenAll(firstClosed.Task, secondClosed.Task);
+            try
+            {
+                await both.WaitAsync(TimeSpan.FromSeconds(15));
+            }
+            catch (TimeoutException)
+            {
+                Assert.Fail("both shells closed");
+            }
+            StringAssert.Contains(firstClosed.Task.Result, "connection", "the first's reason");
+            StringAssert.Contains(secondClosed.Task.Result, "connection", "the second's reason");
+        }
+        finally
+        {
+            await second.DisposeAsync();
+            await first.DisposeAsync();
+        }
+    }
+
+    private static async Task<string> SharedPidAsync(ShellCapture output)
+    {
+        for (int attempt = 0; attempt < 100; attempt++)
+        {
+            System.Text.RegularExpressions.Match match =
+                System.Text.RegularExpressions.Regex.Match(output.Text, @"pid-(\d+)-end");
+            if (match.Success)
+            {
+                return match.Groups[1].Value;
+            }
+
+            await Task.Delay(100);
+        }
+
+        throw new AssertFailedException($"no pid in:\n{output.Text}");
+    }
+
     private sealed class ShellCapture
     {
         private readonly Decoder _decoder = new UTF8Encoding(false).GetDecoder();

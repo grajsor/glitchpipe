@@ -191,6 +191,38 @@ public sealed class AppSettingsTests
     }
 
     [TestMethod]
+    public void Cursor_shape_and_blink_default_and_round_trip()
+    {
+        var defaults = new AppSettings();
+        Assert.AreEqual(CursorShape.Block, defaults.CursorShape, "today's cursor is a block");
+        Assert.IsTrue(defaults.CursorBlink, "and it blinks");
+
+        string path = Path.Combine(Path.GetTempPath(), "ssh-settings-" + Guid.NewGuid().ToString("N") + ".json");
+        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
+        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
+        try
+        {
+            var chosen = new AppSettings { CursorShape = CursorShape.Bar, CursorBlink = false };
+            AppSettings.Save(chosen);
+            Assert.AreEqual(chosen, AppSettings.Load());
+            string json = File.ReadAllText(path);
+            StringAssert.Contains(json, "\"cursorShape\": \"bar\"", "written as a word");
+            StringAssert.Contains(json, "\"cursorBlink\": false");
+
+            File.WriteAllText(path, """{ "cursorShape": "triangle", "cursorBlink": false }""");
+            AppSettings loaded = AppSettings.Load();
+            Assert.AreEqual(CursorShape.Block, loaded.CursorShape, "an unknown shape reads as the default");
+            Assert.IsFalse(loaded.CursorBlink, "the rest of the file is kept");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
+            File.Delete(path);
+            _ = AppSettings.Load();
+        }
+    }
+
+    [TestMethod]
     public void Recent_path_defaults_to_appdata_and_ssh_recent_moves_it()
     {
         string? before = Environment.GetEnvironmentVariable("SSH_RECENT");

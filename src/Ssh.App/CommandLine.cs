@@ -6,18 +6,26 @@ public sealed record CommandTarget(
     (string User, string Host, int Port)? Target,
     string? Error);
 
+/// <summary>The command line: the positional targets and the two switches (PLAN.md 7).</summary>
+public sealed record ParsedCommandLine(
+    IReadOnlyList<CommandTarget> Targets,
+    bool OpenDrawer,
+    bool NewConnection);
+
 /// <summary>The positional command line: saved names win, then <c>[ssh://]user@host[:port]</c>.</summary>
 public static class CommandLine
 {
     public const int MaxTargets = 16;
 
-    public static IReadOnlyList<CommandTarget> Parse(
+    public static ParsedCommandLine Parse(
         IReadOnlyList<string> args, Func<string, SavedSession?> findSaved)
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(findSaved);
 
         var targets = new List<CommandTarget>();
+        bool openDrawer = false;
+        bool newConnection = false;
         int positional = 0;
         for (int i = 0; i < args.Count; i++)
         {
@@ -25,6 +33,18 @@ public static class CommandLine
             if (argument is "--size" or "--screenshot")
             {
                 i++; // its value is read by App itself
+                continue;
+            }
+
+            if (argument == "--drawer")
+            {
+                openDrawer = true;
+                continue;
+            }
+
+            if (argument == "--new")
+            {
+                newConnection = true;
                 continue;
             }
 
@@ -69,7 +89,7 @@ public static class CommandLine
             }
         }
 
-        return targets;
+        return new ParsedCommandLine(targets, openDrawer, newConnection);
     }
 
     private static CommandTarget Error(string message) => new(null, null, message);
