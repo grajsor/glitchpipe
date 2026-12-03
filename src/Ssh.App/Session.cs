@@ -199,6 +199,7 @@ public sealed partial class Session : IAsyncDisposable
     private readonly List<ForwardRuntime> _forwardRuntimes = [];
     private SshClient? _client;
     private ShellStream? _shell;
+    private SharedClient? _shared;
     private List<PrivateKeyFile>? _keyFiles;
     private SshClient? _jumpClient;
     private List<PrivateKeyFile>? _jumpKeys;
@@ -271,6 +272,12 @@ public sealed partial class Session : IAsyncDisposable
             return shell is not null && client is { IsConnected: true };
         }
     }
+
+    /// <summary>True while another session shares this one's connection (PLAN.md 3.6).</summary>
+    public bool IsShared => _shared is { Count: > 1 };
+
+    /// <summary>How many sessions, this one included, run on the connection.</summary>
+    public int SharedCount => _shared?.Count ?? 1;
 
     public string KeyExchangeAlgorithm { get; private set; } = string.Empty;
 
@@ -928,6 +935,9 @@ public sealed partial class Session : IAsyncDisposable
 
         _keyFiles = keyFiles;
         _client = client;
+        SshClient? jumpClient = _jumpClient;
+        List<PrivateKeyFile>? jumpKeys = _jumpKeys;
+        _shared = new SharedClient(client, () => DisposeConnection(client, jumpClient, jumpKeys, keyFiles));
         _shell = shell;
         Host = host;
         Port = port;
@@ -941,6 +951,12 @@ public sealed partial class Session : IAsyncDisposable
         ServerVersion = connectionInfo.ServerVersion ?? string.Empty;
         CompressionAlgorithm = connectionInfo.CurrentClientCompressionAlgorithm ?? string.Empty;
 
+        StartShell(shell);
+    }
+
+    /// <summary>Wires a shell: backpressure, errors, close, the reader, the writer and the monitor.</summary>
+    private void StartShell(ShellStream shell)
+    {
         // Runs on SSH.NET's receive thread after the bytes were buffered: while
         // the reader is behind, hold that thread so TCP pushes back on the server.
         shell.DataReceived += (_, _) =>
@@ -960,6 +976,84 @@ public sealed partial class Session : IAsyncDisposable
 
         _monitor = new CancellationTokenSource();
         _ = MonitorConnectionAsync(_monitor.Token);
+    }
+
+    /// <summary>
+    /// A second shell on this session's connection (PLAN.md 3.6): its own pty
+    /// and channels, no login and no jump host crossed again. Null with
+    /// <paramref name="refusal"/> when the server will not open another.
+    /// </summary>
+    public Session? OpenSharedShell(uint columns, uint rows, out string? refusal)
+    {
+        refusal = null;
+        SharedClient? owner = _shared;
+        SshClient? client = _client;
+        if (owner is null || client is not { IsConnected: true })
+        {
+            refusal = "the connection is gone";
+            return null;
+        }
+
+        var shared = new Session
+        {
+            _shared = owner,
+            _client = client,
+            _options = _options,
+            TerminalType = TerminalType,
+            Host = Host,
+            Port = Port,
+            User = User,
+            PassphraseUsed = PassphraseUsed,
+            PasswordUsed = PasswordUsed,
+            JumpDisplay = JumpDisplay,
+            Columns = Math.Max(columns, 1),
+            Rows = Math.Max(rows, 1),
+            KeyExchangeAlgorithm = KeyExchangeAlgorithm,
+            CipherAlgorithm = CipherAlgorithm,
+            MacAlgorithm = MacAlgorithm,
+            HostKeyAlgorithm = HostKeyAlgorithm,
+            HostKeyFingerprint = HostKeyFingerprint,
+            ServerVersion = ServerVersion,
+            CompressionAlgorithm = CompressionAlgorithm,
+        };
+        try
+        {
+            shared._shell = shared.OpenShell(client);
+            shared.StartShell(shared._shell);
+            owner.Add();
+            return shared;
+        }
+        catch (Exception ex) when (ex is SshException or SshConnectionException or SocketException or ObjectDisposedException or InvalidOperationException or IOException)
+        {
+            refusal = OneLine(ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>The last session on a connection: the client, the jump host and the keys go with it.</summary>
+    private static void DisposeConnection(
+        SshClient? client, SshClient? jump, List<PrivateKeyFile>? jumpKeys, List<PrivateKeyFile>? keys)
+    {
+        try
+        {
+            client?.Dispose();
+        }
+        catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
+        {
+            // Shutdown best effort.
+        }
+
+        try
+        {
+            jump?.Dispose();
+        }
+        catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
+        {
+            // Shutdown best effort.
+        }
+
+        DisposeKeys(jumpKeys);
+        DisposeKeys(keys);
     }
 
     /// <summary>
@@ -1096,14 +1190,20 @@ public sealed partial class Session : IAsyncDisposable
         ShellStream? shell;
         SshClient? client;
         List<PrivateKeyFile>? keyFiles;
+        SshClient? jump;
+        List<PrivateKeyFile>? jumpKeys;
         lock (_gate)
         {
             shell = _shell;
             client = _client;
             keyFiles = _keyFiles;
+            jump = _jumpClient;
+            jumpKeys = _jumpKeys;
             _shell = null;
             _client = null;
             _keyFiles = null;
+            _jumpClient = null;
+            _jumpKeys = null;
         }
 
         // The shell/client teardown can wait on the channel-close timeout, or
@@ -1122,17 +1222,14 @@ public sealed partial class Session : IAsyncDisposable
                 // Shutdown best effort: the connection is going away anyway.
             }
 
-            try
+            if (_shared is { } shared)
             {
-                client?.Dispose();
+                shared.Release();
             }
-            catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
+            else
             {
-                // Shutdown best effort.
+                DisposeConnection(client, jump, jumpKeys, keyFiles);
             }
-
-            DisposeJump();
-            DisposeKeys(keyFiles);
         });
 
         try
@@ -2389,5 +2486,36 @@ public sealed partial class Session : IAsyncDisposable
         }
 
         public override bool VerifySignature(byte[] data, byte[] signature) => _inner.VerifySignature(data, signature);
+    }
+}
+
+/// <summary>One <see cref="SshClient"/> and the sessions sharing it; the last release disposes it.</summary>
+internal sealed class SharedClient
+{
+    private readonly Action _lastRelease;
+    private int _count = 1;
+
+    public SharedClient(SshClient client, Action lastRelease)
+    {
+        Client = client;
+        _lastRelease = lastRelease;
+    }
+
+    public SshClient Client { get; }
+
+    public int Count => Volatile.Read(ref _count);
+
+    public void Add() => Interlocked.Increment(ref _count);
+
+    /// <summary>One session left; true when it was the last and the connection was disposed.</summary>
+    public bool Release()
+    {
+        if (Interlocked.Decrement(ref _count) != 0)
+        {
+            return false;
+        }
+
+        _lastRelease();
+        return true;
     }
 }
