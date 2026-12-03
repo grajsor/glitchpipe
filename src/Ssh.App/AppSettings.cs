@@ -101,6 +101,13 @@ public sealed record AppSettings
     /// <summary>The tab font's width, where the family has it (Bahnschrift does).</summary>
     public TabFontWidth TabFontWidth { get; init; } = TabFontWidth.Normal;
 
+    /// <summary>The terminal cursor's shape; a bad value reads as the default (PLAN.md 5).</summary>
+    [JsonConverter(typeof(CursorShapeConverter))]
+    public CursorShape CursorShape { get; init; } = CursorShape.Block;
+
+    /// <summary>Whether the cursor blinks; reduced motion always means steady.</summary>
+    public bool CursorBlink { get; init; } = true;
+
     public static AppSettings Current { get; private set; } = new();
 
     public static string FilePath =>

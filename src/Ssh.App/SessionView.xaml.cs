@@ -4168,7 +4168,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         DefaultForeground = Rgb(0xE5E5E5),
         DefaultSelectionBackground = Rgb(0x264F78),
         // Reduced motion: no blinking cursor when Windows animations are off.
-        CursorStyle = SystemParameters.ClientAreaAnimation ? CursorStyle.BlinkingBlock : CursorStyle.SteadyBlock,
+        CursorStyle = CursorStyles.ThemeStyle(
+            AppSettings.Current.CursorShape,
+            AppSettings.Current.CursorBlink,
+            SystemParameters.ClientAreaAnimation),
         ColorTable =
         [
             Rgb(0x000000), Rgb(0xCD0000), Rgb(0x00CD00), Rgb(0xCDCD00), Rgb(0x0000EE), Rgb(0xCD00CD), Rgb(0x00CDCD), Rgb(0xE5E5E5),
@@ -4177,11 +4180,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     };
 
     /// <summary>
-    /// DECSCUSR for the cursor this machine wants: the control blinks whatever
-    /// the theme says, so reduced motion (Windows animation effects off) asks
-    /// for a steady block the VT way. A program may still change it.
+    /// DECSCUSR for the cursor the settings ask for; reduced motion (Windows
+    /// animation effects off) asks for the steady one whatever the setting
+    /// says. The control blinks whatever the theme says, so the sequence is
+    /// sent too. A program may still change it.
     /// </summary>
-    private static string CursorStyleSequence => SystemParameters.ClientAreaAnimation ? "\u001b[1 q" : "\u001b[2 q";
+    private static string CursorStyleSequence => CursorStyles.CursorSequence(
+        AppSettings.Current.CursorShape,
+        AppSettings.Current.CursorBlink,
+        SystemParameters.ClientAreaAnimation);
 
     /// <summary>0xRRGGBB as a Win32 COLORREF (0x00BBGGRR).</summary>
     private static uint Rgb(int rgb) => (uint)(((rgb >> 16) & 0xFF) | (rgb & 0xFF00) | ((rgb & 0xFF) << 16));
