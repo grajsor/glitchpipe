@@ -705,7 +705,7 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => page.Text().Trim() == "PROMPT>", Short, "the cleared prompt");
             TerminalPixels bar = await PixelsAsync(
                 () => page.CaptureAsync("PROMPT>", 0, 0).GetAwaiter().GetResult(),
-                shot => shot.CellPixels(8, 0).Distinct().Count() > 1,
+                PromptPainted,
                 "the bar cursor is painted");
             (string[] barPixels, int barWidth) = CursorCell(bar, 8);
             AssertBarCursor(barPixels, barWidth, $"{bar}; line '{page.Text().Trim()}'");
@@ -727,11 +727,34 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => page.Text().Trim() == "PROMPT>", Short, "the cleared prompt again");
             TerminalPixels underline = await PixelsAsync(
                 () => page.CaptureAsync("PROMPT>", 0, 0).GetAwaiter().GetResult(),
-                shot => shot.CellPixels(8, 0).Distinct().Count() > 1,
+                PromptPainted,
                 "the underline cursor is painted");
             (string[] underlinePixels, int underlineWidth) = CursorCell(underline, 8);
             AssertUnderlineCursor(underlinePixels, underlineWidth, $"{underline}; line '{page.Text().Trim()}'");
         }
+    }
+
+    /// <summary>
+    /// The capture shows the cleared prompt, not a stale frame: cell 6 is the
+    /// painted <c>&gt;</c>, cell 7 is its blank space, and cell 8 is the
+    /// cursor. An old prompt's glyph at 7 or at 8 fails this, so the wait
+    /// keeps capturing until the renderer catches up (the build VM raced the
+    /// clear, 2026-12-03).
+    /// </summary>
+    private static bool PromptPainted(TerminalPixels shot)
+    {
+        int width = (int)Math.Round(shot.CellWidth);
+        if (width < 1)
+        {
+            return false;
+        }
+
+        string[] space = [.. shot.CellPixels(7, 0)];
+        int middle = (((space.Length / width) / 2) * width) + (width / 2);
+        return middle < space.Length &&
+               space[middle] == "#000000" &&
+               shot.CellPixels(6, 0).Any(pixel => pixel != "#000000") &&
+               shot.CellPixels(8, 0).Distinct().Count() > 1;
     }
 
     /// <summary>One cell's pixels and its pixel width, for the cursor assertions.</summary>
