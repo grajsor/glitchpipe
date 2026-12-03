@@ -13,35 +13,46 @@ namespace Ssh.Tests;
 public sealed partial class AcceptanceTests
 {
     /// <summary>
-    /// The user, 2026-12-03: the clipboard notice lay over Chrome. A question
-    /// asked while another app is in front stays behind that app, and above
-    /// shh's own window.
+    /// The user, 2026-12-03: the clipboard notice lay over Chrome. A remote
+    /// desktop that connects while another app is in front shows its notice
+    /// behind that app, above shh's own window.
     /// </summary>
     [TestMethod]
     [TestCategory("RealInput")]
     public async Task A_question_stays_behind_another_app_in_front()
     {
         RealInput.SkipUnlessAvailable();
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("one", "sshtest", "key", Out("client_ed25519")));
-        await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("one");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the session connects");
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
+        await using AppDriver app = await StartAsync(clipboardNoticed: false);
         IntPtr main = new(app.Window.Current.NativeWindowHandle);
-
         using var other = new OtherApp();
-        await RealInput.ClickAsync(AutomationElement.FromHandle(other.Handle), IntPtr.Zero); // as a person switching to it
-        await AppDriver.WaitAsync(() => GetForegroundWindow() == other.Handle, Short, "the other app's window in front");
-        await AppDriver.WaitAsync(() => IsAbove(other.Handle, main), Short, "the other app above shh");
+        AutomationElement otherWindow = AutomationElement.FromHandle(other.Handle);
+        await OpenSavedSessionAsync(app, "xrdp");
+        try
+        {
+            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException)
+        {
+        }
 
-        AppDriver.Click(app.CloseTabButtons()[0]);
-        await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the close question");
-        string early = Order(main, other.Handle, WindowOf(app.Get("ConfirmText")));
-        await Task.Delay(500); // negative window: the card must not come to the front a moment later either
+        // A person switches to the other app while the desktop connects. Until
+        // the notice is up the test leaves shh alone: a UI Automation call lets
+        // the app it reaches come to the front, and no person makes one.
+        await RealInput.ClickAsync(otherWindow, IntPtr.Zero);
+        await Task.Delay(8000); // negative window: the connection, its notice, and anything that would raise it
+        Assert.IsTrue(app.IsShown("ConfirmText"), "the clipboard notice");
+        StringAssert.Contains(app.Text("ConfirmText"), "clipboard shared with");
         IntPtr card = WindowOf(app.Get("ConfirmText"));
-        Assert.AreNotEqual(main, card, "the card has a window of its own");
-        Assert.IsTrue(IsAbove(other.Handle, card), $"the question stays behind the app in front; at first {early}; then {Order(main, other.Handle, card)}");
-        Assert.IsTrue(IsAbove(card, main), "the question is above shh's own window");
+        Assert.AreNotEqual(main, card, "the notice has a window of its own");
+        string order = Order(main, other.Handle, card);
+        Assert.IsTrue(IsAbove(other.Handle, card), $"the notice stays behind the app in front: {order}");
+        Assert.IsTrue(IsAbove(card, main), $"the notice is above shh's own window: {order}");
     }
 
     /// <summary>The clipboard notice stays answered after a run that connected to no remote desktop.</summary>
