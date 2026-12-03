@@ -31,6 +31,7 @@ public partial class MainWindow : Window
     private ExportSheet? _exportContent;
     private IAppTab? _active;
     private SessionView? _pendingView;
+    private bool _filesOpening;
     private readonly QuestionLine _questions = new();
     private Question? _shownQuestion;
     private bool _closeConfirmed;
@@ -878,6 +879,11 @@ public partial class MainWindow : Window
         TabInfos.Remove(TabInfos.First(info => ReferenceEquals(info.View, view)));
         TabHostsGrid.Children.Remove(view.Element);
         view.DisposeSession();
+        if (view is FileView file)
+        {
+            file.Terminal.RefreshSharedStatus();
+        }
+
         RequestStripLayout();
 
         if (Tabs.Count == 0)
@@ -1575,7 +1581,26 @@ public partial class MainWindow : Window
         bool sharedForwards = view?.IsSharedShell == true;
         bool forwardsVisible = forwards || sharedForwards;
         bool reset = view?.TerminalShowing == true;
+        bool files = view is { CanShareShell: true, TerminalShowing: true };
         bool tab = view is not null;
+        bool fileTab = info?.View is FileView;
+
+        if (fileTab)
+        {
+            // A file tab's own menu has only what applies to it (PLAN.md 7.1).
+            ShowTabItem(menu, "TabMenuCopy", false);
+            ShowTabItem(menu, "TabMenuPaste", false);
+            ShowTabItem(menu, "TabMenuSelectAll", false);
+            ShowTabItem(menu, "TabMenuFind", false);
+            ShowTabItem(menu, "TabMenuForwards", false);
+            ShowTabItem(menu, "TabMenuFiles", false);
+            ShowTabItem(menu, "TabMenuReset", false);
+            ShowTabItem(menu, "TabMenuSeparator1", false);
+            ShowTabItem(menu, "TabMenuSeparator2", false);
+            ShowTabItem(menu, "TabMenuDuplicate", false);
+            ShowTabItem(menu, "TabMenuClose", true);
+            return;
+        }
 
         ShowTabItem(menu, "TabMenuCopy", copy);
         ShowTabItem(menu, "TabMenuPaste", paste);
@@ -1583,9 +1608,10 @@ public partial class MainWindow : Window
         ShowTabItem(menu, "TabMenuFind", find);
         ShowTabItem(menu, "TabMenuForwards", forwardsVisible);
         SetTabItem(menu, "TabMenuForwards", forwards, sharedForwards ? view!.SharedForwardsOwner : null);
+        ShowTabItem(menu, "TabMenuFiles", files);
         ShowTabItem(menu, "TabMenuReset", reset);
-        ShowTabItem(menu, "TabMenuSeparator1", (copy || paste || selectAll || find || forwardsVisible) && reset);
-        ShowTabItem(menu, "TabMenuSeparator2", copy || paste || selectAll || find || forwardsVisible || reset);
+        ShowTabItem(menu, "TabMenuSeparator1", (copy || paste || selectAll || find || forwardsVisible || files) && reset);
+        ShowTabItem(menu, "TabMenuSeparator2", copy || paste || selectAll || find || forwardsVisible || files || reset);
         ShowTabItem(menu, "TabMenuDuplicate", tab);
         ShowTabItem(menu, "TabMenuClose", tab);
     }
@@ -1663,7 +1689,7 @@ public partial class MainWindow : Window
         return view;
     }
 
-    private static SessionView? ViewFromMenu(object sender)
+    private static IAppTab? TabFromMenu(object sender)
     {
         if (sender is not MenuItem item)
         {
@@ -1673,15 +1699,64 @@ public partial class MainWindow : Window
         if (item.Parent is ContextMenu { PlacementTarget: FrameworkElement target } &&
             target.DataContext is TabInfo fromTarget)
         {
-            return fromTarget.View as SessionView;
+            return fromTarget.View;
         }
 
-        return (item.DataContext as TabInfo)?.View as SessionView;
+        return (item.DataContext as TabInfo)?.View;
+    }
+
+    private static SessionView? ViewFromMenu(object sender) => TabFromMenu(sender) as SessionView;
+
+    private async void TabMenuFiles_Click(object sender, RoutedEventArgs e)
+    {
+        if (ActivateFromMenu(sender) is { } terminal)
+        {
+            await OpenFilesAsync(terminal);
+        }
+    }
+
+    /// <summary>
+    /// Opens the file tab beside a connected terminal (PLAN.md 7.1): the
+    /// terminal's connection, no second login. A refusal opens no tab and says
+    /// so under the terminal's pill.
+    /// </summary>
+    private async Task OpenFilesAsync(SessionView terminal)
+    {
+        if (TabInfos.Select(info => info.View).OfType<FileView>().FirstOrDefault(view => ReferenceEquals(view.Terminal, terminal)) is { } open)
+        {
+            SelectTab(open);
+            return;
+        }
+
+        if (_filesOpening)
+        {
+            return;
+        }
+
+        _filesOpening = true;
+        try
+        {
+            string? refusal = null;
+            RemoteFiles? files = await Task.Run(() => terminal.OpenFiles(out refusal));
+            if (files is null)
+            {
+                AskNotice($"{terminal.TabTitle}: {refusal}", "OK", () => { }, near: terminal);
+                return;
+            }
+
+            var view = new FileView(terminal, files);
+            RegisterTab(view);
+            terminal.RefreshSharedStatus();
+        }
+        finally
+        {
+            _filesOpening = false;
+        }
     }
 
     private void CloseTabMenu_Click(object sender, RoutedEventArgs e)
     {
-        if (ViewFromMenu(sender) is { } view)
+        if (TabFromMenu(sender) is { } view)
         {
             CloseTab(view);
         }

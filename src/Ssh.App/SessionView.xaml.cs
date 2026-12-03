@@ -1171,6 +1171,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The first tab's status counts its shared copies again.</summary>
     internal void RefreshSharedStatus() => UpdateConnectedStatus();
 
+    /// <summary>The server's files on this tab's connection, for the file tab (PLAN.md 7.1).</summary>
+    internal RemoteFiles? OpenFiles(out string? refusal)
+    {
+        if (_session is not { } session)
+        {
+            refusal = "the connection is gone";
+            return null;
+        }
+
+        return session.OpenFiles(out refusal);
+    }
+
     /// <summary>Fills the form from a session and connects; a named one links the tab to it.</summary>
     public async Task OpenSavedSessionAsync(SavedSession session, LoginReuse? reuse = null)
     {

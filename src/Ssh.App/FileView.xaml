@@ -1,0 +1,58 @@
+<UserControl x:Class="Ssh.App.FileView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Ssh.App"
+             xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
+             FontFamily="{DynamicResource Mono}"
+             FontSize="12"
+             Focusable="True">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="24" />
+            <RowDefinition Height="20" />
+            <RowDefinition Height="20" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <local:FilePane x:Name="LocalPane" Grid.Column="0" />
+            <local:FilePane x:Name="RemotePane" Grid.Column="2" />
+        </Grid>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,4,0,0">
+            <Button x:Name="CopyButton"
+                    Content="F5 Copy"
+                    Style="{StaticResource Button.Bar}"
+                    IsEnabled="False"
+                    automation:AutomationProperties.AutomationId="FilesCopy" />
+        </StackPanel>
+
+        <Grid x:Name="ProgressRow" Grid.Row="2" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="ProgressText"
+                       Grid.Column="0"
+                       VerticalAlignment="Center"
+                       Style="{StaticResource Status}"
+                       automation:AutomationProperties.AutomationId="FilesProgress" />
+            <Button x:Name="StopButton"
+                    Grid.Column="1"
+                    Content="×"
+                    Style="{StaticResource Button.Bar}"
+                    Visibility="Collapsed"
+                    automation:AutomationProperties.AutomationId="FilesStop" />
+        </Grid>
+
+        <TextBlock x:Name="StatusLine"
+                   Grid.Row="3"
+                   Style="{StaticResource Status}"
+                   automation:AutomationProperties.AutomationId="StatusLine" />
+    </Grid>
+</UserControl>

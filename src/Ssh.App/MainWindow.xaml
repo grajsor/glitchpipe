@@ -61,6 +61,9 @@
             <MenuItem Header="Forwards…"
                       Click="TabMenuForwards_Click"
                       automation:AutomationProperties.AutomationId="TabMenuForwards" />
+            <MenuItem Header="Files"
+                      Click="TabMenuFiles_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuFiles" />
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator1" />
             <MenuItem Header="Reset Screen and Scrollback"
                       Click="TabMenuReset_Click"

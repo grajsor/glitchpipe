@@ -141,6 +141,9 @@ internal sealed class AppDriver : IAsyncDisposable
         info.Environment["SSH_RECENT_SESSIONS"] = Path.Combine(Directory_, "recent-sessions.json");
         info.Environment["SSH_CREDENTIAL_PREFIX"] = PrefixFor(Directory_);
         info.Environment["SSH_CRASH_DIR"] = Path.Combine(Directory_, "crash");
+        string filesHome = Path.Combine(Directory_, "files");
+        System.IO.Directory.CreateDirectory(filesHome);
+        info.Environment["SSH_FILES_HOME"] = filesHome;
         using Process second = Process.Start(info) ?? throw new InvalidOperationException("the second copy did not start");
         try
         {
@@ -185,6 +188,9 @@ internal sealed class AppDriver : IAsyncDisposable
         info.Environment["SSH_RECENT"] = Path.Combine(directory, "recent.json");
         info.Environment["SSH_RECENT_SESSIONS"] = Path.Combine(directory, "recent-sessions.json");
         info.Environment["SSH_CREDENTIAL_PREFIX"] = PrefixFor(directory);
+        string filesHome = Path.Combine(directory, "files");
+        System.IO.Directory.CreateDirectory(filesHome);
+        info.Environment["SSH_FILES_HOME"] = filesHome;
         string instanceName = "test-" + Guid.NewGuid().ToString("N");
         info.Environment[Ssh.App.SingleInstance.NameVariable] = instanceName;
         // A chord proves its key reached the app UI thread through this trace;

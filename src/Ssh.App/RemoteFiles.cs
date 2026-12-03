@@ -27,6 +27,9 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     /// <summary><c>user@host:port</c>, the connection this side lives on.</summary>
     public string Server => $"{_session.User}@{_session.Host}:{_session.Port}";
 
+    /// <summary>The server's host name, for the pane's heading.</summary>
+    public string Name => _session.Host;
+
     public string Home => _browsing.WorkingDirectory;
 
     public string? Parent(string folder)
