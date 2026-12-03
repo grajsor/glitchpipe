@@ -1581,33 +1581,17 @@ public sealed partial class AcceptanceTests
         app.Invoke("ApplySettingsButton");
         await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "saved");
         Rect message = app.Get("SettingsMessage").Current.BoundingRectangle;
-        Rect field = app.Get("ScrollbackLinesField").Current.BoundingRectangle;
+        Rect form = app.Get("FormScroll").Current.BoundingRectangle;
         Rect apply = app.Get("ApplySettingsButton").Current.BoundingRectangle;
+        // Every field is inside the scrolled form, which clips them: a field's
+        // own bounds go on below it when it is scrolled out of view.
         Assert.IsFalse(
-            message.IntersectsWith(field),
-            $"the saved message {message} overlaps the scrollback field {field} (Apply is {apply})");
-        // DESIGNGUIDE 7.5: the message line sits above the action row, under
-        // the rule, and no field on screen runs into it.
+            message.IntersectsWith(form),
+            $"the saved message {message} overlaps the form {form} (Apply is {apply})");
+        // DESIGNGUIDE 7.5: the message line sits above the action row, under the rule.
         Assert.IsTrue(
             message.Bottom <= apply.Top,
             $"the saved message {message} is not above the action row (Apply is {apply})");
-        foreach (string id in new[]
-        {
-            "InterfaceFontCombo", "TerminalFontCombo", "TerminalFontSizeField", "TabTitleCombo", "TabFontCombo",
-            "TabFontWidthCombo", "KeepAliveDefaultField", "CompressionDefaultCombo", "WordDelimitersField",
-            "ClickDriftField", "RightClickPastesCheck", "EditMultiLinePasteCheck", "ScrollbackLinesField",
-            "ScrollToBottomOnInputCheck", "AgentForwardingCheck",
-        })
-        {
-            AutomationElement element = app.Get(id);
-            if (element.Current.IsOffscreen)
-            {
-                continue;
-            }
-
-            Rect bounds = element.Current.BoundingRectangle;
-            Assert.IsFalse(message.IntersectsWith(bounds), $"the saved message {message} overlaps {id} {bounds}");
-        }
     }
 
     [TestMethod]
@@ -6128,7 +6112,8 @@ public sealed partial class AcceptanceTests
     public async Task A_duplicated_tab_keeps_its_unsaved_note()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), ForwardSessionsJson("KEEP=1"));
-        await using AppDriver app = await StartAsync();
+        // A copy on the shared connection has no Forwards card: this one connects anew.
+        await using AppDriver app = await StartAsync(env: new Dictionary<string, string> { ["SSH_MAX_SHARED_SHELLS"] = "1" });
         await app.OpenSavedAsync("s");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         await OpenForwardsCardAsync(app);
@@ -6142,7 +6127,9 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
         await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            () => app.Text("StatusLine") is var status
+                && status.StartsWith("connected", StringComparison.Ordinal)
+                && status.Contains("new connection: ", StringComparison.Ordinal),
             Short,
             "the duplicate connects with the tab's set");
         await OpenForwardsCardAsync(app);
@@ -11391,7 +11378,7 @@ public sealed partial class AcceptanceTests
             await app.WaitSavedAsync("kbd");
 
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
-            Assert.AreEqual(4, document.RootElement.GetProperty("version").GetInt32());
+            Assert.AreEqual(5, document.RootElement.GetProperty("version").GetInt32());
             JsonElement[] sessions = document.RootElement.GetProperty("sessions").EnumerateArray().ToArray();
             JsonElement kbd = sessions.Single(session => session.GetProperty("name").GetString() == "kbd");
             Assert.AreEqual("key", kbd.GetProperty("auth").GetString());
