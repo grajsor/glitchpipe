@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -22,9 +23,9 @@ public sealed class RealInputTests
     [TestMethod]
     public void Available_is_false_with_a_reason_when_there_is_no_marker()
     {
-        if (Environment.GetEnvironmentVariable("SSH_REAL_INPUT") == "1")
+        if (Environment.GetEnvironmentVariable("SSH_REAL_INPUT") == "1" || File.Exists(RealInput.MarkerPath))
         {
-            Assert.Inconclusive("SSH_REAL_INPUT is set; the gate is checked on a machine without it");
+            Assert.Inconclusive("real input is allowed here (the build VM); the gate is checked on a machine without it");
         }
 
         Assert.IsFalse(RealInput.Available);

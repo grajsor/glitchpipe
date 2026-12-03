@@ -22,7 +22,7 @@ internal static class RealInput
 {
     private const uint InputMouse = 0;
     private const uint InputKeyboard = 1;
-    private const uint MouseMoveAbsolute = 0x0001 | 0x8000; // MOVE | ABSOLUTE
+    private const uint MouseMoveAbsolute = 0x0001 | 0x8000 | 0x4000; // MOVE | ABSOLUTE | VIRTUALDESK
     private const uint LeftDown = 0x0002;
     private const uint LeftUp = 0x0004;
     private const uint RightDown = 0x0008;
@@ -275,11 +275,8 @@ internal static class RealInput
 
     private static void MoveTo(int x, int y)
     {
-        Rect screen = new(
-            SystemParameters.VirtualScreenLeft,
-            SystemParameters.VirtualScreenTop,
-            SystemParameters.VirtualScreenWidth,
-            SystemParameters.VirtualScreenHeight);
+        // Physical pixels, as UI Automation's bounds (SystemParameters gives DIPs).
+        Rect screen = new(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79));
         (int ax, int ay) = ToAbsolute(x, y, screen);
         Send([Mouse(MouseMoveAbsolute, ax, ay)]);
     }
@@ -317,6 +314,9 @@ internal static class RealInput
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint count, INPUT[] inputs, int size);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();

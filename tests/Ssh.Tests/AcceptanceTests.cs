@@ -8414,13 +8414,6 @@ public sealed partial class AcceptanceTests
         return new Rect(controls.Left - 10, controls.Top - 10, controls.Width + 20, controls.Height + 20);
     }
 
-    /// <summary>
-    /// Two questions wait their turn: the first stays on the card and its pill
-    /// says question open; the second opens at once (the user's own action),
-    /// the first goes back in line and its pill says question waiting with a
-    /// `?` mark; answering the second brings the first back, and the same
-    /// question asked twice does not queue. Needs the fixture.
-    /// </summary>
     [TestMethod]
     [TestCategory("RealInput")]
     public async Task Real_input_clicks_a_button()
@@ -8428,16 +8421,13 @@ public sealed partial class AcceptanceTests
         RealInput.SkipUnlessAvailable();
         await using AppDriver app = await StartAsync();
         await AppDriver.WaitAsync(() => app.Find("NewTabButton") is not null, Short, "the new tab button");
-        // The app opens the connection dialog at startup when there are no sessions;
-        // close it so this test's real click is what opens it.
-        if (app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is not null)
-        {
-            await app.EscapeAsync();
-            await AppDriver.WaitAsync(
-                () => app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is null,
-                Short,
-                "the startup dialog closed");
-        }
+        // With no saved sessions the app opens the connection dialog at startup.
+        // Closed first, so this test's real click is what opens it; one that is
+        // still opening would keep the front from the main window.
+        var target = new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField");
+        await AppDriver.WaitAsync(() => app.FindAnywhere(target) is not null, Short, "the startup dialog");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.FindAnywhere(target) is null, Short, "the startup dialog closed");
         app.BringToFront();
         RealInput.BringToForeground(app.MainWindowHandle);
         await RealInput.ClickAsync(app.Find("NewTabButton")!, app.MainWindowHandle);
@@ -8579,21 +8569,18 @@ public sealed partial class AcceptanceTests
             AutomationElement taskbar = TaskbarButton(app)
                 ?? throw new AssertFailedException("no taskbar button for the app window");
             await RealInput.ClickAsync(taskbar, IntPtr.Zero, right: true);
-            AutomationElement? quick = null;
-            await AppDriver.WaitAsync(
-                () => (quick = AutomationElement.RootElement.FindFirst(
-                    TreeScope.Descendants,
-                    new PropertyCondition(AutomationElement.NameProperty, "Quick Connect"))) is not null,
-                Short,
-                "the jump list");
-            int jumpPid = quick!.Current.ProcessId;
-            Note($"jump list: pid {jumpPid}, class '{quick.Current.ClassName}', name '{quick.Current.Name}'");
+
+            // The jump list is a window of the shell's that a search from the
+            // desktop's root does not find: take it by its place, above the button.
+            Rect button = taskbar.Current.BoundingRectangle;
+            var above = new Point(button.Left + (button.Width / 2), button.Top - 60);
+            await AppDriver.WaitAsync(() => JumpListItem(above, "Quick Connect") is not null, Short, "the jump list");
             foreach (string name in new[] { "beta", "alpha", "Saved Sessions" })
             {
-                Assert.IsNotNull(JumpListItem(name, jumpPid), $"the jump list shows {name}");
+                Assert.IsNotNull(JumpListItem(above, name), $"the jump list shows {name}");
             }
 
-            AutomationElement alphaItem = JumpListItem("alpha", jumpPid)!;
+            AutomationElement alphaItem = JumpListItem(above, "alpha")!;
             await RealInput.ClickAsync(alphaItem, IntPtr.Zero);
             await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "the item opens in the running window");
             await AppDriver.WaitAsync(
@@ -8624,9 +8611,17 @@ public sealed partial class AcceptanceTests
                 button.Current.ProcessId == Process.GetProcessesByName("explorer").FirstOrDefault()?.Id);
     }
 
-    private static AutomationElement? JumpListItem(string name, int explorerPid) =>
-        AutomationElement.RootElement.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name))
-            .Cast<AutomationElement>().FirstOrDefault(element => element.Current.ProcessId == explorerPid);
+    /// <summary>An item of the window at a screen point, by its name.</summary>
+    private static AutomationElement? JumpListItem(Point at, string name)
+    {
+        AutomationElement? window = AutomationElement.FromPoint(at);
+        while (window is not null && TreeWalker.RawViewWalker.GetParent(window) is { } parent && parent != AutomationElement.RootElement)
+        {
+            window = parent;
+        }
+
+        return window?.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name));
+    }
 
     /// <summary>A failed handover can leave a second app from the test's exe; end it.</summary>
     private static void EndStrayApps(AppDriver app)
@@ -8649,6 +8644,13 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    /// <summary>
+    /// Two questions wait their turn: the first stays on the card and its pill
+    /// says question open; the second opens at once (the user's own action),
+    /// the first goes back in line and its pill says question waiting with a
+    /// `?` mark; answering the second brings the first back, and the same
+    /// question asked twice does not queue. Needs the fixture.
+    /// </summary>
     [TestMethod]
     public async Task Questions_wait_their_turn()
     {
