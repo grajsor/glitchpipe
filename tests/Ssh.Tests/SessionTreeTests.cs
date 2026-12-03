@@ -124,4 +124,81 @@ public sealed class SessionTreeTests
         Assert.AreEqual("pi", SessionTree.FirstSession(SessionTree.Build(Fixture(), Folders, "pi", new HashSet<string>()))?.Name);
         Assert.IsNull(SessionTree.FirstSession(SessionTree.Build(Fixture(), Folders, "zzz", new HashSet<string>())));
     }
+
+    private static readonly string[] DropFolders = ["home", "work", "lab"];
+
+    private const string Nothing = "None '' -1 line -1";
+
+    // 0 a, 1 b, 2 home, 3 nas, 4 pi, 5 work (closed), 6 lab (empty)
+    private static IReadOnlyList<SessionTreeRow> DropRows() => SessionTree.Build(
+        [Session("a"), Session("b"), Session("nas", "home"), Session("pi", "home"), Session("dc", "work")],
+        DropFolders,
+        string.Empty,
+        new HashSet<string> { "work" });
+
+    private static string DropAt(string name, int row, double fraction, DropArea area = DropArea.Tree)
+    {
+        IReadOnlyList<SessionTreeRow> rows = DropRows();
+        SavedSession moving = rows.Single(item => item.Session?.Name == name).Session!;
+        return Say(SessionTree.SessionDrop(rows, row, fraction, area, moving));
+    }
+
+    private static string DropFolderAt(string name, int row, double fraction, DropArea area = DropArea.Tree) =>
+        Say(SessionTree.FolderDrop(DropRows(), row, fraction, area, name));
+
+    private static string Say(DropSpot spot) => $"{spot.Kind} '{spot.Folder}' {spot.Index} line {spot.Line}";
+
+    [TestMethod]
+    public void A_session_drops_between_rows()
+    {
+        Assert.AreEqual("Between 'home' 0 line 3", DropAt("b", 3, 0.2), "before nas");
+        Assert.AreEqual("Between 'home' 1 line 4", DropAt("b", 3, 0.8), "after nas");
+        Assert.AreEqual("Between 'home' 2 line 5", DropAt("b", 4, 0.8), "after pi, the folder's last");
+        Assert.AreEqual("Between '' 0 line 0", DropAt("pi", 0, 0.2), "before a, out of the folder");
+        Assert.AreEqual("Between 'home' 1 line 5", DropAt("nas", 4, 0.8), "after pi: its own place is not counted");
+        Assert.AreEqual("Between '' 0 line 0", DropAt("b", 0, 0.2), "b above a");
+    }
+
+    [TestMethod]
+    public void A_session_drops_into_a_folder()
+    {
+        Assert.AreEqual("Into 'work' -1 line -1", DropAt("b", 5, 0.2), "a closed folder's header");
+        Assert.AreEqual("Into 'lab' -1 line -1", DropAt("nas", 6, 0.8), "an empty folder's header");
+        Assert.AreEqual("Into '' -1 line -1", DropAt("nas", -1, 0, DropArea.NoFolderBar), "the bar");
+    }
+
+    [TestMethod]
+    public void A_session_drop_that_changes_nothing_is_none()
+    {
+        Assert.AreEqual(Nothing, DropAt("nas", 3, 0.2), "on itself, upper half");
+        Assert.AreEqual(Nothing, DropAt("nas", 3, 0.8), "on itself, lower half");
+        Assert.AreEqual(Nothing, DropAt("nas", 4, 0.2), "before the row that follows it");
+        Assert.AreEqual(Nothing, DropAt("pi", 3, 0.8), "after the row before it");
+        Assert.AreEqual(Nothing, DropAt("nas", 2, 0.5), "its own folder's header");
+        Assert.AreEqual(Nothing, DropAt("a", -1, 0, DropArea.NoFolderBar), "the bar, without a folder already");
+        Assert.AreEqual(Nothing, DropAt("nas", -1, 0), "the empty space below the rows");
+        Assert.AreEqual(Nothing, DropAt("nas", 0, 0.2, DropArea.Outside), "outside the tree");
+    }
+
+    [TestMethod]
+    public void A_folder_drops_between_folders()
+    {
+        Assert.AreEqual("Between '' 0 line 2", DropFolderAt("lab", 2, 0.2), "home's header");
+        Assert.AreEqual("Between '' 0 line 2", DropFolderAt("lab", 3, 0.2), "the upper half of home's rows");
+        Assert.AreEqual("Between '' 1 line 5", DropFolderAt("lab", 4, 0.5), "the lower half of home's rows");
+        Assert.AreEqual("Between '' 0 line 2", DropFolderAt("lab", 0, 0.8), "a session without a folder");
+        Assert.AreEqual("Between '' 1 line 6", DropFolderAt("home", 5, 0.8), "after work");
+        Assert.AreEqual("Between '' 2 line 7", DropFolderAt("home", 6, 0.8), "after the last folder");
+    }
+
+    [TestMethod]
+    public void A_folder_drop_that_changes_nothing_is_none()
+    {
+        Assert.AreEqual(Nothing, DropFolderAt("home", 2, 0.2), "on its own header");
+        Assert.AreEqual(Nothing, DropFolderAt("home", 4, 0.8), "on its own sessions");
+        Assert.AreEqual(Nothing, DropFolderAt("home", 5, 0.2), "before the folder that follows it");
+        Assert.AreEqual(Nothing, DropFolderAt("home", 0, 0.2), "already the first folder");
+        Assert.AreEqual(Nothing, DropFolderAt("lab", -1, 0), "the empty space below the rows");
+        Assert.AreEqual(Nothing, DropFolderAt("lab", 2, 0.2, DropArea.NoFolderBar), "the bar means nothing to a folder");
+    }
 }

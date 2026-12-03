@@ -352,7 +352,7 @@ field.
 Folders: **New Folder** creates one (empty folders stay), a folder's chevron
 collapses it, its menu (or `F2`) renames it, and **Delete Folder** moves its
 sessions back to the top level — it never deletes a session or its saved
-password. Drag a session onto a folder header to move it there, or use
+password. Drag a session or a folder to its place, or use
 **Move to**. `+` opens the drawer as a launcher when there are saved sessions
 (type to filter, Enter opens the first match in a tab); with none it opens the
 connection dialog. No tab is made until Connect.
@@ -457,8 +457,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # build, run the unit/live tests, publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 211 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 227, with the 16 long-running core tests
+.\build.ps1 -Acceptance        # then the 230 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 246, with the 16 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
@@ -492,7 +492,7 @@ provide four sshd instances (2222–2225), an xrdp server (3390) and a Kerberos
 realm. Its instances, keys and password, the test switches and how to run a
 single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 697 unit and live tests cover `known_hosts`, the allow-list as
+The 716 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
@@ -510,10 +510,10 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 227 acceptance tests (`TestCategory=Acceptance`, only with
+The 246 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
-posted to its own windows, never your keyboard or mouse, and never a system
-setting; but each test window takes focus, so don't type while they run. The
+posted to its own windows, never your keyboard or mouse (the few `RealInput`
+tests use them, on the build VM only), and never a system setting; but each test window takes focus, so don't type while they run. The
 16 long-running core tests (host keys, every key type, colours, programs, a
 flood of output, five tabs, copy gestures, cursor blink, a dropped RDP
 connection and tunnel) are also

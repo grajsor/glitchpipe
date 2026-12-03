@@ -1581,33 +1581,17 @@ public sealed partial class AcceptanceTests
         app.Invoke("ApplySettingsButton");
         await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "saved");
         Rect message = app.Get("SettingsMessage").Current.BoundingRectangle;
-        Rect field = app.Get("ScrollbackLinesField").Current.BoundingRectangle;
+        Rect form = app.Get("FormScroll").Current.BoundingRectangle;
         Rect apply = app.Get("ApplySettingsButton").Current.BoundingRectangle;
+        // Every field is inside the scrolled form, which clips them: a field's
+        // own bounds go on below it when it is scrolled out of view.
         Assert.IsFalse(
-            message.IntersectsWith(field),
-            $"the saved message {message} overlaps the scrollback field {field} (Apply is {apply})");
-        // DESIGNGUIDE 7.5: the message line sits above the action row, under
-        // the rule, and no field on screen runs into it.
+            message.IntersectsWith(form),
+            $"the saved message {message} overlaps the form {form} (Apply is {apply})");
+        // DESIGNGUIDE 7.5: the message line sits above the action row, under the rule.
         Assert.IsTrue(
             message.Bottom <= apply.Top,
             $"the saved message {message} is not above the action row (Apply is {apply})");
-        foreach (string id in new[]
-        {
-            "InterfaceFontCombo", "TerminalFontCombo", "TerminalFontSizeField", "TabTitleCombo", "TabFontCombo",
-            "TabFontWidthCombo", "KeepAliveDefaultField", "CompressionDefaultCombo", "WordDelimitersField",
-            "ClickDriftField", "RightClickPastesCheck", "EditMultiLinePasteCheck", "ScrollbackLinesField",
-            "ScrollToBottomOnInputCheck", "AgentForwardingCheck",
-        })
-        {
-            AutomationElement element = app.Get(id);
-            if (element.Current.IsOffscreen)
-            {
-                continue;
-            }
-
-            Rect bounds = element.Current.BoundingRectangle;
-            Assert.IsFalse(message.IntersectsWith(bounds), $"the saved message {message} overlaps {id} {bounds}");
-        }
     }
 
     [TestMethod]
@@ -6128,7 +6112,8 @@ public sealed partial class AcceptanceTests
     public async Task A_duplicated_tab_keeps_its_unsaved_note()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), ForwardSessionsJson("KEEP=1"));
-        await using AppDriver app = await StartAsync();
+        // A copy on the shared connection has no Forwards card: this one connects anew.
+        await using AppDriver app = await StartAsync(env: new Dictionary<string, string> { ["SSH_MAX_SHARED_SHELLS"] = "1" });
         await app.OpenSavedAsync("s");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         await OpenForwardsCardAsync(app);
@@ -6142,7 +6127,9 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
         await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            () => app.Text("StatusLine") is var status
+                && (status.StartsWith("new connection: ", StringComparison.Ordinal)
+                    || status.StartsWith("connected", StringComparison.Ordinal)),
             Short,
             "the duplicate connects with the tab's set");
         await OpenForwardsCardAsync(app);
@@ -7681,6 +7668,272 @@ public sealed partial class AcceptanceTests
             .Select(session => session.GetProperty("name").GetString()));
     }
 
+    private async Task<AppDriver> RealDrawerAsync(string[] folders, params (string Name, string Folder)[] sessions) =>
+        await RealDrawerAsync(520, folders, sessions);
+
+    /// <summary>The drawer open and standing still, with the app in front, for the real mouse.</summary>
+    private async Task<AppDriver> RealDrawerAsync(double height, string[] folders, params (string Name, string Folder)[] sessions)
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders,
+            sessions = sessions.Select(item => new
+            {
+                name = item.Name,
+                folder = item.Folder,
+                host = FixtureHost.Address,
+                port = 2222,
+                user = "sshtest",
+                auth = "password",
+            }),
+        }));
+        AppDriver app = await StartAsync();
+        try
+        {
+            app.Resize(900, height);
+            RealInput.BringToForeground(app.MainWindowHandle); // before the drawer opens: losing the front closes it
+            await app.ShowDrawerAsync();
+            await DrawerStillAsync(app);
+            return app;
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>The drawer's rows in the same place on two reads: the real mouse can aim at them.</summary>
+    private static async Task DrawerStillAsync(AppDriver app)
+    {
+        Rect before = Rect.Empty;
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                Rect now = app.DrawerRows().FirstOrDefault()?.Current.BoundingRectangle ?? Rect.Empty;
+                bool still = !now.IsEmpty && now == before;
+                before = now;
+                return still;
+            },
+            Short,
+            "the drawer to stand still");
+    }
+
+    /// <summary>A screen point in a drawer row, <paramref name="fraction"/> of the way down it.</summary>
+    private static Point InRow(AutomationElement? row, double fraction)
+    {
+        Rect bounds = row!.Current.BoundingRectangle;
+        return new Point(bounds.Left + (bounds.Width / 2), bounds.Top + (bounds.Height * fraction));
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_session_drags_to_its_place()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(HomeAndWork, ("a", ""), ("b", ""), ("c", ""), ("nas", "home"), ("pi", "home"));
+        double scale = LayoutTests.Scale(app);
+        Rect a = app.DrawerSessionRow("a")!.Current.BoundingRectangle;
+        await RealInput.DragAsync(app.DrawerSessionRow("c")!, InRow(app.DrawerSessionRow("a"), 0.25), IntPtr.Zero, async () =>
+        {
+            await AppDriver.WaitAsync(() => app.Find("DrawerDropLine") is not null, Short, "the line");
+            Rect line = app.Find("DrawerDropLine")!.Current.BoundingRectangle;
+            Assert.AreEqual(2 * scale, line.Height, 1 * scale, "the line is 2 px high");
+            Assert.AreEqual(a.Top, line.Top + (line.Height / 2), 2 * scale, "the line is on the edge it means");
+            Assert.AreEqual(a.Left + (10 * scale), line.Left, 2 * scale, "the line starts where the names do");
+            Assert.AreEqual(a.Right - (8 * scale), line.Right, 2 * scale, "the line ends inside the row");
+        });
+        await AppDriver.WaitAsync(() => SavedNames(app) == "c,a,b,nas,pi", Short, "c is first");
+        await DrawerStillAsync(app);
+        Assert.IsNull(app.Find("DrawerDropLine"), "the line goes with the drag");
+
+        await RealInput.DragAsync(app.DrawerSessionRow("a")!, InRow(app.DrawerSessionRow("nas"), 0.75), IntPtr.Zero);
+        await AppDriver.WaitAsync(() => SavedNames(app) == "c,b,nas,a,pi", Short, "a is between nas and pi");
+        await DrawerStillAsync(app);
+        Assert.AreEqual("home", SessionFolder(app, "a"), "and in their folder");
+
+        await RealInput.DragAsync(app.DrawerSessionRow("b")!, InRow(app.DrawerFolderRow("home"), 0.5), IntPtr.Zero);
+        await AppDriver.WaitAsync(() => SavedNames(app) == "c,nas,a,pi,b", Short, "a header means the folder's bottom");
+        Assert.AreEqual("home", SessionFolder(app, "b"), "b is in home");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_filtered_drag_only_changes_the_folder()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(HomeAndWork, ("web-a", ""), ("other", ""), ("web-nas", "home"), ("pi", "home"));
+        app.SetValue("DrawerFilter", "web");
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("other") is null, Short, "the filtered rows");
+        bool line = true;
+        await RealInput.DragAsync(app.DrawerSessionRow("web-a")!, InRow(app.DrawerSessionRow("web-nas"), 0.25), IntPtr.Zero, async () =>
+        {
+            await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, Short, "the drag");
+            await Task.Delay(300); // a negative window: no line shows
+            line = app.Find("DrawerDropLine") is not null;
+        });
+        await AppDriver.WaitAsync(() => SessionFolder(app, "web-a") == "home", Short, "web-a is in home");
+        Assert.IsFalse(line, "a filtered drag shows no line");
+        Assert.AreEqual("other,web-nas,pi,web-a", SavedNames(app), "at the folder's bottom");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_held_drag_opens_a_closed_folder()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(HomeAndWork, ("a", ""), ("dc", "work"));
+        await RealInput.ClickAsync(app.DrawerFolderRow("work")!, IntPtr.Zero);
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("dc") is null, Short, "work closed");
+        await RealInput.DragAsync(
+            app.DrawerSessionRow("a")!,
+            InRow(app.DrawerFolderRow("work"), 0.5),
+            IntPtr.Zero,
+            () => AppDriver.WaitAsync(() => app.DrawerSessionRow("dc") is not null, Short, "the closed folder opens"));
+        await AppDriver.WaitAsync(() => SavedNames(app) == "dc,a", Short, "the drag went on into work");
+        Assert.AreEqual("work", SessionFolder(app, "a"), "a is in work");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_drag_lands_where_the_list_has_scrolled_to()
+    {
+        RealInput.SkipUnlessAvailable();
+        (string, string)[] many = [.. Enumerable.Range(1, 30).Select(i => ($"s{i:00}", ""))];
+        await using AppDriver app = await RealDrawerAsync([], many);
+        Rect tree = app.Get("DrawerTree").Current.BoundingRectangle;
+        // In the scroll zone (40), but above the gap the list can leave below its last row.
+        var held = new Point(tree.Left + (tree.Width / 2), tree.Bottom - (35 * LayoutTests.Scale(app)));
+        await RealInput.DragAsync(app.DrawerSessionRow("s01")!, held, IntPtr.Zero, () => AppDriver.WaitAsync(
+            () => app.DrawerSessionRow("s30") is { } last && last.Current.BoundingRectangle.Bottom <= tree.Bottom + 1,
+            TimeSpan.FromSeconds(15),
+            "the list to scroll to its end"));
+        await AppDriver.WaitAsync(() => !SavedNames(app).StartsWith("s01", StringComparison.Ordinal), Short, "s01 moved");
+        int place = Array.IndexOf(SavedNames(app).Split(','), "s01");
+        Assert.IsTrue(place >= 27, $"s01 lands among the last rows, where the pointer is: place {place}");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_drop_after_an_outside_change_says_so()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync([], ("a", ""), ("b", ""));
+        await RealInput.DragAsync(app.DrawerSessionRow("b")!, InRow(app.DrawerSessionRow("a"), 0.25), IntPtr.Zero, () =>
+        {
+            File.AppendAllText(app.SessionsPath, "\n");
+            return Task.CompletedTask;
+        });
+        await AppDriver.WaitAsync(
+            () => app.Text("DrawerMessage") == "saved sessions could not be written · sessions.json changed outside this window · reload to see it",
+            Short,
+            "the drawer says why");
+        Assert.AreEqual("a,b", SavedNames(app), "nothing is written");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_folder_drags_to_its_place()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(ThreeFolders, ("s1", "one"), ("s2", "two"), ("s3", "three"));
+        await RealInput.DragAsync(app.DrawerFolderRow("three")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
+        {
+            await AppDriver.WaitAsync(() => app.Find("DrawerDropLine") is not null, Short, "the line");
+            Assert.IsFalse(app.IsShown("DrawerNoFolderBar"), "a folder has no use for the no-folder bar");
+        });
+        await AppDriver.WaitAsync(() => SavedFolders(app) == "three,one,two", Short, "three is first");
+        Assert.AreEqual("three,s3,one,s1,two,s2", DrawerNames(app), "a drag opens and closes nothing");
+
+        await DrawerStillAsync(app);
+        await RealInput.DragAsync(app.DrawerFolderRow("three")!, InRow(app.DrawerSessionRow("s2"), 0.75), IntPtr.Zero);
+        await AppDriver.WaitAsync(() => SavedFolders(app) == "one,two,three", Short, "three is last again");
+        await DrawerStillAsync(app);
+
+        await RealInput.ClickAsync(app.DrawerFolderRow("one")!, IntPtr.Zero);
+        await AppDriver.WaitAsync(() => DrawerNames(app) == "one,two,s2,three,s3", Short, "a click still closes a folder");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_folder_drag_waits_for_the_filter_to_clear()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(ThreeFolders, ("web-1", "one"), ("web-2", "two"), ("x3", "three"));
+        app.SetValue("DrawerFilter", "web");
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("x3") is null, Short, "the filtered rows");
+        await RealInput.DragAsync(app.DrawerFolderRow("two")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, () =>
+            AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "clear the filter to move folders", Short, "the refusal"));
+        await Task.Delay(300); // a negative window: letting go must not clear the message
+        Assert.AreEqual("clear the filter to move folders", app.Text("DrawerMessage"), "the refusal stays after letting go");
+        Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
+        app.SetValue("DrawerFilter", "");
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("x3") is not null, Short, "all rows again");
+        Assert.AreEqual("one,web-1,two,web-2,three,x3", DrawerNames(app), "letting go closed no folder");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task Escape_ends_a_drag_and_letting_go_clicks_nothing()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(ThreeFolders, ("s1", "one"), ("s2", "two"), ("s3", "three"));
+        await RealInput.DragAsync(app.DrawerFolderRow("three")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
+        {
+            await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, Short, "the drag");
+            await RealInput.KeyAsync(0x1B); // Escape
+            await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is null, Short, "Escape ends the drag");
+        });
+        await Task.Delay(300); // a negative window: letting go does nothing
+        Assert.AreEqual("one,s1,two,s2,three,s3", DrawerNames(app), "the drawer is open and no folder closed");
+        Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
+    }
+
+    private static readonly string[] SmallAndLong = ["small", "long"];
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task The_drop_line_stays_in_the_list_when_its_edge_is_out_of_view()
+    {
+        RealInput.SkipUnlessAvailable();
+        (string, string)[] many = [.. Enumerable.Range(1, 16).Select(i => ($"l{i:00}", "long"))];
+        await using AppDriver app = await RealDrawerAsync(600, SmallAndLong, many);
+        double scale = LayoutTests.Scale(app);
+        Rect tree = app.Get("DrawerTree").Current.BoundingRectangle;
+        AutomationElement? last = app.DrawerSessionRow("l16");
+        Assert.IsTrue(
+            last is null || last.Current.IsOffscreen || last.Current.BoundingRectangle.Bottom > tree.Bottom,
+            $"the test needs the long folder's end out of view: the list is {tree.Height} high");
+        // In the long folder's lower half, above the 40 DIP zone that scrolls.
+        var held = new Point(tree.Left + (tree.Width / 2), tree.Bottom - (50 * scale));
+        await RealInput.DragAsync(app.DrawerFolderRow("small")!, held, IntPtr.Zero, async () =>
+        {
+            await AppDriver.WaitAsync(() => app.Find("DrawerDropLine") is not null, Short, "the line");
+            Rect line = app.Find("DrawerDropLine")!.Current.BoundingRectangle;
+            Assert.AreEqual(tree.Bottom, line.Bottom, 2 * scale, "the line is at the list's bottom edge");
+        });
+        await AppDriver.WaitAsync(() => SavedFolders(app) == "long,small", Short, "small is after long");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_press_on_a_folders_arrow_drags_nothing()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(ThreeFolders, ("s1", "one"), ("s2", "two"), ("s3", "three"));
+        AutomationElement arrow = app.DrawerFolderRow("three")!.FindFirst(
+            TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderToggle"));
+        bool ghost = true;
+        await RealInput.DragAsync(arrow, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
+        {
+            await Task.Delay(300); // a negative window: no drag starts
+            ghost = app.Find("DrawerDragGhost") is not null;
+        });
+        Assert.IsFalse(ghost, "the arrow starts no drag");
+        Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
+    }
+
     [TestMethod]
     public async Task Drawer_drags_sessions_between_folders()
     {
@@ -8433,6 +8686,263 @@ public sealed partial class AcceptanceTests
         Rect cancel = Dip(app.Get("ConfirmCancelButton").Current.BoundingRectangle, scale);
         Rect controls = Rect.Union(Rect.Union(text, yes), cancel);
         return new Rect(controls.Left - 10, controls.Top - 10, controls.Width + 20, controls.Height + 20);
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task Real_input_clicks_a_button()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Find("NewTabButton") is not null, Short, "the new tab button");
+        // With no saved sessions the app opens the connection dialog at startup.
+        // Closed first, so this test's real click is what opens it; one that is
+        // still opening would keep the front from the main window.
+        var target = new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField");
+        await AppDriver.WaitAsync(() => app.FindAnywhere(target) is not null, Short, "the startup dialog");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.FindAnywhere(target) is null, Short, "the startup dialog closed");
+        app.BringToFront();
+        RealInput.BringToForeground(app.MainWindowHandle);
+        await RealInput.ClickAsync(app.Find("NewTabButton")!, app.MainWindowHandle);
+        await AppDriver.WaitAsync(
+            () => app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is not null,
+            Short,
+            "the connection dialog");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_real_fast_double_click_on_a_pills_close_only_asks()
+    {
+        RealInput.SkipUnlessAvailable();
+        object Session(string name) => new
+        {
+            name,
+            folder = "",
+            host = FixtureHost.Address,
+            port = 2222,
+            user = "sshtest",
+            auth = "key",
+            keyPath = Out("client_ed25519"),
+            terminal = "xterm-256color",
+        };
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new[] { Session("tab-one"), Session("tab-two"), Session("tab-three") },
+        }));
+        await using AppDriver app = await StartAsync(args: ["tab-one", "tab-two", "tab-three"]);
+        app.Resize(900, 520);
+        await AppDriver.WaitAsync(
+            () => app.Pills() is { Length: 3 } pills && pills.All(pill => pill.Current.ItemStatus is "on" or "off" or "off · new output"),
+            TimeSpan.FromSeconds(20),
+            "three connected tabs");
+        app.BringToFront();
+        RealInput.BringToForeground(app.MainWindowHandle);
+
+        string firstTitle = app.PillTitle(0);
+        await RealInput.DoubleClickAsync(app.CloseTabButtons()[0], app.MainWindowHandle);
+        await AppDriver.WaitAsync(
+            () => app.Text("ConfirmText") == $"close {firstTitle}?", Short, "the close question");
+        await Task.Delay(500); // negative window: the second click must not confirm or close the tab
+        Assert.AreEqual(3, app.Pills().Length, "the second click did not close the tab");
+        Assert.IsTrue(app.IsShown("ConfirmText"), "the card is still up");
+        Assert.IsFalse(IsMaximized(app), "the second click did not maximize the window");
+
+        await Task.Delay((int)GetDoubleClickTime() + 100); // negative window: past the card's guard
+        // The card is a popup of the app, so it, not the main window, has the foreground.
+        await RealInput.ClickAsync(
+            app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "ConfirmCancelButton"))!,
+            IntPtr.Zero);
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the card gone");
+        Assert.AreEqual(3, app.Pills().Length, "Cancel keeps the tabs");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_real_double_click_on_the_caption_maximizes_and_restores()
+    {
+        RealInput.SkipUnlessAvailable();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "s", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        app.Resize(900, 520);
+        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer") || app.Find("NewTabButton") is not null, Short, "the launcher");
+        app.BringToFront();
+        RealInput.BringToForeground(app.MainWindowHandle);
+        Rect plus = app.Find("NewTabButton")!.Current.BoundingRectangle;
+        var point = new Point(plus.Right + 100, plus.Top + (plus.Height / 2));
+        await RealInput.DoubleClickAtAsync(point, app.MainWindowHandle);
+        await AppDriver.WaitAsync(() => IsMaximized(app), Short, "the window maximized");
+        Rect restoredPlus = app.Find("NewTabButton")!.Current.BoundingRectangle;
+        var restoredPoint = new Point(restoredPlus.Right + 100, restoredPlus.Top + (restoredPlus.Height / 2));
+        await RealInput.DoubleClickAtAsync(restoredPoint, app.MainWindowHandle);
+        await AppDriver.WaitAsync(() => !IsMaximized(app), Short, "the window restored");
+    }
+
+    private static bool IsMaximized(AppDriver app) =>
+        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState == WindowVisualState.Maximized;
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task The_taskbar_jump_list_lists_recent_sessions_and_opens_one()
+    {
+        RealInput.SkipUnlessAvailable();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        object Session(string name) => new
+        {
+            name,
+            folder = "",
+            host = FixtureHost.Address,
+            port = 2222,
+            user = "sshtest",
+            auth = "key",
+            keyPath = Out("client_ed25519"),
+            terminal = "xterm-256color",
+        };
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new[] { Session("alpha"), Session("beta") },
+        }));
+        var env = new Dictionary<string, string>
+        {
+            ["SSH_INSTANCE_NAME"] = string.Empty,
+            ["SSH_RECENT_SESSIONS"] = Path.Combine(_directory, "recent-sessions.json"),
+        };
+        await using AppDriver app = await StartAsync(env: env);
+        try
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer") || app.Find("NewTabButton") is not null, Short, "the launcher");
+            await app.OpenSavedAsync("alpha");
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "alpha connected");
+            await app.OpenSavedAsync("beta");
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "beta connected");
+
+            app.BringToFront();
+            RealInput.BringToForeground(app.MainWindowHandle);
+            AutomationElement taskbar = TaskbarButton(app)
+                ?? throw new AssertFailedException("no taskbar button for the app window");
+            await RealInput.ClickAsync(taskbar, IntPtr.Zero, right: true);
+
+            await AppDriver.WaitAsync(() => JumpListItem("Quick Connect") is not null, Short, "the jump list");
+            foreach (string name in new[] { "beta", "alpha", "Saved Sessions" })
+            {
+                Assert.IsNotNull(JumpListItem(name), $"the jump list shows {name}");
+            }
+
+            // The shell fills the list anew as it opens: take an item that stays.
+            AutomationElement? alphaItem = null;
+            Rect before = Rect.Empty;
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    try
+                    {
+                        if (alphaItem is not null && !before.IsEmpty && alphaItem.Current.BoundingRectangle == before)
+                        {
+                            return true;
+                        }
+                    }
+                    catch (ElementNotAvailableException)
+                    {
+                    }
+
+                    alphaItem = JumpListItem("alpha");
+                    before = alphaItem?.Current.BoundingRectangle ?? Rect.Empty;
+                    return false;
+                },
+                Short,
+                "alpha in the opened jump list");
+            await RealInput.ClickAsync(alphaItem!, IntPtr.Zero);
+            await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "the item opens in the running window");
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "the opened alpha connects");
+            Assert.AreEqual(1, MainWindowCount(app), "one main window");
+            await RealInput.KeyAsync(0x1B); // Escape any jump list still open
+        }
+        finally
+        {
+            EndStrayApps(app);
+        }
+    }
+
+    /// <summary>The app's taskbar button: named after its window, or after the exe.</summary>
+    private static AutomationElement? TaskbarButton(AppDriver app)
+    {
+        string title = app.Window.Current.Name;
+        AutomationElement[] buttons =
+        [
+            .. AutomationElement.RootElement.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)).Cast<AutomationElement>(),
+        ];
+        return buttons.FirstOrDefault(button => button.Current.Name == title)
+            ?? buttons.FirstOrDefault(button => button.Current.Name.Contains("ssh", StringComparison.OrdinalIgnoreCase) &&
+                button.Current.ProcessId == Process.GetProcessesByName("explorer").FirstOrDefault()?.Id);
+    }
+
+    /// <summary>
+    /// An item of the open jump list, by its name. The list is a window of the
+    /// shell's that neither UI Automation's root nor EnumWindows shows;
+    /// FindWindowEx does (2026-12-03).
+    /// </summary>
+    private static AutomationElement? JumpListItem(string name)
+    {
+        IntPtr list = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Windows.UI.Core.CoreWindow", "Jump List for Ssh.App");
+        // A closed list stays as a hidden ("cloaked") window with its old items.
+        const int cloaked = 14;
+        return list == IntPtr.Zero || DwmGetWindowAttribute(list, cloaked, out int hidden, sizeof(int)) != 0 || hidden != 0
+            ? null
+            : AutomationElement.FromHandle(list).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name));
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+
+    [DllImport("user32.dll", EntryPoint = "FindWindowExW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
+
+    /// <summary>A failed handover can leave a second app from the test's exe; end it.</summary>
+    private static void EndStrayApps(AppDriver app)
+    {
+        string exe = Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_EXE") ?? string.Empty;
+        foreach (Process process in Process.GetProcessesByName("Ssh.App"))
+        {
+            try
+            {
+                if (process.Id != app.ProcessId &&
+                    string.Equals(process.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase))
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // The process ended or cannot be inspected; nothing to end.
+            }
+        }
     }
 
     /// <summary>
@@ -11134,7 +11644,7 @@ public sealed partial class AcceptanceTests
             await app.WaitSavedAsync("kbd");
 
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
-            Assert.AreEqual(4, document.RootElement.GetProperty("version").GetInt32());
+            Assert.AreEqual(5, document.RootElement.GetProperty("version").GetInt32());
             JsonElement[] sessions = document.RootElement.GetProperty("sessions").EnumerateArray().ToArray();
             JsonElement kbd = sessions.Single(session => session.GetProperty("name").GetString() == "kbd");
             Assert.AreEqual("key", kbd.GetProperty("auth").GetString());

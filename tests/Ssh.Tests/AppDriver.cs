@@ -117,6 +117,9 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public int ProcessId => _process.Id;
 
+    /// <summary>The app window's native handle, for RealInput's foreground check.</summary>
+    public IntPtr MainWindowHandle => new(Window.Current.NativeWindowHandle);
+
     /// <summary>Starts the exe again with the same instance name and app data; returns its exit code.</summary>
     public async Task<int> StartSecondCopyAsync(params string[] args)
     {
@@ -1106,6 +1109,8 @@ internal sealed class AppDriver : IAsyncDisposable
                 .Cast<AutomationElement>().Select(button => $"'{button.Current.Name}'")) +
             $"; text: {DialogText(dialog)}");
 
+    private const int SharingViolation = unchecked((int)0x80070020);
+
     public static async Task WaitAsync(Func<bool> condition, TimeSpan timeout, string what)
     {
         long began = AppDriver.CountTime ? Stopwatch.GetTimestamp() : 0;
@@ -1126,6 +1131,10 @@ internal sealed class AppDriver : IAsyncDisposable
                 catch (ElementNotAvailableException)
                 {
                     // The tree changed under us; ask again.
+                }
+                catch (IOException ex) when (ex.HResult == SharingViolation)
+                {
+                    // The app is saving the file the condition reads; ask again.
                 }
 
                 await Task.Delay(delays[Math.Min(poll++, delays.Length - 1)]);

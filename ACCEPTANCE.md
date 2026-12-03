@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 211 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 227, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 230 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 246, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -39,6 +39,12 @@ clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). Tests marked
 **R** are the long-running core tests (`TestCategory=Regression`) and run only
 with `-Full`.
+
+**RealInput** tests (`TestCategory=RealInput`) send the real mouse and
+keyboard on the build VM only, through `RealInput`; everywhere else they are
+Inconclusive with the reason (no marker, a locked desktop, or not the active
+console). Run them through the `focus` workflow with
+`TestCategory=RealInput`.
 
 How to run one test, the switches, and what to check when the tests cannot
 start WSL or write `%TEMP%` (a Low integrity label) are in
@@ -138,10 +144,13 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Dragging a pill reorders the tabs and the window's own order (closing picks the new neighbour); past the end it lands first or last; a drag does not select; a press on × that moves reorders nothing; a click and then a hover along the strip drags nothing; a tab closed while a pill is held ends the drag with nothing moved and the app up | `Tab_pills_reorder_by_dragging` |
 | Many tabs: the pill titles shrink evenly down to 40 DIP and the strip then scrolls, keeping the active pill in view; `+` stays on screen inside the window and left of the caption buttons at 12 and 13 tabs, at 1278 × 800 and at 900 × 520 | `Many_tabs_keep_the_new_tab_button_reachable` |
 | A tab's question hangs in a card under that pill and names the tab; every pill stays visible, the card is below the header and inside the window, the clicked × is not inside it, and it follows a window move; the window's own question hangs at the right under the caption buttons | `A_tab_question_hangs_under_its_pill_and_names_it` |
+| Double-click a pill's × fast (build VM only, RealInput): the question opens, the tab stays, the window does not maximize; a moment later Cancel and Close work | `A_real_fast_double_click_on_a_pills_close_only_asks` |
+| Double-click the header's empty part (build VM only, RealInput): the window maximizes, then restores | `A_real_double_click_on_the_caption_maximizes_and_restores` |
 | Two questions wait their turn: the first stays on the card and its pill says `question open`; the second opens at once, the first shows `question waiting` and a `?` mark; the same question twice does not queue; answering the second brings the first back; cancelling both leaves the tabs and no mark | `Questions_wait_their_turn` |
 | A question card hides while Settings' modal disables the window and comes back, with the same question, when Settings closes; no question shows behind the dialog | `A_question_waits_behind_a_modal_dialog` |
 | A background SSH tab that prints on its normal screen marks its pill `off · new output` and shows a blue exclamation point; a quiet connected tab shows a green checkmark; the active tab stays `on` and is `off` when it is not the marked one; activating the marked tab clears it; a full-screen program's alternate-screen redraws do not mark it | `A_background_tab_shows_new_output` |
 | The drawer opens from the `>_ ssh` corner over the running session (its left edge, below the header, 300 DIP wide, as tall as the content area) and closes with Escape and with the corner; the terminal has the keyboard again; `+` opens the connection dialog and adds no tab; the session keeps its size and the server sees no WINCH | `Drawer_opens_over_a_session_without_resizing_it` |
+| A real click on `+` opens the connection dialog (build VM only) | `Real_input_clicks_a_button` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
 | Startup sessions open in their own tabs, titled by their sessions' names before they connect; the right-most tab is active and its terminal has the keyboard; one without a saved password waits with the `asks` state word, and its terminal takes the keyboard when the tab is shown; a right-most asking tab has the keyboard at `Password:` | `Startup_makes_the_right_most_tab_active`, `Startup_gives_the_keyboard_to_the_right_most_asking_tab`, `Startup_sessions_connect_in_their_own_tabs` |
@@ -176,7 +185,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A connection through a forward whose target refuses says `fwd L <port>: target refused` once in the status line, however many connections fail, with the reason in the tooltip; a later good connection clears it | `A_forward_whose_target_refuses_says_so`, `LiveTests.A_refused_target_is_named_and_cleared_by_a_good_connection`, `LiveTests.Many_refused_connections_name_the_forward_once` |
 | The Forwards card adds a local forward from the direction, port and target fields, shows its line and sentence before Add and `listening` after, carries traffic, opens `http://localhost:<port>/` through the link opener, removes it (the row and listener go, the status line follows) and disables Add when the session ends | `The_forwards_card_adds_removes_and_opens` |
 | Save to session replaces only that session's `forwards` in `sessions.json`; an `environment` edited on disk meanwhile and every other session stay as they were, and the card then hides Save and the unsaved note | `Save_to_session_writes_only_the_forwards` |
-| A duplicated tab starts with the original's live set but still says `changes are for this tab only` against what the saved session holds on disk, and offers Save | `A_duplicated_tab_keeps_its_unsaved_note` |
+| A duplicated tab with its own connection starts with the original's live set but still says `changes are for this tab only` against what the saved session holds on disk, and offers Save | `A_duplicated_tab_keeps_its_unsaved_note` |
 | A form-typed tab offers no Save to session after a change but says `changes are for this tab only` | `An_unsaved_tab_offers_no_save` |
 | A reconnect restarts the tab's live set (not the saved one), starts with no refusal, and the new forward carries traffic; the form shows that set after a disconnect, and an edit made there before Connect wins | `A_reconnect_restarts_the_tabs_set`, `Form_edits_after_exit_beat_the_tabs_set`, `LiveTests.A_local_forward_added_while_connected_carries_traffic_and_removing_closes_it`, `LiveTests.A_remote_forward_added_while_connected_reaches_here`, `LiveTests.Adding_a_taken_port_is_refused_and_changes_nothing` |
 | A local and a remote forward may use the same port number: L listens here, R on the server, so neither refuses the other | `LiveTests.A_local_and_a_remote_forward_may_use_the_same_port_number` |
@@ -257,7 +266,17 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The Forwards card opened right after a terminal double-click stays open (the app's own pick is ignored by origin); a press made after it opened closes it; the last close reason is readable | `A_card_opened_after_a_terminal_double_click_stays_open` |
 | The Forwards card opened 2 s after a terminal double-click stays open: the origin filter needs no timing window | `A_card_opened_two_seconds_after_a_terminal_double_click_stays_open` |
 | A click in the main window outside the Forwards card closes it with `press in the window`, including a posted press WPF's input provider would ignore | `A_click_in_the_window_outside_a_card_closes_it` |
-| A drag let go anywhere but a row or the no-folder bar (the empty space below the rows, the footer, the terminal) moves nothing; the bar, or a session without a folder, takes it out of its folder | `SessionTreeTests.Letting_go_outside_the_tree_moves_nothing`, `SessionTreeTests.The_no_folder_bar_takes_a_session_out_of_its_folder`, `Drawer_drags_sessions_between_folders` |
+| A drag let go anywhere but a row or the no-folder bar (the empty space below the rows, the footer, the terminal) moves nothing; a session without a folder is now a place in the order; the bar takes a session out of its folder | `SessionTreeTests.Letting_go_outside_the_tree_moves_nothing`, `SessionTreeTests.The_no_folder_bar_takes_a_session_out_of_its_folder`, `Drawer_drags_sessions_between_folders` |
+| A session dragged between rows lands there; the line is 2 px `Acc` on the edge it means (10 px inside the row, 26 for a place inside a folder, 8 at the right); onto a folder's header it lands at the folder's bottom | `A_session_drags_to_its_place` |
+| While the filter has text a session drag only changes the folder and shows no line | `A_filtered_drag_only_changes_the_folder` |
+| A held drag opens a closed folder after 0.7 s and goes on | `A_held_drag_opens_a_closed_folder` |
+| A drag held near the list's edge scrolls it and lands where the list has scrolled to | `A_drag_lands_where_the_list_has_scrolled_to` |
+| A drop after another program changed sessions.json says why and writes nothing | `A_drop_after_an_outside_change_says_so` |
+| A folder dragged by its header lands before or after another folder by the half of that folder's shown rows; a drag opens and closes nothing; a click still closes | `A_folder_drags_to_its_place` |
+| While the filter has text a folder drag does not start and says `clear the filter to move folders` | `A_folder_drag_waits_for_the_filter_to_clear` |
+| Escape ends a drag and letting go clicks nothing | `Escape_ends_a_drag_and_letting_go_clicks_nothing` |
+| The drop line stays in the list when its edge is out of view: at the list's bottom, not below it | `The_drop_line_stays_in_the_list_when_its_edge_is_out_of_view`, `SessionRowDragTests.The_drop_line_stays_in_the_list` |
+| A press on a folder's arrow starts no drag | `A_press_on_a_folders_arrow_drags_nothing` |
 | A drag held within 40 DIP of the drawer list's top or bottom edge scrolls it a row at a time, faster deeper in (150 ms to 40 ms a row); not between the zones or off the list | `SessionRowDragTests` |
 | Dragging in the drawer: a row onto a header moves it; released where it started or below the rows, nothing moves; onto the no-folder bar (shown only during a drag), it leaves its folder. The posted drag captures the drawer's popup; skipped when it still never starts (a locked desktop) | `Drawer_drags_sessions_between_folders` |
 | Open uses the session's key, terminal and tab rules; a password is still asked; reconnect keeps the terminal type | `Opening_a_session_connects_with_its_settings` |
@@ -305,7 +324,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The window opens at its saved `window.json` bounds, writes a resize on close, and the second start uses it; an off-screen or tiny rectangle falls back/clamps | `The_window_comes_back_where_it_was`, `WindowPlacementTests` |
 | Closing the window with a connected RDP tab exits within 3 s, three times | `Closing_the_window_with_an_rdp_tab_exits_promptly` |
 | The RDP control is only the system `%SystemRoot%\System32\mstscax.dll`; a foreign, network or normalised-away path is refused | `RdpControlTests` |
-| An RDP session names `clipboard shared`, warns once in the header, and a tunneled one says `certificate not verified` in `Warn`; the notice has one action and Escape dismisses it | `An_rdp_session_says_the_clipboard_is_shared_and_warns_once`, `An_rdp_test_profile_starts_with_the_clipboard_noticed`, `Rdp_through_an_ssh_session` |
+| An RDP session names `clipboard shared`, warns once in the header, and a tunneled one says `certificate not verified` in `Warn`; the notice has one action and Escape dismisses it | `An_rdp_session_says_the_clipboard_is_shared_and_warns_once`, `An_rdp_test_profile_starts_with_the_clipboard_noticed`, `The_clipboard_notice_stays_answered_after_a_run_without_rdp`, `Rdp_through_an_ssh_session` |
+| A question asked while another app is in front stays behind that app | `A_question_stays_behind_another_app_in_front` |
 | The crash notice has no Cancel and Escape dismisses it | `A_crash_writes_a_report_and_the_next_start_says_so` |
 | At most 16 X11 channels; the 17th ends at once and a disposed slot can be reused | `Seventeen_x11_channels_and_the_last_is_refused` |
 | A full 9,001- and 32,000-line history scrolls to its exact oldest line (`w{L+2-(H+R)}` ± 2) and back to its exact newest row; a 40,000-line request keeps exactly 32,767 rows | `The_top_of_a_full_history_scrolls_and_selects`, `The_controls_buffer_stops_at_32767_rows` |
@@ -355,7 +375,6 @@ keep your own `known_hosts` untouched, start the exe with
 
 - [ ] **A double-click on `‹` or `›` at its end** (a small window, many tabs): the window does not maximize. Posted clicks do not reach WPF's buttons, so this is checked by hand; the test checks the arrow stays enabled.
 - [ ] **+ twice fast** (about 0.2 s apart) with saved sessions: the drawer stays open against the window's left edge, never halfway across the window. A posted press does not reproduce the old fault (a reopen during the slide-out), so this is checked by hand.
-- [ ] **Double-click a pill's × fast:** the question opens, the tab stays, the window does not maximize; a moment later Cancel and Close work.
 - [ ] **An RDP jump host's unknown key up while another tab asks:** the question opens after the dialog is answered.
 - [ ] **The RDP host-key page on a real jump host:** an RDP session through a jump host whose key is unknown opens the page in the RDP tab with the authenticity line, Cancel the default, and `Accept and save` appends one `known_hosts` line for the jump host.
 - [ ] **The save offer on a real host:** after a password typed at `Password:`, the offer sits right of the status text with `Save`, `Not now` and `Never`; Save writes it, Not now hides it for this login, Never stops it for that user@host, and the terminal keeps the keyboard throughout.
@@ -394,7 +413,7 @@ keep your own `known_hosts` untouched, start the exe with
       time (the shell sees nothing); `Ctrl+0` goes back to the tab's size.
 - [ ] **Duplicate a tab on a 2FA server:** no code is asked; the copy is a second shell on the same connection.
 - [ ] **The taskbar jump list:** right-click the taskbar icon: the five latest saved sessions and the two tasks; each opens in the running window; with the app closed, it starts and opens it; remove one from the list and it stays away until connected again.
-- [ ] **The drawer's drag by hand:** a session row dragged with the mouse follows as a ghost, the `⤒ no folder` bar covers the filter, exactly one target lights up (the folder header, or the bar over a session without a folder or the bar itself) and no session row shows a hover colour, holding near the list's top or bottom edge scrolls it smoothly, a row at a time, faster nearer the edge, a collapsed folder opens after about 0.7 s, and Escape or losing the mouse mid-drag puts everything back; a real drag is smooth.
+- [ ] **The drawer's drag by hand:** exactly one target lights up (the folder header or the no-folder bar), and no row shows a hover colour; a real drag is smooth, and Escape or losing the mouse mid-drag puts everything back.
 - [ ] **The drawer's motion and light dismiss:** a click outside the drawer (the terminal, the form, a tab pill) closes it and the click still acts; moving, resizing, minimizing or Alt+Tab away from the window closes it at once; the slide in and out is smooth, and instant with Windows' animation effects off; renaming a folder from its menu looks like one slim field where the name was, and Enter saves it; `Ctrl+Shift+O` from a connected terminal opens and closes it; a double-click on `>_ ssh` does not maximize the window.
 - [ ] **A wheel over the tab strip:** with more tabs than fit (their titles at 40 DIP), the wheel scrolls the strip sideways with no scroll bar drawn; selecting a tab (a click, `Ctrl+Tab`, `Alt+1`) scrolls its pill into view; a drag still reorders while the strip is scrolled and does not scroll it by itself.
 - [ ] **The mouse on tabs:** middle-click a pill, its menu (`Close tab`,

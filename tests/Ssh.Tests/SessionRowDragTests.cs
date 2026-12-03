@@ -40,4 +40,16 @@ public sealed class SessionRowDragTests
         Assert.AreEqual(40, SessionRowDrag.AutoScroll(0, Height).Interval.TotalMilliseconds, 0.5, "against the edge, fastest");
         Assert.AreEqual(95, SessionRowDrag.AutoScroll(280, Height).Interval.TotalMilliseconds, 0.5, "the bottom zone the same");
     }
+
+    [TestMethod]
+    public void The_drop_line_stays_in_the_list()
+    {
+        // The list is 100 to 400.
+        Assert.AreEqual(149, SessionRowDrag.LineTop(150, 150, true, 100, 400), "on the edge between two rows");
+        Assert.AreEqual(249, SessionRowDrag.LineTop(null, 250, false, 100, 400), "below the last row");
+        Assert.AreEqual(100, SessionRowDrag.LineTop(60, null, true, 100, 400), "the edge is above the list");
+        Assert.AreEqual(398, SessionRowDrag.LineTop(null, 500, false, 100, 400), "the edge is below the list");
+        Assert.AreEqual(100, SessionRowDrag.LineTop(null, null, true, 100, 400), "no row there, above the pointer");
+        Assert.AreEqual(398, SessionRowDrag.LineTop(null, null, false, 100, 400), "no row there, below the pointer");
+    }
 }
