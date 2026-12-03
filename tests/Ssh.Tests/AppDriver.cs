@@ -2043,13 +2043,18 @@ internal sealed class AppDriver : IAsyncDisposable
                 PostVirtualKey(target, 0x12, up: false);
             }
 
+            // With Alt down, Windows sends the key as a system key
+            // (WM_SYSKEYDOWN/UP, context bit 29 set), which WPF reports as
+            // Key.System; a plain WM_KEYDOWN would pass a test the real
+            // keyboard fails (the drawer's Alt+Up, 2026-12-03).
             nint scan = (nint)MapVirtualKey((uint)virtualKey, 0);
-            nint down = (nint)(1 | (scan << 16));
-            nint up = (nint)(1 | (scan << 16) | 0xC0000000L);
+            nint context = altKey ? (nint)(1L << 29) : 0;
+            nint down = (nint)(1 | (scan << 16)) | context;
+            nint up = (nint)(1 | (scan << 16) | 0xC0000000L) | context;
             long beforeTrace = TraceLength();
             postThread = GetCurrentThreadId();
-            _ = PostMessage(target, 0x100, virtualKey, down);
-            _ = PostMessage(target, 0x101, virtualKey, up);
+            _ = PostMessage(target, altKey ? 0x104u : 0x100u, virtualKey, down);
+            _ = PostMessage(target, altKey ? 0x105u : 0x101u, virtualKey, up);
 
             var watch = Stopwatch.StartNew();
             while (!Handled(until))
