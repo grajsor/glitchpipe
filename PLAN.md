@@ -1528,12 +1528,16 @@ tab-font setting, coalesced to one loaded-priority pass; it does not use
 length and last-write time, and `Append` drops it. The drawer's filter waits
 150 ms; Enter or Down applies the pending filter at once.
 
-- **One instance and the taskbar jump list:** one window per user session,
-  named by `SSH_INSTANCE_NAME` (default `main`): a named mutex `Local\shh-<name>`
-  decides the first copy, and a second start sends its arguments over
-  `shh-<name>` and exits 0. The running window opens them (a saved name or a
-  target, `--new` for the connection dialog, `--drawer` for the drawer) and
-  comes to the front; with no arguments it only comes to the front. The
+- **One instance and the taskbar jump list:** one window per exe file in a
+  Windows session: two builds in different folders (a stable one and a test
+  build) each run their own window, side by side. The name is a hash of the
+  exe's path, or `SSH_INSTANCE_NAME` when set (tests). A named mutex
+  `Local\shh-<name>` decides the first copy, and a second start of the same
+  exe sends its arguments over the pipe `shh-<session>-<name>` (current user
+  only) and exits 0. The running window opens them (a saved name or a target,
+  `--new` for the connection dialog, `--drawer` for the drawer), selects the
+  first tab it opened and comes to the front; with no arguments it only comes
+  to the front. The
   taskbar jump list (AppUserModelID `shh.ssh`) holds `Saved Sessions`
   (`--drawer`), `Quick Connect` (`--new`) and the five latest connected saved
   sessions, newest first, each with its quoted name as the argument; a

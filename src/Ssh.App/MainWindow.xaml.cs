@@ -587,7 +587,10 @@ public partial class MainWindow : Window
     private async Task OpenTargetsAsync(IReadOnlyList<CommandTarget> targets)
     {
         // Prepare every terminal while its tab is selected; only then select the
-        // first tab and start the connects together (PLAN.md 3.6).
+        // first tab this call opened (the first tab at startup; a handed-over
+        // jump list item's own tab otherwise) and start the connects together
+        // (PLAN.md 3.6).
+        int firstOpened = Tabs.Count;
         var pending = new List<(SessionView View, SavedSession Session)>();
         foreach (CommandTarget target in targets)
         {
@@ -621,9 +624,9 @@ public partial class MainWindow : Window
             }
         }
 
-        if (Tabs.Count > 0)
+        if (Tabs.Count > firstOpened)
         {
-            SelectTab(Tabs[0]);
+            SelectTab(Tabs[firstOpened]);
         }
 
         var starts = pending.Select(pair => StartupTabAsync(pair.View, pair.Session)).ToList();

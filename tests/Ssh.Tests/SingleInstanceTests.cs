@@ -21,6 +21,15 @@ public sealed class SingleInstanceTests
     }
 
     [TestMethod]
+    public void Each_exe_file_has_its_own_instance()
+    {
+        string stable = SingleInstance.NameForExe(@"C:\Users\bmr\repos\shh\Ssh.App.exe");
+        string build = SingleInstance.NameForExe(@"C:\Users\bmr\repos\shh\artifacts\publish\Ssh.App.exe");
+        Assert.AreNotEqual(stable, build, "two builds in different folders are two instances");
+        Assert.AreEqual(stable, SingleInstance.NameForExe(@"c:\users\BMR\repos\shh\ssh.app.exe"), "the same exe, whatever the case");
+    }
+
+    [TestMethod]
     public void A_second_start_hands_its_arguments_to_the_first()
     {
         string name = "test-" + Guid.NewGuid().ToString("N");

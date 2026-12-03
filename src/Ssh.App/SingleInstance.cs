@@ -39,8 +39,26 @@ public sealed class SingleInstance : IDisposable
     public static string PipeName(string instance) =>
         $"shh-{System.Diagnostics.Process.GetCurrentProcess().SessionId}-{instance}";
 
+    /// <summary>
+    /// The instance's name: <c>SSH_INSTANCE_NAME</c> when set (tests), else
+    /// one per exe file, so two builds in different folders (a stable one and
+    /// a test build) each keep their own window, while a second start of the
+    /// same exe (its jump list, its pinned icon) hands over (the user,
+    /// 2026-12-03).
+    /// </summary>
     public static string DefaultName() =>
-        Environment.GetEnvironmentVariable(NameVariable) is { Length: > 0 } name ? name.Trim() : "main";
+        Environment.GetEnvironmentVariable(NameVariable) is { Length: > 0 } name
+            ? name.Trim()
+            : NameForExe(Environment.ProcessPath ?? "ssh");
+
+    /// <summary>A short, stable name for an exe path, ignoring case.</summary>
+    public static string NameForExe(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        byte[] hash = System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(path).ToUpperInvariant()));
+        return "exe-" + Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
+    }
 
     /// <summary>Starts the pipe listener on a background thread; the callback runs there.</summary>
     public void Listen(Action<string[]> onArguments)
