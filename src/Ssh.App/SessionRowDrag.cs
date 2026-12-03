@@ -139,7 +139,6 @@ public sealed class SessionRowDrag
         }
     }
 
-
     private void OnMove(object sender, MouseEventArgs e)
     {
         if (!_pressed || _row is null)
