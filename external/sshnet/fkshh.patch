@@ -1,3 +1,132 @@
+diff --git a/src/Renci.SshNet/BaseClient.cs b/src/Renci.SshNet/BaseClient.cs
+index 243d83d..f86e40a 100644
+--- a/src/Renci.SshNet/BaseClient.cs
++++ b/src/Renci.SshNet/BaseClient.cs
+@@ -1,4 +1,4 @@
+-﻿#nullable enable
++#nullable enable
+ using System;
+ using System.Net.Sockets;
+ using System.Threading;
+@@ -21,6 +21,13 @@ public abstract class BaseClient : IBaseClient
+         /// </summary>
+         private readonly bool _ownsConnectionInfo;
+ 
++        /// <summary>
++        /// Holds value indicating whether the session is owned by this client. A
++        /// client created on another client's session (fkshh) does not own it and
++        /// leaves it open when it is disposed.
++        /// </summary>
++        private readonly bool _ownsSession = true;
++
+         private readonly ILogger _logger;
+         private readonly IServiceFactory _serviceFactory;
+         private readonly object _keepAliveLock = new object();
+@@ -196,6 +203,26 @@ private protected BaseClient(ConnectionInfo connectionInfo, bool ownsConnectionI
+             _keepAliveInterval = Timeout.InfiniteTimeSpan;
+         }
+ 
++        /// <summary>
++        /// Initializes a new instance of the <see cref="BaseClient"/> class on
++        /// another client's connected session (fkshh): the SFTP client that runs on
++        /// an open SSH connection. Disposing this client never disposes that session.
++        /// </summary>
++        /// <param name="other">The connected client whose session is borrowed.</param>
++        /// <exception cref="ArgumentNullException"><paramref name="other"/> is <see langword="null"/>.</exception>
++        private protected BaseClient(BaseClient other)
++        {
++            ArgumentNullException.ThrowIfNull(other);
++
++            _connectionInfo = other._connectionInfo;
++            _serviceFactory = other._serviceFactory;
++            _logger = (_connectionInfo.LoggerFactory ?? SshNetLoggingConfiguration.LoggerFactory).CreateLogger(GetType());
++            _ownsConnectionInfo = false;
++            _ownsSession = false;
++            _keepAliveInterval = Timeout.InfiniteTimeSpan;
++            Session = other.Session;
++        }
++
+         /// <summary>
+         /// Connects client to the server.
+         /// </summary>
+@@ -236,6 +263,11 @@ public void Connect()
+             var session = Session;
+             if (session is null || !session.IsConnected)
+             {
++                if (!_ownsSession)
++                {
++                    throw new SshConnectionException("Client not connected.");
++                }
++
+                 if (session is not null)
+                 {
+                     DisposeSession(session);
+@@ -253,8 +285,12 @@ public void Connect()
+             catch
+             {
+                 // Only dispose the session as Disconnect() would have side-effects (such as remove forwarded
+-                // ports in SshClient).
+-                DisposeSession();
++                // ports in SshClient). A borrowed session is not ours to dispose.
++                if (_ownsSession)
++                {
++                    DisposeSession();
++                }
++
+                 throw;
+             }
+ 
+@@ -305,6 +341,11 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
+             var session = Session;
+             if (session is null || !session.IsConnected)
+             {
++                if (!_ownsSession)
++                {
++                    throw new SshConnectionException("Client not connected.");
++                }
++
+                 if (session is not null)
+                 {
+                     DisposeSession(session);
+@@ -332,8 +373,12 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
+             catch
+             {
+                 // Only dispose the session as Disconnect() would have side-effects (such as remove forwarded
+-                // ports in SshClient).
+-                DisposeSession();
++                // ports in SshClient). A borrowed session is not ours to dispose.
++                if (_ownsSession)
++                {
++                    DisposeSession();
++                }
++
+                 throw;
+             }
+ 
+@@ -398,7 +443,10 @@ protected virtual void OnConnected()
+         /// </summary>
+         protected virtual void OnDisconnecting()
+         {
+-            Session?.OnDisconnecting();
++            if (_ownsSession)
++            {
++                Session?.OnDisconnecting();
++            }
+         }
+ 
+         /// <summary>
+@@ -608,7 +656,10 @@ private void DisposeSession()
+             if (session != null)
+             {
+                 Session = null;
+-                DisposeSession(session);
++                if (_ownsSession)
++                {
++                    DisposeSession(session);
++                }
+             }
+         }
+ 
 diff --git a/src/Renci.SshNet/ChannelLimits.cs b/src/Renci.SshNet/ChannelLimits.cs
 new file mode 100644
 index 0000000..c450b2a
@@ -1602,8 +1731,193 @@ index ac548b2..932ef7c 100644
          /// <summary>
          /// Creates a "forwarded-tcpip" SSH channel.
          /// </summary>
+diff --git a/src/Renci.SshNet/Sftp/SftpFileReader.cs b/src/Renci.SshNet/Sftp/SftpFileReader.cs
+index bdb309e..3c03789 100644
+--- a/src/Renci.SshNet/Sftp/SftpFileReader.cs
++++ b/src/Renci.SshNet/Sftp/SftpFileReader.cs
+@@ -1,4 +1,4 @@
+-﻿#nullable enable
++#nullable enable
+ using System;
+ using System.Collections.Generic;
+ using System.Diagnostics;
+@@ -16,11 +16,12 @@ private sealed class SftpFileReader : IDisposable
+         {
+             private readonly byte[] _handle;
+             private readonly ISftpSession _sftpSession;
+-            private readonly int _maxPendingReads;
+             private readonly ulong? _fileSize;
+             private readonly Dictionary<ulong, Request> _requests = [];
+             private readonly CancellationTokenSource _cts;
+ 
++            private int _maxPendingReads;
++
+             private uint _chunkSize;
+ 
+             private ulong _offset;
+@@ -56,6 +57,22 @@ public SftpFileReader(byte[] handle, ISftpSession sftpSession, int chunkSize, lo
+                 _cts = new CancellationTokenSource();
+             }
+ 
++            /// <summary>
++            /// Gets or sets the most reads this reader may have outstanding (fkshh).
++            /// At least 1.
++            /// </summary>
++            public int MaxPendingReads
++            {
++                get
++                {
++                    return _maxPendingReads;
++                }
++                set
++                {
++                    _maxPendingReads = Math.Max(1, value);
++                }
++            }
++
+             public async Task<ReadOnlyMemoryOwner> ReadAsync(CancellationToken cancellationToken)
+             {
+                 _exception?.Throw();
+diff --git a/src/Renci.SshNet/Sftp/SftpFileStream.cs b/src/Renci.SshNet/Sftp/SftpFileStream.cs
+index d8c0d12..05b8747 100644
+--- a/src/Renci.SshNet/Sftp/SftpFileStream.cs
++++ b/src/Renci.SshNet/Sftp/SftpFileStream.cs
+@@ -1,4 +1,4 @@
+-﻿#nullable enable
++#nullable enable
+ using System;
+ using System.ComponentModel;
+ using System.Diagnostics;
+@@ -18,13 +18,36 @@ namespace Renci.SshNet.Sftp
+     /// </summary>
+     public sealed partial class SftpFileStream : Stream
+     {
+-        private const int MaxPendingReads = 100;
++        private const int DefaultMaxReadAhead = 100;
+ 
+         private readonly ISftpSession _session;
+         private readonly FileAccess _access;
+         private readonly bool _canSeek;
+         private readonly int _readBufferSize;
+ 
++        private int _maxReadAhead = DefaultMaxReadAhead;
++
++        /// <summary>
++        /// Gets or sets the most reads this stream may have outstanding on the server
++        /// (fkshh). At least 1; 100 by default. It applies to the current reader and
++        /// to any later one.
++        /// </summary>
++        public int MaxReadAhead
++        {
++            get
++            {
++                return _maxReadAhead;
++            }
++            set
++            {
++                _maxReadAhead = Math.Max(1, value);
++                if (_sftpFileReader is { } reader)
++                {
++                    reader.MaxPendingReads = _maxReadAhead;
++                }
++            }
++        }
++
+         private SftpFileReader? _sftpFileReader;
+         private ReadOnlyMemoryOwner _readBuffer;
+         private System.Net.ArrayBuffer _writeBuffer;
+@@ -309,15 +332,15 @@ private static async Task<SftpFileStream> Open(
+                     // so we can let there be several in-flight requests from the get go.
+                     // This optimisation is mostly only beneficial to smaller files on higher latency connections.
+                     // The +2 is +1 for rounding up to cover the whole file, and +1 for the final request to receive EOF.
+-                    var initialPendingReads = (int)Math.Max(1, Math.Min(MaxPendingReads, 2 + (attributes.Size / readBufferSize)));
++                    var initialPendingReads = (int)Math.Max(1, Math.Min(DefaultMaxReadAhead, 2 + (attributes.Size / readBufferSize)));
+ 
+-                    initialReader = new(handle, session, readBufferSize, position, MaxPendingReads, (ulong)attributes.Size, initialPendingReads);
++                    initialReader = new(handle, session, readBufferSize, position, DefaultMaxReadAhead, (ulong)attributes.Size, initialPendingReads);
+                 }
+                 else if ((access & FileAccess.Read) == FileAccess.Read)
+                 {
+                     // The reader can use the size information to reduce in-flight requests near the expected EOF,
+                     // so pass it in here.
+-                    initialReader = new(handle, session, readBufferSize, position, MaxPendingReads, (ulong)attributes.Size);
++                    initialReader = new(handle, session, readBufferSize, position, DefaultMaxReadAhead, (ulong)attributes.Size);
+                 }
+             }
+             else
+@@ -421,7 +444,7 @@ private int Read(Span<byte> buffer)
+                 if (_sftpFileReader is null)
+                 {
+                     Flush();
+-                    _sftpFileReader = new(Handle, _session, _readBufferSize, _position, MaxPendingReads);
++                    _sftpFileReader = new(Handle, _session, _readBufferSize, _position, _maxReadAhead);
+                 }
+ 
+                 _readBuffer = _sftpFileReader.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+@@ -475,7 +498,7 @@ private async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ca
+                 {
+                     await FlushAsync(cancellationToken).ConfigureAwait(false);
+ 
+-                    _sftpFileReader = new(Handle, _session, _readBufferSize, _position, MaxPendingReads);
++                    _sftpFileReader = new(Handle, _session, _readBufferSize, _position, _maxReadAhead);
+                 }
+ 
+                 _readBuffer = await _sftpFileReader.ReadAsync(cancellationToken).ConfigureAwait(false);
+diff --git a/src/Renci.SshNet/SftpClient.cs b/src/Renci.SshNet/SftpClient.cs
+index 947139f..e9a9325 100644
+--- a/src/Renci.SshNet/SftpClient.cs
++++ b/src/Renci.SshNet/SftpClient.cs
+@@ -1,4 +1,4 @@
+-﻿#nullable enable
++#nullable enable
+ using System;
+ using System.Buffers;
+ using System.Collections.Generic;
+@@ -282,8 +282,42 @@ internal SftpClient(ConnectionInfo connectionInfo, bool ownsConnectionInfo, ISer
+             _bufferSize = 1024 * 32;
+         }
+ 
++        /// <summary>
++        /// Initializes a new instance of the <see cref="SftpClient"/> class on another
++        /// client's connected session (fkshh). Disposing it leaves that session open.
++        /// </summary>
++        /// <param name="client">The connected client whose session is borrowed.</param>
++        internal SftpClient(BaseClient client)
++            : base(client)
++        {
++            _operationTimeout = Timeout.Infinite;
++            _bufferSize = 1024 * 32;
++        }
++
+         #endregion Constructors
+ 
++        /// <summary>
++        /// Resolves a path on the server to an absolute folder path (fkshh).
++        /// </summary>
++        /// <param name="path">The path to resolve.</param>
++        /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
++        /// <returns>The absolute path.</returns>
++        /// <exception cref="ArgumentNullException"><paramref name="path"/> is <see langword="null"/>.</exception>
++        /// <exception cref="SshConnectionException">Client is not connected.</exception>
++        public Task<string> ResolvePathAsync(string path, CancellationToken cancellationToken)
++        {
++            CheckDisposed();
++            ArgumentNullException.ThrowIfNull(path);
++
++            var sftpSession = _sftpSession;
++            if (sftpSession is null)
++            {
++                throw new SshConnectionException("Client not connected.");
++            }
++
++            return sftpSession.GetCanonicalPathAsync(path, cancellationToken);
++        }
++
+         /// <summary>
+         /// Changes remote directory to path.
+         /// </summary>
 diff --git a/src/Renci.SshNet/SshClient.cs b/src/Renci.SshNet/SshClient.cs
-index 331ccaf..5f36c56 100644
+index 331ccaf..4f17cc1 100644
 --- a/src/Renci.SshNet/SshClient.cs
 +++ b/src/Renci.SshNet/SshClient.cs
 @@ -1,4 +1,4 @@
@@ -1620,7 +1934,7 @@ index 331ccaf..5f36c56 100644
  
  namespace Renci.SshNet
  {
-@@ -148,6 +149,87 @@ protected override void OnDisconnecting()
+@@ -148,6 +149,117 @@ protected override void OnDisconnecting()
              }
          }
  
@@ -1705,6 +2019,36 @@ index 331ccaf..5f36c56 100644
 +            };
 +        }
 +
++        /// <summary>
++        /// Opens an SFTP client on this client's connection (fkshh): it runs on the
++        /// session this client already has, and disposing it leaves that session open.
++        /// </summary>
++        /// <returns>The connected SFTP client.</returns>
++        /// <exception cref="SshConnectionException">The client is not connected.</exception>
++        /// <exception cref="SshException">The server refused the SFTP subsystem.</exception>
++        public SftpClient OpenSftpClient()
++        {
++            CheckDisposed();
++
++            var session = Session;
++            if (session is null || !session.IsConnected)
++            {
++                throw new SshConnectionException("Client not connected.");
++            }
++
++            var client = new SftpClient(this);
++            try
++            {
++                client.Connect();
++                return client;
++            }
++            catch
++            {
++                client.Dispose();
++                throw;
++            }
++        }
++
          /// <inheritdoc />
          public void AddForwardedPort(ForwardedPort port)
          {
@@ -1726,14 +2070,14 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/version.json b/version.json
-index 47fd8a1..a42c4ab 100644
+index 47fd8a1..30f1151 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.8",
++  "version": "2026.0.1-fkshh.9",
    "assemblyVersion": {
      "precision": "revision"
    },
