@@ -8499,17 +8499,19 @@ public sealed partial class AcceptanceTests
     public async Task A_real_double_click_on_the_caption_maximizes_and_restores()
     {
         RealInput.SkipUnlessAvailable();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "s", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
         await using AppDriver app = await StartAsync();
         app.Resize(900, 520);
-        if (app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is not null)
-        {
-            await app.EscapeAsync();
-            await AppDriver.WaitAsync(
-                () => app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is null,
-                Short,
-                "the startup dialog closed");
-        }
-
+        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer") || app.Find("NewTabButton") is not null, Short, "the launcher");
         app.BringToFront();
         RealInput.BringToForeground(app.MainWindowHandle);
         Rect plus = app.Find("NewTabButton")!.Current.BoundingRectangle;
