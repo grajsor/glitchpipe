@@ -8422,6 +8422,17 @@ public sealed partial class AcceptanceTests
     /// question asked twice does not queue. Needs the fixture.
     /// </summary>
     [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task Real_input_clicks_a_button()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Find("NewTabButton") is not null, Short, "the new tab button");
+        RealInput.ClickAsync(app.Find("NewTabButton")!, app.MainWindowHandle);
+        await AppDriver.WaitAsync(() => app.Find("TargetField") is not null, Short, "the connection dialog");
+    }
+
+    [TestMethod]
     public async Task Questions_wait_their_turn()
     {
         // Distinct titles: the two questions are otherwise the same text and
