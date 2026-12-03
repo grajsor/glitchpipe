@@ -8431,7 +8431,10 @@ public sealed partial class AcceptanceTests
         app.BringToFront();
         RealInput.BringToForeground(app.MainWindowHandle);
         await RealInput.ClickAsync(app.Find("NewTabButton")!, app.MainWindowHandle);
-        await AppDriver.WaitAsync(() => app.Find("TargetField") is not null, Short, "the connection dialog");
+        await AppDriver.WaitAsync(
+            () => app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is not null,
+            Short,
+            "the connection dialog");
     }
 
     [TestMethod]
