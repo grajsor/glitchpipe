@@ -5,6 +5,17 @@ filling in only the `<…>` parts. The agent there reads only its plan, so a
 rule that isn't in the plan doesn't exist for it. The handoff message is
 last.
 
+**Every task in the plan ends with this step**, word for word, in place of a
+plain commit step (the agent loses track of its todo list after a few tasks,
+and a reminder only at the top of the plan is forgotten too):
+
+```markdown
+- [ ] **Last step:** commit `<message>`, push, and mark this task done in the
+  todo list. Then read the next task in this plan and mark it as in progress.
+```
+
+The last task's step ends after "todo list".
+
 Where these came from (2026-11-28 to 2026-12-02): rounds where the agent
 loosened or deleted tests until they passed, gave false "can't be
 automated" reasons, re-ran the whole set after every fix, ran 10× batches,
