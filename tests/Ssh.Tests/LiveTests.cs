@@ -137,12 +137,15 @@ public sealed class LiveTests
     public async Task A_shared_shell_runs_on_the_same_connection()
     {
         RequireFixture();
-        int logOffset = FixtureHost.ReadLog("modern.log").Length;
         (Session first, ShellCapture firstOut) = await OpenShellAsync(ModernPort, PasswordAuth());
         try
         {
             await WriteAsync(first, "echo pid-$$-end\n");
             string firstPid = await SharedPidAsync(firstOut);
+            // The first connection's line is already in the log: the shared
+            // shell must add none (another test's line can still be in flight).
+            await Task.Delay(100);
+            int logOffset = FixtureHost.ReadLog("modern.log").Length;
             Session? second = first.OpenSharedShell(120, 40, out string? refusal);
             Assert.IsNotNull(second, refusal);
             await using (second)
@@ -158,9 +161,9 @@ public sealed class LiveTests
                 string log = FixtureHost.ReadLog("modern.log")[logOffset..];
                 int connections = log.Split("Connection from", StringSplitOptions.None).Length - 1;
                 Assert.AreEqual(
-                    1,
+                    0,
                     connections,
-                    $"one connection for two shells: offset {logOffset}, total {logOffset + log.Length}\n{log}");
+                    $"the shared shell adds no connection: offset {logOffset}, total {logOffset + log.Length}\n{log}");
             }
         }
         finally
