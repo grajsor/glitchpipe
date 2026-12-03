@@ -231,6 +231,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private Session? _rdpTunnel;
     private Action<string>? _rdpTunnelLost;
     private string _rdpJumpName = string.Empty;
+    private string _rdpJumpTarget = string.Empty;
+    private int _rdpConnectPort;
     private string _rdpVia = string.Empty;
     private bool _rdpClipboard;
     private SavedSession? _rdpSession;
@@ -2995,6 +2997,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         SetConnecting(false);
         StopBusy();
+        DisposeRdpTunnel();
         ShowEnded("login cancelled", "failed", BadBrush);
         return false;
     }
@@ -3300,14 +3303,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             password = SavedPasswords.Read(credentialTarget) ?? string.Empty;
         }
 
-        if (password.Length == 0 && !_connectFromForm)
-        {
-            bool canSave = session.Name.Length > 0 && user.Length > 0;
-            AskRdpLogin(session, message: null, canSave);
-            return false;
-        }
-
-        if (password.Length == 0)
+        // The form's own password question comes before anything is opened.
+        if (password.Length == 0 && _connectFromForm)
         {
             ShowMessage("enter password", "Warn");
             ShowConnectScreen();
@@ -3360,9 +3357,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
         }
 
-        // The user, password and jump checks passed. The tunnel can take
-        // seconds, so the tab shows the attempt now: a second click cannot
-        // start a second tunnel, and a closed tab is caught after the await.
+        // The user and jump checks passed. The tunnel can take seconds, so the
+        // tab shows the attempt now: a second click cannot start a second
+        // tunnel, and a closed tab is caught after the await.
         _connecting = true;
         _askedField = null;
         ConnectButton.IsEnabled = false;
@@ -3378,34 +3375,52 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         string via = string.Empty;
         if (jump is not null)
         {
-            tunnel = new Session();
-            try
+            if (_rdpTunnel is { TunnelConnected: true } kept &&
+                string.Equals(_rdpJumpName, session.Jump, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(_rdpJumpTarget, jump.Target, StringComparison.OrdinalIgnoreCase))
             {
-                // Off the UI thread: the passphrase page waits for an answer, and
-                // a blocked UI thread could never open it (Review Focus 1).
-                connectPort = await Task.Run(() => tunnel.OpenTunnelAsync(jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog));
+                // The target's login was answered after the tunnel opened: keep it.
+                tunnel = kept;
                 connectHost = "127.0.0.1";
-                via = $"{jump.Name} (:{connectPort})";
+                connectPort = _rdpConnectPort;
+                via = _rdpVia;
             }
-            catch (SshConnectException ex)
+            else
             {
-                await DisposeSessionAsync(tunnel);
-                _connecting = false;
-                ConnectButton.IsEnabled = true;
-                ClearBadge();
-                if (ex.Cancelled)
+                DisposeRdpTunnel();
+                tunnel = new Session();
+                try
                 {
-                    // Cancel/Escape at the jump host's password page ends the
-                    // tab as any cancelled login (PLAN.md 3.9).
-                    CancelLogin();
+                    // Off the UI thread: the passphrase page waits for an answer, and
+                    // a blocked UI thread could never open it (Review Focus 1).
+                    connectPort = await Task.Run(() => tunnel.OpenTunnelAsync(jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog));
+                    connectHost = "127.0.0.1";
+                    via = $"{jump.Name} (:{connectPort})";
+                }
+                catch (SshConnectException ex)
+                {
+                    await DisposeSessionAsync(tunnel);
+                    _connecting = false;
+                    ConnectButton.IsEnabled = true;
+                    ClearBadge();
+                    if (ex.Cancelled)
+                    {
+                        // Cancel/Escape at the jump host's password page ends the
+                        // tab as any cancelled login (PLAN.md 3.9).
+                        CancelLogin();
+                        return false;
+                    }
+
+                    SetStatus("not connected", DimBrush);
+                    ShowMessage(ex.Message, "Bad");
+                    ShowConnectScreen();
                     return false;
                 }
-
-                SetStatus("not connected", DimBrush);
-                ShowMessage(ex.Message, "Bad");
-                ShowConnectScreen();
-                return false;
             }
+        }
+        else
+        {
+            DisposeRdpTunnel();
         }
 
         if (_disposed)
@@ -3421,17 +3436,28 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        DisposeRdpTunnel();
-        _rdpTunnel = tunnel;
-        _rdpJumpName = session.Jump;
-        if (tunnel is not null)
+        if (tunnel is not null && jump is not null && !ReferenceEquals(tunnel, _rdpTunnel))
         {
+            _rdpTunnel = tunnel;
+            _rdpJumpName = session.Jump;
+            _rdpJumpTarget = jump.Target;
+            _rdpConnectPort = connectPort;
+            _rdpVia = via;
             Session watched = tunnel;
             _rdpTunnelLost = reason => OnRdpTunnelLost(watched, reason);
             tunnel.TunnelLost += _rdpTunnelLost;
         }
 
-        _rdpVia = via;
+        if (password.Length == 0)
+        {
+            // The target's login waits with the tab free and its tunnel kept.
+            _connecting = false;
+            ConnectButton.IsEnabled = true;
+            ClearBadge();
+            bool canSave = session.Name.Length > 0 && user.Length > 0;
+            AskRdpLogin(session, message: null, canSave);
+            return false;
+        }
         _rdpClipboard = session.Rdp.Clipboard;
 
         var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default);
@@ -3665,6 +3691,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _rdpTunnel = null;
         _rdpTunnelLost = null;
         _rdpJumpName = string.Empty;
+        _rdpJumpTarget = string.Empty;
+        _rdpConnectPort = 0;
         _rdpVia = string.Empty;
         if (tunnel is not null)
         {

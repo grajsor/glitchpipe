@@ -10772,6 +10772,81 @@ public sealed partial class AcceptanceTests
             "the cancelled login");
         Assert.IsFalse(app.IsShown("RdpLoginDialog"), "the dialog is gone");
     }
+    [TestMethod]
+    public async Task An_rdp_tab_asks_its_jump_host_before_itself()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 3,
+            sessions = new object[]
+            {
+                new { name = "hop", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", terminal = "xterm-256color" },
+                new { name = "xrdp-tunnel", folder = "", host = "127.0.0.1", port = 3390, user = "sshtest", auth = "password", protocol = "rdp", jump = "hop", rdp = new { } },
+            },
+        }));
+        int logOffset = FixtureHost.ReadLog("modern.log").Length;
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("xrdp-tunnel");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the first login dialog");
+        StringAssert.Contains(app.Text("RdpLoginTarget"), "jump host hop", "the jump host first");
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
+        await AppDriver.WaitAsync(
+            () => app.IsShown("RdpLoginDialog") && !app.Text("RdpLoginTarget").Contains("jump host", StringComparison.Ordinal),
+            Short,
+            "then the target");
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
+        await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
+                  app.Text("StatusLine").Contains(" · via hop (:", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the rdp tab through the jump");
+        string log = FixtureHost.ReadLog("modern.log")[logOffset..];
+        Assert.AreEqual(
+            1,
+            log.Split('\n').Count(line => line.Contains("Accepted password for sshtest", StringComparison.Ordinal)),
+            $"one tunnel:\n{log}");
+    }
+
+    [TestMethod]
+    public async Task Cancelling_the_target_login_closes_the_jump_tunnel()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 3,
+            sessions = new object[]
+            {
+                new { name = "hop", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", terminal = "xterm-256color" },
+                new { name = "xrdp-tunnel", folder = "", host = "127.0.0.1", port = 3390, user = "sshtest", auth = "password", protocol = "rdp", jump = "hop", rdp = new { } },
+            },
+        }));
+        int logOffset = FixtureHost.ReadLog("modern.log").Length;
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("xrdp-tunnel");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the jump host's login");
+        StringAssert.Contains(app.Text("RdpLoginTarget"), "jump host hop");
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
+        await AppDriver.WaitAsync(
+            () => app.IsShown("RdpLoginDialog") && !app.Text("RdpLoginTarget").Contains("jump host", StringComparison.Ordinal),
+            Short,
+            "the target's login");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("disconnected · login cancelled", StringComparison.Ordinal),
+            Short,
+            "the cancelled login");
+        await AppDriver.WaitAsync(
+            () => FixtureHost.ReadLog("modern.log")[logOffset..].Contains("Disconnected from", StringComparison.Ordinal),
+            Short,
+            "the jump tunnel ends");
+    }
     /// <summary>
     /// The user's case (2026-12-03): an RDP session through a jump host,
     /// connected from its own connection form. The form stays open while the
