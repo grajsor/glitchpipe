@@ -285,7 +285,8 @@ Use these values, or sums of them: `2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 24`.
   difference is the content area's top margin).
 - The content area sits below the header with `8,6,8,6`.
 - The status line is a **20 px** row with a **3 px** top margin, inside each
-  tab's surface.
+  tab's surface. A shared tab's status adds ` · shared with <first tab's
+  title>`; the first tab's adds ` · shared with N more`.
 
 ### Radii
 
@@ -507,7 +508,8 @@ the terminal.
 
 The drawer's row menus are the same kind: a session's `Open`, `Open in New
 Tab`, `Edit`, `Duplicate`, `Move to` (a submenu of `no folder` and the
-folders), `Delete`; a folder's `Rename` (`F2`) and `Delete Folder`.
+folders), `Sort A–Z`, `Sort Z–A`, `Delete`; a folder's `Rename` (`F2`),
+`Sort A–Z`, `Sort Z–A`, `Sort Folders A–Z` and `Delete Folder`.
 
 The theme templates every menu (`ContextMenu`, `MenuItem`, `Separator`):
 
@@ -730,6 +732,8 @@ Catalogue: `06-settings.png`.
 │ terminal font   [ Cascadia Mono ▾ ]  size [ 13 ]            │
 │ tab title       [ user@host ▾ ]                             │
 │ tab font        [ Segoe UI ▾ ]     width [ normal ▾ ]       │
+│ cursor          [ block ▾ ]                                 │
+│ blink           [x] blink the cursor                        │
 │ CONNECTION                                                  │
 │ keepalive       [ 30 ]  seconds, 0 for off                  │
 │ compression     [ default (off) ▾ ]                         │

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Media;
@@ -8,11 +9,17 @@ using System.Windows.Threading;
 
 namespace Ssh.App;
 
-public partial class App : Application
+public partial class App : Application, IDisposable
 {
+    private SingleInstance? _instance;
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        _ = SetCurrentProcessExplicitAppUserModelID(JumpListBuilder.AppId);
         DispatcherUnhandledException += (_, args) =>
         {
             _ = CrashReport.Write(args.Exception);
@@ -69,14 +76,28 @@ public partial class App : Application
             }
         }
 
-        var window = new MainWindow(CommandLine.Parse(
+        _instance = new SingleInstance();
+        if (!_instance.IsFirst)
+        {
+            if (SingleInstance.TrySend(e.Args, TimeSpan.FromSeconds(5)))
+            {
+                Shutdown();
+                return;
+            }
+
+            // The first copy is not listening: this one starts as a normal window.
+        }
+
+        ParsedCommandLine commandLine = CommandLine.Parse(
             e.Args,
             name =>
             {
                 SavedSessionLoadResult loaded = new SavedSessionStore().Load();
                 return loaded.Sessions.FirstOrDefault(session =>
                     string.Equals(session.Name, name, StringComparison.OrdinalIgnoreCase));
-            }));
+            });
+        var window = new MainWindow(commandLine.Targets);
+        window.StartupCommand = commandLine;
         MainWindow = window;
         if (size is { } s)
         {
@@ -108,6 +129,13 @@ public partial class App : Application
         }
 
         window.Show();
+
+        if (_instance.IsFirst)
+        {
+            _instance.Listen(args => Dispatcher.Invoke(() => window.Handoff(args)));
+        }
+
+        JumpListBuilder.Refresh();
 
         // Test seam: fail on purpose after the window is up (TOOLING.md).
         if (Environment.GetEnvironmentVariable("SSH_TEST_CRASH") is { Length: > 0 } crashMode)
@@ -168,6 +196,19 @@ public partial class App : Application
         window.WindowStartupLocation = WindowStartupLocation.Manual;
         window.Left = work.Left + Math.Max(0, (work.Width - window.Width) / 2);
         window.Top = work.Top + Math.Max(0, (work.Height - window.Height) / 2);
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        Dispose();
+        base.OnExit(e);
+    }
+
+    public void Dispose()
+    {
+        _instance?.Dispose();
+        _instance = null;
+        GC.SuppressFinalize(this);
     }
 
     private static void Capture(Window window, string path)

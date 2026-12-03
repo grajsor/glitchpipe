@@ -1,0 +1,144 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Ssh.App;
+
+/// <summary>
+/// The five most recently connected saved sessions, for the taskbar jump list
+/// (PLAN.md 7): newest first, case-insensitive, and the names the user removed
+/// from the list, which stay out until that session is connected again.
+/// </summary>
+public sealed class RecentSessions
+{
+    public const int Max = 5;
+
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
+    private readonly string _path;
+    private List<string> _names = [];
+    private List<string> _removed = [];
+
+    public RecentSessions(string? path = null)
+    {
+        _path = path ?? FilePath;
+        Read();
+    }
+
+    public static string FilePath =>
+        Environment.GetEnvironmentVariable("SSH_RECENT_SESSIONS") is { Length: > 0 } path
+            ? path
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ssh", "recent-sessions.json");
+
+    public IReadOnlyList<string> Names => _names;
+
+    public IReadOnlyList<string> RemovedNames => _removed;
+
+    public static RecentSessions Load(string? path = null) => new(path);
+
+    /// <summary>A saved session connected: to the front, out of the removed list, at most five.</summary>
+    public void Connected(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        string trimmed = name.Trim();
+        _removed.RemoveAll(item => string.Equals(item, trimmed, StringComparison.OrdinalIgnoreCase));
+        _names.RemoveAll(item => string.Equals(item, trimmed, StringComparison.OrdinalIgnoreCase));
+        _names.Insert(0, trimmed);
+        if (_names.Count > Max)
+        {
+            _names.RemoveRange(Max, _names.Count - Max);
+        }
+
+        Write();
+    }
+
+    /// <summary>Names the user removed from the jump list; left out until connected again.</summary>
+    public void Removed(IEnumerable<string> names)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        foreach (string name in names)
+        {
+            string trimmed = name.Trim();
+            if (trimmed.Length == 0 ||
+                _removed.Any(item => string.Equals(item, trimmed, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            _removed.Add(trimmed);
+        }
+
+        Write();
+    }
+
+    /// <summary>The saved sessions the list still names, newest first; a renamed or deleted session drops out.</summary>
+    public IReadOnlyList<SavedSession> Visible(IReadOnlyList<SavedSession> all)
+    {
+        ArgumentNullException.ThrowIfNull(all);
+        var visible = new List<SavedSession>();
+        foreach (string name in _names)
+        {
+            if (_removed.Any(item => string.Equals(item, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            SavedSession? session = all.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (session is not null)
+            {
+                visible.Add(session);
+            }
+        }
+
+        return visible;
+    }
+
+    private void Read()
+    {
+        try
+        {
+            if (!File.Exists(_path) || new FileInfo(_path).Length > 64 * 1024)
+            {
+                return;
+            }
+
+            RecentFile? file = JsonSerializer.Deserialize<RecentFile>(File.ReadAllText(_path), JsonOptions);
+            if (file is null)
+            {
+                return;
+            }
+
+            _names = [.. (file.Names ?? []).Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Take(Max)];
+            _removed = [.. (file.Removed ?? []).Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase)];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _names = [];
+            _removed = [];
+        }
+    }
+
+    private void Write()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            File.WriteAllText(_path, JsonSerializer.Serialize(new RecentFile { Names = _names, Removed = _removed }, JsonOptions));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The jump list is a convenience; a failed write leaves the old file.
+        }
+    }
+
+    private sealed class RecentFile
+    {
+        [JsonPropertyName("version")] public int Version { get; init; } = 1;
+
+        [JsonPropertyName("names")] public List<string>? Names { get; init; }
+
+        [JsonPropertyName("removed")] public List<string>? Removed { get; init; }
+    }
+}

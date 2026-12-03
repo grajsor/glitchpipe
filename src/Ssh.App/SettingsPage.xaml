@@ -96,6 +96,28 @@
                     </Grid>
                 </DockPanel>
 
+                <DockPanel Style="{StaticResource FormRow}">
+                    <TextBlock Text="cursor" Style="{StaticResource FormLabel}" />
+                    <ComboBox x:Name="CursorShapeCombo"
+                              Width="{StaticResource ChoiceWidth}"
+                              HorizontalAlignment="Left"
+                              ToolTip="the terminal's cursor shape"
+                              automation:AutomationProperties.Name="Cursor shape"
+                              automation:AutomationProperties.AutomationId="CursorShapeCombo">
+                        <ComboBoxItem Content="block" />
+                        <ComboBoxItem Content="underline" />
+                        <ComboBoxItem Content="bar" />
+                    </ComboBox>
+                </DockPanel>
+                <DockPanel Style="{StaticResource FormRow}">
+                    <TextBlock Text="blink" Style="{StaticResource FormLabel}" />
+                    <CheckBox x:Name="CursorBlinkCheck"
+                              Content="blink the cursor"
+                              ToolTip="steady when Windows' animation effects are off"
+                              automation:AutomationProperties.Name="Blink the cursor"
+                              automation:AutomationProperties.AutomationId="CursorBlinkCheck" />
+                </DockPanel>
+
                 <TextBlock Text="CONNECTION" Style="{StaticResource SectionHeading}" />
                 <DockPanel Style="{StaticResource FormRow}">
                     <TextBlock Text="keepalive" Style="{StaticResource FormLabel}" />

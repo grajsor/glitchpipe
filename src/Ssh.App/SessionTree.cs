@@ -55,8 +55,7 @@ public static class SessionTree
         var rows = new List<SessionTreeRow>(sessions.Count + folders.Count);
 
         IEnumerable<SavedSession> topLevel = sessions
-            .Where(session => session.Folder.Length == 0 && Matches(session, wanted))
-            .OrderBy(session => session.Name, StringComparer.OrdinalIgnoreCase);
+            .Where(session => session.Folder.Length == 0 && Matches(session, wanted));
         foreach (SavedSession session in topLevel)
         {
             rows.Add(new SessionTreeRow(SessionTreeRowKind.Session, string.Empty, session, 0, false));
@@ -66,7 +65,6 @@ public static class SessionTree
         {
             List<SavedSession> matches = sessions
                 .Where(session => string.Equals(session.Folder, folder, StringComparison.OrdinalIgnoreCase) && Matches(session, wanted))
-                .OrderBy(session => session.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
             if (wanted is not null && matches.Count == 0)
             {
@@ -122,29 +120,30 @@ public static class SessionTree
         filter is null || SavedSession.MatchesFilter(session, filter);
 
     /// <summary>
-    /// The declared folders plus any a session names but the list lacks (so a
-    /// session is never hidden), first spelling kept, sorted ignoring case.
+    /// The declared folders in their own order, then any a session names but
+    /// the list lacks (first spelling kept), so a session is never hidden.
     /// </summary>
-    private static IEnumerable<string> KnownFolders(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders)
+    private static List<string> KnownFolders(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders)
     {
-        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var names = new List<string>(folders.Count);
         foreach (string folder in folders)
         {
             string trimmed = folder.Trim();
-            if (trimmed.Length > 0)
+            if (trimmed.Length > 0 && seen.Add(trimmed))
             {
-                names.TryAdd(trimmed, trimmed);
+                names.Add(trimmed);
             }
         }
 
         foreach (SavedSession session in sessions)
         {
-            if (session.Folder.Length > 0)
+            if (session.Folder.Length > 0 && seen.Add(session.Folder))
             {
-                names.TryAdd(session.Folder, session.Folder);
+                names.Add(session.Folder);
             }
         }
 
-        return names.Values.OrderBy(folder => folder, StringComparer.OrdinalIgnoreCase);
+        return names;
     }
 }

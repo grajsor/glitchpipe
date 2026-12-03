@@ -455,7 +455,7 @@ xrdp desktop's size), `rdp_end.sh` (ends sshtest's X session like a log-off),
 
 Each test gets its own folder, and the app is pointed at it, so nothing of
 yours is read or written: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
-`SSH_RECENT`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CRASH_DIR`,
+`SSH_RECENT`, `SSH_RECENT_SESSIONS`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`, `SSH_CRASH_DIR`,
 `SSH_CREDENTIAL_PREFIX` (Credential
 Manager entries are stored as `ssh-test-<folder>:` and deleted when the test's app
 is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent` pipe, or none); `SSH_OPEN_URI` makes a link open append its URI to a file instead of launching a browser.
@@ -543,6 +543,9 @@ code can already read or replace those files.
 | `SSH_TRX` | `1` (or a directory) makes `build.ps1` write TRX for each test phase under `artifacts\faster-suite\trx` (or that directory); the phase table is printed after every run |
 | `SSH_RECONNECT_INTERVAL`, `SSH_RECONNECT_GIVEUP` | the SSH reconnect timing in seconds (15 and 300 otherwise) |
 | `SSH_RECENT` | the path of `recent.json`, the connect screen's recent targets (`%APPDATA%\ssh\recent.json` otherwise) |
+| `SSH_RECENT_SESSIONS` | the path of `recent-sessions.json`, the jump list's five latest saved sessions (`%APPDATA%\ssh\recent-sessions.json` otherwise) |
+| `SSH_INSTANCE_NAME` | the single-instance name (otherwise a hash of the exe's path, so each exe file is its own instance): the mutex is `Local\shh-<name>` and the handoff pipe `shh-<session>-<name>` |
+| `SSH_MAX_SHARED_SHELLS` | the most shells one connection may carry in the test seam (unlimited otherwise); `1` forces Duplicate's fallback |
 | `SSH_PUTTY_SESSIONS`, `SSH_SECURECRT_CONFIG` | where the PuTTY and SecureCRT imports read from |
 | `SSH_FIXTURE_DIRECT=1` | a test host that cannot start WSL: the fixture is started beforehand, and only the scripts that report state work, over the fixture's SSH port; `rdp_end.sh` and `ssh_kill.sh` need real `wsl.exe` |
 | `SSH_FIXTURE_UP=1` | build.ps1 sets it once it has checked the fixture, so the acceptance class does not run `up.sh` again |

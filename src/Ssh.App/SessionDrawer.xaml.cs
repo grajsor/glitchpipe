@@ -214,6 +214,18 @@ public partial class SessionDrawer : UserControl
         }
 
         bool folder = row.Kind == SessionTreeRowKind.Folder;
+
+        // With Alt held, Windows sends the arrow as a system key: WPF reports
+        // Key.System and the arrow in SystemKey (the user's keyboard,
+        // 2026-12-03; the posted test chord had hidden it).
+        Key pressed = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (Keyboard.Modifiers == ModifierKeys.Alt && pressed is Key.Up or Key.Down)
+        {
+            e.Handled = true;
+            MoveRowByKey(row, pressed == Key.Up ? -1 : 1);
+            return;
+        }
+
         switch (e.Key)
         {
             case Key.Enter:
@@ -534,6 +546,113 @@ public partial class SessionDrawer : UserControl
     {
         _ = _collapsed.Remove(folder);
         ShowRows(selectFirst: false);
+    }
+
+    /// <summary>Alt+Up/Down: one place within the row's group; a filter refuses the move.</summary>
+    private void MoveRowByKey(SessionTreeRow row, int delta)
+    {
+        if (DrawerFilter.Text.Trim().Length > 0)
+        {
+            SetMessage("clear the filter to move sessions", "Warn");
+            return;
+        }
+
+        if (row.Kind == SessionTreeRowKind.Session && row.Session is { } session)
+        {
+            IReadOnlyList<SavedSession> moved = SavedSessionStore.Move(_sessions, session.Name, delta);
+            if (ReferenceEquals(moved, _sessions) || !Write(moved))
+            {
+                return;
+            }
+
+            Reload();
+            SelectSession(session.Name);
+            return;
+        }
+
+        if (row.Kind == SessionTreeRowKind.Folder)
+        {
+            int at = _store.Folders.ToList().FindIndex(folder => string.Equals(folder, row.Folder, StringComparison.OrdinalIgnoreCase));
+            IReadOnlyList<string> folders = SavedSessionStore.MoveFolder(_store.Folders, row.Folder, at + delta);
+            if (folders.SequenceEqual(_store.Folders, StringComparer.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            try
+            {
+                _ = _store.SaveFolders(folders);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
+                return;
+            }
+
+            Reload();
+            SelectFolder(row.Folder);
+        }
+    }
+
+    private void RowSortAZ_Click(object sender, RoutedEventArgs e) => SortSessionFolder(RowOf(sender), descending: false);
+
+    private void RowSortZA_Click(object sender, RoutedEventArgs e) => SortSessionFolder(RowOf(sender), descending: true);
+
+    private void FolderSortAZ_Click(object sender, RoutedEventArgs e) => SortFolderRow(RowOf(sender), descending: false);
+
+    private void FolderSortZA_Click(object sender, RoutedEventArgs e) => SortFolderRow(RowOf(sender), descending: true);
+
+    private void FolderSortFolders_Click(object sender, RoutedEventArgs e)
+    {
+        IReadOnlyList<string> sorted = SavedSessionStore.SortFolders([.. _store.Folders]);
+        if (sorted.SequenceEqual(_store.Folders, StringComparer.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        try
+        {
+            _ = _store.SaveFolders(sorted);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
+            return;
+        }
+
+        Reload();
+    }
+
+    private void SortSessionFolder(SessionTreeRow? row, bool descending)
+    {
+        if (row is not { Session: { } session })
+        {
+            return;
+        }
+
+        SortFolder(session.Folder, descending);
+        SelectSession(session.Name);
+    }
+
+    private void SortFolderRow(SessionTreeRow? row, bool descending)
+    {
+        if (row is not { Kind: SessionTreeRowKind.Folder } folderRow)
+        {
+            return;
+        }
+
+        SortFolder(folderRow.Folder, descending);
+        SelectFolder(folderRow.Folder);
+    }
+
+    private void SortFolder(string folder, bool descending)
+    {
+        if (!Write(SavedSessionStore.SortFolder(_sessions, folder, descending)))
+        {
+            return;
+        }
+
+        Reload();
     }
 
     /// <summary>Move to, the keyboard path for a drag: one write, and the row follows the session.</summary>

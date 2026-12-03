@@ -831,12 +831,12 @@ like the host-key page.
 
 ### 4.1 `sessions.json`
 
-`%APPDATA%\ssh\sessions.json`, version 4. It holds what was typed, never a
+`%APPDATA%\ssh\sessions.json`, version 5. It holds what was typed, never a
 secret.
 
 ```json
 {
-  "version": 4,
+  "version": 5,
   "folders": ["empty-one", "home", "work"],
   "sessions": [
     {
@@ -859,7 +859,7 @@ secret.
 
 | Field | Rule |
 |---|---|
-| `folders` | every folder, empty ones included, 1–40 characters each without control characters, unique ignoring case, first spelling kept; sorted ignoring case |
+| `folders` | every folder, empty ones included, 1–40 characters each without control characters, unique ignoring case, first spelling kept; in the file's order (the drawer's order) |
 | `name` | trimmed, 1–60 characters, no control characters, unique ignoring case; display only, never a path |
 | `folder` | trimmed, 0–40 characters, no control characters; empty is no folder. Empty or one of `folders`; folders compare ignoring case and the first spelling saved is kept |
 | `host` | 1–253 characters, what `Session.ParseTarget` accepts; IPv6 without brackets |
@@ -887,9 +887,13 @@ secret.
   split, folder empty, terminal `xterm-256color`. Version 2 files are read as
   before, all `ssh`, and both take their folders from their sessions. Version
   3 files are read as before and also take their folders from their sessions.
-  Nothing is written on load; the first save copies the file to
-  `sessions.v1.json` / `sessions.v2.json` / `sessions.v3.json`, once, then
-  writes version 4 with the folders it found.
+  Versions 1–4 are read in the order they showed (sessions and folders sorted
+  by name). Nothing is written on load; the first save copies the file to
+  `sessions.v1.json` … `sessions.v4.json`, once, then writes version 5 with
+  the order it read. A version 5 file keeps its own order: `sessions` and
+  `folders` are the drawer's order.
+- New sessions, folders, duplicates and imports go to the bottom of their
+  folder (or of the folder list); an import keeps its source's order.
 - An RDP session's SSH-only fields (terminal, key path, fonts, keepalive,
   compression, environment, forwards, proxy, X11, agent and Kerberos
   delegation) must be empty or default; the file is refused, not silently
@@ -954,19 +958,21 @@ deactivated. The app puts the last reason on the `Saved sessions` button's
 HelpText, where a test's timeout names it.
 
 - **The tree:** the saved sessions under folder headers, sessions without a
-  folder first, then folders by name; a folder header has a chevron, its name
-  and the sessions' count; `⚡` marks a session that connects at startup. Rows
-  are 28 px, `RowHover`, the selected row `RowSel`; collapse state lives only
-  in this window. Empty: `no saved sessions yet · New Session or Import…`.
+  folder first, then the folders in the file's order; a folder header has a
+  chevron, its name and the sessions' count; `⚡` marks a session that connects
+  at startup. The rows keep `sessions.json`'s order: nothing sorts them
+  automatically. Rows are 28 px, `RowHover`, the selected row `RowSel`;
+  collapse state lives only in this window. Empty: `no saved sessions yet ·
+  New Session or Import…`.
 - **The filter:** case-insensitive words, each matching name, folder, host or
   user, as before. A folder without matches hides and a collapsed folder with
   one opens while filtering; clearing the filter restores the collapse state.
   The first session of the result is kept selected. `Ctrl+F` focuses the filter.
 - **A session row:** Enter or a double-click opens it. Right-click, the Menu key
   or `Shift+F10` give `Open`, `Open in New Tab`, `Edit`, `Duplicate`,
-  `Delete`; `F2` edits and `Delete` deletes. From the filter, Enter opens the
-  first session of the result (nothing when there is none) and Down moves the
-  keyboard into the tree.
+  `Move to`, `Sort A–Z`, `Sort Z–A`, `Delete`; `F2` edits and `Delete` deletes.
+  From the filter, Enter opens the first session of the result (nothing when
+  there is none) and Down moves the keyboard into the tree.
   - **Open** adds a tab and connects with the session's own settings.
   - **Open in New Tab** always adds a tab.
   - **Edit** opens the dialog filled in without adding a tab or connecting,
@@ -978,7 +984,8 @@ HelpText, where a test's timeout names it.
     and `Cancel`, Cancel the default (Escape too). It forgets the saved
     password when no other session uses that target.
 - **A folder header:** a click (or Enter) toggles it; right-click gives
-  `Rename` (`F2` too) and `Delete Folder`. `Rename` turns the name into a field
+  `Rename` (`F2` too), `Sort A–Z`, `Sort Z–A`, `Sort Folders A–Z` and
+  `Delete Folder`. `Rename` turns the name into a field
   in the row: Enter saves, Escape cancels; a name that exists merges into that
   folder, as before. `Delete Folder` moves its sessions to no folder and
   removes the folder, in one write, without a question; the message line says
@@ -991,6 +998,14 @@ HelpText, where a test's timeout names it.
   and keeps the field.
 - **Move to** in a session's row menu lists `no folder` and every folder by
   name, the session's own disabled; the move is one write.
+- **Moving:** `Alt+Up`/`Alt+Down` on a selected row moves it one place within
+  its group (a session never leaves its folder); at the top or bottom it
+  stays. The row keeps the selection and the keyboard. While the filter has
+  text, a move is refused with `clear the filter to move sessions`.
+- **Sorting on demand:** a session's menu sorts its folder (or the top level)
+  by name, ignoring case: `Sort A–Z` and `Sort Z–A`. A folder's menu sorts its
+  sessions the same way, and `Sort Folders A–Z` sorts the folder list; the
+  other rows keep their places.
 - **Dragging:** a session row pressed and moved past Windows' drag distance
   follows the pointer as a ghost (the row's name in a `RowSel` box), and a
   `⤒ no folder` bar shows over the filter. Exactly one thing lights up
@@ -1210,6 +1225,8 @@ settings are written to `%APPDATA%\ssh\settings.json`:
 | `terminalFont`, `terminalFontSize` | Cascadia Mono, 10 | a monospace family; 6–36 pt |
 | `tabTitle` | `name` | what a tab pill says: `userAtHost`, `userAtName`, `name` (the saved session's name, as SecureCRT) or `host`; a tab with no saved session (a target typed into the form) shows `user@host` in the name modes |
 | `tabFont`, `tabFontWidth` | Segoe UI, `normal` (Windows Terminal's tab font) | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it. A font is a family name: `\`, `/` and `:` (and URI schemes) are refused as `font must be a font family name` |
+| `cursorShape` | `block` | the terminal cursor: `block`, `underline` or `bar`; an unknown value reads as `block` and the rest of the file is kept |
+| `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
@@ -1392,8 +1409,15 @@ defaults.
   is only for a truly empty tab. `+` opens the launcher or the dialog; a tab is made only by Connect; × or middle-click closes one; the pill menu has
   `Close Tab` and `Duplicate Tab` (the same target, auth, key and terminal;
   the original's unlocked key and typed password are reused from memory, never
-  written, so the copy does not ask, and a copy still holds its own so a copy
-  of a copy works; RDP asks again). **The tab menu** is one menu,
+  written, so the copy does not ask; RDP asks again). **On a connected SSH
+  tab, Duplicate opens a second shell on the same connection** (no login, no
+  jump host crossed again): its status says `shared with <first title>` and
+  the first's `shared with N more`; its `Forwards…` is disabled (`forwards
+  belong to <first title>`); closing the first keeps the connection while any
+  tab on it lives, a lost connection ends every tab on it, and a server that
+  refuses another shell (`SSH_MAX_SHARED_SHELLS` forces it) makes the copy
+  connect anew with `new connection: …`. An unconnected SSH tab and every RDP
+  tab keep the old Duplicate. **The tab menu** is one menu,
   not one per pill (spec 5): `▾` left of the strip opens it for the active tab,
   and a pill's right-click or menu key opens the same menu for that pill's tab
   (whether or not it is active). It has Copy (a selection), Paste (connected),
@@ -1503,6 +1527,22 @@ tab-font setting, coalesced to one loaded-priority pass; it does not use
 `LayoutUpdated`. `known_hosts` keeps one parsed snapshot keyed by existence,
 length and last-write time, and `Append` drops it. The drawer's filter waits
 150 ms; Enter or Down applies the pending filter at once.
+
+- **One instance and the taskbar jump list:** one window per exe file in a
+  Windows session: two builds in different folders (a stable one and a test
+  build) each run their own window, side by side. The name is a hash of the
+  exe's path, or `SSH_INSTANCE_NAME` when set (tests). A named mutex
+  `Local\shh-<name>` decides the first copy, and a second start of the same
+  exe sends its arguments over the pipe `shh-<session>-<name>` (current user
+  only) and exits 0. The running window opens them (a saved name or a target,
+  `--new` for the connection dialog, `--drawer` for the drawer), selects the
+  first tab it opened and comes to the front; with no arguments it only comes
+  to the front. The
+  taskbar jump list (AppUserModelID `shh.ssh.<hash of the exe's path>`, so each
+  exe file has its own list; `shh.ssh.test` with `SSH_INSTANCE_NAME`) holds `Saved Sessions`
+  (`--drawer`), `Quick Connect` (`--new`) and the five latest connected saved
+  sessions, newest first, each with its quoted name as the argument; a
+  session the user removes stays out until it is connected again.
 
 ## 8. Look
 

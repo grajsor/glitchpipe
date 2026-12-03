@@ -9,10 +9,10 @@ public sealed class SessionTreeTests
     private static readonly string[] Folders = ["home", "work", "empty"];
 
     private static readonly string[] NoFilterRows =
-        ["S scratch", "F empty 0 true", "F home 2 true", "S nas", "S pi", "F work 1 true", "S dc"];
+        ["S scratch", "F home 2 true", "S nas", "S pi", "F work 1 true", "S dc", "F empty 0 true"];
 
     private static readonly string[] CollapsedHomeRows =
-        ["S scratch", "F empty 0 true", "F home 2 false", "F work 1 true", "S dc"];
+        ["S scratch", "F home 2 false", "F work 1 true", "S dc", "F empty 0 true"];
 
     private static readonly string[] NasFilterRows = ["F home 1 true", "S nas"];
 
@@ -79,9 +79,9 @@ public sealed class SessionTreeTests
 
         Assert.AreEqual(7, rows.Count);
         Assert.AreEqual(string.Empty, SessionTree.DropFolder(rows, 0), "a top-level session");
-        Assert.AreEqual("empty", SessionTree.DropFolder(rows, 1));
-        Assert.AreEqual("home", SessionTree.DropFolder(rows, 2), "the folder header");
-        Assert.AreEqual("home", SessionTree.DropFolder(rows, 4), "a session inside a folder");
+        Assert.AreEqual("home", SessionTree.DropFolder(rows, 1), "the first folder header");
+        Assert.AreEqual("home", SessionTree.DropFolder(rows, 2), "a session inside a folder");
+        Assert.AreEqual("work", SessionTree.DropFolder(rows, 4), "the second folder header");
         Assert.AreEqual(string.Empty, SessionTree.DropFolder(rows, rows.Count));
     }
 
@@ -93,8 +93,8 @@ public sealed class SessionTreeTests
         Assert.AreEqual("home", SessionTree.DropTarget(rows, -1, DropArea.Outside, from: "home"), "the footer, the terminal");
         Assert.AreEqual("home", SessionTree.DropTarget(rows, 5, DropArea.Outside, from: "home"), "outside wins over a stale row");
         Assert.AreEqual("home", SessionTree.DropTarget(rows, -1, DropArea.Tree, from: "home"), "the empty space below the rows: a slip there moves nothing");
-        Assert.AreEqual("home", SessionTree.DropTarget(rows, 2, DropArea.Tree, from: "work"), "a folder header");
-        Assert.AreEqual("home", SessionTree.DropTarget(rows, 4, DropArea.Tree, from: "work"), "a session inside a folder");
+        Assert.AreEqual("home", SessionTree.DropTarget(rows, 1, DropArea.Tree, from: "work"), "a folder header");
+        Assert.AreEqual("home", SessionTree.DropTarget(rows, 3, DropArea.Tree, from: "work"), "a session inside a folder");
         Assert.AreEqual(string.Empty, SessionTree.DropTarget(rows, 0, DropArea.Tree, from: "home"), "a session without a folder");
     }
 
@@ -105,6 +105,17 @@ public sealed class SessionTreeTests
 
         Assert.AreEqual(string.Empty, SessionTree.DropTarget(rows, -1, DropArea.NoFolderBar, from: "home"));
         Assert.AreEqual(string.Empty, SessionTree.DropTarget(rows, 2, DropArea.NoFolderBar, from: "home"), "the bar wins over the row under it");
+    }
+
+    [TestMethod]
+    public void The_tree_keeps_the_order_it_is_given()
+    {
+        SavedSession[] given = [Session("b"), Session("a")];
+        string[] rows = [.. SessionTree.Build(given, [], string.Empty, new HashSet<string>()).Select(row => row.Session!.Name)];
+        Assert.AreEqual("b,a", string.Join(',', rows), "no automatic sorting");
+
+        string[] folders = [.. SessionTree.Build([], ["zeta", "alpha"], string.Empty, new HashSet<string>()).Select(row => row.Folder)];
+        Assert.AreEqual("zeta,alpha", string.Join(',', folders), "the folders keep the list's order");
     }
 
     [TestMethod]

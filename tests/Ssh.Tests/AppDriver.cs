@@ -78,6 +78,8 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     private readonly Process _process;
+    private string _instanceName = string.Empty;
+    private string _exe = string.Empty;
     private readonly string _keyTracePath;
     private bool _closing;
 
@@ -115,6 +117,41 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public int ProcessId => _process.Id;
 
+    /// <summary>Starts the exe again with the same instance name and app data; returns its exit code.</summary>
+    public async Task<int> StartSecondCopyAsync(params string[] args)
+    {
+        var info = new ProcessStartInfo(_exe) { UseShellExecute = false };
+        foreach (string argument in args)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        info.Environment[Ssh.App.SingleInstance.NameVariable] = _instanceName;
+        info.Environment["SSH_KNOWN_HOSTS"] = Path.Combine(Directory_, "known_hosts");
+        info.Environment["SSH_SESSIONS"] = Path.Combine(Directory_, "sessions.json");
+        info.Environment["SSH_SETTINGS"] = Path.Combine(Directory_, "settings.json");
+        info.Environment["SSH_WINDOW"] = Path.Combine(Directory_, "window.json");
+        info.Environment["SSH_AUTH_SOCK"] = $@"\\.\pipe\fkshh-no-agent-{Guid.NewGuid():N}";
+        info.Environment["SSH_CONFIG"] = Path.Combine(Directory_, "config");
+        info.Environment["SSH_KEY_DIR"] = Path.Combine(Directory_, "keys");
+        info.Environment["SSH_RECENT"] = Path.Combine(Directory_, "recent.json");
+        info.Environment["SSH_RECENT_SESSIONS"] = Path.Combine(Directory_, "recent-sessions.json");
+        info.Environment["SSH_CREDENTIAL_PREFIX"] = PrefixFor(Directory_);
+        info.Environment["SSH_CRASH_DIR"] = Path.Combine(Directory_, "crash");
+        using Process second = Process.Start(info) ?? throw new InvalidOperationException("the second copy did not start");
+        try
+        {
+            await second.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException)
+        {
+            second.Kill(entireProcessTree: true);
+            throw;
+        }
+
+        return second.ExitCode;
+    }
+
     /// <summary>Host-key prompts ConnectAsync answered with Yes.</summary>
     public int HostKeyPrompts { get; private set; }
 
@@ -143,7 +180,10 @@ internal sealed class AppDriver : IAsyncDisposable
         info.Environment["SSH_CONFIG"] = Path.Combine(directory, "config");
         info.Environment["SSH_KEY_DIR"] = Path.Combine(directory, "keys");
         info.Environment["SSH_RECENT"] = Path.Combine(directory, "recent.json");
+        info.Environment["SSH_RECENT_SESSIONS"] = Path.Combine(directory, "recent-sessions.json");
         info.Environment["SSH_CREDENTIAL_PREFIX"] = PrefixFor(directory);
+        string instanceName = "test-" + Guid.NewGuid().ToString("N");
+        info.Environment[Ssh.App.SingleInstance.NameVariable] = instanceName;
         // A chord proves its key reached the app UI thread through this trace;
         // it is a test seam the app already has (MainWindow.TraceKeys). With
         // SSH_KEY_TRACE_DIR the trace outlives the test directory, so a failed
@@ -241,6 +281,8 @@ internal sealed class AppDriver : IAsyncDisposable
         }
 
         var driver = new AppDriver(process, directory, window!, keyTracePath);
+        driver._instanceName = instanceName;
+        driver._exe = exe;
 
         // The startup screen is ready: a tab, the launcher drawer, the empty
         // state, or the crash notice's question (a popup, so outside the main
@@ -2003,13 +2045,18 @@ internal sealed class AppDriver : IAsyncDisposable
                 PostVirtualKey(target, 0x12, up: false);
             }
 
+            // With Alt down, Windows sends the key as a system key
+            // (WM_SYSKEYDOWN/UP, context bit 29 set), which WPF reports as
+            // Key.System; a plain WM_KEYDOWN would pass a test the real
+            // keyboard fails (the drawer's Alt+Up, 2026-12-03).
             nint scan = (nint)MapVirtualKey((uint)virtualKey, 0);
-            nint down = (nint)(1 | (scan << 16));
-            nint up = (nint)(1 | (scan << 16) | 0xC0000000L);
+            nint context = altKey ? (nint)(1L << 29) : 0;
+            nint down = (nint)(1 | (scan << 16)) | context;
+            nint up = (nint)(1 | (scan << 16) | 0xC0000000L) | context;
             long beforeTrace = TraceLength();
             postThread = GetCurrentThreadId();
-            _ = PostMessage(target, 0x100, virtualKey, down);
-            _ = PostMessage(target, 0x101, virtualKey, up);
+            _ = PostMessage(target, altKey ? 0x104u : 0x100u, virtualKey, down);
+            _ = PostMessage(target, altKey ? 0x105u : 0x101u, virtualKey, up);
 
             var watch = Stopwatch.StartNew();
             while (!Handled(until))

@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 197 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 213, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 211 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 227, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -105,6 +105,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A connect can be cancelled from the status line (`connect cancelled`, the form back), a black-hole `Session.ConnectAsync` is cancelled, and closing a connecting tab leaves no connection behind | `Connecting_can_be_cancelled`, `LiveTests.A_connect_to_a_black_hole_can_be_cancelled` |
 | `~/.ssh/config` forwards become the app's `L/R/D` lines, every occurrence; keepalive, compression, agent, X11 and SetEnv are imported; a forward it cannot express and the un-imitated keywords are noted | `SshConfigTests.Forwards_are_imported_as_the_apps_lines`, `Keepalive_compression_agent_x11_and_setenv_are_imported`, `What_the_app_will_not_imitate_is_noted`, `SessionImportTests.Ssh_config_options_reach_the_session` |
 | A saved session named on the command line opens one tab and connects; startup sessions are skipped | `A_saved_session_named_on_the_command_line_connects`, `CommandLineTests` |
+| One window per user: a second start with a saved name opens it in the running window and exits 0; `--new` opens the dialog; `--drawer` the drawer; no arguments only brings it forward; still one main window | `A_second_start_opens_its_session_in_the_running_window`, `A_second_start_with_new_opens_the_connection_dialog`, `A_second_start_with_drawer_opens_the_drawer`, `A_second_start_with_nothing_only_brings_the_window_forward` |
+| The jump list: `Saved Sessions`, `Quick Connect` and the five latest saved sessions, newest first, their names quoted | `JumpListTests` |
 | `ssh://user@host:port` on the command line opens an unnamed tab that connects like the form; a password in the target is refused in the message line; unknown options and bare hosts are refused | `A_target_on_the_command_line_connects_unnamed`, `A_password_on_the_command_line_is_refused`, `CommandLineTests` |
 | After a refused connect the `Connect` action has the keyboard and retries; an asking field keeps the focus | `A_failed_connect_puts_the_keyboard_on_connect` |
 | Closing tabs on frozen sockets stays responsive (each close under 1 s) and the window exits within 3 s; `DisposeAsync` yields before the network teardown | `Closing_tabs_on_dead_connections_stays_responsive`, `LiveTests.Disposing_a_session_on_a_dead_socket_returns_at_once` |
@@ -127,7 +129,10 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Copy and Paste in the tab menu use the active terminal's selection and clipboard | `The_tab_menu_copies_and_pastes` |
 | Save by typing a name into the form | `Save_by_typing_a_name_works` |
 | A connected tab is all terminal: nothing takes the keyboard, so a Tab key press reaches the shell (bash completes `ech`) and the focus stays in the terminal; the arrow keys, Home, End, Page Up and Page Down reach it (`ESC [ A` …, `ESC O A` in application cursor mode, Up recalls the last command) and the focus stays; the window's close question sits at the header's right end, by the caption buttons; a duplicated tab reuses the typed password from memory, does not ask, and connects | `Connected_tab_is_all_terminal_and_tab_completes` |
-| A duplicated key tab reuses the unlocked passphrase from memory and does not ask; a copy of the copy works after the original closes; the reuse is never written to disk | `Duplicate_reuses_the_unlocked_key` |
+| A duplicated key tab shares the connection and does not ask for the passphrase (one `Connection from`, `shared with`); the reuse is never written to disk | `Duplicate_reuses_the_unlocked_key` |
+| Duplicate on a connected SSH tab opens a second shell on the same connection: no login, one `Connection from`, `shared with`, and closing the first keeps it | `Duplicate_opens_a_second_shell_on_the_same_connection` |
+| A shared tab's `Forwards…` is disabled with `forwards belong to <first title>` | `A_shared_tab_cannot_edit_forwards` |
+| A refused extra shell falls back to a new connection with `new connection: …` (two `Connection from`) | `Duplicate_falls_back_to_a_new_connection_when_refused` |
 | An ended SSH tab keeps its terminal and scrollback and shows Reconnect and Edit Session…; Reconnect reconnects, Edit Session… opens the dialog for that tab, and an ended background tab opens no dialog | `An_ended_tab_keeps_its_terminal_and_offers_reconnect`, `A_background_tab_ending_opens_no_dialog` |
 | Closing the last connected tab leaves the empty state (`no connections`, New Connection, Saved Sessions) and the app does not quit | `Closing_the_last_tab_leaves_the_empty_state` |
 | Dragging a pill reorders the tabs and the window's own order (closing picks the new neighbour); past the end it lands first or last; a drag does not select; a press on × that moves reorders nothing; a click and then a hover along the strip drags nothing; a tab closed while a pill is held ends the drag with nothing moved and the app up | `Tab_pills_reorder_by_dragging` |
@@ -144,6 +149,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The tab title follows the setting (name by default, user@name, host, user@host) on an open tab when saved; a typed connection shows user@host; a condensed tab font makes the title narrower | `Tab_titles_and_the_tab_font_follow_the_settings`, `TabTitlesTests` |
 | Every terminal type reaches `$TERM`; `COLORTERM=truecolor` is advertised | `LiveTests` |
 | A new default terminal size reaches a connected tab at once; a session's own size wins; the interface font is applied in place; a size of 99 is refused; `Ctrl`+wheel zooms | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
+| The cursor's shape (block, underline, bar) and blink are settings; Apply changes a connected tab at once: a bar is a thin line at the cell's left, an underline a line at its bottom, steady with blink off; the two rows sit inside the card on the value column | `The_cursor_follows_its_setting` |
 | `Show Advanced`: a bad environment line is refused; zlib, keepalive, a local forward and X11 reach the server; the status line shows `zlib`, the forward, X11 and the refused variable; a Move to then Edit keeps all of it in the form | `Advanced_options_reach_the_server_and_are_kept` |
 | A forward bound beyond the default is shown with its bind; the form warns `exposed beyond this machine` for a non-loopback bind, and the status lists it; a loopback alias is shown without the warning | `Forwards_beyond_loopback_are_shown_and_warned`, `PortForwardTests` |
 | The session form is on one grid: every value, checkbox and note starts at the value edge, except the inline `if empty` after the user field; fields are one of three widths by what they hold (number 72, choice 200, name 336); the value column is 500, and host with port, font with size, key with `Browse…` and the forwards list end there; `if empty` shares the user field's row, right of it; no form field runs under the form's scroll bar, at 1100 × 900 and at 900 × 520; no label is clipped, also with a wider interface font (Courier New); a 60-character jump host keeps its width; the form fits 900 × 520 without sideways scrolling and with Connect in view | `The_ssh_form_lines_up`, `User_and_if_empty_share_a_row`, `The_form_fields_stay_left_of_the_scroll_bar`, `Labels_fit_with_a_wider_interface_font`, `A_long_jump_host_keeps_its_width`, `The_form_fits_the_smallest_window` |
@@ -232,9 +238,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 
 | Item | Test |
 |---|---|
-| Version 4 store: every field rule, the folders list (empty ones persist, unlisted/duplicate folders refused), v1, v2 and v3 migration with one backup each, an RDP round trip, SSH-only fields refused on RDP, create/move/delete folder in one write each, rename in one write, outside-change refusal, the 100 limit; a 1 MiB+ file and a `null` session are one-line errors; two stores saving at once leave one winner | `SavedSessionStoreTests`, `SessionValidationTests` |
+| Version 5 store: every field rule, the folders list (empty ones persist, unlisted/duplicate folders refused), v1–v4 migration with one backup each (a v4 file keeps the order it showed), an RDP round trip, SSH-only fields refused on RDP, create/move/delete folder in one write each, rename in one write, outside-change refusal, the 100 limit; a 1 MiB+ file and a `null` session are one-line errors; two stores saving at once leave one winner | `SavedSessionStoreTests`, `SessionValidationTests` |
 | A failed write leaves the old file and no temporary; two parallel writers leave one complete file; a lock held by another window gives up after its timeout with `another window is saving …`; a lock whose owner ended is taken over | `SafeFileTests` |
-| The drawer's rows and the filter come from the model: sessions without a folder first, folders by name with their counts, a filter over name, folder, host and user, collapsed folders opened by a match, drop targets | `SessionTreeTests` |
+| The drawer's rows and the filter come from the model: sessions without a folder first, the folders in the file's order with their counts, a filter over name, folder, host and user, collapsed folders opened by a match, drop targets | `SessionTreeTests` |
 | An RDP startup session connects in its own tab | `An_rdp_startup_session_connects_in_its_own_tab` |
 | Duplicating an RDP tab asks for the password in the dialog, which takes the keyboard; Escape ends its login like Cancel, and Edit Session… shows the copied settings | `Duplicate_tab_of_an_rdp_tab` |
 | The xrdp fixture listens on 3390 | `LiveTests.The_xrdp_fixture_listens` |
@@ -242,6 +248,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The drawer over a connected RDP tab opens and closes without the status size changing and never `resizing` | `Rdp_opens_a_saved_session_and_fits_the_tab` |
 | Version 1 and 2 files list in the drawer; an unreadable file shows its sentence, hides New Session/New Folder, and Import… and Export… open with their own sentence and action off; the empty state says what to do | `Drawer_lists_version_1_and_2_files` |
 | Edit fills the form and Save writes it (folder kept); a bad port is refused and nothing is written; New Session takes the selected folder; an empty host and a taken name say so | `Edit_from_the_drawer_saves_through_the_form` |
+| Alt+Up/Alt+Down move a session within its group and keep it selected; the order is written and survives a restart; at the edge it stays; a filter refuses with `clear the filter to move sessions` | `Alt_up_and_down_move_a_session_and_keep_it`, `Moves_wait_for_the_filter_to_clear` |
+| A folder's menu sorts its sessions A–Z and Z–A, ignoring case; the other rows keep their places | `A_folder_sorts_its_sessions_on_demand` |
+| A new session goes to the bottom of its folder | `A_new_session_goes_to_the_bottom` |
 | The form's key field lists `default` and the `id_*` files (not `.pub`); a picked key is saved; password auth forgets it | `Connect_form_key_field_lists_default_and_keys` |
 | Duplicate at 100 sessions says `100 saved sessions is the limit` in the drawer's message line | `Drawer_row_menu_acts` |
 | A click in the drawer's row menu or in the Settings drop-down keeps the drawer or the dialog open (they are popup windows of their own) | `Clicks_in_the_drawers_menus_and_the_cards_drop_downs_keep_them_open` |
@@ -383,6 +392,8 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **Zoom keys while the terminal has focus:** `Ctrl` with numpad `+`/`-`
       and with the main-row plus/minus grow and shrink the font a point at a
       time (the shell sees nothing); `Ctrl+0` goes back to the tab's size.
+- [ ] **Duplicate a tab on a 2FA server:** no code is asked; the copy is a second shell on the same connection.
+- [ ] **The taskbar jump list:** right-click the taskbar icon: the five latest saved sessions and the two tasks; each opens in the running window; with the app closed, it starts and opens it; remove one from the list and it stays away until connected again.
 - [ ] **The drawer's drag by hand:** a session row dragged with the mouse follows as a ghost, the `⤒ no folder` bar covers the filter, exactly one target lights up (the folder header, or the bar over a session without a folder or the bar itself) and no session row shows a hover colour, holding near the list's top or bottom edge scrolls it smoothly, a row at a time, faster nearer the edge, a collapsed folder opens after about 0.7 s, and Escape or losing the mouse mid-drag puts everything back; a real drag is smooth.
 - [ ] **The drawer's motion and light dismiss:** a click outside the drawer (the terminal, the form, a tab pill) closes it and the click still acts; moving, resizing, minimizing or Alt+Tab away from the window closes it at once; the slide in and out is smooth, and instant with Windows' animation effects off; renaming a folder from its menu looks like one slim field where the name was, and Enter saves it; `Ctrl+Shift+O` from a connected terminal opens and closes it; a double-click on `>_ ssh` does not maximize the window.
 - [ ] **A wheel over the tab strip:** with more tabs than fit (their titles at 40 DIP), the wheel scrolls the strip sideways with no scroll bar drawn; selecting a tab (a click, `Ctrl+Tab`, `Alt+1`) scrolls its pill into view; a drag still reorders while the strip is scrolled and does not scroll it by itself.

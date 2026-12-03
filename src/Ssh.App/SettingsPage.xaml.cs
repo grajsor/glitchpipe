@@ -72,6 +72,8 @@ public partial class SettingsPage : UserControl
         TabTitleCombo.SelectedIndex = (int)settings.TabTitle;
         Fill(TabFontCombo, settings.TabFont, InstalledFonts.All);
         TabFontWidthCombo.SelectedIndex = (int)settings.TabFontWidth;
+        CursorShapeCombo.SelectedIndex = (int)settings.CursorShape;
+        CursorBlinkCheck.IsChecked = settings.CursorBlink;
         TerminalFontSizeField.Text = settings.TerminalFontSize.ToString(CultureInfo.InvariantCulture);
         KeepAliveDefaultField.Text = settings.KeepAliveSeconds.ToString(CultureInfo.InvariantCulture);
         CompressionDefaultCombo.SelectedIndex = settings.Compression ? 1 : 0;
@@ -153,6 +155,8 @@ public partial class SettingsPage : UserControl
             TabTitle = TabTitleCombo.SelectedIndex >= 0 ? (TabTitleMode)TabTitleCombo.SelectedIndex : TabTitleMode.Name,
             TabFont = TabFontCombo.SelectedItem as string ?? AppSettings.DefaultTabFont,
             TabFontWidth = TabFontWidthCombo.SelectedIndex >= 0 ? (TabFontWidth)TabFontWidthCombo.SelectedIndex : TabFontWidth.Condensed,
+            CursorShape = CursorShapeCombo.SelectedIndex >= 0 ? (CursorShape)CursorShapeCombo.SelectedIndex : CursorShape.Block,
+            CursorBlink = CursorBlinkCheck.IsChecked == true,
         };
         if (!AppSettings.TryValidate(settings, out string error))
         {

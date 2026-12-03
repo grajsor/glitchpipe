@@ -233,6 +233,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private string _rdpVia = string.Empty;
     private bool _rdpClipboard;
     private SavedSession? _rdpSession;
+    private string _sharedWith = string.Empty;
     private string? _rdpSaveTarget;
     private string _rdpConnectedStatus = string.Empty;
     private Brush _rdpConnectedBrush = Brushes.Gray;
@@ -368,7 +369,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     internal bool CanEditForwards => IsConnected && TerminalShowing;
 
     /// <summary>The tab menu's Forwards… is only for a connected SSH tab.</summary>
-    internal bool HasForwardsMenu => IsConnected && TerminalShowing;
+    internal bool HasForwardsMenu => IsConnected && TerminalShowing && _sharedWith.Length == 0;
+
+    /// <summary>True for a tab that adopted a shell on another tab's connection.</summary>
+    internal bool IsSharedShell => _sharedWith.Length > 0;
+
+    internal string SharedForwardsOwner => $"forwards belong to {_sharedWith}";
 
     /// <summary>The card's rows: the live set, or the tab's set with no session.</summary>
     internal IReadOnlyList<ForwardState> CardForwards =>
@@ -1082,6 +1088,81 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         return (session with { Name = same ? _linkedSession!.Name : string.Empty }, _loginReuse);
     }
 
+    /// <summary>A connected SSH tab can give Duplicate a second shell on its connection; a shared tab falls back.</summary>
+    // A shared tab shares too: every tab on the connection can open one more
+    // shell, so a copy of a copy never logs in again (login-prompts goal 11).
+    internal bool CanShareShell => !IsRdp && _connected && _session is { IsConnected: true };
+
+    internal Session? TryShareShell(out string? refusal)
+    {
+        refusal = null;
+        if (!CanShareShell || _session is not { } session)
+        {
+            refusal = "not connected";
+            return null;
+        }
+
+        return session.OpenSharedShell(_columns, _rows, out refusal);
+    }
+
+    /// <summary>A Duplicate on the shared connection: its own terminal, no login.</summary>
+    internal void AdoptSharedShell(Session shared, string firstTitle, LoginReuse? reuse, SavedSession? settings)
+    {
+        ArgumentNullException.ThrowIfNull(shared);
+        _sharedWith = firstTitle;
+        // The copy's form holds the original's settings, as a Duplicate's
+        // does: its own Duplicate, Reconnect and Edit Session need them.
+        if (settings is not null)
+        {
+            ApplySavedSession(settings);
+            if (settings.Name.Length == 0)
+            {
+                _linkedSession = null;
+            }
+        }
+
+        // The copy keeps what logged its connection on, in memory, so its own
+        // Duplicate never asks even when it must fall back to a new connection.
+        _loginReuse = reuse;
+        _session = shared;
+        shared.DataReceived += _bridge.Output;
+        shared.Closed += OnSessionClosed;
+        shared.Backlog.Full += () => _bridge.Show("\r\n[input backlog full · some input was not sent]\r\n");
+        _bridge.Session = shared;
+        _connected = true;
+        HasConnected = true;
+        SetConnecting(false);
+        ClearBadge();
+        ShowMessage(string.Empty, "Dim");
+        SetTitleParts(shared.User, shared.Host);
+        UpdateConnectedStatus();
+        // The view was added and selected a moment ago; showing the terminal
+        // before its first layout leaves the native control hidden.
+        UpdateLayout();
+        HideForm();
+        FocusTerminal();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            UpdateLayout();
+            HideForm();
+            FocusTerminal();
+        });
+    }
+
+    /// <summary>The server refused another shell: the copy connected anew, and says so.</summary>
+    internal void ShowSharedFallback(string reason) => SetStatus($"new connection: {reason}", WarnBrush);
+
+    /// <summary>A diagnostic line when a shared copy cannot adopt its shell.</summary>
+    internal void ShowSharedFailure(string message) => ShowMessage($"shared copy failed: {message}", "Bad");
+
+    /// <summary>The first tab's status counts its shared copies again.</summary>
+    internal void RefreshSharedStatus() => UpdateConnectedStatus();
+
     /// <summary>Fills the form from a session and connects; a named one links the tab to it.</summary>
     public async Task OpenSavedSessionAsync(SavedSession session, LoginReuse? reuse = null)
     {
@@ -1735,6 +1816,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         UpdateAgentForwardingState();
         ApplyTerminalFont();
+        if (_terminal is not null)
+        {
+            // After the theme (which carries the shape): the VT sequence is
+            // what a running tab follows (PLAN.md 5).
+            _bridge.Show(CursorStyleSequence);
+        }
+
         RefreshTitle();
     }
 
@@ -1868,7 +1956,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         LoadSavedSessions(); // the page or another tab may have changed the file
-        var sessions = _savedSessions.ToList();
+        // The file's own order is the drawer's order; _savedSessions is sorted
+        // for the form's lists (PLAN.md 4.2).
+        var sessions = _savedStore.Load().Sessions.ToList();
         int index = originalName is null
             ? -1
             : sessions.FindIndex(item => string.Equals(item.Name, originalName, StringComparison.OrdinalIgnoreCase));
@@ -2834,6 +2924,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
+        _sharedWith = string.Empty;
         _session = session;
         session.ForwardsChanged += OnForwardsChanged;
         _tabForwards = [.. options.Forwards];
@@ -4168,7 +4259,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         DefaultForeground = Rgb(0xE5E5E5),
         DefaultSelectionBackground = Rgb(0x264F78),
         // Reduced motion: no blinking cursor when Windows animations are off.
-        CursorStyle = SystemParameters.ClientAreaAnimation ? CursorStyle.BlinkingBlock : CursorStyle.SteadyBlock,
+        CursorStyle = CursorStyles.ThemeStyle(
+            AppSettings.Current.CursorShape,
+            AppSettings.Current.CursorBlink,
+            SystemParameters.ClientAreaAnimation),
         ColorTable =
         [
             Rgb(0x000000), Rgb(0xCD0000), Rgb(0x00CD00), Rgb(0xCDCD00), Rgb(0x0000EE), Rgb(0xCD00CD), Rgb(0x00CDCD), Rgb(0xE5E5E5),
@@ -4177,11 +4271,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     };
 
     /// <summary>
-    /// DECSCUSR for the cursor this machine wants: the control blinks whatever
-    /// the theme says, so reduced motion (Windows animation effects off) asks
-    /// for a steady block the VT way. A program may still change it.
+    /// DECSCUSR for the cursor the settings ask for; reduced motion (Windows
+    /// animation effects off) asks for the steady one whatever the setting
+    /// says. The control blinks whatever the theme says, so the sequence is
+    /// sent too. A program may still change it.
     /// </summary>
-    private static string CursorStyleSequence => SystemParameters.ClientAreaAnimation ? "\u001b[1 q" : "\u001b[2 q";
+    private static string CursorStyleSequence => CursorStyles.CursorSequence(
+        AppSettings.Current.CursorShape,
+        AppSettings.Current.CursorBlink,
+        SystemParameters.ClientAreaAnimation);
 
     /// <summary>0xRRGGBB as a Win32 COLORREF (0x00BBGGRR).</summary>
     private static uint Rgb(int rgb) => (uint)(((rgb >> 16) & 0xFF) | (rgb & 0xFF00) | ((rgb & 0xFF) << 16));
@@ -5743,14 +5841,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             (session.CompressionAlgorithm == "zlib@openssh.com" ? " · zlib" : string.Empty) +
             (session.ActiveForwards.Count > 0 ? $" · fwd {string.Join(", ", session.ActiveForwards)}" : string.Empty);
 
+        string shared = _sharedWith.Length > 0
+            ? $" · shared with {_sharedWith}"
+            : session.IsShared ? $" · shared with {session.SharedCount - 1} more" : string.Empty;
         string visible =
-            $"connected{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
+            $"connected{shared}{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
             $"{hostKey} {ShortFingerprint(session.HostKeyFingerprint)} · {session.TerminalType} · {_columns}×{_rows}{details}";
         string refusalReasons = string.Concat(session.Forwards
             .Where(forward => forward.Status == ForwardStatus.Refused)
             .Select(forward => $" · fwd {forward.Forward.Display}: target refused ({forward.Reason})"));
         string full =
-            $"connected{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
+            $"connected{shared}{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
             $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}{details}{refusalReasons}";
         Brush brush = warnings.Length > 0 || _forwardAgentAsked || _x11Asked is not null || _delegationAsked
             ? WarnBrush
@@ -6000,6 +6101,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // A recent-target list is a convenience, never a connect blocker.
+        }
+
+        if (_linkedSession is { Name.Length: > 0 } savedSession)
+        {
+            new RecentSessions().Connected(savedSession.Name);
+            JumpListBuilder.Refresh();
         }
     }
 
