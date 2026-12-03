@@ -38,10 +38,11 @@ public sealed partial class AcceptanceTests
 
         AppDriver.Click(app.CloseTabButtons()[0]);
         await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the close question");
+        string early = Order(main, other.Handle, WindowOf(app.Get("ConfirmText")));
         await Task.Delay(500); // negative window: the card must not come to the front a moment later either
         IntPtr card = WindowOf(app.Get("ConfirmText"));
         Assert.AreNotEqual(main, card, "the card has a window of its own");
-        Assert.IsTrue(IsAbove(other.Handle, card), "the question stays behind the app in front");
+        Assert.IsTrue(IsAbove(other.Handle, card), $"the question stays behind the app in front; at first {early}; then {Order(main, other.Handle, card)}");
         Assert.IsTrue(IsAbove(card, main), "the question is above shh's own window");
     }
 
@@ -58,6 +59,27 @@ public sealed partial class AcceptanceTests
 
         Assert.IsTrue(WindowPlacement.Load(Path.Combine(_directory, "window.json"))!.RdpClipboardNoticed, "still answered after it");
     }
+
+    /// <summary>The visible windows from the top down to shh's own, and which has the front.</summary>
+    private static string Order(IntPtr main, IntPtr other, IntPtr card)
+    {
+        var names = new List<string>();
+        for (IntPtr walk = main; walk != IntPtr.Zero; walk = GetWindow(walk, 3))
+        {
+            if (AppDriver.IsWindowVisible(walk))
+            {
+                string name = walk == main ? "shh" : walk == other ? "other" : walk == card ? "card" : $"0x{walk:X}";
+                bool topmost = (GetWindowLongPtr(walk, -20).ToInt64() & 8) != 0;
+                string owner = GetWindow(walk, 4) == main ? "(shh's)" : string.Empty;
+                names.Insert(0, $"{name}{owner}{(topmost ? "!" : string.Empty)}{(walk == GetForegroundWindow() ? "*" : string.Empty)}");
+            }
+        }
+
+        return string.Join(" > ", names);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
 
     private static IntPtr WindowOf(AutomationElement element)
     {
