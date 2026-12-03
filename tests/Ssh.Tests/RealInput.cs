@@ -181,23 +181,34 @@ internal static class RealInput
         return Task.CompletedTask;
     }
 
-    public static Task DragAsync(AutomationElement from, Point to, IntPtr expectedForeground)
+    public static async Task DragAsync(
+        AutomationElement from, Point to, IntPtr expectedForeground, Func<Task>? whileHeld = null)
     {
         Check();
         CheckForeground(expectedForeground);
         (int x, int y) = Center(from);
+        int targetX = (int)Math.Round(to.X);
+        int targetY = (int)Math.Round(to.Y);
         try
         {
             MoveTo(x, y);
             Press(LeftDown);
-            MoveTo((int)Math.Round(to.X), (int)Math.Round(to.Y));
+            // A person moves the pointer, not teleports it: 15 steps of 15 ms.
+            for (int step = 1; step <= 15; step++)
+            {
+                MoveTo(x + (((targetX - x) * step) / 15), y + (((targetY - y) * step) / 15));
+                Thread.Sleep(15);
+            }
+
+            if (whileHeld is not null)
+            {
+                await whileHeld().ConfigureAwait(false);
+            }
         }
         finally
         {
             Press(LeftUp);
         }
-
-        return Task.CompletedTask;
     }
 
     public static Task KeyAsync(int virtualKey, bool ctrl = false, bool shift = false, bool alt = false)

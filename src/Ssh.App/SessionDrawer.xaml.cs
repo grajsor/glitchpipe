@@ -33,7 +33,13 @@ public partial class SessionDrawer : UserControl
     public SessionDrawer()
     {
         InitializeComponent();
-        _drag = new SessionRowDrag(DrawerTree, DrawerGhostLayer, DrawerNoFolderBar, MoveSession, ExpandFolder);
+        _drag = new SessionRowDrag(
+            DrawerTree,
+            DrawerGhostLayer,
+            DrawerNoFolderBar,
+            () => DrawerFilter.Text.Trim().Length > 0,
+            DropRow,
+            ExpandFolder);
         _filterTimer.Tick += (_, _) =>
         {
             _filterTimer.Stop();
@@ -653,6 +659,42 @@ public partial class SessionDrawer : UserControl
         }
 
         Reload();
+    }
+
+    /// <summary>
+    /// A session dragged and let go: into a folder's bottom, or between two rows
+    /// (the place without the moving one, then one write and the row follows it).
+    /// </summary>
+    private void DropRow(SessionTreeRow row, DropSpot spot)
+    {
+        if (row.Session is not { } session)
+        {
+            return;
+        }
+
+        if (spot.Kind == DropKind.Into)
+        {
+            MoveSession(session, spot.Folder);
+            return;
+        }
+
+        if (spot.Kind != DropKind.Between)
+        {
+            return;
+        }
+
+        IReadOnlyList<SavedSession> updated = SavedSessionStore.MoveTo(_sessions, session.Name, spot.Folder, spot.Index);
+        if (ReferenceEquals(updated, _sessions) || !Write(updated))
+        {
+            return;
+        }
+
+        Reload();
+        SelectSession(session.Name);
+        if (!string.Equals(session.Folder, spot.Folder, StringComparison.OrdinalIgnoreCase))
+        {
+            SetMessage(spot.Folder.Length == 0 ? $"{session.Name} moved to no folder" : $"{session.Name} moved to {spot.Folder}", "Dim");
+        }
     }
 
     /// <summary>Move to, the keyboard path for a drag: one write, and the row follows the session.</summary>

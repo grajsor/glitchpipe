@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -27,7 +28,8 @@ public sealed class SessionRowDrag
 
     private readonly ListBox _tree;
     private readonly Panel _layer;
-    private readonly Action<SavedSession, string> _drop;
+    private readonly Func<bool> _filtered;
+    private readonly Action<SessionTreeRow, DropSpot> _drop;
     private readonly Action<string> _expand;
     private readonly FrameworkElement _noFolderBar;
     private readonly DispatcherTimer _scrollTimer;
@@ -36,16 +38,22 @@ public sealed class SessionRowDrag
     private int _scrollDirection;
     private Border? _ghost;
     private ListBoxItem? _highlighted;
+    private SessionTreeRow? _row;
     private SavedSession? _session;
+    private DropSpot _spot;
+    private TextBlock? _line;
     private Point _start;
-    private string _target = string.Empty;
     private string _hoverFolder = string.Empty;
     private DateTime _hoverSince;
     private bool _pressed;
     private bool _dragging;
 
     /// <param name="noFolderBar">Shown while dragging (over the filter): letting go on it takes the session out of its folder.</param>
-    public SessionRowDrag(ListBox tree, Panel layer, FrameworkElement noFolderBar, Action<SavedSession, string> drop, Action<string> expand)
+    /// <param name="filtered">Whether the drawer's filter has text: then only the folder changes, and no line shows.</param>
+    /// <param name="drop">Where the dragged row was let go; never called with <see cref="DropKind.None"/>.</param>
+    public SessionRowDrag(
+        ListBox tree, Panel layer, FrameworkElement noFolderBar, Func<bool> filtered,
+        Action<SessionTreeRow, DropSpot> drop, Action<string> expand)
     {
         ArgumentNullException.ThrowIfNull(noFolderBar);
         _noFolderBar = noFolderBar;
@@ -53,10 +61,12 @@ public sealed class SessionRowDrag
         _scrollTimer.Tick += OnScrollTick;
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(layer);
+        ArgumentNullException.ThrowIfNull(filtered);
         ArgumentNullException.ThrowIfNull(drop);
         ArgumentNullException.ThrowIfNull(expand);
         _tree = tree;
         _layer = layer;
+        _filtered = filtered;
         _drop = drop;
         _expand = expand;
         tree.PreviewMouseLeftButtonDown += OnPress;
@@ -96,17 +106,37 @@ public sealed class SessionRowDrag
 
         _pressed = false;
         _dragging = false;
+        _row = null;
         _session = null;
         DependencyObject? source = e.OriginalSource as DependencyObject;
+        if (source is not null && FindAncestor<ToggleButton>(source) is not null)
+        {
+            return; // a folder's arrow: a click, never a drag
+        }
+
         ListBoxItem? item = source is null ? null : ItemsControl.ContainerFromElement(_tree, source) as ListBoxItem;
-        if (item?.DataContext is SessionTreeRow { Kind: SessionTreeRowKind.Session, Session: { } session })
+        if (item?.DataContext is SessionTreeRow { Kind: SessionTreeRowKind.Session, Session: { } session } row)
         {
             _pressed = true;
+            _row = row;
             _session = session;
             _start = e.GetPosition(_tree);
-            _target = session.Folder;
             DragTrace.Write($"row press name={session.Name} left={Mouse.LeftButton} captured={Mouse.Captured} start={_start}");
         }
+    }
+
+    private static T? FindAncestor<T>(DependencyObject source)
+        where T : DependencyObject
+    {
+        for (DependencyObject? at = source; at is not null; at = VisualTreeHelper.GetParent(at))
+        {
+            if (at is T found)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     private void OnMove(object sender, MouseEventArgs e)
@@ -196,42 +226,131 @@ public sealed class SessionRowDrag
     /// </summary>
     private void Aim(Point point, Point barPoint)
     {
+        if (_session is null || _row is null)
+        {
+            return;
+        }
+
         IReadOnlyList<SessionTreeRow> rows = Rows;
         DropArea area = Contains(_noFolderBar, barPoint) ? DropArea.NoFolderBar
             : Contains(_tree, point) ? DropArea.Tree
             : DropArea.Outside;
         int index = -1;
+        double fraction = 0.5;
         if (area == DropArea.Tree && _tree.InputHitTest(point) is DependencyObject hit &&
             ItemsControl.ContainerFromElement(_tree, hit) is ListBoxItem item)
         {
             index = _tree.ItemContainerGenerator.IndexFromContainer(item);
+            Rect bounds = RowBounds(item, _tree);
+            if (bounds.Height > 0)
+            {
+                fraction = Math.Clamp((point.Y - bounds.Top) / bounds.Height, 0, 1);
+            }
         }
 
-        string folder = SessionTree.DropTarget(rows, index, area, _session!.Folder);
-        _target = folder;
-        bool onTarget = area == DropArea.NoFolderBar || (area == DropArea.Tree && index >= 0);
-        SessionTreeRow? header = onTarget && folder.Length > 0
-            ? rows.FirstOrDefault(row => row.Kind == SessionTreeRowKind.Folder &&
-                string.Equals(row.Folder, folder, StringComparison.OrdinalIgnoreCase))
-            : null;
+        DropSpot spot = _filtered()
+            ? FilteredSpot(rows, index, area)
+            : SessionTree.SessionDrop(rows, index, fraction, area, _session);
+        _spot = spot;
+        SessionTreeRow? header = spot.Kind == DropKind.Into && spot.Folder.Length > 0 ? HeaderOf(rows, spot.Folder) : null;
         Highlight(header);
-        LightBar(onTarget && folder.Length == 0);
-        if (header is { Expanded: false } && !string.Equals(folder, _session?.Folder, StringComparison.OrdinalIgnoreCase))
+        LightBar(spot.Kind == DropKind.Into && spot.Folder.Length == 0);
+        ShowLine(rows, spot);
+        if (header is { Expanded: false } && !string.Equals(spot.Folder, _session.Folder, StringComparison.OrdinalIgnoreCase))
         {
-            if (!string.Equals(folder, _hoverFolder, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(spot.Folder, _hoverFolder, StringComparison.OrdinalIgnoreCase))
             {
-                _hoverFolder = folder;
+                _hoverFolder = spot.Folder;
                 _hoverSince = DateTime.UtcNow;
             }
             else if (DateTime.UtcNow - _hoverSince > ExpandDelay)
             {
                 _hoverFolder = string.Empty;
-                _expand(folder);
+                _expand(spot.Folder);
             }
         }
         else
         {
             _hoverFolder = string.Empty;
+        }
+    }
+
+    /// <summary>While the filter has text, only the folder changes; the line would be ambiguous.</summary>
+    private DropSpot FilteredSpot(IReadOnlyList<SessionTreeRow> rows, int index, DropArea area)
+    {
+        string folder = SessionTree.DropTarget(rows, index, area, _session!.Folder);
+        bool onTarget = area == DropArea.NoFolderBar || (area == DropArea.Tree && index >= 0);
+        return !onTarget || string.Equals(folder, _session.Folder, StringComparison.OrdinalIgnoreCase)
+            ? DropSpot.None
+            : new DropSpot(DropKind.Into, folder, -1, -1);
+    }
+
+    private static SessionTreeRow? HeaderOf(IReadOnlyList<SessionTreeRow> rows, string folder) =>
+        rows.FirstOrDefault(row => row.Kind == SessionTreeRowKind.Folder &&
+            string.Equals(row.Folder, folder, StringComparison.OrdinalIgnoreCase));
+
+    private static Rect RowBounds(ListBoxItem item, UIElement relativeTo)
+    {
+        Point at = item.TranslatePoint(new Point(0, 0), relativeTo);
+        return new Rect(at, new Size(item.ActualWidth, item.ActualHeight));
+    }
+
+    /// <summary>
+    /// The line a <see cref="DropKind.Between"/> drop shows: 2 px of <c>Acc</c>
+    /// on the edge it means, 10 px inside the row at the left (26 px for a
+    /// place inside a folder) and 8 px at the right.
+    /// </summary>
+    private void ShowLine(IReadOnlyList<SessionTreeRow> rows, DropSpot spot)
+    {
+        if (spot.Kind != DropKind.Between || spot.Line < 0)
+        {
+            HideLine();
+            return;
+        }
+
+        Rect bounds;
+        if (spot.Line < rows.Count && _tree.ItemContainerGenerator.ContainerFromIndex(spot.Line) is ListBoxItem row)
+        {
+            bounds = RowBounds(row, _layer);
+        }
+        else if (_tree.Items.Count > 0 && _tree.ItemContainerGenerator.ContainerFromIndex(_tree.Items.Count - 1) is ListBoxItem last)
+        {
+            Rect lastBounds = RowBounds(last, _layer);
+            bounds = new Rect(lastBounds.Left, lastBounds.Bottom, lastBounds.Width, 0);
+        }
+        else
+        {
+            HideLine();
+            return;
+        }
+
+        double inset = spot.Folder.Length > 0 ? 26 : 10;
+        if (_line is null)
+        {
+            _line = new TextBlock
+            {
+                IsHitTestVisible = false,
+                FontSize = 2,
+                LineHeight = 2,
+                LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+            };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_line, "DrawerDropLine");
+            _line.SetResourceReference(TextBlock.BackgroundProperty, "Acc");
+            _layer.Children.Add(_line);
+        }
+
+        _line.Width = Math.Max(0, bounds.Width - (inset + 8));
+        _line.Height = 2;
+        Canvas.SetLeft(_line, bounds.Left + inset);
+        Canvas.SetTop(_line, bounds.Top - 1);
+    }
+
+    private void HideLine()
+    {
+        if (_line is not null)
+        {
+            _layer.Children.Remove(_line);
+            _line = null;
         }
     }
 
@@ -250,23 +369,30 @@ public sealed class SessionRowDrag
         }
     }
 
-    /// <summary>Near the tree's top or bottom edge a drag scrolls it, and aims again at what is now under the pointer.</summary>
+    /// <summary>
+    /// Near the tree's top or bottom edge a drag scrolls it, and every tick aims
+    /// again: a pointer held still on a closed folder must open it, and a list
+    /// that scrolled must mean the row now under the pointer.
+    /// </summary>
     private void OnScrollTick(object? sender, EventArgs e)
     {
-        if (!_dragging || _scrollDirection == 0 || FindScrollViewer(_tree) is not { } viewer)
+        if (!_dragging)
         {
             return;
         }
 
-        // One row per tick: the list scrolls by items, not pixels, so an
-        // offset step of 6 was six rows at a time and jumped to the end.
-        if (_scrollDirection < 0)
+        if (_scrollDirection != 0 && FindScrollViewer(_tree) is { } viewer)
         {
-            viewer.LineUp();
-        }
-        else
-        {
-            viewer.LineDown();
+            // One row per tick: the list scrolls by items, not pixels, so an
+            // offset step of 6 was six rows at a time and jumped to the end.
+            if (_scrollDirection < 0)
+            {
+                viewer.LineUp();
+            }
+            else
+            {
+                viewer.LineDown();
+            }
         }
 
         Aim(_lastPoint, _lastBarPoint);
@@ -353,12 +479,12 @@ public sealed class SessionRowDrag
         }
 
         e.Handled = true;
-        SavedSession session = _session!;
-        string target = _target;
+        SessionTreeRow row = _row!;
+        DropSpot spot = _spot;
         End();
-        if (!string.Equals(session.Folder, target, StringComparison.OrdinalIgnoreCase))
+        if (spot.Kind != DropKind.None)
         {
-            _drop(session, target);
+            _drop(row, spot);
         }
     }
 
@@ -412,6 +538,7 @@ public sealed class SessionRowDrag
         _tree.ClearValue(FrameworkElement.TagProperty);
         LightBar(false);
         _noFolderBar.Visibility = Visibility.Collapsed;
+        HideLine();
         if (_highlighted is not null)
         {
             Drop(_highlighted);
@@ -425,5 +552,7 @@ public sealed class SessionRowDrag
         }
 
         _session = null;
+        _row = null;
+        _spot = DropSpot.None;
     }
 }
