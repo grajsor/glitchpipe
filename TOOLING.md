@@ -73,6 +73,18 @@ and [README.md](README.md) is for people using the app.
   Security → Device security → Core isolation), and set
   `reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications" /v DisableEnhancedNotifications /t REG_DWORD /d 1 /f`
   (elevated). Defender's protection is unchanged.
+
+  **Real input is allowed on the build VM only.** The marker file
+  `C:\Users\test\real-input.enabled` says so (created 2026-12-03 through
+  `ci\vm.ps1`; delete it to turn real input off). The `test` console session
+  is logged on and unlocked, with no screensaver and no display timeout.
+  `tests/Ssh.Tests/RealInput.cs` is the only place that sends real input:
+  its `Available` is true only with the marker (or `SSH_REAL_INPUT=1`), an
+  unlocked desktop and the active console session; every method checks it and
+  the expected foreground window, and releases its buttons and keys in a
+  `finally`. The tests carry `TestCategory=RealInput` and are Inconclusive
+  elsewhere with the reason. Run them on the build VM through the `focus`
+  workflow with the filter `TestCategory=RealInput`.
 - **The development machine** builds, runs the unit tests and drives LAN hosts,
   but cannot start the WSL fixture, so live and acceptance tests are skipped
   there (Inconclusive, not failed). Its outbound firewall blocks by default;

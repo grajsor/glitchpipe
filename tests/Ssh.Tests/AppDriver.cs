@@ -117,6 +117,9 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public int ProcessId => _process.Id;
 
+    /// <summary>The app window's native handle, for RealInput's foreground check.</summary>
+    public IntPtr MainWindowHandle => new(Window.Current.NativeWindowHandle);
+
     /// <summary>Starts the exe again with the same instance name and app data; returns its exit code.</summary>
     public async Task<int> StartSecondCopyAsync(params string[] args)
     {
