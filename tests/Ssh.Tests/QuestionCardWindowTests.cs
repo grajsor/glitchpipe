@@ -18,13 +18,10 @@ public sealed partial class AcceptanceTests
     /// shh's own window.
     /// </summary>
     [TestMethod]
+    [TestCategory("RealInput")]
     public async Task A_question_stays_behind_another_app_in_front()
     {
-        if (AppDriver.DesktopIsLocked())
-        {
-            Assert.Inconclusive("the desktop is locked: no window can come to the front");
-        }
-
+        RealInput.SkipUnlessAvailable();
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("one", "sshtest", "key", Out("client_ed25519")));
         await using AppDriver app = await StartAsync();
@@ -33,6 +30,7 @@ public sealed partial class AcceptanceTests
         IntPtr main = new(app.Window.Current.NativeWindowHandle);
 
         using var other = new OtherApp();
+        await RealInput.ClickAsync(AutomationElement.FromHandle(other.Handle), IntPtr.Zero); // as a person switching to it
         await AppDriver.WaitAsync(() => GetForegroundWindow() == other.Handle, Short, "the other app's window in front");
         await AppDriver.WaitAsync(() => IsAbove(other.Handle, main), Short, "the other app above shh");
 
@@ -113,21 +111,7 @@ public sealed partial class AcceptanceTests
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
 
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetForegroundWindow(IntPtr hwnd);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr process);
-
-    [DllImport("kernel32.dll")]
-    private static extern uint GetCurrentThreadId();
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool AttachThreadInput(uint thread, uint to, [MarshalAs(UnmanagedType.Bool)] bool attach);
-
-    /// <summary>A plain window of the test's own process, brought to the front: "Chrome".</summary>
+    /// <summary>A plain window of the test's own process: "Chrome".</summary>
     private sealed class OtherApp : IDisposable
     {
         private readonly Thread _thread;
@@ -138,19 +122,11 @@ public sealed partial class AcceptanceTests
             using var ready = new ManualResetEventSlim();
             _thread = new Thread(() =>
             {
-                var window = new Window { Title = "another app", Width = 600, Height = 400, WindowStartupLocation = WindowStartupLocation.CenterScreen };
+                // Topmost only until it is shown: it must be clickable above shh.
+                var window = new Window { Title = "another app", Width = 600, Height = 400, WindowStartupLocation = WindowStartupLocation.CenterScreen, Topmost = true };
                 window.Show();
+                window.Topmost = false;
                 Handle = new WindowInteropHelper(window).Handle;
-
-                // Windows lets only the thread in front hand the front over.
-                uint mine = GetCurrentThreadId();
-                uint front = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero);
-                bool attached = front != 0 && front != mine && AttachThreadInput(mine, front, true);
-                _ = SetForegroundWindow(Handle);
-                if (attached)
-                {
-                    _ = AttachThreadInput(mine, front, false);
-                }
 
                 _dispatcher = Dispatcher.CurrentDispatcher;
                 _ = _dispatcher.BeginInvoke(ready.Set);

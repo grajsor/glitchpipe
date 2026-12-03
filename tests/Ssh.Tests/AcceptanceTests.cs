@@ -8435,6 +8435,236 @@ public sealed partial class AcceptanceTests
         return new Rect(controls.Left - 10, controls.Top - 10, controls.Width + 20, controls.Height + 20);
     }
 
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task Real_input_clicks_a_button()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Find("NewTabButton") is not null, Short, "the new tab button");
+        // With no saved sessions the app opens the connection dialog at startup.
+        // Closed first, so this test's real click is what opens it; one that is
+        // still opening would keep the front from the main window.
+        var target = new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField");
+        await AppDriver.WaitAsync(() => app.FindAnywhere(target) is not null, Short, "the startup dialog");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.FindAnywhere(target) is null, Short, "the startup dialog closed");
+        app.BringToFront();
+        RealInput.BringToForeground(app.MainWindowHandle);
+        await RealInput.ClickAsync(app.Find("NewTabButton")!, app.MainWindowHandle);
+        await AppDriver.WaitAsync(
+            () => app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is not null,
+            Short,
+            "the connection dialog");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_real_fast_double_click_on_a_pills_close_only_asks()
+    {
+        RealInput.SkipUnlessAvailable();
+        object Session(string name) => new
+        {
+            name,
+            folder = "",
+            host = FixtureHost.Address,
+            port = 2222,
+            user = "sshtest",
+            auth = "key",
+            keyPath = Out("client_ed25519"),
+            terminal = "xterm-256color",
+        };
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new[] { Session("tab-one"), Session("tab-two"), Session("tab-three") },
+        }));
+        await using AppDriver app = await StartAsync(args: ["tab-one", "tab-two", "tab-three"]);
+        app.Resize(900, 520);
+        await AppDriver.WaitAsync(
+            () => app.Pills() is { Length: 3 } pills && pills.All(pill => pill.Current.ItemStatus is "on" or "off" or "off · new output"),
+            TimeSpan.FromSeconds(20),
+            "three connected tabs");
+        app.BringToFront();
+        RealInput.BringToForeground(app.MainWindowHandle);
+
+        string firstTitle = app.PillTitle(0);
+        await RealInput.DoubleClickAsync(app.CloseTabButtons()[0], app.MainWindowHandle);
+        await AppDriver.WaitAsync(
+            () => app.Text("ConfirmText") == $"close {firstTitle}?", Short, "the close question");
+        await Task.Delay(500); // negative window: the second click must not confirm or close the tab
+        Assert.AreEqual(3, app.Pills().Length, "the second click did not close the tab");
+        Assert.IsTrue(app.IsShown("ConfirmText"), "the card is still up");
+        Assert.IsFalse(IsMaximized(app), "the second click did not maximize the window");
+
+        await Task.Delay((int)GetDoubleClickTime() + 100); // negative window: past the card's guard
+        // The card is a popup of the app, so it, not the main window, has the foreground.
+        await RealInput.ClickAsync(
+            app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "ConfirmCancelButton"))!,
+            IntPtr.Zero);
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the card gone");
+        Assert.AreEqual(3, app.Pills().Length, "Cancel keeps the tabs");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_real_double_click_on_the_caption_maximizes_and_restores()
+    {
+        RealInput.SkipUnlessAvailable();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "s", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        app.Resize(900, 520);
+        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer") || app.Find("NewTabButton") is not null, Short, "the launcher");
+        app.BringToFront();
+        RealInput.BringToForeground(app.MainWindowHandle);
+        Rect plus = app.Find("NewTabButton")!.Current.BoundingRectangle;
+        var point = new Point(plus.Right + 100, plus.Top + (plus.Height / 2));
+        await RealInput.DoubleClickAtAsync(point, app.MainWindowHandle);
+        await AppDriver.WaitAsync(() => IsMaximized(app), Short, "the window maximized");
+        Rect restoredPlus = app.Find("NewTabButton")!.Current.BoundingRectangle;
+        var restoredPoint = new Point(restoredPlus.Right + 100, restoredPlus.Top + (restoredPlus.Height / 2));
+        await RealInput.DoubleClickAtAsync(restoredPoint, app.MainWindowHandle);
+        await AppDriver.WaitAsync(() => !IsMaximized(app), Short, "the window restored");
+    }
+
+    private static bool IsMaximized(AppDriver app) =>
+        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState == WindowVisualState.Maximized;
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task The_taskbar_jump_list_lists_recent_sessions_and_opens_one()
+    {
+        RealInput.SkipUnlessAvailable();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        object Session(string name) => new
+        {
+            name,
+            folder = "",
+            host = FixtureHost.Address,
+            port = 2222,
+            user = "sshtest",
+            auth = "key",
+            keyPath = Out("client_ed25519"),
+            terminal = "xterm-256color",
+        };
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new[] { Session("alpha"), Session("beta") },
+        }));
+        var env = new Dictionary<string, string>
+        {
+            ["SSH_INSTANCE_NAME"] = string.Empty,
+            ["SSH_RECENT_SESSIONS"] = Path.Combine(_directory, "recent-sessions.json"),
+        };
+        await using AppDriver app = await StartAsync(env: env);
+        try
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer") || app.Find("NewTabButton") is not null, Short, "the launcher");
+            await app.OpenSavedAsync("alpha");
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "alpha connected");
+            await app.OpenSavedAsync("beta");
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "beta connected");
+
+            app.BringToFront();
+            RealInput.BringToForeground(app.MainWindowHandle);
+            AutomationElement taskbar = TaskbarButton(app)
+                ?? throw new AssertFailedException("no taskbar button for the app window");
+            await RealInput.ClickAsync(taskbar, IntPtr.Zero, right: true);
+
+            await AppDriver.WaitAsync(() => JumpListItem("Quick Connect") is not null, Short, "the jump list");
+            foreach (string name in new[] { "beta", "alpha", "Saved Sessions" })
+            {
+                Assert.IsNotNull(JumpListItem(name), $"the jump list shows {name}");
+            }
+
+            AutomationElement alphaItem = JumpListItem("alpha")!;
+            await RealInput.ClickAsync(alphaItem, IntPtr.Zero);
+            await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "the item opens in the running window");
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "the opened alpha connects");
+            Assert.AreEqual(1, MainWindowCount(app), "one main window");
+            await RealInput.KeyAsync(0x1B); // Escape any jump list still open
+        }
+        finally
+        {
+            EndStrayApps(app);
+        }
+    }
+
+    /// <summary>The app's taskbar button: named after its window, or after the exe.</summary>
+    private static AutomationElement? TaskbarButton(AppDriver app)
+    {
+        string title = app.Window.Current.Name;
+        AutomationElement[] buttons =
+        [
+            .. AutomationElement.RootElement.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)).Cast<AutomationElement>(),
+        ];
+        return buttons.FirstOrDefault(button => button.Current.Name == title)
+            ?? buttons.FirstOrDefault(button => button.Current.Name.Contains("ssh", StringComparison.OrdinalIgnoreCase) &&
+                button.Current.ProcessId == Process.GetProcessesByName("explorer").FirstOrDefault()?.Id);
+    }
+
+    /// <summary>
+    /// An item of the open jump list, by its name. The list is a window of the
+    /// shell's that neither UI Automation's root nor EnumWindows shows;
+    /// FindWindowEx does (2026-12-03).
+    /// </summary>
+    private static AutomationElement? JumpListItem(string name)
+    {
+        IntPtr list = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Windows.UI.Core.CoreWindow", "Jump List for Ssh.App");
+        return list == IntPtr.Zero
+            ? null
+            : AutomationElement.FromHandle(list).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name));
+    }
+
+    [DllImport("user32.dll", EntryPoint = "FindWindowExW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
+
+    /// <summary>A failed handover can leave a second app from the test's exe; end it.</summary>
+    private static void EndStrayApps(AppDriver app)
+    {
+        string exe = Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_EXE") ?? string.Empty;
+        foreach (Process process in Process.GetProcessesByName("Ssh.App"))
+        {
+            try
+            {
+                if (process.Id != app.ProcessId &&
+                    string.Equals(process.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase))
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // The process ended or cannot be inspected; nothing to end.
+            }
+        }
+    }
+
     /// <summary>
     /// Two questions wait their turn: the first stays on the card and its pill
     /// says question open; the second opens at once (the user's own action),

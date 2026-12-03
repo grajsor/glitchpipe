@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 213 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 229, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 220 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 236, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -39,6 +39,12 @@ clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). Tests marked
 **R** are the long-running core tests (`TestCategory=Regression`) and run only
 with `-Full`.
+
+**RealInput** tests (`TestCategory=RealInput`) send the real mouse and
+keyboard on the build VM only, through `RealInput`; everywhere else they are
+Inconclusive with the reason (no marker, a locked desktop, or not the active
+console). Run them through the `focus` workflow with
+`TestCategory=RealInput`.
 
 How to run one test, the switches, and what to check when the tests cannot
 start WSL or write `%TEMP%` (a Low integrity label) are in
@@ -138,10 +144,13 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Dragging a pill reorders the tabs and the window's own order (closing picks the new neighbour); past the end it lands first or last; a drag does not select; a press on × that moves reorders nothing; a click and then a hover along the strip drags nothing; a tab closed while a pill is held ends the drag with nothing moved and the app up | `Tab_pills_reorder_by_dragging` |
 | Many tabs: the pill titles shrink evenly down to 40 DIP and the strip then scrolls, keeping the active pill in view; `+` stays on screen inside the window and left of the caption buttons at 12 and 13 tabs, at 1278 × 800 and at 900 × 520 | `Many_tabs_keep_the_new_tab_button_reachable` |
 | A tab's question hangs in a card under that pill and names the tab; every pill stays visible, the card is below the header and inside the window, the clicked × is not inside it, and it follows a window move; the window's own question hangs at the right under the caption buttons | `A_tab_question_hangs_under_its_pill_and_names_it` |
+| Double-click a pill's × fast (build VM only, RealInput): the question opens, the tab stays, the window does not maximize; a moment later Cancel and Close work | `A_real_fast_double_click_on_a_pills_close_only_asks` |
+| Double-click the header's empty part (build VM only, RealInput): the window maximizes, then restores | `A_real_double_click_on_the_caption_maximizes_and_restores` |
 | Two questions wait their turn: the first stays on the card and its pill says `question open`; the second opens at once, the first shows `question waiting` and a `?` mark; the same question twice does not queue; answering the second brings the first back; cancelling both leaves the tabs and no mark | `Questions_wait_their_turn` |
 | A question card hides while Settings' modal disables the window and comes back, with the same question, when Settings closes; no question shows behind the dialog | `A_question_waits_behind_a_modal_dialog` |
 | A background SSH tab that prints on its normal screen marks its pill `off · new output` and shows a blue exclamation point; a quiet connected tab shows a green checkmark; the active tab stays `on` and is `off` when it is not the marked one; activating the marked tab clears it; a full-screen program's alternate-screen redraws do not mark it | `A_background_tab_shows_new_output` |
 | The drawer opens from the `>_ ssh` corner over the running session (its left edge, below the header, 300 DIP wide, as tall as the content area) and closes with Escape and with the corner; the terminal has the keyboard again; `+` opens the connection dialog and adds no tab; the session keeps its size and the server sees no WINCH | `Drawer_opens_over_a_session_without_resizing_it` |
+| A real click on `+` opens the connection dialog (build VM only) | `Real_input_clicks_a_button` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
 | Startup sessions open in their own tabs, titled by their sessions' names before they connect; the right-most tab is active and its terminal has the keyboard; one without a saved password waits with the `asks` state word, and its terminal takes the keyboard when the tab is shown; a right-most asking tab has the keyboard at `Password:` | `Startup_makes_the_right_most_tab_active`, `Startup_gives_the_keyboard_to_the_right_most_asking_tab`, `Startup_sessions_connect_in_their_own_tabs` |
@@ -356,7 +365,6 @@ keep your own `known_hosts` untouched, start the exe with
 
 - [ ] **A double-click on `‹` or `›` at its end** (a small window, many tabs): the window does not maximize. Posted clicks do not reach WPF's buttons, so this is checked by hand; the test checks the arrow stays enabled.
 - [ ] **+ twice fast** (about 0.2 s apart) with saved sessions: the drawer stays open against the window's left edge, never halfway across the window. A posted press does not reproduce the old fault (a reopen during the slide-out), so this is checked by hand.
-- [ ] **Double-click a pill's × fast:** the question opens, the tab stays, the window does not maximize; a moment later Cancel and Close work.
 - [ ] **An RDP jump host's unknown key up while another tab asks:** the question opens after the dialog is answered.
 - [ ] **The RDP host-key page on a real jump host:** an RDP session through a jump host whose key is unknown opens the page in the RDP tab with the authenticity line, Cancel the default, and `Accept and save` appends one `known_hosts` line for the jump host.
 - [ ] **The save offer on a real host:** after a password typed at `Password:`, the offer sits right of the status text with `Save`, `Not now` and `Never`; Save writes it, Not now hides it for this login, Never stops it for that user@host, and the terminal keeps the keyboard throughout.
