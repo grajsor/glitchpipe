@@ -111,6 +111,50 @@ public sealed class WindowsRdpTests
         Assert.AreEqual(Password, app.SavedPassword(SavedSession.RdpCredentialTargetOf(User, Host, RdpPort)), "the password is saved after the confirmed logon");
     }
 
+    /// <summary>The fixture's sshd is the jump host; only Windows refuses the password in a way the app sees.</summary>
+    [TestMethod]
+    public async Task A_refused_password_does_not_ask_the_jump_host_again()
+    {
+        string fixture = Path.Combine(FixtureHost.RepoRoot, "tests", "sshd", "out");
+        string[] hostKey = File.ReadAllText(Path.Combine(fixture, "host_ed25519.pub")).Split(' ');
+        string jumpPassword = File.ReadAllText(Path.Combine(fixture, "password")).Trim();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), $"[{FixtureHost.Address}]:2222 {hostKey[0]} {hostKey[1]}\n");
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "hop", "folder": "", "host": {{Json(FixtureHost.Address)}}, "port": 2222, "user": "sshtest",
+                "auth": "password", "terminal": "xterm-256color" },
+              { "name": "win", "folder": "", "host": {{Json(Host)}}, "port": {{RdpPort}}, "user": {{Json(User)}},
+                "auth": "password", "protocol": "rdp", "jump": "hop", "rdp": {} } ] }
+            """);
+        await using AppDriver app = await AppDriver.StartAsync(
+            Exe, _directory, new Dictionary<string, string> { ["SSH_RDP_TRACE"] = _trace });
+        await app.OpenSavedAsync("win");
+        await AppDriver.WaitAsync(() => app.Text("RdpLoginTarget").Contains("jump host hop", StringComparison.Ordinal), Connect, "the jump host's login");
+        app.SetValue("RdpLoginPassword", jumpPassword);
+        app.Invoke("RdpLoginConnect");
+        // The save tick is only on the target's page.
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginSave"), Connect, "the target's login");
+        ((TogglePattern)app.Get("RdpLoginSave").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+        app.SetValue("RdpLoginPassword", Password + "-wrong");
+        app.Invoke("RdpLoginConnect");
+        Assert.IsTrue(await WatchAsync(
+            app,
+            Connect,
+            () => app.IsShown("RdpLoginDialog") && app.Text("RdpLoginMessage").Contains("refused", StringComparison.Ordinal)),
+            "the refused password asks again in the dialog");
+
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
+        bool jumpAsked = false;
+        bool loggedOn = await WatchAsync(app, Connect, () =>
+        {
+            jumpAsked |= app.Text("RdpLoginTarget").Contains("jump host", StringComparison.Ordinal);
+            return jumpAsked || TraceText().Contains("login-complete", StringComparison.Ordinal);
+        });
+        Assert.IsFalse(jumpAsked, "the jump host is not asked again");
+        Assert.IsTrue(loggedOn, $"Windows confirms the logon: {Status(app)}");
+    }
+
     [TestMethod]
     public async Task Connects_logs_on_and_resizes_in_place()
     {

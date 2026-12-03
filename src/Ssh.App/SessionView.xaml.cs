@@ -3606,6 +3606,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         SavedSession? refusedSession = _rdpSession;
         string? refusedTarget = _rdpSaveTarget;
         _rdpPendingSave = null;
+        // The tab asks for the password again only when the server refused it
+        // and nothing else will ask first. That is the one end that keeps the
+        // jump host's tunnel: the login goes back to the same host.
+        bool askAgain = refused && saveRefused && refusedSession is not null && !_connectFromForm;
 
         // The tunnel is the tab's only way to the host. When the control ends
         // the tab because the local tunnel died, its generic network message
@@ -3648,11 +3652,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         SetStatus($"disconnected · {end.Message}", end.Failed ? BadBrush : DimBrush);
         _awaitingReconnect = true;
         ShowStatusLinks(true);
-        DisposeRdpTunnel();
-        DisposeRdpView();
-        if (refused && saveRefused && refusedSession is not null && !_connectFromForm)
+        if (!askAgain || _rdpTunnel is not { TunnelConnected: true })
         {
-            AskRdpLogin(refusedSession, "the server refused the password", refusedTarget is not null, save: true);
+            DisposeRdpTunnel();
+        }
+
+        DisposeRdpView();
+        if (askAgain && refusedSession is { } session)
+        {
+            AskRdpLogin(session, "the server refused the password", refusedTarget is not null, save: true);
             return;
         }
     }
