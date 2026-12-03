@@ -125,7 +125,9 @@ internal static class RealInput
         try
         {
             MoveTo(x, y);
-            Send([Mouse(LeftDown), Mouse(LeftUp), Mouse(LeftDown), Mouse(LeftUp)]);
+            Send([Mouse(LeftDown), Mouse(LeftUp)]);
+            Thread.Sleep(80); // within the double-click time: the first click is handled before the second
+            Send([Mouse(LeftDown), Mouse(LeftUp)]);
         }
         finally
         {
@@ -143,7 +145,9 @@ internal static class RealInput
         try
         {
             MoveTo((int)Math.Round(point.X), (int)Math.Round(point.Y));
-            Send([Mouse(LeftDown), Mouse(LeftUp), Mouse(LeftDown), Mouse(LeftUp)]);
+            Send([Mouse(LeftDown), Mouse(LeftUp)]);
+            Thread.Sleep(80); // within the double-click time: the first click is handled before the second
+            Send([Mouse(LeftDown), Mouse(LeftUp)]);
         }
         finally
         {
