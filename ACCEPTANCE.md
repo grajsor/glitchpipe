@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 211 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 227, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 214 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 230, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -39,6 +39,12 @@ clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). Tests marked
 **R** are the long-running core tests (`TestCategory=Regression`) and run only
 with `-Full`.
+
+**RealInput** tests (`TestCategory=RealInput`) send the real mouse and
+keyboard on the build VM only, through `RealInput`; everywhere else they are
+Inconclusive with the reason (no marker, a locked desktop, or not the active
+console). Run them through the `focus` workflow with
+`TestCategory=RealInput`.
 
 How to run one test, the switches, and what to check when the tests cannot
 start WSL or write `%TEMP%` (a Low integrity label) are in
@@ -142,6 +148,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A question card hides while Settings' modal disables the window and comes back, with the same question, when Settings closes; no question shows behind the dialog | `A_question_waits_behind_a_modal_dialog` |
 | A background SSH tab that prints on its normal screen marks its pill `off · new output` and shows a blue exclamation point; a quiet connected tab shows a green checkmark; the active tab stays `on` and is `off` when it is not the marked one; activating the marked tab clears it; a full-screen program's alternate-screen redraws do not mark it | `A_background_tab_shows_new_output` |
 | The drawer opens from the `>_ ssh` corner over the running session (its left edge, below the header, 300 DIP wide, as tall as the content area) and closes with Escape and with the corner; the terminal has the keyboard again; `+` opens the connection dialog and adds no tab; the session keeps its size and the server sees no WINCH | `Drawer_opens_over_a_session_without_resizing_it` |
+| A real click on `+` opens the connection dialog (build VM only) | `Real_input_clicks_a_button` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `Empty_user_asks_like_putty_and_kerberos_is_offered` |
 | `kerberos`, `askUser`, fonts and the advanced options round-trip; the empty user resolves like PuTTY | `SavedSessionStoreTests` |
 | Startup sessions open in their own tabs, titled by their sessions' names before they connect; the right-most tab is active and its terminal has the keyboard; one without a saved password waits with the `asks` state word, and its terminal takes the keyboard when the tab is shown; a right-most asking tab has the keyboard at `Password:` | `Startup_makes_the_right_most_tab_active`, `Startup_gives_the_keyboard_to_the_right_most_asking_tab`, `Startup_sessions_connect_in_their_own_tabs` |
