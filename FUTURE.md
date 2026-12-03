@@ -85,6 +85,11 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   asks the jump host first); reordering means asking the jump before the RDP
   connect starts. Found in the stage 6 review, 2026-12-03.
 
+- **SCP support for the current connection.** Copy files to and from the
+  server over the connection a tab already has, without a new login. PLAN.md
+  lists SFTP as out of scope, so picking this up changes that line too.
+  Raised by the user on 2026-12-03.
+
 ## Questions
 
 ## Done
