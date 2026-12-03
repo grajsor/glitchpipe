@@ -8578,22 +8578,20 @@ public sealed partial class AcceptanceTests
             RealInput.BringToForeground(app.MainWindowHandle);
             AutomationElement taskbar = TaskbarButton(app)
                 ?? throw new AssertFailedException("no taskbar button for the app window");
-            HashSet<int> before = TopLevelHandles();
+            int explorerPid = taskbar.Current.ProcessId;
             await RealInput.ClickAsync(taskbar, IntPtr.Zero, right: true);
-            AutomationElement jump = await WaitJumpListAsync(before, taskbar.Current.ProcessId);
-            Note($"jump list window: class '{jump.Current.ClassName}', name '{jump.Current.Name}'");
-
-            foreach (string name in new[] { "beta", "alpha", "Saved Sessions", "Quick Connect" })
+            AutomationElement? saved = null;
+            await AppDriver.WaitAsync(
+                () => (saved = JumpListItem("Saved Sessions", explorerPid)) is not null,
+                Short,
+                "the jump list");
+            Note($"jump list item: class '{saved!.Current.ClassName}', name '{saved.Current.Name}'");
+            foreach (string name in new[] { "beta", "alpha", "Quick Connect" })
             {
-                Assert.IsNotNull(
-                    jump.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name)),
-                    $"the jump list shows {name}");
+                Assert.IsNotNull(JumpListItem(name, explorerPid), $"the jump list shows {name}");
             }
 
-            AutomationElement alphaItem = jump.FindFirst(
-                TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.NameProperty, "alpha"))
-                ?? throw new AssertFailedException("alpha in the jump list");
+            AutomationElement alphaItem = JumpListItem("alpha", explorerPid)!;
             await RealInput.ClickAsync(alphaItem, IntPtr.Zero);
             await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "the item opens in the running window");
             await AppDriver.WaitAsync(
@@ -8624,23 +8622,9 @@ public sealed partial class AcceptanceTests
                 button.Current.ProcessId == Process.GetProcessesByName("explorer").FirstOrDefault()?.Id);
     }
 
-    private static HashSet<int> TopLevelHandles() =>
-        [.. AutomationElement.RootElement.FindAll(TreeScope.Children, System.Windows.Automation.Condition.TrueCondition).Cast<AutomationElement>()
-            .Where(element => element.Current.NativeWindowHandle != 0)
-            .Select(element => element.Current.NativeWindowHandle)];
-
-    private static async Task<AutomationElement> WaitJumpListAsync(HashSet<int> before, int explorerPid)
-    {
-        AutomationElement? jump = null;
-        await AppDriver.WaitAsync(
-            () => (jump = AutomationElement.RootElement.FindAll(TreeScope.Children, System.Windows.Automation.Condition.TrueCondition).Cast<AutomationElement>()
-                .FirstOrDefault(element => element.Current.NativeWindowHandle != 0 &&
-                    !before.Contains(element.Current.NativeWindowHandle) &&
-                    element.Current.ProcessId == explorerPid)) is not null,
-            Short,
-            "the jump list window");
-        return jump!;
-    }
+    private static AutomationElement? JumpListItem(string name, int explorerPid) =>
+        AutomationElement.RootElement.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name))
+            .Cast<AutomationElement>().FirstOrDefault(element => element.Current.ProcessId == explorerPid);
 
     /// <summary>A failed handover can leave a second app from the test's exe; end it.</summary>
     private static void EndStrayApps(AppDriver app)
