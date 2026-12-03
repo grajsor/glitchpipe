@@ -46,7 +46,7 @@
                          automation:AutomationProperties.AutomationId="RdpLoginUser" />
             </DockPanel>
             <DockPanel Style="{StaticResource FormRow}">
-                <TextBlock Text="password" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
+                <TextBlock x:Name="PasswordLabel" Text="password" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" automation:AutomationProperties.AutomationId="RdpLoginPasswordLabel" />
                 <PasswordBox x:Name="PasswordField"
                              Width="{StaticResource NameWidth}"
                              HorizontalAlignment="Left"

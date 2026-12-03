@@ -4190,6 +4190,7 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
         await app.OpenSavedAsync("xrdp");
         await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the RDP login dialog");
+        Assert.IsFalse(app.Text("StatusLine").StartsWith("connecting to", StringComparison.Ordinal), "nothing is contacted yet");
         Assert.IsFalse(app.IsShown("ConnectButton"), "the RDP form is not shown");
         StringAssert.Contains(app.Text("RdpLoginTarget"), $"sshtest@{FixtureHost.Address}:3390");
         Assert.AreEqual("sshtest", app.Value("RdpLoginUser"));
@@ -10686,6 +10687,168 @@ public sealed partial class AcceptanceTests
             "the rdp tab through the jump");
     }
 
+    [TestMethod]
+    public async Task An_rdp_tab_asks_its_jump_hosts_passphrase_in_its_dialog()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 3,
+            sessions = new object[]
+            {
+                new
+                {
+                    name = "hop", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest",
+                    auth = "key", keyPath = Out("client_ed25519_enc"), terminal = "xterm-256color",
+                },
+                new
+                {
+                    name = "xrdp-tunnel", folder = "", host = "127.0.0.1", port = 3390, user = "sshtest",
+                    auth = "password", protocol = "rdp", jump = "hop", rdp = new { },
+                },
+            },
+        }));
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("xrdp-tunnel");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), TimeSpan.FromSeconds(30), "the jump host's passphrase dialog");
+        StringAssert.Contains(app.Text("RdpLoginTarget"), "jump host hop");
+        Assert.AreEqual("the key ssh-fixture is encrypted", app.Text("RdpLoginMessage"), "the page says what it wants");
+        Assert.AreEqual("passphrase", app.Get("RdpLoginPassword").Current.Name, "the box says passphrase");
+        Assert.IsFalse(app.IsShown("RdpLoginSave"), "a jump passphrase is not saved from here");
+        await app.WaitFocusAsync("RdpLoginPassword", "the passphrase box has the focus");
+        Rect label = app.Get("RdpLoginPasswordLabel").Current.BoundingRectangle;
+        Rect box = app.Get("RdpLoginPassword").Current.BoundingRectangle;
+        Assert.IsTrue(label.Right <= box.Left, $"the passphrase label ends left of the box: {label} vs {box}");
+
+        app.Invoke("RdpLoginConnect");
+        await AppDriver.WaitAsync(() => app.Text("RdpLoginMessage") == "enter the passphrase", Short, "the empty passphrase");
+        app.SetValue("RdpLoginPassword", "wrong-passphrase");
+        app.Invoke("RdpLoginConnect");
+        await AppDriver.WaitAsync(
+            () => app.Text("RdpLoginMessage") == "wrong passphrase for the key ssh-fixture",
+            TimeSpan.FromSeconds(30),
+            "the wrong passphrase");
+        app.SetValue("RdpLoginPassword", "fixture-passphrase");
+        app.Invoke("RdpLoginConnect");
+        await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
+                  app.Text("StatusLine").Contains(" · via hop (:", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the rdp tab through the jump");
+    }
+
+    [TestMethod]
+    public async Task Cancelling_the_jump_hosts_passphrase_ends_the_rdp_tab()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 3,
+            sessions = new object[]
+            {
+                new
+                {
+                    name = "hop", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest",
+                    auth = "key", keyPath = Out("client_ed25519_enc"), terminal = "xterm-256color",
+                },
+                new
+                {
+                    name = "xrdp-tunnel", folder = "", host = "127.0.0.1", port = 3390, user = "sshtest",
+                    auth = "password", protocol = "rdp", jump = "hop", rdp = new { },
+                },
+            },
+        }));
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("xrdp-tunnel");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), TimeSpan.FromSeconds(30), "the jump host's passphrase dialog");
+        app.Invoke("RdpLoginCancel");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("disconnected · login cancelled", StringComparison.Ordinal),
+            Short,
+            "the cancelled login");
+        Assert.IsFalse(app.IsShown("RdpLoginDialog"), "the dialog is gone");
+    }
+
+    [TestMethod]
+    public async Task An_rdp_tab_asks_its_jump_host_before_itself()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 3,
+            sessions = new object[]
+            {
+                new { name = "hop", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", terminal = "xterm-256color" },
+                new { name = "xrdp-tunnel", folder = "", host = "127.0.0.1", port = 3390, user = "sshtest", auth = "password", protocol = "rdp", jump = "hop", rdp = new { } },
+            },
+        }));
+        int logOffset = FixtureHost.ReadLog("modern.log").Length;
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("xrdp-tunnel");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the first login dialog");
+        StringAssert.Contains(app.Text("RdpLoginTarget"), "jump host hop", "the jump host first");
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
+        await AppDriver.WaitAsync(
+            () => app.IsShown("RdpLoginDialog") && !app.Text("RdpLoginTarget").Contains("jump host", StringComparison.Ordinal),
+            Short,
+            "then the target");
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
+        await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
+                  app.Text("StatusLine").Contains(" · via hop (:", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the rdp tab through the jump");
+        string log = FixtureHost.ReadLog("modern.log")[logOffset..];
+        Assert.AreEqual(
+            1,
+            log.Split('\n').Count(line => line.Contains("Accepted password for sshtest", StringComparison.Ordinal)),
+            $"one tunnel:\n{log}");
+    }
+
+    [TestMethod]
+    public async Task Cancelling_the_target_login_closes_the_jump_tunnel()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 3,
+            sessions = new object[]
+            {
+                new { name = "hop", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", terminal = "xterm-256color" },
+                new { name = "xrdp-tunnel", folder = "", host = "127.0.0.1", port = 3390, user = "sshtest", auth = "password", protocol = "rdp", jump = "hop", rdp = new { } },
+            },
+        }));
+        int logOffset = FixtureHost.ReadLog("modern.log").Length;
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("xrdp-tunnel");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the jump host's login");
+        StringAssert.Contains(app.Text("RdpLoginTarget"), "jump host hop");
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
+        await AppDriver.WaitAsync(
+            () => app.IsShown("RdpLoginDialog") && !app.Text("RdpLoginTarget").Contains("jump host", StringComparison.Ordinal),
+            Short,
+            "the target's login");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("disconnected · login cancelled", StringComparison.Ordinal),
+            Short,
+            "the cancelled login");
+        await AppDriver.WaitAsync(
+            () => FixtureHost.ReadLog("modern.log")[logOffset..].Contains("Disconnected from", StringComparison.Ordinal),
+            Short,
+            "the jump tunnel ends");
+    }
     /// <summary>
     /// The user's case (2026-12-03): an RDP session through a jump host,
     /// connected from its own connection form. The form stays open while the
@@ -11493,6 +11656,35 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("password", row.GetProperty("auth").GetString());
             Assert.AreEqual("", row.GetProperty("keyPath").GetString());
         }
+    }
+
+    [TestMethod]
+    public async Task A_key_used_in_one_session_is_offered_in_another()
+    {
+        string keyDir = Path.Combine(_directory, "keys");
+        Directory.CreateDirectory(keyDir);
+        string oneKey = Path.Combine(_directory, "one-key");
+        File.Copy(Out("client_ed25519"), oneKey, overwrite: true);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "one", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = oneKey },
+                new { name = "two", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = "" },
+            },
+        }));
+        var env = new Dictionary<string, string> { ["SSH_KEY_DIR"] = keyDir };
+        await using AppDriver app = await StartAsync(env);
+        await app.EditSavedAsync("two");
+        CollectionAssert.Contains(app.ComboItems("KeyPathField"), oneKey, "a saved session's key");
+        string picked = Path.Combine(_directory, "picked-key");
+        File.Copy(Out("client_ed25519"), picked, overwrite: true);
+        await app.PickKeyAsync(picked);
+        await app.EditSavedAsync("one");
+        CollectionAssert.Contains(app.ComboItems("KeyPathField"), picked, "a picked file");
+        Assert.AreEqual(oneKey, app.ComboSelection("KeyPathField"), "the choice stays");
     }
 
     [TestMethod]

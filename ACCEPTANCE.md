@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 230 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 246, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 235 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 251, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -230,6 +230,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | An RDP tab's unknown jump-host key is asked in its own dialog, not a system box: the authenticity line, Cancel the default and focused, `Accept and save`/`Cancel` on one row at the bottom right, declining writes nothing and ends `host key for … was not trusted`, Reconnect asks again, accepting writes one `known_hosts` line | `An_rdp_tab_asks_its_jump_host_key_in_its_dialog` |
 | A background RDP tab whose jump host asks waits with `asks` on its pill and opens the key page only when it is shown | `A_background_rdp_tab_waits_with_its_jump_host_key` |
 | An RDP tab's jump host with no saved password asks in its dialog first: the target line names the jump, the user is fixed, the password focused, no save box; Connect returns it and the tab connects through the tunnel; Cancel ends the tab `login cancelled` | `An_rdp_tab_asks_its_jump_hosts_password_in_its_dialog` |
+| A key used in one session is offered in every session's list, and a picked file too, the chosen key staying | `A_key_used_in_one_session_is_offered_in_another`, `KeyChoicesTests.The_list_has_every_key_in_use_once` |
+| An RDP tab's jump host with an encrypted key asks its passphrase in the RDP dialog; a wrong one asks again; Cancel ends the tab | `An_rdp_tab_asks_its_jump_hosts_passphrase_in_its_dialog`, `Cancelling_the_jump_hosts_passphrase_ends_the_rdp_tab` |
+| An RDP tab asks its jump host before its own login; the tunnel is kept for the target's dialog, reused only for the same computer and jump login, and ends when it is cancelled | `An_rdp_tab_asks_its_jump_host_before_itself`, `Cancelling_the_target_login_closes_the_jump_tunnel`, `RdpTunnelForTests` |
 | An RDP jump that is not an SSH session is refused before any connect; a password jump asks in the dialog | `An_rdp_jump_must_be_an_ssh_session` |
 | A dropped RDP connection either comes back at `connected · rdp · …` or ends `failed` within the control's budget; it never stays on `reconnecting`, and the app stays up | **R** `Rdp_a_dropped_connection_never_hangs_on_reconnecting` |
 | A remote log-off ends the RDP tab `closed` (grey message), not `failed`, and the terminal stays with Reconnect / Edit Session… | `Rdp_a_remote_log_off_closes_the_tab_quietly` |
@@ -358,6 +361,7 @@ Enterprise (`wintest`), through a Raspberry Pi as the jump host.
 | A long drop: the control retries at most 3 times, never disconnects between attempts, and the tab ends `failed` with its message on the status line and `Reconnect` | `A_long_drop_ends_the_tab_failed` |
 | Cancel on the reconnecting line ends the tab `closed` with `you stopped reconnecting` on the status line and `Reconnect` | `Cancelling_a_reconnect_closes_the_tab` |
 | A wrong password or an unknown user ends `failed` with `login failed` on the status line and `Reconnect`, and Windows' credential prompt stays closed | `Wrong_credentials_say_login_failed_with_no_prompt` |
+| A refused target password asks for that password again in the dialog, never for the jump host's, and the confirmed logon completes through the kept tunnel | `A_refused_password_does_not_ask_the_jump_host_again` |
 | Switching to a connected RDP tab gives the remote desktop the keyboard (its input window has the focus), twice in a row, the second tab being a saved session's | `Switching_to_an_rdp_tab_gives_the_remote_desktop_the_keyboard` |
 | A `DOMAIN\user` session finds its saved password | `A_domain_user_finds_its_saved_password` |
 | `logoff` and `tsdiscon` inside the session end the tab `closed`, worded by the app on the status line, with `Reconnect` | `Ending_the_session_from_inside_closes_the_tab` |

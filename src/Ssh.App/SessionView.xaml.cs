@@ -197,6 +197,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private Window? _rdpJumpLoginWaitOwner;
     private sealed record RdpJumpLoginRequest(JumpHost Jump, int Attempt, ManualResetEventSlim Done)
     {
+        public string? Key { get; init; }
         public string? Answer { get; set; }
     }
     private LoginReuse? _loginReuse;
@@ -230,6 +231,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private Session? _rdpTunnel;
     private Action<string>? _rdpTunnelLost;
     private string _rdpJumpName = string.Empty;
+    private RdpTunnelFor? _rdpTunnelFor;
+    private int _rdpConnectPort;
     private string _rdpVia = string.Empty;
     private bool _rdpClipboard;
     private SavedSession? _rdpSession;
@@ -287,13 +290,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _bridge.ActivityArrived += OnActivityArrived;
 
         LoadRecent();
-        LoadKeys();
-        _keys.Insert(0, DefaultKey);
+        RefreshKeys();
         KeyPathField.SelectedIndex = 0;
         TargetField.ItemsSource = _recent;
         TargetField.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, SplitTargetField);
         TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => RenderFormForwards()));
         KeyPathField.ItemsSource = _keys;
+        KeyPathField.DropDownOpened += (_, _) => RefreshKeys();
         ConnectScreen.Visibility = Visibility.Collapsed;
         TerminalCard.Visibility = Visibility.Collapsed;
         RdpCard.Visibility = Visibility.Collapsed;
@@ -1317,6 +1320,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         LoadSavedSessions();
+        RefreshKeys();
         if (ConnectScreen.Parent is Panel parent)
         {
             parent.Children.Remove(ConnectScreen);
@@ -1524,6 +1528,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         UserField.Text = session.User;
         UserModeCombo.SelectedIndex = session.AskUser ? 1 : 0;
         AuthCombo.SelectedIndex = (int)session.Auth;
+        RefreshKeys();
         ChooseKey(KeyPathField, _keys, session.KeyPath);
         _keyPath = session.KeyPath;
         TerminalCombo.SelectedIndex = Math.Max(0, Array.IndexOf(TerminalTypes.All, session.Terminal));
@@ -2115,6 +2120,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         Window? owner = Window.GetWindow(this);
         if ((owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner)) == true)
         {
+            KeyChoices.Remember(dialog.FileName);
             ChooseKey(KeyPathField, _keys, Session.DisplayKey(dialog.FileName));
         }
     }
@@ -2319,6 +2325,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
             return await ConnectRdpAsync(rdpSession);
         }
+
+        // An SSH connect in this tab needs no RDP tunnel.
+        DisposeRdpTunnel();
 
         if (!retrying)
         {
@@ -2992,6 +3001,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         SetConnecting(false);
         StopBusy();
+        DisposeRdpTunnel();
         ShowEnded("login cancelled", "failed", BadBrush);
         return false;
     }
@@ -3284,6 +3294,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ShowMessage("login as: enter the user name", "Warn");
             ShowConnectScreen();
             AskIn(UserField);
+            DisposeRdpTunnel();
             return false;
         }
 
@@ -3297,18 +3308,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             password = SavedPasswords.Read(credentialTarget) ?? string.Empty;
         }
 
-        if (password.Length == 0 && !_connectFromForm)
-        {
-            bool canSave = session.Name.Length > 0 && user.Length > 0;
-            AskRdpLogin(session, message: null, canSave);
-            return false;
-        }
-
-        if (password.Length == 0)
+        // The form's own password question comes before anything is opened.
+        if (password.Length == 0 && _connectFromForm)
         {
             ShowMessage("enter password", "Warn");
             ShowConnectScreen();
             AskIn(PasswordField);
+            DisposeRdpTunnel();
             return false;
         }
 
@@ -3332,6 +3338,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 ShowMessage($"jump host {session.Jump} is not a saved session", "Bad");
                 ShowConnectScreen();
+                DisposeRdpTunnel();
                 return false;
             }
 
@@ -3339,6 +3346,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 ShowMessage(jumpError, "Bad");
                 ShowConnectScreen();
+                DisposeRdpTunnel();
                 return false;
             }
 
@@ -3349,11 +3357,27 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 // (PLAN.md 3.9, spec goal 2).
                 jumpForLogin.Auth.AskPassword = attempt => AskRdpJumpPasswordInRdpDialog(jumpForLogin, attempt);
             }
+            else if (jump is { Auth.Kind: AuthKind.Key } keyJumpForLogin)
+            {
+                // An encrypted jump key asks its passphrase in the same page,
+                // before the target's login.
+                keyJumpForLogin.Auth.AskPassphrase = (name, attempt) => AskRdpJumpPasswordInRdpDialog(keyJumpForLogin, attempt, name);
+            }
         }
 
-        // The user, password and jump checks passed. The tunnel can take
-        // seconds, so the tab shows the attempt now: a second click cannot
-        // start a second tunnel, and a closed tab is caught after the await.
+        // Without a jump host and without a password there is nothing to
+        // contact: ask the target's login before the tab says it is connecting.
+        if (jump is null && password.Length == 0)
+        {
+            DisposeRdpTunnel();
+            bool canSave = session.Name.Length > 0 && user.Length > 0;
+            AskRdpLogin(session, message: null, canSave);
+            return false;
+        }
+
+        // The user and jump checks passed. The tunnel can take seconds, so the
+        // tab shows the attempt now: a second click cannot start a second
+        // tunnel, and a closed tab is caught after the await.
         _connecting = true;
         _askedField = null;
         ConnectButton.IsEnabled = false;
@@ -3369,32 +3393,51 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         string via = string.Empty;
         if (jump is not null)
         {
-            tunnel = new Session();
-            try
+            RdpTunnelFor wanted = RdpTunnelFor.Of(session, jump);
+            if (_rdpTunnel is { TunnelConnected: true } kept && _rdpTunnelFor == wanted)
             {
-                connectPort = await tunnel.OpenTunnelAsync(jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog);
+                // The target's login was answered after the tunnel opened: keep it.
+                tunnel = kept;
                 connectHost = "127.0.0.1";
-                via = $"{jump.Name} (:{connectPort})";
+                connectPort = _rdpConnectPort;
+                via = _rdpVia;
             }
-            catch (SshConnectException ex)
+            else
             {
-                await DisposeSessionAsync(tunnel);
-                _connecting = false;
-                ConnectButton.IsEnabled = true;
-                ClearBadge();
-                if (ex.Cancelled)
+                DisposeRdpTunnel();
+                tunnel = new Session();
+                try
                 {
-                    // Cancel/Escape at the jump host's password page ends the
-                    // tab as any cancelled login (PLAN.md 3.9).
-                    CancelLogin();
+                    // Off the UI thread: the passphrase page waits for an answer, and
+                    // a blocked UI thread could never open it (Review Focus 1).
+                    connectPort = await Task.Run(() => tunnel.OpenTunnelAsync(jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog));
+                    connectHost = "127.0.0.1";
+                    via = $"{jump.Name} (:{connectPort})";
+                }
+                catch (SshConnectException ex)
+                {
+                    await DisposeSessionAsync(tunnel);
+                    _connecting = false;
+                    ConnectButton.IsEnabled = true;
+                    ClearBadge();
+                    if (ex.Cancelled)
+                    {
+                        // Cancel/Escape at the jump host's password page ends the
+                        // tab as any cancelled login (PLAN.md 3.9).
+                        CancelLogin();
+                        return false;
+                    }
+
+                    SetStatus("not connected", DimBrush);
+                    ShowMessage(ex.Message, "Bad");
+                    ShowConnectScreen();
                     return false;
                 }
-
-                SetStatus("not connected", DimBrush);
-                ShowMessage(ex.Message, "Bad");
-                ShowConnectScreen();
-                return false;
             }
+        }
+        else
+        {
+            DisposeRdpTunnel();
         }
 
         if (_disposed)
@@ -3410,24 +3453,40 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
-        DisposeRdpTunnel();
-        _rdpTunnel = tunnel;
-        _rdpJumpName = session.Jump;
-        if (tunnel is not null)
+        if (tunnel is not null && jump is not null && !ReferenceEquals(tunnel, _rdpTunnel))
         {
+            _rdpTunnel = tunnel;
+            _rdpJumpName = session.Jump;
+            _rdpTunnelFor = RdpTunnelFor.Of(session, jump);
+            _rdpConnectPort = connectPort;
+            _rdpVia = via;
             Session watched = tunnel;
             _rdpTunnelLost = reason => OnRdpTunnelLost(watched, reason);
             tunnel.TunnelLost += _rdpTunnelLost;
         }
 
-        _rdpVia = via;
+        if (password.Length == 0)
+        {
+            // The target's login waits with the tab free and its tunnel kept.
+            _connecting = false;
+            ConnectButton.IsEnabled = true;
+            ClearBadge();
+            bool canSave = session.Name.Length > 0 && user.Length > 0;
+            AskRdpLogin(session, message: null, canSave);
+            return false;
+        }
+
         _rdpClipboard = session.Rdp.Clipboard;
 
         var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default);
         if (RdpControl.RdpServerProblem() is { } controlProblem)
         {
+            _connecting = false;
+            ConnectButton.IsEnabled = true;
+            ClearBadge();
             ShowMessage(controlProblem, "Bad");
             ShowConnectScreen();
+            DisposeRdpTunnel();
             return false;
         }
 
@@ -3569,6 +3628,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         SavedSession? refusedSession = _rdpSession;
         string? refusedTarget = _rdpSaveTarget;
         _rdpPendingSave = null;
+        // The tab asks for the password again only when the server refused it
+        // and nothing else will ask first. That is the one end that keeps the
+        // jump host's tunnel: the login goes back to the same host.
+        bool askAgain = refused && saveRefused && refusedSession is not null && !_connectFromForm;
 
         // The tunnel is the tab's only way to the host. When the control ends
         // the tab because the local tunnel died, its generic network message
@@ -3611,11 +3674,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         SetStatus($"disconnected · {end.Message}", end.Failed ? BadBrush : DimBrush);
         _awaitingReconnect = true;
         ShowStatusLinks(true);
-        DisposeRdpTunnel();
-        DisposeRdpView();
-        if (refused && saveRefused && refusedSession is not null && !_connectFromForm)
+        if (!askAgain || _rdpTunnel is not { TunnelConnected: true })
         {
-            AskRdpLogin(refusedSession, "the server refused the password", refusedTarget is not null, save: true);
+            DisposeRdpTunnel();
+        }
+
+        DisposeRdpView();
+        if (askAgain && refusedSession is { } session)
+        {
+            AskRdpLogin(session, "the server refused the password", refusedTarget is not null, save: true);
             return;
         }
     }
@@ -3654,6 +3721,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _rdpTunnel = null;
         _rdpTunnelLost = null;
         _rdpJumpName = string.Empty;
+        _rdpTunnelFor = null;
+        _rdpConnectPort = 0;
         _rdpVia = string.Empty;
         if (tunnel is not null)
         {
@@ -3856,7 +3925,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// waits for the answer; the page waits for the tab to be shown and for
     /// another modal to close, as the host-key page does (PLAN.md 3.9).
     /// </summary>
-    private string? AskRdpJumpPasswordInRdpDialog(JumpHost jump, int attempt)
+    private string? AskRdpJumpPasswordInRdpDialog(JumpHost jump, int attempt, string? key = null)
     {
         ArgumentNullException.ThrowIfNull(jump);
         if (_disposed)
@@ -3865,7 +3934,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         using var done = new ManualResetEventSlim(false);
-        var request = new RdpJumpLoginRequest(jump, attempt, done);
+        var request = new RdpJumpLoginRequest(jump, attempt, done) { Key = key };
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => ShowRdpJumpLoginWhenReady(request));
         done.Wait();
         return _disposed ? null : request.Answer;
@@ -3923,13 +3992,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         StopWaitingForRdpJumpLoginOwner();
         (string jumpUser, _, _) = Session.ParseTarget(request.Jump.Target);
+        string? message = request.Key is { } key
+            ? (request.Attempt == 0 ? $"the key {key} is encrypted" : $"wrong passphrase for the key {key}")
+            : (request.Attempt == 0 ? "jump host" : "the server refused the password");
         var page = new RdpLoginPage(
             $"jump host {request.Jump.Name} · {request.Jump.Target}",
             jumpUser,
             canSave: false,
-            request.Attempt == 0 ? "jump host" : "the server refused the password",
+            message,
             save: false,
-            lockUser: true);
+            lockUser: true,
+            passphrase: request.Key is not null);
         var dialog = new ModalDialog(owner, page, "rdp login", "RdpLoginDialog");
         _rdpJumpLoginDialog = dialog;
         SetBadge("asks", WarnBrush);
@@ -6115,29 +6188,50 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ? path
             : Session.DefaultKnownHostsPath;
 
-    private void LoadKeys()
+    /// <summary>
+    /// The key list (PLAN.md 3.1): default, ~/.ssh/id_*, the saved sessions' keys
+    /// and the files picked since the app started, each once. A refresh adds and
+    /// removes single entries and keeps the chosen one.
+    /// </summary>
+    private void RefreshKeys()
     {
+        IReadOnlyList<string> sshKeys;
         try
         {
-            string sshFolder = Session.KeyDirectory;
-            if (!Directory.Exists(sshFolder))
-            {
-                return;
-            }
-
-            foreach (string file in Directory.EnumerateFiles(sshFolder, "id_*"))
-            {
-                if (file.EndsWith(".pub", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                _keys.Add($"~/.ssh/{Path.GetFileName(file)}");
-            }
+            string folder = Session.KeyDirectory;
+            sshKeys = Directory.Exists(folder)
+                ? [.. Directory.EnumerateFiles(folder, "id_*")
+                    .Where(file => !file.EndsWith(".pub", StringComparison.OrdinalIgnoreCase))
+                    .Select(file => $"~/.ssh/{Path.GetFileName(file)}")]
+                : [];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _keys.Clear();
+            sshKeys = [];
+        }
+
+        IReadOnlyList<string> wanted = KeyChoices.Build(sshKeys, _savedSessions, KeyChoices.Picked);
+        string? selected = KeyPathField.SelectedItem as string;
+        for (int at = _keys.Count - 1; at >= 0; at--)
+        {
+            string item = _keys[at];
+            if (string.Equals(item, selected, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!wanted.Contains(item, StringComparer.OrdinalIgnoreCase))
+            {
+                _keys.RemoveAt(at);
+            }
+        }
+
+        for (int at = 0; at < wanted.Count; at++)
+        {
+            if (!_keys.Contains(wanted[at], StringComparer.OrdinalIgnoreCase))
+            {
+                _keys.Insert(Math.Min(at, _keys.Count), wanted[at]);
+            }
         }
     }
 
