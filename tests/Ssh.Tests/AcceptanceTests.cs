@@ -772,8 +772,7 @@ public sealed partial class AcceptanceTests
             }
         }
 
-        Assert.IsTrue(column >= 0, $"a bar cursor is a thin line at the left of its cell: no full-height column in the left quarter of {width}×{rows}:
-{CellMap(pixels, width)}");
+        Assert.IsTrue(column >= 0, $"a bar cursor is a thin line at the left of its cell: no full-height column in the left quarter of {width}×{rows}:\n{CellMap(pixels, width)}");
         for (int y = 0; y < rows; y++)
         {
             Assert.AreEqual("#000000", pixels[(y * width) + (width / 2)], "the middle of the cell is not the cursor");
@@ -782,8 +781,7 @@ public sealed partial class AcceptanceTests
 
     /// <summary>The cell as rows of <c>.</c> (background) and <c>#</c>, for a failure message.</summary>
     private static string CellMap(string[] pixels, int width) =>
-        string.Join('
-', Enumerable.Range(0, pixels.Length / width)
+        string.Join('\n', Enumerable.Range(0, pixels.Length / width)
             .Select(y => new string([.. Enumerable.Range(0, width).Select(x => pixels[(y * width) + x] == "#000000" ? '.' : '#')])));
 
     /// <summary>A steady underline: a cursor row in the cell's bottom quarter, the middle row is not.</summary>
