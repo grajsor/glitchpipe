@@ -362,6 +362,11 @@ public sealed partial class AcceptanceTests
             await page.TypeAsync("echo typing-$((2+2))\r");
             await page.WaitForAsync("typing-4", TimeSpan.FromSeconds(10));
             AppDriver.Click(app.Pills()[1]);
+            await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus == "on", Short, "the file tab is active");
+            await AppDriver.WaitAsync(
+                () => AppDriver.PillText(app.Pills()[1]).Contains("copying", StringComparison.Ordinal),
+                Short,
+                "the copy is still running");
 
             await app.ChordAsync(0x57, ctrl: true, shift: true);
             await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the close question");
