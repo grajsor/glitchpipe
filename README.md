@@ -512,8 +512,8 @@ a lost connection from an `exit`, and output not kept in memory.
 
 The 236 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
-posted to its own windows, never your keyboard or mouse, and never a system
-setting; but each test window takes focus, so don't type while they run. The
+posted to its own windows, never your keyboard or mouse (the few `RealInput`
+tests use them, on the build VM only), and never a system setting; but each test window takes focus, so don't type while they run. The
 16 long-running core tests (host keys, every key type, colours, programs, a
 flood of output, five tabs, copy gestures, cursor blink, a dropped RDP
 connection and tunnel) are also
