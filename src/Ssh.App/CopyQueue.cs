@@ -70,6 +70,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
     private readonly object _gate = new();
     private readonly Queue<CopyItem> _queue = new();
     private readonly SemaphoreSlim _confirmedSignal = new(0);
+    private readonly CopyPace _pace = new();
     private bool _running;
     private volatile bool _stopped;
     private SftpClient? _copy;
@@ -128,8 +129,13 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
     private async Task RunAsync()
     {
         var state = new RunState();
+        using var paceStop = new CancellationTokenSource();
         try
         {
+            // One round trip before the first byte: the copy starts at the
+            // connection's pace, not at the most.
+            await PingAsync().ConfigureAwait(false);
+            _ = PaceLoopAsync(paceStop.Token);
             while (true)
             {
                 CopyItem? item;
@@ -165,6 +171,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
         }
         finally
         {
+            paceStop.Cancel();
             DropChannel();
             bool stopped = _stopped;
             var report = new CopyReport(state.Copied, state.Skipped, state.Failed, stopped);
@@ -277,6 +284,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
                     await target.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
                     done += read;
                     Report(entry.Name, toFolder, done, total);
+                    source.MaxReadAhead = Math.Max(2, _pace.Limit / (32 * 1024));
                 }
             }
         }
@@ -357,7 +365,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
         using var source = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read);
         var paced = new PacedStream(
             source,
-            () => CopyPace.Most,
+            () => _pace.Limit,
             () => Interlocked.Read(ref _confirmed),
             () => _stopped,
             _confirmedSignal);
@@ -395,6 +403,35 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
     }
 
     private SftpClient Channel() => _copy ??= server.OpenCopyChannel();
+
+    private async Task PingAsync()
+    {
+        try
+        {
+            _pace.Report(await server.PingAsync().ConfigureAwait(false));
+        }
+        catch (Exception ex) when (ex is SshException or SshConnectionException or IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // A dead connection ends the copy; the copy itself reports it.
+        }
+    }
+
+    private async Task PaceLoopAsync(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(100, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            await PingAsync().ConfigureAwait(false);
+        }
+    }
 
     private void DropChannel()
     {

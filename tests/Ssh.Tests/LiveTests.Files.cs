@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Renci.SshNet;
@@ -347,6 +348,75 @@ public sealed partial class LiveTests
                     CopyReport report = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
                     Assert.IsTrue(report.Stopped, report.Summary);
                     Assert.AreEqual(string.Empty, RemoteRun($"find '{remote}' -mindepth 1"), "the server folder is empty");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(CopyDirection.ToHere)]
+    [DataRow(CopyDirection.ToServer)]
+    public async Task Typing_stays_quick_during_a_copy(CopyDirection direction)
+    {
+        RequireFixture();
+        await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 512 * 1024 };
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}'");
+        string local = Path.Combine(_directory, "local");
+        string target = Path.Combine(_directory, "target");
+        Directory.CreateDirectory(local);
+        Directory.CreateDirectory(target);
+        if (direction == CopyDirection.ToHere)
+        {
+            RemoteRun($"head -c 6291456 /dev/zero > '{remote}/big.bin'");
+        }
+        else
+        {
+            File.WriteAllBytes(Path.Combine(local, "big.bin"), new byte[6291456]);
+        }
+
+        try
+        {
+            string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+            (Session session, ShellCapture output) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts);
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Progressed += _ => started.TrySetResult();
+                    var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Finished += report => finished.TrySetResult(report);
+                    CopyItem item = direction == CopyDirection.ToHere
+                        ? new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 6291456, DateTime.UtcNow, false), target)
+                        : new CopyItem(CopyDirection.ToServer, local, new FileEntry("big.bin", FileKind.File, 6291456, DateTime.UtcNow, false), remote);
+                    queue.Add([item]);
+                    await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+                    // The plan's window: from two seconds in, fifteen answers are timed.
+                    await Task.Delay(2000);
+                    var times = new List<double>();
+                    for (int i = 0; i < 15; i++)
+                    {
+                        var watch = Stopwatch.StartNew();
+                        await WriteAsync(session, $"echo t{i}$((1+1))\r");
+                        Assert.IsTrue(await output.WaitForAsync($"t{i}2", TimeSpan.FromSeconds(10)), output.Text);
+                        times.Add(watch.Elapsed.TotalMilliseconds);
+                    }
+
+                    times.Sort();
+                    Console.WriteLine($"typing {direction}: {string.Join(",", times.Select(time => time.ToString("0", System.Globalization.CultureInfo.InvariantCulture)))}");
+                    Assert.IsTrue(times[7] < 600, $"the median answer: {times[7]:0} ms; {string.Join(",", times.Select(time => time.ToString("0", System.Globalization.CultureInfo.InvariantCulture)))}");
+                    Assert.IsTrue(queue.IsRunning, "the copy was still running");
+                    queue.Stop();
+                    await finished.Task.WaitAsync(TimeSpan.FromSeconds(30));
                 }
             }
         }
