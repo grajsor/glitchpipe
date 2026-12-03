@@ -8518,7 +8518,9 @@ public sealed partial class AcceptanceTests
         var point = new Point(plus.Right + 100, plus.Top + (plus.Height / 2));
         await RealInput.DoubleClickAtAsync(point, app.MainWindowHandle);
         await AppDriver.WaitAsync(() => IsMaximized(app), Short, "the window maximized");
-        await RealInput.DoubleClickAtAsync(point, app.MainWindowHandle);
+        Rect restoredPlus = app.Find("NewTabButton")!.Current.BoundingRectangle;
+        var restoredPoint = new Point(restoredPlus.Right + 100, restoredPlus.Top + (restoredPlus.Height / 2));
+        await RealInput.DoubleClickAtAsync(restoredPoint, app.MainWindowHandle);
         await AppDriver.WaitAsync(() => !IsMaximized(app), Short, "the window restored");
     }
 
