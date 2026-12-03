@@ -1566,6 +1566,8 @@ public partial class MainWindow : Window
         bool selectAll = view?.TerminalShowing == true;
         bool find = view?.TerminalShowing == true;
         bool forwards = view?.HasForwardsMenu == true;
+        bool sharedForwards = view?.IsSharedShell == true;
+        bool forwardsVisible = forwards || sharedForwards;
         bool reset = view?.TerminalShowing == true;
         bool tab = view is not null;
 
@@ -1573,10 +1575,11 @@ public partial class MainWindow : Window
         ShowTabItem(menu, "TabMenuPaste", paste);
         ShowTabItem(menu, "TabMenuSelectAll", selectAll);
         ShowTabItem(menu, "TabMenuFind", find);
-        ShowTabItem(menu, "TabMenuForwards", forwards);
+        ShowTabItem(menu, "TabMenuForwards", forwardsVisible);
+        SetTabItem(menu, "TabMenuForwards", forwards, sharedForwards ? view!.SharedForwardsOwner : null);
         ShowTabItem(menu, "TabMenuReset", reset);
-        ShowTabItem(menu, "TabMenuSeparator1", (copy || paste || selectAll || find || forwards) && reset);
-        ShowTabItem(menu, "TabMenuSeparator2", copy || paste || selectAll || find || forwards || reset);
+        ShowTabItem(menu, "TabMenuSeparator1", (copy || paste || selectAll || find || forwardsVisible) && reset);
+        ShowTabItem(menu, "TabMenuSeparator2", copy || paste || selectAll || find || forwardsVisible || reset);
         ShowTabItem(menu, "TabMenuDuplicate", tab);
         ShowTabItem(menu, "TabMenuClose", tab);
     }
@@ -1589,6 +1592,18 @@ public partial class MainWindow : Window
             .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == automationId) is { } element)
         {
             element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>Enables or disables one item, with a reason in its tooltip (a shared tab's Forwards).</summary>
+    private static void SetTabItem(ContextMenu menu, string automationId, bool enabled, string? tooltip)
+    {
+        if (menu.Items
+            .OfType<FrameworkElement>()
+            .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == automationId) is MenuItem item)
+        {
+            item.IsEnabled = enabled;
+            item.ToolTip = tooltip;
         }
     }
 
@@ -1675,11 +1690,43 @@ public partial class MainWindow : Window
 
         // A copy connects like the original: same target, auth, key and
         // terminal type; a typed password or unlocked key is reused from
-        // memory (never written), and an RDP copy asks again.
+        // memory (never written), and an RDP copy asks again. A connected SSH
+        // tab shares its connection: the copy gets a second shell on it.
         (SavedSession? settings, LoginReuse? reuse) = view.DuplicateSettings();
-        if (AddTab(focusTarget: settings is null) is { } copy && settings is not null)
+        if (settings is not null && view.CanShareShell)
         {
-            await copy.OpenSavedSessionAsync(settings, reuse);
+            Session? shared = view.TryShareShell(out string? refusal);
+            if (shared is not null && AddTab() is { } copy)
+            {
+                try
+                {
+                    await copy.PrepareTerminalAsync();
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
+                {
+                    copy.ShowSharedFailure(ex.Message);
+                    return;
+                }
+
+                copy.AdoptSharedShell(shared, view.TabTitle);
+                view.RefreshSharedStatus();
+                return;
+            }
+
+            if (refusal is { Length: > 0 } && refusal != "not connected" && refusal != "the connection is gone")
+            {
+                if (AddTab(focusTarget: true) is { } fallback)
+                {
+                    await fallback.OpenSavedSessionAsync(settings, reuse);
+                    fallback.ShowSharedFallback(refusal);
+                    return;
+                }
+            }
+        }
+
+        if (AddTab(focusTarget: settings is null) is { } fresh && settings is not null)
+        {
+            await fresh.OpenSavedSessionAsync(settings, reuse);
         }
     }
 

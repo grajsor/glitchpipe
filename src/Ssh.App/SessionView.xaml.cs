@@ -233,6 +233,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private string _rdpVia = string.Empty;
     private bool _rdpClipboard;
     private SavedSession? _rdpSession;
+    private string _sharedWith = string.Empty;
     private string? _rdpSaveTarget;
     private string _rdpConnectedStatus = string.Empty;
     private Brush _rdpConnectedBrush = Brushes.Gray;
@@ -368,7 +369,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     internal bool CanEditForwards => IsConnected && TerminalShowing;
 
     /// <summary>The tab menu's Forwards… is only for a connected SSH tab.</summary>
-    internal bool HasForwardsMenu => IsConnected && TerminalShowing;
+    internal bool HasForwardsMenu => IsConnected && TerminalShowing && _sharedWith.Length == 0;
+
+    /// <summary>True for a tab that adopted a shell on another tab's connection.</summary>
+    internal bool IsSharedShell => _sharedWith.Length > 0;
+
+    internal string SharedForwardsOwner => $"forwards belong to {_sharedWith}";
 
     /// <summary>The card's rows: the live set, or the tab's set with no session.</summary>
     internal IReadOnlyList<ForwardState> CardForwards =>
@@ -1081,6 +1087,65 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             string.Equals(linked.Target, session.Target, StringComparison.OrdinalIgnoreCase);
         return (session with { Name = same ? _linkedSession!.Name : string.Empty }, _loginReuse);
     }
+
+    /// <summary>A connected SSH tab can give Duplicate a second shell on its connection; a shared tab falls back.</summary>
+    internal bool CanShareShell => !IsRdp && _connected && _session is { IsConnected: true } && _sharedWith.Length == 0;
+
+    internal Session? TryShareShell(out string? refusal)
+    {
+        refusal = null;
+        if (!CanShareShell || _session is not { } session)
+        {
+            refusal = "not connected";
+            return null;
+        }
+
+        return session.OpenSharedShell(_columns, _rows, out refusal);
+    }
+
+    /// <summary>A Duplicate on the shared connection: its own terminal, no login.</summary>
+    internal void AdoptSharedShell(Session shared, string firstTitle)
+    {
+        ArgumentNullException.ThrowIfNull(shared);
+        _sharedWith = firstTitle;
+        _session = shared;
+        shared.DataReceived += _bridge.Output;
+        shared.Closed += OnSessionClosed;
+        shared.Backlog.Full += () => _bridge.Show("\r\n[input backlog full · some input was not sent]\r\n");
+        _bridge.Session = shared;
+        _connected = true;
+        HasConnected = true;
+        SetConnecting(false);
+        ClearBadge();
+        ShowMessage(string.Empty, "Dim");
+        SetTitleParts(shared.User, shared.Host);
+        UpdateConnectedStatus();
+        // The view was added and selected a moment ago; showing the terminal
+        // before its first layout leaves the native control hidden.
+        UpdateLayout();
+        HideForm();
+        FocusTerminal();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            UpdateLayout();
+            HideForm();
+            FocusTerminal();
+        });
+    }
+
+    /// <summary>The server refused another shell: the copy connected anew, and says so.</summary>
+    internal void ShowSharedFallback(string reason) => SetStatus($"new connection: {reason}", WarnBrush);
+
+    /// <summary>A diagnostic line when a shared copy cannot adopt its shell.</summary>
+    internal void ShowSharedFailure(string message) => ShowMessage($"shared copy failed: {message}", "Bad");
+
+    /// <summary>The first tab's status counts its shared copies again.</summary>
+    internal void RefreshSharedStatus() => UpdateConnectedStatus();
 
     /// <summary>Fills the form from a session and connects; a named one links the tab to it.</summary>
     public async Task OpenSavedSessionAsync(SavedSession session, LoginReuse? reuse = null)
@@ -2843,6 +2908,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return false;
         }
 
+        _sharedWith = string.Empty;
         _session = session;
         session.ForwardsChanged += OnForwardsChanged;
         _tabForwards = [.. options.Forwards];
@@ -5759,14 +5825,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             (session.CompressionAlgorithm == "zlib@openssh.com" ? " · zlib" : string.Empty) +
             (session.ActiveForwards.Count > 0 ? $" · fwd {string.Join(", ", session.ActiveForwards)}" : string.Empty);
 
+        string shared = _sharedWith.Length > 0
+            ? $" · shared with {_sharedWith}"
+            : session.IsShared ? $" · shared with {session.SharedCount - 1} more" : string.Empty;
         string visible =
-            $"connected{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
+            $"connected{shared}{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
             $"{hostKey} {ShortFingerprint(session.HostKeyFingerprint)} · {session.TerminalType} · {_columns}×{_rows}{details}";
         string refusalReasons = string.Concat(session.Forwards
             .Where(forward => forward.Status == ForwardStatus.Refused)
             .Select(forward => $" · fwd {forward.Forward.Display}: target refused ({forward.Reason})"));
         string full =
-            $"connected{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
+            $"connected{shared}{warnings} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
             $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}{details}{refusalReasons}";
         Brush brush = warnings.Length > 0 || _forwardAgentAsked || _x11Asked is not null || _delegationAsked
             ? WarnBrush

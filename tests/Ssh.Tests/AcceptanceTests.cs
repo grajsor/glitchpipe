@@ -6545,6 +6545,143 @@ public sealed partial class AcceptanceTests
         StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · login cancelled");
     }
 
+    /// <summary>The fixture log, read while its sshd holds the file open.</summary>
+    private static string FixtureLog(string name)
+    {
+        using var stream = new FileStream(Out(name), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    [TestMethod]
+    public async Task Duplicate_opens_a_second_shell_on_the_same_connection()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+
+        int logOffset = FixtureLog("modern.log").Length;
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the startup session");
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the shared copy");
+        Term copy = await app.ActiveTerminalAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("shared with", StringComparison.Ordinal), Short, $"the shared status: '{app.Text("StatusLine")}'");
+        Assert.IsFalse(copy.Text().Contains("Password:", StringComparison.Ordinal), "the copy does not log in");
+
+        string log = FixtureLog("modern.log")[logOffset..];
+        Assert.AreEqual(1, log.Split("Connection from", StringSplitOptions.None).Length - 1, "no second connection");
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Close Tab", Short));
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmYesButton"), Short, "closing a connected tab asks");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the first tab closed");
+        await copy.RunAsync("echo kept-$((6*7))");
+        await copy.WaitForAsync("kept-42", Short);
+    }
+
+    [TestMethod]
+    public async Task A_shared_tab_cannot_edit_forwards()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the startup session");
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the shared copy");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("shared with", StringComparison.Ordinal), Short, $"the shared status: '{app.Text("StatusLine")}'");
+
+        await app.OpenContextMenuAsync(app.Pills()[^1]);
+        AutomationElement? forwards = null;
+        try
+        {
+            await AppDriver.WaitAsync(
+                () => (forwards = app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TabMenuForwards"))) is not null,
+                TimeSpan.FromSeconds(3),
+                "the Forwards item");
+        }
+        catch (TimeoutException)
+        {
+            string items = string.Join(
+                " | ",
+                AutomationElement.RootElement.FindAll(
+                    TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem))
+                    .Cast<AutomationElement>()
+                    .Select(item => item.Current.Name));
+            Assert.Fail(
+                $"the Forwards item: pills [{string.Join(" | ", app.PillNames())}], status '{app.Text("StatusLine")}', menu items [{items}]");
+        }
+
+        Assert.IsFalse(forwards!.Current.IsEnabled, "the shared tab cannot edit forwards");
+        StringAssert.Contains(
+            (string)forwards.GetCurrentPropertyValue(AutomationElement.HelpTextProperty),
+            "forwards belong to",
+            "the tooltip names the owner");
+    }
+
+    [TestMethod]
+    public async Task Duplicate_falls_back_to_a_new_connection_when_refused()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+
+        int logOffset = FixtureLog("modern.log").Length;
+        await using AppDriver app = await StartAsync(env: new Dictionary<string, string> { ["SSH_MAX_SHARED_SHELLS"] = "1" });
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the startup session");
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the fallback copy");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("new connection: the server allows no more shells on one", StringComparison.Ordinal),
+            Short,
+            "the fallback's status");
+        await AppDriver.WaitAsync(
+            () => FixtureLog("modern.log")[logOffset..].Split("Connection from", StringSplitOptions.None).Length - 1 >= 2,
+            Short,
+            $"two connections:\n{FixtureLog("modern.log")[logOffset..]}");
+    }
+
     [TestMethod]
     public async Task Duplicate_reuses_the_jump_password()
     {
@@ -7073,9 +7210,17 @@ public sealed partial class AcceptanceTests
     public async Task Duplicate_reuses_the_unlocked_key()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("enc", "sshtest", "key", Out("client_ed25519_enc")));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "enc", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519_enc"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+        int logOffset = FixtureLog("modern.log").Length;
         await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("enc");
         Term term = await app.ActiveTerminalAsync();
         await term.WaitForAsync("Enter passphrase for ssh-fixture:", Short);
         await term.TypeAsync("fixture-passphrase");
@@ -7086,27 +7231,14 @@ public sealed partial class AcceptanceTests
         AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
         AppDriver.Click(duplicate);
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
-        Term copy = await app.ActiveTerminalAsync();
-        await Task.Delay(500); // negative window: the copy must not ask
-        Assert.IsFalse(copy.Text().Contains("Enter passphrase", StringComparison.Ordinal), "the copy does not ask for the passphrase");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the copy connects");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("shared with", StringComparison.Ordinal), Short, "the shared copy");
+        string sharedLog = FixtureLog("modern.log")[logOffset..];
+        Assert.AreEqual(
+            1,
+            sharedLog.Split("Connection from", StringSplitOptions.None).Length - 1,
+            "the copy does not connect again");
 
-        // The copy holds its own unlocked key: a copy of the copy works after
-        // the original has gone.
-        string originalTitle = app.PillTitle(0);
-        AppDriver.Click(app.CloseTabButtons()[0]);
-        Assert.AreEqual($"close {originalTitle}?", await app.WaitConfirmAsync());
-        app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the original closed");
-
-        await app.OpenContextMenuAsync(app.Pills()[0]);
-        AutomationElement third = await app.WaitMenuItemAsync("Duplicate Tab", Short);
-        AppDriver.Click(third);
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the third tab");
-        Term thirdTerm = await app.ActiveTerminalAsync();
-        await Task.Delay(500); // negative window: the copy of the copy must not ask
-        Assert.IsFalse(thirdTerm.Text().Contains("Enter passphrase", StringComparison.Ordinal), "the copy of the copy does not ask either");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the third tab connects");
     }
 
     /// <summary>

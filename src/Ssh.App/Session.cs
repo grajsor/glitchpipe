@@ -994,6 +994,17 @@ public sealed partial class Session : IAsyncDisposable
             return null;
         }
 
+        // The test seam (PLAN.md 3.6): OpenSSH's MaxSessions refuses the extra
+        // shell; the setting forces that answer on a fixture that allows it.
+        int max = int.TryParse(Environment.GetEnvironmentVariable("SSH_MAX_SHARED_SHELLS"), out int limit) && limit > 0
+            ? limit
+            : int.MaxValue;
+        if (owner.Count >= max)
+        {
+            refusal = "the server allows no more shells on one";
+            return null;
+        }
+
         var shared = new Session
         {
             _shared = owner,
