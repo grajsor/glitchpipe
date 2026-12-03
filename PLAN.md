@@ -1538,7 +1538,8 @@ length and last-write time, and `Append` drops it. The drawer's filter waits
   `--new` for the connection dialog, `--drawer` for the drawer), selects the
   first tab it opened and comes to the front; with no arguments it only comes
   to the front. The
-  taskbar jump list (AppUserModelID `shh.ssh`) holds `Saved Sessions`
+  taskbar jump list (AppUserModelID `shh.ssh.<hash of the exe's path>`, so each
+  exe file has its own list; `shh.ssh.test` with `SSH_INSTANCE_NAME`) holds `Saved Sessions`
   (`--drawer`), `Quick Connect` (`--new`) and the five latest connected saved
   sessions, newest first, each with its quoted name as the argument; a
   session the user removes stays out until it is connected again.

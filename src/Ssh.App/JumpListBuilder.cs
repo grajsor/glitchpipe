@@ -10,7 +10,21 @@ namespace Ssh.App;
 /// </summary>
 public static class JumpListBuilder
 {
-    public const string AppId = "shh.ssh";
+    /// <summary>The running app's taskbar ID.</summary>
+    public static string AppId => AppIdFor(
+        Environment.GetEnvironmentVariable(SingleInstance.NameVariable),
+        Environment.ProcessPath ?? "ssh");
+
+    /// <summary>
+    /// Windows keeps one jump list per taskbar ID, and every start rewrites
+    /// it. Each exe file has its own ID, so a test build never takes over the
+    /// stable build's list. Named instances (tests) share one ID: a list file
+    /// per test run would pile up in the user's profile.
+    /// </summary>
+    public static string AppIdFor(string? instanceName, string exePath) =>
+        string.IsNullOrWhiteSpace(instanceName)
+            ? "shh.ssh." + SingleInstance.NameForExe(exePath)
+            : "shh.ssh.test";
     public const string RecentCategory = "Recent";
 
     public static JumpList Build(RecentSessions recent, IReadOnlyList<SavedSession> all, string applicationPath)
