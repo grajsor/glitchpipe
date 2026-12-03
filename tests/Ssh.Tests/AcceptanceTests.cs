@@ -7593,6 +7593,49 @@ public sealed partial class AcceptanceTests
     }
 
     /// <summary>Selects a drawer row the way a click does, and gives the tree the keyboard.</summary>
+    /// <summary>
+    /// Alt+Up/Down moves a folder among the folders too (the user found the
+    /// drawer's keyboard moves dead with a real keyboard, 2026-12-03), and the
+    /// folder order is kept in the file.
+    /// </summary>
+    [TestMethod]
+    public async Task Alt_up_and_down_move_a_folder()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = ThreeFolders,
+            sessions = new object[]
+            {
+                new { name = "s1", folder = "one", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+                new { name = "s2", folder = "two", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+                new { name = "s3", folder = "three", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await app.ShowDrawerAsync();
+        await AppDriver.WaitAsync(() => app.DrawerFolderRow("three") is not null, Short, "the three folder");
+        AutomationElement three = app.DrawerFolderRow("three")!;
+        ((SelectionItemPattern)three.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        three.SetFocus();
+        await app.ChordAsync(0x26, alt: true, until: () => true);
+        await AppDriver.WaitAsync(() => SavedFolders(app) == "one,three,two", Short, "three one place up");
+        await app.ChordAsync(0x26, alt: true, until: () => true);
+        await AppDriver.WaitAsync(() => SavedFolders(app) == "three,one,two", Short, "three at the top");
+        await app.ChordAsync(0x28, alt: true, until: () => true);
+        await AppDriver.WaitAsync(() => SavedFolders(app) == "one,three,two", Short, "three one place down");
+    }
+
+    private static readonly string[] ThreeFolders = ["one", "two", "three"];
+
+    /// <summary>The folders in the saved file's order.</summary>
+    private static string SavedFolders(AppDriver app)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
+        return string.Join(',', document.RootElement.GetProperty("folders").EnumerateArray().Select(folder => folder.GetString()));
+    }
+
     private static void SelectDrawerRow(AppDriver app, string name)
     {
         AutomationElement row = app.DrawerSessionRow(name)

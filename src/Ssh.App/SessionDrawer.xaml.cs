@@ -214,10 +214,15 @@ public partial class SessionDrawer : UserControl
         }
 
         bool folder = row.Kind == SessionTreeRowKind.Folder;
-        if (Keyboard.Modifiers == ModifierKeys.Alt && e.Key is Key.Up or Key.Down)
+
+        // With Alt held, Windows sends the arrow as a system key: WPF reports
+        // Key.System and the arrow in SystemKey (the user's keyboard,
+        // 2026-12-03; the posted test chord had hidden it).
+        Key pressed = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (Keyboard.Modifiers == ModifierKeys.Alt && pressed is Key.Up or Key.Down)
         {
             e.Handled = true;
-            MoveRowByKey(row, e.Key == Key.Up ? -1 : 1);
+            MoveRowByKey(row, pressed == Key.Up ? -1 : 1);
             return;
         }
 
