@@ -5250,6 +5250,11 @@ public sealed partial class AcceptanceTests
     public async Task Closing_tabs_on_dead_connections_stays_responsive()
     {
         await using var relay = new TcpRelay(2222);
+        // The relay's port is a new host to the app: trust the fixture's key
+        // there, as a person would have (since login-prompts stage 2 an unknown
+        // key is asked in the terminal, which this test does not answer).
+        string[] hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ');
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), $"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
         await using AppDriver app = await StartAsync();
 
         for (int i = 0; i < 3; i++)

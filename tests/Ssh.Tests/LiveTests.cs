@@ -1669,15 +1669,22 @@ public sealed class LiveTests
 
         Assert.AreEqual(2, method.Attempts);
         Assert.IsFalse(method.Cancelled);
+        // Other tests share the fixture's log (the gate runs them alongside), so
+        // the lines are grouped by the client's port: one connection must have
+        // exactly one refused and one accepted password.
         string log = FixtureHost.ReadLog("modern.log")[logOffset..];
-        Assert.AreEqual(
-            1,
-            log.Split('\n').Count(line => line.Contains("Failed password for sshtest", StringComparison.Ordinal)),
-            log);
-        Assert.AreEqual(
-            1,
-            log.Split('\n').Count(line => line.Contains("Accepted password for sshtest", StringComparison.Ordinal)),
-            log);
+        var connections = log.Split('\n')
+            .Select(line => System.Text.RegularExpressions.Regex.Match(
+                line, @"(Failed|Accepted) password for sshtest from \S+ port (\d+)"))
+            .Where(match => match.Success)
+            .GroupBy(match => match.Groups[2].Value)
+            .Select(group => (
+                Failed: group.Count(match => match.Groups[1].Value == "Failed"),
+                Accepted: group.Count(match => match.Groups[1].Value == "Accepted")))
+            .ToList();
+        Assert.IsTrue(
+            connections.Any(connection => connection is { Failed: 1, Accepted: 1 }),
+            $"one connection with one refused and one accepted password:\n{log}");
     }
 
     [TestMethod]
