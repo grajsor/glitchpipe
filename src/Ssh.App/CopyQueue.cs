@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.IO;
-using System.Net.Sockets;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 using Renci.SshNet.Sftp;
@@ -77,6 +76,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
     private long _confirmed;
     private DateTime _lastReport;
     private Stopwatch _fileWatch = Stopwatch.StartNew();
+    private SynchronizationContext? _caller;
 
     public bool IsRunning
     {
@@ -112,6 +112,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
 
             _running = true;
             _stopped = false;
+            _caller = SynchronizationContext.Current;
         }
 
         _ = Task.Run(RunAsync);
@@ -156,16 +157,9 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
                     break;
                 }
 
-                try
+                if (!await CopyEntryAsync(item, state).ConfigureAwait(false))
                 {
-                    await CopyAsync(item, state).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is SshException or SshConnectionException or SocketException or
-                    ObjectDisposedException or InvalidOperationException or IOException or UnauthorizedAccessException or
-                    NotSupportedException)
-                {
-                    state.Failed.Add(new CopyProblem(item.Entry.Name, OneLine(ex.Message)));
-                    DropChannel();
+                    break;
                 }
             }
         }
@@ -184,48 +178,144 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
         }
     }
 
-    private async Task CopyAsync(CopyItem item, RunState state)
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "CA1031:Do not catch general exception types",
+        Justification = "Every exception is one file's failure; the rest of its folder goes on (PLAN.md 7.1).")]
+    private async Task<bool> CopyEntryAsync(CopyItem item, RunState state)
     {
-        if (item.Direction == CopyDirection.ToHere)
+        try
         {
-            string remotePath = server.Join(item.FromFolder, item.Entry.Name);
-            FileEntry entry = item.Entry;
-            if (entry.Kind == FileKind.Link)
+            if (item.Direction == CopyDirection.ToHere)
             {
-                if (await IsRemoteLinkToFolderAsync(remotePath).ConfigureAwait(false))
-                {
-                    state.Skipped.Add(new CopyProblem(entry.Name, "a link to a folder"));
-                    return;
-                }
-
-                entry = entry with { Kind = FileKind.File };
+                await CopyToHereAsync(item, state).ConfigureAwait(false);
+            }
+            else
+            {
+                await CopyToServerAsync(item, state).ConfigureAwait(false);
             }
 
-            await CopyRemoteAsync(remotePath, entry, item.ToFolder, state).ConfigureAwait(false);
-            return;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            state.Failed.Add(new CopyProblem(item.Entry.Name, OneLine(ex.Message)));
+            DropChannel();
+            return !IsGone(ex);
+        }
+    }
+
+    private async Task CopyToHereAsync(CopyItem item, RunState state)
+    {
+        string remotePath = server.Join(item.FromFolder, item.Entry.Name);
+        FileEntry entry = item.Entry;
+        if (entry.Kind == FileKind.Link)
+        {
+            if (await ResolveRemoteLinkAsync(remotePath, entry, state).ConfigureAwait(false) is not { } resolved)
+            {
+                return;
+            }
+
+            entry = resolved.Entry;
+            remotePath = resolved.Path;
         }
 
+        await CopyRemoteAsync(remotePath, entry, item.ToFolder, state).ConfigureAwait(false);
+    }
+
+    private async Task CopyToServerAsync(CopyItem item, RunState state)
+    {
         string localPath = Path.Combine(item.FromFolder, item.Entry.Name);
-        FileEntry local = item.Entry;
-        if (local.Kind == FileKind.Link)
+        FileEntry entry = item.Entry;
+        if (entry.Kind == FileKind.Link)
         {
             FileSystemInfo info = new FileInfo(localPath);
             if (info.ResolveLinkTarget(returnFinalTarget: true) is DirectoryInfo)
             {
-                state.Skipped.Add(new CopyProblem(local.Name, "a link to a folder"));
+                state.Skipped.Add(new CopyProblem(entry.Name, "a link to a folder"));
                 return;
             }
 
-            local = local with { Kind = FileKind.File };
+            if (info.ResolveLinkTarget(returnFinalTarget: true) is FileInfo target)
+            {
+                entry = entry with { Kind = FileKind.File, Size = target.Length, Changed = target.LastWriteTimeUtc };
+                localPath = target.FullName;
+            }
+            else
+            {
+                state.Skipped.Add(new CopyProblem(entry.Name, "not a file"));
+                return;
+            }
         }
 
-        await CopyLocalAsync(localPath, local, item.ToFolder, state).ConfigureAwait(false);
+        await CopyLocalAsync(localPath, entry, item.ToFolder, state).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A selected link: its target's kind, size and time. A link to a folder, or
+    /// to anything that is not a regular file, is skipped instead of followed.
+    /// </summary>
+    private async Task<(FileEntry Entry, string Path)?> ResolveRemoteLinkAsync(string remotePath, FileEntry link, RunState state)
+    {
+        string target;
+        try
+        {
+            target = await server.ResolveAsync(remotePath, string.Empty).ConfigureAwait(false);
+        }
+        catch (SftpPathNotFoundException)
+        {
+            state.Skipped.Add(new CopyProblem(link.Name, "not a file"));
+            return null;
+        }
+
+        SftpFileAttributes attributes;
+        try
+        {
+            attributes = await Channel().GetAttributesAsync(target, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (SftpPathNotFoundException)
+        {
+            state.Skipped.Add(new CopyProblem(link.Name, "not a file"));
+            return null;
+        }
+
+        if (attributes.IsDirectory)
+        {
+            state.Skipped.Add(new CopyProblem(link.Name, "a link to a folder"));
+            return null;
+        }
+
+        if (!attributes.IsRegularFile)
+        {
+            state.Skipped.Add(new CopyProblem(link.Name, "not a file"));
+            return null;
+        }
+
+        return (link with
+        {
+            Kind = FileKind.File,
+            Size = (long)attributes.Size,
+            Changed = attributes.LastWriteTimeUtc,
+        }, target);
     }
 
     private async Task CopyRemoteAsync(string remotePath, FileEntry entry, string toFolder, RunState state)
     {
         if (entry.Kind == FileKind.Folder)
         {
+            // A folder's name is checked before it is joined to a path here: a
+            // server name such as "..\..\x" or "C:\x" must not leave the target.
+            if (FileNames.WindowsProblem(entry.Name) is { } folderProblem)
+            {
+                state.Skipped.Add(new CopyProblem(entry.Name, folderProblem));
+                return;
+            }
+
+            if (_stopped)
+            {
+                return;
+            }
+
             string target = Path.Combine(toFolder, entry.Name);
             if (File.Exists(target))
             {
@@ -236,13 +326,21 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
             Directory.CreateDirectory(target);
             foreach (FileEntry child in await server.ListAsync(remotePath).ConfigureAwait(false))
             {
+                if (_stopped)
+                {
+                    return;
+                }
+
                 if (child.Kind == FileKind.Link)
                 {
                     state.Skipped.Add(new CopyProblem(child.Name, "a link"));
                     continue;
                 }
 
-                await CopyRemoteAsync(server.Join(remotePath, child.Name), child, target, state).ConfigureAwait(false);
+                if (!await CopyEntryAsync(new CopyItem(CopyDirection.ToHere, remotePath, child, target), state).ConfigureAwait(false))
+                {
+                    return;
+                }
             }
 
             return;
@@ -257,6 +355,11 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
         if (FileNames.WindowsProblem(entry.Name) is { } problem)
         {
             state.Skipped.Add(new CopyProblem(entry.Name, problem));
+            return;
+        }
+
+        if (_stopped)
+        {
             return;
         }
 
@@ -301,7 +404,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
         }
 
         File.SetLastWriteTimeUtc(part, entry.Changed);
-        if (File.Exists(destination))
+        if (File.Exists(destination) || Directory.Exists(destination))
         {
             DeleteLocal(part);
             state.Skipped.Add(new CopyProblem(entry.Name, "already there"));
@@ -316,10 +419,16 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
     {
         if (entry.Kind == FileKind.Folder)
         {
-            string target = server.Join(toFolder, entry.Name);
-            if (await RemoteExistsAsync(target).ConfigureAwait(false))
+            if (_stopped)
             {
-                if (!await IsRemoteFolderAsync(target).ConfigureAwait(false))
+                return;
+            }
+
+            string target = server.Join(toFolder, entry.Name);
+            SftpFileAttributes? existing = await RemoteAttributesAsync(target).ConfigureAwait(false);
+            if (existing is not null)
+            {
+                if (!existing.IsDirectory)
                 {
                     state.Skipped.Add(new CopyProblem(entry.Name, "already there"));
                     return;
@@ -327,38 +436,50 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
             }
             else
             {
+                if (_stopped)
+                {
+                    return;
+                }
+
                 Channel().CreateDirectory(target);
             }
 
             foreach (FileEntry child in await here.ListAsync(localPath).ConfigureAwait(false))
             {
+                if (_stopped)
+                {
+                    return;
+                }
+
                 if (child.Kind == FileKind.Link)
                 {
                     state.Skipped.Add(new CopyProblem(child.Name, "a link"));
                     continue;
                 }
 
-                await CopyLocalAsync(Path.Combine(localPath, child.Name), child, target, state).ConfigureAwait(false);
+                if (!await CopyEntryAsync(new CopyItem(CopyDirection.ToServer, localPath, child, target), state).ConfigureAwait(false))
+                {
+                    return;
+                }
             }
 
             return;
         }
 
-        if (FileNames.WindowsProblem(entry.Name) is { } problem)
+        if (_stopped)
         {
-            state.Skipped.Add(new CopyProblem(entry.Name, problem));
             return;
         }
 
         string destination = server.Join(toFolder, entry.Name);
-        if (await RemoteExistsAsync(destination).ConfigureAwait(false))
+        if (await RemoteAttributesAsync(destination).ConfigureAwait(false) is not null)
         {
             state.Skipped.Add(new CopyProblem(entry.Name, "already there"));
             return;
         }
 
         string part = destination + ".shh-part";
-        await DeleteRemoteAsync(part).ConfigureAwait(false);
+        await DeleteRemoteFileAsync(part).ConfigureAwait(false);
         long total = entry.Size;
         _confirmed = 0;
         _fileWatch = Stopwatch.StartNew();
@@ -369,11 +490,18 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
             () => Interlocked.Read(ref _confirmed),
             () => _stopped,
             _confirmedSignal);
-        var progress = new Progress<UploadFileProgressReport>(report =>
+        var progress = new ConfirmingProgress(report =>
         {
-            Interlocked.Exchange(ref _confirmed, (long)report.TotalBytesUploaded);
+            long uploaded = (long)report.TotalBytesUploaded;
+            long previous = Interlocked.Read(ref _confirmed);
+            if (uploaded <= previous)
+            {
+                return;
+            }
+
+            Interlocked.Exchange(ref _confirmed, uploaded);
             _confirmedSignal.Release();
-            Report(entry.Name, toFolder, (long)report.TotalBytesUploaded, total);
+            Report(entry.Name, toFolder, uploaded, total);
         });
         try
         {
@@ -381,19 +509,19 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
         }
         catch
         {
-            await DeleteRemoteAsync(part).ConfigureAwait(false);
+            await DeleteRemoteFileAsync(part).ConfigureAwait(false);
             throw;
         }
         if (_stopped)
         {
-            await DeleteRemoteAsync(part).ConfigureAwait(false);
+            await DeleteRemoteFileAsync(part).ConfigureAwait(false);
             return;
         }
 
         Channel().SetLastWriteTimeUtc(part, entry.Changed);
-        if (await RemoteExistsAsync(destination).ConfigureAwait(false))
+        if (await RemoteAttributesAsync(destination).ConfigureAwait(false) is not null)
         {
-            await DeleteRemoteAsync(part).ConfigureAwait(false);
+            await DeleteRemoteFileAsync(part).ConfigureAwait(false);
             state.Skipped.Add(new CopyProblem(entry.Name, "already there"));
             return;
         }
@@ -447,67 +575,43 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
         }
     }
 
-    private async Task<bool> RemoteExistsAsync(string path) =>
-        await RemoteEntryAsync(path).ConfigureAwait(false) is not null;
-
     /// <summary>
-    /// The folder's own entry for a name, from the listing: unlike
-    /// <see cref="SftpClient.Exists"/> it never resolves a symbolic link in the
-    /// last part, so a planted <c>.shh-part</c> link can be deleted as a link.
+    /// One name's attributes, or null when it is not there. It asks for the one
+    /// name: listing the whole folder for every file was round 1's cost.
     /// </summary>
-    private async Task<ISftpFile?> RemoteEntryAsync(string path)
-    {
-        int slash = path.LastIndexOf('/');
-        string parent = slash <= 0 ? "/" : path[..slash];
-        string name = path[(slash + 1)..];
-        await foreach (ISftpFile file in Channel().ListDirectoryAsync(parent, CancellationToken.None).ConfigureAwait(false))
-        {
-            if (file.Name == name)
-            {
-                return file;
-            }
-        }
-
-        return null;
-    }
-
-    private async Task<bool> IsRemoteFolderAsync(string path) =>
-        await RemoteEntryAsync(path).ConfigureAwait(false) is { IsDirectory: true };
-
-    private async Task<bool> IsRemoteLinkToFolderAsync(string path)
+    private async Task<SftpFileAttributes?> RemoteAttributesAsync(string path)
     {
         try
         {
-            await foreach (ISftpFile file in Channel().ListDirectoryAsync(path, CancellationToken.None).ConfigureAwait(false))
-            {
-                _ = file;
-                break;
-            }
-
-            return true;
+            return await Channel().GetAttributesAsync(path, CancellationToken.None).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is SshException or SshConnectionException or IOException or InvalidOperationException)
+        catch (SftpPathNotFoundException)
         {
-            return false;
+            return null;
         }
     }
 
-    private async Task DeleteRemoteAsync(string path)
+    /// <summary>Removes a part as the path it is: a planted link goes, its target stays.</summary>
+    private async Task DeleteRemoteFileAsync(string path)
     {
-        ISftpFile? entry = await RemoteEntryAsync(path).ConfigureAwait(false);
-        if (entry is null)
-        {
-            return;
-        }
-
         try
         {
-            entry.Delete();
+            await Channel().DeleteFileAsync(path, CancellationToken.None).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is SshException or SshConnectionException or IOException or InvalidOperationException)
+        catch (SftpPathNotFoundException)
         {
-            // A part that cannot be deleted is not the copy's failure.
+            // Nothing to remove.
         }
+    }
+
+    /// <summary>The connection itself is gone: nothing more can be copied on it.</summary>
+    private bool IsGone(Exception ex) =>
+        ex is SshConnectionException or ObjectDisposedException || !server.IsConnected;
+
+    /// <summary>Reports on the upload's own thread, in order, not on the thread pool.</summary>
+    private sealed class ConfirmingProgress(Action<UploadFileProgressReport> report) : IProgress<UploadFileProgressReport>
+    {
+        public void Report(UploadFileProgressReport value) => report(value);
     }
 
     private static void DeleteLocal(string path)
@@ -539,7 +643,15 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server) : IDisposable
 
         _lastReport = now;
         double seconds = _fileWatch.Elapsed.TotalSeconds;
-        Progressed?.Invoke(new CopyProgress(name, toFolder, done, total, seconds > 0 ? done / seconds : 0));
+        var progress = new CopyProgress(name, toFolder, done, total, seconds > 0 ? done / seconds : 0);
+        if (_caller is { } caller)
+        {
+            caller.Post(_ => Progressed?.Invoke(progress), null);
+        }
+        else
+        {
+            Progressed?.Invoke(progress);
+        }
     }
 
     private static string OneLine(string message)

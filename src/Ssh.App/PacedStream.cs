@@ -40,6 +40,7 @@ public sealed class PacedStream(
 
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
+        bool waited = false;
         while (!stopped())
         {
             if (_read - confirmed() < limit())
@@ -47,9 +48,20 @@ public sealed class PacedStream(
                 break;
             }
 
-            // A write the server refused never confirms; one block through lets
-            // the library see the error instead of waiting for ever.
-            _ = await confirmedSignal.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
+            if (waited)
+            {
+                // 2 s without a confirmation: one block goes through, so the
+                // library sees a refused write (a full disk) instead of waiting
+                // for ever.
+                break;
+            }
+
+            waited = true;
+            if (await confirmedSignal.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false))
+            {
+                // A confirmation came; the limit decides again.
+                waited = false;
+            }
         }
 
         if (stopped())

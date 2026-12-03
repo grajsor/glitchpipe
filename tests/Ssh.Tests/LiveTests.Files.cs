@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Renci.SshNet;
+using Renci.SshNet.Common;
 using Ssh.App;
 using Session = Ssh.App.Session;
 
@@ -230,7 +231,7 @@ public sealed partial class LiveTests
     {
         RequireFixture();
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
-        RemoteRun($"mkdir -p '{remote}/sub' && printf hello > '{remote}/ok.txt' && printf x > '{remote}/bad:name' && printf y > '{remote}/back\\slash' && ln -s sub '{remote}/link' && mkfifo '{remote}/pipe'");
+        RemoteRun($"mkdir -p '{remote}/sub' && printf hello > '{remote}/ok.txt' && printf x > '{remote}/bad:name' && printf y > '{remote}/back\\slash' && ln -s sub '{remote}/link' && mkfifo '{remote}/pipe' && ln -s pipe '{remote}/pipe-link'");
         string target = Path.Combine(_directory, "target");
         Directory.CreateDirectory(target);
         File.WriteAllText(Path.Combine(target, "ok.txt"), "mine");
@@ -251,10 +252,11 @@ public sealed partial class LiveTests
                             new CopyItem(CopyDirection.ToHere, remote, new FileEntry("back\\slash", FileKind.File, 1, DateTime.UtcNow, false), target),
                             new CopyItem(CopyDirection.ToHere, remote, new FileEntry("link", FileKind.Link, 0, DateTime.UtcNow, false), target),
                             new CopyItem(CopyDirection.ToHere, remote, new FileEntry("pipe", FileKind.Other, 0, DateTime.UtcNow, false), target),
+                            new CopyItem(CopyDirection.ToHere, remote, new FileEntry("pipe-link", FileKind.Link, 0, DateTime.UtcNow, false), target),
                         ],
                         TimeSpan.FromSeconds(20));
                     Assert.AreEqual(0, report.Copied, report.Summary);
-                    Assert.AreEqual(5, report.Skipped.Count, report.Summary);
+                    Assert.AreEqual(6, report.Skipped.Count, report.Summary);
                     Assert.AreEqual("already there", report.Skipped.Single(problem => problem.Name == "ok.txt").Reason);
                     StringAssert.Contains(report.Skipped.Single(problem => problem.Name == "bad:name").Reason, "Windows cannot hold");
                     StringAssert.Contains(report.Skipped.Single(problem => problem.Name == "back\\slash").Reason, "Windows cannot hold");
@@ -446,6 +448,156 @@ public sealed partial class LiveTests
                     Assert.IsTrue(queue.IsRunning, "the copy was still running");
                     queue.Stop();
                     await finished.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_folder_cannot_leave_its_target()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        string target = Path.Combine(_directory, "target");
+        string escapedName = "..\\escaped";
+        string absoluteName = Path.Combine(_directory, "absolute");
+        RemoteRun($"mkdir -p '{remote}/pack' '{remote}/pack/{escapedName}' '{remote}/pack/{absoluteName}' && printf ok > '{remote}/pack/ok.txt' && printf in > '{remote}/pack/{escapedName}/in.txt' && printf abs > '{remote}/pack/{absoluteName}/f.txt'");
+        Directory.CreateDirectory(target);
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    CopyReport report = await RunCopyAsync(
+                        queue,
+                        [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("pack", FileKind.Folder, 0, DateTime.UtcNow, false), target)],
+                        TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, report.Copied, report.Summary);
+                    Assert.AreEqual("ok", File.ReadAllText(Path.Combine(target, "pack", "ok.txt")), "the good file is there");
+                    string[] skipped = report.Skipped.Select(problem => problem.Name).Order(StringComparer.Ordinal).ToArray();
+                    Assert.AreEqual(
+                        string.Join("|", new[] { escapedName, absoluteName }.Order(StringComparer.Ordinal)),
+                        string.Join("|", skipped),
+                        report.Summary);
+                    Assert.IsTrue(report.Skipped.All(problem => problem.Reason.Contains("Windows cannot hold", StringComparison.Ordinal)), report.Summary);
+                    Assert.IsFalse(Directory.Exists(Path.Combine(_directory, "escaped")), "nothing outside the target");
+                    Assert.IsFalse(Directory.Exists(Path.Combine(target, "escaped")), "no escaped folder in the target");
+                    Assert.IsFalse(Directory.Exists(absoluteName), "no absolute folder");
+
+                    var alone = new CopyQueue(new LocalFiles(), files);
+                    CopyReport one = await RunCopyAsync(
+                        alone,
+                        [new CopyItem(CopyDirection.ToHere, $"{remote}/pack", new FileEntry(escapedName, FileKind.Folder, 0, DateTime.UtcNow, false), target)],
+                        TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(0, one.Copied, one.Summary);
+                    Assert.AreEqual(1, one.Skipped.Count, one.Summary);
+                    Assert.AreEqual(escapedName, one.Skipped[0].Name);
+                    Assert.IsFalse(Directory.Exists(Path.Combine(_directory, "escaped")), "the folder copied by itself stays out too");
+                    Assert.IsFalse(Directory.Exists(Path.Combine(target, "escaped")), "neither in the target");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_full_disk_ends_the_copy()
+    {
+        RequireFixture();
+        using var key = new PrivateKeyFile(KeyPath("client_ed25519"));
+        using var ssh = new SshClient(TestHost, ModernPort, PasswordUser, key);
+        ssh.Connect();
+        using SftpClient files = ssh.OpenSftpClient();
+        files.LiteralPaths = true;
+        using var source = new MemoryStream(new byte[8 * 1024 * 1024]);
+        long confirmed = 0;
+        bool stopped = false;
+        using var signal = new SemaphoreSlim(0);
+        using var paced = new PacedStream(source, () => 64 * 1024, () => confirmed, () => stopped, signal);
+        var watch = Stopwatch.StartNew();
+        Task upload = files.UploadFileAsync(paced, "/dev/full", canOverride: true);
+        await Assert.ThrowsAsync<SshException>(async () => await upload.WaitAsync(TimeSpan.FromSeconds(20)));
+        Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(20), $"the refused write ended the copy in {watch.Elapsed.TotalSeconds:0.0} s");
+    }
+
+    [TestMethod]
+    public async Task One_failure_does_not_end_the_folder()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}/pack' && printf a > '{remote}/pack/a.txt' && printf b > '{remote}/pack/b.txt' && chmod 000 '{remote}/pack/b.txt' && printf c > '{remote}/pack/c.txt'");
+        string target = Path.Combine(_directory, "target");
+        Directory.CreateDirectory(target);
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    CopyReport report = await RunCopyAsync(
+                        queue,
+                        [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("pack", FileKind.Folder, 0, DateTime.UtcNow, false), target)],
+                        TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(2, report.Copied, report.Summary);
+                    Assert.AreEqual(1, report.Failed.Count, report.Summary);
+                    Assert.AreEqual("b.txt", report.Failed[0].Name, report.Summary);
+                    Assert.AreEqual("a", File.ReadAllText(Path.Combine(target, "pack", "a.txt")), "the file before the failure");
+                    Assert.AreEqual("c", File.ReadAllText(Path.Combine(target, "pack", "c.txt")), "the file after it");
+                    Assert.IsFalse(File.Exists(Path.Combine(target, "pack", "b.txt")), "the refused file is not there");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"chmod 644 '{remote}/pack/b.txt'; rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_stopped_folder_opens_nothing_more()
+    {
+        RequireFixture();
+        await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        string makePack = $"mkdir -p '{remote}/pack' && for i in $(seq 1 200); do head -c 102400 /dev/zero > \"{remote}/pack/f$i.bin\"; done";
+        RemoteRun(makePack);
+        string target = Path.Combine(_directory, "target");
+        Directory.CreateDirectory(target);
+        try
+        {
+            string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+            (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts);
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Progressed += _ => started.TrySetResult();
+                    var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Finished += report => finished.TrySetResult(report);
+                    queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("pack", FileKind.Folder, 0, DateTime.UtcNow, false), target)]);
+                    await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                    queue.Stop();
+                    CopyReport report = await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    Assert.IsTrue(report.Stopped, report.Summary);
+                    Assert.AreEqual(0, Directory.GetFiles(target, "*.shh-part", SearchOption.AllDirectories).Length, "no part is left here");
                 }
             }
         }
