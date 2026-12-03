@@ -1409,8 +1409,15 @@ defaults.
   is only for a truly empty tab. `+` opens the launcher or the dialog; a tab is made only by Connect; × or middle-click closes one; the pill menu has
   `Close Tab` and `Duplicate Tab` (the same target, auth, key and terminal;
   the original's unlocked key and typed password are reused from memory, never
-  written, so the copy does not ask, and a copy still holds its own so a copy
-  of a copy works; RDP asks again). **The tab menu** is one menu,
+  written, so the copy does not ask; RDP asks again). **On a connected SSH
+  tab, Duplicate opens a second shell on the same connection** (no login, no
+  jump host crossed again): its status says `shared with <first title>` and
+  the first's `shared with N more`; its `Forwards…` is disabled (`forwards
+  belong to <first title>`); closing the first keeps the connection while any
+  tab on it lives, a lost connection ends every tab on it, and a server that
+  refuses another shell (`SSH_MAX_SHARED_SHELLS` forces it) makes the copy
+  connect anew with `new connection: …`. An unconnected SSH tab and every RDP
+  tab keep the old Duplicate. **The tab menu** is one menu,
   not one per pill (spec 5): `▾` left of the strip opens it for the active tab,
   and a pill's right-click or menu key opens the same menu for that pill's tab
   (whether or not it is active). It has Copy (a selection), Paste (connected),

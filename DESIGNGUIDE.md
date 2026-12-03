@@ -285,7 +285,8 @@ Use these values, or sums of them: `2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 24`.
   difference is the content area's top margin).
 - The content area sits below the header with `8,6,8,6`.
 - The status line is a **20 px** row with a **3 px** top margin, inside each
-  tab's surface.
+  tab's surface. A shared tab's status adds ` · shared with <first tab's
+  title>`; the first tab's adds ` · shared with N more`.
 
 ### Radii
 
