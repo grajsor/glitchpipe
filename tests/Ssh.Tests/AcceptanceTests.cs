@@ -9326,6 +9326,41 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("rdp", app.ComboSelection("ProtocolCombo"));
     }
 
+    /// <summary>
+    /// The user's case (2026-12-03): the jump host logs in but will not open
+    /// the way on (a Synology with AllowTcpForwarding off said "administratively
+    /// prohibited"). The RDP control only sees its connection close and says
+    /// "can't connect to the remote computer"; the tab says what the jump host
+    /// said instead. Here the jump host refuses because nothing listens on the
+    /// target port it is asked for (reason "connect failed"); the path that
+    /// reports it is the same.
+    /// </summary>
+    [TestMethod]
+    public async Task An_rdp_tab_says_why_its_jump_host_refused_the_tunnel()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "keys"));
+        File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
+              { "name": "nowhere", "folder": "", "host": "127.0.0.1", "port": 1, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:1", Password);
+
+        await using AppDriver app = await StartAsync();
+        await OpenSavedSessionAsync(app, "nowhere");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("disconnected · ", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(60),
+            "the rdp tab ends");
+        StringAssert.StartsWith(
+            app.Text("StatusLine"),
+            "disconnected · jump host modern refused the tunnel to 127.0.0.1:1: connect failed",
+            "the jump host's own reason, not the control's generic message");
+    }
+
     [TestMethod]
     public async Task Rdp_through_an_ssh_session()
     {

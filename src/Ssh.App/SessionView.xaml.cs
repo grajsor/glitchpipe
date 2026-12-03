@@ -3488,6 +3488,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             end = new RdpEnd($"jump host {_rdpJumpName}: {tunnel.TunnelLostReason}", Failed: true);
         }
+        else if (end.Failed && _rdpTunnel is { } refusing && _rdpJumpName.Length > 0 &&
+                 refusing.TunnelRefusal is { Length: > 0 } refusal && _rdpSession is { } through)
+        {
+            // The jump host is up but would not open the way on (forwarding
+            // off, the target unreachable from it): say so, not the control's
+            // "can't connect to the remote computer" (2026-12-03, a Synology
+            // jump host with AllowTcpForwarding off).
+            end = new RdpEnd(
+                $"jump host {_rdpJumpName} refused the tunnel to {Session.DisplayHost(through.Host, through.Port)}: {refusal}",
+                Failed: true);
+        }
 
         _connected = false;
         _connecting = false;

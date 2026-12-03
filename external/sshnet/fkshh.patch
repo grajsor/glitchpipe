@@ -32,7 +32,7 @@ index 0000000..c450b2a
 +    }
 +}
 diff --git a/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs b/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
-index d14e027..67f0c01 100644
+index d14e027..50d0e32 100644
 --- a/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
 +++ b/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
 @@ -1,4 +1,5 @@
@@ -157,11 +157,23 @@ index d14e027..67f0c01 100644
              }
          }
  
-@@ -225,6 +266,7 @@ protected override void OnOpenConfirmation(uint remoteChannelNumber, uint initia
+@@ -225,6 +266,19 @@ protected override void OnOpenConfirmation(uint remoteChannelNumber, uint initia
  
          protected override void OnOpenFailure(uint reasonCode, string description, string language)
          {
-+            _openFailure = description;
++            // fkshh: the reason code says why, as OpenSSH prints it
++            // ("administratively prohibited: open failed").
++            var reason = reasonCode switch
++            {
++                1 => "administratively prohibited",
++                2 => "connect failed",
++                3 => "unknown channel type",
++                4 => "resource shortage",
++                _ => string.Empty,
++            };
++            _openFailure = reason.Length == 0
++                ? description
++                : string.IsNullOrEmpty(description) ? reason : reason + ": " + description;
              _ = _channelOpen.Set();
          }
  
@@ -1464,7 +1476,7 @@ index 0000000..58286ac
 +    }
 +}
 diff --git a/src/Renci.SshNet/Session.cs b/src/Renci.SshNet/Session.cs
-index ac548b2..b3b0ebd 100644
+index ac548b2..932ef7c 100644
 --- a/src/Renci.SshNet/Session.cs
 +++ b/src/Renci.SshNet/Session.cs
 @@ -402,6 +402,11 @@ public string ClientVersion
@@ -1714,14 +1726,14 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/version.json b/version.json
-index 47fd8a1..6a65e44 100644
+index 47fd8a1..a42c4ab 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.7",
++  "version": "2026.0.1-fkshh.8",
    "assemblyVersion": {
      "precision": "revision"
    },
