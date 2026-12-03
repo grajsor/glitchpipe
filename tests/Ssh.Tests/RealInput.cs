@@ -135,6 +135,24 @@ internal static class RealInput
         return Task.CompletedTask;
     }
 
+    /// <summary>Two clicks at a screen point in one batch (a header's empty part has no element).</summary>
+    public static Task DoubleClickAtAsync(Point point, IntPtr expectedForeground)
+    {
+        Check();
+        CheckForeground(expectedForeground);
+        try
+        {
+            MoveTo((int)Math.Round(point.X), (int)Math.Round(point.Y));
+            Send([Mouse(LeftDown), Mouse(LeftUp), Mouse(LeftDown), Mouse(LeftUp)]);
+        }
+        finally
+        {
+            Send([Mouse(LeftUp)]);
+        }
+
+        return Task.CompletedTask;
+    }
+
     public static Task DragAsync(AutomationElement from, Point to, IntPtr expectedForeground)
     {
         Check();

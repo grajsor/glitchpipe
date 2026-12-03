@@ -8448,6 +8448,84 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_real_fast_double_click_on_a_pills_close_only_asks()
+    {
+        RealInput.SkipUnlessAvailable();
+        object Session(string name) => new
+        {
+            name,
+            folder = "",
+            host = FixtureHost.Address,
+            port = 2222,
+            user = "sshtest",
+            auth = "key",
+            keyPath = Out("client_ed25519"),
+            terminal = "xterm-256color",
+        };
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new[] { Session("tab-one"), Session("tab-two"), Session("tab-three") },
+        }));
+        await using AppDriver app = await StartAsync(args: ["tab-one", "tab-two", "tab-three"]);
+        app.Resize(900, 520);
+        await AppDriver.WaitAsync(
+            () => app.Pills() is { Length: 3 } pills && pills.All(pill => pill.Current.ItemStatus is "on" or "off" or "off · new output"),
+            TimeSpan.FromSeconds(20),
+            "three connected tabs");
+        app.BringToFront();
+        RealInput.BringToForeground(app.MainWindowHandle);
+
+        string firstTitle = app.PillTitle(0);
+        await RealInput.DoubleClickAsync(app.CloseTabButtons()[0], app.MainWindowHandle);
+        Assert.AreEqual($"close {firstTitle}?", await app.WaitConfirmAsync(), "the close question");
+        await Task.Delay(500); // negative window: the second click must not confirm or close the tab
+        Assert.AreEqual(3, app.Pills().Length, "the second click did not close the tab");
+        Assert.IsTrue(app.IsShown("ConfirmText"), "the card is still up");
+        Assert.IsFalse(IsMaximized(app), "the second click did not maximize the window");
+
+        await Task.Delay((int)GetDoubleClickTime() + 100); // negative window: past the card's guard
+        await RealInput.ClickAsync(
+            app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "ConfirmCancelButton"))!,
+            app.MainWindowHandle);
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the card gone");
+        Assert.AreEqual(3, app.Pills().Length, "Cancel keeps the tabs");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_real_double_click_on_the_caption_maximizes_and_restores()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await StartAsync();
+        app.Resize(900, 520);
+        if (app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is not null)
+        {
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(
+                () => app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is null,
+                Short,
+                "the startup dialog closed");
+        }
+
+        app.BringToFront();
+        RealInput.BringToForeground(app.MainWindowHandle);
+        Rect plus = app.Find("NewTabButton")!.Current.BoundingRectangle;
+        var point = new Point(plus.Right + 100, plus.Top + (plus.Height / 2));
+        await RealInput.DoubleClickAtAsync(point, app.MainWindowHandle);
+        await AppDriver.WaitAsync(() => IsMaximized(app), Short, "the window maximized");
+        await RealInput.DoubleClickAtAsync(point, app.MainWindowHandle);
+        await AppDriver.WaitAsync(() => !IsMaximized(app), Short, "the window restored");
+    }
+
+    private static bool IsMaximized(AppDriver app) =>
+        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).Current.WindowVisualState == WindowVisualState.Maximized;
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
+
+    [TestMethod]
     public async Task Questions_wait_their_turn()
     {
         // Distinct titles: the two questions are otherwise the same text and
