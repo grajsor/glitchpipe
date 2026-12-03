@@ -134,8 +134,8 @@ public sealed partial class AcceptanceTests
             using var ready = new ManualResetEventSlim();
             _thread = new Thread(() =>
             {
-                // At the screen's left edge, where shh's centred window leaves its middle free to click.
-                var window = new Window { Title = "another app", Left = 0, Top = 300, Width = 500, Height = 300 };
+                // At the screen's right edge, clear of shh's centred window.
+                var window = new Window { Title = "another app", Left = SystemParameters.WorkArea.Right - 280, Top = 300, Width = 260, Height = 300 };
                 window.Show();
                 Handle = new WindowInteropHelper(window).Handle;
 
