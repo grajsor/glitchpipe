@@ -1,3 +1,4 @@
+using System.IO;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Renci.SshNet;
 using Ssh.App;
@@ -129,6 +130,241 @@ public sealed partial class LiveTests
             await first.DisposeAsync();
         }
     }
+
+    [TestMethod]
+    public async Task A_folder_copies_both_ways()
+    {
+        RequireFixture();
+        string source = Path.Combine(_directory, "source");
+        string backup = Path.Combine(_directory, "backup");
+        Directory.CreateDirectory(Path.Combine(source, "sub"));
+        Directory.CreateDirectory(backup);
+        File.WriteAllBytes(Path.Combine(source, "empty.bin"), []);
+        byte[] big = new byte[3 * 1024 * 1024];
+        Random.Shared.NextBytes(big);
+        File.WriteAllBytes(Path.Combine(source, "big.bin"), big);
+        File.WriteAllText(Path.Combine(source, "sub", "note.txt"), "note");
+        var changed = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            File.SetLastWriteTimeUtc(file, changed);
+        }
+
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}'");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var toServer = new CopyQueue(new LocalFiles(), files);
+                    CopyReport there = await RunCopyAsync(
+                        toServer,
+                        [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("source", FileKind.Folder, 0, changed, false), remote)],
+                        TimeSpan.FromSeconds(60));
+                    Assert.AreEqual(3, there.Copied, there.Summary);
+                    Assert.AreEqual(0, there.Failed.Count, there.Summary);
+                    Assert.AreEqual(string.Empty, RemoteRun($"find '{remote}/source' -name '*.shh-part'"), "no part on the server");
+
+                    var toHere = new CopyQueue(new LocalFiles(), files);
+                    CopyReport here = await RunCopyAsync(
+                        toHere,
+                        [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("source", FileKind.Folder, 0, changed, false), backup)],
+                        TimeSpan.FromSeconds(60));
+                    Assert.AreEqual(3, here.Copied, here.Summary);
+                    Assert.AreEqual(0, here.Failed.Count, here.Summary);
+
+                    Assert.AreEqual(Sha(Path.Combine(source, "big.bin")), Sha(Path.Combine(backup, "source", "big.bin")), "the bytes");
+                    Assert.AreEqual(0, new FileInfo(Path.Combine(backup, "source", "empty.bin")).Length);
+                    Assert.AreEqual("note", File.ReadAllText(Path.Combine(backup, "source", "sub", "note.txt")));
+                    Assert.AreEqual(0, Directory.GetFiles(backup, "*.shh-part", SearchOption.AllDirectories).Length, "no part here");
+                    TimeSpan localGap = (File.GetLastWriteTimeUtc(Path.Combine(backup, "source", "big.bin")) - changed).Duration();
+                    Assert.IsTrue(localGap <= TimeSpan.FromSeconds(2), $"the local changed time: {localGap}");
+                    long remoteChanged = long.Parse(RemoteRun($"stat -c %Y '{remote}/source/big.bin'").Trim(), System.Globalization.CultureInfo.InvariantCulture);
+                    long gap = Math.Abs(remoteChanged - new DateTimeOffset(changed).ToUnixTimeSeconds());
+                    Assert.IsTrue(gap <= 2, $"the server's changed time differs by {gap} s");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task Copying_skips_what_it_must()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}/sub' && printf hello > '{remote}/ok.txt' && printf x > '{remote}/bad:name' && printf y > '{remote}/back\\slash' && ln -s sub '{remote}/link' && mkfifo '{remote}/pipe'");
+        string target = Path.Combine(_directory, "target");
+        Directory.CreateDirectory(target);
+        File.WriteAllText(Path.Combine(target, "ok.txt"), "mine");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    CopyReport report = await RunCopyAsync(
+                        queue,
+                        [
+                            new CopyItem(CopyDirection.ToHere, remote, new FileEntry("ok.txt", FileKind.File, 5, DateTime.UtcNow, false), target),
+                            new CopyItem(CopyDirection.ToHere, remote, new FileEntry("bad:name", FileKind.File, 1, DateTime.UtcNow, false), target),
+                            new CopyItem(CopyDirection.ToHere, remote, new FileEntry("back\\slash", FileKind.File, 1, DateTime.UtcNow, false), target),
+                            new CopyItem(CopyDirection.ToHere, remote, new FileEntry("link", FileKind.Link, 0, DateTime.UtcNow, false), target),
+                            new CopyItem(CopyDirection.ToHere, remote, new FileEntry("pipe", FileKind.Other, 0, DateTime.UtcNow, false), target),
+                        ],
+                        TimeSpan.FromSeconds(20));
+                    Assert.AreEqual(0, report.Copied, report.Summary);
+                    Assert.AreEqual(5, report.Skipped.Count, report.Summary);
+                    Assert.AreEqual("already there", report.Skipped.Single(problem => problem.Name == "ok.txt").Reason);
+                    StringAssert.Contains(report.Skipped.Single(problem => problem.Name == "bad:name").Reason, "Windows cannot hold");
+                    StringAssert.Contains(report.Skipped.Single(problem => problem.Name == "back\\slash").Reason, "Windows cannot hold");
+                    Assert.AreEqual("a link to a folder", report.Skipped.Single(problem => problem.Name == "link").Reason);
+                    Assert.AreEqual("not a file", report.Skipped.Single(problem => problem.Name == "pipe").Reason);
+                    Assert.AreEqual("mine", File.ReadAllText(Path.Combine(target, "ok.txt")), "the existing file is untouched");
+                    Assert.AreEqual("ok.txt", string.Join(",", Directory.GetFiles(target, "*", SearchOption.AllDirectories).Select(Path.GetFileName).Order()), "no other file was made");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_planted_part_file_is_not_followed()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}' && printf safe > '{remote}/victim.txt' && ln -s victim.txt '{remote}/up.txt.shh-part'");
+        string local = Path.Combine(_directory, "local");
+        Directory.CreateDirectory(local);
+        File.WriteAllText(Path.Combine(local, "up.txt"), "hello");
+        try
+        {
+            Assert.AreEqual("safe", RemoteRun($"cat '{remote}/victim.txt'"), "the fixture made the victim");
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    CopyReport report = await RunCopyAsync(
+                        queue,
+                        [new CopyItem(CopyDirection.ToServer, local, new FileEntry("up.txt", FileKind.File, 5, DateTime.UtcNow, false), remote)],
+                        TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, report.Copied, report.Summary);
+                    Assert.AreEqual("safe", RemoteRun($"cat '{remote}/victim.txt'"), $"the link's target is untouched: {RemoteRun($"ls -l '{remote}'")}");
+                    Assert.AreEqual("hello", RemoteRun($"cat '{remote}/up.txt'"), "the copy is whole");
+                    Assert.AreEqual(string.Empty, RemoteRun($"find '{remote}' -name '*.shh-part'"));
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_cut_copy_leaves_no_whole_file()
+    {
+        RequireFixture();
+        await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}' && head -c 20000000 /dev/zero > '{remote}/big.bin'");
+        string target = Path.Combine(_directory, "target");
+        Directory.CreateDirectory(target);
+        try
+        {
+            string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+            (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts);
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Progressed += _ => started.TrySetResult();
+                    var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Finished += report => finished.TrySetResult(report);
+                    queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), target)]);
+                    await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                    relay.Drop();
+                    CopyReport report = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
+                    Assert.AreEqual(1, report.Failed.Count, report.Summary);
+                    Assert.AreEqual(string.Empty, string.Join(",", Directory.GetFiles(target, "*", SearchOption.AllDirectories).Select(Path.GetFileName)), "no whole file");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_stopped_copy_leaves_nothing()
+    {
+        RequireFixture();
+        await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}'");
+        string local = Path.Combine(_directory, "local");
+        Directory.CreateDirectory(local);
+        File.WriteAllBytes(Path.Combine(local, "big.bin"), new byte[20000000]);
+        try
+        {
+            string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+            (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts);
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Progressed += _ => started.TrySetResult();
+                    var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Finished += report => finished.TrySetResult(report);
+                    queue.Add([new CopyItem(CopyDirection.ToServer, local, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), remote)]);
+                    await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                    queue.Stop();
+                    CopyReport report = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
+                    Assert.IsTrue(report.Stopped, report.Summary);
+                    Assert.AreEqual(string.Empty, RemoteRun($"find '{remote}' -mindepth 1"), "the server folder is empty");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    private static async Task<CopyReport> RunCopyAsync(CopyQueue queue, IReadOnlyList<CopyItem> items, TimeSpan timeout)
+    {
+        var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+        queue.Finished += report => finished.TrySetResult(report);
+        queue.Add(items);
+        return await finished.Task.WaitAsync(timeout);
+    }
+
+    private static string Sha(string path) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
 
     /// <summary>Runs one command on the fixture as <c>sshtest</c>, through a client of its own.</summary>
     private static string RemoteRun(string command)

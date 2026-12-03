@@ -1,0 +1,80 @@
+using System.IO;
+
+namespace Ssh.App;
+
+/// <summary>
+/// The source of an upload, read no faster than the connection confirms
+/// (PLAN.md 7.1): bytes read minus bytes the server confirmed stay under the
+/// limit. After 2 s without a confirmation one block goes through, so a refused
+/// write shows its error. <see cref="CopyQueue.Stop"/> makes it return 0.
+/// </summary>
+public sealed class PacedStream(
+    Stream inner,
+    Func<int> limit,
+    Func<long> confirmed,
+    Func<bool> stopped,
+    SemaphoreSlim confirmedSignal) : Stream
+{
+    private long _read;
+
+    public override bool CanRead => true;
+
+    public override bool CanSeek => false;
+
+    public override bool CanWrite => false;
+
+    public override long Length => inner.Length;
+
+    public override long Position
+    {
+        get => inner.Position;
+        set => throw new NotSupportedException();
+    }
+
+    public override void Flush()
+    {
+    }
+
+    public override int Read(byte[] buffer, int offset, int count) =>
+        ReadAsync(buffer.AsMemory(offset, count), CancellationToken.None).AsTask().GetAwaiter().GetResult();
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        while (!stopped())
+        {
+            if (_read - confirmed() < limit())
+            {
+                break;
+            }
+
+            // A write the server refused never confirms; one block through lets
+            // the library see the error instead of waiting for ever.
+            _ = await confirmedSignal.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (stopped())
+        {
+            return 0;
+        }
+
+        int read = await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+        _read += read;
+        return read;
+    }
+
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+    public override void SetLength(long value) => throw new NotSupportedException();
+
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            inner.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+}
