@@ -8486,9 +8486,10 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(IsMaximized(app), "the second click did not maximize the window");
 
         await Task.Delay((int)GetDoubleClickTime() + 100); // negative window: past the card's guard
+        // The card is a popup of the app, so it, not the main window, has the foreground.
         await RealInput.ClickAsync(
             app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "ConfirmCancelButton"))!,
-            app.MainWindowHandle);
+            IntPtr.Zero);
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the card gone");
         Assert.AreEqual(3, app.Pills().Length, "Cancel keeps the tabs");
     }
