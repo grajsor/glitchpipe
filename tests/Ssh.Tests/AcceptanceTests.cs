@@ -8532,6 +8532,138 @@ public sealed partial class AcceptanceTests
     private static extern uint GetDoubleClickTime();
 
     [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task The_taskbar_jump_list_lists_recent_sessions_and_opens_one()
+    {
+        RealInput.SkipUnlessAvailable();
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        object Session(string name) => new
+        {
+            name,
+            folder = "",
+            host = FixtureHost.Address,
+            port = 2222,
+            user = "sshtest",
+            auth = "key",
+            keyPath = Out("client_ed25519"),
+            terminal = "xterm-256color",
+        };
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new[] { Session("alpha"), Session("beta") },
+        }));
+        var env = new Dictionary<string, string>
+        {
+            ["SSH_INSTANCE_NAME"] = string.Empty,
+            ["SSH_RECENT_SESSIONS"] = Path.Combine(_directory, "recent-sessions.json"),
+        };
+        await using AppDriver app = await StartAsync(env: env);
+        try
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer") || app.Find("NewTabButton") is not null, Short, "the launcher");
+            await app.OpenSavedAsync("alpha");
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "alpha connected");
+            await app.OpenSavedAsync("beta");
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "beta connected");
+
+            app.BringToFront();
+            RealInput.BringToForeground(app.MainWindowHandle);
+            AutomationElement taskbar = TaskbarButton(app)
+                ?? throw new AssertFailedException("no taskbar button for the app window");
+            HashSet<int> before = TopLevelHandles();
+            await RealInput.ClickAsync(taskbar, IntPtr.Zero, right: true);
+            AutomationElement jump = await WaitJumpListAsync(before, taskbar.Current.ProcessId);
+            Note($"jump list window: class '{jump.Current.ClassName}', name '{jump.Current.Name}'");
+
+            foreach (string name in new[] { "beta", "alpha", "Saved Sessions", "Quick Connect" })
+            {
+                Assert.IsNotNull(
+                    jump.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name)),
+                    $"the jump list shows {name}");
+            }
+
+            AutomationElement alphaItem = jump.FindFirst(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.NameProperty, "alpha"))
+                ?? throw new AssertFailedException("alpha in the jump list");
+            await RealInput.ClickAsync(alphaItem, IntPtr.Zero);
+            await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "the item opens in the running window");
+            await AppDriver.WaitAsync(
+                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "the opened alpha connects");
+            Assert.AreEqual(1, MainWindowCount(app), "one main window");
+            await RealInput.KeyAsync(0x1B); // Escape any jump list still open
+        }
+        finally
+        {
+            EndStrayApps(app);
+        }
+    }
+
+    /// <summary>The app's taskbar button: named after its window, or after the exe.</summary>
+    private static AutomationElement? TaskbarButton(AppDriver app)
+    {
+        string title = app.Window.Current.Name;
+        AutomationElement[] buttons =
+        [
+            .. AutomationElement.RootElement.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)).Cast<AutomationElement>(),
+        ];
+        return buttons.FirstOrDefault(button => button.Current.Name == title)
+            ?? buttons.FirstOrDefault(button => button.Current.Name.Contains("ssh", StringComparison.OrdinalIgnoreCase) &&
+                button.Current.ProcessId == Process.GetProcessesByName("explorer").FirstOrDefault()?.Id);
+    }
+
+    private static HashSet<int> TopLevelHandles() =>
+        [.. AutomationElement.RootElement.FindAll(TreeScope.Children, System.Windows.Automation.Condition.TrueCondition).Cast<AutomationElement>()
+            .Where(element => element.Current.NativeWindowHandle != 0)
+            .Select(element => element.Current.NativeWindowHandle)];
+
+    private static async Task<AutomationElement> WaitJumpListAsync(HashSet<int> before, int explorerPid)
+    {
+        AutomationElement? jump = null;
+        await AppDriver.WaitAsync(
+            () => (jump = AutomationElement.RootElement.FindAll(TreeScope.Children, System.Windows.Automation.Condition.TrueCondition).Cast<AutomationElement>()
+                .FirstOrDefault(element => element.Current.NativeWindowHandle != 0 &&
+                    !before.Contains(element.Current.NativeWindowHandle) &&
+                    element.Current.ProcessId == explorerPid)) is not null,
+            Short,
+            "the jump list window");
+        return jump!;
+    }
+
+    /// <summary>A failed handover can leave a second app from the test's exe; end it.</summary>
+    private static void EndStrayApps(AppDriver app)
+    {
+        string exe = Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_EXE") ?? string.Empty;
+        foreach (Process process in Process.GetProcessesByName("Ssh.App"))
+        {
+            try
+            {
+                if (process.Id != app.ProcessId &&
+                    string.Equals(process.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase))
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // The process ended or cannot be inspected; nothing to end.
+            }
+        }
+    }
+
+    [TestMethod]
     public async Task Questions_wait_their_turn()
     {
         // Distinct titles: the two questions are otherwise the same text and
