@@ -333,7 +333,7 @@ public sealed partial class LiveTests
                     queue.Progressed += _ => started.TrySetResult();
                     var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Finished += report => finished.TrySetResult(report);
-                    queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), target)]);
+                    _ = queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), target)]);
                     await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
                     relay.Drop();
                     CopyReport report = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
@@ -373,7 +373,7 @@ public sealed partial class LiveTests
                     queue.Progressed += _ => started.TrySetResult();
                     var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Finished += report => finished.TrySetResult(report);
-                    queue.Add([new CopyItem(CopyDirection.ToServer, local, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), remote)]);
+                    _ = queue.Add([new CopyItem(CopyDirection.ToServer, local, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), remote)]);
                     await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
                     queue.Stop();
                     CopyReport report = await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
@@ -428,7 +428,7 @@ public sealed partial class LiveTests
                     CopyItem item = direction == CopyDirection.ToHere
                         ? new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 6291456, DateTime.UtcNow, false), target)
                         : new CopyItem(CopyDirection.ToServer, local, new FileEntry("big.bin", FileKind.File, 6291456, DateTime.UtcNow, false), remote);
-                    queue.Add([item]);
+                    _ = queue.Add([item]);
                     await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
                     // The plan's window: from two seconds in, fifteen answers are timed.
@@ -592,7 +592,7 @@ public sealed partial class LiveTests
                     queue.Progressed += _ => started.TrySetResult();
                     var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
                     queue.Finished += report => finished.TrySetResult(report);
-                    queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("pack", FileKind.Folder, 0, DateTime.UtcNow, false), target)]);
+                    _ = queue.Add([new CopyItem(CopyDirection.ToHere, remote, new FileEntry("pack", FileKind.Folder, 0, DateTime.UtcNow, false), target)]);
                     await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
                     queue.Stop();
                     CopyReport report = await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -607,13 +607,194 @@ public sealed partial class LiveTests
         }
     }
 
-    private static async Task<CopyReport> RunCopyAsync(CopyQueue queue, IReadOnlyList<CopyItem> items, TimeSpan timeout)
+    [TestMethod]
+    public async Task A_stopped_queue_is_empty()
     {
-        var finished = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
-        queue.Finished += report => finished.TrySetResult(report);
-        queue.Add(items);
-        return await finished.Task.WaitAsync(timeout);
+        RequireFixture();
+        await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}'");
+        string local = Path.Combine(_directory, "local");
+        Directory.CreateDirectory(local);
+        File.WriteAllBytes(Path.Combine(local, "big1.bin"), new byte[20000000]);
+        File.WriteAllBytes(Path.Combine(local, "big2.bin"), new byte[20000000]);
+        File.WriteAllText(Path.Combine(local, "small.txt"), "small");
+        try
+        {
+            string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+            (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts);
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Progressed += _ => started.TrySetResult();
+                    Task<CopyReport> first = queue.Add(
+                    [
+                        new CopyItem(CopyDirection.ToServer, local, new FileEntry("big1.bin", FileKind.File, 20000000, DateTime.UtcNow, false), remote),
+                        new CopyItem(CopyDirection.ToServer, local, new FileEntry("big2.bin", FileKind.File, 20000000, DateTime.UtcNow, false), remote),
+                    ]);
+                    await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                    queue.Stop();
+                    CopyReport stopped = await first.WaitAsync(TimeSpan.FromSeconds(10));
+                    Assert.IsTrue(stopped.Stopped, stopped.Summary);
+
+                    CopyReport second = await queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, local, new FileEntry("small.txt", FileKind.File, 5, DateTime.UtcNow, false), remote)])
+                        .WaitAsync(TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, second.Copied, second.Summary);
+                    Assert.AreEqual("small.txt", RemoteRun($"ls -A '{remote}'").Trim(), "only the file added after the stop arrived");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
     }
+
+    [TestMethod]
+    public async Task Two_batches_have_their_own_reports()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}'");
+        string local = Path.Combine(_directory, "local");
+        Directory.CreateDirectory(local);
+        File.WriteAllText(Path.Combine(local, "one.txt"), "one");
+        File.WriteAllText(Path.Combine(local, "two.txt"), "two");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    var finished = new List<CopyReport>();
+                    var allDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Finished += report =>
+                    {
+                        lock (finished)
+                        {
+                            finished.Add(report);
+                        }
+
+                        allDone.TrySetResult();
+                    };
+                    Task<CopyReport> one = queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, local, new FileEntry("one.txt", FileKind.File, 3, DateTime.UtcNow, false), remote)]);
+                    Task<CopyReport> two = queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, local, new FileEntry("two.txt", FileKind.File, 3, DateTime.UtcNow, false), remote)]);
+                    CopyReport first = await one.WaitAsync(TimeSpan.FromSeconds(30));
+                    CopyReport second = await two.WaitAsync(TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, first.Copied, first.Summary);
+                    Assert.AreEqual(1, second.Copied, second.Summary);
+                    await allDone.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                    lock (finished)
+                    {
+                        Assert.AreEqual(1, finished.Count, "one finished for the whole queue");
+                        Assert.AreEqual(2, finished[0].Copied, finished[0].Summary);
+                    }
+
+                    Assert.AreEqual("one.txt,two.txt", RemoteRun($"ls -A '{remote}'").Trim().Replace("\n", ",", StringComparison.Ordinal), "both arrived");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_typed_copy_replaces()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        string local = Path.Combine(_directory, "local");
+        string target = Path.Combine(_directory, "target");
+        Directory.CreateDirectory(local);
+        Directory.CreateDirectory(target);
+        File.WriteAllText(Path.Combine(local, "up.txt"), "new");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    RemoteRun($"mkdir -p '{remote}' && printf old > '{remote}/up.txt' && chmod 640 '{remote}/up.txt'");
+                    CopyReport there = await queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, local, new FileEntry("up.txt", FileKind.File, 3, DateTime.UtcNow, false), remote, Overwrite: true)])
+                        .WaitAsync(TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, there.Copied, there.Summary);
+                    Assert.AreEqual("new", RemoteRun($"cat '{remote}/up.txt'").Trim(), "the new bytes are on the server");
+                    Assert.AreEqual("640", RemoteRun($"stat -c %a '{remote}/up.txt'").Trim(), "the server keeps the mode");
+
+                    RemoteRun($"printf old > '{remote}/up.txt'");
+                    File.WriteAllText(Path.Combine(target, "up.txt"), "mine");
+                    CopyReport here = await queue.Add(
+                        [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("up.txt", FileKind.File, 3, DateTime.UtcNow, false), target, Overwrite: true)])
+                        .WaitAsync(TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, here.Copied, here.Summary);
+                    Assert.AreEqual("old", File.ReadAllText(Path.Combine(target, "up.txt")), "the new bytes are here");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task Closing_a_queue_cleans_up()
+    {
+        RequireFixture();
+        await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}'");
+        string local = Path.Combine(_directory, "local");
+        Directory.CreateDirectory(local);
+        File.WriteAllBytes(Path.Combine(local, "big.bin"), new byte[20000000]);
+        try
+        {
+            string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+            (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts);
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Progressed += _ => started.TrySetResult();
+                    _ = queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, local, new FileEntry("big.bin", FileKind.File, 20000000, DateTime.UtcNow, false), remote)]);
+                    await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                    var watch = Stopwatch.StartNew();
+                    await queue.CloseAsync().WaitAsync(TimeSpan.FromSeconds(6));
+                    Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(6), $"the close took {watch.Elapsed.TotalSeconds:0.0} s");
+                    Assert.AreEqual(string.Empty, RemoteRun($"ls -A '{remote}'").Trim(), "the server folder is empty");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    private static async Task<CopyReport> RunCopyAsync(CopyQueue queue, IReadOnlyList<CopyItem> items, TimeSpan timeout) =>
+        await queue.Add(items).WaitAsync(timeout);
 
     private static string Sha(string path) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
 

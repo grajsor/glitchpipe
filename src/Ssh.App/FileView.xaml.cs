@@ -12,7 +12,7 @@ namespace Ssh.App;
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
     "Design",
     "CA1001:Types that own disposable fields should be disposable",
-    Justification = "The window closes a tab through DisposeSession, which stops and disposes the queue.")]
+    Justification = "The window closes a tab through DisposeSession, which closes the queue and disposes the files off the UI thread.")]
 public partial class FileView : UserControl, IAppTab
 {
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -46,7 +46,7 @@ public partial class FileView : UserControl, IAppTab
         RemotePane.Failed += message => ShowStatus(message, "Bad");
         PreviewKeyDown += OnPreviewKeyDown;
         CopyButton.IsEnabled = true;
-        CopyButton.Click += (_, _) => _ = CopySelectionAsync();
+        CopyButton.Click += (_, _) => CopySelection();
         StopButton.Click += (_, _) => StopOrClear();
         _activePane = RemotePane;
         _watch.Tick += async (_, _) => await WatchAsync().ConfigureAwait(true);
@@ -127,16 +127,30 @@ public partial class FileView : UserControl, IAppTab
 
         _disposed = true;
         _watch.Stop();
-        _queue?.Stop();
-        _queue?.Dispose();
-        _ = Task.Run(async () => await _files.DisposeAsync().ConfigureAwait(false));
+        CopyQueue? queue = _queue;
+        _queue = null;
+        RemoteFiles files = _files;
+        _ = Task.Run(async () =>
+        {
+            if (queue is not null)
+            {
+                await queue.CloseAsync().ConfigureAwait(false);
+            }
+
+            await files.DisposeAsync().ConfigureAwait(false);
+        });
     }
 
     private CopyQueue Queue()
     {
         if (_queue is null || !ReferenceEquals(_queueFiles, _files))
         {
-            _queue?.Dispose();
+            CopyQueue? old = _queue;
+            if (old is not null)
+            {
+                _ = Task.Run(() => old.CloseAsync());
+            }
+
             _queue = new CopyQueue(new LocalFiles(), _files);
             _queueFiles = _files;
             _queue.Progressed += progress => Dispatcher.InvokeAsync(() => OnProgress(progress));
@@ -147,13 +161,8 @@ public partial class FileView : UserControl, IAppTab
     }
 
     /// <summary>F5: the active pane's selection to the other pane's folder (PLAN.md 7.1).</summary>
-    private async Task CopySelectionAsync()
+    private void CopySelection()
     {
-        if (_copying)
-        {
-            return;
-        }
-
         FilePane from = _activePane;
         FilePane to = ReferenceEquals(from, LocalPane) ? RemotePane : LocalPane;
         if (to.Side is LocalFiles && to.Folder.Length == 0)
@@ -172,15 +181,14 @@ public partial class FileView : UserControl, IAppTab
         CopyDirection direction = from.Side is LocalFiles ? CopyDirection.ToServer : CopyDirection.ToHere;
         var items = selected.Select(entry => new CopyItem(direction, from.Folder, entry, to.Folder)).ToList();
         _receivePane = to;
-        _copiedNames = selected.Select(entry => entry.Name).ToList();
+        _copiedNames = [.. _copiedNames, .. selected.Select(entry => entry.Name)];
         _copying = true;
         RaiseCopyState();
         ProgressRow.Visibility = Visibility.Visible;
         StopButton.Visibility = Visibility.Visible;
         ProgressText.ToolTip = null;
         ProgressText.Text = $"copying {selected.Count}…";
-        await Task.CompletedTask;
-        Queue().Add(items);
+        _ = Queue().Add(items);
     }
 
     private void OnProgress(CopyProgress progress)
@@ -225,8 +233,11 @@ public partial class FileView : UserControl, IAppTab
             return;
         }
 
+        IReadOnlyList<string> names = _copiedNames;
+        _receivePane = null;
+        _copiedNames = [];
         await pane.ReloadAsync().ConfigureAwait(true);
-        pane.Select(_copiedNames);
+        pane.Select(names);
     }
 
     private void StopOrClear()
@@ -310,8 +321,19 @@ public partial class FileView : UserControl, IAppTab
             }
 
             RemoteFiles old = _files;
+            CopyQueue? oldQueue = _queue;
+            _queue = null;
+            _queueFiles = null;
             _files = files;
-            await old.DisposeAsync().ConfigureAwait(true);
+            _ = Task.Run(async () =>
+            {
+                if (oldQueue is not null)
+                {
+                    await oldQueue.CloseAsync().ConfigureAwait(false);
+                }
+
+                await old.DisposeAsync().ConfigureAwait(false);
+            });
             RemotePane.Init(files, local: false, "Remote");
             await RemotePane.GoAsync(folder).ConfigureAwait(true);
             ActivatePane(RemotePane);
@@ -368,7 +390,7 @@ public partial class FileView : UserControl, IAppTab
         if (e.Key == Key.F5)
         {
             e.Handled = true;
-            _ = CopySelectionAsync();
+            CopySelection();
             return;
         }
 
