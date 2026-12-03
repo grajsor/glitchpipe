@@ -1693,7 +1693,7 @@ public partial class MainWindow : Window
         // memory (never written), and an RDP copy asks again. A connected SSH
         // tab shares its connection: the copy gets a second shell on it.
         (SavedSession? settings, LoginReuse? reuse) = view.DuplicateSettings();
-        if (settings is not null && view.CanShareShell)
+        if (view.CanShareShell)
         {
             Session? shared = view.TryShareShell(out string? refusal);
             if (shared is not null && AddTab() is { } copy)
@@ -1708,12 +1708,12 @@ public partial class MainWindow : Window
                     return;
                 }
 
-                copy.AdoptSharedShell(shared, view.TabTitle, reuse);
+                copy.AdoptSharedShell(shared, view.TabTitle, reuse, settings);
                 view.RefreshSharedStatus();
                 return;
             }
 
-            if (refusal is { Length: > 0 } && refusal != "not connected" && refusal != "the connection is gone")
+            if (settings is not null && refusal is { Length: > 0 } && refusal != "not connected" && refusal != "the connection is gone")
             {
                 if (AddTab(focusTarget: true) is { } fallback)
                 {

@@ -1106,10 +1106,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     /// <summary>A Duplicate on the shared connection: its own terminal, no login.</summary>
-    internal void AdoptSharedShell(Session shared, string firstTitle, LoginReuse? reuse)
+    internal void AdoptSharedShell(Session shared, string firstTitle, LoginReuse? reuse, SavedSession? settings)
     {
         ArgumentNullException.ThrowIfNull(shared);
         _sharedWith = firstTitle;
+        // The copy's form holds the original's settings, as a Duplicate's
+        // does: its own Duplicate, Reconnect and Edit Session need them.
+        if (settings is not null)
+        {
+            ApplySavedSession(settings);
+            if (settings.Name.Length == 0)
+            {
+                _linkedSession = null;
+            }
+        }
+
         // The copy keeps what logged its connection on, in memory, so its own
         // Duplicate never asks even when it must fall back to a new connection.
         _loginReuse = reuse;
