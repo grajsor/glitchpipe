@@ -703,9 +703,16 @@ public sealed partial class AcceptanceTests
 
             await page.RunAsync("clear");
             await AppDriver.WaitAsync(() => page.Text().Trim() == "PROMPT>", Short, "the cleared prompt");
+            TerminalPixels? previousBar = null;
             TerminalPixels bar = await PixelsAsync(
                 () => page.CaptureAsync("PROMPT>", 0, 0).GetAwaiter().GetResult(),
-                PromptPainted,
+                shot =>
+                {
+                    (string[] pixels, int width) = CursorCell(shot, 8);
+                    bool stable = previousBar is not null && PromptRow(shot) == PromptRow(previousBar);
+                    previousBar = shot;
+                    return stable && PromptPainted(shot) && BarColumn(pixels, width) >= 0;
+                },
                 "the bar cursor is painted");
             (string[] barPixels, int barWidth) = CursorCell(bar, 8);
             AssertBarCursor(barPixels, barWidth, $"{bar}; line '{page.Text().Trim()}'");
@@ -725,9 +732,16 @@ public sealed partial class AcceptanceTests
 
             await page.RunAsync("clear");
             await AppDriver.WaitAsync(() => page.Text().Trim() == "PROMPT>", Short, "the cleared prompt again");
+            TerminalPixels? previousUnderline = null;
             TerminalPixels underline = await PixelsAsync(
                 () => page.CaptureAsync("PROMPT>", 0, 0).GetAwaiter().GetResult(),
-                PromptPainted,
+                shot =>
+                {
+                    (string[] pixels, int width) = CursorCell(shot, 8);
+                    bool stable = previousUnderline is not null && PromptRow(shot) == PromptRow(previousUnderline);
+                    previousUnderline = shot;
+                    return stable && PromptPainted(shot) && HasUnderline(pixels, width);
+                },
                 "the underline cursor is painted");
             (string[] underlinePixels, int underlineWidth) = CursorCell(underline, 8);
             AssertUnderlineCursor(underlinePixels, underlineWidth, $"{underline}; line '{page.Text().Trim()}'");
@@ -741,6 +755,10 @@ public sealed partial class AcceptanceTests
     /// keeps capturing until the renderer catches up (the build VM raced the
     /// clear, 2026-12-03).
     /// </summary>
+    /// <summary>The pixels of the prompt's row (cells 0–8: <c>PROMPT&gt;</c> and the cursor).</summary>
+    private static string PromptRow(TerminalPixels shot) =>
+        string.Join('|', Enumerable.Range(0, 9).Select(column => string.Join(',', shot.CellPixels(column, 0))));
+
     private static bool PromptPainted(TerminalPixels shot)
     {
         int width = (int)Math.Round(shot.CellWidth);
@@ -782,19 +800,26 @@ public sealed partial class AcceptanceTests
     /// rounded, so at some scalings the bar starts one pixel in (the build VM,
     /// 2026-12-03).
     /// </summary>
-    private static void AssertBarCursor(string[] pixels, int width, string context)
+    /// <summary>The first full-height, non-background column in the cell's left quarter, or -1.</summary>
+    private static int BarColumn(string[] pixels, int width)
     {
         int rows = pixels.Length / width;
-        int column = -1;
-        for (int x = 0; x <= width / 4 && column < 0; x++)
+        for (int x = 0; x <= width / 4; x++)
         {
             string top = pixels[x];
             if (top != "#000000" && Enumerable.Range(0, rows).All(y => pixels[(y * width) + x] == top))
             {
-                column = x;
+                return x;
             }
         }
 
+        return -1;
+    }
+
+    private static void AssertBarCursor(string[] pixels, int width, string context)
+    {
+        int rows = pixels.Length / width;
+        int column = BarColumn(pixels, width);
         Assert.IsTrue(column >= 0, $"a bar cursor is a thin line at the left of its cell: no full-height column in the left quarter of {width}×{rows}:\n{CellMap(pixels, width)}\n{context}");
         for (int y = 0; y < rows; y++)
         {
@@ -806,6 +831,27 @@ public sealed partial class AcceptanceTests
     private static string CellMap(string[] pixels, int width) =>
         string.Join('\n', Enumerable.Range(0, pixels.Length / width)
             .Select(y => new string([.. Enumerable.Range(0, width).Select(x => pixels[(y * width) + x] == "#000000" ? '.' : '#')])));
+
+    /// <summary>A cursor row in the cell's bottom quarter, with the middle row background.</summary>
+    private static bool HasUnderline(string[] pixels, int width)
+    {
+        int rows = pixels.Length / width;
+        int middle = rows / 2;
+        if (pixels[(middle * width) + (width / 2)] != "#000000")
+        {
+            return false;
+        }
+
+        for (int bottom = rows - 1; bottom >= (rows * 3) / 4; bottom--)
+        {
+            if (pixels[(bottom * width) + (width / 2)] != "#000000")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>A steady underline: a cursor row in the cell's bottom quarter, the middle row is not.</summary>
     private static void AssertUnderlineCursor(string[] pixels, int width, string context)
