@@ -90,6 +90,10 @@ internal static class RealInput
             $"could not bring {hwnd} to the front; the foreground window is {GetForegroundWindow()}");
     }
 
+    /// <summary>The real cursor position, for a test's failure note.</summary>
+    public static (int X, int Y) CursorPosition() =>
+        GetCursorPos(out NativePoint point) ? (point.X, point.Y) : (0, 0);
+
     public static void SkipUnlessAvailable()
     {
         if (!Available)
@@ -283,6 +287,16 @@ internal static class RealInput
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hwnd, int command);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out NativePoint point);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
 
     [DllImport("kernel32.dll")]
     private static extern uint WTSGetActiveConsoleSessionId();
