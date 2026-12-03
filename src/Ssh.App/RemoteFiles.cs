@@ -20,6 +20,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         _shared = shared;
         _client = client;
         _browsing = browsing;
+        _browsing.LiteralPaths = true;
     }
 
     public bool IsConnected => !_disposed && _browsing.IsConnected;
@@ -102,6 +103,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     public SftpClient OpenCopyChannel()
     {
         SftpClient channel = _client.OpenSftpClient();
+        channel.LiteralPaths = true;
         channel.OperationTimeout = TimeSpan.FromSeconds(60);
         return channel;
     }

@@ -26,6 +26,35 @@ public sealed partial class LiveTests
     }
 
     [TestMethod]
+    public async Task A_link_is_removed_not_its_target()
+    {
+        RequireFixture();
+        string folder = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{folder}' && printf keep > '{folder}/keep.txt' && ln -s keep.txt '{folder}/link' && ln -s keep.txt '{folder}/other'");
+        try
+        {
+            using var key = new PrivateKeyFile(KeyPath("client_ed25519"));
+            using var ssh = new SshClient(TestHost, ModernPort, PasswordUser, key);
+            ssh.Connect();
+            using SftpClient files = ssh.OpenSftpClient();
+            files.LiteralPaths = true;
+
+            await files.DeleteFileAsync($"{folder}/link", CancellationToken.None);
+
+            Assert.AreEqual("keep", RemoteRun($"cat '{folder}/keep.txt'").Trim(), "keep.txt is still there");
+            Assert.AreEqual("gone", RemoteRun($"test -L '{folder}/link' && echo here || echo gone").Trim(), "the link is gone");
+            Assert.AreEqual(
+                $"{folder}/keep.txt",
+                await files.ResolvePathAsync($"{folder}/other", CancellationToken.None),
+                "resolving a path still asks the server");
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{folder}'");
+        }
+    }
+
+    [TestMethod]
     public async Task The_server_side_lists_a_folder()
     {
         RequireFixture();
