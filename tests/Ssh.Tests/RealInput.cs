@@ -90,10 +90,6 @@ internal static class RealInput
             $"could not bring {hwnd} to the front; the foreground window is {GetForegroundWindow()}");
     }
 
-    /// <summary>The real cursor position, for a test's failure note.</summary>
-    public static (int X, int Y) CursorPosition() =>
-        GetCursorPos(out NativePoint point) ? (point.X, point.Y) : (0, 0);
-
     public static void SkipUnlessAvailable()
     {
         if (!Available)
@@ -193,7 +189,7 @@ internal static class RealInput
     /// <summary>Physical pixels to SendInput's 0–65535 over the virtual screen (Review Focus 4).</summary>
     internal static (int X, int Y) ToAbsolute(double x, double y, Rect virtualScreen)
     {
-        int ax = (int)Math.Round((x - virtualScreen.Left + (virtualScreen.Width / 2)) * 65535 / virtualScreen.Width); // sabotage: half a screen right
+        int ax = (int)Math.Round((x - virtualScreen.Left) * 65535 / virtualScreen.Width);
         int ay = (int)Math.Round((y - virtualScreen.Top) * 65535 / virtualScreen.Height);
         return (Math.Clamp(ax, 0, 65535), Math.Clamp(ay, 0, 65535));
     }
@@ -287,16 +283,6 @@ internal static class RealInput
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hwnd, int command);
-
-    [DllImport("user32.dll")]
-    private static extern bool GetCursorPos(out NativePoint point);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativePoint
-    {
-        public int X;
-        public int Y;
-    }
 
     [DllImport("kernel32.dll")]
     private static extern uint WTSGetActiveConsoleSessionId();

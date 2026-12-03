@@ -8440,10 +8440,7 @@ public sealed partial class AcceptanceTests
         }
         app.BringToFront();
         RealInput.BringToForeground(app.MainWindowHandle);
-        Note($"window {app.Window.Current.BoundingRectangle}; newtab {app.Find("NewTabButton")!.Current.BoundingRectangle}; foreground {app.MainWindowHandle}");
         await RealInput.ClickAsync(app.Find("NewTabButton")!, app.MainWindowHandle);
-        await Task.Delay(500); // let the click be handled before the note
-        Note($"after click: cursor {RealInput.CursorPosition()}, pills [{string.Join("|", app.PillNames())}], empty {app.IsShown("EmptyNewConnection")}, drawer {app.IsShown("SessionDrawer")}, target {app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is not null}");
         await AppDriver.WaitAsync(
             () => app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is not null,
             Short,
