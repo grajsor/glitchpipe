@@ -8479,7 +8479,8 @@ public sealed partial class AcceptanceTests
 
         string firstTitle = app.PillTitle(0);
         await RealInput.DoubleClickAsync(app.CloseTabButtons()[0], app.MainWindowHandle);
-        Assert.AreEqual($"close {firstTitle}?", await app.WaitConfirmAsync(), "the close question");
+        await AppDriver.WaitAsync(
+            () => app.Text("ConfirmText") == $"close {firstTitle}?", Short, "the close question");
         await Task.Delay(500); // negative window: the second click must not confirm or close the tab
         Assert.AreEqual(3, app.Pills().Length, "the second click did not close the tab");
         Assert.IsTrue(app.IsShown("ConfirmText"), "the card is still up");
