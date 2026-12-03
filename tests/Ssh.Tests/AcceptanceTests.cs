@@ -9357,7 +9357,7 @@ public sealed partial class AcceptanceTests
             "the rdp tab ends");
         StringAssert.StartsWith(
             app.Text("StatusLine"),
-            "disconnected · jump host modern refused the tunnel to 127.0.0.1:1: connect failed",
+            "disconnected · jump host modern refused the tunnel to [127.0.0.1]:1: connect failed",
             "the jump host's own reason, not the control's generic message");
     }
 
