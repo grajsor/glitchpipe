@@ -8576,7 +8576,19 @@ public sealed partial class AcceptanceTests
                 Assert.IsNotNull(JumpListItem(name), $"the jump list shows {name}");
             }
 
+            // The list slides in: a click at a place the item is leaving misses it.
             AutomationElement alphaItem = JumpListItem("alpha")!;
+            Rect before = Rect.Empty;
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    Rect now = alphaItem.Current.BoundingRectangle;
+                    bool still = now == before;
+                    before = now;
+                    return still;
+                },
+                Short,
+                "the jump list to stand still");
             await RealInput.ClickAsync(alphaItem, IntPtr.Zero);
             await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "the item opens in the running window");
             await AppDriver.WaitAsync(
