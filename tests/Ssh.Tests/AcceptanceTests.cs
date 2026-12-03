@@ -7152,6 +7152,158 @@ public sealed partial class AcceptanceTests
     /// skipped on a locked desktop.
     /// </summary>
     private static readonly string[] HomeAndWork = ["home", "work"];
+    private static readonly string[] HomeOnly = ["home"];
+
+    [TestMethod]
+    public async Task Alt_up_and_down_move_a_session_and_keep_it()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+                new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+                new { name = "c", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+            },
+        }));
+
+        await using (AppDriver app = await StartAsync())
+        {
+            await app.ShowDrawerAsync();
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("c") is not null, Short, "the c row");
+            SelectDrawerRow(app, "c");
+            await app.ChordAsync(0x26, alt: true, until: () => true);
+            await AppDriver.WaitAsync(() => DrawerNames(app) == "a,c,b", Short, "c one place up");
+            await app.ChordAsync(0x26, alt: true, until: () => true);
+            await AppDriver.WaitAsync(() => DrawerNames(app) == "c,a,b", Short, "c at the top");
+            await app.ChordAsync(0x28, alt: true, until: () => true);
+            await AppDriver.WaitAsync(() => DrawerNames(app) == "a,c,b", Short, "c one place down");
+            await app.ChordAsync(0x26, alt: true, until: () => true);
+            await AppDriver.WaitAsync(() => DrawerNames(app) == "c,a,b", Short, "c back at the top");
+            Assert.AreEqual("c,a,b", SavedNames(app), "the file keeps the drawer's order");
+            await app.ChordAsync(0x26, alt: true, until: () => true);
+            await Task.Delay(200); // negative window: the top row cannot move
+            Assert.AreEqual("c,a,b", DrawerNames(app), "Alt+Up on the top row does nothing");
+        }
+
+        await using (AppDriver restarted = await StartAsync())
+        {
+            await restarted.ShowDrawerAsync();
+            await AppDriver.WaitAsync(() => restarted.DrawerSessionRow("c") is not null, Short, "the restarted drawer");
+            Assert.AreEqual("c,a,b", DrawerNames(restarted), "the order survives a restart");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_folder_sorts_its_sessions_on_demand()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = HomeAndWork,
+            sessions = new object[]
+            {
+                new { name = "scratch", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+                new { name = "zeta", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+                new { name = "alpha", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+                new { name = "Mid", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+                new { name = "dc", folder = "work", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await app.ShowDrawerAsync();
+        await AppDriver.WaitAsync(() => app.DrawerFolderRow("home") is not null, Short, "the home folder");
+        await app.OpenContextMenuAsync(app.DrawerFolderRow("home")!);
+        AppDriver.Click(await app.WaitMenuItemAsync("Sort A–Z", Short));
+        await AppDriver.WaitAsync(() => HomeNames(app) == "alpha,Mid,zeta", Short, "the A–Z sort");
+        await app.OpenContextMenuAsync(app.DrawerFolderRow("home")!);
+        AppDriver.Click(await app.WaitMenuItemAsync("Sort Z–A", Short));
+        await AppDriver.WaitAsync(() => HomeNames(app) == "zeta,Mid,alpha", Short, "the Z–A sort");
+        Assert.AreEqual("scratch", app.DrawerSessionRow("scratch")?.Current.Name, "the top level is unchanged");
+        Assert.AreEqual("dc", app.DrawerSessionRow("dc")?.Current.Name, "the other folder is unchanged");
+    }
+
+    [TestMethod]
+    public async Task A_new_session_goes_to_the_bottom()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = HomeOnly,
+            sessions = new object[]
+            {
+                new { name = "b", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+                new { name = "a", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await app.OpenNewConnectionAsync();
+        app.SetValue("TargetField", FixtureHost.Address);
+        app.SetValue("PortField", "2222");
+        app.SetValue("UserField", "sshtest");
+        app.SetValue("FormName", "new");
+        app.SetValue("FormFolder", "home");
+        Assert.AreEqual("home", app.Value("FormFolder"), "the form has the folder");
+        app.Invoke("SaveSessionButton");
+        await app.WaitSavedAsync("new");
+        Assert.AreEqual("b,a,new", SavedNames(app), "the saved order");
+        await app.ShowDrawerAsync();
+        await AppDriver.WaitAsync(
+            () => HomeNames(app) == "b,a,new", Short, "the new session at the folder's bottom");
+    }
+
+    [TestMethod]
+    public async Task Moves_wait_for_the_filter_to_clear()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+                new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await app.ShowDrawerAsync();
+        app.SetValue("DrawerFilter", "a");
+        SelectDrawerRow(app, "a");
+        await app.ChordAsync(0x26, alt: true, until: () => true);
+        await AppDriver.WaitAsync(
+            () => app.Text("DrawerMessage") == "clear the filter to move sessions", Short, "the filter refusal");
+        Assert.AreEqual("a,b", SavedNames(app), "nothing moved");
+    }
+
+    /// <summary>Selects a drawer row the way a click does, and gives the tree the keyboard.</summary>
+    private static void SelectDrawerRow(AppDriver app, string name)
+    {
+        AutomationElement row = app.DrawerSessionRow(name)
+            ?? throw new InvalidOperationException($"the {name} row");
+        ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        row.SetFocus();
+    }
+
+    /// <summary>The drawer's rows in order: session names and folder headers.</summary>
+    private static string DrawerNames(AppDriver app) =>
+        string.Join(',', app.DrawerRows().Select(row => row.Current.Name));
+
+    /// <summary>The home folder's session rows in order.</summary>
+    private static string HomeNames(AppDriver app) =>
+        string.Join(',', app.DrawerRows().Select(row => row.Current.Name).Where(name => name is "alpha" or "Mid" or "zeta" or "a" or "b" or "new"));
+
+    /// <summary>The sessions' names in the saved file's order.</summary>
+    private static string SavedNames(AppDriver app)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
+        return string.Join(',', document.RootElement.GetProperty("sessions").EnumerateArray()
+            .Select(session => session.GetProperty("name").GetString()));
+    }
 
     [TestMethod]
     public async Task Drawer_drags_sessions_between_folders()
@@ -8399,6 +8551,8 @@ public sealed partial class AcceptanceTests
         // Open from the drawer connects with the session's own terminal type.
         await app.OpenSavedAsync("dc");
         Term page = await VisibleTerminalAsync(app, "the opened session");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the opened session's connection");
         await page.RunAsync("echo term-$TERM");
         await page.WaitForAsync("term-xterm-direct");
     }

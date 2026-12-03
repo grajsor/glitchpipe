@@ -1875,7 +1875,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         LoadSavedSessions(); // the page or another tab may have changed the file
-        var sessions = _savedSessions.ToList();
+        // The file's own order is the drawer's order; _savedSessions is sorted
+        // for the form's lists (PLAN.md 4.2).
+        var sessions = _savedStore.Load().Sessions.ToList();
         int index = originalName is null
             ? -1
             : sessions.FindIndex(item => string.Equals(item.Name, originalName, StringComparison.OrdinalIgnoreCase));

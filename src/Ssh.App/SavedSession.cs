@@ -790,6 +790,20 @@ public sealed class SavedSessionStore
         Commit(prepared, folders);
     }
 
+    /// <summary>Writes the folder list's order, keeping the sessions as they are.</summary>
+    public IReadOnlyList<string> SaveFolders(IReadOnlyList<string> folders)
+    {
+        ArgumentNullException.ThrowIfNull(folders);
+        EnsureLoaded();
+        if (!TryPrepare(_sessions, folders, strictFolders: true, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> known, out string? error))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        Commit(prepared, known);
+        return known;
+    }
+
     /// <summary>
     /// Adds an empty folder, which persists with no session in it. A folder that
     /// already exists (ignoring case) returns its spelling without writing.
