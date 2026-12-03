@@ -107,6 +107,7 @@ internal static class RealInput
         {
             MoveTo(x, y);
             Press(right ? RightDown : LeftDown);
+            Thread.Sleep(30); // a press the shell sees as a press, not a blip
         }
         finally
         {
