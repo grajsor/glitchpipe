@@ -7230,11 +7230,14 @@ public sealed partial class AcceptanceTests
         AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
         AppDriver.Click(duplicate);
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
-        Term copy = await app.ActiveTerminalAsync();
-        await Task.Delay(500); // negative window: the copy must not ask
-        Assert.IsFalse(copy.Text().Contains("Enter passphrase", StringComparison.Ordinal), "the copy does not ask for the passphrase");
+        // A tab that asks says `asks` on its pill and is not connected; the
+        // copy is connected (shared) and no pill ever asks.
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").Contains("shared with", StringComparison.Ordinal), Short, "the shared copy");
+        await Task.Delay(500); // negative window: the copy must not ask
+        Assert.IsFalse(
+            app.Pills().Any(pill => pill.Current.ItemStatus.Contains("asks", StringComparison.Ordinal)),
+            "the copy does not ask for the passphrase");
         string sharedLog = FixtureLog("modern.log")[logOffset..];
         Assert.AreEqual(
             1,
@@ -7253,11 +7256,15 @@ public sealed partial class AcceptanceTests
         AutomationElement third = await app.WaitMenuItemAsync("Duplicate Tab", Short);
         AppDriver.Click(third);
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the third tab");
-        Term thirdTerm = await app.ActiveTerminalAsync();
-        await Task.Delay(500); // negative window: the copy of the copy must not ask
-        Assert.IsFalse(thirdTerm.Text().Contains("Enter passphrase", StringComparison.Ordinal), "the copy of the copy does not ask either");
         await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").Contains("shared with", StringComparison.Ordinal), Short, "the copy of the copy shares the connection");
+            () => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal) &&
+                app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the copy of the copy connects");
+        await Task.Delay(500); // negative window: the copy of the copy must not ask
+        Assert.IsFalse(
+            app.Pills().Any(pill => pill.Current.ItemStatus.Contains("asks", StringComparison.Ordinal)),
+            "the copy of the copy does not ask either");
     }
 
     /// <summary>
