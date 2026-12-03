@@ -48,7 +48,7 @@ public sealed class SessionRowDrag
     private DateTime _hoverSince;
     private bool _pressed;
     private bool _dragging;
-    private bool _refusedThisPress;
+    private bool _wasDrag; // this press became a drag or was refused as one: letting go is not a click
 
     /// <param name="noFolderBar">Shown while dragging (over the filter): letting go on it takes the session out of its folder.</param>
     /// <param name="filtered">Whether the drawer's filter has text: then only the folder changes, and no line shows.</param>
@@ -113,7 +113,7 @@ public sealed class SessionRowDrag
         _dragging = false;
         _row = null;
         _session = null;
-        _refusedThisPress = false;
+        _wasDrag = false;
         DependencyObject? source = e.OriginalSource as DependencyObject;
         if (source is not null && (FindAncestor<ToggleButton>(source) is not null || FindAncestor<TextBox>(source) is not null))
         {
@@ -199,14 +199,10 @@ public sealed class SessionRowDrag
             return;
         }
 
+        _wasDrag = true;
         if (_row.Kind == SessionTreeRowKind.Folder && _filtered())
         {
-            if (!_refusedThisPress)
-            {
-                _refusedThisPress = true;
-                _refused();
-            }
-
+            _refused();
             _pressed = false;
             return;
         }
@@ -518,6 +514,15 @@ public sealed class SessionRowDrag
         if (!_dragging)
         {
             _pressed = false;
+            if (_wasDrag)
+            {
+                e.Handled = true;
+                if (_tree.IsMouseCaptured)
+                {
+                    _tree.ReleaseMouseCapture();
+                }
+            }
+
             return;
         }
 
@@ -597,6 +602,5 @@ public sealed class SessionRowDrag
         _session = null;
         _row = null;
         _spot = DropSpot.None;
-        _refusedThisPress = false;
     }
 }

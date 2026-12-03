@@ -7858,8 +7858,30 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await RealDrawerAsync(ThreeFolders, ("web-1", "one"), ("web-2", "two"), ("x3", "three"));
         app.SetValue("DrawerFilter", "web");
         await AppDriver.WaitAsync(() => app.DrawerSessionRow("x3") is null, Short, "the filtered rows");
-        await RealInput.DragAsync(app.DrawerFolderRow("two")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero);
-        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "clear the filter to move folders", Short, "the refusal");
+        await RealInput.DragAsync(app.DrawerFolderRow("two")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, () =>
+            AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "clear the filter to move folders", Short, "the refusal"));
+        await Task.Delay(300); // a negative window: letting go must not clear the message
+        Assert.AreEqual("clear the filter to move folders", app.Text("DrawerMessage"), "the refusal stays after letting go");
+        Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
+        app.SetValue("DrawerFilter", "");
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("x3") is not null, Short, "all rows again");
+        Assert.AreEqual("one,web-1,two,web-2,three,x3", DrawerNames(app), "letting go closed no folder");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task Escape_ends_a_drag_and_letting_go_clicks_nothing()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(ThreeFolders, ("s1", "one"), ("s2", "two"), ("s3", "three"));
+        await RealInput.DragAsync(app.DrawerFolderRow("three")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
+        {
+            await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, Short, "the drag");
+            await RealInput.KeyAsync(0x1B); // Escape
+            await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is null, Short, "Escape ends the drag");
+        });
+        await Task.Delay(300); // a negative window: letting go does nothing
+        Assert.AreEqual("one,s1,two,s2,three,s3", DrawerNames(app), "the drawer is open and no folder closed");
         Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
     }
 
