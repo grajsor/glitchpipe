@@ -1,0 +1,64 @@
+using System.Diagnostics;
+using System.IO.Pipes;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Ssh.App;
+
+namespace Ssh.Tests;
+
+/// <summary>
+/// The one-window handoff (four-features Part D). Its pipe is per Windows
+/// session, so the same user's app in another session (an Anode seat, a
+/// second RDP login) never hands its arguments to this one (2026-12-03 vet).
+/// </summary>
+[TestClass]
+public sealed class SingleInstanceTests
+{
+    [TestMethod]
+    public void The_pipe_name_carries_the_windows_session()
+    {
+        int session = Process.GetCurrentProcess().SessionId;
+        Assert.AreEqual($"shh-{session}-main", SingleInstance.PipeName("main"));
+    }
+
+    [TestMethod]
+    public void A_second_start_hands_its_arguments_to_the_first()
+    {
+        string name = "test-" + Guid.NewGuid().ToString("N");
+        string? previous = Environment.GetEnvironmentVariable(SingleInstance.NameVariable);
+        Environment.SetEnvironmentVariable(SingleInstance.NameVariable, name);
+        try
+        {
+            using var first = new SingleInstance(name);
+            Assert.IsTrue(first.IsFirst);
+            var received = new TaskCompletionSource<string[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            first.Listen(args => received.TrySetResult(args));
+
+            Assert.IsTrue(SingleInstance.TrySend(["alpha", "--new"], TimeSpan.FromSeconds(5)), "the second start reaches the first");
+            Assert.IsTrue(received.Task.Wait(TimeSpan.FromSeconds(5)), "the first gets the arguments");
+            Assert.AreEqual("alpha|--new", string.Join('|', received.Task.Result));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(SingleInstance.NameVariable, previous);
+        }
+    }
+
+    [TestMethod]
+    public void A_listener_whose_pipe_is_taken_waits_instead_of_spinning()
+    {
+        string name = "test-" + Guid.NewGuid().ToString("N");
+
+        // Another server already holds the one instance the listener asks for,
+        // as another session's app would have under the old machine-wide name.
+        using var squatter = new NamedPipeServerStream(
+            SingleInstance.PipeName(name), PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var instance = new SingleInstance(name);
+        TimeSpan before = Process.GetCurrentProcess().TotalProcessorTime;
+        instance.Listen(_ => { });
+        Thread.Sleep(TimeSpan.FromSeconds(2));
+        TimeSpan used = Process.GetCurrentProcess().TotalProcessorTime - before;
+
+        // A spinning listener burns about one core for the whole two seconds.
+        Assert.IsTrue(used < TimeSpan.FromMilliseconds(800), $"the listener used {used.TotalMilliseconds:0} ms of CPU in 2 s");
+    }
+}

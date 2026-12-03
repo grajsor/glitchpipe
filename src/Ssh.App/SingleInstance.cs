@@ -22,13 +22,22 @@ public sealed class SingleInstance : IDisposable
     public SingleInstance(string? name = null)
     {
         string instance = string.IsNullOrWhiteSpace(name) ? DefaultName() : name.Trim();
-        _pipeName = "shh-" + instance;
+        _pipeName = PipeName(instance);
         _mutex = new Mutex(initiallyOwned: true, @"Local\shh-" + instance, out bool created);
         IsFirst = created;
     }
 
     /// <summary>True for the copy that owns the mutex; a second copy must hand over and exit.</summary>
     public bool IsFirst { get; }
+
+    /// <summary>
+    /// The handoff pipe's name. Pipe names are machine-wide, unlike the
+    /// <c>Local\</c> mutex, so the Windows session is part of it: the same
+    /// user's app in another session (an Anode seat, a second RDP login)
+    /// keeps its own pipe and never hands its arguments to this window.
+    /// </summary>
+    public static string PipeName(string instance) =>
+        $"shh-{System.Diagnostics.Process.GetCurrentProcess().SessionId}-{instance}";
 
     public static string DefaultName() =>
         Environment.GetEnvironmentVariable(NameVariable) is { Length: > 0 } name ? name.Trim() : "main";
@@ -50,7 +59,11 @@ public sealed class SingleInstance : IDisposable
                 try
                 {
                     using var server = new NamedPipeServerStream(
-                        _pipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                        _pipeName,
+                        PipeDirection.In,
+                        1,
+                        PipeTransmissionMode.Byte,
+                        PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                     server.WaitForConnectionAsync(_stop.Token).GetAwaiter().GetResult();
                     using var reader = new StreamReader(server);
                     if (reader.ReadLine() is { } line &&
@@ -65,7 +78,12 @@ public sealed class SingleInstance : IDisposable
                 }
                 catch (IOException)
                 {
-                    // The client went away; the next start connects again.
+                    // The client went away, or the pipe could not be made:
+                    // wait a moment rather than spin, then listen again.
+                    if (_stop.Token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(500)))
+                    {
+                        break;
+                    }
                 }
                 catch (JsonException)
                 {
@@ -86,7 +104,8 @@ public sealed class SingleInstance : IDisposable
         ArgumentNullException.ThrowIfNull(args);
         try
         {
-            using var client = new NamedPipeClientStream(".", "shh-" + DefaultName(), PipeDirection.Out);
+            using var client = new NamedPipeClientStream(
+                ".", PipeName(DefaultName()), PipeDirection.Out, PipeOptions.CurrentUserOnly);
             client.Connect((int)timeout.TotalMilliseconds);
             using var writer = new StreamWriter(client) { AutoFlush = true };
             writer.WriteLine(JsonSerializer.Serialize(args));

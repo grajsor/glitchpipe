@@ -1089,7 +1089,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     /// <summary>A connected SSH tab can give Duplicate a second shell on its connection; a shared tab falls back.</summary>
-    internal bool CanShareShell => !IsRdp && _connected && _session is { IsConnected: true } && _sharedWith.Length == 0;
+    // A shared tab shares too: every tab on the connection can open one more
+    // shell, so a copy of a copy never logs in again (login-prompts goal 11).
+    internal bool CanShareShell => !IsRdp && _connected && _session is { IsConnected: true };
 
     internal Session? TryShareShell(out string? refusal)
     {
@@ -1104,10 +1106,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     /// <summary>A Duplicate on the shared connection: its own terminal, no login.</summary>
-    internal void AdoptSharedShell(Session shared, string firstTitle)
+    internal void AdoptSharedShell(Session shared, string firstTitle, LoginReuse? reuse)
     {
         ArgumentNullException.ThrowIfNull(shared);
         _sharedWith = firstTitle;
+        // The copy keeps what logged its connection on, in memory, so its own
+        // Duplicate never asks even when it must fall back to a new connection.
+        _loginReuse = reuse;
         _session = shared;
         shared.DataReceived += _bridge.Output;
         shared.Closed += OnSessionClosed;

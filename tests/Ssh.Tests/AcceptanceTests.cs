@@ -6545,13 +6545,12 @@ public sealed partial class AcceptanceTests
         StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · login cancelled");
     }
 
-    /// <summary>The fixture log, read while its sshd holds the file open.</summary>
-    private static string FixtureLog(string name)
-    {
-        using var stream = new FileStream(Out(name), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
-    }
+    /// <summary>
+    /// The fixture log: the local file on the WSL box, the remote one on the
+    /// build VM (whose fixture is the container; a local read there sees a
+    /// stale copy, VM run 99).
+    /// </summary>
+    private static string FixtureLog(string name) => FixtureHost.ReadLog(name);
 
     [TestMethod]
     public async Task Duplicate_opens_a_second_shell_on_the_same_connection()
@@ -7231,6 +7230,9 @@ public sealed partial class AcceptanceTests
         AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
         AppDriver.Click(duplicate);
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
+        Term copy = await app.ActiveTerminalAsync();
+        await Task.Delay(500); // negative window: the copy must not ask
+        Assert.IsFalse(copy.Text().Contains("Enter passphrase", StringComparison.Ordinal), "the copy does not ask for the passphrase");
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").Contains("shared with", StringComparison.Ordinal), Short, "the shared copy");
         string sharedLog = FixtureLog("modern.log")[logOffset..];
@@ -7239,6 +7241,23 @@ public sealed partial class AcceptanceTests
             sharedLog.Split("Connection from", StringSplitOptions.None).Length - 1,
             "the copy does not connect again");
 
+        // A copy of the copy works after the original has gone (stage 1's
+        // rule, restored after four-features removed it): it never asks.
+        string originalTitle = app.PillTitle(0);
+        AppDriver.Click(app.CloseTabButtons()[0]);
+        Assert.AreEqual($"close {originalTitle}?", await app.WaitConfirmAsync());
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the original closed");
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AutomationElement third = await app.WaitMenuItemAsync("Duplicate Tab", Short);
+        AppDriver.Click(third);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the third tab");
+        Term thirdTerm = await app.ActiveTerminalAsync();
+        await Task.Delay(500); // negative window: the copy of the copy must not ask
+        Assert.IsFalse(thirdTerm.Text().Contains("Enter passphrase", StringComparison.Ordinal), "the copy of the copy does not ask either");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("shared with", StringComparison.Ordinal), Short, "the copy of the copy shares the connection");
     }
 
     /// <summary>

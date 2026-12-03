@@ -1708,7 +1708,7 @@ public partial class MainWindow : Window
                     return;
                 }
 
-                copy.AdoptSharedShell(shared, view.TabTitle);
+                copy.AdoptSharedShell(shared, view.TabTitle, reuse);
                 view.RefreshSharedStatus();
                 return;
             }
