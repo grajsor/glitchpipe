@@ -4,16 +4,22 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace Ssh.App;
 
 /// <summary>The file tab: this PC and the server side by side (PLAN.md 7.1).</summary>
 public partial class FileView : UserControl, IAppTab
 {
-    private readonly RemoteFiles _files;
+    private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private RemoteFiles _files;
     private FilePane _activePane;
     private bool _isActive;
     private bool _disposed;
+    private bool _terminalClosed;
+    private bool _reopening;
+    private DateTime _retryAfter;
+    private FilesState _lastState = FilesState.Connected;
     private string _pillQuestion = string.Empty;
 
     public FileView(SessionView terminal, RemoteFiles files)
@@ -31,6 +37,8 @@ public partial class FileView : UserControl, IAppTab
         RemotePane.Failed += message => ShowStatus(message, "Bad");
         PreviewKeyDown += OnPreviewKeyDown;
         _activePane = RemotePane;
+        _watch.Tick += async (_, _) => await WatchAsync().ConfigureAwait(true);
+        _watch.Start();
         Loaded += async (_, _) =>
         {
             await Task.WhenAll(
@@ -104,7 +112,81 @@ public partial class FileView : UserControl, IAppTab
         }
 
         _disposed = true;
+        _watch.Stop();
         _ = Task.Run(async () => await _files.DisposeAsync().ConfigureAwait(false));
+    }
+
+    /// <summary>The terminal tab this file tab was opened from has closed (PLAN.md 7.1).</summary>
+    internal void TerminalClosed() => _terminalClosed = true;
+
+    private async Task WatchAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        FilesState state = FilesConnection.Next(
+            _files.IsConnected,
+            _terminalClosed,
+            Terminal.IsConnected,
+            string.Equals(_files.Server, Terminal.ServerIdentity, StringComparison.Ordinal));
+        switch (state)
+        {
+            case FilesState.Connected:
+                if (_lastState != FilesState.Connected)
+                {
+                    UpdateStatus();
+                }
+
+                break;
+            case FilesState.Waiting:
+                ShowStatus($"connection lost · waiting for {Terminal.TabTitle} to reconnect", "Warn");
+                break;
+            case FilesState.Gone:
+                ShowStatus("connection lost · open Files from a connected tab", "Bad");
+                break;
+            case FilesState.Reopen:
+                if (!_reopening && DateTime.UtcNow >= _retryAfter)
+                {
+                    await ReopenAsync().ConfigureAwait(true);
+                }
+
+                break;
+        }
+
+        _lastState = state;
+    }
+
+    private async Task ReopenAsync()
+    {
+        _reopening = true;
+        try
+        {
+            string folder = RemotePane.Folder;
+            string? refusal = null;
+            RemoteFiles? files = await Task.Run(() => Terminal.OpenFiles(out refusal));
+            if (files is null)
+            {
+                // The terminal is back but the server will not give files again:
+                // ask once more in 15 s.
+                _retryAfter = DateTime.UtcNow.AddSeconds(15);
+                ShowStatus($"connection lost · {refusal}", "Warn");
+                return;
+            }
+
+            RemoteFiles old = _files;
+            _files = files;
+            await old.DisposeAsync().ConfigureAwait(true);
+            RemotePane.Init(files, local: false, "Remote");
+            await RemotePane.GoAsync(folder).ConfigureAwait(true);
+            ActivatePane(RemotePane);
+            UpdateStatus();
+        }
+        finally
+        {
+            _reopening = false;
+        }
     }
 
     private void ActivatePane(FilePane pane)

@@ -883,6 +883,13 @@ public partial class MainWindow : Window
         {
             file.Terminal.RefreshSharedStatus();
         }
+        else if (view is SessionView terminal)
+        {
+            foreach (FileView files in TabInfos.Select(info => info.View).OfType<FileView>().Where(item => ReferenceEquals(item.Terminal, terminal)).ToList())
+            {
+                files.TerminalClosed();
+            }
+        }
 
         RequestStripLayout();
 

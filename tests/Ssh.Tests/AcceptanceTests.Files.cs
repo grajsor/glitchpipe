@@ -195,6 +195,52 @@ public sealed partial class AcceptanceTests
             "the long name does not push the columns out of the pane");
     }
 
+    [TestMethod]
+    public async Task A_file_tab_waits_for_its_terminal()
+    {
+        await using var relay = new TcpRelay(2222);
+        string[] hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), $"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new
+                {
+                    name = "relay",
+                    folder = string.Empty,
+                    host = "127.0.0.1",
+                    port = relay.Port,
+                    user = "sshtest",
+                    auth = "key",
+                    keyPath = Out("client_ed25519"),
+                    terminal = "xterm-256color",
+                },
+            },
+        }));
+        await using AppDriver app = await StartAsync(env: new Dictionary<string, string> { ["SSH_RECONNECT_INTERVAL"] = "1" });
+        await app.OpenSavedAsync("relay");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await OpenFilesTabAsync(app);
+        string folder = "/tmp";
+        app.SetValue("RemotePath", folder);
+        app.Get("RemotePath").SetFocus();
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.Value("RemotePath") == folder, Short, "the server's folder");
+
+        relay.Drop();
+        await AppDriver.WaitAsync(
+            () => VisibleStatus(app).StartsWith("connection lost · waiting for", StringComparison.Ordinal),
+            Short,
+            "the file tab waits");
+        await AppDriver.WaitAsync(
+            () => VisibleStatus(app).StartsWith("connected", StringComparison.Ordinal) && app.Value("RemotePath") == folder,
+            TimeSpan.FromSeconds(30),
+            "the file tab comes back in the same folder");
+    }
+
     private static async Task OpenFilesTabAsync(AppDriver app)
     {
         (IntPtr menu, _, _) = await TabMenuAsync(app);
@@ -223,6 +269,13 @@ public sealed partial class AcceptanceTests
         }
         await AppDriver.WaitAsync(() => app.IsShown("RemoteFiles"), Short, "the server's pane");
     }
+
+    /// <summary>The active tab's status line (the other tab's is collapsed).</summary>
+    private static string VisibleStatus(AppDriver app) => app.Window
+        .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "StatusLine"))
+        .Cast<AutomationElement>()
+        .First(status => !status.Current.IsOffscreen)
+        .Current.Name;
 
     private static AutomationElement Row(AppDriver app, string listId, string name) =>
         app.Get(listId).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name))
