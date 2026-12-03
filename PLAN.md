@@ -220,6 +220,9 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   list under `ports` with `Edit forwards…`; `ENVIRONMENT`), `Connect`,
   `Save`, `Save & Connect`, and the message line. Rows that do not apply to
   the method are hidden.
+- **The key field:** `default`, the `~/.ssh/id_*` files, every key a saved
+  session uses and every file picked with `Browse…` since the app started,
+  A–Z, shared by every tab; nothing new is stored.
 - **Pending:** `+`, `Ctrl+Shift+T`, **New Session** and **Edit** open the
   dialog for a pending session, which is not in the tab strip: Connect
   promotes it (the tab appears) and hides the dialog when it connects; a
@@ -655,7 +658,12 @@ the RDP logon: title `rdp login`, the target line `jump host <name> ·
 password`; Connect returns it to the tunnel, Cancel/Escape/× ends the tab as
 `login cancelled`, and a refused one reopens with `the server refused the
 password`. It waits for the tab to be shown and for another modal to close,
-like the host-key page.
+like the host-key page. A jump host whose key is encrypted asks its
+passphrase in the same dialog, `the key <name> is encrypted` and after a wrong
+one `wrong passphrase for the key <name>`, before the RDP logon. The jump
+host is connected and its tunnel opened first, and the tunnel is kept while
+the target's login dialog waits (a refused target password asks again without
+reconnecting the jump); cancelling the target's login closes it.
 
 - **Interop:** declared by hand, with no `COMReference`, `tlbimp` or `aximp`.
   Every interface ID, DISPID, vtable slot and enum value is read from the
