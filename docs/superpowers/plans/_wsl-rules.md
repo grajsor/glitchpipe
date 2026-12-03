@@ -63,6 +63,13 @@ removed.
   superpowers skills' own test runs: executing-plans' suite runs and
   finishing-a-development-branch are **not used** in this round (never
   merge). The round ends when the last task is pushed.
+- **Never stop early on your own judgment.** Do not end a round to save
+  context, time or effort, or because the rest "looks too big". The round
+  ends only when the last task is pushed, or by the stop rule above (with
+  its OPEN entry). If your session itself is about to end (a context or
+  usage limit), push what is done, say so in the report with that reason,
+  and name the next task. (2026-12-03: an agent stopped two rounds after a
+  few tasks "managing its own budget"; no plan rule allowed it.)
 
 ## Global Constraints
 
