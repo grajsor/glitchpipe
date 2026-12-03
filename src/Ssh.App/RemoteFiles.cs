@@ -1,0 +1,118 @@
+using System.Diagnostics;
+using System.IO;
+using Renci.SshNet;
+using Renci.SshNet.Sftp;
+
+namespace Ssh.App;
+
+/// <summary>The server's files, over the tab's own connection (PLAN.md 7.1).</summary>
+public sealed class RemoteFiles : IFileSide, IAsyncDisposable
+{
+    private readonly Session _session;
+    private readonly SharedClient _shared;
+    private readonly SshClient _client;
+    private readonly SftpClient _browsing;
+    private bool _disposed;
+
+    internal RemoteFiles(Session session, SharedClient shared, SshClient client, SftpClient browsing)
+    {
+        _session = session;
+        _shared = shared;
+        _client = client;
+        _browsing = browsing;
+    }
+
+    public bool IsConnected => !_disposed && _browsing.IsConnected;
+
+    /// <summary><c>user@host:port</c>, the connection this side lives on.</summary>
+    public string Server => $"{_session.User}@{_session.Host}:{_session.Port}";
+
+    public string Home => _browsing.WorkingDirectory;
+
+    public string? Parent(string folder)
+    {
+        if (folder is "" or "/")
+        {
+            return null;
+        }
+
+        int slash = folder.LastIndexOf('/');
+        return slash <= 0 ? "/" : folder[..slash];
+    }
+
+    public string Join(string folder, string name) => folder == "/" ? "/" + name : folder + "/" + name;
+
+    public async Task<string> ResolveAsync(string typed, string current)
+    {
+        string path = typed.Trim();
+        if (path.Length == 0 || path == "~")
+        {
+            path = Home;
+        }
+        else if (path.StartsWith("~/", StringComparison.Ordinal))
+        {
+            path = Home == "/" ? path[1..] : Home + path[1..];
+        }
+        else if (path[0] != '/')
+        {
+            string folder = current.Length == 0 ? Home : current;
+            path = folder == "/" ? "/" + path : folder + "/" + path;
+        }
+
+        return await _browsing.ResolvePathAsync(path, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<FileEntry>> ListAsync(string folder)
+    {
+        var entries = new List<FileEntry>();
+        await foreach (ISftpFile file in _browsing.ListDirectoryAsync(folder, CancellationToken.None).ConfigureAwait(false))
+        {
+            if (file.Name is "." or "..")
+            {
+                continue;
+            }
+
+            entries.Add(new FileEntry(
+                file.Name,
+                file.IsSymbolicLink ? FileKind.Link
+                    : file.IsDirectory ? FileKind.Folder
+                    : file.IsRegularFile ? FileKind.File
+                    : FileKind.Other,
+                file.IsRegularFile ? file.Length : 0,
+                file.LastWriteTimeUtc,
+                file.Name.StartsWith('.')));
+        }
+
+        return entries;
+    }
+
+    /// <summary>One round trip on the browsing channel.</summary>
+    public async Task<TimeSpan> PingAsync()
+    {
+        var watch = Stopwatch.StartNew();
+        await _browsing.ResolvePathAsync(".", CancellationToken.None).ConfigureAwait(false);
+        watch.Stop();
+        return watch.Elapsed;
+    }
+
+    /// <summary>A channel of its own for a copy; the caller disposes it.</summary>
+    public SftpClient OpenCopyChannel()
+    {
+        SftpClient channel = _client.OpenSftpClient();
+        channel.OperationTimeout = TimeSpan.FromSeconds(60);
+        return channel;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        SftpClient browsing = _browsing;
+        await Task.Run(() => browsing.Dispose()).ConfigureAwait(false);
+        _shared.Release();
+    }
+}
