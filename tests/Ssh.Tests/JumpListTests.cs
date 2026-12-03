@@ -50,4 +50,21 @@ public sealed class JumpListTests
         Assert.AreEqual("nas", JumpListBuilder.Unquote(JumpListBuilder.Quote("nas")));
         Assert.AreEqual("a \"b\"", JumpListBuilder.Unquote(JumpListBuilder.Quote("a \"b\"")));
     }
+
+    [TestMethod]
+    public void Each_exe_file_has_its_own_jump_list()
+    {
+        string stable = JumpListBuilder.AppIdFor(null, @"C:\stable\Ssh.App.exe");
+        Assert.AreNotEqual(stable, JumpListBuilder.AppIdFor(null, @"C:\build\Ssh.App.exe"), "two builds, two lists");
+        Assert.AreEqual(stable, JumpListBuilder.AppIdFor(null, @"c:\STABLE\ssh.app.exe"), "the same exe, whatever the case");
+    }
+
+    [TestMethod]
+    public void Test_instances_share_one_jump_list_that_is_not_the_users()
+    {
+        const string exe = @"C:\stable\Ssh.App.exe";
+        string test = JumpListBuilder.AppIdFor("test-1", exe);
+        Assert.AreEqual(test, JumpListBuilder.AppIdFor("test-2", exe));
+        Assert.AreNotEqual(JumpListBuilder.AppIdFor(null, exe), test);
+    }
 }
