@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Media;
@@ -12,9 +13,13 @@ public partial class App : Application, IDisposable
 {
     private SingleInstance? _instance;
 
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        _ = SetCurrentProcessExplicitAppUserModelID(JumpListBuilder.AppId);
         DispatcherUnhandledException += (_, args) =>
         {
             _ = CrashReport.Write(args.Exception);
@@ -129,6 +134,8 @@ public partial class App : Application, IDisposable
         {
             _instance.Listen(args => Dispatcher.Invoke(() => window.Handoff(args)));
         }
+
+        JumpListBuilder.Refresh();
 
         // Test seam: fail on purpose after the window is up (TOOLING.md).
         if (Environment.GetEnvironmentVariable("SSH_TEST_CRASH") is { Length: > 0 } crashMode)

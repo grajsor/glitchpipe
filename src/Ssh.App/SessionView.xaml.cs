@@ -6017,6 +6017,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             // A recent-target list is a convenience, never a connect blocker.
         }
+
+        if (_linkedSession is { Name.Length: > 0 } savedSession)
+        {
+            new RecentSessions().Connected(savedSession.Name);
+            JumpListBuilder.Refresh();
+        }
     }
 
     private static string KnownHostsPath =>
