@@ -507,7 +507,8 @@ the terminal.
 
 The drawer's row menus are the same kind: a session's `Open`, `Open in New
 Tab`, `Edit`, `Duplicate`, `Move to` (a submenu of `no folder` and the
-folders), `Delete`; a folder's `Rename` (`F2`) and `Delete Folder`.
+folders), `Sort A–Z`, `Sort Z–A`, `Delete`; a folder's `Rename` (`F2`),
+`Sort A–Z`, `Sort Z–A`, `Sort Folders A–Z` and `Delete Folder`.
 
 The theme templates every menu (`ContextMenu`, `MenuItem`, `Separator`):
 

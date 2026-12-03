@@ -233,9 +233,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 
 | Item | Test |
 |---|---|
-| Version 4 store: every field rule, the folders list (empty ones persist, unlisted/duplicate folders refused), v1, v2 and v3 migration with one backup each, an RDP round trip, SSH-only fields refused on RDP, create/move/delete folder in one write each, rename in one write, outside-change refusal, the 100 limit; a 1 MiB+ file and a `null` session are one-line errors; two stores saving at once leave one winner | `SavedSessionStoreTests`, `SessionValidationTests` |
+| Version 5 store: every field rule, the folders list (empty ones persist, unlisted/duplicate folders refused), v1–v4 migration with one backup each (a v4 file keeps the order it showed), an RDP round trip, SSH-only fields refused on RDP, create/move/delete folder in one write each, rename in one write, outside-change refusal, the 100 limit; a 1 MiB+ file and a `null` session are one-line errors; two stores saving at once leave one winner | `SavedSessionStoreTests`, `SessionValidationTests` |
 | A failed write leaves the old file and no temporary; two parallel writers leave one complete file; a lock held by another window gives up after its timeout with `another window is saving …`; a lock whose owner ended is taken over | `SafeFileTests` |
-| The drawer's rows and the filter come from the model: sessions without a folder first, folders by name with their counts, a filter over name, folder, host and user, collapsed folders opened by a match, drop targets | `SessionTreeTests` |
+| The drawer's rows and the filter come from the model: sessions without a folder first, the folders in the file's order with their counts, a filter over name, folder, host and user, collapsed folders opened by a match, drop targets | `SessionTreeTests` |
 | An RDP startup session connects in its own tab | `An_rdp_startup_session_connects_in_its_own_tab` |
 | Duplicating an RDP tab asks for the password in the dialog, which takes the keyboard; Escape ends its login like Cancel, and Edit Session… shows the copied settings | `Duplicate_tab_of_an_rdp_tab` |
 | The xrdp fixture listens on 3390 | `LiveTests.The_xrdp_fixture_listens` |
@@ -243,6 +243,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The drawer over a connected RDP tab opens and closes without the status size changing and never `resizing` | `Rdp_opens_a_saved_session_and_fits_the_tab` |
 | Version 1 and 2 files list in the drawer; an unreadable file shows its sentence, hides New Session/New Folder, and Import… and Export… open with their own sentence and action off; the empty state says what to do | `Drawer_lists_version_1_and_2_files` |
 | Edit fills the form and Save writes it (folder kept); a bad port is refused and nothing is written; New Session takes the selected folder; an empty host and a taken name say so | `Edit_from_the_drawer_saves_through_the_form` |
+| Alt+Up/Alt+Down move a session within its group and keep it selected; the order is written and survives a restart; at the edge it stays; a filter refuses with `clear the filter to move sessions` | `Alt_up_and_down_move_a_session_and_keep_it`, `Moves_wait_for_the_filter_to_clear` |
+| A folder's menu sorts its sessions A–Z and Z–A, ignoring case; the other rows keep their places | `A_folder_sorts_its_sessions_on_demand` |
+| A new session goes to the bottom of its folder | `A_new_session_goes_to_the_bottom` |
 | The form's key field lists `default` and the `id_*` files (not `.pub`); a picked key is saved; password auth forgets it | `Connect_form_key_field_lists_default_and_keys` |
 | Duplicate at 100 sessions says `100 saved sessions is the limit` in the drawer's message line | `Drawer_row_menu_acts` |
 | A click in the drawer's row menu or in the Settings drop-down keeps the drawer or the dialog open (they are popup windows of their own) | `Clicks_in_the_drawers_menus_and_the_cards_drop_downs_keep_them_open` |
