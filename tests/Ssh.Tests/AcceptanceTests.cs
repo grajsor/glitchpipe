@@ -4772,6 +4772,42 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, MainWindowCount(app), "no second window");
     }
 
+    /// <summary>
+    /// The user's look (2026-12-03): a jump list item opened its session as
+    /// the last tab but selected the first tab, whichever tab was active. The
+    /// handed-over session's tab is the one selected.
+    /// </summary>
+    [TestMethod]
+    public async Task A_handed_over_session_is_the_selected_tab()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "c", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "d", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "three startup tabs");
+        AppDriver.Click(app.Pills()[1]);
+        await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "the second tab selected");
+
+        Assert.AreEqual(0, await app.StartSecondCopyAsync("d"), "the second copy hands over and exits");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 4, Short, "a tab for d");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[3].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
+            Short,
+            "the handed-over session's tab is selected");
+        Assert.IsFalse(app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "not the first tab");
+    }
+
     [TestMethod]
     public async Task A_second_start_with_new_opens_the_connection_dialog()
     {
