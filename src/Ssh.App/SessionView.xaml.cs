@@ -86,7 +86,7 @@ internal static class PostedMouse
 /// <summary>One tab: connect row, message line, terminal card and status line.</summary>
 [SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
     Justification = "SessionView is disposed through DisposeSession by its owning tab.")]
-public partial class SessionView : UserControl, INotifyPropertyChanged
+public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 {
     private readonly ObservableCollection<string> _recent = [];
     private readonly ObservableCollection<string> _keys = [];
@@ -304,6 +304,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    public UIElement Element => this;
+
+    /// <summary>A connected terminal asks before closing; an ended or pending one does not.</summary>
+    public string? CloseQuestion => IsConnected ? $"close {TabTitle}?" : null;
 
     public string TabTitle
     {

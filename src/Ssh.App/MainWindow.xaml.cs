@@ -29,7 +29,7 @@ public partial class MainWindow : Window
     private ImportSheet? _importContent;
     private Overlay? _exportSheet;
     private ExportSheet? _exportContent;
-    private SessionView? _active;
+    private IAppTab? _active;
     private SessionView? _pendingView;
     private readonly QuestionLine _questions = new();
     private Question? _shownQuestion;
@@ -446,7 +446,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Scrolls the active tab's pill into view (PLAN.md 7: the wheel and a selection scroll).</summary>
-    private void BringPillIntoView(SessionView view)
+    private void BringPillIntoView(IAppTab view)
     {
         TabInfo? info = TabInfos.FirstOrDefault(candidate => ReferenceEquals(candidate.View, view));
         if (info is null)
@@ -645,7 +645,7 @@ public partial class MainWindow : Window
         }
     }
 
-    public ObservableCollection<SessionView> Tabs { get; } = [];
+    public ObservableCollection<IAppTab> Tabs { get; } = [];
 
     public ObservableCollection<TabInfo> TabInfos { get; } = [];
 
@@ -668,14 +668,18 @@ public partial class MainWindow : Window
     }
 
     /// <summary>A view becomes a tab: its pill, its host, selected, and the empty state goes.</summary>
-    private void RegisterTab(SessionView view)
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Performance",
+        "CA1859:Use concrete types when possible for improved performance",
+        Justification = "A file tab is not a SessionView (Task 7).")]
+    private void RegisterTab(IAppTab view)
     {
         Tabs.Add(view);
         TabInfos.Add(new TabInfo(view));
-        TabHostsGrid.Children.Add(view);
+        TabHostsGrid.Children.Add(view.Element);
         view.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(SessionView.TabTitle))
+            if (e.PropertyName == nameof(IAppTab.TabTitle))
             {
                 RequestStripLayout();
             }
@@ -726,7 +730,7 @@ public partial class MainWindow : Window
             return false;
         }
 
-        return !Tabs.Any(tab => !ReferenceEquals(tab, view) && tab.IsFormShown);
+        return !Tabs.OfType<SessionView>().Any(tab => !ReferenceEquals(tab, view) && tab.IsFormShown);
     }
 
     /// <summary>The pending form's dialog: a new empty one, or the drawer's filled-in Edit.</summary>
@@ -796,14 +800,14 @@ public partial class MainWindow : Window
         _drawerContent.FocusFilter();
     }
 
-    private void SelectTab(SessionView view)
+    private void SelectTab(IAppTab view)
     {
         CloseDrawer();
         _forwardsCard?.Close();
-        foreach (SessionView tab in Tabs)
+        foreach (IAppTab tab in Tabs)
         {
             tab.IsActive = ReferenceEquals(tab, view);
-            tab.Visibility = tab.IsActive ? Visibility.Visible : Visibility.Collapsed;
+            tab.Element.Visibility = tab.IsActive ? Visibility.Visible : Visibility.Collapsed;
         }
 
         _active = view;
@@ -841,22 +845,22 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Closes a tab, asking first when it is connected. The last tab is
-    /// replaced by a fresh one (<see cref="RemoveTab"/>): only the window's own
-    /// close quits the app, as in SecureCRT.
+    /// Closes a tab, asking first when it asks. The last tab is replaced by a
+    /// fresh one (<see cref="RemoveTab"/>): only the window's own close quits
+    /// the app, as in SecureCRT.
     /// </summary>
-    private void CloseTab(SessionView view)
+    private void CloseTab(IAppTab view)
     {
-        if (view.IsConnected)
+        if (view.CloseQuestion is { } question)
         {
-            Ask($"close {view.TabTitle}?", "Close", () => RemoveTab(view), near: view);
+            Ask(question, "Close", () => RemoveTab(view), near: view);
             return;
         }
 
         RemoveTab(view);
     }
 
-    private void RemoveTab(SessionView view)
+    private void RemoveTab(IAppTab view)
     {
         foreach (Question removed in _questions.RemoveTab(view))
         {
@@ -872,7 +876,7 @@ public partial class MainWindow : Window
 
         Tabs.Remove(view);
         TabInfos.Remove(TabInfos.First(info => ReferenceEquals(info.View, view)));
-        TabHostsGrid.Children.Remove(view);
+        TabHostsGrid.Children.Remove(view.Element);
         view.DisposeSession();
         RequestStripLayout();
 
@@ -892,7 +896,7 @@ public partial class MainWindow : Window
     /// it. A question the user caused opens at once; the one on screen waits
     /// in line rather than being replaced.
     /// </summary>
-    public void Ask(string question, string yes, Action onYes, Action? onCancel = null, SessionView? near = null, QuestionSource source = QuestionSource.User) =>
+    public void Ask(string question, string yes, Action onYes, Action? onCancel = null, IAppTab? near = null, QuestionSource source = QuestionSource.User) =>
         Enqueue(new Question
         {
             Text = question,
@@ -904,7 +908,7 @@ public partial class MainWindow : Window
         });
 
     /// <summary>A notice has one action; Escape dismisses it without running the action.</summary>
-    public void AskNotice(string question, string action, Action onAction, SessionView? near = null) =>
+    public void AskNotice(string question, string action, Action onAction, IAppTab? near = null) =>
         Enqueue(new Question
         {
             Text = question,
@@ -1396,7 +1400,7 @@ public partial class MainWindow : Window
         var content = new SettingsPage();
         content.Saved += () =>
         {
-            foreach (SessionView tab in Tabs)
+            foreach (IAppTab tab in Tabs)
             {
                 tab.SettingsChanged();
             }
@@ -1562,7 +1566,7 @@ public partial class MainWindow : Window
             ? fromPill
             : TabInfos.FirstOrDefault(candidate => ReferenceEquals(candidate.View, _active));
         menu.DataContext = info;
-        SessionView? view = info?.View;
+        SessionView? view = info?.View as SessionView;
         bool copy = view?.TerminalHasSelection == true;
         bool paste = view?.IsConnected == true && view.TerminalShowing;
         bool selectAll = view?.TerminalShowing == true;
@@ -1669,10 +1673,10 @@ public partial class MainWindow : Window
         if (item.Parent is ContextMenu { PlacementTarget: FrameworkElement target } &&
             target.DataContext is TabInfo fromTarget)
         {
-            return fromTarget.View;
+            return fromTarget.View as SessionView;
         }
 
-        return (item.DataContext as TabInfo)?.View;
+        return (item.DataContext as TabInfo)?.View as SessionView;
     }
 
     private void CloseTabMenu_Click(object sender, RoutedEventArgs e)
@@ -1801,7 +1805,7 @@ public partial class MainWindow : Window
 
         if (shift && e.Key == Key.F && _active is not null)
         {
-            _active.OpenFind();
+            (_active as SessionView)?.OpenFind();
             e.Handled = true;
             return true;
         }
@@ -1889,13 +1893,14 @@ public partial class MainWindow : Window
 
         _forwardsCard?.Close();
         _pendingView?.HideForm();
-        int connected = Tabs.Count(tab => tab.IsConnected);
-        if (connected > 0 && !_closeConfirmed)
+        int connected = Tabs.Count(tab => tab.CloseQuestion is not null);
+        (string Text, string Action)? close = CloseQuestions.ForWindow(connected, 0);
+        if (close is { } question && !_closeConfirmed)
         {
             e.Cancel = true;
             Ask(
-                connected == 1 ? "1 session open · close it?" : $"{connected} sessions open · close all?",
-                connected == 1 ? "Close" : "Close All",
+                question.Text,
+                question.Action,
                 () =>
                 {
                     _closeConfirmed = true;
@@ -1918,7 +1923,7 @@ public partial class MainWindow : Window
             // A window position is a convenience; closing must not fail on it.
         }
 
-        foreach (SessionView tab in Tabs.ToArray())
+        foreach (IAppTab tab in Tabs.ToArray())
         {
             tab.DisposeSession();
         }
