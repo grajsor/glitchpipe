@@ -86,6 +86,29 @@ internal static class RealInput
             Thread.Sleep(50);
         }
 
+        // The foreground lock can refuse a background process; attach to the
+        // foreground thread for the one call, as a person switching windows does.
+        IntPtr foreground = GetForegroundWindow();
+        uint foregroundThread = GetWindowThreadProcessId(foreground, out _);
+        uint current = GetCurrentThreadId();
+        if (foregroundThread != 0 && foregroundThread != current)
+        {
+            _ = AttachThreadInput(current, foregroundThread, true);
+            try
+            {
+                _ = SetForegroundWindow(hwnd);
+            }
+            finally
+            {
+                _ = AttachThreadInput(current, foregroundThread, false);
+            }
+        }
+
+        if (GetForegroundWindow() == hwnd)
+        {
+            return;
+        }
+
         throw new RealInputException(
             $"could not bring {hwnd} to the front; the foreground window is {GetForegroundWindow()}");
     }
@@ -300,6 +323,15 @@ internal static class RealInput
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+
+    [DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint attach, uint attachTo, bool join);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
 
     [DllImport("user32.dll")]
     private static extern bool IsIconic(IntPtr hwnd);
