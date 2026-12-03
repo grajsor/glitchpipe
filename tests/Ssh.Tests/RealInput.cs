@@ -62,6 +62,34 @@ internal static class RealInput
         }
     }
 
+    /// <summary>Brings a window to the foreground for real (the test host is its parent, so it may).</summary>
+    public static void BringToForeground(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero)
+        {
+            throw new RealInputException("no window to bring forward");
+        }
+
+        if (IsIconic(hwnd))
+        {
+            _ = ShowWindow(hwnd, 9 /* SW_RESTORE */);
+        }
+
+        for (int attempt = 0; attempt < 40; attempt++)
+        {
+            _ = SetForegroundWindow(hwnd);
+            if (GetForegroundWindow() == hwnd)
+            {
+                return;
+            }
+
+            Thread.Sleep(50);
+        }
+
+        throw new RealInputException(
+            $"could not bring {hwnd} to the front; the foreground window is {GetForegroundWindow()}");
+    }
+
     public static void SkipUnlessAvailable()
     {
         if (!Available)
@@ -246,6 +274,15 @@ internal static class RealInput
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hwnd, int command);
 
     [DllImport("kernel32.dll")]
     private static extern uint WTSGetActiveConsoleSessionId();

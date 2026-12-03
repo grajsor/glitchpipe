@@ -8428,6 +8428,8 @@ public sealed partial class AcceptanceTests
         RealInput.SkipUnlessAvailable();
         await using AppDriver app = await StartAsync();
         await AppDriver.WaitAsync(() => app.Find("NewTabButton") is not null, Short, "the new tab button");
+        app.BringToFront();
+        RealInput.BringToForeground(app.MainWindowHandle);
         await RealInput.ClickAsync(app.Find("NewTabButton")!, app.MainWindowHandle);
         await AppDriver.WaitAsync(() => app.Find("TargetField") is not null, Short, "the connection dialog");
     }
