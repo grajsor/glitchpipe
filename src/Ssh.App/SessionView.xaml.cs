@@ -231,7 +231,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private Session? _rdpTunnel;
     private Action<string>? _rdpTunnelLost;
     private string _rdpJumpName = string.Empty;
-    private string _rdpJumpTarget = string.Empty;
+    private RdpTunnelFor? _rdpTunnelFor;
     private int _rdpConnectPort;
     private string _rdpVia = string.Empty;
     private bool _rdpClipboard;
@@ -2325,6 +2325,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return await ConnectRdpAsync(rdpSession);
         }
 
+        // An SSH connect in this tab needs no RDP tunnel.
+        DisposeRdpTunnel();
+
         if (!retrying)
         {
             StopReconnect();
@@ -3290,6 +3293,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ShowMessage("login as: enter the user name", "Warn");
             ShowConnectScreen();
             AskIn(UserField);
+            DisposeRdpTunnel();
             return false;
         }
 
@@ -3309,6 +3313,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ShowMessage("enter password", "Warn");
             ShowConnectScreen();
             AskIn(PasswordField);
+            DisposeRdpTunnel();
             return false;
         }
 
@@ -3332,6 +3337,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 ShowMessage($"jump host {session.Jump} is not a saved session", "Bad");
                 ShowConnectScreen();
+                DisposeRdpTunnel();
                 return false;
             }
 
@@ -3339,6 +3345,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             {
                 ShowMessage(jumpError, "Bad");
                 ShowConnectScreen();
+                DisposeRdpTunnel();
                 return false;
             }
 
@@ -3375,9 +3382,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         string via = string.Empty;
         if (jump is not null)
         {
-            if (_rdpTunnel is { TunnelConnected: true } kept &&
-                string.Equals(_rdpJumpName, session.Jump, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(_rdpJumpTarget, jump.Target, StringComparison.OrdinalIgnoreCase))
+            RdpTunnelFor wanted = RdpTunnelFor.Of(session, jump);
+            if (_rdpTunnel is { TunnelConnected: true } kept && _rdpTunnelFor == wanted)
             {
                 // The target's login was answered after the tunnel opened: keep it.
                 tunnel = kept;
@@ -3440,7 +3446,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             _rdpTunnel = tunnel;
             _rdpJumpName = session.Jump;
-            _rdpJumpTarget = jump.Target;
+            _rdpTunnelFor = RdpTunnelFor.Of(session, jump);
             _rdpConnectPort = connectPort;
             _rdpVia = via;
             Session watched = tunnel;
@@ -3463,8 +3469,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default);
         if (RdpControl.RdpServerProblem() is { } controlProblem)
         {
+            _connecting = false;
+            ConnectButton.IsEnabled = true;
+            ClearBadge();
             ShowMessage(controlProblem, "Bad");
             ShowConnectScreen();
+            DisposeRdpTunnel();
             return false;
         }
 
@@ -3699,7 +3709,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _rdpTunnel = null;
         _rdpTunnelLost = null;
         _rdpJumpName = string.Empty;
-        _rdpJumpTarget = string.Empty;
+        _rdpTunnelFor = null;
         _rdpConnectPort = 0;
         _rdpVia = string.Empty;
         if (tunnel is not null)
