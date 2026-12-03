@@ -264,10 +264,12 @@ public sealed class SessionRowDrag
             : DropArea.Outside;
         int index = -1;
         double fraction = 0.5;
+        ListBoxItem? pointerRow = null;
         if (area == DropArea.Tree && _tree.InputHitTest(point) is DependencyObject hit &&
             ItemsControl.ContainerFromElement(_tree, hit) is ListBoxItem item)
         {
             index = _tree.ItemContainerGenerator.IndexFromContainer(item);
+            pointerRow = item;
             Rect bounds = RowBounds(item, _tree);
             if (bounds.Height > 0)
             {
@@ -294,7 +296,7 @@ public sealed class SessionRowDrag
         SessionTreeRow? header = !folder && spot.Kind == DropKind.Into && spot.Folder.Length > 0 ? HeaderOf(rows, spot.Folder) : null;
         Highlight(header);
         LightBar(!folder && spot.Kind == DropKind.Into && spot.Folder.Length == 0);
-        ShowLine(rows, spot);
+        ShowLine(rows, spot, pointerRow, index);
         if (!folder && header is { Expanded: false } && !string.Equals(spot.Folder, _session!.Folder, StringComparison.OrdinalIgnoreCase))
         {
             if (!string.Equals(spot.Folder, _hoverFolder, StringComparison.OrdinalIgnoreCase))
@@ -339,7 +341,7 @@ public sealed class SessionRowDrag
     /// on the edge it means, 10 px inside the row at the left (26 px for a
     /// place inside a folder) and 8 px at the right.
     /// </summary>
-    private void ShowLine(IReadOnlyList<SessionTreeRow> rows, DropSpot spot)
+    private void ShowLine(IReadOnlyList<SessionTreeRow> rows, DropSpot spot, ListBoxItem? pointerRow, int index)
     {
         if (spot.Kind != DropKind.Between || spot.Line < 0)
         {
@@ -347,22 +349,21 @@ public sealed class SessionRowDrag
             return;
         }
 
-        Rect bounds;
-        if (spot.Line < rows.Count && _tree.ItemContainerGenerator.ContainerFromIndex(spot.Line) is ListBoxItem row)
-        {
-            bounds = RowBounds(row, _layer);
-        }
-        else if (_tree.Items.Count > 0 && _tree.ItemContainerGenerator.ContainerFromIndex(_tree.Items.Count - 1) is ListBoxItem last)
-        {
-            Rect lastBounds = RowBounds(last, _layer);
-            bounds = new Rect(lastBounds.Left, lastBounds.Bottom, lastBounds.Width, 0);
-        }
-        else
+        double? rowTop = spot.Line < rows.Count && _tree.ItemContainerGenerator.ContainerFromIndex(spot.Line) is ListBoxItem row
+            ? RowBounds(row, _layer).Top
+            : null;
+        double? previousBottom = spot.Line > 0 && _tree.ItemContainerGenerator.ContainerFromIndex(spot.Line - 1) is ListBoxItem previous
+            ? RowBounds(previous, _layer).Bottom
+            : null;
+        Point treeAt = _tree.TranslatePoint(new Point(0, 0), _layer);
+        double top = LineTop(rowTop, previousBottom, spot.Line <= index, treeAt.Y, treeAt.Y + _tree.ActualHeight);
+        if (pointerRow is null)
         {
             HideLine();
             return;
         }
 
+        Rect bounds = RowBounds(pointerRow, _layer);
         double inset = spot.Folder.Length > 0 ? 26 : 10;
         if (_line is null)
         {
@@ -381,7 +382,7 @@ public sealed class SessionRowDrag
         _line.Width = Math.Max(0, bounds.Width - (inset + 8));
         _line.Height = 2;
         Canvas.SetLeft(_line, bounds.Left + inset);
-        Canvas.SetTop(_line, bounds.Top - 1);
+        Canvas.SetTop(_line, top);
     }
 
     private void HideLine()
@@ -435,6 +436,17 @@ public sealed class SessionRowDrag
         }
 
         Aim(_lastPoint, _lastBarPoint);
+    }
+
+    /// <summary>
+    /// The top of the 2 px drop line: 1 px above the edge, kept inside the
+    /// list. The edge is the row's top, else the previous row's bottom, else
+    /// the list's top or bottom (by <paramref name="above"/>).
+    /// </summary>
+    public static double LineTop(double? rowTop, double? previousBottom, bool above, double treeTop, double treeBottom)
+    {
+        double edge = rowTop ?? previousBottom ?? (above ? treeTop : treeBottom);
+        return Math.Clamp(edge - 1, treeTop, treeBottom - 2);
     }
 
     /// <summary>

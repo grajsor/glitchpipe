@@ -7668,8 +7668,11 @@ public sealed partial class AcceptanceTests
             .Select(session => session.GetProperty("name").GetString()));
     }
 
+    private async Task<AppDriver> RealDrawerAsync(string[] folders, params (string Name, string Folder)[] sessions) =>
+        await RealDrawerAsync(520, folders, sessions);
+
     /// <summary>The drawer open and standing still, with the app in front, for the real mouse.</summary>
-    private async Task<AppDriver> RealDrawerAsync(string[] folders, params (string Name, string Folder)[] sessions)
+    private async Task<AppDriver> RealDrawerAsync(double height, string[] folders, params (string Name, string Folder)[] sessions)
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
@@ -7688,7 +7691,7 @@ public sealed partial class AcceptanceTests
         AppDriver app = await StartAsync();
         try
         {
-            app.Resize(900, 520);
+            app.Resize(900, height);
             RealInput.BringToForeground(app.MainWindowHandle); // before the drawer opens: losing the front closes it
             await app.ShowDrawerAsync();
             await DrawerStillAsync(app);
@@ -7883,6 +7886,32 @@ public sealed partial class AcceptanceTests
         await Task.Delay(300); // a negative window: letting go does nothing
         Assert.AreEqual("one,s1,two,s2,three,s3", DrawerNames(app), "the drawer is open and no folder closed");
         Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
+    }
+
+    private static readonly string[] SmallAndLong = ["small", "long"];
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task The_drop_line_stays_in_the_list_when_its_edge_is_out_of_view()
+    {
+        RealInput.SkipUnlessAvailable();
+        (string, string)[] many = [.. Enumerable.Range(1, 16).Select(i => ($"l{i:00}", "long"))];
+        await using AppDriver app = await RealDrawerAsync(600, SmallAndLong, many);
+        double scale = LayoutTests.Scale(app);
+        Rect tree = app.Get("DrawerTree").Current.BoundingRectangle;
+        AutomationElement? last = app.DrawerSessionRow("l16");
+        Assert.IsTrue(
+            last is null || last.Current.IsOffscreen || last.Current.BoundingRectangle.Bottom > tree.Bottom,
+            $"the test needs the long folder's end out of view: the list is {tree.Height} high");
+        // In the long folder's lower half, above the 40 DIP zone that scrolls.
+        var held = new Point(tree.Left + (tree.Width / 2), tree.Bottom - (50 * scale));
+        await RealInput.DragAsync(app.DrawerFolderRow("small")!, held, IntPtr.Zero, async () =>
+        {
+            await AppDriver.WaitAsync(() => app.Find("DrawerDropLine") is not null, Short, "the line");
+            Rect line = app.Find("DrawerDropLine")!.Current.BoundingRectangle;
+            Assert.AreEqual(tree.Bottom, line.Bottom, 2 * scale, "the line is at the list's bottom edge");
+        });
+        await AppDriver.WaitAsync(() => SavedFolders(app) == "long,small", Short, "small is after long");
     }
 
     [TestMethod]
