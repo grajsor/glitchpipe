@@ -739,14 +739,17 @@ public sealed class SavedSessionStore
             sessions.Add(converted!);
         }
 
-        if (file.Version == 4)
+        if (file.Version < 5)
         {
-            // A v4 file showed its rows sorted; keep that order as its v5 order.
+            // An older file showed its rows sorted; keep that order as its v5
+            // order. Without a folders list, its folders are the sessions' names.
             sessions = [.. sessions.OrderBy(session => session.Name, StringComparer.OrdinalIgnoreCase)];
-            if (declared is not null)
-            {
-                declared = [.. declared.OrderBy(folder => folder, StringComparer.OrdinalIgnoreCase)];
-            }
+            declared = declared is null
+                ? [.. sessions.Where(session => session.Folder.Length > 0)
+                    .Select(session => session.Folder)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(folder => folder, StringComparer.OrdinalIgnoreCase)]
+                : [.. declared.OrderBy(folder => folder, StringComparer.OrdinalIgnoreCase)];
         }
 
         if (!TryPrepare(sessions, declared, strictFolders: declared is not null, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> known, out string? error))

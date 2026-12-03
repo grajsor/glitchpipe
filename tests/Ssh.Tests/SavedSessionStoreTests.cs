@@ -139,6 +139,47 @@ public sealed class SavedSessionStoreTests
     private static string[] Names(IReadOnlyList<SavedSession> sessions) => [.. sessions.Select(session => session.Name)];
 
     [TestMethod]
+    public void An_old_file_of_any_version_keeps_the_order_it_showed()
+    {
+        foreach (int version in new[] { 1, 2, 3 })
+        {
+            File.Delete(_path);
+            foreach (string old in Directory.GetFiles(_directory, "sessions.v*.json"))
+            {
+                File.Delete(old);
+            }
+
+            // v1 had no folders: its sessions are top-level and keep the sorted order.
+            string json = version == 1
+                ? $$"""
+                    { "version": 1, "sessions": [
+                      { "name": "b", "target": "bmr@b.lan:22", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
+                      { "name": "A", "target": "bmr@a.lan:22", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
+                      { "name": "c", "target": "bmr@c.lan:22", "auth": "key", "keyPath": "", "terminal": "xterm-256color" } ] }
+                    """
+                : $$"""
+                    { "version": {{version}}, "sessions": [
+                      { "name": "b", "folder": "zz", "host": "b.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
+                      { "name": "A", "folder": "aa", "host": "a.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
+                      { "name": "c", "folder": "zz", "host": "c.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" } ] }
+                    """;
+            Write(json);
+
+            var store = new SavedSessionStore(_path);
+            SavedSessionLoadResult loaded = store.Load();
+            Assert.IsNull(loaded.Error, $"v{version}");
+            Assert.AreEqual("A,b,c", string.Join(',', loaded.Sessions.Select(session => session.Name)), $"v{version} keeps the order it showed");
+            Assert.AreEqual(version == 1 ? string.Empty : "aa,zz", string.Join(',', loaded.Folders), $"v{version} folders keep the order they showed");
+
+            store.Save(loaded.Sessions);
+            using JsonDocument saved = JsonDocument.Parse(File.ReadAllText(_path));
+            Assert.AreEqual(5, saved.RootElement.GetProperty("version").GetInt32(), $"v{version} saves as v5");
+            string[] names = [.. saved.RootElement.GetProperty("sessions").EnumerateArray().Select(session => session.GetProperty("name").GetString()!)];
+            Assert.AreEqual("A,b,c", string.Join(',', names), $"v{version} saves that order");
+        }
+    }
+
+    [TestMethod]
     public void A_file_over_the_size_cap_is_refused()
     {
         File.WriteAllText(_path, new string('x', (int)SavedSessionStore.MaxFileBytes + 1));
