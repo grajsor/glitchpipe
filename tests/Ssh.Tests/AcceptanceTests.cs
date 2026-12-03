@@ -8430,7 +8430,10 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Find("NewTabButton") is not null, Short, "the new tab button");
         app.BringToFront();
         RealInput.BringToForeground(app.MainWindowHandle);
+        Note($"newtab {app.Find("NewTabButton")!.Current.BoundingRectangle}; foreground {app.MainWindowHandle}");
         await RealInput.ClickAsync(app.Find("NewTabButton")!, app.MainWindowHandle);
+        await Task.Delay(500); // let the click be handled before the note
+        Note($"after click: pills [{string.Join("|", app.PillNames())}], empty {app.IsShown("EmptyNewConnection")}, drawer {app.IsShown("SessionDrawer")}, target {app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is not null}");
         await AppDriver.WaitAsync(
             () => app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is not null,
             Short,
