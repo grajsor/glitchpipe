@@ -45,6 +45,7 @@ public sealed partial class AcceptanceTests
         // the notice is up the test leaves shh alone: a UI Automation call lets
         // the app it reaches come to the front, and no person makes one.
         await RealInput.ClickAsync(otherWindow, IntPtr.Zero);
+        await AppDriver.WaitAsync(() => GetForegroundWindow() == other.Handle, Short, "the other app in front");
         await Task.Delay(8000); // negative window: the connection, its notice, and anything that would raise it
         Assert.IsTrue(app.IsShown("ConfirmText"), "the clipboard notice");
         StringAssert.Contains(app.Text("ConfirmText"), "clipboard shared with");
@@ -133,10 +134,9 @@ public sealed partial class AcceptanceTests
             using var ready = new ManualResetEventSlim();
             _thread = new Thread(() =>
             {
-                // Topmost only until it is shown: it must be clickable above shh.
-                var window = new Window { Title = "another app", Width = 600, Height = 400, WindowStartupLocation = WindowStartupLocation.CenterScreen, Topmost = true };
+                // At the screen's left edge, where shh's centred window leaves its middle free to click.
+                var window = new Window { Title = "another app", Left = 0, Top = 300, Width = 500, Height = 300 };
                 window.Show();
-                window.Topmost = false;
                 Handle = new WindowInteropHelper(window).Handle;
 
                 _dispatcher = Dispatcher.CurrentDispatcher;
