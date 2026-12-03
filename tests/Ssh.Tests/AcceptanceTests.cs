@@ -8578,27 +8578,22 @@ public sealed partial class AcceptanceTests
             RealInput.BringToForeground(app.MainWindowHandle);
             AutomationElement taskbar = TaskbarButton(app)
                 ?? throw new AssertFailedException("no taskbar button for the app window");
-            int explorerPid = taskbar.Current.ProcessId;
-            Note($"taskbar: '{taskbar.Current.Name}' {taskbar.Current.BoundingRectangle} pid {explorerPid}");
             await RealInput.ClickAsync(taskbar, IntPtr.Zero, right: true);
-            await Task.Delay(800); // let the jump list open for the diagnostic
-            string explorerNames = string.Join(" | ", AutomationElement.RootElement
-                .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ProcessIdProperty, explorerPid))
-                .Cast<AutomationElement>().Where(element => element.Current.Name.Length > 0)
-                .Select(element => element.Current.ControlType.ProgrammaticName + ":" + element.Current.Name).Distinct().Take(40));
-            Note($"explorer: {explorerNames}");
-            AutomationElement? saved = null;
+            AutomationElement? quick = null;
             await AppDriver.WaitAsync(
-                () => (saved = JumpListItem("Saved Sessions", explorerPid)) is not null,
+                () => (quick = AutomationElement.RootElement.FindFirst(
+                    TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.NameProperty, "Quick Connect"))) is not null,
                 Short,
                 "the jump list");
-            Note($"jump list item: class '{saved!.Current.ClassName}', name '{saved.Current.Name}'");
-            foreach (string name in new[] { "beta", "alpha", "Quick Connect" })
+            int jumpPid = quick!.Current.ProcessId;
+            Note($"jump list: pid {jumpPid}, class '{quick.Current.ClassName}', name '{quick.Current.Name}'");
+            foreach (string name in new[] { "beta", "alpha", "Saved Sessions" })
             {
-                Assert.IsNotNull(JumpListItem(name, explorerPid), $"the jump list shows {name}");
+                Assert.IsNotNull(JumpListItem(name, jumpPid), $"the jump list shows {name}");
             }
 
-            AutomationElement alphaItem = JumpListItem("alpha", explorerPid)!;
+            AutomationElement alphaItem = JumpListItem("alpha", jumpPid)!;
             await RealInput.ClickAsync(alphaItem, IntPtr.Zero);
             await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "the item opens in the running window");
             await AppDriver.WaitAsync(
