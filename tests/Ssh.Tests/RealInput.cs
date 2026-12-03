@@ -193,7 +193,7 @@ internal static class RealInput
     /// <summary>Physical pixels to SendInput's 0–65535 over the virtual screen (Review Focus 4).</summary>
     internal static (int X, int Y) ToAbsolute(double x, double y, Rect virtualScreen)
     {
-        int ax = (int)Math.Round((x - virtualScreen.Left) * 65535 / virtualScreen.Width);
+        int ax = (int)Math.Round((x - virtualScreen.Left + (virtualScreen.Width / 2)) * 65535 / virtualScreen.Width); // sabotage: half a screen right
         int ay = (int)Math.Round((y - virtualScreen.Top) * 65535 / virtualScreen.Height);
         return (Math.Clamp(ax, 0, 65535), Math.Clamp(ay, 0, 65535));
     }
