@@ -832,7 +832,12 @@ public sealed partial class AcceptanceTests
         string.Join('\n', Enumerable.Range(0, pixels.Length / width)
             .Select(y => new string([.. Enumerable.Range(0, width).Select(x => pixels[(y * width) + x] == "#000000" ? '.' : '#')])));
 
-    /// <summary>A cursor row in the cell's bottom quarter, with the middle row background.</summary>
+    /// <summary>
+    /// A line across the whole cell in its bottom quarter, with the middle
+    /// row background. The whole line counts: the <c>c</c> of the typed
+    /// <c>clear</c> also has an empty middle and a painted bottom (the build
+    /// VM, 2026-12-03).
+    /// </summary>
     private static bool HasUnderline(string[] pixels, int width)
     {
         int rows = pixels.Length / width;
@@ -844,9 +849,10 @@ public sealed partial class AcceptanceTests
 
         for (int bottom = rows - 1; bottom >= (rows * 3) / 4; bottom--)
         {
-            if (pixels[(bottom * width) + (width / 2)] != "#000000")
+            string cursor = pixels[(bottom * width) + (width / 2)];
+            if (cursor != "#000000")
             {
-                return true;
+                return Enumerable.Range(0, width).All(x => pixels[(bottom * width) + x] == cursor);
             }
         }
 
@@ -870,7 +876,7 @@ public sealed partial class AcceptanceTests
         Assert.AreNotEqual("#000000", cursor, "an underline cursor is a line at the bottom of its cell");
         for (int x = 0; x < width; x++)
         {
-            Assert.AreEqual(cursor, pixels[(bottom * width) + x], "the underline's row");
+            Assert.AreEqual(cursor, pixels[(bottom * width) + x], $"the underline's row:\n{CellMap(pixels, width)}\n{context}");
         }
     }
 
