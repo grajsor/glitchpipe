@@ -287,13 +287,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         _bridge.ActivityArrived += OnActivityArrived;
 
         LoadRecent();
-        LoadKeys();
-        _keys.Insert(0, DefaultKey);
+        RefreshKeys();
         KeyPathField.SelectedIndex = 0;
         TargetField.ItemsSource = _recent;
         TargetField.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, SplitTargetField);
         TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => RenderFormForwards()));
         KeyPathField.ItemsSource = _keys;
+        KeyPathField.DropDownOpened += (_, _) => RefreshKeys();
         ConnectScreen.Visibility = Visibility.Collapsed;
         TerminalCard.Visibility = Visibility.Collapsed;
         RdpCard.Visibility = Visibility.Collapsed;
@@ -1524,6 +1524,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         UserField.Text = session.User;
         UserModeCombo.SelectedIndex = session.AskUser ? 1 : 0;
         AuthCombo.SelectedIndex = (int)session.Auth;
+        RefreshKeys();
         ChooseKey(KeyPathField, _keys, session.KeyPath);
         _keyPath = session.KeyPath;
         TerminalCombo.SelectedIndex = Math.Max(0, Array.IndexOf(TerminalTypes.All, session.Terminal));
@@ -2115,6 +2116,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         Window? owner = Window.GetWindow(this);
         if ((owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner)) == true)
         {
+            KeyChoices.Remember(dialog.FileName);
             ChooseKey(KeyPathField, _keys, Session.DisplayKey(dialog.FileName));
         }
     }
@@ -6115,29 +6117,50 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ? path
             : Session.DefaultKnownHostsPath;
 
-    private void LoadKeys()
+    /// <summary>
+    /// The key list (PLAN.md 3.1): default, ~/.ssh/id_*, the saved sessions' keys
+    /// and the files picked since the app started, each once. A refresh adds and
+    /// removes single entries and keeps the chosen one.
+    /// </summary>
+    private void RefreshKeys()
     {
+        IReadOnlyList<string> sshKeys;
         try
         {
-            string sshFolder = Session.KeyDirectory;
-            if (!Directory.Exists(sshFolder))
-            {
-                return;
-            }
-
-            foreach (string file in Directory.EnumerateFiles(sshFolder, "id_*"))
-            {
-                if (file.EndsWith(".pub", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                _keys.Add($"~/.ssh/{Path.GetFileName(file)}");
-            }
+            string folder = Session.KeyDirectory;
+            sshKeys = Directory.Exists(folder)
+                ? [.. Directory.EnumerateFiles(folder, "id_*")
+                    .Where(file => !file.EndsWith(".pub", StringComparison.OrdinalIgnoreCase))
+                    .Select(file => $"~/.ssh/{Path.GetFileName(file)}")]
+                : [];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _keys.Clear();
+            sshKeys = [];
+        }
+
+        IReadOnlyList<string> wanted = KeyChoices.Build(sshKeys, _savedSessions, KeyChoices.Picked);
+        string? selected = KeyPathField.SelectedItem as string;
+        for (int at = _keys.Count - 1; at >= 0; at--)
+        {
+            string item = _keys[at];
+            if (string.Equals(item, selected, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!wanted.Contains(item, StringComparer.OrdinalIgnoreCase))
+            {
+                _keys.RemoveAt(at);
+            }
+        }
+
+        for (int at = 0; at < wanted.Count; at++)
+        {
+            if (!_keys.Contains(wanted[at], StringComparer.OrdinalIgnoreCase))
+            {
+                _keys.Insert(Math.Min(at, _keys.Count), wanted[at]);
+            }
         }
     }
 

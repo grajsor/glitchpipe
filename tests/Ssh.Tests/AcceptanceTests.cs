@@ -11496,6 +11496,34 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_key_used_in_one_session_is_offered_in_another()
+    {
+        string keyDir = Path.Combine(_directory, "keys");
+        Directory.CreateDirectory(keyDir);
+        string oneKey = Path.Combine(_directory, "one-key");
+        File.Copy(Out("client_ed25519"), oneKey, overwrite: true);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "one", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = oneKey },
+                new { name = "two", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = "" },
+            },
+        }));
+        var env = new Dictionary<string, string> { ["SSH_KEY_DIR"] = keyDir };
+        await using AppDriver app = await StartAsync(env);
+        await app.EditSavedAsync("two");
+        CollectionAssert.Contains(app.ComboItems("KeyPathField"), oneKey, "a saved session's key");
+        string picked = Path.Combine(_directory, "picked-key");
+        File.Copy(Out("client_ed25519"), picked, overwrite: true);
+        await app.PickKeyAsync(picked);
+        await app.EditSavedAsync("one");
+        CollectionAssert.Contains(app.ComboItems("KeyPathField"), picked, "a picked file");
+        Assert.AreEqual(oneKey, app.ComboSelection("KeyPathField"), "the choice stays");
+    }
+    [TestMethod]
     public async Task Edit_from_the_drawer_saves_through_the_form()
     {
         await using AppDriver app = await StartAsync();
