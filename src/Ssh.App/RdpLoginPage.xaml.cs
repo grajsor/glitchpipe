@@ -10,8 +10,11 @@ namespace Ssh.App;
 /// </summary>
 public partial class RdpLoginPage : UserControl
 {
-    public RdpLoginPage(string target, string user, bool canSave, string? message, bool save = false, bool lockUser = false)
+    private readonly bool _passphrase;
+
+    public RdpLoginPage(string target, string user, bool canSave, string? message, bool save = false, bool lockUser = false, bool passphrase = false)
     {
+        _passphrase = passphrase;
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(user);
         InitializeComponent();
@@ -21,6 +24,12 @@ public partial class RdpLoginPage : UserControl
         if (lockUser)
         {
             UserField.ToolTip = "the jump host's saved user";
+        }
+
+        if (passphrase)
+        {
+            PasswordLabel.Text = "passphrase";
+            System.Windows.Automation.AutomationProperties.SetName(PasswordField, "passphrase");
         }
 
         SaveCheck.Visibility = canSave ? Visibility.Visible : Visibility.Collapsed;
@@ -58,7 +67,7 @@ public partial class RdpLoginPage : UserControl
 
         if (Password.Length == 0)
         {
-            LoginMessage.Text = "enter the password";
+            LoginMessage.Text = _passphrase ? "enter the passphrase" : "enter the password";
             LoginMessage.Visibility = Visibility.Visible;
             _ = PasswordField.Focus();
             return;

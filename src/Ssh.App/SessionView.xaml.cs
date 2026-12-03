@@ -197,6 +197,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     private Window? _rdpJumpLoginWaitOwner;
     private sealed record RdpJumpLoginRequest(JumpHost Jump, int Attempt, ManualResetEventSlim Done)
     {
+        public string? Key { get; init; }
         public string? Answer { get; set; }
     }
     private LoginReuse? _loginReuse;
@@ -3351,6 +3352,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
                 // (PLAN.md 3.9, spec goal 2).
                 jumpForLogin.Auth.AskPassword = attempt => AskRdpJumpPasswordInRdpDialog(jumpForLogin, attempt);
             }
+            else if (jump is { Auth.Kind: AuthKind.Key } keyJumpForLogin)
+            {
+                // An encrypted jump key asks its passphrase in the same page,
+                // before the target's login.
+                keyJumpForLogin.Auth.AskPassphrase = (name, attempt) => AskRdpJumpPasswordInRdpDialog(keyJumpForLogin, attempt, name);
+            }
         }
 
         // The user, password and jump checks passed. The tunnel can take
@@ -3374,7 +3381,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             tunnel = new Session();
             try
             {
-                connectPort = await tunnel.OpenTunnelAsync(jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog);
+                // Off the UI thread: the passphrase page waits for an answer, and
+                // a blocked UI thread could never open it (Review Focus 1).
+                connectPort = await Task.Run(() => tunnel.OpenTunnelAsync(jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog));
                 connectHost = "127.0.0.1";
                 via = $"{jump.Name} (:{connectPort})";
             }
@@ -3858,7 +3867,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// waits for the answer; the page waits for the tab to be shown and for
     /// another modal to close, as the host-key page does (PLAN.md 3.9).
     /// </summary>
-    private string? AskRdpJumpPasswordInRdpDialog(JumpHost jump, int attempt)
+    private string? AskRdpJumpPasswordInRdpDialog(JumpHost jump, int attempt, string? key = null)
     {
         ArgumentNullException.ThrowIfNull(jump);
         if (_disposed)
@@ -3867,7 +3876,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         using var done = new ManualResetEventSlim(false);
-        var request = new RdpJumpLoginRequest(jump, attempt, done);
+        var request = new RdpJumpLoginRequest(jump, attempt, done) { Key = key };
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => ShowRdpJumpLoginWhenReady(request));
         done.Wait();
         return _disposed ? null : request.Answer;
@@ -3925,13 +3934,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         StopWaitingForRdpJumpLoginOwner();
         (string jumpUser, _, _) = Session.ParseTarget(request.Jump.Target);
+        string? message = request.Key is { } key
+            ? (request.Attempt == 0 ? $"the key {key} is encrypted" : $"wrong passphrase for the key {key}")
+            : (request.Attempt == 0 ? "jump host" : "the server refused the password");
         var page = new RdpLoginPage(
             $"jump host {request.Jump.Name} · {request.Jump.Target}",
             jumpUser,
             canSave: false,
-            request.Attempt == 0 ? "jump host" : "the server refused the password",
+            message,
             save: false,
-            lockUser: true);
+            lockUser: true,
+            passphrase: request.Key is not null);
         var dialog = new ModalDialog(owner, page, "rdp login", "RdpLoginDialog");
         _rdpJumpLoginDialog = dialog;
         SetBadge("asks", WarnBrush);
