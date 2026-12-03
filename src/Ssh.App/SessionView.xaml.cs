@@ -3488,6 +3488,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             end = new RdpEnd($"jump host {_rdpJumpName}: {tunnel.TunnelLostReason}", Failed: true);
         }
+        else if (end.Failed && _rdpTunnel is { } refusing && _rdpJumpName.Length > 0 &&
+                 refusing.TunnelRefusal is { Length: > 0 } refusal && _rdpSession is { } through)
+        {
+            // The jump host is up but would not open the way on (forwarding
+            // off, the target unreachable from it): say so, not the control's
+            // "can't connect to the remote computer" (2026-12-03, a Synology
+            // jump host with AllowTcpForwarding off).
+            end = new RdpEnd(
+                $"jump host {_rdpJumpName} refused the tunnel to {Session.DisplayHost(through.Host, through.Port)}: {refusal}",
+                Failed: true);
+        }
 
         _connected = false;
         _connecting = false;
@@ -3648,9 +3659,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        // Another modal (Settings, the connection form) owns the window: keep
+        // This tab's own connection form steps aside, as it does for a
+        // terminal question; another modal (Settings) owns the window: keep
         // the request and open the page when that modal closes, rather than
         // stacking a second ModalDialog and re-enabling the owner early.
+        StepOwnFormAsideFor(owner);
         if (!owner.IsEnabled)
         {
             SetBadge("asks", WarnBrush);
@@ -3688,6 +3701,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ModalDialog? dialog = _rdpHostKeyDialog;
             _rdpHostKeyDialog = null;
             dialog?.CloseForm();
+            ResumeDialogAfterPrompt();
             if (accepted && !_disposed)
             {
                 SetBadge("connecting", AccBrush);
@@ -3724,6 +3738,24 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         {
             StopWaitingForRdpHostKeyOwner();
             ShowPendingRdpHostKey();
+        }
+    }
+
+    /// <summary>
+    /// A connect started from this tab's own connection form keeps that form
+    /// open (and the window disabled) while it connects. An RDP page asked
+    /// meanwhile (the jump host's key or password) must not wait for that
+    /// form to close, which it never does while the connect waits: the form
+    /// steps aside as it does for a terminal question (SuspendDialogForPrompt)
+    /// and comes back when the page is answered (2026-12-03: an RDP tab via a
+    /// jump host, connected from its form, hung at `asks`).
+    /// </summary>
+    private void StepOwnFormAsideFor(Window owner)
+    {
+        if (!owner.IsEnabled && _dialog is { IsLoaded: true, IsSuspended: false } dialog &&
+            ReferenceEquals(dialog.Owner, owner))
+        {
+            SuspendDialogForPrompt();
         }
     }
 
@@ -3790,6 +3822,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             return;
         }
 
+        StepOwnFormAsideFor(owner);
         if (!owner.IsEnabled)
         {
             SetBadge("asks", WarnBrush);
@@ -3835,6 +3868,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             ModalDialog? dialog = _rdpJumpLoginDialog;
             _rdpJumpLoginDialog = null;
             dialog?.CloseForm();
+            ResumeDialogAfterPrompt();
             if (answer is not null && !_disposed)
             {
                 SetBadge("connecting", AccBrush);

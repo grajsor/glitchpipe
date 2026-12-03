@@ -9331,6 +9331,41 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("rdp", app.ComboSelection("ProtocolCombo"));
     }
 
+    /// <summary>
+    /// The user's case (2026-12-03): the jump host logs in but will not open
+    /// the way on (a Synology with AllowTcpForwarding off said "administratively
+    /// prohibited"). The RDP control only sees its connection close and says
+    /// "can't connect to the remote computer"; the tab says what the jump host
+    /// said instead. Here the jump host refuses because nothing listens on the
+    /// target port it is asked for (reason "connect failed"); the path that
+    /// reports it is the same.
+    /// </summary>
+    [TestMethod]
+    public async Task An_rdp_tab_says_why_its_jump_host_refused_the_tunnel()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "keys"));
+        File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
+              { "name": "nowhere", "folder": "", "host": "127.0.0.1", "port": 1, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:1", Password);
+
+        await using AppDriver app = await StartAsync();
+        await OpenSavedSessionAsync(app, "nowhere");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("disconnected · ", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(60),
+            "the rdp tab ends");
+        StringAssert.StartsWith(
+            app.Text("StatusLine"),
+            "disconnected · jump host modern refused the tunnel to [127.0.0.1]:1: connect failed",
+            "the jump host's own reason, not the control's generic message");
+    }
+
     [TestMethod]
     public async Task Rdp_through_an_ssh_session()
     {
@@ -9402,6 +9437,64 @@ public sealed partial class AcceptanceTests
                   app.Text("StatusLine").Contains(" · via hop (:", StringComparison.Ordinal),
             TimeSpan.FromSeconds(30),
             "the rdp tab through the jump");
+    }
+
+    /// <summary>
+    /// The user's case (2026-12-03): an RDP session through a jump host,
+    /// connected from its own connection form. The form stays open while the
+    /// tab connects, so the jump host's key page and password page must not
+    /// wait for it to close (they did, and the tab hung at <c>asks</c>): the
+    /// form steps aside for each page and the tab connects.
+    /// </summary>
+    [TestMethod]
+    public async Task An_rdp_tab_connected_from_its_form_asks_its_jump_host_over_it()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Empty); // the jump host is unknown
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 3, "sessions": [
+              { "name": "hop", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "password", "terminal": "xterm-256color" },
+              { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "jump": "hop", "rdp": {} } ] }
+            """);
+        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+
+        await using AppDriver app = await StartAsync();
+        await app.EditSavedAsync("xrdp-tunnel");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the session's form");
+        app.Invoke("ConnectButton");
+
+        // The jump host's key is unknown: its page opens over the form.
+        try
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("RdpHostKeyDialog"), Short, "the jump host's key page over the form");
+        }
+        catch (TimeoutException ex)
+        {
+            // What the tab was doing instead, so a hang says where it waits.
+            AutomationElement? box = app.Dialog();
+            throw new TimeoutException(
+                $"{ex.Message}; status '{app.Text("StatusLine")}', message '{app.Text("MessageLine")}', " +
+                $"pill '{app.Pills().FirstOrDefault()?.Current.ItemStatus}', form shown {app.IsShown("ConnectButton")}, " +
+                $"login page {app.IsShown("RdpLoginDialog")}, system box '{(box is null ? string.Empty : AppDriver.DialogText(box))}'",
+                ex);
+        }
+        StringAssert.Contains(app.Text("RdpHostKeyText"), $"The authenticity of host '[{FixtureHost.Address}]:2222' can't be established.");
+        app.Invoke("RdpHostKeyAccept");
+
+        // Then the jump host's password, also over the form.
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the jump host's password page over the form");
+        StringAssert.Contains(app.Text("RdpLoginTarget"), "jump host hop");
+        await app.WaitFocusAsync("RdpLoginPassword", "the jump password box has the focus");
+        app.SetValue("RdpLoginPassword", Password);
+        app.Invoke("RdpLoginConnect");
+        await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
+                  app.Text("StatusLine").Contains(" · via hop (:", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the rdp tab through the jump, connected from its form");
+        Assert.AreEqual(1, File.ReadAllLines(app.KnownHostsPath).Count(line => line.Contains(":2222", StringComparison.Ordinal)), "the accepted jump key is kept");
     }
 
     [TestMethod]

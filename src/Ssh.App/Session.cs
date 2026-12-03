@@ -363,6 +363,17 @@ public sealed partial class Session : IAsyncDisposable
     /// <summary>The one line a lost tunnel is reported with.</summary>
     internal string TunnelLostReason => _lastError is { Length: > 0 } error ? error : "connection lost";
 
+    /// <summary>
+    /// Why the jump host last refused to open the tunnel's way on, as the
+    /// server said it (<c>administratively prohibited: open failed</c>,
+    /// <c>connect failed: Connection refused</c>); empty when it never did.
+    /// The RDP control only sees its connection close, so the tab reports this
+    /// instead of the control's generic message.
+    /// </summary>
+    internal string TunnelRefusal => Volatile.Read(ref _tunnelRefusal) ?? string.Empty;
+
+    private string? _tunnelRefusal;
+
     /// <summary>The proxy the connection went through (<c>socks5 host:1080</c>), or empty.</summary>
     public string ProxyDisplay => _options.Proxy?.Display ?? string.Empty;
 
@@ -1398,7 +1409,8 @@ public sealed partial class Session : IAsyncDisposable
             JumpPassphraseUsed = jumpPassphrase;
             JumpPasswordUsed = jumpPassword;
             var tunnel = new ForwardedPortLocal("127.0.0.1", 0, host, (uint)port);
-            tunnel.Exception += (_, _) => { };
+            Volatile.Write(ref _tunnelRefusal, null);
+            tunnel.Exception += (_, e) => Volatile.Write(ref _tunnelRefusal, OneLine(e.Exception.Message));
             _jumpClient.AddForwardedPort(tunnel);
             await Task.Run(tunnel.Start, cancellationToken).ConfigureAwait(false);
             return (int)tunnel.BoundPort;
