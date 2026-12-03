@@ -708,7 +708,7 @@ public sealed partial class AcceptanceTests
                 shot => shot.CellPixels(8, 0).Distinct().Count() > 1,
                 "the bar cursor is painted");
             (string[] barPixels, int barWidth) = CursorCell(bar, 8);
-            AssertBarCursor(barPixels, barWidth);
+            AssertBarCursor(barPixels, barWidth, $"{bar}; line '{page.Text().Trim()}'");
 
             await app.OpenSettingsAsync();
             await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Short, "the settings card again");
@@ -730,7 +730,7 @@ public sealed partial class AcceptanceTests
                 shot => shot.CellPixels(8, 0).Distinct().Count() > 1,
                 "the underline cursor is painted");
             (string[] underlinePixels, int underlineWidth) = CursorCell(underline, 8);
-            AssertUnderlineCursor(underlinePixels, underlineWidth);
+            AssertUnderlineCursor(underlinePixels, underlineWidth, $"{underline}; line '{page.Text().Trim()}'");
         }
     }
 
@@ -759,7 +759,7 @@ public sealed partial class AcceptanceTests
     /// rounded, so at some scalings the bar starts one pixel in (the build VM,
     /// 2026-12-03).
     /// </summary>
-    private static void AssertBarCursor(string[] pixels, int width)
+    private static void AssertBarCursor(string[] pixels, int width, string context)
     {
         int rows = pixels.Length / width;
         int column = -1;
@@ -772,7 +772,7 @@ public sealed partial class AcceptanceTests
             }
         }
 
-        Assert.IsTrue(column >= 0, $"a bar cursor is a thin line at the left of its cell: no full-height column in the left quarter of {width}×{rows}:\n{CellMap(pixels, width)}");
+        Assert.IsTrue(column >= 0, $"a bar cursor is a thin line at the left of its cell: no full-height column in the left quarter of {width}×{rows}:\n{CellMap(pixels, width)}\n{context}");
         for (int y = 0; y < rows; y++)
         {
             Assert.AreEqual("#000000", pixels[(y * width) + (width / 2)], "the middle of the cell is not the cursor");
@@ -785,7 +785,7 @@ public sealed partial class AcceptanceTests
             .Select(y => new string([.. Enumerable.Range(0, width).Select(x => pixels[(y * width) + x] == "#000000" ? '.' : '#')])));
 
     /// <summary>A steady underline: a cursor row in the cell's bottom quarter, the middle row is not.</summary>
-    private static void AssertUnderlineCursor(string[] pixels, int width)
+    private static void AssertUnderlineCursor(string[] pixels, int width, string context)
     {
         int rows = pixels.Length / width;
         int middle = rows / 2;
@@ -796,7 +796,7 @@ public sealed partial class AcceptanceTests
             bottom--;
         }
 
-        Assert.IsTrue(bottom >= (rows * 3) / 4, "an underline cursor is a line at the bottom of its cell");
+        Assert.IsTrue(bottom >= (rows * 3) / 4, $"an underline cursor is a line at the bottom of its cell\n{context}");
         string cursor = pixels[(bottom * width) + (width / 2)];
         Assert.AreNotEqual("#000000", cursor, "an underline cursor is a line at the bottom of its cell");
         for (int x = 0; x < width; x++)
