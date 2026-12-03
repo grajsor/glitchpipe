@@ -968,6 +968,7 @@ public partial class MainWindow : Window
         ConfirmYesButton.IsDefault = !current.ShowCancel;
         ConfirmCancelButton.IsDefault = current.ShowCancel;
         QuestionPopup.IsOpen = true;
+        BringQuestionCardToTop(); // at once: WPF opens a popup above every app
         _confirmShownAt = Environment.TickCount64;
         PlaceQuestionCard();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
@@ -1014,22 +1015,19 @@ public partial class MainWindow : Window
         _importSheet?.HasKeyboard == true ||
         _exportSheet?.HasKeyboard == true;
 
-    /// <summary>The card is a popup above the app's overlays: set it there before it takes the focus.</summary>
+    /// <summary>
+    /// The card is a popup above the app's own windows, and only those. WPF
+    /// opens a popup as a topmost window, so a question asked while another app
+    /// was in front lay over that app (2026-12-03: the clipboard notice, over
+    /// Chrome).
+    /// </summary>
     private void BringQuestionCardToTop()
     {
         if (PresentationSource.FromVisual(ConfirmText) is HwndSource source && source.Handle != IntPtr.Zero)
         {
-            _ = SetWindowPos(source.Handle, IntPtr.Zero, 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate);
+            Overlay.PlaceAboveApp(source.Handle, new WindowInteropHelper(this).Handle);
         }
     }
-
-    private const uint SwpNoSize = 0x0001;
-    private const uint SwpNoMove = 0x0002;
-    private const uint SwpNoActivate = 0x0010;
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
 
     /// <summary>The card's own keys: Escape and the app's chords work while it has the keyboard.</summary>
     private void QuestionCard_PreviewKeyDown(object sender, KeyEventArgs e) => HandleAppKey(e);
@@ -1292,15 +1290,16 @@ public partial class MainWindow : Window
 
     private void ShowCrashNotice()
     {
+        // Read before any return: closing writes both back.
+        WindowPlacement? placement = WindowPlacement.Load();
+        _crashNoticed = placement?.CrashNoticed ?? string.Empty;
+        _rdpClipboardNoticed = placement?.RdpClipboardNoticed ?? false;
         string? report = CrashReport.Newest();
         if (report is null)
         {
             return;
         }
 
-        WindowPlacement? placement = WindowPlacement.Load();
-        _crashNoticed = placement?.CrashNoticed ?? string.Empty;
-        _rdpClipboardNoticed = placement?.RdpClipboardNoticed ?? false;
         string name = Path.GetFileName(report);
         if (string.Equals(name, _crashNoticed, StringComparison.Ordinal))
         {
@@ -1910,7 +1909,8 @@ public partial class MainWindow : Window
             WindowPlacement.Save(WindowPlacement.FromWindow(this) with
             {
                 CrashNoticed = _crashNoticed,
-                RdpClipboardNoticed = _rdpClipboardNoticed,
+                // Another build's window may have shown it meanwhile.
+                RdpClipboardNoticed = _rdpClipboardNoticed || WindowPlacement.Load()?.RdpClipboardNoticed == true,
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
