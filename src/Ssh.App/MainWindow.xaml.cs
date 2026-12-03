@@ -41,6 +41,9 @@ public partial class MainWindow : Window
     private bool _rdpClipboardNoticed;
     private readonly IReadOnlyList<CommandTarget> _commandTargets;
 
+    /// <summary>The parsed command line at startup: the drawer or the new dialog (PLAN.md 7).</summary>
+    internal ParsedCommandLine? StartupCommand { get; set; }
+
     /// <summary>
     /// Every pill title's width, set from <see cref="TabStripLayout.TitleWidth"/>
     /// whenever the strip's width or the pills change (PLAN.md 7).
@@ -473,6 +476,18 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (StartupCommand is { NewConnection: true })
+        {
+            OpenNewConnection(null);
+            return;
+        }
+
+        if (StartupCommand is { OpenDrawer: true })
+        {
+            OpenLauncherOrDialog();
+            return;
+        }
+
         List<SavedSession> startup = [.. new SavedSessionStore().Load().Sessions
             .Where(session => session.Startup)
             .OrderBy(session => session.Folder.Length == 0 ? 0 : 1)
@@ -524,12 +539,57 @@ public partial class MainWindow : Window
     }
 
     /// <summary>One tab per command-line target, in order; startup sessions are skipped.</summary>
-    private async Task OpenCommandTargetsAsync()
+    private async Task OpenCommandTargetsAsync() => await OpenTargetsAsync(_commandTargets);
+
+    /// <summary>A second start handed its arguments over: open them in this window (PLAN.md 7).</summary>
+    internal void Handoff(IReadOnlyList<string> args)
+    {
+        BringForward();
+        ParsedCommandLine command = CommandLine.Parse(args, FindSavedSession);
+        if (command.NewConnection)
+        {
+            OpenNewConnection(null);
+            return;
+        }
+
+        if (command.OpenDrawer)
+        {
+            OpenLauncherOrDialog();
+            return;
+        }
+
+        if (command.Targets.Count > 0)
+        {
+            _ = OpenTargetsAsync(command.Targets);
+        }
+    }
+
+    private void BringForward()
+    {
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        _ = Focus();
+    }
+
+    private static SavedSession? FindSavedSession(string name)
+    {
+        SavedSessionLoadResult loaded = new SavedSessionStore().Load();
+        return loaded.Sessions.FirstOrDefault(session =>
+            string.Equals(session.Name, name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private async Task OpenTargetsAsync(IReadOnlyList<CommandTarget> targets)
     {
         // Prepare every terminal while its tab is selected; only then select the
         // first tab and start the connects together (PLAN.md 3.6).
         var pending = new List<(SessionView View, SavedSession Session)>();
-        foreach (CommandTarget target in _commandTargets)
+        foreach (CommandTarget target in targets)
         {
             if (AddTab(focusTarget: target.Error is not null) is not { } view)
             {

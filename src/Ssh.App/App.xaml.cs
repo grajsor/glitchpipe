@@ -8,8 +8,10 @@ using System.Windows.Threading;
 
 namespace Ssh.App;
 
-public partial class App : Application
+public partial class App : Application, IDisposable
 {
+    private SingleInstance? _instance;
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -69,6 +71,18 @@ public partial class App : Application
             }
         }
 
+        _instance = new SingleInstance();
+        if (!_instance.IsFirst)
+        {
+            if (SingleInstance.TrySend(e.Args, TimeSpan.FromSeconds(5)))
+            {
+                Shutdown();
+                return;
+            }
+
+            // The first copy is not listening: this one starts as a normal window.
+        }
+
         ParsedCommandLine commandLine = CommandLine.Parse(
             e.Args,
             name =>
@@ -78,6 +92,7 @@ public partial class App : Application
                     string.Equals(session.Name, name, StringComparison.OrdinalIgnoreCase));
             });
         var window = new MainWindow(commandLine.Targets);
+        window.StartupCommand = commandLine;
         MainWindow = window;
         if (size is { } s)
         {
@@ -109,6 +124,11 @@ public partial class App : Application
         }
 
         window.Show();
+
+        if (_instance.IsFirst)
+        {
+            _instance.Listen(args => Dispatcher.Invoke(() => window.Handoff(args)));
+        }
 
         // Test seam: fail on purpose after the window is up (TOOLING.md).
         if (Environment.GetEnvironmentVariable("SSH_TEST_CRASH") is { Length: > 0 } crashMode)
@@ -169,6 +189,19 @@ public partial class App : Application
         window.WindowStartupLocation = WindowStartupLocation.Manual;
         window.Left = work.Left + Math.Max(0, (work.Width - window.Width) / 2);
         window.Top = work.Top + Math.Max(0, (work.Height - window.Height) / 2);
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        Dispose();
+        base.OnExit(e);
+    }
+
+    public void Dispose()
+    {
+        _instance?.Dispose();
+        _instance = null;
+        GC.SuppressFinalize(this);
     }
 
     private static void Capture(Window window, string path)

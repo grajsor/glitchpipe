@@ -4743,6 +4743,114 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_second_start_opens_its_session_in_the_running_window()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(
+            () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the startup session");
+
+        int code = await app.StartSecondCopyAsync("a");
+        Assert.AreEqual(0, code, "the second copy hands over and exits");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a tab for a");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the handed-over session connects");
+        Assert.AreEqual(1, MainWindowCount(app), "no second window");
+    }
+
+    [TestMethod]
+    public async Task A_second_start_with_new_opens_the_connection_dialog()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the startup session");
+        Assert.AreEqual(0, await app.StartSecondCopyAsync("--new"), "the second copy exits");
+        await AppDriver.WaitAsync(
+            () => app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is not null,
+            Short,
+            "the connection dialog");
+        Assert.AreEqual(1, MainWindowCount(app), "no second window");
+    }
+
+    [TestMethod]
+    public async Task A_second_start_with_drawer_opens_the_drawer()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the startup session");
+        Assert.AreEqual(0, await app.StartSecondCopyAsync("--drawer"), "the second copy exits");
+        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer");
+        Assert.AreEqual(1, MainWindowCount(app), "no second window");
+    }
+
+    [TestMethod]
+    public async Task A_second_start_with_nothing_only_brings_the_window_forward()
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+            },
+        }));
+
+        await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the startup session");
+        Assert.AreEqual(0, await app.StartSecondCopyAsync(), "the second copy exits");
+        await Task.Delay(500); // negative window: no tab appears
+        Assert.AreEqual(1, app.Pills().Length, "no new tab");
+        Assert.AreEqual(1, MainWindowCount(app), "no second window");
+    }
+
+    /// <summary>The app's top-level windows that hold a tab strip: one, unless a second window slipped in.</summary>
+    private static int MainWindowCount(AppDriver app)
+    {
+        var byProcess = new PropertyCondition(AutomationElement.ProcessIdProperty, app.ProcessId);
+        var strip = new PropertyCondition(AutomationElement.AutomationIdProperty, "TabStrip");
+        return AutomationElement.RootElement.FindAll(TreeScope.Children, byProcess).Cast<AutomationElement>()
+            .Count(window => window.Current.ControlType == ControlType.Window &&
+                window.Current.NativeWindowHandle != 0 &&
+                window.FindFirst(TreeScope.Descendants, strip) is not null);
+    }
+
+    [TestMethod]
     public async Task A_saved_session_named_on_the_command_line_connects()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
