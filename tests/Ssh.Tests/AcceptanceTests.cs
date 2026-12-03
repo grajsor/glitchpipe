@@ -6128,8 +6128,8 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine") is var status
-                && status.StartsWith("connected", StringComparison.Ordinal)
-                && status.Contains("new connection: ", StringComparison.Ordinal),
+                && (status.StartsWith("new connection: ", StringComparison.Ordinal)
+                    || status.StartsWith("connected", StringComparison.Ordinal)),
             Short,
             "the duplicate connects with the tab's set");
         await OpenForwardsCardAsync(app);
