@@ -7668,6 +7668,272 @@ public sealed partial class AcceptanceTests
             .Select(session => session.GetProperty("name").GetString()));
     }
 
+    private async Task<AppDriver> RealDrawerAsync(string[] folders, params (string Name, string Folder)[] sessions) =>
+        await RealDrawerAsync(520, folders, sessions);
+
+    /// <summary>The drawer open and standing still, with the app in front, for the real mouse.</summary>
+    private async Task<AppDriver> RealDrawerAsync(double height, string[] folders, params (string Name, string Folder)[] sessions)
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders,
+            sessions = sessions.Select(item => new
+            {
+                name = item.Name,
+                folder = item.Folder,
+                host = FixtureHost.Address,
+                port = 2222,
+                user = "sshtest",
+                auth = "password",
+            }),
+        }));
+        AppDriver app = await StartAsync();
+        try
+        {
+            app.Resize(900, height);
+            RealInput.BringToForeground(app.MainWindowHandle); // before the drawer opens: losing the front closes it
+            await app.ShowDrawerAsync();
+            await DrawerStillAsync(app);
+            return app;
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>The drawer's rows in the same place on two reads: the real mouse can aim at them.</summary>
+    private static async Task DrawerStillAsync(AppDriver app)
+    {
+        Rect before = Rect.Empty;
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                Rect now = app.DrawerRows().FirstOrDefault()?.Current.BoundingRectangle ?? Rect.Empty;
+                bool still = !now.IsEmpty && now == before;
+                before = now;
+                return still;
+            },
+            Short,
+            "the drawer to stand still");
+    }
+
+    /// <summary>A screen point in a drawer row, <paramref name="fraction"/> of the way down it.</summary>
+    private static Point InRow(AutomationElement? row, double fraction)
+    {
+        Rect bounds = row!.Current.BoundingRectangle;
+        return new Point(bounds.Left + (bounds.Width / 2), bounds.Top + (bounds.Height * fraction));
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_session_drags_to_its_place()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(HomeAndWork, ("a", ""), ("b", ""), ("c", ""), ("nas", "home"), ("pi", "home"));
+        double scale = LayoutTests.Scale(app);
+        Rect a = app.DrawerSessionRow("a")!.Current.BoundingRectangle;
+        await RealInput.DragAsync(app.DrawerSessionRow("c")!, InRow(app.DrawerSessionRow("a"), 0.25), IntPtr.Zero, async () =>
+        {
+            await AppDriver.WaitAsync(() => app.Find("DrawerDropLine") is not null, Short, "the line");
+            Rect line = app.Find("DrawerDropLine")!.Current.BoundingRectangle;
+            Assert.AreEqual(2 * scale, line.Height, 1 * scale, "the line is 2 px high");
+            Assert.AreEqual(a.Top, line.Top + (line.Height / 2), 2 * scale, "the line is on the edge it means");
+            Assert.AreEqual(a.Left + (10 * scale), line.Left, 2 * scale, "the line starts where the names do");
+            Assert.AreEqual(a.Right - (8 * scale), line.Right, 2 * scale, "the line ends inside the row");
+        });
+        await AppDriver.WaitAsync(() => SavedNames(app) == "c,a,b,nas,pi", Short, "c is first");
+        await DrawerStillAsync(app);
+        Assert.IsNull(app.Find("DrawerDropLine"), "the line goes with the drag");
+
+        await RealInput.DragAsync(app.DrawerSessionRow("a")!, InRow(app.DrawerSessionRow("nas"), 0.75), IntPtr.Zero);
+        await AppDriver.WaitAsync(() => SavedNames(app) == "c,b,nas,a,pi", Short, "a is between nas and pi");
+        await DrawerStillAsync(app);
+        Assert.AreEqual("home", SessionFolder(app, "a"), "and in their folder");
+
+        await RealInput.DragAsync(app.DrawerSessionRow("b")!, InRow(app.DrawerFolderRow("home"), 0.5), IntPtr.Zero);
+        await AppDriver.WaitAsync(() => SavedNames(app) == "c,nas,a,pi,b", Short, "a header means the folder's bottom");
+        Assert.AreEqual("home", SessionFolder(app, "b"), "b is in home");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_filtered_drag_only_changes_the_folder()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(HomeAndWork, ("web-a", ""), ("other", ""), ("web-nas", "home"), ("pi", "home"));
+        app.SetValue("DrawerFilter", "web");
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("other") is null, Short, "the filtered rows");
+        bool line = true;
+        await RealInput.DragAsync(app.DrawerSessionRow("web-a")!, InRow(app.DrawerSessionRow("web-nas"), 0.25), IntPtr.Zero, async () =>
+        {
+            await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, Short, "the drag");
+            await Task.Delay(300); // a negative window: no line shows
+            line = app.Find("DrawerDropLine") is not null;
+        });
+        await AppDriver.WaitAsync(() => SessionFolder(app, "web-a") == "home", Short, "web-a is in home");
+        Assert.IsFalse(line, "a filtered drag shows no line");
+        Assert.AreEqual("other,web-nas,pi,web-a", SavedNames(app), "at the folder's bottom");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_held_drag_opens_a_closed_folder()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(HomeAndWork, ("a", ""), ("dc", "work"));
+        await RealInput.ClickAsync(app.DrawerFolderRow("work")!, IntPtr.Zero);
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("dc") is null, Short, "work closed");
+        await RealInput.DragAsync(
+            app.DrawerSessionRow("a")!,
+            InRow(app.DrawerFolderRow("work"), 0.5),
+            IntPtr.Zero,
+            () => AppDriver.WaitAsync(() => app.DrawerSessionRow("dc") is not null, Short, "the closed folder opens"));
+        await AppDriver.WaitAsync(() => SavedNames(app) == "dc,a", Short, "the drag went on into work");
+        Assert.AreEqual("work", SessionFolder(app, "a"), "a is in work");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_drag_lands_where_the_list_has_scrolled_to()
+    {
+        RealInput.SkipUnlessAvailable();
+        (string, string)[] many = [.. Enumerable.Range(1, 30).Select(i => ($"s{i:00}", ""))];
+        await using AppDriver app = await RealDrawerAsync([], many);
+        Rect tree = app.Get("DrawerTree").Current.BoundingRectangle;
+        // In the scroll zone (40), but above the gap the list can leave below its last row.
+        var held = new Point(tree.Left + (tree.Width / 2), tree.Bottom - (35 * LayoutTests.Scale(app)));
+        await RealInput.DragAsync(app.DrawerSessionRow("s01")!, held, IntPtr.Zero, () => AppDriver.WaitAsync(
+            () => app.DrawerSessionRow("s30") is { } last && last.Current.BoundingRectangle.Bottom <= tree.Bottom + 1,
+            TimeSpan.FromSeconds(15),
+            "the list to scroll to its end"));
+        await AppDriver.WaitAsync(() => !SavedNames(app).StartsWith("s01", StringComparison.Ordinal), Short, "s01 moved");
+        int place = Array.IndexOf(SavedNames(app).Split(','), "s01");
+        Assert.IsTrue(place >= 27, $"s01 lands among the last rows, where the pointer is: place {place}");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_drop_after_an_outside_change_says_so()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync([], ("a", ""), ("b", ""));
+        await RealInput.DragAsync(app.DrawerSessionRow("b")!, InRow(app.DrawerSessionRow("a"), 0.25), IntPtr.Zero, () =>
+        {
+            File.AppendAllText(app.SessionsPath, "\n");
+            return Task.CompletedTask;
+        });
+        await AppDriver.WaitAsync(
+            () => app.Text("DrawerMessage") == "saved sessions could not be written · sessions.json changed outside this window · reload to see it",
+            Short,
+            "the drawer says why");
+        Assert.AreEqual("a,b", SavedNames(app), "nothing is written");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_folder_drags_to_its_place()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(ThreeFolders, ("s1", "one"), ("s2", "two"), ("s3", "three"));
+        await RealInput.DragAsync(app.DrawerFolderRow("three")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
+        {
+            await AppDriver.WaitAsync(() => app.Find("DrawerDropLine") is not null, Short, "the line");
+            Assert.IsFalse(app.IsShown("DrawerNoFolderBar"), "a folder has no use for the no-folder bar");
+        });
+        await AppDriver.WaitAsync(() => SavedFolders(app) == "three,one,two", Short, "three is first");
+        Assert.AreEqual("three,s3,one,s1,two,s2", DrawerNames(app), "a drag opens and closes nothing");
+
+        await DrawerStillAsync(app);
+        await RealInput.DragAsync(app.DrawerFolderRow("three")!, InRow(app.DrawerSessionRow("s2"), 0.75), IntPtr.Zero);
+        await AppDriver.WaitAsync(() => SavedFolders(app) == "one,two,three", Short, "three is last again");
+        await DrawerStillAsync(app);
+
+        await RealInput.ClickAsync(app.DrawerFolderRow("one")!, IntPtr.Zero);
+        await AppDriver.WaitAsync(() => DrawerNames(app) == "one,two,s2,three,s3", Short, "a click still closes a folder");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_folder_drag_waits_for_the_filter_to_clear()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(ThreeFolders, ("web-1", "one"), ("web-2", "two"), ("x3", "three"));
+        app.SetValue("DrawerFilter", "web");
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("x3") is null, Short, "the filtered rows");
+        await RealInput.DragAsync(app.DrawerFolderRow("two")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, () =>
+            AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "clear the filter to move folders", Short, "the refusal"));
+        await Task.Delay(300); // a negative window: letting go must not clear the message
+        Assert.AreEqual("clear the filter to move folders", app.Text("DrawerMessage"), "the refusal stays after letting go");
+        Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
+        app.SetValue("DrawerFilter", "");
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("x3") is not null, Short, "all rows again");
+        Assert.AreEqual("one,web-1,two,web-2,three,x3", DrawerNames(app), "letting go closed no folder");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task Escape_ends_a_drag_and_letting_go_clicks_nothing()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(ThreeFolders, ("s1", "one"), ("s2", "two"), ("s3", "three"));
+        await RealInput.DragAsync(app.DrawerFolderRow("three")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
+        {
+            await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, Short, "the drag");
+            await RealInput.KeyAsync(0x1B); // Escape
+            await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is null, Short, "Escape ends the drag");
+        });
+        await Task.Delay(300); // a negative window: letting go does nothing
+        Assert.AreEqual("one,s1,two,s2,three,s3", DrawerNames(app), "the drawer is open and no folder closed");
+        Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
+    }
+
+    private static readonly string[] SmallAndLong = ["small", "long"];
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task The_drop_line_stays_in_the_list_when_its_edge_is_out_of_view()
+    {
+        RealInput.SkipUnlessAvailable();
+        (string, string)[] many = [.. Enumerable.Range(1, 16).Select(i => ($"l{i:00}", "long"))];
+        await using AppDriver app = await RealDrawerAsync(600, SmallAndLong, many);
+        double scale = LayoutTests.Scale(app);
+        Rect tree = app.Get("DrawerTree").Current.BoundingRectangle;
+        AutomationElement? last = app.DrawerSessionRow("l16");
+        Assert.IsTrue(
+            last is null || last.Current.IsOffscreen || last.Current.BoundingRectangle.Bottom > tree.Bottom,
+            $"the test needs the long folder's end out of view: the list is {tree.Height} high");
+        // In the long folder's lower half, above the 40 DIP zone that scrolls.
+        var held = new Point(tree.Left + (tree.Width / 2), tree.Bottom - (50 * scale));
+        await RealInput.DragAsync(app.DrawerFolderRow("small")!, held, IntPtr.Zero, async () =>
+        {
+            await AppDriver.WaitAsync(() => app.Find("DrawerDropLine") is not null, Short, "the line");
+            Rect line = app.Find("DrawerDropLine")!.Current.BoundingRectangle;
+            Assert.AreEqual(tree.Bottom, line.Bottom, 2 * scale, "the line is at the list's bottom edge");
+        });
+        await AppDriver.WaitAsync(() => SavedFolders(app) == "long,small", Short, "small is after long");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_press_on_a_folders_arrow_drags_nothing()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(ThreeFolders, ("s1", "one"), ("s2", "two"), ("s3", "three"));
+        AutomationElement arrow = app.DrawerFolderRow("three")!.FindFirst(
+            TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderToggle"));
+        bool ghost = true;
+        await RealInput.DragAsync(arrow, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
+        {
+            await Task.Delay(300); // a negative window: no drag starts
+            ghost = app.Find("DrawerDragGhost") is not null;
+        });
+        Assert.IsFalse(ghost, "the arrow starts no drag");
+        Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
+    }
+
     [TestMethod]
     public async Task Drawer_drags_sessions_between_folders()
     {

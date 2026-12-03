@@ -883,9 +883,7 @@ public sealed class SavedSessionStore
             return sessions;
         }
 
-        var updated = sessions
-            .Select((session, at) => at == index ? session with { Folder = target } : session)
-            .ToList();
+        IReadOnlyList<SavedSession> updated = MoveTo(sessions, name, target, int.MaxValue);
         if (!TryPrepare(updated, _folders, strictFolders: false, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> folders, out string? error))
         {
             throw new InvalidOperationException(error);

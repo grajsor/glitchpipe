@@ -94,7 +94,7 @@ palette below.)
 | `Fg` | `#D7DBE3` | body text, field text, forward sentences, table rows |
 | `Dim` | `#8A93A3` | labels, notes, hints, status text, table headers, inactive pills, metadata |
 | `Bright` | `#FFFFFF` | form and dialog titles, the brand, an active pill's text, button text, the check mark |
-| `Acc` | `#6EA8FE` | focus borders, an active tab's border, the checked checkbox, the selection brush, the busy line, the activity mark |
+| `Acc` | `#6EA8FE` | focus borders, an active tab's border, the checked checkbox, the selection brush, the busy line, the activity mark, the drawer's drop line |
 | `Input` | `#0F1115` | text, password and combo fields; the checkbox well; the “no folder” bar |
 | `BtnBg` | `#2A3140` | a button's fill, an active pill's fill |
 | `BtnHover` | `#323A4C` | a hovered button or pill, a folder toggle under the pointer |
@@ -791,7 +791,11 @@ Catalogue: `07-drawer.png`.
   `Export…` on the second, with `⚙` (Settings) at its right end. The second row
   is 6 px below the first.
 - Rename is in place (a field in the row); the row menus are section 6's.
-- A dragged row shows a `RowSel` ghost; the drop target is lit `RowSel`.
+- A dragged row shows a `RowSel` ghost; the drop target is lit `RowSel`. A
+  `Between` drop shows a 2 px `Acc` line on the edge it means: 10 px inside
+  the row at the left (26 px for a place inside a folder) and 8 px at the
+  right; an edge scrolled out of view puts it at the tree's nearest visible
+  edge.
 
 ### 7.7 Import
 

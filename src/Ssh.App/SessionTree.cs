@@ -31,6 +31,26 @@ public sealed record SessionTreeRow(
     int Count,
     bool Expanded);
 
+/// <summary>What a drop in the drawer does.</summary>
+public enum DropKind
+{
+    None,
+    Into,
+    Between,
+}
+
+/// <summary>
+/// Where a dragged row goes. <c>Into</c>: the bottom of <c>Folder</c> ("" = no
+/// folder); <c>Index</c> and <c>Line</c> are -1. <c>Between</c>: <c>Index</c>
+/// is the place without the moving row (what MoveTo and MoveFolder take);
+/// <c>Line</c> is the row the line is drawn above, <c>rows.Count</c> = below
+/// the last row. <c>None</c>: nothing.
+/// </summary>
+public readonly record struct DropSpot(DropKind Kind, string Folder, int Index, int Line)
+{
+    public static DropSpot None => new(DropKind.None, string.Empty, -1, -1);
+}
+
 /// <summary>
 /// The drawer's rows from the saved sessions, the folders, the filter and the
 /// collapsed folders. Sessions without a folder come first, then folders by
@@ -109,6 +129,173 @@ public static class SessionTree
             _ => from,
         };
     }
+
+    /// <summary>
+    /// What a dragged session means at a row: into another folder's header, or
+    /// between the rows of the folder under the pointer. <paramref name="index"/>
+    /// is the row under the pointer (-1 none), <paramref name="fraction"/> how
+    /// far down it the pointer is. A drop that changes nothing is None.
+    /// </summary>
+    public static DropSpot SessionDrop(
+        IReadOnlyList<SessionTreeRow> rows, int index, double fraction, DropArea area, SavedSession moving)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(moving);
+        if (area == DropArea.Outside)
+        {
+            return DropSpot.None;
+        }
+
+        if (area == DropArea.NoFolderBar)
+        {
+            return moving.Folder.Length == 0 ? DropSpot.None : new DropSpot(DropKind.Into, string.Empty, -1, -1);
+        }
+
+        if (index < 0 || index >= rows.Count)
+        {
+            return DropSpot.None;
+        }
+
+        SessionTreeRow row = rows[index];
+        if (row.Kind == SessionTreeRowKind.Folder)
+        {
+            return string.Equals(row.Folder, moving.Folder, StringComparison.OrdinalIgnoreCase)
+                ? DropSpot.None
+                : new DropSpot(DropKind.Into, row.Folder, -1, -1);
+        }
+
+        if (row.Session is not { } target)
+        {
+            return DropSpot.None;
+        }
+
+        bool sameFolder = string.Equals(row.Folder, moving.Folder, StringComparison.OrdinalIgnoreCase);
+        if (sameFolder && string.Equals(target.Name, moving.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            return DropSpot.None;
+        }
+
+        var inFolder = new List<SessionTreeRow>();
+        foreach (SessionTreeRow item in rows)
+        {
+            if (item.Kind == SessionTreeRowKind.Session &&
+                string.Equals(item.Folder, row.Folder, StringComparison.OrdinalIgnoreCase))
+            {
+                inFolder.Add(item);
+            }
+        }
+
+        int targetAt = inFolder.FindIndex(item => ReferenceEquals(item, row));
+        if (targetAt < 0)
+        {
+            return DropSpot.None;
+        }
+
+        int current = sameFolder
+            ? inFolder.FindIndex(item => string.Equals(item.Session?.Name, moving.Name, StringComparison.OrdinalIgnoreCase))
+            : -1;
+        int reduced = targetAt - (sameFolder && current >= 0 && current < targetAt ? 1 : 0);
+        bool before = fraction < 0.5;
+        int place = before ? reduced : reduced + 1;
+        if (sameFolder && place == current)
+        {
+            return DropSpot.None;
+        }
+
+        return new DropSpot(DropKind.Between, row.Folder, place, before ? index : index + 1);
+    }
+
+    /// <summary>
+    /// What a dragged folder means at a row: before or after the folder under
+    /// the pointer, by which half of that folder's shown rows it is on. A
+    /// session without a folder means before the first folder. A drop that
+    /// changes nothing is None.
+    /// </summary>
+    public static DropSpot FolderDrop(
+        IReadOnlyList<SessionTreeRow> rows, int index, double fraction, DropArea area, string moving)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(moving);
+        if (area != DropArea.Tree || index < 0 || index >= rows.Count)
+        {
+            return DropSpot.None;
+        }
+
+        SessionTreeRow row = rows[index];
+        if (row.Kind == SessionTreeRowKind.Session && row.Folder.Length == 0)
+        {
+            int firstFolder = -1;
+            for (int at = 0; at < rows.Count; at++)
+            {
+                if (rows[at].Kind == SessionTreeRowKind.Folder)
+                {
+                    firstFolder = at;
+                    break;
+                }
+            }
+
+            return firstFolder < 0 ? DropSpot.None : BeforeFirstFolder(rows, firstFolder, moving);
+        }
+
+        string folder = row.Folder;
+        if (string.Equals(folder, moving, StringComparison.OrdinalIgnoreCase))
+        {
+            return DropSpot.None;
+        }
+
+        int first = -1;
+        for (int at = 0; at < rows.Count; at++)
+        {
+            if (rows[at].Kind == SessionTreeRowKind.Folder &&
+                string.Equals(rows[at].Folder, folder, StringComparison.OrdinalIgnoreCase))
+            {
+                first = at;
+                break;
+            }
+        }
+
+        if (first < 0)
+        {
+            return DropSpot.None;
+        }
+
+        int count = 1;
+        for (int at = first + 1;
+            at < rows.Count && rows[at].Kind == SessionTreeRowKind.Session &&
+                string.Equals(rows[at].Folder, folder, StringComparison.OrdinalIgnoreCase);
+            at++)
+        {
+            count++;
+        }
+
+        bool before = (index - first) + fraction < count / 2.0;
+        List<string> folders = FolderNames(rows);
+        int movingAt = folders.FindIndex(name => string.Equals(name, moving, StringComparison.OrdinalIgnoreCase));
+        List<string> reduced = [.. folders.Where(name => !string.Equals(name, moving, StringComparison.OrdinalIgnoreCase))];
+        int targetAt = reduced.FindIndex(name => string.Equals(name, folder, StringComparison.OrdinalIgnoreCase));
+        if (targetAt < 0)
+        {
+            return DropSpot.None;
+        }
+
+        int place = before ? targetAt : targetAt + 1;
+        if (movingAt == place)
+        {
+            return DropSpot.None;
+        }
+
+        return new DropSpot(DropKind.Between, string.Empty, place, before ? first : first + count);
+    }
+
+    private static DropSpot BeforeFirstFolder(IReadOnlyList<SessionTreeRow> rows, int firstFolder, string moving)
+    {
+        List<string> folders = FolderNames(rows);
+        int movingAt = folders.FindIndex(name => string.Equals(name, moving, StringComparison.OrdinalIgnoreCase));
+        return movingAt == 0 ? DropSpot.None : new DropSpot(DropKind.Between, string.Empty, 0, firstFolder);
+    }
+
+    private static List<string> FolderNames(IReadOnlyList<SessionTreeRow> rows) =>
+        [.. rows.Where(row => row.Kind == SessionTreeRowKind.Folder).Select(row => row.Folder)];
 
     public static SavedSession? FirstSession(IReadOnlyList<SessionTreeRow> rows)
     {
