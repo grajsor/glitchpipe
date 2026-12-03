@@ -492,7 +492,7 @@ provide four sshd instances (2222–2225), an xrdp server (3390) and a Kerberos
 realm. Its instances, keys and password, the test switches and how to run a
 single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 717 unit and live tests cover `known_hosts`, the allow-list as
+The 719 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
@@ -518,7 +518,7 @@ tests use them, on the build VM only), and never a system setting; but each test
 flood of output, five tabs, copy gestures, cursor blink, a dropped RDP
 connection and tunnel) are also
 `TestCategory=Regression` and run only with `-Full`. [ACCEPTANCE.md](ACCEPTANCE.md) maps every behaviour to its test and
-lists what needs a person. The 14 Windows RDP tests (`TestCategory=WindowsRdp`,
+lists what needs a person. The 15 Windows RDP tests (`TestCategory=WindowsRdp`,
 only with `SSH_WINRDP_HOST` set) run the RDP side against a real Windows host.
 
 Every test points the app at its own files and Credential Manager prefix, so

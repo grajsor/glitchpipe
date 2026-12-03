@@ -4190,6 +4190,7 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
         await app.OpenSavedAsync("xrdp");
         await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the RDP login dialog");
+        Assert.IsFalse(app.Text("StatusLine").StartsWith("connecting to", StringComparison.Ordinal), "nothing is contacted yet");
         Assert.IsFalse(app.IsShown("ConnectButton"), "the RDP form is not shown");
         StringAssert.Contains(app.Text("RdpLoginTarget"), $"sshtest@{FixtureHost.Address}:3390");
         Assert.AreEqual("sshtest", app.Value("RdpLoginUser"));
@@ -10772,6 +10773,7 @@ public sealed partial class AcceptanceTests
             "the cancelled login");
         Assert.IsFalse(app.IsShown("RdpLoginDialog"), "the dialog is gone");
     }
+
     [TestMethod]
     public async Task An_rdp_tab_asks_its_jump_host_before_itself()
     {
@@ -11684,6 +11686,7 @@ public sealed partial class AcceptanceTests
         CollectionAssert.Contains(app.ComboItems("KeyPathField"), picked, "a picked file");
         Assert.AreEqual(oneKey, app.ComboSelection("KeyPathField"), "the choice stays");
     }
+
     [TestMethod]
     public async Task Edit_from_the_drawer_saves_through_the_form()
     {

@@ -1320,6 +1320,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
         }
 
         LoadSavedSessions();
+        RefreshKeys();
         if (ConnectScreen.Parent is Panel parent)
         {
             parent.Children.Remove(ConnectScreen);
@@ -3364,6 +3365,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             }
         }
 
+        // Without a jump host and without a password there is nothing to
+        // contact: ask the target's login before the tab says it is connecting.
+        if (jump is null && password.Length == 0)
+        {
+            DisposeRdpTunnel();
+            bool canSave = session.Name.Length > 0 && user.Length > 0;
+            AskRdpLogin(session, message: null, canSave);
+            return false;
+        }
+
         // The user and jump checks passed. The tunnel can take seconds, so the
         // tab shows the attempt now: a second click cannot start a second
         // tunnel, and a closed tab is caught after the await.
@@ -3464,6 +3475,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
             AskRdpLogin(session, message: null, canSave);
             return false;
         }
+
         _rdpClipboard = session.Rdp.Clipboard;
 
         var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default);
