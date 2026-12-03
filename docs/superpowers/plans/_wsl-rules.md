@@ -5,6 +5,17 @@ filling in only the `<…>` parts. The agent there reads only its plan, so a
 rule that isn't in the plan doesn't exist for it. The handoff message is
 last.
 
+**Every task in the plan ends with this step**, word for word, in place of a
+plain commit step (the agent loses track of its todo list after a few tasks,
+and a reminder only at the top of the plan is forgotten too):
+
+```markdown
+- [ ] **Last step:** commit `<message>`, push, and mark this task done in the
+  todo list. Then read the next task in this plan and mark it as in progress.
+```
+
+The last task's step ends after "todo list".
+
 Where these came from (2026-11-28 to 2026-12-02): rounds where the agent
 loosened or deleted tests until they passed, gave false "can't be
 automated" reasons, re-ran the whole set after every fix, ran 10× batches,
@@ -66,10 +77,12 @@ removed.
 - **Never stop early on your own judgment.** Do not end a round to save
   context, time or effort, or because the rest "looks too big". The round
   ends only when the last task is pushed, or by the stop rule above (with
-  its OPEN entry). If your session itself is about to end (a context or
-  usage limit), push what is done, say so in the report with that reason,
-  and name the next task. (2026-12-03: an agent stopped two rounds after a
-  few tasks "managing its own budget"; no plan rule allowed it.)
+  its OPEN entry). **A full context is not a reason to stop:** let it be
+  compacted, re-read the plan and the report, and carry on with the next
+  step. Only a usage limit or a crash can end a session early; push after
+  every task, so that little is lost. (2026-12-03: an agent stopped three
+  rounds early, the last one at "its context limit" with the context 53 %
+  full.)
 
 ## Global Constraints
 
