@@ -305,6 +305,40 @@ public sealed class Overlay
         TraceOverlay($"popup 0x{hwnd:X} owner 0x{main:X}, topmost={(style & WsExTopmost) != 0}, prev=0x{GetWindow(hwnd, 3):X}");
     }
 
+    /// <summary>
+    /// Places a popup just above the app's other windows without moving the app
+    /// itself: another app in front stays in front of both.
+    /// </summary>
+    internal static void PlaceAboveApp(IntPtr popup, IntPtr main)
+    {
+        const uint flags = SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder;
+        _ = SetWindowLongPtr(popup, GwlpHwndParent, main);
+        _ = SetWindowPos(popup, HwndNotTopmost, 0, 0, 0, 0, flags); // now above every window that is not topmost
+
+        // The app's highest window: one of its popups, or the main window.
+        IntPtr highest = main;
+        for (IntPtr walk = GetWindow(main, GwHwndPrev); walk != IntPtr.Zero; walk = GetWindow(walk, GwHwndPrev))
+        {
+            if (walk != popup && GetWindow(walk, GwOwner) == main && IsWindowVisible(walk))
+            {
+                highest = walk;
+            }
+        }
+
+        IntPtr above = GetWindow(highest, GwHwndPrev);
+        if (above != popup && above != IntPtr.Zero && (GetWindowLongPtr(above, GwlExStyle).ToInt64() & WsExTopmost) == 0)
+        {
+            _ = SetWindowPos(popup, above, 0, 0, 0, 0, flags);
+        }
+    }
+
+    private const uint GwHwndPrev = 3;
+    private const uint GwOwner = 4;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
     private static readonly IntPtr HwndNotTopmost = new(-2);
     private const int GwlExStyle = -20;
     private const int GwlpHwndParent = -8;

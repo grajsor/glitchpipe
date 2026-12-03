@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 211 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 227, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 213 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 229, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -305,7 +305,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The window opens at its saved `window.json` bounds, writes a resize on close, and the second start uses it; an off-screen or tiny rectangle falls back/clamps | `The_window_comes_back_where_it_was`, `WindowPlacementTests` |
 | Closing the window with a connected RDP tab exits within 3 s, three times | `Closing_the_window_with_an_rdp_tab_exits_promptly` |
 | The RDP control is only the system `%SystemRoot%\System32\mstscax.dll`; a foreign, network or normalised-away path is refused | `RdpControlTests` |
-| An RDP session names `clipboard shared`, warns once in the header, and a tunneled one says `certificate not verified` in `Warn`; the notice has one action and Escape dismisses it | `An_rdp_session_says_the_clipboard_is_shared_and_warns_once`, `An_rdp_test_profile_starts_with_the_clipboard_noticed`, `Rdp_through_an_ssh_session` |
+| An RDP session names `clipboard shared`, warns once in the header, and a tunneled one says `certificate not verified` in `Warn`; the notice has one action and Escape dismisses it | `An_rdp_session_says_the_clipboard_is_shared_and_warns_once`, `An_rdp_test_profile_starts_with_the_clipboard_noticed`, `The_clipboard_notice_stays_answered_after_a_run_without_rdp`, `Rdp_through_an_ssh_session` |
+| A question asked while another app is in front stays behind that app | `A_question_stays_behind_another_app_in_front` |
 | The crash notice has no Cancel and Escape dismisses it | `A_crash_writes_a_report_and_the_next_start_says_so` |
 | At most 16 X11 channels; the 17th ends at once and a disposed slot can be reused | `Seventeen_x11_channels_and_the_last_is_refused` |
 | A full 9,001- and 32,000-line history scrolls to its exact oldest line (`w{L+2-(H+R)}` ± 2) and back to its exact newest row; a 40,000-line request keeps exactly 32,767 rows | `The_top_of_a_full_history_scrolls_and_selects`, `The_controls_buffer_stops_at_32767_rows` |

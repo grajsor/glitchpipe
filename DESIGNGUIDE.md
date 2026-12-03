@@ -908,7 +908,8 @@ until answered: a click elsewhere does not cancel it, and only one question is
 on screen, the next waiting its turn. Behind a modal dialog (the connection
 form, Settings, an RDP tab's login or host-key page) the card hides and questions wait
 until it closes; an app's question waits while an overlay is being typed in,
-and the card sits above the overlays. For the system double-click time after
+and the card sits above the overlays, but never above another app in front of
+shh. For the system double-click time after
 the card appears it ignores mouse presses (its buttons see nothing; the
 keyboard is never blocked). Never over the terminal: WPF cannot draw on the
 native window, but the card is a `Popup`; the terminal never resizes for a
