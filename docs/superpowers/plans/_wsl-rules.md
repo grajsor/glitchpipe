@@ -66,10 +66,12 @@ removed.
 - **Never stop early on your own judgment.** Do not end a round to save
   context, time or effort, or because the rest "looks too big". The round
   ends only when the last task is pushed, or by the stop rule above (with
-  its OPEN entry). If your session itself is about to end (a context or
-  usage limit), push what is done, say so in the report with that reason,
-  and name the next task. (2026-12-03: an agent stopped two rounds after a
-  few tasks "managing its own budget"; no plan rule allowed it.)
+  its OPEN entry). **A full context is not a reason to stop:** let it be
+  compacted, re-read the plan and the report, and carry on with the next
+  step. Only a usage limit or a crash can end a session early; push after
+  every task, so that little is lost. (2026-12-03: an agent stopped three
+  rounds early, the last one at "its context limit" with the context 53 %
+  full.)
 
 ## Global Constraints
 
