@@ -9,11 +9,20 @@ using System.Windows.Threading;
 namespace Ssh.App;
 
 /// <summary>The file tab: this PC and the server side by side (PLAN.md 7.1).</summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "The window closes a tab through DisposeSession, which stops and disposes the queue.")]
 public partial class FileView : UserControl, IAppTab
 {
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private RemoteFiles _files;
     private FilePane _activePane;
+    private CopyQueue? _queue;
+    private RemoteFiles? _queueFiles;
+    private FilePane? _receivePane;
+    private IReadOnlyList<string> _copiedNames = [];
+    private bool _copying;
     private bool _isActive;
     private bool _disposed;
     private bool _terminalClosed;
@@ -36,6 +45,9 @@ public partial class FileView : UserControl, IAppTab
         LocalPane.Failed += message => ShowStatus(message, "Bad");
         RemotePane.Failed += message => ShowStatus(message, "Bad");
         PreviewKeyDown += OnPreviewKeyDown;
+        CopyButton.IsEnabled = true;
+        CopyButton.Click += (_, _) => _ = CopySelectionAsync();
+        StopButton.Click += (_, _) => StopOrClear();
         _activePane = RemotePane;
         _watch.Tick += async (_, _) => await WatchAsync().ConfigureAwait(true);
         _watch.Start();
@@ -88,13 +100,15 @@ public partial class FileView : UserControl, IAppTab
 
     public bool ShowsActivityMark => false;
 
-    public bool HasBadge => false;
+    public bool HasBadge => _copying;
 
-    public string BadgeText => string.Empty;
+    public string BadgeText => "copying";
 
-    public Brush BadgeBrush => Brushes.Gray;
+    public Brush BadgeBrush => _copying ? (Brush)(TryFindResource("Acc") ?? Brushes.Gray) : Brushes.Gray;
 
-    public string? CloseQuestion => null;
+    public string? CloseQuestion => _copying ? $"stop the copy and close {TabTitle}?" : null;
+
+    public bool IsCopying => _copying;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -113,7 +127,127 @@ public partial class FileView : UserControl, IAppTab
 
         _disposed = true;
         _watch.Stop();
+        _queue?.Stop();
+        _queue?.Dispose();
         _ = Task.Run(async () => await _files.DisposeAsync().ConfigureAwait(false));
+    }
+
+    private CopyQueue Queue()
+    {
+        if (_queue is null || !ReferenceEquals(_queueFiles, _files))
+        {
+            _queue?.Dispose();
+            _queue = new CopyQueue(new LocalFiles(), _files);
+            _queueFiles = _files;
+            _queue.Progressed += progress => Dispatcher.InvokeAsync(() => OnProgress(progress));
+            _queue.Finished += report => Dispatcher.InvokeAsync(() => OnFinished(report));
+        }
+
+        return _queue;
+    }
+
+    /// <summary>F5: the active pane's selection to the other pane's folder (PLAN.md 7.1).</summary>
+    private async Task CopySelectionAsync()
+    {
+        if (_copying)
+        {
+            return;
+        }
+
+        FilePane from = _activePane;
+        FilePane to = ReferenceEquals(from, LocalPane) ? RemotePane : LocalPane;
+        if (to.Side is LocalFiles && to.Folder.Length == 0)
+        {
+            ShowStatus("the drives cannot take a copy", "Warn");
+            return;
+        }
+
+        IReadOnlyList<FileEntry> selected = from.Selected;
+        if (selected.Count == 0)
+        {
+            ShowStatus("nothing selected", "Warn");
+            return;
+        }
+
+        CopyDirection direction = from.Side is LocalFiles ? CopyDirection.ToServer : CopyDirection.ToHere;
+        var items = selected.Select(entry => new CopyItem(direction, from.Folder, entry, to.Folder)).ToList();
+        _receivePane = to;
+        _copiedNames = selected.Select(entry => entry.Name).ToList();
+        _copying = true;
+        RaiseCopyState();
+        ProgressRow.Visibility = Visibility.Visible;
+        StopButton.Visibility = Visibility.Visible;
+        ProgressText.ToolTip = null;
+        ProgressText.Text = $"copying {selected.Count}…";
+        await Task.CompletedTask;
+        Queue().Add(items);
+    }
+
+    private void OnProgress(CopyProgress progress)
+    {
+        ProgressRow.Visibility = Visibility.Visible;
+        StopButton.Visibility = Visibility.Visible;
+        string percent = progress.Total > 0
+            ? $"{(progress.Done * 100 / progress.Total).ToString(System.Globalization.CultureInfo.InvariantCulture)} %"
+            : string.Empty;
+        double megabytes = progress.BytesPerSecond / (1024 * 1024);
+        string speed = megabytes >= 1
+            ? $"{megabytes.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} MB/s"
+            : $"{(progress.BytesPerSecond / 1024).ToString("0", System.Globalization.CultureInfo.InvariantCulture)} KB/s";
+        string left = progress.BytesPerSecond > 0 && progress.Total > progress.Done
+            ? FileText.TimeLeft(TimeSpan.FromSeconds((progress.Total - progress.Done) / progress.BytesPerSecond))
+            : string.Empty;
+        ProgressText.Text = $"{progress.Name} → {progress.ToFolder} · {percent} · {speed} · {left}".TrimEnd(' ', '·');
+    }
+
+    private void OnFinished(CopyReport report)
+    {
+        _copying = false;
+        RaiseCopyState();
+        StopButton.Visibility = Visibility.Collapsed;
+        ProgressRow.Visibility = Visibility.Visible;
+        ProgressText.Text = report.Summary;
+        var details = report.Skipped.Concat(report.Failed).ToList();
+        string tooltip = string.Join('\n', details.Take(20).Select(problem => $"{problem.Name}: {problem.Reason}"));
+        if (details.Count > 20)
+        {
+            tooltip += $"\nand {details.Count - 20} more";
+        }
+
+        ProgressText.ToolTip = tooltip.Length > 0 ? tooltip : null;
+        _ = ReloadReceivingAsync();
+    }
+
+    private async Task ReloadReceivingAsync()
+    {
+        if (_receivePane is not { } pane)
+        {
+            return;
+        }
+
+        await pane.ReloadAsync().ConfigureAwait(true);
+        pane.Select(_copiedNames);
+    }
+
+    private void StopOrClear()
+    {
+        if (_copying)
+        {
+            _queue?.Stop();
+            return;
+        }
+
+        ProgressRow.Visibility = Visibility.Collapsed;
+        ProgressText.Text = string.Empty;
+        ProgressText.ToolTip = null;
+    }
+
+    private void RaiseCopyState()
+    {
+        foreach (string name in new[] { nameof(HasBadge), nameof(BadgeText), nameof(BadgeBrush), nameof(CloseQuestion), nameof(PillStatus) })
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        }
     }
 
     /// <summary>The terminal tab this file tab was opened from has closed (PLAN.md 7.1).</summary>
@@ -231,6 +365,20 @@ public partial class FileView : UserControl, IAppTab
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.F5)
+        {
+            e.Handled = true;
+            _ = CopySelectionAsync();
+            return;
+        }
+
+        if (e.Key == Key.Escape && _copying)
+        {
+            e.Handled = true;
+            _queue?.Stop();
+            return;
+        }
+
         if (e.Key == Key.Tab)
         {
             e.Handled = true;

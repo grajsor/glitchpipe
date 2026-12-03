@@ -86,6 +86,16 @@ public partial class FilePane : UserControl
 
     public void FocusList() => List.Focus();
 
+    /// <summary>Selects the rows with these names, keeping the receiving pane's selection after a copy.</summary>
+    public void Select(IReadOnlyList<string> names)
+    {
+        List.SelectedItems.Clear();
+        foreach (FileRow row in _rows.Where(row => !row.IsUp && names.Contains(row.Entry.Name, StringComparer.OrdinalIgnoreCase)))
+        {
+            List.SelectedItems.Add(row);
+        }
+    }
+
     public async Task GoUpAsync()
     {
         if (Side.Parent(Folder) is not { } parent)

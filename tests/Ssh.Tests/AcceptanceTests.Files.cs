@@ -241,6 +241,144 @@ public sealed partial class AcceptanceTests
             "the file tab comes back in the same folder");
     }
 
+    [TestMethod]
+    public async Task F5_copies_both_ways()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new
+                {
+                    name = "modern",
+                    folder = string.Empty,
+                    host = FixtureHost.Address,
+                    port = 2222,
+                    user = "sshtest",
+                    auth = "key",
+                    keyPath = Out("client_ed25519"),
+                    terminal = "xterm-256color",
+                },
+            },
+        }));
+        string local = Path.Combine(_directory, "files", "target");
+        Directory.CreateDirectory(local);
+        File.WriteAllText(Path.Combine(local, "down.txt"), "down-copy");
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        string remote = $"/tmp/acc-f5-{Guid.NewGuid():N}";
+        await page.RunAsync($"mkdir -p '{remote}' && printf up-copy > '{remote}/up.txt'");
+        try
+        {
+            await OpenFilesTabAsync(app);
+            app.SetValue("LocalPath", local);
+            app.Get("LocalPath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+
+            SelectRow(app, "RemoteFiles", "up.txt");
+            await app.KeyAsync(0x74); // VK_F5
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the copy here");
+            Assert.AreEqual("up-copy", File.ReadAllText(Path.Combine(local, "up.txt")), "the bytes on this PC");
+            Assert.IsNotNull(Row(app, "LocalFiles", "up.txt"), "the local list shows it");
+
+            await app.KeyAsync(0x09); // Tab to this PC
+            SelectRow(app, "LocalFiles", "down.txt");
+            await app.KeyAsync(0x74);
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the copy to the server");
+
+            AppDriver.Click(app.Pills()[0]);
+            await page.RunAsync($"cat '{remote}/down.txt'");
+            await page.WaitForAsync("down-copy", TimeSpan.FromSeconds(10));
+            AppDriver.Click(app.Pills()[1]);
+
+            SelectRow(app, "RemoteFiles", "up.txt");
+            await app.KeyAsync(0x74);
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 skipped (already there)", TimeSpan.FromSeconds(30), "the second copy skips");
+        }
+        finally
+        {
+            await page.RunAsync($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task Closing_during_a_copy_asks()
+    {
+        await using var relay = new TcpRelay(2222) { BytesPerSecond = 1024 * 1024 };
+        string[] hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), $"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new
+                {
+                    name = "modern",
+                    folder = string.Empty,
+                    host = "127.0.0.1",
+                    port = relay.Port,
+                    user = "sshtest",
+                    auth = "key",
+                    keyPath = Out("client_ed25519"),
+                    terminal = "xterm-256color",
+                },
+            },
+        }));
+        string local = Path.Combine(_directory, "files", "target");
+        Directory.CreateDirectory(local);
+        await using AppDriver app = await StartAsync(env: new Dictionary<string, string> { ["SSH_RECONNECT_INTERVAL"] = "1" });
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        string remote = $"/tmp/acc-f5-{Guid.NewGuid():N}";
+        await page.RunAsync($"mkdir -p '{remote}' && head -c 50000000 /dev/zero > '{remote}/big.bin'");
+        try
+        {
+            await OpenFilesTabAsync(app);
+            app.SetValue("LocalPath", local);
+            app.Get("LocalPath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            SelectRow(app, "RemoteFiles", "big.bin");
+            await app.KeyAsync(0x74);
+            await AppDriver.WaitAsync(() => AppDriver.PillText(app.Pills()[1]).Contains("copying", StringComparison.Ordinal), Short, "the copying badge");
+
+            AppDriver.Click(app.Pills()[0]);
+            await page.TypeAsync("echo typing-$((2+2))\r");
+            await page.WaitForAsync("typing-4", TimeSpan.FromSeconds(10));
+            AppDriver.Click(app.Pills()[1]);
+
+            await app.ChordAsync(0x57, ctrl: true, shift: true);
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the close question");
+            Assert.AreEqual("stop the copy and close files · modern?", app.Text("ConfirmText"));
+            app.ConfirmCancel();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Cancel keeps the copy");
+
+            app.Invoke("FilesStop");
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "stopped", TimeSpan.FromSeconds(30), "the copy stops");
+            Assert.AreEqual(0, Directory.GetFiles(local).Length, "the local folder is empty");
+        }
+        finally
+        {
+            await page.RunAsync($"rm -rf '{remote}'");
+        }
+    }
+
     private static async Task OpenFilesTabAsync(AppDriver app)
     {
         (IntPtr menu, _, _) = await TabMenuAsync(app);
@@ -268,6 +406,13 @@ public sealed partial class AcceptanceTests
             throw new AssertFailedException($"the file tab: exited={app.HasExited} notice='{app.Text("ConfirmText")}'");
         }
         await AppDriver.WaitAsync(() => app.IsShown("RemoteFiles"), Short, "the server's pane");
+    }
+
+    private static void SelectRow(AppDriver app, string listId, string name)
+    {
+        AutomationElement row = Row(app, listId, name);
+        ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        row.SetFocus();
     }
 
     /// <summary>The active tab's status line (the other tab's is collapsed).</summary>
