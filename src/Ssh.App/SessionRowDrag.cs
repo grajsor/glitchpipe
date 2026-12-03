@@ -8,12 +8,13 @@ using System.Windows.Threading;
 namespace Ssh.App;
 
 /// <summary>
-/// Drags a session row onto a folder header to move it there (PLAN.md 4.2): the
-/// row's name follows the pointer as a ghost, the folder a drop would target is
-/// highlighted, and the drop reports the session and the folder. The gesture is
-/// the app's own (preview mouse events and capture, as the tab strip's), so the
-/// tests can post it; Escape or losing the mouse cancels it, and a collapsed
-/// folder under the pointer opens after the guide's hover delay.
+/// Drags a session or a folder row to its place in the drawer (PLAN.md 4.2): the
+/// row's name follows the pointer as a ghost, the target folder is lit or the
+/// drop line shows where the row lands, and the drop reports the row and the
+/// spot. The gesture is the app's own (preview mouse events and capture, as the
+/// tab strip's), so the tests can post it; Escape or losing the mouse cancels
+/// it, and a collapsed folder under the pointer opens after the guide's hover
+/// delay.
 /// </summary>
 public sealed class SessionRowDrag
 {
@@ -115,7 +116,7 @@ public sealed class SessionRowDrag
         _session = null;
         _wasDrag = false;
         DependencyObject? source = e.OriginalSource as DependencyObject;
-        if (source is not null && (FindAncestor<ToggleButton>(source) is not null || FindAncestor<TextBox>(source) is not null))
+        if (source is not null && (SessionDrawer.FindAncestor<ToggleButton>(source) is not null || SessionDrawer.FindAncestor<TextBox>(source) is not null))
         {
             return; // a folder's arrow or rename field: a click, never a drag
         }
@@ -138,19 +139,6 @@ public sealed class SessionRowDrag
         }
     }
 
-    private static T? FindAncestor<T>(DependencyObject source)
-        where T : DependencyObject
-    {
-        for (DependencyObject? at = source; at is not null; at = VisualTreeHelper.GetParent(at))
-        {
-            if (at is T found)
-            {
-                return found;
-            }
-        }
-
-        return null;
-    }
 
     private void OnMove(object sender, MouseEventArgs e)
     {
@@ -246,10 +234,10 @@ public sealed class SessionRowDrag
     public const string DraggingTag = "dragging";
 
     /// <summary>
-    /// What a drop here would do, shown by lighting exactly one target: the
-    /// folder header a row or header means, or the "no folder" bar (on the bar,
-    /// or on a session without a folder). Nowhere else lights up, and a drop
-    /// there moves nothing. A collapsed folder opens after the hover delay.
+    /// What a drop here would do, shown by lighting one target (the folder
+    /// header a row or header means, or the "no folder" bar) or by the line
+    /// between two rows. Nowhere else shows anything, and a drop there moves
+    /// nothing. A collapsed folder opens after the hover delay.
     /// </summary>
     private void Aim(Point point, Point barPoint)
     {
@@ -433,6 +421,8 @@ public sealed class SessionRowDrag
             {
                 viewer.LineDown();
             }
+
+            _tree.UpdateLayout();
         }
 
         Aim(_lastPoint, _lastBarPoint);

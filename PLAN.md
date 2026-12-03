@@ -1026,9 +1026,9 @@ HelpText, where a test's timeout names it.
     session drag only changes the folder and shows no line; a folder drag
     does not start and says `clear the filter to move folders`.
   - **Every move into another folder lands at its bottom,** the menu's
-    `Move to` included (`MoveToFolder` keeps the session's old place in the
-    file today).
-  Escape or losing the mouse puts everything back. Sessions show no hover or selection
+    `Move to` included.
+  Escape or losing the mouse puts everything back. Letting go after that, or
+  after a refused folder drag, opens and closes nothing. Sessions show no hover or selection
   colour during a drag. Held within 40 px of the tree's top or bottom edge,
   the drag scrolls the tree a row at a time, faster the closer to the edge
   (a row every 150 ms at the zone's inner edge, every 40 ms at the edge). One write per move. A collapsed folder under a drag opens

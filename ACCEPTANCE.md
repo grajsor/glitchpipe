@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 228 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 244, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 230 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 246, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -273,7 +273,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A drag held near the list's edge scrolls it and lands where the list has scrolled to | `A_drag_lands_where_the_list_has_scrolled_to` |
 | A drop after another program changed sessions.json says why and writes nothing | `A_drop_after_an_outside_change_says_so` |
 | A folder dragged by its header lands before or after another folder by the half of that folder's shown rows; a drag opens and closes nothing; a click still closes | `A_folder_drags_to_its_place` |
-| While the filter has text a folder drag does not start and says `clear the filter to move folders` (currently red: see DRAWER-DRAG-RESULT.md) | `A_folder_drag_waits_for_the_filter_to_clear` |
+| While the filter has text a folder drag does not start and says `clear the filter to move folders` | `A_folder_drag_waits_for_the_filter_to_clear` |
+| Escape ends a drag and letting go clicks nothing | `Escape_ends_a_drag_and_letting_go_clicks_nothing` |
+| The drop line stays in the list when its edge is out of view: at the list's bottom, not below it | `The_drop_line_stays_in_the_list_when_its_edge_is_out_of_view`, `SessionRowDragTests.The_drop_line_stays_in_the_list` |
 | A press on a folder's arrow starts no drag | `A_press_on_a_folders_arrow_drags_nothing` |
 | A drag held within 40 DIP of the drawer list's top or bottom edge scrolls it a row at a time, faster deeper in (150 ms to 40 ms a row); not between the zones or off the list | `SessionRowDragTests` |
 | Dragging in the drawer: a row onto a header moves it; released where it started or below the rows, nothing moves; onto the no-folder bar (shown only during a drag), it leaves its folder. The posted drag captures the drawer's popup; skipped when it still never starts (a locked desktop) | `Drawer_drags_sessions_between_folders` |
@@ -411,7 +413,7 @@ keep your own `known_hosts` untouched, start the exe with
       time (the shell sees nothing); `Ctrl+0` goes back to the tab's size.
 - [ ] **Duplicate a tab on a 2FA server:** no code is asked; the copy is a second shell on the same connection.
 - [ ] **The taskbar jump list:** right-click the taskbar icon: the five latest saved sessions and the two tasks; each opens in the running window; with the app closed, it starts and opens it; remove one from the list and it stays away until connected again.
-- [ ] **The drawer's drag by hand:** a real drag is smooth, and Escape or losing the mouse mid-drag puts everything back.
+- [ ] **The drawer's drag by hand:** exactly one target lights up (the folder header or the no-folder bar), and no row shows a hover colour; a real drag is smooth, and Escape or losing the mouse mid-drag puts everything back.
 - [ ] **The drawer's motion and light dismiss:** a click outside the drawer (the terminal, the form, a tab pill) closes it and the click still acts; moving, resizing, minimizing or Alt+Tab away from the window closes it at once; the slide in and out is smooth, and instant with Windows' animation effects off; renaming a folder from its menu looks like one slim field where the name was, and Enter saves it; `Ctrl+Shift+O` from a connected terminal opens and closes it; a double-click on `>_ ssh` does not maximize the window.
 - [ ] **A wheel over the tab strip:** with more tabs than fit (their titles at 40 DIP), the wheel scrolls the strip sideways with no scroll bar drawn; selecting a tab (a click, `Ctrl+Tab`, `Alt+1`) scrolls its pill into view; a drag still reorders while the strip is scrolled and does not scroll it by itself.
 - [ ] **The mouse on tabs:** middle-click a pill, its menu (`Close tab`,

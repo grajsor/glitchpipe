@@ -7733,15 +7733,16 @@ public sealed partial class AcceptanceTests
     {
         RealInput.SkipUnlessAvailable();
         await using AppDriver app = await RealDrawerAsync(HomeAndWork, ("a", ""), ("b", ""), ("c", ""), ("nas", "home"), ("pi", "home"));
+        double scale = LayoutTests.Scale(app);
         Rect a = app.DrawerSessionRow("a")!.Current.BoundingRectangle;
         await RealInput.DragAsync(app.DrawerSessionRow("c")!, InRow(app.DrawerSessionRow("a"), 0.25), IntPtr.Zero, async () =>
         {
             await AppDriver.WaitAsync(() => app.Find("DrawerDropLine") is not null, Short, "the line");
             Rect line = app.Find("DrawerDropLine")!.Current.BoundingRectangle;
-            Assert.AreEqual(2, line.Height, 1, "the line is 2 px high");
-            Assert.AreEqual(a.Top, line.Top + (line.Height / 2), 2, "the line is on the edge it means");
-            Assert.AreEqual(a.Left + 10, line.Left, 2, "the line starts where the names do");
-            Assert.AreEqual(a.Right - 8, line.Right, 2, "the line ends inside the row");
+            Assert.AreEqual(2 * scale, line.Height, 1 * scale, "the line is 2 px high");
+            Assert.AreEqual(a.Top, line.Top + (line.Height / 2), 2 * scale, "the line is on the edge it means");
+            Assert.AreEqual(a.Left + (10 * scale), line.Left, 2 * scale, "the line starts where the names do");
+            Assert.AreEqual(a.Right - (8 * scale), line.Right, 2 * scale, "the line ends inside the row");
         });
         await AppDriver.WaitAsync(() => SavedNames(app) == "c,a,b,nas,pi", Short, "c is first");
         await DrawerStillAsync(app);
@@ -7848,6 +7849,7 @@ public sealed partial class AcceptanceTests
         await DrawerStillAsync(app);
         await RealInput.DragAsync(app.DrawerFolderRow("three")!, InRow(app.DrawerSessionRow("s2"), 0.75), IntPtr.Zero);
         await AppDriver.WaitAsync(() => SavedFolders(app) == "one,two,three", Short, "three is last again");
+        await DrawerStillAsync(app);
 
         await RealInput.ClickAsync(app.DrawerFolderRow("one")!, IntPtr.Zero);
         await AppDriver.WaitAsync(() => DrawerNames(app) == "one,two,s2,three,s3", Short, "a click still closes a folder");

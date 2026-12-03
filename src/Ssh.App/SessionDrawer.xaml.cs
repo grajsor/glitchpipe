@@ -296,7 +296,7 @@ public partial class SessionDrawer : UserControl
         }
     }
 
-    private static T? FindAncestor<T>(DependencyObject? current)
+    internal static T? FindAncestor<T>(DependencyObject? current)
         where T : DependencyObject
     {
         while (current is not null)
@@ -580,17 +580,17 @@ public partial class SessionDrawer : UserControl
         if (row.Kind == SessionTreeRowKind.Folder)
         {
             int at = _store.Folders.ToList().FindIndex(folder => string.Equals(folder, row.Folder, StringComparison.OrdinalIgnoreCase));
-            _ = MoveFolderTo(row.Folder, at + delta);
+            MoveFolderTo(row.Folder, at + delta);
         }
     }
 
     /// <summary>Moves a folder to a place in the folder list, one write; the row follows it.</summary>
-    private bool MoveFolderTo(string folder, int index)
+    private void MoveFolderTo(string folder, int index)
     {
         IReadOnlyList<string> folders = SavedSessionStore.MoveFolder(_store.Folders, folder, index);
         if (folders.SequenceEqual(_store.Folders, StringComparer.OrdinalIgnoreCase))
         {
-            return false;
+            return;
         }
 
         try
@@ -600,15 +600,14 @@ public partial class SessionDrawer : UserControl
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
-            return false;
+            return;
         }
 
         Reload();
         SelectFolder(folder);
-        return true;
     }
 
-    private void RefuseFilteredFolders() => SetMessage("clear the filter to move folders", "Bad");
+    private void RefuseFilteredFolders() => SetMessage("clear the filter to move folders", "Warn");
 
     private void RowSortAZ_Click(object sender, RoutedEventArgs e) => SortSessionFolder(RowOf(sender), descending: false);
 
@@ -672,8 +671,9 @@ public partial class SessionDrawer : UserControl
     }
 
     /// <summary>
-    /// A session dragged and let go: into a folder's bottom, or between two rows
-    /// (the place without the moving one, then one write and the row follows it).
+    /// A session or folder dragged and let go: into a folder's bottom, between
+    /// two rows, or a folder between folders (the place without the moving one,
+    /// then one write and the row follows it).
     /// </summary>
     private void DropRow(SessionTreeRow row, DropSpot spot)
     {
@@ -681,7 +681,7 @@ public partial class SessionDrawer : UserControl
         {
             if (spot.Kind == DropKind.Between)
             {
-                _ = MoveFolderTo(row.Folder, spot.Index);
+                MoveFolderTo(row.Folder, spot.Index);
             }
 
             return;
