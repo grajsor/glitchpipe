@@ -577,7 +577,7 @@ public sealed record SavedSessionLoadResult(
     bool FileExists,
     int Version = 0)
 {
-    /// <summary>Every folder in the file, empty ones included, sorted ignoring case.</summary>
+    /// <summary>Every folder in the file, empty ones included, in the file's order.</summary>
     public IReadOnlyList<string> Folders { get; init; } = [];
 }
 
@@ -591,7 +591,7 @@ public sealed record SavedSessionLoadResult(
 /// </summary>
 public sealed class SavedSessionStore
 {
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 5;
     public const int MaxSessions = 100;
 
     /// <summary>Larger than 100 sessions can need; a corrupt or synced file is refused before it is read.</summary>
@@ -696,7 +696,7 @@ public sealed class SavedSessionStore
             return new SavedSessionLoadResult([], message, FileExists: true, _loadedVersion);
         }
 
-        if (file is null || file.Version is not (1 or 2 or 3 or 4) || file.Sessions is null)
+        if (file is null || file.Version is not (1 or 2 or 3 or 4 or 5) || file.Sessions is null)
         {
             string message = $"{FileName} has an unsupported version";
             ResetState(_loaded, message);
@@ -706,7 +706,7 @@ public sealed class SavedSessionStore
         _loadedVersion = file.Version;
 
         IReadOnlyList<string>? declared = null;
-        if (file.Version == 4)
+        if (file.Version is 4 or 5)
         {
             if (!TryReadFolders(file.Folders, out IReadOnlyList<string> folders, out string? folderError))
             {
@@ -737,6 +737,16 @@ public sealed class SavedSessionStore
             }
 
             sessions.Add(converted!);
+        }
+
+        if (file.Version == 4)
+        {
+            // A v4 file showed its rows sorted; keep that order as its v5 order.
+            sessions = [.. sessions.OrderBy(session => session.Name, StringComparer.OrdinalIgnoreCase)];
+            if (declared is not null)
+            {
+                declared = [.. declared.OrderBy(folder => folder, StringComparer.OrdinalIgnoreCase)];
+            }
         }
 
         if (!TryPrepare(sessions, declared, strictFolders: declared is not null, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> known, out string? error))
@@ -795,7 +805,7 @@ public sealed class SavedSessionStore
             return existing;
         }
 
-        var folders = SortFolders([.. _folders, wanted]);
+        var folders = new List<string>(_folders) { wanted };
         Commit(_sessions, folders);
         return wanted;
     }
@@ -819,7 +829,7 @@ public sealed class SavedSessionStore
                 ? session with { Folder = string.Empty }
                 : session)
             .ToList();
-        var folders = SortFolders(_folders.Where(known => !string.Equals(known, existing, StringComparison.OrdinalIgnoreCase)));
+        var folders = _folders.Where(known => !string.Equals(known, existing, StringComparison.OrdinalIgnoreCase)).ToList();
         if (!TryPrepare(updated, folders, strictFolders: false, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> known, out string? error))
         {
             throw new InvalidOperationException(error);
@@ -915,9 +925,13 @@ public sealed class SavedSessionStore
                 ? session with { Folder = target }
                 : session)
             .ToList();
-        var folders = SortFolders(_folders
+        var folders = _folders
             .Where(known => !string.Equals(known, old, StringComparison.OrdinalIgnoreCase))
-            .Append(target));
+            .ToList();
+        if (!folders.Contains(target, StringComparer.OrdinalIgnoreCase))
+        {
+            folders.Add(target);
+        }
         if (!TryPrepare(updated, folders, strictFolders: false, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> known, out string? renamedError))
         {
             throw new InvalidOperationException(renamedError);
@@ -963,7 +977,7 @@ public sealed class SavedSessionStore
 
     private void BackupOnce()
     {
-        if (_loadedVersion is 1 or 2 or 3 &&
+        if (_loadedVersion is 1 or 2 or 3 or 4 &&
             File.Exists(FilePath) &&
             !File.Exists(BackupPathFor(_loadedVersion)))
         {
@@ -1023,13 +1037,127 @@ public sealed class SavedSessionStore
             list.Add(trimmed);
         }
 
-        folders = SortFolders(list);
+        folders = list;
         error = null;
         return true;
     }
 
-    private static IReadOnlyList<string> SortFolders(IEnumerable<string> folders) =>
-        [.. folders.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(folder => folder, StringComparer.OrdinalIgnoreCase)];
+    /// <summary>Moves a session one place up (-1) or down (+1) within its folder; edges and other folders stay.</summary>
+    public static IReadOnlyList<SavedSession> Move(IReadOnlyList<SavedSession> all, string name, int delta)
+    {
+        ArgumentNullException.ThrowIfNull(all);
+        int index = IndexOfName(all, name);
+        if (index < 0 || delta == 0)
+        {
+            return all;
+        }
+
+        SavedSession moving = all[index];
+        int step = Math.Sign(delta);
+        int target = index + step;
+        while (target >= 0 && target < all.Count && !SameFolder(all[target], moving))
+        {
+            target += step;
+        }
+
+        if (target < 0 || target >= all.Count)
+        {
+            return all;
+        }
+
+        var list = all.ToList();
+        list.RemoveAt(index);
+        list.Insert(target, moving);
+        return list;
+    }
+
+    /// <summary>Places a session in <paramref name="folder"/> before its <paramref name="index"/>-th session.</summary>
+    public static IReadOnlyList<SavedSession> MoveTo(IReadOnlyList<SavedSession> all, string name, string folder, int index)
+    {
+        ArgumentNullException.ThrowIfNull(all);
+        ArgumentNullException.ThrowIfNull(folder);
+        int at = IndexOfName(all, name);
+        if (at < 0)
+        {
+            return all;
+        }
+
+        SavedSession moving = all[at] with { Folder = folder };
+        var rest = all.Where((_, position) => position != at).ToList();
+        List<int> positions = [.. rest.Select((session, position) => (session, position))
+            .Where(item => SameFolder(item.session, moving))
+            .Select(item => item.position)];
+        int insert = index < 0
+            ? 0
+            : index >= positions.Count
+                ? (positions.Count > 0 ? positions[^1] + 1 : rest.Count)
+                : positions[index];
+        rest.Insert(insert, moving);
+        return rest;
+    }
+
+    /// <summary>Moves a folder to <paramref name="index"/> in the folder list.</summary>
+    public static IReadOnlyList<string> MoveFolder(IReadOnlyList<string> folders, string folder, int index)
+    {
+        ArgumentNullException.ThrowIfNull(folders);
+        var list = folders.ToList();
+        int at = list.FindIndex(name => string.Equals(name, folder, StringComparison.OrdinalIgnoreCase));
+        if (at < 0)
+        {
+            return folders;
+        }
+
+        string moving = list[at];
+        list.RemoveAt(at);
+        list.Insert(Math.Clamp(index, 0, list.Count), moving);
+        return list;
+    }
+
+    /// <summary>Sorts one folder's sessions by name, ignoring case; the other rows keep their places.</summary>
+    public static IReadOnlyList<SavedSession> SortFolder(IReadOnlyList<SavedSession> all, string folder, bool descending)
+    {
+        ArgumentNullException.ThrowIfNull(all);
+        ArgumentNullException.ThrowIfNull(folder);
+        var folderRows = all.Select((session, position) => (session, position))
+            .Where(item => string.Equals(item.session.Folder, folder, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        List<SavedSession> sorted = [.. folderRows.Select(item => item.session).OrderBy(session => session.Name, StringComparer.OrdinalIgnoreCase)];
+        if (descending)
+        {
+            sorted.Reverse();
+        }
+
+        var list = all.ToList();
+        for (int index = 0; index < folderRows.Count; index++)
+        {
+            list[folderRows[index].position] = sorted[index];
+        }
+
+        return list;
+    }
+
+    /// <summary>The folder names sorted A–Z, ignoring case (the on-demand sort).</summary>
+    public static IReadOnlyList<string> SortFolders(IReadOnlyList<string> folders)
+    {
+        ArgumentNullException.ThrowIfNull(folders);
+        return [.. folders.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(folder => folder, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    private static int IndexOfName(IReadOnlyList<SavedSession> all, string name)
+    {
+        for (int index = 0; index < all.Count; index++)
+        {
+            if (string.Equals(all[index].Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool SameFolder(SavedSession left, SavedSession right) =>
+        string.Equals(left.Folder, right.Folder, StringComparison.OrdinalIgnoreCase);
 
     private static string FolderDisplay(string folder) => folder.Length > 40 ? folder[..40] + "…" : folder;
 
@@ -1156,11 +1284,15 @@ public sealed class SavedSessionStore
         var result = new List<SavedSession>(sessions.Count);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var folderNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var folderOrder = new List<string>();
         if (knownFolders is not null)
         {
             foreach (string known in knownFolders)
             {
-                folderNames.TryAdd(known, known);
+                if (folderNames.TryAdd(known, known))
+                {
+                    folderOrder.Add(known);
+                }
             }
         }
 
@@ -1199,6 +1331,7 @@ public sealed class SavedSessionStore
                 else
                 {
                     folderNames.Add(normalized.Folder, normalized.Folder);
+                    folderOrder.Add(normalized.Folder);
                 }
             }
 
@@ -1214,7 +1347,7 @@ public sealed class SavedSessionStore
         }
 
         prepared = result;
-        folders = SortFolders(folderNames.Values);
+        folders = folderOrder;
         error = null;
         return true;
     }
