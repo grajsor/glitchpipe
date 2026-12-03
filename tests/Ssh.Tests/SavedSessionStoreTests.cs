@@ -180,6 +180,17 @@ public sealed class SavedSessionStoreTests
     }
 
     [TestMethod]
+    public void Moving_into_a_folder_puts_the_session_at_its_bottom()
+    {
+        var store = Store;
+        store.Save([Session(name: "scratch"), Session(name: "nas", folder: "home"), Session(name: "pi", folder: "home")]);
+
+        _ = store.MoveToFolder(store.Load().Sessions, "scratch", "home");
+
+        Assert.AreEqual("nas,pi,scratch", Join(store.Load().Sessions));
+    }
+
+    [TestMethod]
     public void A_file_over_the_size_cap_is_refused()
     {
         File.WriteAllText(_path, new string('x', (int)SavedSessionStore.MaxFileBytes + 1));

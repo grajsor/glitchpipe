@@ -1008,13 +1008,27 @@ HelpText, where a test's timeout names it.
   other rows keep their places.
 - **Dragging:** a session row pressed and moved past Windows' drag distance
   follows the pointer as a ghost (the row's name in a `RowSel` box), and a
-  `⤒ no folder` bar shows over the filter. Exactly one thing lights up
-  (`RowSel`), what a drop there would do: the folder header a row or header
-  means, or the bar. Dropping it on a folder header or on a row inside a
-  folder moves it there; dropping it on the bar or on a session without a
-  folder takes it out of its folder; dropping it anywhere else (the empty
-  space below the rows, the footer, the terminal), where it started, Escape,
-  or losing the mouse does nothing. Sessions show no hover or selection
+  `⤒ no folder` bar shows over the filter. What a drop means:
+  - **A folder** is dragged by its header. Over another folder's header or
+    rows: the upper half of that folder's shown rows = before it, the lower
+    half = after it. Over a session without a folder: before the first
+    folder. The folder keeps its sessions and stays open or closed as it was.
+  - **A session over another session's row:** upper half = before it, lower
+    half = after it, in that row's folder (or among the sessions without a
+    folder).
+  - **A session over another folder's header:** into it, at its bottom; the
+    header lights up.
+  - **The `no folder` bar** (session drags only): out of the folder, to the
+    bottom of the sessions without one; the bar lights up.
+  - **A drop that would change nothing** shows nothing and writes nothing. So
+    do the empty space below the rows and anywhere outside the tree.
+  - **While the filter has text,** hidden rows make "between" ambiguous: a
+    session drag only changes the folder and shows no line; a folder drag
+    does not start and says `clear the filter to move folders`.
+  - **Every move into another folder lands at its bottom,** the menu's
+    `Move to` included (`MoveToFolder` keeps the session's old place in the
+    file today).
+  Escape or losing the mouse puts everything back. Sessions show no hover or selection
   colour during a drag. Held within 40 px of the tree's top or bottom edge,
   the drag scrolls the tree a row at a time, faster the closer to the edge
   (a row every 150 ms at the zone's inner edge, every 40 ms at the edge). One write per move. A collapsed folder under a drag opens
