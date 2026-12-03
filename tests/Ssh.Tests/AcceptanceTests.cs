@@ -7256,11 +7256,21 @@ public sealed partial class AcceptanceTests
         AutomationElement third = await app.WaitMenuItemAsync("Duplicate Tab", Short);
         AppDriver.Click(third);
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the third tab");
-        await AppDriver.WaitAsync(
-            () => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal) &&
-                app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the copy of the copy connects");
+        try
+        {
+            await AppDriver.WaitAsync(
+                () => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal) &&
+                    app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "the copy of the copy connects");
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException(
+                $"{ex.Message}; pills [{string.Join(" | ", app.Pills().Select(pill => $"{pill.Current.Name}: {pill.Current.ItemStatus}"))}], " +
+                $"status '{app.Text("StatusLine")}', message '{app.Text("MessageLine")}'",
+                ex);
+        }
         await Task.Delay(500); // negative window: the copy of the copy must not ask
         Assert.IsFalse(
             app.Pills().Any(pill => pill.Current.ItemStatus.Contains("asks", StringComparison.Ordinal)),
