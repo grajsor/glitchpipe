@@ -73,6 +73,11 @@ and [README.md](README.md) is for people using the app.
   Security → Device security → Core isolation), and set
   `reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications" /v DisableEnhancedNotifications /t REG_DWORD /d 1 /f`
   (elevated). Defender's protection is unchanged.
+
+  **Real input is allowed on the build VM only.** The marker file
+  `C:\Users\test\real-input.enabled` says so (created 2026-12-03 through
+  `ci\vm.ps1`; delete it to turn real input off). The `test` console session
+  is logged on and unlocked, with no screensaver and no display timeout.
 - **The development machine** builds, runs the unit tests and drives LAN hosts,
   but cannot start the WSL fixture, so live and acceptance tests are skipped
   there (Inconclusive, not failed). Its outbound firewall blocks by default;
