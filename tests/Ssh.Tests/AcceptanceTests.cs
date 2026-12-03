@@ -8576,20 +8576,30 @@ public sealed partial class AcceptanceTests
                 Assert.IsNotNull(JumpListItem(name), $"the jump list shows {name}");
             }
 
-            // The list slides in: a click at a place the item is leaving misses it.
-            AutomationElement alphaItem = JumpListItem("alpha")!;
+            // The shell fills the list anew as it opens: take an item that stays.
+            AutomationElement? alphaItem = null;
             Rect before = Rect.Empty;
             await AppDriver.WaitAsync(
                 () =>
                 {
-                    Rect now = alphaItem.Current.BoundingRectangle;
-                    bool still = now == before;
-                    before = now;
-                    return still;
+                    try
+                    {
+                        if (alphaItem is not null && !before.IsEmpty && alphaItem.Current.BoundingRectangle == before)
+                        {
+                            return true;
+                        }
+                    }
+                    catch (ElementNotAvailableException)
+                    {
+                    }
+
+                    alphaItem = JumpListItem("alpha");
+                    before = alphaItem?.Current.BoundingRectangle ?? Rect.Empty;
+                    return false;
                 },
                 Short,
-                "the jump list to stand still");
-            await RealInput.ClickAsync(alphaItem, IntPtr.Zero);
+                "alpha in the opened jump list");
+            await RealInput.ClickAsync(alphaItem!, IntPtr.Zero);
             await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "the item opens in the running window");
             await AppDriver.WaitAsync(
                 () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
@@ -8627,10 +8637,15 @@ public sealed partial class AcceptanceTests
     private static AutomationElement? JumpListItem(string name)
     {
         IntPtr list = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Windows.UI.Core.CoreWindow", "Jump List for Ssh.App");
-        return list == IntPtr.Zero
+        // A closed list stays as a hidden ("cloaked") window with its old items.
+        const int cloaked = 14;
+        return list == IntPtr.Zero || DwmGetWindowAttribute(list, cloaked, out int hidden, sizeof(int)) != 0 || hidden != 0
             ? null
             : AutomationElement.FromHandle(list).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name));
     }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
 
     [DllImport("user32.dll", EntryPoint = "FindWindowExW", CharSet = CharSet.Unicode)]
     private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
