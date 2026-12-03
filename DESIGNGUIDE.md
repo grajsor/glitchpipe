@@ -730,6 +730,8 @@ Catalogue: `06-settings.png`.
 │ terminal font   [ Cascadia Mono ▾ ]  size [ 13 ]            │
 │ tab title       [ user@host ▾ ]                             │
 │ tab font        [ Segoe UI ▾ ]     width [ normal ▾ ]       │
+│ cursor          [ block ▾ ]                                 │
+│ blink           [x] blink the cursor                        │
 │ CONNECTION                                                  │
 │ keepalive       [ 30 ]  seconds, 0 for off                  │
 │ compression     [ default (off) ▾ ]                         │

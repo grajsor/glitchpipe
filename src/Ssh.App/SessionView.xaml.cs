@@ -1735,6 +1735,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
         UpdateAgentForwardingState();
         ApplyTerminalFont();
+        if (_terminal is not null)
+        {
+            // After the theme (which carries the shape): the VT sequence is
+            // what a running tab follows (PLAN.md 5).
+            _bridge.Show(CursorStyleSequence);
+        }
+
         RefreshTitle();
     }
 

@@ -668,6 +668,125 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task The_cursor_follows_its_setting()
+    {
+        (AppDriver app, Term page) = await ConnectedAsync();
+        await using (app)
+        {
+            // A fixed prompt puts the cursor at a known column (8) for the
+            // pixel reads, with no timing between the command and the capture.
+            await page.RunAsync("PS1='PROMPT> '");
+            await page.RunAsync("clear");
+            await AppDriver.WaitAsync(() => page.Text().Trim() == "PROMPT>", Short, "the prompt");
+
+            await app.OpenSettingsAsync();
+            await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Short, "the settings card");
+            await AppDriver.WaitAsync(
+                () => app.Find("CursorShapeCombo") is not null && app.Find("CursorBlinkCheck") is not null,
+                Short,
+                "the cursor rows");
+            Rect card = app.Find("SettingsCard")!.Current.BoundingRectangle;
+            Rect shape = app.Find("CursorShapeCombo")!.Current.BoundingRectangle;
+            Rect blink = app.Find("CursorBlinkCheck")!.Current.BoundingRectangle;
+            Assert.IsTrue(card.Contains(shape) && card.Contains(blink), "the cursor rows are inside the settings card");
+            Assert.AreEqual(shape.Left, blink.Left, 0.5, "the cursor rows line up");
+            app.SelectCombo("CursorShapeCombo", "bar");
+            if (ToggleOf(app, "CursorBlinkCheck") == ToggleState.On)
+            {
+                Toggle(app, "CursorBlinkCheck");
+            }
+
+            app.Invoke("ApplySettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "settings saved");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => app.Find("SettingsCard") is null, Short, "the settings card closed");
+
+            await page.RunAsync("clear");
+            await AppDriver.WaitAsync(() => page.Text().Trim() == "PROMPT>", Short, "the cleared prompt");
+            TerminalPixels bar = await PixelsAsync(
+                () => page.CaptureAsync("PROMPT>", 0, 0).GetAwaiter().GetResult(),
+                shot => shot.CellPixels(8, 0).Distinct().Count() > 1,
+                "the bar cursor is painted");
+            (string[] barPixels, int barWidth) = CursorCell(bar, 8);
+            AssertBarCursor(barPixels, barWidth);
+
+            await app.OpenSettingsAsync();
+            await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Short, "the settings card again");
+            // Scope the second page by its card: a closed page must not answer.
+            AutomationElement cardAgain = app.Find("SettingsCard")!;
+            SelectComboItem(InCard(cardAgain, "CursorShapeCombo"), "underline");
+            ((InvokePattern)InCard(cardAgain, "ApplySettingsButton").GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            await AppDriver.WaitAsync(
+                () => File.ReadAllText(app.SettingsPath).Contains("\"cursorShape\": \"underline\"", StringComparison.Ordinal),
+                Short,
+                "the underline is saved");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => app.Find("SettingsCard") is null, Short, "the settings card closed again");
+
+            await page.RunAsync("clear");
+            await AppDriver.WaitAsync(() => page.Text().Trim() == "PROMPT>", Short, "the cleared prompt again");
+            TerminalPixels underline = await PixelsAsync(
+                () => page.CaptureAsync("PROMPT>", 0, 0).GetAwaiter().GetResult(),
+                shot => shot.CellPixels(8, 0).Distinct().Count() > 1,
+                "the underline cursor is painted");
+            (string[] underlinePixels, int underlineWidth) = CursorCell(underline, 8);
+            AssertUnderlineCursor(underlinePixels, underlineWidth);
+        }
+    }
+
+    /// <summary>One cell's pixels and its pixel width, for the cursor assertions.</summary>
+    private static (string[] Pixels, int Width) CursorCell(TerminalPixels shot, int column) =>
+        ([.. shot.CellPixels(column, 0)], (int)Math.Round(shot.CellWidth));
+
+    private static AutomationElement InCard(AutomationElement card, string automationId) =>
+        card.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, automationId))
+        ?? throw new InvalidOperationException($"{automationId} is not in the settings card");
+
+    private static void SelectComboItem(AutomationElement combo, string name)
+    {
+        var expand = (ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern);
+        expand.Expand();
+        AutomationElement item = combo.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name))
+            ?? throw new InvalidOperationException($"{name} is not in the combo");
+        ((SelectionItemPattern)item.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        expand.Collapse();
+    }
+
+    /// <summary>A steady bar: the cell's left pixel column is the cursor colour, its middle is not.</summary>
+    private static void AssertBarCursor(string[] pixels, int width)
+    {
+        int rows = pixels.Length / width;
+        string cursor = pixels[0];
+        Assert.AreNotEqual("#000000", cursor, "a bar cursor is a thin line at the left of its cell");
+        for (int y = 0; y < rows; y++)
+        {
+            Assert.AreEqual(cursor, pixels[y * width], "the bar's left pixel column");
+            Assert.AreEqual("#000000", pixels[(y * width) + (width / 2)], "the middle of the cell is not the cursor");
+        }
+    }
+
+    /// <summary>A steady underline: a cursor row in the cell's bottom quarter, the middle row is not.</summary>
+    private static void AssertUnderlineCursor(string[] pixels, int width)
+    {
+        int rows = pixels.Length / width;
+        int middle = rows / 2;
+        Assert.AreEqual("#000000", pixels[(middle * width) + (width / 2)], "the middle of the cell is not the cursor");
+        int bottom = rows - 1;
+        while (bottom > middle && pixels[(bottom * width) + (width / 2)] == "#000000")
+        {
+            bottom--;
+        }
+
+        Assert.IsTrue(bottom >= (rows * 3) / 4, "an underline cursor is a line at the bottom of its cell");
+        string cursor = pixels[(bottom * width) + (width / 2)];
+        Assert.AreNotEqual("#000000", cursor, "an underline cursor is a line at the bottom of its cell");
+        for (int x = 0; x < width; x++)
+        {
+            Assert.AreEqual(cursor, pixels[(bottom * width) + x], "the underline's row");
+        }
+    }
+
+    [TestMethod]
     [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Programs_keys_paste_and_wide_characters()
     {
@@ -9864,7 +9983,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("ApplySettingsButton");
         await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "agent forwarding saved");
         await app.EscapeAsync();
-        await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closed");
+        await AppDriver.WaitAsync(() => app.Find("SettingsCard") is null, Short, "the settings card closed");
     }
 
     private static string TraceText(string path) => File.Exists(path) ? File.ReadAllText(path) : "(no trace file)";
