@@ -600,7 +600,8 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   window's hangs at the right, under the caption buttons (7.10).
 
 The `▾` and a pill's right-click open the same tab menu (section 6); `▾` acts
-on the active tab, a pill's menu on that pill's tab.
+on the active tab, a pill's menu on that pill's tab. A connected SSH tab's menu
+adds `Files` after `Forwards…` (7.13).
 
 ### 7.2 The empty state
 
@@ -941,6 +942,24 @@ text at most 560 wide, 20 px below the pointer, or 8 px above it when the
 bottom edge would be crossed. A detected plain URL gets no tip: its text is
 its address. A link that cannot open (`file:`, `mailto:`) is underlined but
 gets neither the hand nor the tip, which would promise an open.
+
+---
+
+### 7.13 The file tab
+
+Two `Card`s side by side, 8 apart and equally wide, the rest of the height
+above a 24 px key row and a 20 px progress row; the `StatusBarHeight` status
+below. Each pane: a 28 px row with `this PC` or the server's host in `Dim`, a
+`BarField` path filling the rest, then a `ListView` on the `FileRow` style (24
+high, `SessionsListItem` based, a hidden name in `Dim`) with
+`SessionsGridViewHeader`s. Columns: `changed` 130, `size` 90 right-aligned,
+`name` the rest less the scroll bar; nothing scrolls sideways. A folder ends
+with `\` here and `/` on the server, a link with ` →`; the first row is `..`
+except at the top. The pane in use has its card's border in `Acc`. The key row
+holds `Button.Bar`s (`F5 Copy`); the progress row is collapsed until a copy,
+then `<name> → <folder> · 61 % · 11 MB/s · 4 s left` with a `×` at its right.
+`FilesProgress` carries the summary and its tooltip. The tab's pill is
+`files · <title>`; its badge says `copying`.
 
 ---
 

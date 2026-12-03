@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 235 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 251, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 241 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 257, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -234,6 +234,15 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | An RDP tab's jump host with an encrypted key asks its passphrase in the RDP dialog; a wrong one asks again; Cancel ends the tab | `An_rdp_tab_asks_its_jump_hosts_passphrase_in_its_dialog`, `Cancelling_the_jump_hosts_passphrase_ends_the_rdp_tab` |
 | An RDP tab asks its jump host before its own login; the tunnel is kept for the target's dialog, reused only for the same computer and jump login, and ends when it is cancelled | `An_rdp_tab_asks_its_jump_host_before_itself`, `Cancelling_the_target_login_closes_the_jump_tunnel`, `RdpTunnelForTests` |
 | An RDP jump that is not an SSH session is refused before any connect; a password jump asks in the dialog | `An_rdp_jump_must_be_an_ssh_session` |
+| A connected SSH tab's `Files` opens `files · <title>` beside it on the same connection (one `Connection from`); the server's folder opens by path, Enter/Backspace work, `Files` again selects the one file tab, closing the terminal keeps the server's pane working, and the file tab closes without a question | `Files_opens_beside_the_terminal` |
+| A server without SFTP opens no file tab and shows `<title>: the server does not offer file transfer (SFTP)` as a notice with one action | `A_server_without_sftp_gets_a_notice` |
+| At 900 × 520 the panes are equally wide, 8 apart, every list, path field and the key row is inside the window, neither list scrolls sideways, and a 60-character name does not push the columns out | `The_file_panes_line_up` |
+| A file tab whose terminal drops says `connection lost · waiting for <title> to reconnect` and comes back connected in the same folder | `A_file_tab_waits_for_its_terminal` |
+| F5 copies the selected file both ways (`1 copied`, the bytes, the receiving list shows it) and again says `1 skipped (already there)` | `F5_copies_both_ways` |
+| A running copy puts `copying` on the pill, the terminal still echoes while it runs, Ctrl+Shift+W asks `stop the copy and close files · <title>?` (Cancel keeps it), and × ends it `stopped` with the local folder empty | `Closing_during_a_copy_asks` |
+| The file browser's rules: folders first, Windows names, sizes, time left, the copy pace, what a file tab does next, the window's close question | `FileRulesTests` |
+| A copied folder's bytes and changed times both ways; what is skipped (existing, Windows names, links, pipes); a planted `.shh-part` link is not followed; a cut or stopped copy leaves nothing; typing stays under 600 ms | `A_folder_copies_both_ways`, `Copying_skips_what_it_must`, `A_planted_part_file_is_not_followed`, `A_cut_copy_leaves_no_whole_file`, `A_stopped_copy_leaves_nothing`, `Typing_stays_quick_during_a_copy` |
+| SFTP on the tab's own connection: one `Connection from`, the borrowed client leaves it open, the server's folder lists with kinds and sizes, the files outlive the terminal, a server without SFTP and a full connection are refused, a junction is a link, and the top is the drives | `An_sftp_client_borrows_the_connection`, `The_server_side_lists_a_folder`, `Files_outlive_the_terminal`, `A_server_without_sftp_says_so`, `A_full_connection_refuses_files`, `LocalFilesTests` |
 | A dropped RDP connection either comes back at `connected · rdp · …` or ends `failed` within the control's budget; it never stays on `reconnecting`, and the app stays up | **R** `Rdp_a_dropped_connection_never_hangs_on_reconnecting` |
 | A remote log-off ends the RDP tab `closed` (grey message), not `failed`, and the terminal stays with Reconnect / Edit Session… | `Rdp_a_remote_log_off_closes_the_tab_quietly` |
 | A dropped SSH tunnel ends its RDP tab `failed` within 20 s as `jump host modern: …` (the jump client's last error), with at most one `disconnected reason=` in the trace after the kill, and closes the local port | **R** `Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port` |
@@ -463,6 +472,9 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **Reduced motion, the other state:** flip Windows' animation effects and
       reconnect: the cursor blinks or stays steady, the busy line sweeps or
       not.
+- [ ] **The file tab's look:** two cards equally wide, `this PC` and the server's host in `Dim`, a `BarField` path, `changed`/`size`/`name` headings, 24-high rows with folders first and `..` on top, the active card's `Acc` border, the `F5 Copy` row, the `copying` badge and the progress line with its ×.
+- [ ] **A server folder with thousands of files:** the window stays responsive while the pane opens.
+- [ ] **A copy over a slow link:** the progress line's percent, speed and time left track it, and typing in the terminal stays quick.
 - [ ] **A real `~/.ssh/config`:** copy yours, point `SSH_CONFIG` at the copy
       and import; the preview matches `ssh -G`.
 - [x] **A real Windows host over RDP:** the certificate warning can be read and

@@ -5,7 +5,8 @@ a real xterm-compatible terminal (the Windows Terminal control), or in Windows'
 own Remote Desktop control for `rdp` sessions; saved sessions in folders, with
 passwords kept in Windows Credential Manager; Kerberos single sign-on; port
 forwarding you can read and change while connected, proxies and jump hosts; RDP through an SSH session, fitted to the
-tab; automatic reconnect; your choice of fonts; and a deliberately modern
+tab; a file browser on the tab's own connection (this PC and the server side
+by side, F5 to copy); automatic reconnect; your choice of fonts; and a deliberately modern
 algorithm allow-list. One self-contained `.exe`, nothing to install.
 
 ## Get it
@@ -492,7 +493,7 @@ provide four sshd instances (2222–2225), an xrdp server (3390) and a Kerberos
 realm. Its instances, keys and password, the test switches and how to run a
 single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 719 unit and live tests cover `known_hosts`, the allow-list as
+The 782 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
