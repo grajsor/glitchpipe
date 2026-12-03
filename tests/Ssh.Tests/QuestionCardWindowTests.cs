@@ -34,7 +34,7 @@ public sealed partial class AcceptanceTests
 
         using var other = new OtherApp();
         await AppDriver.WaitAsync(() => GetForegroundWindow() == other.Handle, Short, "the other app's window in front");
-        Assert.IsTrue(IsAbove(other.Handle, main), "the other app covers shh");
+        await AppDriver.WaitAsync(() => IsAbove(other.Handle, main), Short, "the other app above shh");
 
         AppDriver.Click(app.CloseTabButtons()[0]);
         await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the close question");
