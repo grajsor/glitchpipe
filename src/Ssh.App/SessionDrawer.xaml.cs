@@ -39,7 +39,8 @@ public partial class SessionDrawer : UserControl
             DrawerNoFolderBar,
             () => DrawerFilter.Text.Trim().Length > 0,
             DropRow,
-            ExpandFolder);
+            ExpandFolder,
+            RefuseFilteredFolders);
         _filterTimer.Tick += (_, _) =>
         {
             _filterTimer.Stop();
@@ -579,26 +580,35 @@ public partial class SessionDrawer : UserControl
         if (row.Kind == SessionTreeRowKind.Folder)
         {
             int at = _store.Folders.ToList().FindIndex(folder => string.Equals(folder, row.Folder, StringComparison.OrdinalIgnoreCase));
-            IReadOnlyList<string> folders = SavedSessionStore.MoveFolder(_store.Folders, row.Folder, at + delta);
-            if (folders.SequenceEqual(_store.Folders, StringComparer.OrdinalIgnoreCase))
-            {
-                return;
-            }
-
-            try
-            {
-                _ = _store.SaveFolders(folders);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
-                return;
-            }
-
-            Reload();
-            SelectFolder(row.Folder);
+            _ = MoveFolderTo(row.Folder, at + delta);
         }
     }
+
+    /// <summary>Moves a folder to a place in the folder list, one write; the row follows it.</summary>
+    private bool MoveFolderTo(string folder, int index)
+    {
+        IReadOnlyList<string> folders = SavedSessionStore.MoveFolder(_store.Folders, folder, index);
+        if (folders.SequenceEqual(_store.Folders, StringComparer.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        try
+        {
+            _ = _store.SaveFolders(folders);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
+            return false;
+        }
+
+        Reload();
+        SelectFolder(folder);
+        return true;
+    }
+
+    private void RefuseFilteredFolders() => SetMessage("clear the filter to move folders", "Bad");
 
     private void RowSortAZ_Click(object sender, RoutedEventArgs e) => SortSessionFolder(RowOf(sender), descending: false);
 
@@ -667,6 +677,16 @@ public partial class SessionDrawer : UserControl
     /// </summary>
     private void DropRow(SessionTreeRow row, DropSpot spot)
     {
+        if (row.Kind == SessionTreeRowKind.Folder)
+        {
+            if (spot.Kind == DropKind.Between)
+            {
+                _ = MoveFolderTo(row.Folder, spot.Index);
+            }
+
+            return;
+        }
+
         if (row.Session is not { } session)
         {
             return;

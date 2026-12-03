@@ -7829,6 +7829,59 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_folder_drags_to_its_place()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(ThreeFolders, ("s1", "one"), ("s2", "two"), ("s3", "three"));
+        await RealInput.DragAsync(app.DrawerFolderRow("three")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
+        {
+            await AppDriver.WaitAsync(() => app.Find("DrawerDropLine") is not null, Short, "the line");
+            Assert.IsFalse(app.IsShown("DrawerNoFolderBar"), "a folder has no use for the no-folder bar");
+        });
+        await AppDriver.WaitAsync(() => SavedFolders(app) == "three,one,two", Short, "three is first");
+        Assert.AreEqual("three,s3,one,s1,two,s2", DrawerNames(app), "a drag opens and closes nothing");
+
+        await DrawerStillAsync(app);
+        await RealInput.DragAsync(app.DrawerFolderRow("three")!, InRow(app.DrawerSessionRow("s2"), 0.75), IntPtr.Zero);
+        await AppDriver.WaitAsync(() => SavedFolders(app) == "one,two,three", Short, "three is last again");
+
+        await RealInput.ClickAsync(app.DrawerFolderRow("one")!, IntPtr.Zero);
+        await AppDriver.WaitAsync(() => DrawerNames(app) == "one,two,s2,three,s3", Short, "a click still closes a folder");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_folder_drag_waits_for_the_filter_to_clear()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(ThreeFolders, ("web-1", "one"), ("web-2", "two"), ("x3", "three"));
+        app.SetValue("DrawerFilter", "web");
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("x3") is null, Short, "the filtered rows");
+        await RealInput.DragAsync(app.DrawerFolderRow("two")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero);
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "clear the filter to move folders", Short, "the refusal");
+        Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task A_press_on_a_folders_arrow_drags_nothing()
+    {
+        RealInput.SkipUnlessAvailable();
+        await using AppDriver app = await RealDrawerAsync(ThreeFolders, ("s1", "one"), ("s2", "two"), ("s3", "three"));
+        AutomationElement arrow = app.DrawerFolderRow("three")!.FindFirst(
+            TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderToggle"));
+        bool ghost = true;
+        await RealInput.DragAsync(arrow, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
+        {
+            await Task.Delay(300); // a negative window: no drag starts
+            ghost = app.Find("DrawerDragGhost") is not null;
+        });
+        Assert.IsFalse(ghost, "the arrow starts no drag");
+        Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
+    }
+
+    [TestMethod]
     public async Task Drawer_drags_sessions_between_folders()
     {
         if (AppDriver.DesktopIsLocked())
