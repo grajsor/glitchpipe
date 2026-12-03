@@ -752,15 +752,29 @@ public sealed partial class AcceptanceTests
         expand.Collapse();
     }
 
-    /// <summary>A steady bar: the cell's left pixel column is the cursor colour, its middle is not.</summary>
+    /// <summary>
+    /// A steady bar: a full-height pixel column in the cell's left quarter is
+    /// the cursor colour, and the cell's middle column is not. The column is
+    /// searched for, not assumed to be the first: the cell's pixel bounds are
+    /// rounded, so at some scalings the bar starts one pixel in (the build VM,
+    /// 2026-12-03).
+    /// </summary>
     private static void AssertBarCursor(string[] pixels, int width)
     {
         int rows = pixels.Length / width;
-        string cursor = pixels[0];
-        Assert.AreNotEqual("#000000", cursor, "a bar cursor is a thin line at the left of its cell");
+        int column = -1;
+        for (int x = 0; x <= width / 4 && column < 0; x++)
+        {
+            string top = pixels[x];
+            if (top != "#000000" && Enumerable.Range(0, rows).All(y => pixels[(y * width) + x] == top))
+            {
+                column = x;
+            }
+        }
+
+        Assert.IsTrue(column >= 0, $"a bar cursor is a thin line at the left of its cell: no full-height column in the left quarter of {width}×{rows}");
         for (int y = 0; y < rows; y++)
         {
-            Assert.AreEqual(cursor, pixels[y * width], "the bar's left pixel column");
             Assert.AreEqual("#000000", pixels[(y * width) + (width / 2)], "the middle of the cell is not the cursor");
         }
     }
