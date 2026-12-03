@@ -219,7 +219,9 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   (upstream [dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842), open,
   Priority:1, not fixed as of 2026-11-25). It also carries the terminal's native
   `Microsoft.Terminal.Control.dll`. The whole bundle is extracted to
-  `%TEMP%\.net\Ssh.App\<hash>` on the first start of a build. The SDK warns
+  `%TEMP%\.net\Ssh.App\<hash>` on the first start of a build, about 170 MB each,
+  and nothing deletes old ones; on the build VM each gate and focus run clears
+  that folder first (`ci\vm-gate.ps1`, `ci\vm-focus.ps1`). The SDK warns
   (`NETSDK1244`); that is expected. If the bug is fixed in a runtime pack
   update, drop the property and republish, keeping in mind that the cheap
   manifest fix would leave two or three DLLs beside the exe.
