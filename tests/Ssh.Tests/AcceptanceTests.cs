@@ -8570,17 +8570,13 @@ public sealed partial class AcceptanceTests
                 ?? throw new AssertFailedException("no taskbar button for the app window");
             await RealInput.ClickAsync(taskbar, IntPtr.Zero, right: true);
 
-            // The jump list is a window of the shell's that a search from the
-            // desktop's root does not find: take it by its place, above the button.
-            Rect button = taskbar.Current.BoundingRectangle;
-            var above = new Point(button.Left + (button.Width / 2), button.Top - 60);
-            await AppDriver.WaitAsync(() => JumpListItem(above, "Quick Connect") is not null, Short, "the jump list");
+            await AppDriver.WaitAsync(() => JumpListItem("Quick Connect") is not null, Short, "the jump list");
             foreach (string name in new[] { "beta", "alpha", "Saved Sessions" })
             {
-                Assert.IsNotNull(JumpListItem(above, name), $"the jump list shows {name}");
+                Assert.IsNotNull(JumpListItem(name), $"the jump list shows {name}");
             }
 
-            AutomationElement alphaItem = JumpListItem(above, "alpha")!;
+            AutomationElement alphaItem = JumpListItem("alpha")!;
             await RealInput.ClickAsync(alphaItem, IntPtr.Zero);
             await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "the item opens in the running window");
             await AppDriver.WaitAsync(
@@ -8611,17 +8607,21 @@ public sealed partial class AcceptanceTests
                 button.Current.ProcessId == Process.GetProcessesByName("explorer").FirstOrDefault()?.Id);
     }
 
-    /// <summary>An item of the window at a screen point, by its name.</summary>
-    private static AutomationElement? JumpListItem(Point at, string name)
+    /// <summary>
+    /// An item of the open jump list, by its name. The list is a window of the
+    /// shell's that neither UI Automation's root nor EnumWindows shows;
+    /// FindWindowEx does (2026-12-03).
+    /// </summary>
+    private static AutomationElement? JumpListItem(string name)
     {
-        AutomationElement? window = AutomationElement.FromPoint(at);
-        while (window is not null && TreeWalker.RawViewWalker.GetParent(window) is { } parent && parent != AutomationElement.RootElement)
-        {
-            window = parent;
-        }
-
-        return window?.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name));
+        IntPtr list = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Windows.UI.Core.CoreWindow", "Jump List for Ssh.App");
+        return list == IntPtr.Zero
+            ? null
+            : AutomationElement.FromHandle(list).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name));
     }
+
+    [DllImport("user32.dll", EntryPoint = "FindWindowExW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
 
     /// <summary>A failed handover can leave a second app from the test's exe; end it.</summary>
     private static void EndStrayApps(AppDriver app)
