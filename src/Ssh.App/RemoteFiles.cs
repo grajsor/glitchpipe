@@ -79,7 +79,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
 
             (string Owner, string Group) owners = FileText.Owners(
                 file.Attributes.LongName,
-                file.IsRegularFile ? file.Length : 0,
+                file.Length,
                 file.Attributes.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 file.Attributes.GroupId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 

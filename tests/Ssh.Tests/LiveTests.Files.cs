@@ -81,6 +81,12 @@ public sealed partial class LiveTests
                     Assert.AreEqual(RemoteRun($"stat -c %U '{folder}/five.txt'").Trim(), five.Owner, "the owner's name");
                     Assert.AreEqual(RemoteRun($"stat -c %G '{folder}/five.txt'").Trim(), five.Group, "the group's name");
                     Assert.AreEqual(RemoteRun($"stat -c %A '{folder}/five.txt'").Trim()[1..], five.Permissions, "the permissions");
+                    foreach (string name in new[] { "sub", "link" })
+                    {
+                        FileEntry entry = entries.Single(candidate => candidate.Name == name);
+                        Assert.AreEqual(RemoteRun($"stat -c %U '{folder}/{name}'").Trim(), entry.Owner, $"{name}'s owner");
+                        Assert.AreEqual(RemoteRun($"stat -c %G '{folder}/{name}'").Trim(), entry.Group, $"{name}'s group");
+                    }
                     FileEntry hidden = entries.Single(entry => entry.Name == ".hidden");
                     Assert.AreEqual(FileKind.File, hidden.Kind);
                     Assert.IsTrue(hidden.Hidden, "a leading dot is hidden");
