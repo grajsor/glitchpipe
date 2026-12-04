@@ -1641,8 +1641,8 @@ pastes, as in a terminal.
 
 **The vet's fixes:** every typed path keeps its root and is made absolute without resolving a
 link; options combine, an unknown one is refused, and a quoted word is never an option; the
-listings are sorted, `-l` has aligned details, a link to a folder lists the folder; `rm` records a
-failed name and goes on, `stopped` is printed once, and only the side a command changed is read
+listings are sorted, `-l` has aligned details, a link to a folder lists the folder; `rm`, `rmdir`, `chmod`, `chown` and `chgrp` record a
+failed name and go on, `stopped` is printed once, and only the side a command changed is read
 again;
 completion keeps the typed folder, quotes the whole path and matches the server's case; the
 editor keeps the command above its output, hears Ctrl+C at once, keeps the keys typed ahead,

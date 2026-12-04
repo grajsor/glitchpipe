@@ -1402,12 +1402,23 @@ public sealed partial class LiveTests
                     desk.Reset();
                     await commands.RunAsync("mkdir -x", 80, CancellationToken.None);
                     StringAssert.Contains(desk.Printed, "mkdir: -x is not an option");
+
+                    RemoteRun($"mkdir -p '{remote}/closed/in' '{remote}/b' && chmod 000 '{remote}/closed'");
+                    desk.Reset();
+                    await commands.RunAsync("rmdir closed/in b", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "closed/in: ");
+                    Assert.AreEqual("gone", RemoteRun($"test -e '{remote}/b' && echo here || echo gone").Trim(), "b is removed after the refused name");
+
+                    desk.Reset();
+                    await commands.RunAsync("rmdir ful*", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "full: ");
+                    Assert.AreEqual("yes", RemoteRun($"test -d '{remote}/full' && echo yes").Trim(), "full is still there");
                 }
             }
         }
         finally
         {
-            RemoteRun($"rm -rf '{remote}'");
+            RemoteRun($"chmod 755 '{remote}/closed'; rm -rf '{remote}'");
         }
     }
 

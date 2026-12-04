@@ -722,10 +722,9 @@ public sealed class FileCommands(IFileDesk desk)
                 return;
             }
 
-            var items = await ExpandRemoteAsync(word, channel, stop).ConfigureAwait(false);
-            if (items.Count == 0)
+            List<RemoteItem>? items = await FindAsync(word, channel, stop).ConfigureAwait(false);
+            if (items is null)
             {
-                desk.Print($"{word.Text}: nothing matches");
                 continue;
             }
 
@@ -742,7 +741,7 @@ public sealed class FileCommands(IFileDesk desk)
                     : await IsInOrAboveServerFolderAsync(item.Path).ConfigureAwait(false);
                 if (inside)
                 {
-                    desk.Print($"{word.Text}: you are in it");
+                    desk.Print($"{item.Name}: you are in it");
                     continue;
                 }
 
@@ -817,10 +816,9 @@ public sealed class FileCommands(IFileDesk desk)
         using SftpClient channel = desk.Server.OpenCopyChannel();
         foreach (FileWord word in words)
         {
-            var items = await ExpandRemoteAsync(word, channel, stop).ConfigureAwait(false);
-            if (items.Count == 0)
+            List<RemoteItem>? items = await FindAsync(word, channel, stop).ConfigureAwait(false);
+            if (items is null)
             {
-                desk.Print($"{word.Text}: nothing matches");
                 continue;
             }
 
@@ -836,7 +834,7 @@ public sealed class FileCommands(IFileDesk desk)
                 {
                     if (await IsInOrAboveServerFolderAsync(item.Path).ConfigureAwait(false))
                     {
-                        desk.Print($"{word.Text}: you are in it");
+                        desk.Print($"{item.Name}: you are in it");
                         continue;
                     }
 
@@ -844,7 +842,7 @@ public sealed class FileCommands(IFileDesk desk)
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && !IsGone(ex))
                 {
-                    desk.Print($"{word.Text}: {OneLine(ex.Message)}");
+                    desk.Print($"{item.Name}: {OneLine(ex.Message)}");
                 }
             }
         }
@@ -942,10 +940,9 @@ public sealed class FileCommands(IFileDesk desk)
         using SftpClient channel = desk.Server.OpenCopyChannel();
         foreach (FileWord word in args.Skip(1))
         {
-            var items = await ExpandRemoteAsync(word, channel, stop).ConfigureAwait(false);
-            if (items.Count == 0)
+            List<RemoteItem>? items = await FindAsync(word, channel, stop).ConfigureAwait(false);
+            if (items is null)
             {
-                desk.Print($"{word.Text}: nothing matches");
                 continue;
             }
 
@@ -975,10 +972,9 @@ public sealed class FileCommands(IFileDesk desk)
         using SftpClient channel = desk.Server.OpenCopyChannel();
         foreach (FileWord word in args.Skip(1))
         {
-            var items = await ExpandRemoteAsync(word, channel, stop).ConfigureAwait(false);
-            if (items.Count == 0)
+            List<RemoteItem>? items = await FindAsync(word, channel, stop).ConfigureAwait(false);
+            if (items is null)
             {
-                desk.Print($"{word.Text}: nothing matches");
                 continue;
             }
 
@@ -1045,6 +1041,27 @@ public sealed class FileCommands(IFileDesk desk)
         {
             desk.Print(line);
         }
+    }
+
+    /// <summary>What a typed name stands for. Null when there is nothing, or the server refuses: that has been said.</summary>
+    private async Task<List<RemoteItem>?> FindAsync(FileWord word, SftpClient channel, CancellationToken stop)
+    {
+        try
+        {
+            List<RemoteItem> items = await ExpandRemoteAsync(word, channel, stop).ConfigureAwait(false);
+            if (items.Count > 0)
+            {
+                return items;
+            }
+
+            desk.Print($"{word.Text}: nothing matches");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && !IsGone(ex))
+        {
+            desk.Print($"{word.Text}: {OneLine(ex.Message)}");
+        }
+
+        return null;
     }
 
     private async Task<List<RemoteItem>> ExpandRemoteAsync(FileWord word, SftpClient channel, CancellationToken stop)
