@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Renci.SshNet.Common;
 
 namespace Ssh.App;
 
@@ -181,6 +182,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     Task<CopyReport> IFileDesk.CopyAsync(IReadOnlyList<CopyItem> items) => OnUiAsync(() =>
     {
+        if (_queue?.IsRunning != true)
+        {
+            _work = FileWork.Copy;
+        }
+
         _copying = true;
         RaiseCopyState();
         return Queue().Add(items);
@@ -532,6 +538,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void OnProgress(CopyProgress progress)
     {
+        if (_work != progress.Work)
+        {
+            _work = progress.Work;
+            RaiseCopyState();
+        }
+
         ProgressRow.Visibility = Visibility.Visible;
         StopButton.Visibility = Visibility.Visible;
         if (progress.Work == FileWork.Delete)
@@ -851,7 +863,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             pane.SelectAfterReload(newName);
             await pane.ReloadAsync().ConfigureAwait(true);
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or ObjectDisposedException or InvalidOperationException)
         {
             ShowStatus($"{FileWords.Visible(newName)}: {OneLine(ex.Message)}", "Bad");
         }

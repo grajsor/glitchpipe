@@ -654,9 +654,13 @@ public sealed partial class AcceptanceTests
             SelectRow(app, "RemoteFiles", "up.txt");
             await app.KeyAsync(0x74);
             await app.WaitConfirmAsync();
+            AppDriver.Click(app.Pills()[0]);
+            await page.RunAsync($"printf newer > '{remote}/up.txt' && printf 'upda%s\\n' ted");
+            await page.WaitForAsync("updated", TimeSpan.FromSeconds(10));
+            AppDriver.Click(app.Pills()[1]);
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the overwrite copies");
-            Assert.AreEqual("up-copy", File.ReadAllText(Path.Combine(local, "up.txt")), "the new bytes are here");
+            Assert.AreEqual("newer", File.ReadAllText(Path.Combine(local, "up.txt")), "the bytes copied are the ones there now");
         }
         finally
         {
@@ -800,9 +804,10 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 moved", Short, "the move");
             await AppDriver.WaitAsync(() => HasRow(app, "LocalFiles", "move.txt"), Short, "the moved file is here");
             Assert.AreEqual("move", File.ReadAllText(Path.Combine(local, "move.txt")), "the moved bytes");
+            await AppDriver.WaitAsync(() => !HasRow(app, "RemoteFiles", "move.txt"), TimeSpan.FromSeconds(10), "the moved row is gone");
             AppDriver.Click(app.Pills()[0]);
-            await page.RunAsync($"test -e '{remote}/move.txt' && echo here || echo gone");
-            await page.WaitForAsync("gone", TimeSpan.FromSeconds(10));
+            await page.RunAsync($"test -e '{remote}/move.txt' || printf 'no%s\\n' where");
+            await page.WaitForAsync("nowhere", TimeSpan.FromSeconds(10));
             AppDriver.Click(app.Pills()[1]);
 
             SelectRow(app, "RemoteFiles", "new/");
