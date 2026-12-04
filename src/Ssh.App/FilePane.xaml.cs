@@ -24,6 +24,18 @@ public partial class FilePane : UserControl
     private bool _marking;
     private bool _opening;
     private bool _reloadAfter;
+    private Point? _dragStart;
+    private FileRow? _dragRow;
+    private FileRow[] _dragSelected = [];
+    private string _dragFolder = string.Empty;
+
+    public FileView? Owner { get; set; }
+
+    /// <summary>Rows dragged from another pane of this tab: source, target, entries, folder, move.</summary>
+    public event Action<FilePane, FilePane, IReadOnlyList<FileEntry>, string, bool>? RowsDropped;
+
+    /// <summary>Paths dropped from Explorer: the target pane and the paths.</summary>
+    public event Action<FilePane, IReadOnlyList<string>>? PathsDropped;
 
     public FilePane()
     {
@@ -373,6 +385,98 @@ public partial class FilePane : UserControl
 
         Activated?.Invoke(this);
     }
+
+    private void List_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        FileRow? row = RowAt(e.OriginalSource);
+        _dragRow = row is { IsUp: false } ? row : null;
+        _dragFolder = Folder;
+        _dragStart = _dragRow is not null && Keyboard.Modifiers == ModifierKeys.None ? e.GetPosition(List) : null;
+        _dragSelected = _dragRow is null
+            ? []
+            : List.SelectedItems.Contains(_dragRow)
+                ? [.. List.SelectedItems.OfType<FileRow>().Where(selected => !selected.IsUp)]
+                : [_dragRow];
+    }
+
+    private void List_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_dragStart is not { } start || _dragRow is null || e.LeftButton != MouseButtonState.Pressed || _dragSelected.Length == 0)
+        {
+            return;
+        }
+
+        Point now = e.GetPosition(List);
+        if (Math.Abs(now.X - start.X) <= SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(now.Y - start.Y) <= SystemParameters.MinimumVerticalDragDistance)
+        {
+            return;
+        }
+
+        _dragStart = null;
+        var drag = new FileDrag(this, _dragFolder, _dragSelected.Select(row => row.Entry).ToArray());
+        var data = new DataObject(typeof(FileDrag), drag);
+        _ = DragDrop.DoDragDrop(List, data, DragDropEffects.Copy | DragDropEffects.Move);
+        _dragRow = null;
+        _dragSelected = [];
+    }
+
+    private void List_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_dragStart is not null && _dragRow is not null && Keyboard.Modifiers == ModifierKeys.None && List.SelectedItems.Count > 1)
+        {
+            _syncing = true;
+            try
+            {
+                List.SelectedItems.Clear();
+                List.SelectedItems.Add(_dragRow);
+            }
+            finally
+            {
+                _syncing = false;
+            }
+        }
+
+        _dragStart = null;
+        _dragRow = null;
+        _dragSelected = [];
+    }
+
+    private void List_DragOver(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (e.Data.GetDataPresent(typeof(FileDrag)) && e.Data.GetData(typeof(FileDrag)) is FileDrag drag)
+        {
+            bool sameTab = Owner is not null && ReferenceEquals(drag.Source.Owner, Owner);
+            e.Effects = sameTab && !ReferenceEquals(drag.Source, this)
+                ? (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? DragDropEffects.Move : DragDropEffects.Copy
+                : DragDropEffects.None;
+            return;
+        }
+
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) && Side is RemoteFiles
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
+    }
+
+    private void List_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (e.Data.GetDataPresent(typeof(FileDrag)) && e.Data.GetData(typeof(FileDrag)) is FileDrag drag)
+        {
+            bool move = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            RowsDropped?.Invoke(drag.Source, this, drag.Entries, drag.Folder, move);
+            return;
+        }
+
+        if (Side is RemoteFiles && e.Data.GetDataPresent(DataFormats.FileDrop) &&
+            e.Data.GetData(DataFormats.FileDrop) is string[] paths)
+        {
+            PathsDropped?.Invoke(this, paths);
+        }
+    }
+
+    private sealed record FileDrag(FilePane Source, string Folder, IReadOnlyList<FileEntry> Entries);
 
     private void List_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {

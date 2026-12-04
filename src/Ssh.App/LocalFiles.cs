@@ -64,18 +64,30 @@ public sealed class LocalFiles : IFileSide
         var entries = new List<FileEntry>();
         foreach (FileSystemInfo info in new DirectoryInfo(folder).EnumerateFileSystemInfos())
         {
-            FileAttributes attributes = info.Attributes;
-            bool reparse = (attributes & FileAttributes.ReparsePoint) != 0;
-            FileKind kind = reparse && info.LinkTarget is not null
-                ? FileKind.Link
-                : (attributes & FileAttributes.Directory) != 0 ? FileKind.Folder : FileKind.File;
-            long size = kind == FileKind.File && info is FileInfo file ? file.Length : 0;
-            bool hidden = info.Name.StartsWith('.') || (attributes & FileAttributes.Hidden) != 0;
-            entries.Add(new FileEntry(info.Name, kind, size, info.LastWriteTimeUtc, hidden));
+            entries.Add(Entry(info));
         }
 
         return entries;
     });
+
+    /// <summary>One path's entry, as a list shows it; null when it is not there.</summary>
+    public static FileEntry? Entry(string path)
+    {
+        FileSystemInfo info = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
+        return info.Exists ? Entry(info) : null;
+    }
+
+    private static FileEntry Entry(FileSystemInfo info)
+    {
+        FileAttributes attributes = info.Attributes;
+        bool reparse = (attributes & FileAttributes.ReparsePoint) != 0;
+        FileKind kind = reparse && info.LinkTarget is not null
+            ? FileKind.Link
+            : (attributes & FileAttributes.Directory) != 0 ? FileKind.Folder : FileKind.File;
+        long size = kind == FileKind.File && info is FileInfo file ? file.Length : 0;
+        bool hidden = info.Name.StartsWith('.') || (attributes & FileAttributes.Hidden) != 0;
+        return new FileEntry(info.Name, kind, size, info.LastWriteTimeUtc, hidden);
+    }
 
     public Task RenameAsync(string folder, string name, string newName) => Task.Run(() =>
     {

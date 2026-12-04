@@ -1,7 +1,9 @@
 using System.IO;
 using System.Text.Json;
+using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
+using Forms = System.Windows.Forms;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Renci.SshNet;
 
@@ -803,6 +805,118 @@ public sealed partial class AcceptanceTests
         {
             await page.RunAsync($"rm -rf '{remote}'");
         }
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task Files_drag_between_the_panes()
+    {
+        RealInput.SkipUnlessAvailable();
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new
+                {
+                    name = "modern",
+                    folder = string.Empty,
+                    host = FixtureHost.Address,
+                    port = 2222,
+                    user = "sshtest",
+                    auth = "key",
+                    keyPath = Out("client_ed25519"),
+                    terminal = "xterm-256color",
+                },
+            },
+        }));
+        string local = Path.Combine(_directory, "files", "drag");
+        Directory.CreateDirectory(local);
+        File.WriteAllText(Path.Combine(local, "down.txt"), "down");
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        string remote = $"/tmp/acc-drag-{Guid.NewGuid():N}";
+        await page.RunAsync($"mkdir -p '{remote}' && printf one > '{remote}/one.txt' && printf two > '{remote}/two.txt'");
+        try
+        {
+            await OpenFilesTabAsync(app);
+            app.SetValue("LocalPath", local);
+            app.Get("LocalPath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            IntPtr window = new(app.Window.Current.NativeWindowHandle);
+
+            app.Get("RemoteFiles").SetFocus();
+            await app.KeyAsync(0x2D);
+            await app.KeyAsync(0x2D);
+            await app.KeyAsync(0x2D);
+            RealInput.BringToForeground(window);
+            await RealInput.DragAsync(Row(app, "RemoteFiles", "one.txt"), Center(app.Get("LocalFiles")), window);
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "2 copied", TimeSpan.FromSeconds(30), "the two copied");
+            Assert.IsTrue(HasRow(app, "LocalFiles", "one.txt"), "one is here");
+            Assert.IsTrue(HasRow(app, "LocalFiles", "two.txt"), "two is here");
+
+            SelectRow(app, "LocalFiles", "down.txt");
+            RealInput.BringToForeground(window);
+            await RealInput.DragAsync(Row(app, "LocalFiles", "down.txt"), Center(app.Get("RemoteFiles")), window, shift: true);
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 moved", TimeSpan.FromSeconds(30), "the move");
+            Assert.IsFalse(HasRow(app, "LocalFiles", "down.txt"), "gone here");
+
+            string dropped = Path.Combine(_directory, "dropped.txt");
+            File.WriteAllText(dropped, "dropped");
+            using var ready = new ManualResetEventSlim();
+            using var done = new ManualResetEventSlim();
+            Forms.Form? form = null;
+            var thread = new Thread(() =>
+            {
+                Rect localRect = app.Get("LocalFiles").Current.BoundingRectangle;
+                form = new Forms.Form
+                {
+                    Text = "drag",
+                    TopMost = true,
+                    StartPosition = Forms.FormStartPosition.Manual,
+                    Location = new System.Drawing.Point((int)localRect.Left, (int)localRect.Top),
+                    Width = 160,
+                    Height = 80,
+                    ShowInTaskbar = false,
+                };
+                form.MouseDown += (_, _) =>
+                {
+                    var data = new Forms.DataObject(Forms.DataFormats.FileDrop, new[] { dropped });
+                    _ = form.DoDragDrop(data, Forms.DragDropEffects.Copy);
+                    done.Set();
+                };
+                ready.Set();
+                Forms.Application.Run(form);
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.IsBackground = true;
+            thread.Start();
+            ready.Wait(TimeSpan.FromSeconds(5));
+            RealInput.BringToForeground(form!.Handle);
+            await RealInput.DragAsync(AutomationElement.FromHandle(form.Handle), Center(app.Get("RemoteFiles")), form.Handle, shift: true);
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the dropped copy");
+            Assert.IsTrue(File.Exists(dropped), "the source is still here");
+            form.Invoke(() => form.Close());
+            done.Wait(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            await page.RunAsync($"rm -rf '{remote}'");
+        }
+    }
+
+    private static Point Center(AutomationElement element)
+    {
+        Rect rect = element.Current.BoundingRectangle;
+        return new Point(rect.Left + (rect.Width / 2), rect.Top + (rect.Height / 2));
     }
 
     [TestMethod]

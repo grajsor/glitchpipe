@@ -182,7 +182,7 @@ internal static class RealInput
     }
 
     public static async Task DragAsync(
-        AutomationElement from, Point to, IntPtr expectedForeground, Func<Task>? whileHeld = null)
+        AutomationElement from, Point to, IntPtr expectedForeground, Func<Task>? whileHeld = null, bool shift = false)
     {
         Check();
         CheckForeground(expectedForeground);
@@ -204,9 +204,21 @@ internal static class RealInput
             {
                 await whileHeld().ConfigureAwait(false);
             }
+
+            if (shift)
+            {
+                PressKey(0x10, down: true);
+            }
+
+            Press(LeftUp);
         }
         finally
         {
+            if (shift)
+            {
+                PressKey(0x10, down: false);
+            }
+
             Press(LeftUp);
         }
     }

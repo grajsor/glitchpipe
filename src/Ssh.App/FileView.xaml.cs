@@ -52,6 +52,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _files = files;
         LocalPane.Init(new LocalFiles(), local: true, "Local");
         RemotePane.Init(files, local: false, "Remote");
+        LocalPane.Owner = this;
+        RemotePane.Owner = this;
+        LocalPane.RowsDropped += DropRows;
+        RemotePane.RowsDropped += DropRows;
+        LocalPane.PathsDropped += DropPaths;
+        RemotePane.PathsDropped += DropPaths;
         LocalPane.SelectionChanged += _ => OnPaneChanged(LocalPane);
         RemotePane.SelectionChanged += _ => OnPaneChanged(RemotePane);
         LocalPane.Activated += OnPaneActivated;
@@ -282,6 +288,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         FilePane from = _activePane;
         FilePane to = ReferenceEquals(from, LocalPane) ? RemotePane : LocalPane;
+        StartCopy(from, to, from.Folder, from.Selected, work);
+    }
+
+    private void StartCopy(FilePane from, FilePane to, string folder, IReadOnlyList<FileEntry> selected, FileWork work)
+    {
         bool move = work == FileWork.Move;
         if (from.Side is LocalFiles && from.Folder.Length == 0)
         {
@@ -295,7 +306,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        IReadOnlyList<FileEntry> selected = from.Selected;
         if (selected.Count == 0)
         {
             ShowStatus("nothing selected", "Warn");
@@ -303,15 +313,63 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         CopyDirection direction = from.Side is LocalFiles ? CopyDirection.ToServer : CopyDirection.ToHere;
-        var items = selected.Select(entry => new CopyItem(direction, from.Folder, entry, to.Folder, Work: work, Ask: true)).ToList();
+        var items = selected.Select(entry => new CopyItem(direction, folder, entry, to.Folder, Work: work, Ask: true)).ToList();
+        StartItems(items, selected.Count, work);
+    }
+
+    private void StartItems(List<CopyItem> items, int count, FileWork work)
+    {
+        if (items.Count == 0)
+        {
+            return;
+        }
+
         _work = work;
         _copying = true;
         RaiseCopyState();
         ProgressRow.Visibility = Visibility.Visible;
         StopButton.Visibility = Visibility.Visible;
         ProgressText.ToolTip = null;
-        ProgressText.Text = $"{(move ? "moving" : "copying")} {selected.Count}…";
+        ProgressText.Text = $"{(work == FileWork.Move ? "moving" : "copying")} {count}…";
         _ = Queue().Add(items);
+    }
+
+    private void DropRows(FilePane source, FilePane target, IReadOnlyList<FileEntry> entries, string folder, bool move)
+    {
+        if (!ReferenceEquals(source.Owner, target.Owner) || ReferenceEquals(source, target))
+        {
+            return;
+        }
+
+        Dispatcher.BeginInvoke(() => StartCopy(source, target, folder, entries, move ? FileWork.Move : FileWork.Copy));
+    }
+
+    private void DropPaths(FilePane target, IReadOnlyList<string> paths)
+    {
+        if (!ReferenceEquals(target, RemotePane))
+        {
+            return;
+        }
+
+        Dispatcher.BeginInvoke(() =>
+        {
+            var items = new List<CopyItem>();
+            foreach (string path in paths)
+            {
+                if (string.Equals(Path.GetPathRoot(path), path, StringComparison.OrdinalIgnoreCase))
+                {
+                    ShowStatus("a drive cannot be copied", "Warn");
+                    continue;
+                }
+
+                if (LocalFiles.Entry(path) is { } entry)
+                {
+                    items.Add(new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(path) ?? string.Empty, entry, target.Folder, Work: FileWork.Copy, Ask: true));
+                }
+            }
+
+            StartItems(items, items.Count, FileWork.Copy);
+        });
     }
 
     private void BeginDelete()
