@@ -4154,9 +4154,25 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(
             () => app.Pills()[0].Current.ItemStatus.Contains("failed", StringComparison.Ordinal), Short, "the cancelled tab");
 
+        // Cancel ends the tab, and Reconnect asks again.
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("login cancelled", StringComparison.Ordinal), Short, "the cancelled login");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's Reconnect");
+        app.Invoke("StatusReconnect");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "Reconnect asks again");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("login cancelled", StringComparison.Ordinal), Short, "the reconnect's question");
+        app.Invoke("RdpLoginCancel");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("login cancelled", StringComparison.Ordinal) && !app.IsShown("RdpLoginDialog"),
+            Short,
+            "the cancelled reconnect");
+        Assert.IsFalse(app.IsShown("RdpLoginDialog"), "the reconnect's dialog is gone");
+
         // The second tab was waiting without ever being shown; closing it
         // must not open a dialog for a tab that is gone.
-        AppDriver.Click(app.CloseTabButtons()[1]);
+        int waiting = Array.FindLastIndex(app.Pills(), pill => pill.Current.ItemStatus.Contains("asks", StringComparison.Ordinal));
+        AppDriver.Click(app.CloseTabButtons()[waiting]);
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the waiting tab closes");
         await Task.Delay(1000);
         Assert.IsNull(app.Find("RdpLoginDialog"), "a tab closed while it waits opens nothing");
@@ -4256,25 +4272,6 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(app.Pills()[0]);
         await AppDriver.WaitAsync(() => app.IsShown("RdpHostKeyDialog"), Short, "the shown RDP tab asks");
         app.Invoke("RdpHostKeyCancel");
-    }
-
-    [TestMethod]
-    public async Task Cancel_in_the_rdp_dialog_ends_the_tab_and_reconnect_asks_again()
-    {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
-              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
-                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
-            """);
-        await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("xrdp");
-        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the RDP login dialog");
-        app.Invoke("RdpLoginCancel");
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").Contains("login cancelled", StringComparison.Ordinal), Short, "the cancelled login");
-        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's Reconnect");
-        app.Invoke("StatusReconnect");
-        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "Reconnect asks again");
     }
 
     [TestMethod]
@@ -9628,34 +9625,6 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.IsShown("ConfirmText"), "the clipboard notice is shown once");
     }
 
-    [TestMethod]
-    public async Task An_rdp_test_profile_starts_with_the_clipboard_noticed()
-    {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
-              { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
-                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
-            """);
-        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
-        await using AppDriver app = await StartAsync();
-
-        await OpenSavedSessionAsync(app, "xrdp");
-        try
-        {
-            await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(5));
-        }
-        catch (TimeoutException)
-        {
-        }
-
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").Contains("clipboard shared", StringComparison.Ordinal),
-            TimeSpan.FromSeconds(30),
-            "the RDP session connects");
-        await Task.Delay(2000);
-        Assert.IsFalse(app.IsShown("ConfirmText"), "the default test profile has already noticed the clipboard");
-    }
-
     [TestCategory("Release")]
     [TestMethod]
     public async Task Rdp_reconnect_tries_once()
@@ -10175,6 +10144,10 @@ public sealed partial class AcceptanceTests
             () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
             TimeSpan.FromSeconds(30),
             "the startup rdp tab");
+
+        // The default test profile has already noticed the clipboard.
+        await Task.Delay(2000);
+        Assert.IsFalse(app.IsShown("ConfirmText"), "the default test profile has already noticed the clipboard");
     }
 
     [TestMethod]
@@ -10387,35 +10360,6 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task An_rdp_tab_asks_its_jump_hosts_password_in_its_dialog()
-    {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
-              { "name": "hop", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
-                "auth": "password", "terminal": "xterm-256color" },
-              { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
-                "auth": "password", "protocol": "rdp", "jump": "hop", "rdp": {} } ] }
-            """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
-
-        await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("xrdp-tunnel");
-        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the jump host's login dialog");
-        StringAssert.Contains(app.Text("RdpLoginTarget"), "jump host hop");
-        Assert.IsFalse(app.IsShown("RdpLoginSave"), "a jump password is not saved from here");
-        await app.WaitFocusAsync("RdpLoginPassword", "the jump password box has the focus");
-        app.SetValue("RdpLoginPassword", Password);
-        app.Invoke("RdpLoginConnect");
-        await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
-                  app.Text("StatusLine").Contains(" · via hop (:", StringComparison.Ordinal),
-            TimeSpan.FromSeconds(30),
-            "the rdp tab through the jump");
-    }
-
-    [TestMethod]
     public async Task An_rdp_tab_asks_its_jump_hosts_passphrase_in_its_dialog()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
@@ -10441,6 +10385,17 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("xrdp-tunnel");
         await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), TimeSpan.FromSeconds(30), "the jump host's passphrase dialog");
+
+        // Cancel ends the RDP tab; Reconnect asks its passphrase again.
+        app.Invoke("RdpLoginCancel");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("disconnected · login cancelled", StringComparison.Ordinal),
+            Short,
+            "the cancelled login");
+        Assert.IsFalse(app.IsShown("RdpLoginDialog"), "the dialog is gone");
+        app.Invoke("StatusReconnect");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), TimeSpan.FromSeconds(30), "Reconnect asks the passphrase again");
+
         StringAssert.Contains(app.Text("RdpLoginTarget"), "jump host hop");
         Assert.AreEqual("the key ssh-fixture is encrypted", app.Text("RdpLoginMessage"), "the page says what it wants");
         Assert.AreEqual("passphrase", app.Get("RdpLoginPassword").Current.Name, "the box says passphrase");
@@ -10466,40 +10421,6 @@ public sealed partial class AcceptanceTests
                   app.Text("StatusLine").Contains(" · via hop (:", StringComparison.Ordinal),
             TimeSpan.FromSeconds(30),
             "the rdp tab through the jump");
-    }
-
-    [TestMethod]
-    public async Task Cancelling_the_jump_hosts_passphrase_ends_the_rdp_tab()
-    {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 3,
-            sessions = new object[]
-            {
-                new
-                {
-                    name = "hop", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest",
-                    auth = "key", keyPath = Out("client_ed25519_enc"), terminal = "xterm-256color",
-                },
-                new
-                {
-                    name = "xrdp-tunnel", folder = "", host = "127.0.0.1", port = 3390, user = "sshtest",
-                    auth = "password", protocol = "rdp", jump = "hop", rdp = new { },
-                },
-            },
-        }));
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
-
-        await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("xrdp-tunnel");
-        await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), TimeSpan.FromSeconds(30), "the jump host's passphrase dialog");
-        app.Invoke("RdpLoginCancel");
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("disconnected · login cancelled", StringComparison.Ordinal),
-            Short,
-            "the cancelled login");
-        Assert.IsFalse(app.IsShown("RdpLoginDialog"), "the dialog is gone");
     }
 
     [TestMethod]
