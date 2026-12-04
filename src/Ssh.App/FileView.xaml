@@ -37,10 +37,20 @@
                         Style="{StaticResource Button.Bar}"
                         Margin="0,0,8,0"
                         automation:AutomationProperties.AutomationId="FilesCopy" />
+                <Button x:Name="MoveButton"
+                        Content="F6 Move"
+                        Style="{StaticResource Button.Bar}"
+                        Margin="0,0,8,0"
+                        automation:AutomationProperties.AutomationId="FilesMove" />
                 <Button x:Name="NewFolderButton"
                         Content="F7 New Folder"
                         Style="{StaticResource Button.Bar}"
+                        Margin="0,0,8,0"
                         automation:AutomationProperties.AutomationId="FilesNewFolder" />
+                <Button x:Name="DeleteButton"
+                        Content="F8 Delete"
+                        Style="{StaticResource Button.Bar}"
+                        automation:AutomationProperties.AutomationId="FilesDelete" />
             </StackPanel>
             <StackPanel x:Name="NameRow" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
                 <TextBlock x:Name="NameLabel"

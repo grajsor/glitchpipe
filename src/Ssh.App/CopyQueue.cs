@@ -366,6 +366,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
     private async Task DeleteEntryAsync(CopyItem item, Batch batch)
     {
+        Report(item.Entry.Name, string.Empty, 0, 0, FileWork.Delete);
         bool remote = item.Direction == CopyDirection.ToHere;
         string path = remote ? server.Join(item.FromFolder, item.Entry.Name) : Path.Combine(item.FromFolder, item.Entry.Name);
         if (remote)

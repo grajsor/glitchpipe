@@ -1070,7 +1070,7 @@ public partial class MainWindow : Window
         double windowWidth = Root.ActualWidth;
         double maximum = windowWidth - 10 - card.ActualWidth;
         double left;
-        if (current.Tab is SessionView view &&
+        if (current.Tab is IAppTab view &&
             TabInfos.FirstOrDefault(info => ReferenceEquals(info.View, view)) is { } info &&
             TabStrip.ItemContainerGenerator.ContainerFromItem(info) is FrameworkElement pill)
         {

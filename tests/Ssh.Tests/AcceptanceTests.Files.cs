@@ -458,7 +458,7 @@ public sealed partial class AcceptanceTests
                 $"{id} is inside the window: {rect} in {window}");
         }
 
-        foreach (string id in new[] { "LocalPane", "RemotePane", "LocalPath", "RemotePath", "LocalFiles", "RemoteFiles", "FilesRename", "FilesCopy", "FilesNewFolder" })
+        foreach (string id in new[] { "LocalPane", "RemotePane", "LocalPath", "RemotePath", "LocalFiles", "RemoteFiles", "FilesRename", "FilesCopy", "FilesMove", "FilesNewFolder", "FilesDelete" })
         {
             Inside(id);
         }
@@ -649,7 +649,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-keys-{Guid.NewGuid():N}";
-        await page.RunAsync($"mkdir -p '{remote}'");
+        await page.RunAsync($"mkdir -p '{remote}' && printf move > '{remote}/move.txt'");
         try
         {
             await OpenFilesTabAsync(app);
@@ -714,6 +714,51 @@ public sealed partial class AcceptanceTests
             await app.KeyAsync(0x0D);
             await AppDriver.WaitAsync(() => HasRow(app, "LocalFiles", "Note.txt"), Short, "the renamed file");
             Assert.AreEqual("Note.txt", Path.GetFileName(Directory.GetFiles(local, "Note.txt").Single()), "the name changed only in case");
+
+            SelectRow(app, "RemoteFiles", "old/");
+            await app.KeyAsync(0x77);
+            Assert.AreEqual(
+                $"delete old and everything in it from {FixtureHost.Address}? it cannot be undone",
+                await app.WaitConfirmAsync(),
+                "the delete question");
+            double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+            Rect filePill = Dip(app.Pills()[1].Current.BoundingRectangle, scale);
+            Assert.IsTrue(Math.Abs(Card(app).Left - filePill.Left) <= 4, $"the card starts under the file tab's pill: {Card(app)} in {filePill}");
+            app.ConfirmCancel();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the question gone after Cancel");
+            Assert.IsTrue(HasRow(app, "RemoteFiles", "old/"), "Cancel keeps the folder");
+
+            await app.KeyAsync(0x77);
+            await app.WaitConfirmAsync();
+            SelectRow(app, "RemoteFiles", "new/");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(
+                () => app.Window
+                    .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "StatusLine"))
+                    .Cast<AutomationElement>()
+                    .Any(status => status.Current.Name == "the selection changed · nothing deleted"),
+                Short,
+                "the changed selection is refused");
+            Assert.IsTrue(HasRow(app, "RemoteFiles", "old/"), "the folder asked about is still there");
+            Assert.IsTrue(HasRow(app, "RemoteFiles", "new/"), "the other folder is still there");
+
+            SelectRow(app, "RemoteFiles", "old/");
+            await app.KeyAsync(0x77);
+            await app.WaitConfirmAsync();
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 deleted", Short, "the delete");
+            await AppDriver.WaitAsync(() => !HasRow(app, "RemoteFiles", "old/"), Short, "the deleted folder is gone");
+            Assert.IsTrue(HasRow(app, "RemoteFiles", "new/"), "the other folder stays");
+
+            SelectRow(app, "RemoteFiles", "move.txt");
+            await app.KeyAsync(0x75);
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 moved", Short, "the move");
+            await AppDriver.WaitAsync(() => HasRow(app, "LocalFiles", "move.txt"), Short, "the moved file is here");
+            Assert.AreEqual("move", File.ReadAllText(Path.Combine(local, "move.txt")), "the moved bytes");
+            AppDriver.Click(app.Pills()[0]);
+            await page.RunAsync($"test -e '{remote}/move.txt' && echo here || echo gone");
+            await page.WaitForAsync("gone", TimeSpan.FromSeconds(10));
+            AppDriver.Click(app.Pills()[1]);
         }
         finally
         {
