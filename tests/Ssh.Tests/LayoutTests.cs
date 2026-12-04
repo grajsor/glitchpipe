@@ -99,12 +99,49 @@ public sealed class LayoutTests
         Assert.IsFalse(app.IsShown("FormTitle"), "the form's own title is hidden in the dialog");
         Assert.IsFalse(app.Window.Current.IsEnabled, "the main window takes no input while the dialog is open");
 
+        // The dialog follows the window as it is resized and moved.
+        app.ResizeWhileModal(1000, 600);
+        await AppDriver.WaitAsync(
+            () => Math.Abs(app.Window.Current.BoundingRectangle.Width - 1000) <= 2,
+            Short,
+            "the main window resized");
+        await CenterFollowsAsync(app, dialog, scale);
+
+        Rect before = app.Window.Current.BoundingRectangle;
+        app.Move(before.Left + 100, before.Top + 100);
+        await AppDriver.WaitAsync(
+            () => Math.Abs(app.Window.Current.BoundingRectangle.Left - (before.Left + 100)) <= 2 &&
+                Math.Abs(app.Window.Current.BoundingRectangle.Top - (before.Top + 100)) <= 2,
+            Short,
+            "the main window moved");
+        await CenterFollowsAsync(app, dialog, scale);
+
+        // Over a maximized window the dialog centres on the maximized window,
+        // and a second dialog does too.
+        _ = ShowWindow(mainHwnd, SwMaximize);
+        await AppDriver.WaitAsync(() => IsZoomed(mainHwnd), Short, "the maximized window");
+        await CenteredOverMaximizedAsync(app, dialog, scale, "the first dialog");
+
+        app.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
+        app.Invoke("EmptyNewConnection");
+        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the dialog from New Connection");
+        await CenteredOverMaximizedAsync(app, dialog!, scale, "the dialog opened over the maximized window");
+
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
         await AppDriver.WaitAsync(() => app.Window.Current.IsEnabled, Short, "the main window enabled again");
         Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state after closing it");
         Assert.IsTrue(app.IsShown("EmptyNewConnection"), "the empty state's New Connection");
         Assert.IsTrue(app.IsShown("EmptySavedSessions"), "the empty state's Saved Sessions");
+
+        // Closing the window closes the dialog with it.
+        app.Invoke("EmptyNewConnection");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog before the close");
+        _ = PostMessage(mainHwnd, WmClose, 0, 0);
+        await AppDriver.WaitAsync(() => app.HasExited, Short, "the app to exit");
+        Assert.AreEqual(0, app.ExitCode, "the app closed normally");
+        Assert.AreEqual(0, app.TopLevelWindows().Length, "no window is left, the dialog included");
     }
 
     [TestMethod]
@@ -274,6 +311,11 @@ public sealed class LayoutTests
             app.Text("ForwardsExposure"),
             "the exposure warning");
 
+        // Edit opens the dialog filled in and adds no tab.
+        Assert.AreEqual("CI / WinCI-PF", app.Text("ConnectDialogTitle"), "the dialog's title");
+        Assert.AreEqual("test", app.Value("UserField"), "the session's user");
+        Assert.AreEqual(0, app.Pills().Length, "Edit adds no tab");
+
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
 
@@ -282,6 +324,23 @@ public sealed class LayoutTests
         Assert.AreEqual("none", app.Text("FormForwardsNone"), "a session without forwards says none");
         Assert.AreEqual(0, app.FormForwardRows().Length, "and lists no row");
         Assert.IsFalse(app.IsShown("ForwardsExposure"), "and exposes nothing");
+
+        // Each forward is read back as a sentence, for a target typed with its user and port.
+        app.SetValue("TargetField", $"sshtest@{FixtureHost.Address}:2222");
+        await app.SetFormForwardsAsync("L 4096:127.0.0.1:4096", "R 0.0.0.0:4097:127.0.0.1:4097");
+        string[] readBack =
+        [
+            $"localhost:4096 here → 127.0.0.1:4096 on {FixtureHost.Address}",
+            $"port 4097 on {FixtureHost.Address}, open to its network → 127.0.0.1:4097 here",
+        ];
+        string[] sentences = [];
+        await AppDriver.WaitAsync(
+            () => app.FormForwardRows() is { Length: 2 } rows &&
+                (sentences = [.. rows.Select(row => RowText(row, 0))]).SequenceEqual(readBack),
+            Short,
+            "the sentences for both forwards");
+        Assert.AreEqual(readBack[0], sentences[0], "the first forward's sentence");
+        Assert.AreEqual(readBack[1], sentences[1], "the second forward's sentence");
     }
 
     /// <summary>One of a row's two text lines, 0 the sentence and 1 the OpenSSH line.</summary>
@@ -472,21 +531,6 @@ public sealed class LayoutTests
     }
 
 
-    [TestMethod]
-    public async Task The_form_fields_stay_left_of_the_scroll_bar()
-    {
-        await using AppDriver app = await StartAsync();
-        await EditWithAdvancedAsync(app, "WinCI-PF");
-        await AssertFieldsLeftOfTheScrollBarAsync(app);
-
-        app.ResizeWhileModal(900, 520);
-        await AppDriver.WaitAsync(
-            () => Math.Abs(app.Window.Current.BoundingRectangle.Width - (900 * Scale(app))) <= 2,
-            Short,
-            "the smallest window");
-        await AssertFieldsLeftOfTheScrollBarAsync(app);
-    }
-
     /// <summary>
     /// Every field of the form ends left of the form's vertical scroll bar, so
     /// the bar never covers one. Its x does not depend on the vertical offset,
@@ -524,23 +568,6 @@ public sealed class LayoutTests
             Assert.IsFalse(bounds.IsEmpty, $"{id} has bounds");
             Assert.IsTrue(bounds.Right <= barLeft, $"{id} ends left of the scroll bar: {bounds.Right:0} past {barLeft:0}");
         }
-    }
-
-    [TestMethod]
-    public async Task User_and_if_empty_share_a_row()
-    {
-        await using AppDriver app = await StartAsync();
-        await EditWithAdvancedAsync(app, "WinCI-PF");
-
-        Rect user = Bounds(app, "UserField");
-        Rect mode = Bounds(app, "UserModeCombo");
-        double scale = Scale(app);
-        Assert.AreEqual(
-            user.Top + (user.Height / 2),
-            mode.Top + (mode.Height / 2),
-            2 * scale,
-            "the if empty choice is on the user field's row");
-        Assert.IsTrue(mode.Left >= user.Right, $"the if empty choice starts right of the user field: {mode.Left:0} in {user}");
     }
 
     [TestMethod]
@@ -984,6 +1011,16 @@ public sealed class LayoutTests
         Assert.AreEqual(right, Bounds(app, "BrowseKeyButton").Right, 1, "key and Browse… end at the value column's edge");
 
         AssertLabelsNotClipped(app, "Cascadia Mono");
+
+        // The if-empty choice shares the user field's row.
+        Rect user = Bounds(app, "UserField");
+        Rect mode = Bounds(app, "UserModeCombo");
+        Assert.AreEqual(
+            user.Top + (user.Height / 2),
+            mode.Top + (mode.Height / 2),
+            2 * Scale(app),
+            "the if empty choice is on the user field's row");
+        Assert.IsTrue(mode.Left >= user.Right, $"the if empty choice starts right of the user field: {mode.Left:0} in {user}");
     }
 
     [TestCategory("Release")]
@@ -992,8 +1029,12 @@ public sealed class LayoutTests
     {
         await using AppDriver app = await StartAsync();
         await EditWithAdvancedAsync(app, "WinCI-PF");
+
+        // No field runs under the form's scroll bar: before the resize, and after it.
+        await AssertFieldsLeftOfTheScrollBarAsync(app);
         app.ResizeWhileModal(900, 520);
         await AppDriver.WaitAsync(() => app.Window.Current.BoundingRectangle.Width < 1000 * Scale(app), Short, "the smallest window");
+        await AssertFieldsLeftOfTheScrollBarAsync(app);
 
         AutomationElement scroller = FormScroller(app);
         var scroll = (ScrollPattern)scroller.GetCurrentPattern(ScrollPattern.Pattern);
@@ -1088,6 +1129,23 @@ public sealed class LayoutTests
         await AppDriver.WaitAsync(() => app.Find("AgentAllKeysCheck") is not null, Short, "every key shown under forward agent");
         double indent = (Bounds(app, "AgentAllKeysCheck").Left - Bounds(app, "ForwardAgentCheck").Left) / Scale(app);
         Assert.AreEqual(20, indent, 1, "every key sits one box in, under forward agent");
+
+        ((TogglePattern)app.Get("AgentAllKeysCheck").GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+        await AppDriver.WaitAsync(
+            () => ((TogglePattern)app.Get("AgentAllKeysCheck").GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState == ToggleState.On,
+            Short,
+            "every key checked");
+
+        // Ticking every key and saving stores the every-key choice.
+        app.SetValue("TargetField", FixtureHost.Address);
+        app.SetValue("PortField", "2222");
+        app.SetValue("UserField", "sshtest");
+        app.SetValue("FormName", "agent-all");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(
+            () => File.Exists(app.SessionsPath) && File.ReadAllText(app.SessionsPath).Contains("\"forwardAllAgentKeys\": true", StringComparison.Ordinal),
+            Short,
+            "the every-key choice saved");
     }
 
     [TestCategory("Release")]

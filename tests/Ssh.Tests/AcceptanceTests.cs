@@ -2170,31 +2170,6 @@ public sealed partial class AcceptanceTests
             "the reachable tab connects while the first is held");
     }
 
-    [TestMethod]
-    public async Task Agent_forwarding_is_scoped_unless_every_key_is_chosen()
-    {
-        await using AppDriver app = await StartAsync();
-        await EnableAgentForwardingAsync(app);
-        await app.OpenNewConnectionAsync();
-        app.Invoke("AdvancedButton");
-        await AppDriver.WaitAsync(() => app.IsShown("ForwardAgentCheck"), Short, "the advanced options");
-        Assert.IsFalse(app.IsShown("AgentAllKeysCheck"), "the every-key choice needs forwarding first");
-
-        Toggle(app, "ForwardAgentCheck");
-        await AppDriver.WaitAsync(() => app.IsShown("AgentAllKeysCheck"), Short, "the every-key choice shown");
-        Toggle(app, "AgentAllKeysCheck");
-
-        app.SetValue("TargetField", FixtureHost.Address);
-        app.SetValue("PortField", "2222");
-        app.SetValue("UserField", "sshtest");
-        app.SetValue("FormName", "agent-all");
-        app.Invoke("SaveSessionButton");
-        await AppDriver.WaitAsync(
-            () => File.Exists(app.SessionsPath) && File.ReadAllText(app.SessionsPath).Contains("\"forwardAllAgentKeys\": true", StringComparison.Ordinal),
-            Short,
-            "the every-key choice saved");
-    }
-
     [TestCategory("Release")]
     [TestMethod]
     public async Task A_crash_writes_a_report_and_the_next_start_says_so()
@@ -5591,6 +5566,32 @@ public sealed partial class AcceptanceTests
         string status = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
         StringAssert.Contains(status, $"fwd L {refusedPort}", "the forward is listening");
 
+        // A row that changes state keeps the keyboard on its own Remove button.
+        await OpenForwardsCardAsync(app);
+        string forwardLine = $"L {refusedPort}:127.0.0.1:1";
+        AutomationElement row = await WaitForwardRowAsync(app, forwardLine);
+        await AppDriver.WaitAsync(() => AppDriver.RowText(row).Contains("listening", StringComparison.Ordinal), Short, "the row listens");
+        AutomationElement remove = ForwardButton(row, "ForwardRemove");
+        remove.SetFocus();
+        await AppDriver.WaitAsync(() => remove.Current.HasKeyboardFocus, Short, "the Remove button's focus");
+
+        using (var client = new TcpClient())
+        {
+            await client.ConnectAsync(System.Net.IPAddress.Loopback, refusedPort);
+            await AppDriver.WaitAsync(
+                () => ForwardRow(app, forwardLine) is { } current && AppDriver.RowText(current).Contains("target refused", StringComparison.Ordinal),
+                Short,
+                "the row says target refused");
+        }
+
+        AutomationElement focused = AutomationElement.FocusedElement
+            ?? throw new InvalidOperationException("no focused element");
+        AutomationElement? now = ForwardRow(app, forwardLine);
+        Assert.AreEqual("ForwardRemove", focused.Current.AutomationId, "the keyboard stayed on the row's Remove");
+        Assert.IsTrue(now is not null && IsInsideRow(focused, now), "the keyboard stayed on the row's Remove");
+        app.Invoke("ForwardClose");
+        await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
+
         using (var client = new TcpClient())
         {
             await client.ConnectAsync(System.Net.IPAddress.Loopback, refusedPort);
@@ -5664,41 +5665,6 @@ public sealed partial class AcceptanceTests
         return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
     }
 
-    [TestMethod]
-    public async Task The_form_reads_each_forward_back()
-    {
-        await using AppDriver app = await StartAsync();
-        app.SetValue("TargetField", $"sshtest@{FixtureHost.Address}:2222");
-        app.Invoke("AdvancedButton");
-        await AppDriver.WaitAsync(() => app.IsShown("EditForwardsButton"), Short, "the advanced options");
-
-        await app.SetFormForwardsAsync("L 4096:127.0.0.1:4096", "R 0.0.0.0:4097:127.0.0.1:4097");
-        string[] expected =
-        [
-            $"localhost:4096 here → 127.0.0.1:4096 on {FixtureHost.Address}",
-            $"port 4097 on {FixtureHost.Address}, open to its network → 127.0.0.1:4097 here",
-        ];
-        string[] sentences = [];
-        await AppDriver.WaitAsync(
-            () => (sentences = [.. app.FormForwardRows().Select(FormRowSentence)]).SequenceEqual(expected),
-            Short,
-            "the sentences for both forwards");
-
-        // An invalid line is refused by the editor and adds no row; Cancel keeps the form's two.
-        app.Invoke("EditForwardsButton");
-        await AppDriver.WaitAsync(() => app.IsShown("ForwardRows"), Short, "the editor");
-        app.SetValue("ForwardLineField", "L nonsense");
-        app.Invoke("ForwardAdd");
-        await AppDriver.WaitAsync(
-            () => app.Text("ForwardError") == "forward: L nonsense is not L/R [bind:]port:host:port or D [bind:]port",
-            Short,
-            "the parse error for an invalid line");
-        Assert.AreEqual(2, app.CardRows().Length, "no row for an invalid line");
-        app.Invoke("ForwardClose");
-        await AppDriver.WaitAsync(() => !app.IsShown("ForwardRows"), Short, "Cancel goes back to the form");
-        Assert.AreEqual(2, app.FormForwardRows().Length, "Cancel keeps the form's list");
-    }
-
     [TestCategory("Release")]
     [TestMethod]
     public async Task The_forwards_card_adds_removes_and_opens()
@@ -5737,6 +5703,11 @@ public sealed partial class AcceptanceTests
             await client.GetStream().ReadExactlyAsync(banner);
             Assert.AreEqual("SSH-2.0", Encoding.ASCII.GetString(banner), "the added forward carries traffic");
         }
+
+        // A form-typed tab has no saved session, so it is told its changes are
+        // unsaved and offered no Save.
+        await AppDriver.WaitAsync(() => app.IsShown("ForwardUnsaved"), Short, "the unsaved note");
+        Assert.IsFalse(app.IsShown("ForwardSave"), "a form-typed tab has no saved session to save into");
 
         AppDriver.Click(ForwardButton(row, "ForwardOpen"));
         await AppDriver.WaitAsync(
@@ -5794,40 +5765,6 @@ public sealed partial class AcceptanceTests
         await OpenForwardsCardAsync(app);
         await app.ChordAsync(0x09, ctrl: true);
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes with the keyboard tab switch");
-    }
-
-    [TestMethod]
-    public async Task A_forward_changing_state_keeps_the_keyboard_on_its_row()
-    {
-        int port = FreePort();
-        await using AppDriver app = await StartAsync();
-        app.Invoke("AdvancedButton");
-        await AppDriver.WaitAsync(() => app.IsShown("EditForwardsButton"), Short, "the advanced options");
-        await app.SetFormForwardsAsync($"L {port}:127.0.0.1:1");
-        await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
-        await OpenForwardsCardAsync(app);
-
-        string line = $"L {port}:127.0.0.1:1";
-        AutomationElement row = await WaitForwardRowAsync(app, line);
-        await AppDriver.WaitAsync(() => AppDriver.RowText(row).Contains("listening", StringComparison.Ordinal), Short, "the row listens");
-        AutomationElement remove = ForwardButton(row, "ForwardRemove");
-        remove.SetFocus();
-        await AppDriver.WaitAsync(() => remove.Current.HasKeyboardFocus, Short, "the Remove button's focus");
-
-        using (var client = new TcpClient())
-        {
-            await client.ConnectAsync(System.Net.IPAddress.Loopback, port);
-            await AppDriver.WaitAsync(
-                () => ForwardRow(app, line) is { } current && AppDriver.RowText(current).Contains("target refused", StringComparison.Ordinal),
-                Short,
-                "the row says target refused");
-        }
-
-        AutomationElement focused = AutomationElement.FocusedElement
-            ?? throw new InvalidOperationException("no focused element");
-        AutomationElement? now = ForwardRow(app, line);
-        Assert.AreEqual("ForwardRemove", focused.Current.AutomationId, "the keyboard stayed on the row's Remove");
-        Assert.IsTrue(now is not null && IsInsideRow(focused, now), "the keyboard stayed on the row's Remove");
     }
 
     [TestMethod]
@@ -5912,40 +5849,6 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Form_edits_after_exit_beat_the_tabs_set()
-    {
-        int first = FreePort();
-        int edited = FreePort();
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), ReconnectSessionJson(first));
-        await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("s");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
-        Assert.IsTrue(app.Text("StatusLine").Contains($"fwd L {first}", StringComparison.Ordinal), "the saved forward started");
-
-        Term page = await app.ActiveTerminalAsync();
-        await page.RunAsync("echo ended-$((3*4))");
-        await page.WaitForAsync("ended-12");
-        await page.RunAsync("exit");
-        await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
-        app.Invoke("StatusEditSession");
-        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after Edit Session");
-        string line = $"L {edited}:127.0.0.1:2222";
-        await app.SetFormForwardsAsync(line);
-        app.Invoke("ConnectButton");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the edited set connects");
-        string status = app.Text("StatusLine");
-        StringAssert.Contains(status, $"fwd L {edited}", "the form's edit is used");
-        Assert.IsFalse(status.Contains($"fwd L {first}", StringComparison.Ordinal), "the tab's old set was replaced");
-        using (var client = new TcpClient())
-        {
-            await client.ConnectAsync(System.Net.IPAddress.Loopback, edited);
-            byte[] banner = new byte[7];
-            await client.GetStream().ReadExactlyAsync(banner);
-            Assert.AreEqual("SSH-2.0", Encoding.ASCII.GetString(banner), "the edited forward carries traffic");
-        }
-    }
-
-    [TestMethod]
     public async Task A_duplicated_tab_keeps_its_unsaved_note()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), ForwardSessionsJson("KEEP=1"));
@@ -6008,19 +5911,7 @@ public sealed partial class AcceptanceTests
         }
 
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardSave") && !app.IsShown("ForwardUnsaved"), Short, "the saved tab is clean");
-    }
 
-    [TestMethod]
-    public async Task An_unsaved_tab_offers_no_save()
-    {
-        await using AppDriver app = await StartAsync();
-        await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
-        await OpenForwardsCardAsync(app);
-        int port = FreePort();
-        AddLocalForward(app, port);
-        await WaitForwardRowAsync(app, $"L {port}:127.0.0.1:2222");
-        await AppDriver.WaitAsync(() => app.IsShown("ForwardUnsaved"), Short, "the unsaved note");
-        Assert.IsFalse(app.IsShown("ForwardSave"), "a form-typed tab has no saved session to save into");
     }
 
     [TestMethod]
@@ -6058,6 +5949,27 @@ public sealed partial class AcceptanceTests
             byte[] banner = new byte[7];
             await client.GetStream().ReadExactlyAsync(banner);
             Assert.AreEqual("SSH-2.0", Encoding.ASCII.GetString(banner), "the restarted forward carries traffic");
+        }
+
+        // Edit Session's edit of the set beats the tab's own set on the reconnect.
+        int edited = FreePort();
+        await page.RunAsync("exit");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusEditSession"), Short, "the ended tab links");
+        app.Invoke("StatusEditSession");
+        await AppDriver.WaitAsync(() => app.IsShown("ConnectButton"), Short, "the form after Edit Session");
+        string editedLine = $"L {edited}:127.0.0.1:2222";
+        await app.SetFormForwardsAsync(editedLine);
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the edited set connects");
+        status = app.Text("StatusLine");
+        StringAssert.Contains(status, $"fwd L {edited}", "the form's edit is used");
+        Assert.IsFalse(status.Contains($"fwd L {second}", StringComparison.Ordinal), "the tab's old set was replaced");
+        using (var client = new TcpClient())
+        {
+            await client.ConnectAsync(System.Net.IPAddress.Loopback, edited);
+            byte[] banner = new byte[7];
+            await client.GetStream().ReadExactlyAsync(banner);
+            Assert.AreEqual("SSH-2.0", Encoding.ASCII.GetString(banner), "the edited forward carries traffic");
         }
     }
 
