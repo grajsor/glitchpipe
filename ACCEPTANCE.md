@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 241 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 257, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 246 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 262, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -243,6 +243,13 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The file browser's rules: folders first, Windows names, sizes, time left, the copy pace, what a file tab does next, the window's close question | `FileRulesTests` |
 | A copied folder's bytes and changed times both ways; what is skipped (existing, Windows names, links, pipes); a planted `.shh-part` link is not followed; a cut or stopped copy leaves nothing; typing stays under 600 ms | `A_folder_copies_both_ways`, `Copying_skips_what_it_must`, `A_planted_part_file_is_not_followed`, `A_cut_copy_leaves_no_whole_file`, `A_stopped_copy_leaves_nothing`, `Typing_stays_quick_during_a_copy` |
 | SFTP on the tab's own connection: one `Connection from`, the borrowed client leaves it open, the server's folder lists with kinds and sizes, the files outlive the terminal, a server without SFTP and a full connection are refused, a junction is a link, and the top is the drives | `An_sftp_client_borrows_the_connection`, `The_server_side_lists_a_folder`, `Files_outlive_the_terminal`, `A_server_without_sftp_says_so`, `A_full_connection_refuses_files`, `LocalFilesTests` |
+| The command line and the panes agree: `cd` moves the server's pane and the prompt, the pane's folder moves the prompt, `lcd` moves this PC, a typed `put` copies and its row appears, Up+Enter copies again, `rm` removes the row, `exit` closes the tab | `The_command_line_and_the_panes_agree` |
+| The command line's keys: Tab completes `cd sub/`, F5 copies from it, Ctrl+Up goes to the pane last used and Ctrl+Down back, Ctrl+C drops the typed line | `The_command_lines_keys` |
+| The command line's row: inside the window, at least 108 high, below the keys, above the status, as wide as both panes | `The_file_panes_line_up` |
+| A pane is the one in use only after a key or a click; Insert marks and moves down; a re-read keeps the row and the arrows go on from it; the window's close question counts terminal tabs | `The_pane_in_use_stays_in_use`, `Insert_marks_rows`, `The_arrows_go_on_from_the_row`, `Closing_during_a_copy_asks` |
+| The queue: Stop empties it, a later Add still runs, batches have their own reports, a typed copy overwrites (the server keeps its mode), CloseAsync cleans up, a folder name cannot leave its target, a refused write ends its copy, one failure does not end the folder | `A_stopped_queue_is_empty`, `Two_batches_have_their_own_reports`, `A_typed_copy_replaces`, `Closing_a_queue_cleans_up`, `A_folder_cannot_leave_its_target`, `A_full_disk_ends_the_copy`, `One_failure_does_not_end_the_folder` |
+| The commands: listings and moving, safe names, get/put both ways, `rm` never follows a link and refuses the folder you are in, names and rights, Tab completion | `Commands_list_and_move`, `Names_cannot_move_the_cursor`, `Get_and_put`, `Rm_never_follows_a_link`, `Rm_refuses_the_folder_you_are_in`, `Changing_names_and_rights`, `Tab_completes` |
+| The command line's words and wildcards, the editor's keys, history, paste and one-row drawing, and a refused upload write | `FileWordsTests`, `LineEditorTests`, `PacedStreamTests` |
 | A dropped RDP connection either comes back at `connected · rdp · …` or ends `failed` within the control's budget; it never stays on `reconnecting`, and the app stays up | **R** `Rdp_a_dropped_connection_never_hangs_on_reconnecting` |
 | A remote log-off ends the RDP tab `closed` (grey message), not `failed`, and the terminal stays with Reconnect / Edit Session… | `Rdp_a_remote_log_off_closes_the_tab_quietly` |
 | A dropped SSH tunnel ends its RDP tab `failed` within 20 s as `jump host modern: …` (the jump client's last error), with at most one `disconnected reason=` in the trace after the kill, and closes the local port | **R** `Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port` |
@@ -474,6 +481,8 @@ keep your own `known_hosts` untouched, start the exe with
       not.
 - [ ] **The file tab's look:** two cards equally wide, `this PC` and the server's host in `Dim`, a `BarField` path, `changed`/`size`/`name` headings, 24-high rows with folders first and `..` on top, the active card's `Acc` border, the `F5 Copy` row, the `copying` badge and the progress line with its ×.
 - [ ] **A server folder with thousands of files:** the window stays responsive while the pane opens.
+- [ ] **Selecting, copying and pasting with the mouse in the command line:** a drag marks text, a right press copies it, and the next right press pastes; the paste stays on one line.
+- [ ] **`ls` in a folder with thousands of files:** the command line prints the names and the window stays responsive.
 - [ ] **A copy over a slow link:** the progress line's percent, speed and time left track it, and typing in the terminal stays quick.
 - [ ] **A real `~/.ssh/config`:** copy yours, point `SSH_CONFIG` at the copy
       and import; the preview matches `ssh -G`.

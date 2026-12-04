@@ -1616,6 +1616,39 @@ tab is closed or now reaches another server, the file tab says `connection lost
 no more channels on this connection`; a refusal opens no tab and shows
 `<title>: <refusal>` as a notice under the terminal's pill.
 
+**The command line:** under the panes and the progress row, in the app's terminal
+control, black with a `Line` border on top and 8 px inside: a row of `1*`, at
+least 108 px. The prompt is `<host>:<folder>>` from the server pane and follows
+it. The commands are `sftp`'s: `ls`, `cd`, `pwd`, `get`, `put`, `mget`, `mput`,
+`rm`, `rmdir`, `mkdir`, `rename`, `chmod`, `chown`, `chgrp`, `ln -s`, `lls`,
+`lcd`, `lpwd`, `lmkdir`, `clear`, `help` and `exit` (closes the tab), with `-l`
+and `-a` for the listings and `-r` for `get`, `put`, `mget`, `mput` and `rm`.
+Typed copies overwrite, join the tab's queue and print `<line>: <summary>` when
+done, then up to 20 skipped or failed names. A missing match is
+`<word>: nothing matches`, a folder without `-r` is `<name>: a folder, use -r`,
+an unknown word is `<word>: no such command · help lists them`. `rm` refuses
+`/`, `.`, `..` and the server pane's folder or any folder above it, however it
+is written: `<word>: you are in it`; a link is deleted, never followed, at any
+depth. `chmod`, `chown` and `chgrp` resolve a link and change its target;
+`rename` and `ln -s` act on the link itself. Tab completes a command or a name
+on the side the command uses for that word, quoting it and keeping a folder's
+quote open; several names give their common beginning or a list. Ctrl+Up goes
+to the pane last used, Ctrl+Down to the command line, F5 copies from either;
+Ctrl+C stops a running command, else drops the line, else stops the copies.
+Right-click copies a selection or pastes, as in a terminal.
+
+**Round 2's fixes:** a copy's folder names from the server are checked before
+they are joined to a path here, a refused write ends its copy, a failure does
+not end the rest of its folder, `Stop` empties the queue, an F5 during a copy
+joins it, and closing the tab closes the channel off the UI thread. A selected
+link is resolved to its target's kind, size and time; a planted part link is
+removed as a link. A pane is the one in use only after a key or a click; Insert
+marks and moves down; a re-read keeps the selection, the keyboard row and the
+scroll; typing searches names as Windows does; a local listing asks for a link
+target only on a reparse point; the window's close question counts terminal
+tabs; a file tab closed while it reconnects disposes what it opened; F5 in the
+drive list says `a drive cannot be copied`.
+
 ## 8. Look
 
 DESIGNGUIDE.md is the design system: sections 1–5 its rules, colour, type,

@@ -153,7 +153,7 @@ reconnect-secret tests) then run in their own `dotnet test` process, so the
 live tests never see the fixture down. The
 dependency report runs in the background from the start of the acceptance phase
 and is printed at the end. A table of phase wall times is printed last, also
-when a phase fails (`SSH_TRX` writes TRX files; see [Tests](#tests)). Every
+when a phase fails (`SSH_TRX` writes TRX files; see [Tests](#tests)). The file tab's command line has its own terminal: `AppDriver.FilesTerminalAsync()` finds it inside the `FilesConsole` element (the control's window is not a UI Automation child of the console, so it is found by its rectangle). Every
 `dotnet test` it runs has a 10-minute hang limit (`--blame-hang-timeout`): a
 test that runs that long (none does) is ended with a mini dump of its test host
 and children under `artifacts	est-results\<run>\`, and the run fails naming
@@ -178,7 +178,8 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   open-failure reason for a direct-tcpip channel, so a refused forward target
   is reported; fkshh.9 lets an SFTP client run on an open connection
   (`OpenSftpClient`, `ResolvePathAsync`, `SftpFileStream.MaxReadAhead`) for the
-  file browser). Changing the patch
+  file browser; fkshh.10 adds `SftpClient.LiteralPaths`, so an absolute path is
+  sent as it is instead of being resolved through a link first). Changing the patch
   means a new package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
   NuGet caches by id and version. When the script packs, it also writes

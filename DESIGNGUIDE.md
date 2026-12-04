@@ -947,9 +947,12 @@ gets neither the hand nor the tip, which would promise an open.
 
 ### 7.13 The file tab
 
-Two `Card`s side by side, 8 apart and equally wide, the rest of the height
-above a 24 px key row and a 20 px progress row; the `StatusBarHeight` status
-below. Each pane: a 28 px row with `this PC` or the server's host in `Dim`, a
+Two `Card`s side by side, 8 apart and equally wide, `3*` of the height (at
+least 150), above a 24 px key row and a 20 px progress row; then the command
+line, `1*` (at least 108): black, the full width, a 1 px `Line` border on top
+and 8 px inside, the terminal control filling it. Its prompt is
+`<host>:<folder>>` in `Acc`, the line in the default foreground; the line stays
+on one row and scrolls sideways. The 20 px status is below. Each pane: a 28 px row with `this PC` or the server's host in `Dim`, a
 `BarField` path filling the rest, then a `ListView` on the `FileRow` style (24
 high, `SessionsListItem` based, a hidden name in `Dim`) with
 `SessionsGridViewHeader`s. Columns: `changed` 130, `size` 90 right-aligned,
