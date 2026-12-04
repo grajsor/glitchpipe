@@ -66,7 +66,6 @@ public partial class MainWindow : Window
         _commandTargets = commandTargets ?? [];
         InitializeComponent();
         DataContext = this;
-        VersionLabel.Text = AppVersion.Current();
         TraceKeys();
         ClipboardWatch.Start(this);
         _ = new TabStripDrag(TabStrip, MoveTab);

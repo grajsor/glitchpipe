@@ -262,8 +262,8 @@ Use these values, or sums of them: `2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 24`.
 | Situation | Value |
 |---|---|
 | Window content margin | 2 |
-| Header padding | `14,0,8,0` |
-| Header brand gaps | 9 (mark to `ssh`), 8 (`ssh` to version), 14 (to the strip) |
+| Header padding | `4,0,8,0` |
+| Header brand gaps | 2 (icon to the strip) |
 | Between tab pills | 4 |
 | Form row | margin `0,3` (about 27 px high, 6 px between) |
 | Checkbox row | `FormCheck` margin `144,2,0,2`, 26 px apart |
@@ -416,10 +416,10 @@ answers.
 **`BarField`** — the status line's `TextBox`: height 20, font 12, padding
 `4,0`, centred.
 
-**Brand button** (`BrandButton`) — the `>_ GLPi v0.1` corner. Transparent,
-13 px, padding `8,3`, margin right 10, radius 5; hover `RowHover`; while the
-drawer is open, `BtnBg` fill and `BtnLine` border; no focus border. The app
-mark is `AppMark` at 20 × 20.
+**Brand button** (`BrandButton`) — the app's icon in the header's corner. 32
+high and centred in the header; transparent, padding `5,3`, margin right 2,
+radius 5; hover `RowHover`; while the drawer is open, `BtnBg` fill and
+`BtnLine` border; no focus border. The mark is `AppMark` at 24 × 24, no text.
 
 **Header tab** (`HeaderTab`), a session's tab, shaped like Windows Terminal's: 32 px
 tall on the header's bottom edge (the header has no bottom line), rounded 8 on
@@ -433,8 +433,8 @@ header (the user: no box around what is clicked in the bar).
 line up with the tab titles and the menu opens below the header. The visible
 box is 26 high (inset 3 top and bottom), radius 5, a subtle 1 px `Line` border,
 `Dim` 13 px glyph; hover `RowHover` + `Fg`; no focus border;
-disabled opacity 0.45. 2 px apart; 4 px after the last tab. The `GLPi` mark is
-32 high on the same edge.
+disabled opacity 0.45. 2 px apart; 4 px after the last tab. The app's icon is
+32 high and centred in the header.
 
 A connected SSH tab's 10 px activity mark
 sits 4 px from the left edge and 4 px before the title: an `Ok` checkmark while
@@ -580,15 +580,15 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ [▣] GLPi v0.1 [bmr@nas ×] [pi · closed ×] [new ×] [+][▾]      – □ ×          │
+│ [▣] [bmr@nas ×] [pi · closed ×] [new ×] [+][▾]              – □ ×          │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- A **40 px** row, `Panel`, no bottom line, padding `14,0,8,0`; the brand, the
-  tabs and the buttons are 32 high on its bottom edge.
-- Left: the brand button (`AppMark` 20 × 20, `GLPi`, version), then the tabs right
-  beside it, then, fixed at the strip's right end: `‹` `›` (only while the tabs
-  overflow), `+` and the `▾` tab menu. The four never scroll away.
+- A **40 px** row, `Panel`, no bottom line, padding `4,0,8,0`; the app's icon is
+  centred, and the tabs and the buttons are 32 high on its bottom edge.
+- Left: the brand button (`AppMark` 24 × 24, no text, 32 high and centred), then
+  the tabs right beside it, then, fixed at the strip's right end: `‹` `›` (only
+  while the tabs overflow), `+` and the `▾` tab menu. The four never scroll away.
 - Pills: a title (at most 120 px, shrinking to 40 with the strip), an optional
   activity mark, a badge and a `×`; active `Bg`/`Bright` (joined to the
   content), others transparent/`Dim`; the pill whose question is on the card
@@ -1173,10 +1173,11 @@ bounding rectangles (they need the published exe, not the fixture):
   source and folder are the right classes, the export note and passphrase do
   too, the table headers have no bright pixel (no white resize handle), and the
   `passwords` label sits in the label column, centred on its checkbox.
-- **`The_bars_are_slim`** — the header is 40; the `GLPi` mark, `+`, `▾` and a
-  tab are 32 high on its bottom edge; the first tab is at most 14 from the mark,
-  `+` at most 8 after the last tab, then `▾`; one tab shows no arrows; the tab
-  menu opens below the header;
+- **`The_bars_are_slim`** — the header is 40; the app's icon is 32 high and
+  centred, `+`, `▾` and a tab are 32 high on its bottom edge; the first tab is at
+  most 14 from the icon and at most 46 from the window's left edge, `+` at most 8
+  after the last tab, then `▾`; one tab shows no arrows; the tab menu opens below
+  the header;
 - **`Many_tabs_scroll_with_fixed_arrows`** — 16 tabs: `‹ › + ▾` in that order
   left of the caption buttons, the arrows walk to either end (dimmed there, still enabled)
   and none of the four moves; the

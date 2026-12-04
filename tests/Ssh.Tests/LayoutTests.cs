@@ -833,12 +833,20 @@ public sealed class LayoutTests
             Assert.AreEqual(40, maximize.Height / scale, 1, "the header is 40, Windows Terminal's tab strip");
             foreach (string id in new[] { "DrawerButton", "NewTabButton", "TabMenuButton" })
             {
-                // The ssh mark, ▾ and + (as Windows Terminal's ∨ and +): the tabs' height on the header's
-                // bottom edge, so the glyphs line up with the tab titles (the
-                // user's look: centred in the header they sat too high).
+                // The app's icon is centred in the header; ▾ and + (as Windows
+                // Terminal's ∨ and +) are the tabs' height on the header's bottom
+                // edge, so their glyphs line up with the tab titles.
                 Rect bounds = Bounds(app, id);
                 Assert.AreEqual(32, bounds.Height / scale, 1, $"{id} is as high as a tab: {bounds.Height / scale:0.#}");
-                Assert.AreEqual(maximize.Bottom, bounds.Bottom, scale, $"{id} stands on the header's bottom edge: {bounds} in {maximize}");
+                if (id == "DrawerButton")
+                {
+                    Assert.AreEqual(maximize.Top + (maximize.Height / 2), bounds.Top + (bounds.Height / 2), scale, "the icon is centred in the header");
+                }
+                else
+                {
+                    Assert.AreEqual(maximize.Bottom, bounds.Bottom, scale, $"{id} stands on the header's bottom edge: {bounds} in {maximize}");
+                }
+
                 // The user's look at the 32 header: 30 px pills touched its top. Above
                 // the button, at least 2 px of air; below, it stands on the edge.
                 Assert.IsTrue(
@@ -866,13 +874,15 @@ public sealed class LayoutTests
             Assert.AreEqual(32, tab.Height / scale, 1, $"the tab is 32 high: {tab.Height / scale:0.#}");
             Assert.AreEqual(header.Bottom, tab.Bottom, scale, $"the tab stands on the header's bottom edge: {tab} in {header}");
 
-            // The order the user asked for: the ssh mark, the tabs close beside
+            // The order the user asked for: the app's icon, the tabs close beside
             // it, then + and the tab menu; no scroll arrows for one tab.
+            Rect window = app.Window.Current.BoundingRectangle;
             Rect brand = Bounds(app, "DrawerButton");
             Rect plus = Bounds(app, "NewTabButton");
             Rect tabMenu = Bounds(app, "TabMenuButton");
             Rect minimize = Bounds(app, "MinimizeButton");
-            Assert.IsTrue((tab.Left - brand.Right) / scale <= 14, $"the first tab sits close to the ssh mark: {(tab.Left - brand.Right) / scale:0} apart");
+            Assert.IsTrue((tab.Left - brand.Right) / scale <= 14, $"the first tab sits close to the app's icon: {(tab.Left - brand.Right) / scale:0} apart");
+            Assert.IsTrue((tab.Left - window.Left) / scale <= 46, $"the first tab starts near the window's left edge: {(tab.Left - window.Left) / scale:0}");
             Assert.IsTrue(tab.Right <= plus.Left, $"+ comes after the tab: {tab} then {plus}");
             Assert.IsTrue((plus.Left - tab.Right) / scale <= 8, $"+ sits close to the last tab: {(plus.Left - tab.Right) / scale:0} apart");
             Assert.IsTrue(plus.Right <= tabMenu.Left, $"the tab menu comes after +: {plus} then {tabMenu}");
@@ -881,7 +891,6 @@ public sealed class LayoutTests
 
             Rect reconnect = Bounds(app, "StatusReconnect");
             Assert.IsTrue(reconnect.Height / scale <= 20, $"the bar's buttons fit 20: {reconnect.Height / scale:0.#}");
-            Rect window = app.Window.Current.BoundingRectangle;
             Assert.IsTrue(
                 window.Bottom - reconnect.Bottom <= ((6 + 1 + 2) * scale),
                 $"Reconnect sits at the window's bottom: {window.Bottom - reconnect.Bottom:0} px below it");
@@ -931,7 +940,7 @@ public sealed class LayoutTests
         await PressUntilAtEndAsync(app, "TabScrollLeft", count);
         AutomationElement first = app.Pills()[0];
         Assert.IsFalse(first.Current.IsOffscreen, "the first tab shows at the left end");
-        Assert.IsTrue(first.Current.BoundingRectangle.Left >= Bounds(app, "DrawerButton").Right, "the first tab is right of the ssh mark");
+        Assert.IsTrue(first.Current.BoundingRectangle.Left >= Bounds(app, "DrawerButton").Right, "the first tab is right of the app's icon");
         Assert.AreEqual(string.Empty, app.Get("TabScrollRight").Current.ItemStatus, "> is live at the left end");
 
         // To the right end: the last tab ends before the arrows, > is disabled.
