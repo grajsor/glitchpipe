@@ -990,7 +990,7 @@ public sealed partial class AcceptanceTests
                 toExplorerOverLocal,
                 window,
                 afterDrop: () => AppDriver.WaitAsync(
-                    () => File.Exists(Path.Combine(dragged, "one.txt")) && File.Exists(Path.Combine(dragged, "pack", "in.txt")),
+                    () => TryRead(Path.Combine(dragged, "one.txt")) == "one" && TryRead(Path.Combine(dragged, "pack", "in.txt")) == "in",
                     TimeSpan.FromSeconds(60),
                     "the dragged server files arrive"));
             Assert.AreEqual("one", File.ReadAllText(Path.Combine(dragged, "one.txt")), "one.txt's bytes");
@@ -1009,7 +1009,7 @@ public sealed partial class AcceptanceTests
                 toExplorerOverRemote,
                 window,
                 afterDrop: () => AppDriver.WaitAsync(
-                    () => File.Exists(Path.Combine(dragged, "two.txt")),
+                    () => TryRead(Path.Combine(dragged, "two.txt")) == "two",
                     TimeSpan.FromSeconds(60),
                     "the dragged local file arrives"));
             Assert.AreEqual("two", File.ReadAllText(Path.Combine(dragged, "two.txt")), "two.txt's bytes");
@@ -1106,6 +1106,19 @@ public sealed partial class AcceptanceTests
             () => GetAncestor(WindowFromPoint(new NativePoint { X = (int)Math.Round(point.X), Y = (int)Math.Round(point.Y) }), GaRoot) == explorer,
             TimeSpan.FromSeconds(10),
             "the Explorer window is under the drop point");
+    }
+
+    /// <summary>Explorer writes the file after the drop; a read may meet its lock.</summary>
+    private static string? TryRead(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? File.ReadAllText(path) : null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
