@@ -127,7 +127,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     Task<string?> IFileDesk.GoServerAsync(string folder) => OnUiAsync(() => RemotePane.GoAsync(folder));
 
-    Task<CopyReport> IFileDesk.CopyAsync(IReadOnlyList<CopyItem> items) => OnUiAsync(() => Queue().Add(items));
+    Task<CopyReport> IFileDesk.CopyAsync(IReadOnlyList<CopyItem> items) => OnUiAsync(() =>
+    {
+        _copying = true;
+        RaiseCopyState();
+        return Queue().Add(items);
+    });
 
     async Task IFileDesk.ChangedAsync(bool server)
     {
