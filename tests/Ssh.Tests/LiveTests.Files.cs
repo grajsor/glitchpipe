@@ -963,6 +963,68 @@ public sealed partial class LiveTests
                     await commands.RunAsync("put -r sub", 80, CancellationToken.None);
                     await desk.WaitAsync(text => text.Contains("put sub: 2 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
                     Assert.AreEqual("in", RemoteRun($"cat '{remote}/sub/inner.txt'").Trim());
+
+                    desk.Reset();
+                    await commands.RunAsync("get *.log", 80, CancellationToken.None);
+                    await desk.WaitAsync(text => text.Contains("get *.log: 2 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
+                    Assert.AreEqual("log", File.ReadAllText(Path.Combine(local, "a.log")));
+                    Assert.AreEqual("log", File.ReadAllText(Path.Combine(local, "b.log")));
+
+                    desk.Reset();
+                    await commands.RunAsync("get *.log one.txt", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "one.txt: not a folder");
+
+                    desk.Reset();
+                    await commands.RunAsync("put DOWN.TXT", 80, CancellationToken.None);
+                    await desk.WaitAsync(text => text.Contains("put DOWN.TXT: 1 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
+                    Assert.AreEqual("down", RemoteRun($"cat '{remote}/down.txt'").Trim());
+
+                    desk.Reset();
+                    await commands.RunAsync($"put down.txt '{remote}/sub/'", 80, CancellationToken.None);
+                    await desk.WaitAsync(text => text.Contains("put down.txt: 1 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
+                    Assert.AreEqual("down", RemoteRun($"cat '{remote}/sub/down.txt'").Trim());
+
+                    desk.HereFolder = string.Empty;
+                    desk.Reset();
+                    await commands.RunAsync("get one.txt", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "the drives cannot take a copy");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_path_keeps_its_root()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}' && printf root > '{remote}/shh-root-1.txt'");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var desk = new TestDesk(new LocalFiles(), files) { HereFolder = _directory, ServerFolder = remote };
+                    var commands = new FileCommands(desk);
+
+                    await commands.RunAsync("rm /shh-root-*", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "/shh-root-*: nothing matches");
+                    Assert.AreEqual("root", RemoteRun($"cat '{remote}/shh-root-1.txt'").Trim(), "the file in the folder is still there");
+
+                    desk.Reset();
+                    await commands.RunAsync("ls /et*", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "etc/");
+
+                    desk.Reset();
+                    await commands.RunAsync("lls C:\\Win*", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "Windows\\");
                 }
             }
         }
@@ -1034,6 +1096,13 @@ public sealed partial class LiveTests
 
                     Assert.AreEqual("yes", RemoteRun($"test -d '{remote}/x/y' && echo yes").Trim(), "the folder is still there");
                     Assert.AreEqual("k", RemoteRun($"cat '{remote}/x/keep.txt'").Trim(), "and what it holds");
+
+                    RemoteRun($"mkdir -p '{remote}/real' && printf k > '{remote}/real/keep.txt' && ln -s real '{remote}/via'");
+                    desk.ServerFolder = $"{remote}/via";
+                    desk.Reset();
+                    await commands.RunAsync($"rm -r {remote}/real", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "you are in it");
+                    Assert.AreEqual("k", RemoteRun($"cat '{remote}/real/keep.txt'").Trim(), "the folder you are in through a link is safe");
                 }
             }
         }
