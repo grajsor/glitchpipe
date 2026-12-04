@@ -23,6 +23,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private CopyQueue? _queue;
     private RemoteFiles? _queueFiles;
     private bool _copying;
+    private readonly List<ServerDrag> _drags = [];
     private FileWork _work = FileWork.Copy;
     private int _asks;
     private TaskCompletionSource _active = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -63,6 +64,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RemotePane.SelectionChanged += _ => OnPaneChanged(RemotePane);
         LocalPane.Activated += OnPaneActivated;
         RemotePane.Activated += OnPaneActivated;
+        LocalPane.DraggedOut += OnDraggedOut;
+        RemotePane.DraggedOut += OnDraggedOut;
         LocalPane.KeyRequested += RunKey;
         RemotePane.KeyRequested += RunKey;
         RemotePane.FolderChanged += UpdatePrompt;
@@ -144,18 +147,20 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public bool ShowsActivityMark => false;
 
-    public bool HasBadge => _copying || _asks > 0;
+    public bool HasBadge => _copying || _drags.Count > 0 || _asks > 0;
 
     public string BadgeText => _asks > 0
         ? "asks"
-        : _work switch
-        {
-            FileWork.Move => "moving",
-            FileWork.Delete => "deleting",
-            _ => "copying",
-        };
+        : _copying
+            ? _work switch
+            {
+                FileWork.Move => "moving",
+                FileWork.Delete => "deleting",
+                _ => "copying",
+            }
+            : "copying";
 
-    public Brush BadgeBrush => _copying ? (Brush)(TryFindResource("Acc") ?? Brushes.Gray) : Brushes.Gray;
+    public Brush BadgeBrush => _copying || _drags.Count > 0 ? (Brush)(TryFindResource("Acc") ?? Brushes.Gray) : Brushes.Gray;
 
     public string? CloseQuestion => _copying
         ? _work switch
@@ -164,9 +169,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             FileWork.Delete => $"stop deleting and close {TabTitle}?",
             _ => $"stop the copy and close {TabTitle}?",
         }
-        : null;
+        : _drags.Count > 0
+            ? $"stop the copy and close {TabTitle}?"
+            : null;
 
-    public bool IsCopying => _copying;
+    public bool IsCopying => _copying || _drags.Count > 0;
 
     LocalFiles IFileDesk.Here => (LocalFiles)LocalPane.Side;
 
@@ -252,6 +259,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _disposed = true;
         _watch.Stop();
         Console.Close();
+        ServerDrag[] drags = [.. _drags];
+        _drags.Clear();
+        foreach (ServerDrag drag in drags)
+        {
+            drag.Stop();
+        }
+
         CopyQueue? queue = _queue;
         _queue = null;
         RemoteFiles files = _files;
@@ -563,6 +577,56 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             ? FileText.TimeLeft(TimeSpan.FromSeconds((progress.Total - progress.Done) / progress.BytesPerSecond))
             : string.Empty;
         ProgressText.Text = $"{progress.Name} → {progress.ToFolder} · {percent} · {speed} · {left}".TrimEnd(' ', '·');
+    }
+
+    /// <summary>Explorer started reading a drag: the tab counts as copying until it ends.</summary>
+    private void OnDraggedOut(ServerDrag drag)
+    {
+        drag.Ended += () => Dispatcher.InvokeAsync(() => OnDragEnded(drag));
+        if (drag.IsReading)
+        {
+            _drags.Add(drag);
+        }
+        else
+        {
+            // It ended before the pane told us; the report still shows.
+            ShowDragReport(drag);
+        }
+
+        RaiseCopyState();
+    }
+
+    private void OnDragEnded(ServerDrag drag)
+    {
+        bool reading = _drags.Remove(drag);
+        if (reading)
+        {
+            ShowDragReport(drag);
+        }
+
+        RaiseCopyState();
+    }
+
+    /// <summary>A drag's skipped names, unless the queue is working and has its own words.</summary>
+    private void ShowDragReport(ServerDrag drag)
+    {
+        if (_queue?.IsRunning == true)
+        {
+            return;
+        }
+
+        IReadOnlyList<CopyProblem> skipped = drag.Skipped;
+        if (skipped.Count == 0)
+        {
+            return;
+        }
+
+        string? reason = skipped[0].Reason;
+        ProgressRow.Visibility = Visibility.Visible;
+        ProgressText.Text = skipped.All(problem => problem.Reason == reason)
+            ? $"{skipped.Count} skipped ({reason})"
+            : $"{skipped.Count} skipped";
+        ProgressText.ToolTip = string.Join('\n', skipped.Take(20).Select(problem => $"{problem.Name}: {problem.Reason}"));
     }
 
     private void OnFinished(CopyReport report)
