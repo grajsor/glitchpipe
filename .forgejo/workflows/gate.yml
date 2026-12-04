@@ -53,7 +53,6 @@ jobs:
           VERSION: ${{ steps.plan.outputs.version }}
           MODE: ${{ steps.plan.outputs.mode }}
           SHA: ${{ steps.plan.outputs.sha }}
-          RELEASE: ${{ steps.plan.outputs.version != '' }}
 
       # One step per build.ps1 phase, from the phase lines it writes on the VM:
       # each prints the log as it grows and shows its own time. A ref whose
@@ -83,9 +82,7 @@ jobs:
           ID: ${{ steps.plan.outputs.id }}
 
       - name: Fixture-restart tests
-        # A release does not run these (vm-gate.ps1 gives a tag no -Full), and
-        # build.ps1 writes no "fixture tests" phase without it.
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode != 'build-only' && env.RELEASE != 'true'
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode != 'build-only'
         run: /usr/local/lib/shh-ci/gate.sh stage fixture tests
         env:
           ID: ${{ steps.plan.outputs.id }}

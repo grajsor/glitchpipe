@@ -24,7 +24,7 @@ TASK=shh-focus
 KIND=focus
 SERVER=https://scm.safehex.se
 REPO=bmr/shh
-WAIT_MINUTES=50   # the release set is the longest focused run
+WAIT_MINUTES=50   # a filter that selects every acceptance test is the longest focused run
 BUSY_MINUTES=20   # longest wait for a gate, probe or focus run already on the VM
 
 out() { echo "$1=$2" >> "${GITHUB_OUTPUT:-/dev/stdout}"; }

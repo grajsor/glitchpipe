@@ -98,13 +98,6 @@ resolve() {
     echo "ref=$ref version=${version:-none} mode=$mode release=$release skip=$skip id=$id sha=${sha:-?}"
     out ref "$ref"; out version "$version"; out mode "$mode"; out release "$release"
     out skip "$skip"; out id "$id"; out sha "$sha"
-    # The publish step, a later process, needs the same choice: a YYMMDD.N tag
-    # as the ref is a release, and its gate ran the release tests only.
-    if [ -n "${GITHUB_ENV:-}" ]; then
-        release=false
-        [ -n "$version" ] && release=true
-        echo "GATE_RELEASE=$release" >> "$GITHUB_ENV"
-    fi
 }
 
 start() {
@@ -193,14 +186,13 @@ publish() {
     [ "$code" = 200 ] || die "tag $VERSION is not on the server (HTTP $code)"
     code=$(curl -s -o /dev/null -w '%{http_code}' -H "$auth" "$api/releases/tags/$VERSION")
     if [ "$code" = 200 ]; then
-        # An untested release went out first: this run (the tag push's full
+        # An untested release went out first: this run (the tag push's release
         # gate) is its check, not its publish. Never overwrite.
         echo "release $VERSION already exists: not overwriting it ($SERVER/$REPO/releases/tag/$VERSION)"
         return 0
     fi
     [ "$code" = 404 ] || die "cannot tell whether release $VERSION exists (HTTP $code)"
-    body="Gated: built and tested (full gate) on the build VM."
-    if [ "${GATE_RELEASE:-}" = true ]; then body="Gated: built and passed the release tests on the build VM. The nightly runs all tests."; fi
+    body="Gated: built and passed the release tests on the build VM. The nightly runs all tests."
     if [ "${MODE:-full}" = build-only ]; then body="Untested: built on the build VM without running the tests (mode $MODE)."; fi
     id=$(curl -fsS -H "$auth" -H 'Content-Type: application/json' \
         -d "$(jq -n --arg t "$VERSION" --arg b "$body" '{tag_name: $t, name: $t, body: $b, draft: false, prerelease: false}')" \

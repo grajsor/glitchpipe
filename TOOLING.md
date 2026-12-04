@@ -816,9 +816,7 @@ the release set only; the release's own text says
 
 **After changing `ci/runner/*.sh`, reinstall them on the runner**
 (`ci/runner/install.sh`): the workflow runs the installed copy, not the
-repository's. A stale copy whose examples still exclude the old category gives
-a focused run no test at all (that category no longer exists), and it prints
-the old gate text on a release.
+repository's.
 
 **How a run works.** The runner `CI` (repo-scoped, label `build-vm`, one job
 at a time) is on the container `FIXTURE_HOST`. Each step calls its installed

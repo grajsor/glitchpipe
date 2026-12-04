@@ -16,7 +16,7 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 63 release acceptance tests (marked R)
+.\build.ps1 -Acceptance               # build, publish, then the 63 release acceptance tests
 .\build.ps1 -Acceptance -Full         # all 269, as the nightly's gate runs them
 
 # Against the fixture container:
@@ -36,13 +36,12 @@ opens a window. Each test gets its own `known_hosts`, `sessions.json`,
 `settings.json`, recent-target list, `~/.ssh/config`, key folder, Credential
 Manager prefix and SSH agent pipe (none, or a `TestAgent`), never yours; the
 clipboard is snapshotted and put back in full around the copy and paste tests.
-Two tests stop and restart the fixture (`down.sh` / `up.sh`). Tests marked
-**R** are in the release set (`TestCategory=Release`): a release runs these
-63 and nothing else, and every other acceptance test is nightly-only (the
-nightly runs all 269). The marks sit on 8 rows here because a row often lists
-behaviour several tests share; the exact 63 are those with the label —
-`dotnet test … --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`
-names them. A new test is nightly-only unless the plan says otherwise; see
+Two tests stop and restart the fixture (`down.sh` / `up.sh`). The label in
+the code says which tests a release runs: `[TestCategory("Release")]` marks
+the release set (63), and every other acceptance test is nightly-only (the
+nightly runs all 269). They are listed by
+`dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`.
+A new test is nightly-only unless the plan says otherwise; see
 [TOOLING.md](TOOLING.md#ci).
 
 **RealInput** tests (`TestCategory=RealInput`) send the real mouse and
@@ -61,9 +60,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 |---|---|
 | ed25519, ecdsa and rsa keys reach a shell; the status line shows `mlkem768x25519-sha256 · <cipher> · ssh-ed25519 SHA256:… · cols×rows` | `Host_key_prompt_and_every_key_type` |
 | The first connection asks in the terminal: `The authenticity of host '[127.0.0.1]:2222' can't be established.`, `ED25519 key fingerprint is SHA256:`, `Accept and save? (y/n):`; empty and `maybe` ask again; `n` → `host key for [127.0.0.1]:2222 was not trusted`, nothing appended; `yes` accepts and later connections and new tabs don't ask; one `[127.0.0.1]:2222` line | same |
-| A changed key fails with both fingerprints and no prompt | **R** `Changed_key_and_legacy_server_fail_inline_without_a_prompt` |
+| A changed key fails with both fingerprints and no prompt | `Changed_key_and_legacy_server_fail_inline_without_a_prompt` |
 | A legacy-only server fails before auth: `no common key exchange: server offers only …` | same |
-| A new key type for a known host is announced in the terminal with today's text, an empty answer asks again, **n** declines, and nothing is appended | **R** `A_new_key_type_for_a_known_host_is_announced_with_no_as_default` |
+| A new key type for a known host is announced in the terminal with today's text, an empty answer asks again, **n** declines, and nothing is appended | `A_new_key_type_for_a_known_host_is_announced_with_no_as_default` |
 | Key types known_hosts holds are negotiated first; `@revoked` wins (including a tab-separated marker); hashed and wildcard lines match; two parallel first connects write one line | `LiveTests` (`A_tab_separated_revoked_key_fails_hard`), `KnownHostsTests` (`Parallel_appends_write_one_line`) |
 | Only allow-listed algorithms are offered; compression only when asked; user keys never sign with SHA-1 | `AllowListTests`, `LiveTests.An_rsa_key_never_offers_sha1` |
 | The terminal binaries the app ships are exactly the committed build of microsoft/terminal (`external/terminal/bin/SHA256SUMS`), and the patch's four exports are there | `TerminalBridgeTests.Terminal_binaries_are_our_own_build` |
@@ -74,7 +73,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 
 | Item | Test |
 |---|---|
-| An encrypted key asks for its passphrase in place; wrong → `wrong passphrase for the key`; right → connected | **R** `Encrypted_key_asks_for_its_passphrase_in_place` |
+| An encrypted key asks for its passphrase in place; wrong → `wrong passphrase for the key`; right → connected | `Encrypted_key_asks_for_its_passphrase_in_place` |
 | An encrypted key opened outside the form asks `Enter passphrase for ssh-fixture:` in its terminal; the passphrase is not in the scrollback and is never offered for saving | `An_encrypted_key_asks_its_passphrase_in_the_terminal` |
 | A saved password session without a stored password asks in its terminal, not the form: `Please enter login information…`, `Username:`, `Password:`; the terminal has the keyboard; a typed password is not in the scrollback or the key trace; a session with no user asks `Username:` first and the status line says `connecting to <host>:<port>` with no bare `@`; Escape prints `^C` and ends the tab with Reconnect; a form Connect still asks in the form | `A_saved_session_asks_its_password_in_the_terminal`, `A_typed_password_is_not_traced_or_shown`, `A_session_with_no_user_asks_the_user_name_in_the_terminal`, `Escape_at_a_login_question_ends_the_tab`, `Connect_in_the_form_still_asks_in_the_form` |
 | A password typed in the terminal is offered for saving on the status line after the login (`save the password for user@host?`); it sits right of the status text, inside the bar, and the terminal keeps the keyboard; Save writes it, Not now saves nothing, Never writes the target to `settings.json` and saves nothing, and a reconnect after Never is not offered again; a passphrase is never offered | `The_save_offer_saves_only_after_a_login`, `Never_stops_the_save_offer_for_that_user_and_host`, `A_saved_session_asks_its_password_in_the_terminal`, `An_encrypted_key_asks_its_passphrase_in_the_terminal` |
@@ -84,7 +83,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A failed `settings.json` write from Never reports `settings could not be saved`, keeps the app and the offer, and stores nothing | `A_settings_write_failure_keeps_the_offer_and_the_app` |
 | A lost typed-password session asks for the password to reconnect in its terminal and keeps its old output | `Five_tabs_and_a_server_going_away` (rewritten) |
 | A closed port fails before any question: no `Password:` before the server answers, the ended tab offers Reconnect, and a later form Connect says `password is empty` with no login attempt | `A_closed_port_asks_no_password` |
-| Password on 2222 and keyboard-interactive on 2223; a wrong one → `authentication failed: the server refused the password`, pill `failed` | **R** `Password_keyboard_interactive_and_wrong_passwords` |
+| Password on 2222 and keyboard-interactive on 2223; a wrong one → `authentication failed: the server refused the password`, pill `failed` | `Password_keyboard_interactive_and_wrong_passwords` |
 | The password answers the first hidden prompt once; the second is asked in the terminal (`Verification code:`), the code is not in the scrollback, no card asks for it, Escape fails with the exact cancelled text, a reconnect asks again, and no answer ends the tab with the seam's seconds in `no answer within … s` | `A_second_hidden_prompt_is_asked_in_the_terminal`, `A_2fa_prompt_waits_and_times_out_in_the_terminal`, `LiveTests.Two_hidden_prompts_send_the_password_once_and_ask_the_code`, `LiveTests.A_cancelled_second_prompt_fails_the_login`, `KeyboardInteractiveTests` |
 | `default` offers the unencrypted `id_*` keys together, asks for the first encrypted one, names every refused key, and says when there are none | `LiveTests` (`Default_key_…`, `Refused_default_keys_are_all_named`) |
 | A certificate beside the key logs in a key that is not in authorized_keys (ed25519, and RSA with `rsa-sha2-512-cert-v01`); one for another principal is refused; one for another key is named | `LiveTests` (`A_certificate_next_to_the_key_logs_in`, `A_certificate_for_another_principal_is_refused`, `A_certificate_for_another_key_is_named`) |
@@ -254,7 +253,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A running copy puts `copying` on the pill, the terminal still echoes while it runs, Ctrl+Shift+W asks `stop the copy and close files · <title>?` (Cancel keeps it), and × ends it `stopped` with the local folder empty | `Closing_during_a_copy_asks` |
 | A typed copy from the command line puts `copying` on the pill too, and Ctrl+Shift+W asks `stop the copy and close …?`; Cancel keeps it | `Closing_during_a_typed_copy_asks` |
 | The file browser's rules: folders first, Windows names, sizes, time left, the copy pace, what a file tab does next, the window's close question | `FileRulesTests` |
-| A copied folder's bytes and changed times both ways; what is skipped (existing, Windows names, links, pipes); a planted `.shh-part` link is not followed; a cut or stopped copy leaves nothing; typing stays under 600 ms; a copy whose size is unknown reports at most once per 200 ms plus two | `A_folder_copies_both_ways`, `A_copy_of_unknown_size_reports_at_most_its_pace`, `Copying_skips_what_it_must`, `A_planted_part_file_is_not_followed`, `A_cut_copy_leaves_no_whole_file`, `A_stopped_copy_leaves_nothing`, `Typing_stays_quick_during_a_copy` |
+| A copied folder's bytes and changed times both ways; what is skipped (existing, Windows names, links, pipes); a planted `.shh-part` link is not followed; a cut or stopped copy leaves nothing; typing stays under 600 ms; a copy whose size is unknown reports at most once per 200 ms plus two | `A_folder_copies_both_ways`, `Copying_skips_what_it_must`, `A_planted_part_file_is_not_followed`, `A_cut_copy_leaves_no_whole_file`, `A_stopped_copy_leaves_nothing`, `Typing_stays_quick_during_a_copy` |
 | SFTP on the tab's own connection: one `Connection from`, the borrowed client leaves it open, the server's folder lists with kinds and sizes, the files outlive the terminal, a server without SFTP and a full connection are refused, a junction is a link, and the top is the drives | `An_sftp_client_borrows_the_connection`, `The_server_side_lists_a_folder`, `Files_outlive_the_terminal`, `A_server_without_sftp_says_so`, `A_full_connection_refuses_files`, `LocalFilesTests` |
 | The command line and the panes agree: `cd` moves the server's pane and the prompt, the pane's folder moves the prompt, `lcd` moves this PC, a typed `put` copies and its row appears, Up+Enter copies again, `rm` removes the row, `exit` closes the tab | `The_command_line_and_the_panes_agree` |
 | The command line's keys: Tab completes `cd sub/`, F5 copies from it, Ctrl+Up goes to the pane last used and Ctrl+Down back, Ctrl+C drops the typed line | `The_command_lines_keys` |
@@ -292,7 +291,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | An RDP startup session connects in its own tab | `An_rdp_startup_session_connects_in_its_own_tab` |
 | Duplicating an RDP tab asks for the password in the dialog, which takes the keyboard; Escape ends its login like Cancel, and Edit Session… shows the copied settings | `Duplicate_tab_of_an_rdp_tab` |
 | The xrdp fixture listens on 3390 | `LiveTests.The_xrdp_fixture_listens` |
-| Save a password and a key session, restart, edit one, delete the other (Cancel, then Delete) | **R** `Saved_sessions_round_trip_edit_and_delete` |
+| Save a password and a key session, restart, edit one, delete the other (Cancel, then Delete) | `Saved_sessions_round_trip_edit_and_delete` |
 | The drawer over a connected RDP tab opens and closes without the status size changing and never `resizing` | `Rdp_opens_a_saved_session_and_fits_the_tab` |
 | Version 1 and 2 files list in the drawer; an unreadable file shows its sentence, hides New Session/New Folder, and Import… and Export… open with their own sentence and action off; the empty state says what to do | `Drawer_lists_version_1_and_2_files` |
 | Edit fills the form and Save writes it (folder kept); a bad port is refused and nothing is written; New Session takes the selected folder; an empty host and a taken name say so | `Edit_from_the_drawer_saves_through_the_form` |
@@ -345,11 +344,11 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Item | Test |
 |---|---|
 | The 16 ANSI colours are exact; the 256 cube and grey ramp; a 24-bit gradient without banding | `Ansi_256_and_truecolor_render_exactly` (every cell compared from a window capture) |
-| vim gets `Esc`; less on 200 000 lines; htop and tmux; `Ctrl+C` interrupts; a multi-line paste (paste box) is bracketed; emoji and CJK take two cells; resize reaches `stty size`; `exit` leaves the scrollback readable | **R** `Programs_keys_paste_and_wide_characters` |
-| 50 MB stays responsive; nothing is dropped; endless output does not grow memory and `Ctrl+C` lands at once | **R** `A_flood_stays_bounded_and_ctrl_c_is_prompt` |
+| vim gets `Esc`; less on 200 000 lines; htop and tmux; `Ctrl+C` interrupts; a multi-line paste (paste box) is bracketed; emoji and CJK take two cells; resize reaches `stty size`; `exit` leaves the scrollback readable | `Programs_keys_paste_and_wide_characters` |
+| 50 MB stays responsive; nothing is dropped; endless output does not grow memory and `Ctrl+C` lands at once | `A_flood_stays_bounded_and_ctrl_c_is_prompt` |
 | Input is bounded at 8 MiB: a server that stops reading returns promptly, refuses new writes, raises the full message once, and private bytes grow by under 32 MiB | `LiveTests.A_server_that_stops_reading_bounds_the_input`, `InputBacklogTests` |
 | Five tabs with `top`; a hidden tab keeps receiving output; vim survives switching; the server going away closes every tab readably; closing the window asks once with the count | `Five_tabs_and_a_server_going_away` |
-| Double-click copies the word; a program that takes the mouse gets SGR reports | **R** `Double_click_and_shift_gestures_copy_the_selection` |
+| Double-click copies the word; a program that takes the mouse gets SGR reports | `Double_click_and_shift_gestures_copy_the_selection` |
 | Copy and paste as SecureCRT: `Shift`+click, `Shift`+double-click and `Shift`+drag copy at once, split at the default delimiters (a quick double-click, its release already queued, does not swallow the next drag's release); a right press on the marked text copies it and clears the marker without pasting, a plain right-click pastes by default and not with the setting off, and `Shift`+right-click always pastes once nothing is selected; a multi-line paste opens the paste box, edited text is sent bracketed, Cancel sends nothing; the three settings are saved and apply at once (a space-only delimiter, plain right-click paste after the selection is cleared, multi-line sent straight) | `Copy_and_paste_work_like_securecrt` |
 | `Ctrl+Shift+V` with two lines opens the paste box with the keyboard: its window has the focus, `Paste` is pre-selected, Enter pastes once, and in the text Enter adds a line while `Ctrl+Enter` pastes the edited text | `The_paste_box_takes_the_keyboard` |
 | Escape closes the paste box by keyboard, sends nothing, and the terminal has the keyboard again | `Escape_cancels_the_paste_box_by_keyboard` |
