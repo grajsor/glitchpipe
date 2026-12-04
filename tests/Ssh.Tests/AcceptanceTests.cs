@@ -2287,6 +2287,18 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Settings_ok_apply_cancel_and_defaults()
     {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
+            { "version": 4, "sessions": [
+              { "name": "one", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "password", "terminal": "xterm-256color" } ] }
+            """);
+        // Settings opens from a fresh start.
+        await using (AppDriver first = await StartAsync())
+        {
+            await first.OpenSettingsAsync();
+            Assert.IsTrue(first.IsShown("SettingsCard"), "settings opens from a fresh start");
+        }
+
         await using AppDriver app = await StartAsync();
         await app.OpenSettingsAsync();
         await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Short, "the settings card");
@@ -2940,6 +2952,16 @@ public sealed partial class AcceptanceTests
             "two failed command-line tabs");
 
         Assert.AreEqual(0, app.ConnectDialogCount(), "no dialog for a command-line error");
+
+        // The first tab's own message, before the status line is asked for it:
+        // a command-line tab that never connected has no terminal to read, so
+        // its status line carries it (the moved test read the status line).
+        AppDriver.Click(app.Pills()[0]);
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("a password cannot go on the command line", StringComparison.Ordinal),
+            Short,
+            "the first tab's refusal");
+
         // Each tab's status line shows once its click has selected it (the
         // build VM got slower than an immediate read after its update).
         AppDriver.Click(app.Pills()[0]);
@@ -4723,21 +4745,6 @@ public sealed partial class AcceptanceTests
             "the typed target connects");
         Assert.AreEqual(1, app.Pills().Length);
         Assert.IsFalse(AppDriver.PillText(app.Pills()[0]).StartsWith("term", StringComparison.Ordinal), "no saved name");
-    }
-
-    [TestCategory("Release")]
-    [TestMethod]
-    public async Task A_password_on_the_command_line_is_refused()
-    {
-        await using AppDriver app = await StartAsync(args: ["sshtest:pw@127.0.0.1"]);
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the command-line tab");
-        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the failed tab links");
-        Assert.AreEqual(
-            "a password cannot go on the command line · type it in the tab",
-            app.Text("StatusLine"),
-            "the refusal on the status line");
-        StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "failed", "the pill says failed");
-        Assert.IsFalse(app.Find("ConnectDialog") is not null, "a command-line error opens no dialog");
     }
 
     [TestMethod]
@@ -6737,31 +6744,6 @@ public sealed partial class AcceptanceTests
             "every waiting tab says asks");
         Term c = await app.ActiveTerminalAsync();
         Assert.AreEqual(c.Hwnd, app.FocusedHwnd(), "the right-most tab's terminal has the keyboard");
-    }
-
-    [TestMethod]
-    public async Task Startup_gives_the_keyboard_to_the_right_most_asking_tab()
-    {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 2,
-            sessions = new object[]
-            {
-                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-                new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-                new { name = "c", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = true },
-            },
-        }));
-        await using AppDriver app = await StartAsync();
-        await AppDriver.WaitAsync(
-            () => app.Pills().Length == 3 &&
-                  app.Pills()[2].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
-            TimeSpan.FromSeconds(20),
-            "the right-most asking tab says asks");
-        Term c = await app.ActiveTerminalAsync();
-        await c.WaitForAsync("Password:", Short);
-        Assert.AreEqual(c.Hwnd, app.FocusedHwnd(), "the asking right-most tab's terminal has the keyboard");
     }
 
     [TestCategory("Release")]
