@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using System.Windows;
@@ -867,7 +869,8 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-drag-{Guid.NewGuid():N}";
-        await page.RunAsync($"mkdir -p '{remote}' && printf one > '{remote}/one.txt' && printf two > '{remote}/two.txt'");
+        await page.RunAsync($"mkdir -p '{remote}' && mkdir -p '{remote}/pack' && printf in > '{remote}/pack/in.txt' && printf one > '{remote}/one.txt' && printf two > '{remote}/two.txt'");
+        AutomationElement? explorer = null;
         try
         {
             await OpenFilesTabAsync(app);
@@ -943,12 +946,85 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(File.Exists(dropped), "the source is still here");
             form!.Invoke(() => form.Close());
             Assert.IsTrue(done.Wait(TimeSpan.FromSeconds(5)), "the drag returned");
+
+            // Out to a real Explorer window: the server's rows are virtual
+            // files; the local rows are a FileDrop. It always copies.
+            string dragged = Path.Combine(_directory, "dragged");
+            Directory.CreateDirectory(dragged);
+            _ = Process.Start("explorer.exe", $"\"{dragged}\"");
+            for (int i = 0; i < 100 && explorer is null; i++)
+            {
+                await Task.Delay(200);
+                explorer = AutomationElement.RootElement
+                    .FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ClassNameProperty, "CabinetWClass"))
+                    .Cast<AutomationElement>()
+                    .FirstOrDefault(w => w.Current.Name.Contains(Path.GetFileName(dragged), StringComparison.OrdinalIgnoreCase));
+            }
+
+            Assert.IsNotNull(explorer, "the Explorer window");
+            IntPtr explorerHandle = new(explorer.Current.NativeWindowHandle);
+            Rect localPane = app.Get("LocalFiles").Current.BoundingRectangle;
+            _ = SetWindowPos(explorerHandle, HwndTopmost, (int)localPane.Left, (int)localPane.Top, 500, 400, SwpNoActivate);
+
+            FocusRow(app, "RemoteFiles", "pack/");
+            await app.KeyAsync(0x2D); // Insert: mark pack/
+            await app.KeyAsync(0x28); // Down: one.txt
+            await app.KeyAsync(0x2D); // Insert: mark one.txt
+            RealInput.BringToForeground(window);
+            await RealInput.DragAsync(
+                Row(app, "RemoteFiles", "one.txt"),
+                new Point(localPane.Left + 250, localPane.Top + 200),
+                window,
+                afterDrop: () => AppDriver.WaitAsync(
+                    () => File.Exists(Path.Combine(dragged, "one.txt")) && File.Exists(Path.Combine(dragged, "pack", "in.txt")),
+                    TimeSpan.FromSeconds(60),
+                    "the dragged server files arrive"));
+            Assert.AreEqual("one", File.ReadAllText(Path.Combine(dragged, "one.txt")), "one.txt's bytes");
+            Assert.AreEqual("in", File.ReadAllText(Path.Combine(dragged, "pack", "in.txt")), "in.txt's bytes");
+            AppDriver.Click(app.Pills()[0]);
+            await page.RunAsync($"test -e '{remote}/one.txt' && test -e '{remote}/pack/in.txt' && printf 'ke%spt'");
+            await page.WaitForAsync("kept", TimeSpan.FromSeconds(10));
+            AppDriver.Click(app.Pills()[1]);
+
+            Rect remotePane = app.Get("RemoteFiles").Current.BoundingRectangle;
+            _ = SetWindowPos(explorerHandle, HwndTopmost, (int)remotePane.Left, (int)remotePane.Top, 500, 400, SwpNoActivate);
+            SelectRow(app, "LocalFiles", "two.txt");
+            RealInput.BringToForeground(window);
+            await RealInput.DragAsync(
+                Row(app, "LocalFiles", "two.txt"),
+                new Point(remotePane.Left + 250, remotePane.Top + 200),
+                window,
+                shift: true,
+                afterDrop: () => AppDriver.WaitAsync(
+                    () => File.Exists(Path.Combine(dragged, "two.txt")),
+                    TimeSpan.FromSeconds(60),
+                    "the dragged local file arrives"));
+            Assert.AreEqual("two", File.ReadAllText(Path.Combine(dragged, "two.txt")), "two.txt's bytes");
+            Assert.IsTrue(File.Exists(Path.Combine(local, "two.txt")), "the local original stays");
         }
         finally
         {
+            if (explorer is not null)
+            {
+                try
+                {
+                    ((WindowPattern)explorer.GetCurrentPattern(WindowPattern.Pattern)).Close();
+                }
+                catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException)
+                {
+                    // Already gone.
+                }
+            }
+
             await page.RunAsync($"rm -rf '{remote}'");
         }
     }
+
+    private const int HwndTopmost = -1;
+    private const uint SwpNoActivate = 0x10;
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr window, int after, int x, int y, int width, int height, uint flags);
 
     private static Point Center(AutomationElement element)
     {

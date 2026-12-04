@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -76,6 +77,9 @@ public partial class FilePane : UserControl
 
     /// <summary>The row menu asked for a key; the tab runs it as if it were pressed.</summary>
     public event Action<Key>? KeyRequested;
+
+    /// <summary>Explorer is reading a drag from the server's pane; the tab counts it as copying.</summary>
+    public event Action<ServerDrag>? DraggedOut;
 
     public void Init(IFileSide side, bool local, string automationPrefix)
     {
@@ -411,20 +415,105 @@ public partial class FilePane : UserControl
         }
 
         var drag = new FileDrag(this, _dragFolder, _dragSelected.Select(row => row.Entry).ToArray());
-        var data = new DataObject(FileDragFormat, drag.Folder);
         _drag = drag;
         try
         {
-            _ = DragDrop.DoDragDrop(List, data, DragDropEffects.Copy | DragDropEffects.Move);
+            if (Side is RemoteFiles files)
+            {
+                IntPtr proxy = IntPtr.Zero;
+                ServerDrag? server = null;
+                try
+                {
+                    proxy = MarshalServerDrag(files, _dragFolder, [.. _dragSelected.Select(row => row.Entry)], out server);
+                    OleDrag.Run(proxy, () =>
+                    {
+                        if (server is not null)
+                        {
+                            server.Dropped = true;
+                        }
+                    });
+                }
+                finally
+                {
+                    if (proxy != IntPtr.Zero)
+                    {
+                        Marshal.Release(proxy);
+                    }
+                }
+
+                server?.Returned();
+                if (server is { IsReading: true })
+                {
+                    DraggedOut?.Invoke(server);
+                }
+            }
+            else
+            {
+                var data = new DataObject();
+                if (_dragFolder.Length > 0)
+                {
+                    data.SetData(
+                        DataFormats.FileDrop,
+                        _dragSelected
+                            .Where(row => FileNames.WindowsProblem(row.Entry.Name) is null)
+                            .Select(row => Path.Combine(_dragFolder, row.Entry.Name))
+                            .ToArray());
+                }
+
+                data.SetData(FileDragFormat, _dragFolder);
+                IntPtr com = Marshal.GetComInterfaceForObject(data, typeof(System.Runtime.InteropServices.ComTypes.IDataObject));
+                try
+                {
+                    OleDrag.Run(com, () => { });
+                }
+                finally
+                {
+                    Marshal.Release(com);
+                }
+            }
         }
         finally
         {
             _drag = null;
+            OleDrag.ShowsMove = false;
         }
 
         _dragRow = null;
         _dragSelected = [];
     }
+
+    /// <summary>
+    /// The server's data object lives on a pool thread, as Explorer reads it
+    /// there; the window's thread gets a proxy for it.
+    /// </summary>
+    private static IntPtr MarshalServerDrag(RemoteFiles files, string folder, IReadOnlyList<FileEntry> entries, out ServerDrag? drag)
+    {
+        Guid iid = typeof(System.Runtime.InteropServices.ComTypes.IDataObject).GUID;
+        IntPtr stream = IntPtr.Zero;
+        ServerDrag? created = null;
+        Task.Run(() =>
+        {
+            created = new ServerDrag(files, folder, entries);
+            IntPtr unknown = Marshal.GetComInterfaceForObject(created, typeof(System.Runtime.InteropServices.ComTypes.IDataObject));
+            try
+            {
+                _ = CoMarshalInterThreadInterfaceInStream(ref iid, unknown, out stream);
+            }
+            finally
+            {
+                Marshal.Release(unknown);
+            }
+        }).GetAwaiter().GetResult();
+        _ = CoGetInterfaceAndReleaseStream(stream, ref iid, out IntPtr proxy);
+        drag = created;
+        return proxy;
+    }
+
+    [DllImport("ole32.dll")]
+    private static extern int CoMarshalInterThreadInterfaceInStream(ref Guid iid, IntPtr unknown, out IntPtr stream);
+
+    [DllImport("ole32.dll")]
+    private static extern int CoGetInterfaceAndReleaseStream(IntPtr stream, ref Guid iid, out IntPtr proxy);
 
     private void List_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
@@ -441,17 +530,19 @@ public partial class FilePane : UserControl
 
     private DragDropEffects EffectFor(DragEventArgs e)
     {
-        if (_drag is { } drag && e.Data.GetDataPresent(FileDragFormat))
+        if (_drag is { } drag)
         {
-            return Owner is not null && ReferenceEquals(drag.Source.Owner, Owner) && !ReferenceEquals(drag.Source, this)
-                ? (e.KeyStates & DragDropKeyStates.ShiftKey) != 0 ? DragDropEffects.Move : DragDropEffects.Copy
-                : DragDropEffects.None;
+            bool sameTab = Owner is not null && ReferenceEquals(drag.Source.Owner, Owner) && !ReferenceEquals(drag.Source, this);
+            OleDrag.ShowsMove = sameTab && (e.KeyStates & DragDropKeyStates.ShiftKey) != 0;
+            return sameTab ? DragDropEffects.Copy : DragDropEffects.None;
         }
 
         return Side is RemoteFiles && e.Data.GetDataPresent(DataFormats.FileDrop)
             ? DragDropEffects.Copy
             : DragDropEffects.None;
     }
+
+    private void List_DragLeave(object sender, DragEventArgs e) => OleDrag.ShowsMove = false;
 
     private void List_DragOver(object sender, DragEventArgs e)
     {
@@ -463,6 +554,7 @@ public partial class FilePane : UserControl
     {
         e.Handled = true;
         e.Effects = EffectFor(e);
+        OleDrag.ShowsMove = false;
         if (e.Effects == DragDropEffects.None)
         {
             return;
@@ -470,7 +562,7 @@ public partial class FilePane : UserControl
 
         if (_drag is { } drag)
         {
-            RowsDropped?.Invoke(drag.Source, this, drag.Entries, drag.Folder, e.Effects == DragDropEffects.Move);
+            RowsDropped?.Invoke(drag.Source, this, drag.Entries, drag.Folder, (e.KeyStates & DragDropKeyStates.ShiftKey) != 0);
             return;
         }
 
@@ -573,6 +665,8 @@ public partial class FilePane : UserControl
         };
         if (key != Key.None)
         {
+            // A click on an item closes the menu; UI Automation's Invoke does not.
+            RowMenu.IsOpen = false;
             KeyRequested?.Invoke(key);
         }
     }
