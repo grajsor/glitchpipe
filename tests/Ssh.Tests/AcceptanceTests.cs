@@ -1463,9 +1463,11 @@ public sealed partial class AcceptanceTests
             // The terminal's answers to the app (a cursor-position reply to
             // \e[6n) are not input: they must not pull a scrolled-back view down.
             string Seam() => app.Get("ScrollSeam").Current.HelpText;
+            // A marker of its own: the host already printed `3000` above, so a
+            // wait for it would be true before this command's output arrives.
             await page.RunAsync(
-                "seq 1 3000; sleep 2; n=0; for i in $(seq 1 15); do printf '\\e[6n'; if IFS= read -rsd R -t 2 r; then n=$((n+1)); fi; sleep 0.2; done; echo replies-$n");
-            await page.WaitForAsync("3000");
+                "seq 1 3000; echo cpr-marker-$((3*4)); sleep 2; n=0; for i in $(seq 1 15); do printf '\\e[6n'; if IFS= read -rsd R -t 2 r; then n=$((n+1)); fi; sleep 0.2; done; echo replies-$n");
+            await page.WaitForAsync("cpr-marker-12");
             for (int i = 0; i < 10; i++)
             {
                 await page.WheelAsync(up: true, ctrl: false);
@@ -2938,6 +2940,12 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(app.Pills()[0]);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("a password cannot go on the command line", StringComparison.Ordinal), Short, "the first tab's status");
         StringAssert.Contains(app.Text("StatusLine"), "a password cannot go on the command line · type it in the tab", "the first message");
+        // The deleted test asserted the whole status line; a Contains would let
+        // a pill or port suffix slip in.
+        Assert.AreEqual(
+            "a password cannot go on the command line · type it in the tab",
+            app.Text("StatusLine"),
+            "the refusal on the status line");
         Assert.IsTrue(app.IsShown("StatusReconnect"), "the first tab offers Reconnect");
         AppDriver.Click(app.Pills()[1]);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("unknown option --bogus", StringComparison.Ordinal), Short, "the second tab's status");
@@ -3280,6 +3288,7 @@ public sealed partial class AcceptanceTests
         app.SelectAuth("key");
         await app.PickKeyAsync(Out("client_ed25519"));
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
+        Assert.AreEqual(1, app.Pills().Length, "one tab after connect");
 
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync("echo cancel-keep-$((6*7))");
@@ -6261,9 +6270,24 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(term.Text().Contains(Password, StringComparison.Ordinal), "the jump password is not in the scrollback");
         await Task.Delay(500); // negative window: the jump's password is never offered for saving
         Assert.IsFalse(app.IsShown("SaveOfferSave"), "the jump password is never offered for saving");
+    }
 
-        // A duplicated tab reuses the jump password instead of asking again.
-        await app.OpenContextMenuAsync(app.Pills()[^1]);
+    [TestMethod]
+    public async Task Duplicate_reuses_the_jump_password()
+    {
+        SeedPasswordJump();
+        await using AppDriver app = await StartAsync();
+        await OpenSavedSessionAsync(app, "inner");
+        Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("Password:");
+        await term.TypeAsync(Password);
+        await term.EnterAsync();
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the first connection");
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
         Term copyTerm = await app.ActiveTerminalAsync();
@@ -7238,6 +7262,9 @@ public sealed partial class AcceptanceTests
                 Short,
                 "the name typed into the form is saved");
             Assert.IsFalse(first.Text("StatusLine").StartsWith("connect", StringComparison.Ordinal), "Save does not connect");
+            // The pending form's status line is gone once Save closes it: a tab
+            // is the observable a Save that started a connect would add.
+            Assert.AreEqual(0, first.Pills().Length, "Save adds no tab");
         }
 
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
@@ -10392,6 +10419,8 @@ public sealed partial class AcceptanceTests
         await app.OpenSavedAsync("xrdp-tunnel");
         await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the first login dialog");
         StringAssert.Contains(app.Text("RdpLoginTarget"), "jump host hop", "the jump host first");
+        Assert.IsFalse(app.IsShown("RdpLoginSave"), "a jump password is not saved from here");
+        await app.WaitFocusAsync("RdpLoginPassword", "the jump password box has the focus");
         app.SetValue("RdpLoginPassword", Password);
         app.Invoke("RdpLoginConnect");
         await AppDriver.WaitAsync(

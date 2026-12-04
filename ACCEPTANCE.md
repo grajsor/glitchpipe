@@ -17,7 +17,7 @@ type while they run.
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
 .\build.ps1 -Acceptance               # build, publish, then the 56 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 214, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full         # all 215, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -39,7 +39,7 @@ clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). The label in
 the code says which tests a release runs: `[TestCategory("Release")]` marks
 the release set (56), and every other acceptance test is nightly-only (the
-nightly runs all 214). The release set is listed by
+nightly runs all 215). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise; see
@@ -217,7 +217,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A password jump host without a saved password asks in the tab's terminal first, with its own header and `Password:`; the typed password is not in the scrollback, is never offered for saving, and the tab connects `via jump hop` | `A_jump_host_asks_its_password_in_the_terminal` |
 | A wrong jump password says `Access denied` and asks again; three end the tab `disconnected · login failed` with Reconnect, and the target is never contacted | `A_wrong_jump_password_asks_again_and_three_end_the_tab` |
 | Escape at the jump host's question prints `^C` and ends the tab `disconnected · login cancelled` with Reconnect; only the jump asked | `A_jump_host_asks_its_password_in_the_terminal` |
-| Duplicate reuses the jump host's typed password; the copy connects without asking for it | `A_jump_host_asks_its_password_in_the_terminal` |
+| Duplicate reuses the jump host's typed password; the copy connects without asking for it | `Duplicate_reuses_the_jump_password` |
 | `ProxyJump` with one alias is imported as the jump host; chains, `user@host:port` and `none` are not | `SshConfigTests.Only_a_single_alias_proxy_jump_is_imported` |
 | A proxy password stays while a session uses that proxy and is forgotten after | `SavedPasswordsTests.A_proxy_password_stays_while_a_session_uses_that_proxy` |
 | A cut connection keeps the scrollback, says so and reconnects; the pill says `retrying` while it tries and `closed` after the limit, then Reconnect / Edit Session…; `exit` keeps the terminal and shows the same links | `A_lost_connection_retries_then_waits_for_r` |

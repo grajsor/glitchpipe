@@ -281,6 +281,15 @@ public sealed class LayoutTests
         Assert.AreEqual("R 0.0.0.0:9000:127.0.0.1:22", rows[1].Current.Name, "the second row's line");
         Assert.IsFalse(app.IsShown("ForwardOpen"), "a saved list has no Open in browser");
 
+        // An invalid line is refused by the editor and adds no row.
+        app.SetValue("ForwardLineField", "L nonsense");
+        app.Invoke("ForwardAdd");
+        await AppDriver.WaitAsync(
+            () => app.Text("ForwardError") == "forward: L nonsense is not L/R [bind:]port:host:port or D [bind:]port",
+            Short,
+            "the parse error for an invalid line");
+        Assert.AreEqual(2, app.CardRows().Length, "no row for an invalid line");
+
         app.SetValue("ForwardLineField", "L 5000:127.0.0.1:5000");
         app.Invoke("ForwardAdd");
         await AppDriver.WaitAsync(() => app.CardRows().Length == 3, Short, "three rows in the editor");
@@ -914,6 +923,12 @@ public sealed class LayoutTests
         await AssertFieldsLeftOfTheScrollBarAsync(app);
         app.ResizeWhileModal(900, 520);
         await AppDriver.WaitAsync(() => app.Window.Current.BoundingRectangle.Width < 1000 * Scale(app), Short, "the smallest window");
+        // The moved fields test waited for its own 900: a width under 1000 is
+        // not the smallest window it asserts at.
+        await AppDriver.WaitAsync(
+            () => Math.Abs(app.Window.Current.BoundingRectangle.Width - (900 * Scale(app))) <= 2,
+            Short,
+            "the smallest window");
         await AssertFieldsLeftOfTheScrollBarAsync(app);
 
         AutomationElement scroller = FormScroller(app);

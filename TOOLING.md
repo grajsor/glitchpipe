@@ -130,7 +130,7 @@ and [README.md](README.md) is for people using the app.
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 .\build.ps1 -Acceptance        # then the 56 release UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 214, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full  # all 215, as the nightly's gate runs them
 ```
 
 `build.ps1`, in order: makes the patched SSH.NET package if it is missing
@@ -771,7 +771,7 @@ release set (`.\build.ps1 -Acceptance`, 56 tests, about 8 minutes) on a
 release. Branches and fix rounds run focused tests by hand.
 
 **The release set.** A test that a release must run has
-`[TestCategory("Release")]` (56 of the 214 acceptance tests). Every other
+`[TestCategory("Release")]` (56 of the 215 acceptance tests). Every other
 acceptance test is nightly-only, so **a new test never makes a release slower
 unless someone decides it should**: write it without the label, and add the
 label only when the plan says so. The unit, live and terminal-native tests run
