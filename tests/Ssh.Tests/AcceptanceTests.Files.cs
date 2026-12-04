@@ -865,8 +865,8 @@ public sealed partial class AcceptanceTests
 
             SelectRow(app, "LocalFiles", "down.txt");
             RealInput.BringToForeground(window);
-            await RealInput.DragAsync(Row(app, "LocalFiles", "down.txt"), Center(app.Get("RemoteFiles")), window, shift: true);
-            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 moved", TimeSpan.FromSeconds(30), "the move");
+            await RealInput.DragAsync(Row(app, "LocalFiles", "down.txt"), Center(app.Get("RemoteFiles")), window, shift: true,
+                afterDrop: () => AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 moved", TimeSpan.FromSeconds(30), "the move"));
             Assert.IsFalse(HasRow(app, "LocalFiles", "down.txt"), "gone here");
 
             string dropped = Path.Combine(_directory, "dropped.txt");
@@ -874,6 +874,8 @@ public sealed partial class AcceptanceTests
             using var ready = new ManualResetEventSlim();
             using var done = new ManualResetEventSlim();
             Forms.Form? form = null;
+            IntPtr formHandle = IntPtr.Zero;
+            Forms.DragDropEffects told = Forms.DragDropEffects.None;
             var thread = new Thread(() =>
             {
                 Rect localRect = app.Get("LocalFiles").Current.BoundingRectangle;
@@ -887,25 +889,32 @@ public sealed partial class AcceptanceTests
                     Height = 80,
                     ShowInTaskbar = false,
                 };
+                form.Shown += (_, _) =>
+                {
+                    formHandle = form.Handle;
+                    ready.Set();
+                };
                 form.MouseDown += (_, _) =>
                 {
                     var data = new Forms.DataObject(Forms.DataFormats.FileDrop, new[] { dropped });
-                    _ = form.DoDragDrop(data, Forms.DragDropEffects.Copy);
+                    told = form.DoDragDrop(
+                        data, Forms.DragDropEffects.Copy | Forms.DragDropEffects.Move | Forms.DragDropEffects.Link);
                     done.Set();
                 };
-                ready.Set();
                 Forms.Application.Run(form);
             });
             thread.SetApartmentState(ApartmentState.STA);
             thread.IsBackground = true;
             thread.Start();
-            ready.Wait(TimeSpan.FromSeconds(5));
-            RealInput.BringToForeground(form!.Handle);
-            await RealInput.DragAsync(AutomationElement.FromHandle(form.Handle), Center(app.Get("RemoteFiles")), form.Handle, shift: true);
+            Assert.IsTrue(ready.Wait(TimeSpan.FromSeconds(5)), "the drag window is shown");
+            RealInput.BringToForeground(formHandle);
+            await RealInput.DragAsync(AutomationElement.FromHandle(formHandle), Center(app.Get("RemoteFiles")), formHandle, shift: true,
+                afterDrop: () => AppDriver.WaitAsync(() => done.IsSet, TimeSpan.FromSeconds(30), "the source is told the drop is done"));
+            Assert.AreEqual(Forms.DragDropEffects.Copy, told, "the source was told exactly Copy");
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the dropped copy");
             Assert.IsTrue(File.Exists(dropped), "the source is still here");
-            form.Invoke(() => form.Close());
-            done.Wait(TimeSpan.FromSeconds(5));
+            form!.Invoke(() => form.Close());
+            Assert.IsTrue(done.Wait(TimeSpan.FromSeconds(5)), "the drag returned");
         }
         finally
         {

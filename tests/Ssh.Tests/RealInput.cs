@@ -182,7 +182,8 @@ internal static class RealInput
     }
 
     public static async Task DragAsync(
-        AutomationElement from, Point to, IntPtr expectedForeground, Func<Task>? whileHeld = null, bool shift = false)
+        AutomationElement from, Point to, IntPtr expectedForeground, Func<Task>? whileHeld = null, bool shift = false,
+        Func<Task>? afterDrop = null)
     {
         Check();
         CheckForeground(expectedForeground);
@@ -211,6 +212,11 @@ internal static class RealInput
             }
 
             Press(LeftUp);
+            if (afterDrop is not null)
+            {
+                // Shift is still down here: the drop is read after the button goes up.
+                await afterDrop().ConfigureAwait(false);
+            }
         }
         finally
         {

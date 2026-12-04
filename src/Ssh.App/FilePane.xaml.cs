@@ -415,8 +415,17 @@ public partial class FilePane : UserControl
 
         _dragStart = null;
         var drag = new FileDrag(this, _dragFolder, _dragSelected.Select(row => row.Entry).ToArray());
-        var data = new DataObject(typeof(FileDrag), drag);
-        _ = DragDrop.DoDragDrop(List, data, DragDropEffects.Copy | DragDropEffects.Move);
+        var data = new DataObject(FileDragFormat, drag.Folder);
+        _drag = drag;
+        try
+        {
+            _ = DragDrop.DoDragDrop(List, data, DragDropEffects.Copy | DragDropEffects.Move);
+        }
+        finally
+        {
+            _drag = null;
+        }
+
         _dragRow = null;
         _dragSelected = [];
     }
@@ -442,30 +451,44 @@ public partial class FilePane : UserControl
         _dragSelected = [];
     }
 
+    /// <summary>The format our own drag carries: the source folder, as a string.</summary>
+    private const string FileDragFormat = "shh-files";
+
+    /// <summary>The rows being dragged from this process, or null when the drag is not ours.</summary>
+    private static FileDrag? _drag;
+
+    private DragDropEffects EffectFor(DragEventArgs e)
+    {
+        if (_drag is { } drag && e.Data.GetDataPresent(FileDragFormat))
+        {
+            return Owner is not null && ReferenceEquals(drag.Source.Owner, Owner) && !ReferenceEquals(drag.Source, this)
+                ? (e.KeyStates & DragDropKeyStates.ShiftKey) != 0 ? DragDropEffects.Move : DragDropEffects.Copy
+                : DragDropEffects.None;
+        }
+
+        return Side is RemoteFiles && e.Data.GetDataPresent(DataFormats.FileDrop)
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
+    }
+
     private void List_DragOver(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (e.Data.GetDataPresent(typeof(FileDrag)) && e.Data.GetData(typeof(FileDrag)) is FileDrag drag)
-        {
-            bool sameTab = Owner is not null && ReferenceEquals(drag.Source.Owner, Owner);
-            e.Effects = sameTab && !ReferenceEquals(drag.Source, this)
-                ? (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? DragDropEffects.Move : DragDropEffects.Copy
-                : DragDropEffects.None;
-            return;
-        }
-
-        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) && Side is RemoteFiles
-            ? DragDropEffects.Copy
-            : DragDropEffects.None;
+        e.Effects = EffectFor(e);
     }
 
     private void List_Drop(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (e.Data.GetDataPresent(typeof(FileDrag)) && e.Data.GetData(typeof(FileDrag)) is FileDrag drag)
+        e.Effects = EffectFor(e);
+        if (e.Effects == DragDropEffects.None)
         {
-            bool move = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-            RowsDropped?.Invoke(drag.Source, this, drag.Entries, drag.Folder, move);
+            return;
+        }
+
+        if (_drag is { } drag)
+        {
+            RowsDropped?.Invoke(drag.Source, this, drag.Entries, drag.Folder, e.Effects == DragDropEffects.Move);
             return;
         }
 
