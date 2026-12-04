@@ -583,13 +583,6 @@ public sealed class FileCommands(IFileDesk desk)
             return;
         }
 
-        LocalItem item = items[0];
-        if (item.Kind == FileKind.Folder && !recursive)
-        {
-            desk.Print($"{item.Name}: a folder, use -r");
-            return;
-        }
-
         using SftpClient channel = desk.Server.OpenCopyChannel();
         (string toFolder, string? toName, string? refusal) = await ServerTargetAsync(target, channel, stop).ConfigureAwait(false);
         if (refusal is not null)
@@ -598,7 +591,28 @@ public sealed class FileCommands(IFileDesk desk)
             return;
         }
 
-        StartCopy($"put {source.Text}", server: true, [new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(item.Path) ?? desk.HereFolder, item.Entry, toFolder, toName, Overwrite: true)]);
+        if (items.Count > 1 && toName is not null)
+        {
+            desk.Print($"{target}: not a folder");
+            return;
+        }
+
+        var copies = new List<CopyItem>();
+        foreach (LocalItem item in items)
+        {
+            if (item.Kind == FileKind.Folder && !recursive)
+            {
+                desk.Print($"{item.Name}: a folder, use -r");
+                continue;
+            }
+
+            copies.Add(new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(item.Path) ?? desk.HereFolder, item.Entry, toFolder, items.Count == 1 ? toName : null, Overwrite: true));
+        }
+
+        if (copies.Count > 0)
+        {
+            StartCopy($"put {source.Text}", server: true, copies);
+        }
     }
 
     private async Task MultiCopyAsync(bool server, FileWord[] args, CancellationToken stop)
@@ -777,7 +791,7 @@ public sealed class FileCommands(IFileDesk desk)
 
             await channel.DeleteDirectoryAsync(item.Path, stop).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException && !IsGone(ex))
         {
             desk.Print($"{item.Name}: {OneLine(ex.Message)}");
         }
@@ -785,8 +799,19 @@ public sealed class FileCommands(IFileDesk desk)
 
     private async Task RemoveFolderAsync(FileWord[] args, CancellationToken stop)
     {
+        if (!TryFlags("rmdir", args, string.Empty, out _, out FileWord[] words))
+        {
+            return;
+        }
+
+        if (words.Length == 0)
+        {
+            desk.Print("rmdir: a name is needed");
+            return;
+        }
+
         using SftpClient channel = desk.Server.OpenCopyChannel();
-        foreach (FileWord word in args.Where(word => !word.Text.StartsWith('-')))
+        foreach (FileWord word in words)
         {
             var items = await ExpandRemoteAsync(word, channel, stop).ConfigureAwait(false);
             if (items.Count == 0)
@@ -795,56 +820,82 @@ public sealed class FileCommands(IFileDesk desk)
                 continue;
             }
 
-            RemoteItem item = items[0];
-            if (!item.IsFolder)
+            foreach (RemoteItem item in items)
             {
-                desk.Print($"{item.Name}: not a folder");
-                continue;
-            }
+                if (!item.IsFolder)
+                {
+                    desk.Print($"{item.Name}: not a folder");
+                    continue;
+                }
 
-            if (await IsInOrAboveServerFolderAsync(item.Path).ConfigureAwait(false))
-            {
-                desk.Print($"{word.Text}: you are in it");
-                continue;
-            }
+                try
+                {
+                    if (await IsInOrAboveServerFolderAsync(item.Path).ConfigureAwait(false))
+                    {
+                        desk.Print($"{word.Text}: you are in it");
+                        continue;
+                    }
 
-            await channel.DeleteDirectoryAsync(item.Path, stop).ConfigureAwait(false);
+                    await channel.DeleteDirectoryAsync(item.Path, stop).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && !IsGone(ex))
+                {
+                    desk.Print($"{word.Text}: {OneLine(ex.Message)}");
+                }
+            }
         }
-
     }
 
     private async Task MakeFolderAsync(bool server, FileWord[] args, CancellationToken stop)
     {
-        foreach (FileWord word in args.Where(word => !word.Text.StartsWith('-')))
+        if (!TryFlags(server ? "mkdir" : "lmkdir", args, string.Empty, out _, out FileWord[] words))
         {
-            if (server)
-            {
-                string folder = await desk.Server.ResolveAsync(word.Text, desk.ServerFolder).ConfigureAwait(false);
-                using SftpClient channel = desk.Server.OpenCopyChannel();
-                if (await RemoteAttributesAsync(channel, folder, stop).ConfigureAwait(false) is not null)
-                {
-                    desk.Print($"{word.Text}: already there");
-                    continue;
-                }
+            return;
+        }
 
-                await channel.CreateDirectoryAsync(folder, stop).ConfigureAwait(false);
+        if (words.Length == 0)
+        {
+            desk.Print($"{(server ? "mkdir" : "lmkdir")}: a name is needed");
+            return;
+        }
+
+        using SftpClient? channel = server ? desk.Server.OpenCopyChannel() : null;
+        foreach (FileWord word in words)
+        {
+            try
+            {
+                if (server)
+                {
+                    string folder = LiteralPath(word.Text);
+                    if (await RemoteAttributesAsync(channel!, folder, stop).ConfigureAwait(false) is not null)
+                    {
+                        desk.Print($"{word.Text}: already there");
+                        continue;
+                    }
+
+                    await channel!.CreateDirectoryAsync(folder, stop).ConfigureAwait(false);
+                }
+                else
+                {
+                    if (desk.HereFolder.Length == 0)
+                    {
+                        desk.Print("the drives cannot take a copy");
+                        continue;
+                    }
+
+                    string folder = await desk.Here.ResolveAsync(word.Text, desk.HereFolder).ConfigureAwait(false);
+                    if (Directory.Exists(folder) || File.Exists(folder))
+                    {
+                        desk.Print($"{word.Text}: already there");
+                        continue;
+                    }
+
+                    Directory.CreateDirectory(folder);
+                }
             }
-            else
+            catch (Exception ex) when (ex is not OperationCanceledException && (!server || !IsGone(ex)))
             {
-                if (desk.HereFolder.Length == 0)
-                {
-                    desk.Print("the drives cannot take a copy");
-                    continue;
-                }
-
-                string folder = await desk.Here.ResolveAsync(word.Text, desk.HereFolder).ConfigureAwait(false);
-                if (Directory.Exists(folder) || File.Exists(folder))
-                {
-                    desk.Print($"{word.Text}: already there");
-                    continue;
-                }
-
-                Directory.CreateDirectory(folder);
+                desk.Print($"{word.Text}: {OneLine(ex.Message)}");
             }
         }
     }
@@ -901,7 +952,7 @@ public sealed class FileCommands(IFileDesk desk)
                     string target = await desk.Server.ResolveAsync(item.Path, string.Empty).ConfigureAwait(false);
                     channel.ChangePermissions(target, mode);
                     }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException && !IsGone(ex))
                 {
                     desk.Print($"{item.Name}: {OneLine(ex.Message)}");
                 }
@@ -944,7 +995,7 @@ public sealed class FileCommands(IFileDesk desk)
 
                     channel.SetAttributes(target, attributes);
                     }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException && !IsGone(ex))
                 {
                     desk.Print($"{item.Name}: {OneLine(ex.Message)}");
                 }

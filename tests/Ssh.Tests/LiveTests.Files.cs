@@ -1019,6 +1019,20 @@ public sealed partial class LiveTests
                     await desk.WaitAsync(text => text.Contains("put down.txt: 1 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
                     Assert.AreEqual("down", RemoteRun($"cat '{remote}/sub/down.txt'").Trim(), "the link's folder");
 
+                    File.WriteAllText(Path.Combine(local, "a.log"), "a");
+                    File.WriteAllText(Path.Combine(local, "b.log"), "b");
+                    desk.Reset();
+                    await commands.RunAsync("put *.log", 80, CancellationToken.None);
+                    await desk.WaitAsync(text => text.Contains("put *.log: 2 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
+                    Assert.AreEqual("a", RemoteRun($"cat '{remote}/a.log'").Trim());
+                    Assert.AreEqual("b", RemoteRun($"cat '{remote}/b.log'").Trim());
+
+                    string before = RemoteRun($"cat '{remote}/one.txt'").Trim();
+                    desk.Reset();
+                    await commands.RunAsync("put *.log one.txt", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "one.txt: not a folder");
+                    Assert.AreEqual(before, RemoteRun($"cat '{remote}/one.txt'").Trim(), "one.txt is unchanged");
+
                     desk.HereFolder = string.Empty;
                     desk.Reset();
                     await commands.RunAsync("get one.txt", 80, CancellationToken.None);
@@ -1193,6 +1207,52 @@ public sealed partial class LiveTests
     }
 
     [TestMethod]
+    public async Task A_lost_connection_is_said_once()
+    {
+        RequireFixture();
+        await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}/pack' && for i in $(seq 1 5000); do printf x > \"{remote}/pack/f$i\"; done");
+        try
+        {
+            string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+            (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts);
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var desk = new TestDesk(new LocalFiles(), files) { HereFolder = _directory, ServerFolder = remote };
+                    var commands = new FileCommands(desk);
+                    Task run = commands.RunAsync("rm -r pack", 80, CancellationToken.None);
+                    var watch = Stopwatch.StartNew();
+                    while (watch.Elapsed < TimeSpan.FromSeconds(30))
+                    {
+                        int left = int.Parse(RemoteRun($"ls -A '{remote}/pack' | wc -l").Trim(), System.Globalization.CultureInfo.InvariantCulture);
+                        if (left <= 4980)
+                        {
+                            relay.Drop();
+                            break;
+                        }
+                    }
+
+                    await run.WaitAsync(TimeSpan.FromSeconds(60));
+                    Assert.AreEqual("connection lost", desk.Printed.Trim(), "one line for the command");
+
+                    desk.Reset();
+                    await commands.RunAsync("ls", 80, CancellationToken.None);
+                    Assert.AreEqual("connection lost", desk.Printed.Trim(), "and once for the next");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
     public async Task A_stopped_rm_says_so_once()
     {
         RequireFixture();
@@ -1306,6 +1366,22 @@ public sealed partial class LiveTests
                     desk.Reset();
                     await commands.RunAsync("chgrp 0 a.txt", 80, CancellationToken.None);
                     StringAssert.Contains(desk.Printed, "a.txt:");
+
+                    RemoteRun($"mkdir -p '{remote}/taken' '{remote}/full' && printf f > '{remote}/full/inner.txt'");
+                    desk.Reset();
+                    await commands.RunAsync("mkdir a taken b", 80, CancellationToken.None);
+                    Assert.AreEqual("yes", RemoteRun($"test -d '{remote}/a' && test -d '{remote}/b' && echo yes").Trim(), "a and b are made");
+                    StringAssert.Contains(desk.Printed, "taken: already there");
+
+                    desk.Reset();
+                    await commands.RunAsync("rmdir a full b", 80, CancellationToken.None);
+                    Assert.AreEqual("gone", RemoteRun($"test -d '{remote}/a' && echo here || echo gone").Trim(), "a is removed");
+                    Assert.AreEqual("gone", RemoteRun($"test -d '{remote}/b' && echo here || echo gone").Trim(), "b is removed after the failure");
+                    StringAssert.Contains(desk.Printed, "full: ");
+
+                    desk.Reset();
+                    await commands.RunAsync("mkdir -x", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "mkdir: -x is not an option");
                 }
             }
         }
