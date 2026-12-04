@@ -68,6 +68,24 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   chosen in the session picker connects in that tab. Today it opens a new tab and
   leaves the disconnected one behind. Raised by the user on 2026-12-04.
 
+- **Latency in the status line, without sending probes.** A small `17 ms` for
+  the tab in front, updated every few seconds and hidden when there is no
+  number.
+  - **SSH:** Windows measures the round trip from the connection's own traffic,
+    and `Socket.IOControl` with `SIO_TCP_INFO` (`0xD8000027`, version 0) reads it
+    without admin rights: `RttUs` at byte 20, `MinRttUs` at 24. Tried on
+    2026-12-04 against the test server: 17.1 ms, and a ping gave 17 ms. It needs
+    the socket from SSH.NET's `Session`, so a small addition to our patch.
+  - **RDP:** the control has an event for it, `OnNetworkStatusChanged`
+    (`IMsTscAxEvents`, id 32: quality level, bandwidth, rtt), which `RdpEvents.cs`
+    does not handle yet. Not tried: whether it fires in our app, and whether
+    xrdp supports it.
+  - **Limits for SSH:** it is the network's latency, not how fast the server
+    answers a key; through a jump host or proxy it covers only the first hop; on
+    an idle tab it is as old as the last traffic.
+
+  Raised by the user on 2026-12-04.
+
 ## Questions
 
 ## Done
