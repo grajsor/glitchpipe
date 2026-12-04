@@ -129,8 +129,8 @@ and [README.md](README.md) is for people using the app.
 .\build.ps1                    # build, the unit/live tests, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-.\build.ps1 -Acceptance        # then the non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all acceptance tests, the long-running core ones too
+.\build.ps1 -Acceptance        # then the 63 release UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 269, as the nightly's gate runs them
 ```
 
 `build.ps1`, in order: makes the patched SSH.NET package if it is missing
@@ -765,16 +765,24 @@ altogether, not just its dialog.
 
 ## CI
 
-Forgejo Actions runs the full gate (`.\build.ps1 -Acceptance -Full`) on the
-build VM. Branches and fix rounds run focused tests by hand; the full gate is
-for milestones on `master`.
+Forgejo Actions runs the gate on the build VM: every acceptance test (`.\build.ps1
+-Acceptance -Full`) on the nightly and on a by-hand run of `master`, and the
+release set (`.\build.ps1 -Acceptance`, 63 tests, about 8 minutes) on a
+release. Branches and fix rounds run focused tests by hand.
+
+**The release set.** A test that a release must run has
+`[TestCategory("Release")]` (63 of the 269 acceptance tests). Every other
+acceptance test is nightly-only, so **a new test never makes a release slower
+unless someone decides it should**: write it without the label, and add the
+label only when the plan says so. The unit, live and terminal-native tests run
+in both.
 
 **Triggers** (`.forgejo/workflows/gate.yml`):
 
 | Trigger | Runs | Publishes |
 |---|---|---|
-| nightly, 01:00 UTC | `master`; skipped when `master` is the commit the last green nightly gated | never |
-| a pushed tag `YYMMDD.N` (`261201.2`) | that tag, stamped with its version | **yes, when green**: the same run creates the release |
+| nightly, 01:00 UTC | every test on `master` (`-Acceptance -Full -WindowsRdp`); skipped when `master` is the commit the last green nightly gated | never |
+| a pushed tag `YYMMDD.N` (`261201.2`) | that tag, stamped with its version: the **release set only** | **yes, when green**: the same run creates the release |
 | by hand: Actions → gate → Run workflow | the `ref` given (branch, tag or commit), `mode` `full` or `build-only` (`.\build.ps1 -NoTest`, under a minute, for checking the pipeline) | only with **publish** ticked and a `YYMMDD.N` tag as the ref; with `mode` `build-only` it is an **untested release** |
 
 There is no `pull_request` trigger, and there must never be one: the
@@ -790,8 +798,8 @@ nightly and a by-hand run without **publish** never publish.
 
 **An untested release** (your call, when the code was already seen green
 elsewhere):
-1. Push the tag. It starts the usual full gate, which holds the `gate`
-   concurrency slot for about 20 minutes.
+1. Push the tag. It starts the release gate (the 63 release tests, about 8
+   minutes), which holds the `gate` concurrency slot for that long.
 2. Cancel that run: Cancel in Forgejo, or `POST
    /api/v1/repos/bmr/shh/actions/runs/<run number>/cancel` with the release
    token. Its VM task stops itself within about 30 s.
@@ -799,10 +807,16 @@ elsewhere):
    ticked. It builds the stamped exe and publishes it in a few minutes, and
    the release's text says `Untested: …`.
 
-A full gate of a tag whose release already exists says so at publish and stays
-green, so it can also be run afterwards as the tag's test check.
+A gate of a tag whose release already exists says so at publish and stays
+green, so it can also be run afterwards as the tag's test check. That gate is
+the release set only; the release's own text says
+`Gated: built and passed the release tests on the build VM. The nightly runs all tests.`
 `.\build.ps1 -Version <tag> -Release` does the same from any machine
 ([Publish](#publish)).
+
+**After changing `ci/runner/*.sh`, reinstall them on the runner**
+(`ci/runner/install.sh`): the workflow runs the installed copy, not the
+repository's.
 
 **How a run works.** The runner `CI` (repo-scoped, label `build-vm`, one job
 at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
@@ -948,8 +962,8 @@ the run, its log and its timings stay in Forgejo's run list, with the zip
     fails the run unless the verdict is `green`. The zip adds
     `test-timings.csv`.
 - **It never publishes and never runs `-Full`.**
-- **Example:** the affected set (what `.\build.ps1 -Acceptance` runs) is the
-  filter `TestCategory=Acceptance&TestCategory!=Regression`.
+- **Example:** the release set (what `.\build.ps1 -Acceptance` runs) is the
+  filter `TestCategory=Acceptance&TestCategory=Release`.
 - **Changing it:** `ci/runner/focus.sh` installs with `ci/runner/install.sh`,
   as `gate.sh` does. The workflow file must be on `master` to show in
   Actions; its `ref` input picks the branch to test.
@@ -979,8 +993,9 @@ the run, its log and its timings stay in Forgejo's run list, with the zip
 
 1. `dotnet build ssh.slnx -c Release`: 0 warnings, 0 errors.
 2. `dotnet test ssh.slnx -c Release`: no failures.
-3. A green full gate on the build VM: push the `YYMMDD.N` tag, and its CI run
-   is that gate ([CI](#ci)).
+3. A green gate on the build VM for the `YYMMDD.N` tag: push the tag, and its
+   CI run is that gate — the release set ([CI](#ci)). The nightly runs the
+   rest.
 4. `pwsh -File smoke.ps1 -Exe .\Ssh.App.exe` passes.
 5. When the RDP code changed: the Windows host tests against a real host.
 6. The **By hand** list in ACCEPTANCE.md, for what the change touches.

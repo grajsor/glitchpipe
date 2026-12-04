@@ -14,6 +14,7 @@ namespace Ssh.Tests;
 /// <summary>The file tab's acceptance tests (PLAN.md 7.1).</summary>
 public sealed partial class AcceptanceTests
 {
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Files_opens_beside_the_terminal()
     {
@@ -248,6 +249,7 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(PaneHasKeyboard(app, "RemoteFiles"), "the pane has the keyboard");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task The_command_line_and_the_panes_agree()
     {
@@ -423,6 +425,115 @@ public sealed partial class AcceptanceTests
     private static bool HasRow(AppDriver app, string listId, string name) =>
         app.Get(listId).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name)) is not null;
 
+    /// <summary>
+    /// A folder of 20,000 files, the file tab's outliers (nightly only): a
+    /// reload while a folder opens, a long listing that must not freeze the app,
+    /// and closing the tab while an <c>rm -r</c> runs.
+    /// </summary>
+    [TestMethod]
+    public async Task A_big_folder_stays_usable()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new
+                {
+                    name = "modern",
+                    folder = string.Empty,
+                    host = FixtureHost.Address,
+                    port = 2222,
+                    user = "sshtest",
+                    auth = "key",
+                    keyPath = Out("client_ed25519"),
+                    terminal = "xterm-256color",
+                },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        string remote = $"/tmp/acc-big-{Guid.NewGuid():N}";
+        using var key = new PrivateKeyFile(Out("client_ed25519"));
+        using var ssh = new SshClient(FixtureHost.Address, 2222, "sshtest", key);
+        ssh.Connect();
+        try
+        {
+            await page.RunAsync($"mkdir -p '{remote}/big' && cd '{remote}/big' && seq -w 1 20000 | sed s/^/f/ | xargs touch; cd");
+            await OpenFilesTabAsync(app);
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+
+            // 1. A reload does not stop a folder that is opening: the folder on its way is read fresh.
+            app.SetValue("RemotePath", $"{remote}/big");
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await app.ChordAsync(0x52, ctrl: true);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == $"{remote}/big", TimeSpan.FromSeconds(30), "the typed folder");
+            await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "f00001"), TimeSpan.FromSeconds(30), "its first file");
+
+            // 2. A long listing does not freeze the app: every question is answered within a second.
+            Term console = await app.FilesTerminalAsync();
+            console.Element.SetFocus();
+            await console.TypeAsync($"cd {remote}\r");
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, TimeSpan.FromSeconds(10), "cd moves the pane");
+            await console.WaitForAsync($"{FixtureHost.Address}:{remote}>", TimeSpan.FromSeconds(10));
+            await console.TypeAsync("ls big\r");
+            var slowest = TimeSpan.Zero;
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    TimeSpan took = Ask(app);
+                    if (took > slowest)
+                    {
+                        slowest = took;
+                    }
+
+                    return console.Text().Contains("f20000", StringComparison.Ordinal);
+                },
+                TimeSpan.FromSeconds(60),
+                "the listing's last name");
+            Assert.IsLessThan(TimeSpan.FromSeconds(1), slowest, $"no answer took more than 1 s (slowest {slowest.TotalMilliseconds:F0} ms)");
+
+            // 3. Closing the tab stops `rm`: the files stop going.
+            await console.TypeAsync("rm -r big\r");
+            await AppDriver.WaitAsync(() => 20000 - Left(ssh, $"{remote}/big") >= 20, TimeSpan.FromSeconds(30), "the files going");
+            AppDriver.Click(app.CloseTabButtons()[^1]);
+            await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "one pill is left");
+            Assert.IsFalse(app.IsShown("ConfirmText"), "no question: rm is not a copy");
+            await page.TypeAsync("echo still-$((5+5))\r");
+            await page.WaitForAsync("still-10", TimeSpan.FromSeconds(10));
+            await Task.Delay(2000); // A negative window: rm has had time to go on if closing the tab did not stop it.
+            long first = Left(ssh, $"{remote}/big");
+            await Task.Delay(1000); // A negative window, the same check again.
+            long second = Left(ssh, $"{remote}/big");
+            Assert.IsGreaterThan(0, second, "some files were still there when the tab closed");
+            Assert.AreEqual(first, second, "the rm stopped with the tab");
+        }
+        finally
+        {
+            // The terminal may be busy with the rm, so the test removes the folder itself.
+            ssh.RunCommand($"rm -rf '{remote}'").Execute();
+        }
+    }
+
+    /// <summary>One question put to the app, and how long its answer took.</summary>
+    private static TimeSpan Ask(AppDriver app)
+    {
+        var watch = Stopwatch.StartNew();
+        _ = app.PillTitle(0);
+        return watch.Elapsed;
+    }
+
+    /// <summary>How many of the folder's 20,000 names are left, counted on the server.</summary>
+    private static int Left(SshClient ssh, string folder) =>
+        int.Parse(ssh.RunCommand($"ls -A '{folder}' 2>/dev/null | wc -l").Execute().Trim(), System.Globalization.CultureInfo.InvariantCulture);
+
     [TestMethod]
     public async Task The_file_panes_line_up()
     {
@@ -575,6 +686,7 @@ public sealed partial class AcceptanceTests
             "the file tab comes back in the same folder");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task F5_copies_both_ways()
     {
@@ -883,7 +995,9 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-drag-{Guid.NewGuid():N}";
+        string pick = $"{remote}-pick";
         await page.RunAsync($"mkdir -p '{remote}' && mkdir -p '{remote}/pack' && printf in > '{remote}/pack/in.txt' && printf one > '{remote}/one.txt' && printf two > '{remote}/two.txt' && truncate -s 2000000000 '{remote}/huge.bin'");
+        await page.RunAsync($"mkdir -p '{pick}' && cd '{pick}' && for f in a b c d e; do printf $f > $f; done; cd");
         AutomationElement? explorer = null;
         try
         {
@@ -892,11 +1006,36 @@ public sealed partial class AcceptanceTests
             app.Get("LocalPath").SetFocus();
             await app.KeyAsync(0x0D);
             await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
+
+            // Ctrl+click adds a row to the selection, Shift+click takes a range:
+            // the gestures that pick the rows a drag carries, with real modifiers.
+            IntPtr window = new(app.Window.Current.NativeWindowHandle);
+            app.SetValue("RemotePath", pick);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(
+                () => app.Value("RemotePath") == pick && HasRow(app, "RemoteFiles", "e"),
+                TimeSpan.FromSeconds(10),
+                "the folder to pick from");
+            RealInput.BringToForeground(window);
+            await RealInput.ClickAsync(Row(app, "RemoteFiles", "a"), window);
+            await AppDriver.WaitAsync(() => SelectedCount(app, "RemoteFiles") == 1 && IsSelected(app, "RemoteFiles", "a"), Short, "a plain click picks a");
+            RealInput.BringToForeground(window);
+            await RealInput.ClickAsync(Row(app, "RemoteFiles", "c"), window, ctrl: true);
+            await AppDriver.WaitAsync(() => SelectedCount(app, "RemoteFiles") == 2, Short, "Ctrl+click adds c");
+            Assert.IsTrue(IsSelected(app, "RemoteFiles", "a") && IsSelected(app, "RemoteFiles", "c"), "exactly a and c are selected");
+            Assert.IsFalse(IsSelected(app, "RemoteFiles", "b"), "b is not selected");
+            RealInput.BringToForeground(window);
+            await RealInput.ClickAsync(Row(app, "RemoteFiles", "e"), window, shift: true);
+            await AppDriver.WaitAsync(() => SelectedCount(app, "RemoteFiles") == 3, Short, "Shift+click takes c to e");
+            Assert.IsTrue(IsSelected(app, "RemoteFiles", "c") && IsSelected(app, "RemoteFiles", "d") && IsSelected(app, "RemoteFiles", "e"), "exactly c, d and e are selected");
+            Assert.IsFalse(IsSelected(app, "RemoteFiles", "a"), "a is not selected");
+            Assert.IsFalse(IsSelected(app, "RemoteFiles", "b"), "b is still out");
+
             app.SetValue("RemotePath", remote);
             app.Get("RemotePath").SetFocus();
             await app.KeyAsync(0x0D);
             await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
-            IntPtr window = new(app.Window.Current.NativeWindowHandle);
 
             FocusRow(app, "RemoteFiles", "one.txt");
             await app.KeyAsync(0x2D); // Insert: mark one.txt, cursor two.txt
@@ -1091,7 +1230,7 @@ public sealed partial class AcceptanceTests
                 }
             }
 
-            await page.RunAsync($"rm -rf '{remote}'");
+            await page.RunAsync($"rm -rf '{remote}' '{pick}'");
         }
     }
 
@@ -1149,6 +1288,7 @@ public sealed partial class AcceptanceTests
         return new Point(rect.Left + (rect.Width / 2), rect.Top + (rect.Height / 2));
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Closing_during_a_copy_asks()
     {

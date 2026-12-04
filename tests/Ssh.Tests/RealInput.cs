@@ -121,13 +121,21 @@ internal static class RealInput
         }
     }
 
-    public static Task ClickAsync(AutomationElement element, IntPtr expectedForeground, bool right = false)
+    /// <summary>
+    /// One click at the element's centre. <paramref name="ctrl"/> or
+    /// <paramref name="shift"/> is held down from before the press to after the
+    /// release, and released even when the click throws, so the desktop is never
+    /// left with a modifier stuck.
+    /// </summary>
+    public static Task ClickAsync(AutomationElement element, IntPtr expectedForeground, bool right = false, bool ctrl = false, bool shift = false)
     {
         Check();
         CheckForeground(expectedForeground);
         (int x, int y) = Center(element);
         try
         {
+            if (ctrl) PressKey(0x11, down: true);
+            if (shift) PressKey(0x10, down: true);
             MoveTo(x, y);
             Press(right ? RightDown : LeftDown);
             Thread.Sleep(30); // a press the shell sees as a press, not a blip
@@ -135,6 +143,8 @@ internal static class RealInput
         finally
         {
             Press(right ? RightUp : LeftUp);
+            if (shift) PressKey(0x10, down: false);
+            if (ctrl) PressKey(0x11, down: false);
         }
 
         return Task.CompletedTask;

@@ -63,7 +63,8 @@ resolve() {
     mode=full; release=false; skip=false
     case $event in
         # The nightly is the full gate plus the dormant real-Windows RDP
-        # tests (build.ps1 -WindowsRdp), which run nowhere else.
+        # tests (build.ps1 -WindowsRdp), which run nowhere else. It runs every
+        # test; a release (a tag) runs the Release tests only (vm-gate.ps1).
         schedule) ref=master; mode=nightly ;;
         # A pushed YYMMDD.N tag is a release: gate it and, if green, publish it
         # in the same run (the by-hand publish stays for a retry).
@@ -185,13 +186,13 @@ publish() {
     [ "$code" = 200 ] || die "tag $VERSION is not on the server (HTTP $code)"
     code=$(curl -s -o /dev/null -w '%{http_code}' -H "$auth" "$api/releases/tags/$VERSION")
     if [ "$code" = 200 ]; then
-        # An untested release went out first: this run (the tag push's full
+        # An untested release went out first: this run (the tag push's release
         # gate) is its check, not its publish. Never overwrite.
         echo "release $VERSION already exists: not overwriting it ($SERVER/$REPO/releases/tag/$VERSION)"
         return 0
     fi
     [ "$code" = 404 ] || die "cannot tell whether release $VERSION exists (HTTP $code)"
-    body="Gated: built and tested (full gate) on the build VM."
+    body="Gated: built and passed the release tests on the build VM. The nightly runs all tests."
     if [ "${MODE:-full}" = build-only ]; then body="Untested: built on the build VM without running the tests (mode $MODE)."; fi
     id=$(curl -fsS -H "$auth" -H 'Content-Type: application/json' \
         -d "$(jq -n --arg t "$VERSION" --arg b "$body" '{tag_name: $t, name: $t, body: $b, draft: false, prerelease: false}')" \

@@ -228,6 +228,29 @@ public sealed partial class LiveTests
                     long remoteChanged = long.Parse(RemoteRun($"stat -c %Y '{remote}/source/big.bin'").Trim(), System.Globalization.CultureInfo.InvariantCulture);
                     long gap = Math.Abs(remoteChanged - new DateTimeOffset(changed).ToUnixTimeSeconds());
                     Assert.IsTrue(gap <= 2, $"the server's changed time differs by {gap} s");
+
+                    // A copy whose size is unknown (a row with no size, 0) reports
+                    // seldom and never as finished early: progress is paced, so it
+                    // costs at most one report per 200 ms plus two.
+                    string unknownTarget = Path.Combine(_directory, "unknown-target");
+                    Directory.CreateDirectory(unknownTarget);
+                    var unknownQueue = new CopyQueue(new LocalFiles(), files);
+                    int reports = 0;
+                    unknownQueue.Progressed += _ => Interlocked.Increment(ref reports);
+                    var unknownWatch = Stopwatch.StartNew();
+                    CopyReport unknown = await RunCopyAsync(
+                        unknownQueue,
+                        [new CopyItem(CopyDirection.ToHere, $"{remote}/source", new FileEntry("big.bin", FileKind.File, 0, DateTime.UtcNow, false), unknownTarget)],
+                        TimeSpan.FromSeconds(120));
+                    unknownWatch.Stop();
+                    int allowed = (int)(unknownWatch.Elapsed.TotalMilliseconds / 200) + 2;
+                    string unknownCopy = Path.Combine(unknownTarget, "big.bin");
+                    Assert.AreEqual(1, unknown.Copied, "it is copied once");
+                    Assert.AreEqual(3 * 1024 * 1024, new FileInfo(unknownCopy).Length, "the whole 3 MB file is here");
+                    Assert.AreEqual(Sha(Path.Combine(source, "big.bin")), Sha(unknownCopy), "its bytes are the original's");
+                    Assert.IsTrue(
+                        Volatile.Read(ref reports) <= allowed,
+                        $"{Volatile.Read(ref reports)} reports in {unknownWatch.Elapsed.TotalMilliseconds:F0} ms: at most {allowed}");
                 }
             }
         }

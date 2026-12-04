@@ -87,6 +87,8 @@ removed.
 ## Global Constraints
 
 - `dotnet build ssh.slnx -c Release` gives `0 Warning(s)`.
+- **A new test is nightly-only.** It gets `[TestCategory("Release")]` only
+  when the plan says so, and the plan names every new test method.
 - **Test first:** each new test is run and fails before the code. The
   failing run goes in the report. A geometry test that already passes is
   recorded as passing, and its sabotage is then its proof.
@@ -109,7 +111,7 @@ removed.
   sabotage). At most one more run of the set, and only if a fix touched
   shared code. Never `.\build.ps1 -Acceptance -Full`, never a whole
   category.
-- **Every test that drives a changed screen is named,** Regression tests
+- **Every test that drives a changed screen is named,** nightly-only tests
   included (search all tests for the screen's AutomationIds). When a later
   task removes or rewrites a screen, the earlier tasks list the tests to
   skip ("Task N rewrites them").

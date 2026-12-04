@@ -31,7 +31,9 @@ $baseline = 'C:\Users\test\gate-last-green.json'
 $watch = [System.Diagnostics.Stopwatch]::StartNew()
 $green = $false
 
-$buildArgs = if ($Mode -eq 'build-only') { @{ NoTest = $true } } else { @{ Acceptance = $true; Full = $true } }
+# A release (a tag) runs the Release tests; the nightly and a gate by hand run everything.
+$release = $Mode -eq 'full' -and $Version
+$buildArgs = if ($Mode -eq 'build-only') { @{ NoTest = $true } } elseif ($release) { @{ Acceptance = $true } } else { @{ Acceptance = $true; Full = $true } }
 if ($Mode -eq 'nightly') { $buildArgs.WindowsRdp = $true }
 if ($Version) { $buildArgs.Version = $Version }
 
@@ -67,7 +69,7 @@ finally {
     try {
         & (Join-Path $repo 'ci\run-summary.ps1') -Id $Id -Log $log -Status $status `
             -TrxDir (Join-Path $artifacts 'faster-suite\trx') -Summary $summary -Csv $csv `
-            -Baseline $baseline -SaveBaseline:($green -and $Mode -ne 'build-only') `
+            -Baseline $baseline -SaveBaseline:($green -and $Mode -ne 'build-only' -and -not $release) `
             -Label "$(git log --oneline -1 --no-decorate)" -Seconds $watch.Elapsed.TotalSeconds
     }
     catch {

@@ -14,7 +14,7 @@ on:
         type: string
         default: master
       mode:
-        description: 'full = .\build.ps1 -Acceptance -Full; build-only = .\build.ps1 -NoTest'
+        description: 'full = the release tests (Release) on a YYMMDD.N tag, everything otherwise; build-only = .\build.ps1 -NoTest'
         type: choice
         options: [full, build-only]
         default: full

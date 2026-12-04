@@ -462,8 +462,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # build, run the unit/live tests, publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 252 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 268, with the 16 long-running core tests
+.\build.ps1 -Acceptance        # then the 63 release UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 269, as the nightly's gate runs them
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
@@ -515,14 +515,18 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 268 acceptance tests (`TestCategory=Acceptance`, only with
+The 269 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse (the few `RealInput`
-tests use them, on the build VM only), and never a system setting; but each test window takes focus, so don't type while they run. The
-16 long-running core tests (host keys, every key type, colours, programs, a
-flood of output, five tabs, copy gestures, cursor blink, a dropped RDP
-connection and tunnel) are also
-`TestCategory=Regression` and run only with `-Full`. [ACCEPTANCE.md](ACCEPTANCE.md) maps every behaviour to its test and
+tests use them, on the build VM only), and never a system setting; but each test window takes focus, so don't type while they run.
+A release runs the 63 tests that drive the app (`TestCategory=Release`, about
+8 minutes: logging in, the terminal, tabs, saved sessions and settings, RDP,
+forwarding, starting and closing, layout, and the file browser's main paths);
+every other acceptance test is nightly-only, so a new test never slows a
+release unless its plan says it should. The nightly's gate runs all of them
+with `-Full`, long-running ones (host keys, every key type, colours, a flood
+of output, five tabs, the file browser's 20,000-file folder) included.
+[ACCEPTANCE.md](ACCEPTANCE.md) maps every behaviour to its test and
 lists what needs a person. The 15 Windows RDP tests (`TestCategory=WindowsRdp`,
 only with `SSH_WINRDP_HOST` set) run the RDP side against a real Windows host.
 
