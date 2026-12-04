@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using Renci.SshNet;
+using Renci.SshNet.Common;
 using Renci.SshNet.Sftp;
 
 namespace Ssh.App;
@@ -122,6 +123,62 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         SftpClient browsing = _browsing;
         await Task.Run(() => browsing.Dispose()).ConfigureAwait(false);
         _shared.Release();
+    }
+
+    public async Task RenameAsync(string folder, string name, string newName)
+    {
+        if (!ServerName(newName))
+        {
+            throw new IOException("not a name");
+        }
+
+        string oldPath = Join(folder, name);
+        string newPath = Join(folder, newName);
+        try
+        {
+            if (await _browsing.ExistsAsync(newPath, CancellationToken.None).ConfigureAwait(false))
+            {
+                throw new IOException("already there");
+            }
+
+            await _browsing.RenameFileAsync(oldPath, newPath, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (SshException ex)
+        {
+            throw new IOException(OneLine(ex.Message));
+        }
+    }
+
+    public async Task MakeFolderAsync(string folder, string name)
+    {
+        if (!ServerName(name))
+        {
+            throw new IOException("not a name");
+        }
+
+        string path = Join(folder, name);
+        try
+        {
+            if (await _browsing.ExistsAsync(path, CancellationToken.None).ConfigureAwait(false))
+            {
+                throw new IOException("already there");
+            }
+
+            await _browsing.CreateDirectoryAsync(path, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (SshException ex)
+        {
+            throw new IOException(OneLine(ex.Message));
+        }
+    }
+
+    private static bool ServerName(string name) =>
+        name.Length > 0 && name is not "." and not ".." && !name.Contains('/');
+
+    private static string OneLine(string message)
+    {
+        string line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return line.Length == 0 ? "the server refused" : line;
     }
 
     /// <summary>The server's <c>rwxr-xr-x 1000 1000</c>, for <c>ls -l</c>.</summary>

@@ -1,7 +1,9 @@
 using System.IO;
 using System.Text.Json;
+using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
+using Forms = System.Windows.Forms;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Renci.SshNet;
 
@@ -274,7 +276,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-console-{Guid.NewGuid():N}";
-        await page.RunAsync($"mkdir -p '{remote}/sub' && printf up > '{remote}/up.txt'");
+        await page.RunAsync($"mkdir -p '{remote}/sub' && printf up > '{remote}/up.txt' && printf case > '{remote}/case.txt' && printf CASE > '{remote}/CASE.txt'");
         try
         {
             await OpenFilesTabAsync(app);
@@ -292,6 +294,14 @@ public sealed partial class AcceptanceTests
             await console.TypeAsync($"cd {remote}\r");
             await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "cd moves the pane");
             await console.WaitForAsync($"{FixtureHost.Address}:{remote}>", TimeSpan.FromSeconds(10));
+
+            SelectRow(app, "RemoteFiles", "case.txt");
+            console.Element.SetFocus();
+            await AppDriver.WaitAsync(() => console.Element.Current.HasKeyboardFocus, Short, "the command line has the keyboard");
+            await console.TypeAsync("mkdir casedir\r");
+            await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "casedir/"), TimeSpan.FromSeconds(10), "the typed mkdir's row");
+            Assert.IsTrue(IsSelected(app, "RemoteFiles", "case.txt"), "case.txt stays selected");
+            Assert.IsFalse(IsSelected(app, "RemoteFiles", "CASE.txt"), "CASE.txt is another name");
 
             SelectRow(app, "RemoteFiles", "sub/");
             await app.KeyAsync(0x0D);
@@ -458,10 +468,18 @@ public sealed partial class AcceptanceTests
                 $"{id} is inside the window: {rect} in {window}");
         }
 
-        foreach (string id in new[] { "LocalPane", "RemotePane", "LocalPath", "RemotePath", "LocalFiles", "RemoteFiles", "FilesCopy" })
+        foreach (string id in new[] { "LocalPane", "RemotePane", "LocalPath", "RemotePath", "LocalFiles", "RemoteFiles", "FilesRename", "FilesCopy", "FilesMove", "FilesNewFolder", "FilesDelete" })
         {
             Inside(id);
         }
+
+        SelectRow(app, "LocalFiles", new string('n', 60) + ".txt");
+        await app.KeyAsync(0x71);
+        await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field");
+        Inside("FilesName");
+        await app.KeyAsync(0x1B);
+        await AppDriver.WaitAsync(() => !app.IsShown("FilesName"), Short, "the key row is back");
+        Assert.IsTrue(app.IsShown("FilesRename"), "the key row is back");
 
         foreach (string id in new[] { "LocalFiles", "RemoteFiles" })
         {
@@ -603,12 +621,339 @@ public sealed partial class AcceptanceTests
 
             SelectRow(app, "RemoteFiles", "up.txt");
             await app.KeyAsync(0x74);
+            string question = await app.WaitConfirmAsync();
+            StringAssert.StartsWith(question, $"up.txt is already in {local}", question);
+            string[] ids = ["ConfirmYesButton", "ConfirmMore1", "ConfirmMore2", "ConfirmMore3", "ConfirmCancelButton"];
+            string[] labels = ["Overwrite", "Skip", "Overwrite All", "Skip All", "Cancel"];
+            Rect text = app.Get("ConfirmText").Current.BoundingRectangle;
+            Rect[] rects = [.. ids.Select(id => app.Get(id).Current.BoundingRectangle)];
+            for (int i = 0; i < ids.Length; i++)
+            {
+                Assert.AreEqual(labels[i], app.Get(ids[i]).Current.Name, $"{ids[i]} says {labels[i]}");
+                Assert.IsTrue(rects[i].Top >= text.Bottom - 1, $"{ids[i]} is under the text: {rects[i]} text={text}");
+                Assert.IsTrue(Math.Abs(rects[i].Top - rects[0].Top) <= 1, $"{ids[i]} shares the row: {rects[i].Top} vs {rects[0].Top}");
+                if (i > 0)
+                {
+                    Assert.IsTrue(rects[i].Left >= rects[i - 1].Right - 1, $"{ids[i]} follows {ids[i - 1]}: {rects[i]} after {rects[i - 1]}");
+                }
+            }
+
+            Rect window = app.Window.Current.BoundingRectangle;
+            foreach (string id in new[] { "ConfirmYesButton", "ConfirmMore1", "ConfirmMore2", "ConfirmMore3", "ConfirmCancelButton" })
+            {
+                Rect rect = app.Get(id).Current.BoundingRectangle;
+                Assert.IsTrue(
+                    rect.Left >= window.Left - 1 && rect.Right <= window.Right + 1 &&
+                    rect.Top >= window.Top - 1 && rect.Bottom <= window.Bottom + 1,
+                    $"{id} is inside the window: {rect} in {window}");
+            }
+
+            AppDriver.Click(app.Get("ConfirmMore1")); // Skip
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 skipped (already there)", TimeSpan.FromSeconds(30), "the second copy skips");
+
+            SelectRow(app, "RemoteFiles", "up.txt");
+            await app.KeyAsync(0x74);
+            await app.WaitConfirmAsync();
+            AppDriver.Click(app.Pills()[0]);
+            await page.RunAsync($"printf newer > '{remote}/up.txt' && printf 'upda%s\\n' ted");
+            await page.WaitForAsync("updated", TimeSpan.FromSeconds(10));
+            AppDriver.Click(app.Pills()[1]);
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the overwrite copies");
+            Assert.AreEqual("newer", File.ReadAllText(Path.Combine(local, "up.txt")), "the bytes copied are the ones there now");
         }
         finally
         {
             await page.RunAsync($"rm -rf '{remote}'");
         }
+    }
+
+    [TestMethod]
+    public async Task The_file_keys_work()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new
+                {
+                    name = "modern",
+                    folder = string.Empty,
+                    host = FixtureHost.Address,
+                    port = 2222,
+                    user = "sshtest",
+                    auth = "key",
+                    keyPath = Out("client_ed25519"),
+                    terminal = "xterm-256color",
+                },
+            },
+        }));
+        string local = Path.Combine(_directory, "files", "target");
+        Directory.CreateDirectory(local);
+        File.WriteAllText(Path.Combine(local, "note.txt"), "note");
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        string remote = $"/tmp/acc-keys-{Guid.NewGuid():N}";
+        await page.RunAsync($"mkdir -p '{remote}' && printf move > '{remote}/move.txt' && printf keep > '{remote}/keep.txt'");
+        try
+        {
+            await OpenFilesTabAsync(app);
+            app.SetValue("LocalPath", local);
+            app.Get("LocalPath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+
+            await app.KeyAsync(0x76);
+            await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field for the new folder");
+            app.SetValue("FilesName", "new");
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "new/"), Short, "the new folder");
+            Assert.IsTrue(IsSelected(app, "RemoteFiles", "new/"), "the new folder is selected");
+
+            await app.KeyAsync(0x71);
+            await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field for the rename");
+            app.SetValue("FilesName", "old");
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "old/"), Short, "the renamed folder");
+            Assert.IsFalse(HasRow(app, "RemoteFiles", "new/"), "the old name is gone");
+            Assert.IsTrue(IsSelected(app, "RemoteFiles", "old/"), "the new name is selected");
+
+            await app.KeyAsync(0x76);
+            await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field for the second new folder");
+            app.SetValue("FilesName", "old");
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => VisibleStatus(app) == "old: already there", Short, "the existing name is refused");
+            Assert.AreEqual("old: already there", VisibleStatus(app), "the refusal text");
+
+            await app.KeyAsync(0x76);
+            await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field for the folder the rename needs");
+            app.SetValue("FilesName", "new");
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "new/"), Short, "the folder for the rename refusal");
+
+            await app.KeyAsync(0x71);
+            await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field for the rename refusal");
+            app.SetValue("FilesName", "old");
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => VisibleStatus(app) == "old: already there", Short, "the rename refuses an existing name");
+            Assert.AreEqual("old: already there", VisibleStatus(app), "the rename refusal text");
+            Assert.IsTrue(HasRow(app, "RemoteFiles", "new/"), "the refused rename did nothing");
+
+            await app.KeyAsync(0x71);
+            await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field for the cancelled rename");
+            await app.KeyAsync(0x1B);
+            await AppDriver.WaitAsync(() => !app.IsShown("FilesName"), Short, "the key row is back");
+            Assert.IsTrue(app.IsShown("FilesRename"), "the key row is back");
+            Assert.IsTrue(PaneHasKeyboard(app, "RemoteFiles"), "the pane has the keyboard");
+
+            await app.KeyAsync(0x09);
+            await AppDriver.WaitAsync(() => PaneHasKeyboard(app, "LocalFiles"), Short, "the local pane has the keyboard");
+            SelectRow(app, "LocalFiles", "note.txt");
+            await app.KeyAsync(0x71);
+            await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field here");
+            app.SetValue("FilesName", "Note.txt");
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => HasRow(app, "LocalFiles", "Note.txt"), Short, "the renamed file");
+            Assert.AreEqual("Note.txt", Path.GetFileName(Directory.GetFiles(local, "Note.txt").Single()), "the name changed only in case");
+
+            SelectRow(app, "RemoteFiles", "old/");
+            await app.KeyAsync(0x77);
+            Assert.AreEqual(
+                $"delete old and everything in it from {FixtureHost.Address}? it cannot be undone",
+                await app.WaitConfirmAsync(),
+                "the delete question");
+            double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+            Rect filePill = Dip(app.Pills()[1].Current.BoundingRectangle, scale);
+            Assert.IsTrue(Math.Abs(Card(app).Left - filePill.Left) <= 4, $"the card starts under the file tab's pill: {Card(app)} in {filePill}");
+            app.ConfirmCancel();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the question gone after Cancel");
+            Assert.IsTrue(HasRow(app, "RemoteFiles", "old/"), "Cancel keeps the folder");
+
+            await app.KeyAsync(0x77);
+            await app.WaitConfirmAsync();
+            SelectRow(app, "RemoteFiles", "new/");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(
+                () => app.Window
+                    .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "StatusLine"))
+                    .Cast<AutomationElement>()
+                    .Any(status => status.Current.Name == "the selection changed · nothing deleted"),
+                Short,
+                "the changed selection is refused");
+            Assert.IsTrue(HasRow(app, "RemoteFiles", "old/"), "the folder asked about is still there");
+            Assert.IsTrue(HasRow(app, "RemoteFiles", "new/"), "the other folder is still there");
+
+            SelectRow(app, "RemoteFiles", "old/");
+            await app.KeyAsync(0x77);
+            await app.WaitConfirmAsync();
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 deleted", Short, "the delete");
+            await AppDriver.WaitAsync(() => !HasRow(app, "RemoteFiles", "old/"), Short, "the deleted folder is gone");
+            Assert.IsTrue(HasRow(app, "RemoteFiles", "new/"), "the other folder stays");
+
+            SelectRow(app, "RemoteFiles", "move.txt");
+            await app.KeyAsync(0x75);
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 moved", Short, "the move");
+            await AppDriver.WaitAsync(() => HasRow(app, "LocalFiles", "move.txt"), Short, "the moved file is here");
+            Assert.AreEqual("move", File.ReadAllText(Path.Combine(local, "move.txt")), "the moved bytes");
+            await AppDriver.WaitAsync(() => !HasRow(app, "RemoteFiles", "move.txt"), TimeSpan.FromSeconds(10), "the moved row is gone");
+            AppDriver.Click(app.Pills()[0]);
+            await page.RunAsync($"test -e '{remote}/move.txt' || printf 'no%s\\n' where");
+            await page.WaitForAsync("nowhere", TimeSpan.FromSeconds(10));
+            AppDriver.Click(app.Pills()[1]);
+
+            SelectRow(app, "RemoteFiles", "new/");
+            await app.OpenContextMenuAsync(Row(app, "RemoteFiles", "new/"));
+            AppDriver.Click(await app.WaitMenuItemAsync("New Folder", Short));
+            await AppDriver.WaitAsync(() => app.Get("FilesName").Current.HasKeyboardFocus, Short, "the name field from the menu");
+            await app.KeyAsync(0x1B);
+            await AppDriver.WaitAsync(() => !app.IsShown("FilesName"), Short, "the name row gone");
+
+            SelectRow(app, "RemoteFiles", "new/");
+            await app.KeyAsync(0x2D); // Insert: mark new/ off, cursor keep
+            await app.KeyAsync(0x2D); // Insert: mark keep
+            await app.KeyAsync(0x26); // Up: cursor new/
+            await app.KeyAsync(0x2D); // Insert: mark new/ again
+            await app.KeyAsync(0x5D); // VK_APPS: the menu key, which does not move the focus
+            AutomationElement rename = await app.WaitMenuItemAsync("Rename", Short);
+            AutomationElement delete = await app.WaitMenuItemAsync("Delete", Short);
+            Assert.IsFalse(rename.Current.IsEnabled, "Rename needs exactly one row");
+            Assert.IsTrue(delete.Current.IsEnabled, "Delete takes several");
+            await app.KeyAsync(0x1B);
+        }
+        finally
+        {
+            await page.RunAsync($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    [TestCategory("RealInput")]
+    public async Task Files_drag_between_the_panes()
+    {
+        RealInput.SkipUnlessAvailable();
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new
+                {
+                    name = "modern",
+                    folder = string.Empty,
+                    host = FixtureHost.Address,
+                    port = 2222,
+                    user = "sshtest",
+                    auth = "key",
+                    keyPath = Out("client_ed25519"),
+                    terminal = "xterm-256color",
+                },
+            },
+        }));
+        string local = Path.Combine(_directory, "files", "drag");
+        Directory.CreateDirectory(local);
+        File.WriteAllText(Path.Combine(local, "down.txt"), "down");
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        string remote = $"/tmp/acc-drag-{Guid.NewGuid():N}";
+        await page.RunAsync($"mkdir -p '{remote}' && printf one > '{remote}/one.txt' && printf two > '{remote}/two.txt'");
+        try
+        {
+            await OpenFilesTabAsync(app);
+            app.SetValue("LocalPath", local);
+            app.Get("LocalPath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+            IntPtr window = new(app.Window.Current.NativeWindowHandle);
+
+            app.Get("RemoteFiles").SetFocus();
+            await app.KeyAsync(0x2D);
+            await app.KeyAsync(0x2D);
+            await app.KeyAsync(0x2D);
+            RealInput.BringToForeground(window);
+            await RealInput.DragAsync(Row(app, "RemoteFiles", "one.txt"), Center(app.Get("LocalFiles")), window);
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "2 copied", TimeSpan.FromSeconds(30), "the two copied");
+            Assert.IsTrue(HasRow(app, "LocalFiles", "one.txt"), "one is here");
+            Assert.IsTrue(HasRow(app, "LocalFiles", "two.txt"), "two is here");
+
+            SelectRow(app, "LocalFiles", "down.txt");
+            RealInput.BringToForeground(window);
+            await RealInput.DragAsync(Row(app, "LocalFiles", "down.txt"), Center(app.Get("RemoteFiles")), window, shift: true,
+                afterDrop: () => AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 moved", TimeSpan.FromSeconds(30), "the move"));
+            Assert.IsFalse(HasRow(app, "LocalFiles", "down.txt"), "gone here");
+
+            string dropped = Path.Combine(_directory, "dropped.txt");
+            File.WriteAllText(dropped, "dropped");
+            using var ready = new ManualResetEventSlim();
+            using var done = new ManualResetEventSlim();
+            Forms.Form? form = null;
+            IntPtr formHandle = IntPtr.Zero;
+            Forms.DragDropEffects told = Forms.DragDropEffects.None;
+            var thread = new Thread(() =>
+            {
+                Rect localRect = app.Get("LocalFiles").Current.BoundingRectangle;
+                form = new Forms.Form
+                {
+                    Text = "drag",
+                    TopMost = true,
+                    StartPosition = Forms.FormStartPosition.Manual,
+                    Location = new System.Drawing.Point((int)localRect.Left, (int)localRect.Top),
+                    Width = 160,
+                    Height = 80,
+                    ShowInTaskbar = false,
+                };
+                form.Shown += (_, _) =>
+                {
+                    formHandle = form.Handle;
+                    ready.Set();
+                };
+                form.MouseDown += (_, _) =>
+                {
+                    var data = new Forms.DataObject(Forms.DataFormats.FileDrop, new[] { dropped });
+                    told = form.DoDragDrop(
+                        data, Forms.DragDropEffects.Copy | Forms.DragDropEffects.Move | Forms.DragDropEffects.Link);
+                    done.Set();
+                };
+                Forms.Application.Run(form);
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.IsBackground = true;
+            thread.Start();
+            Assert.IsTrue(ready.Wait(TimeSpan.FromSeconds(5)), "the drag window is shown");
+            RealInput.BringToForeground(formHandle);
+            await RealInput.DragAsync(AutomationElement.FromHandle(formHandle), Center(app.Get("RemoteFiles")), formHandle, shift: true,
+                afterDrop: () => AppDriver.WaitAsync(() => done.IsSet, TimeSpan.FromSeconds(30), "the source is told the drop is done"));
+            Assert.AreEqual(Forms.DragDropEffects.Copy, told, "the source was told exactly Copy");
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the dropped copy");
+            Assert.IsTrue(File.Exists(dropped), "the source is still here");
+            form!.Invoke(() => form.Close());
+            Assert.IsTrue(done.Wait(TimeSpan.FromSeconds(5)), "the drag returned");
+        }
+        finally
+        {
+            await page.RunAsync($"rm -rf '{remote}'");
+        }
+    }
+
+    private static Point Center(AutomationElement element)
+    {
+        Rect rect = element.Current.BoundingRectangle;
+        return new Point(rect.Left + (rect.Width / 2), rect.Top + (rect.Height / 2));
     }
 
     [TestMethod]
@@ -895,6 +1240,8 @@ public sealed partial class AcceptanceTests
         Directory.CreateDirectory(Path.Combine(local, "sub"));
         File.WriteAllText(Path.Combine(local, "a.txt"), "a");
         File.WriteAllText(Path.Combine(local, "b.txt"), "b");
+        File.WriteAllText(Path.Combine(local, "c.txt"), "c");
+        File.WriteAllText(Path.Combine(local, "d.txt"), "d");
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("modern");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
@@ -918,6 +1265,23 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => IsSelected(app, "LocalFiles", "a.txt"), Short, "the row after the folder");
             Assert.IsTrue(IsSelected(app, "LocalFiles", "a.txt"), "the row after the folder");
             Assert.IsFalse(IsSelected(app, "LocalFiles", "sub\\"), "not the folder, and not the top of the list");
+
+            await app.ChordAsync(0x28, shift: true, until: () => IsSelected(app, "LocalFiles", "b.txt"));
+            await app.ChordAsync(0x28, shift: true, until: () => IsSelected(app, "LocalFiles", "c.txt"));
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "a.txt"), "a stays in the selection");
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "b.txt"), "b joins it");
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "c.txt"), "c joins it");
+            Assert.AreEqual(3, SelectedCount(app, "LocalFiles"), "a, b and c");
+
+            await app.ChordAsync(0x26, shift: true, until: () => !IsSelected(app, "LocalFiles", "c.txt"));
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "a.txt"), "a is still selected");
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "b.txt"), "b is still selected");
+            Assert.IsFalse(IsSelected(app, "LocalFiles", "c.txt"), "c left the selection");
+            Assert.AreEqual(2, SelectedCount(app, "LocalFiles"), "exactly a and b");
+
+            await app.KeyAsync(0x28); // VK_DOWN
+            await AppDriver.WaitAsync(() => SelectedCount(app, "LocalFiles") == 1, Short, "one row after Down");
+            Assert.AreEqual(1, SelectedCount(app, "LocalFiles"), "Down leaves exactly one row");
         }
         finally
         {
@@ -965,6 +1329,9 @@ public sealed partial class AcceptanceTests
 
     private static bool IsSelected(AppDriver app, string listId, string name) =>
         ((SelectionItemPattern)Row(app, listId, name).GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected;
+
+    private static int SelectedCount(AppDriver app, string listId) =>
+        ((SelectionPattern)app.Get(listId).GetCurrentPattern(SelectionPattern.Pattern)).Current.GetSelection().Length;
 
     private static bool HasFocus(AppDriver app, string listId, string name) =>
         Row(app, listId, name).Current.HasKeyboardFocus;

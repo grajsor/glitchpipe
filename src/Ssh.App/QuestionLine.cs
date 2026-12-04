@@ -10,6 +10,9 @@ public enum QuestionSource
     App,
 }
 
+/// <summary>One of a question's extra buttons, between its action and Cancel.</summary>
+public sealed record QuestionChoice(string Label, Action Run);
+
 /// <summary>One question the app wants answered, and what its answer runs.</summary>
 public sealed class Question
 {
@@ -18,6 +21,9 @@ public sealed class Question
 
     /// <summary>The action button's word: <c>Close</c>, <c>Paste</c>, <c>OK</c>.</summary>
     public required string Action { get; init; }
+
+    /// <summary>Extra buttons under the text, before Cancel; empty for most questions.</summary>
+    public IReadOnlyList<QuestionChoice> More { get; init; } = [];
 
     /// <summary>False for a notice: one action and no Cancel.</summary>
     public bool ShowCancel { get; init; } = true;
@@ -106,6 +112,33 @@ public sealed class QuestionLine
 
         Changed?.Invoke();
         return finished;
+    }
+
+    /// <summary>Removes a current or waiting question; runs no callback. True when it was there.</summary>
+    public bool Remove(Question question)
+    {
+        ArgumentNullException.ThrowIfNull(question);
+        if (ReferenceEquals(Current, question))
+        {
+            Current = _waiting.Count > 0 ? _waiting[0] : null;
+            if (_waiting.Count > 0)
+            {
+                _waiting.RemoveAt(0);
+            }
+
+            Changed?.Invoke();
+            return true;
+        }
+
+        int index = _waiting.IndexOf(question);
+        if (index < 0)
+        {
+            return false;
+        }
+
+        _waiting.RemoveAt(index);
+        Changed?.Invoke();
+        return true;
     }
 
     /// <summary>

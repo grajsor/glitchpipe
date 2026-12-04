@@ -23,6 +23,18 @@ public partial class FilePane : UserControl
     private bool _marking;
     private bool _opening;
     private bool _reloadAfter;
+    private Point? _dragStart;
+    private FileRow? _dragRow;
+    private FileRow[] _dragSelected = [];
+    private string _dragFolder = string.Empty;
+
+    public FileView? Owner { get; set; }
+
+    /// <summary>Rows dragged from another pane of this tab: source, target, entries, folder, move.</summary>
+    public event Action<FilePane, FilePane, IReadOnlyList<FileEntry>, string, bool>? RowsDropped;
+
+    /// <summary>Paths dropped from Explorer: the target pane and the paths.</summary>
+    public event Action<FilePane, IReadOnlyList<string>>? PathsDropped;
 
     public FilePane()
     {
@@ -32,6 +44,13 @@ public partial class FilePane : UserControl
     }
 
     public IFileSide Side { get; private set; } = null!;
+
+    /// <summary>This PC's names ignore case; the server's do not.</summary>
+    private StringComparison NameComparison =>
+        Side is LocalFiles ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    private StringComparer NameComparer =>
+        Side is LocalFiles ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     public string Folder { get; private set; } = string.Empty;
 
@@ -54,6 +73,9 @@ public partial class FilePane : UserControl
 
     /// <summary>The pane moved to another folder.</summary>
     public event Action? FolderChanged;
+
+    /// <summary>The row menu asked for a key; the tab runs it as if it were pressed.</summary>
+    public event Action<Key>? KeyRequested;
 
     public void Init(IFileSide side, bool local, string automationPrefix)
     {
@@ -124,6 +146,9 @@ public partial class FilePane : UserControl
 
     public void FocusList() => List.Focus();
 
+    /// <summary>Selects this name after the next reload (a rename or a new folder).</summary>
+    public void SelectAfterReload(string name) => _selectAfter = name;
+
     public async Task GoUpAsync()
     {
         if (Side.Parent(Folder) is not { } parent)
@@ -167,7 +192,7 @@ public partial class FilePane : UserControl
             if (_selectAfter is { } afterName)
             {
                 _selectAfter = null;
-                FileRow? after = _rows.FirstOrDefault(row => !row.IsUp && string.Equals(row.Entry.Name, afterName, StringComparison.OrdinalIgnoreCase));
+                FileRow? after = _rows.FirstOrDefault(row => !row.IsUp && string.Equals(row.Entry.Name, afterName, NameComparison));
                 if (after is not null)
                 {
                     List.SelectedItems.Add(after);
@@ -181,12 +206,12 @@ public partial class FilePane : UserControl
                     ? null
                     : _rows.FirstOrDefault(row => row.IsUp
                         ? cursorName == ".."
-                        : string.Equals(row.Entry.Name, cursorName, StringComparison.OrdinalIgnoreCase));
+                        : string.Equals(row.Entry.Name, cursorName, NameComparison));
             }
 
             if (!navigated)
             {
-                foreach (FileRow row in _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name, StringComparer.OrdinalIgnoreCase)))
+                foreach (FileRow row in _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name, NameComparer)))
                 {
                     if (!List.SelectedItems.Contains(row))
                     {
@@ -248,7 +273,7 @@ public partial class FilePane : UserControl
         try
         {
             List.SelectedItems.Clear();
-            foreach (FileRow row in _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name, StringComparer.OrdinalIgnoreCase)))
+            foreach (FileRow row in _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name, NameComparer)))
             {
                 List.SelectedItems.Add(row);
             }
@@ -339,6 +364,217 @@ public partial class FilePane : UserControl
         }
 
         Activated?.Invoke(this);
+    }
+
+    private void List_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        FileRow? row = RowAt(e.OriginalSource);
+        _dragRow = row is { IsUp: false } ? row : null;
+        _dragFolder = Folder;
+        _dragStart = _dragRow is not null && Keyboard.Modifiers == ModifierKeys.None ? e.GetPosition(List) : null;
+        _dragSelected = _dragRow is null
+            ? []
+            : List.SelectedItems.Contains(_dragRow)
+                ? [.. List.SelectedItems.OfType<FileRow>().Where(selected => !selected.IsUp)]
+                : [_dragRow];
+    }
+
+    private void List_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_dragStart is not { } start || _dragRow is null || e.LeftButton != MouseButtonState.Pressed || _dragSelected.Length == 0)
+        {
+            return;
+        }
+
+        Point now = e.GetPosition(List);
+        if (Math.Abs(now.X - start.X) <= SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(now.Y - start.Y) <= SystemParameters.MinimumVerticalDragDistance)
+        {
+            return;
+        }
+
+        _dragStart = null;
+        _syncing = true;
+        try
+        {
+            // A plain press collapses the selection to the pressed row; the drag
+            // takes the rows that were selected when it was pressed.
+            List.SelectedItems.Clear();
+            foreach (FileRow row in _dragSelected)
+            {
+                List.SelectedItems.Add(row);
+            }
+        }
+        finally
+        {
+            _syncing = false;
+        }
+
+        var drag = new FileDrag(this, _dragFolder, _dragSelected.Select(row => row.Entry).ToArray());
+        var data = new DataObject(FileDragFormat, drag.Folder);
+        _drag = drag;
+        try
+        {
+            _ = DragDrop.DoDragDrop(List, data, DragDropEffects.Copy | DragDropEffects.Move);
+        }
+        finally
+        {
+            _drag = null;
+        }
+
+        _dragRow = null;
+        _dragSelected = [];
+    }
+
+    private void List_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _dragStart = null;
+        _dragRow = null;
+        _dragSelected = [];
+    }
+
+    /// <summary>The format our own drag carries: the source folder, as a string.</summary>
+    private const string FileDragFormat = "shh-files";
+
+    /// <summary>The rows being dragged from this process, or null when the drag is not ours.</summary>
+    private static FileDrag? _drag;
+
+    private DragDropEffects EffectFor(DragEventArgs e)
+    {
+        if (_drag is { } drag && e.Data.GetDataPresent(FileDragFormat))
+        {
+            return Owner is not null && ReferenceEquals(drag.Source.Owner, Owner) && !ReferenceEquals(drag.Source, this)
+                ? (e.KeyStates & DragDropKeyStates.ShiftKey) != 0 ? DragDropEffects.Move : DragDropEffects.Copy
+                : DragDropEffects.None;
+        }
+
+        return Side is RemoteFiles && e.Data.GetDataPresent(DataFormats.FileDrop)
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
+    }
+
+    private void List_DragOver(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        e.Effects = EffectFor(e);
+    }
+
+    private void List_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        e.Effects = EffectFor(e);
+        if (e.Effects == DragDropEffects.None)
+        {
+            return;
+        }
+
+        if (_drag is { } drag)
+        {
+            RowsDropped?.Invoke(drag.Source, this, drag.Entries, drag.Folder, e.Effects == DragDropEffects.Move);
+            return;
+        }
+
+        if (Side is RemoteFiles && e.Data.GetDataPresent(DataFormats.FileDrop) &&
+            e.Data.GetData(DataFormats.FileDrop) is string[] paths)
+        {
+            PathsDropped?.Invoke(this, paths);
+        }
+    }
+
+    private sealed record FileDrag(FilePane Source, string Folder, IReadOnlyList<FileEntry> Entries);
+
+    private void List_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        Activated?.Invoke(this);
+        if (RowAt(e.OriginalSource) is not { } row)
+        {
+            if (!InHeaderOrScrollBar(e.OriginalSource))
+            {
+                List.SelectedItems.Clear();
+            }
+
+            return;
+        }
+
+        if (!List.SelectedItems.Contains(row))
+        {
+            List.SelectedItems.Clear();
+            List.SelectedItems.Add(row);
+        }
+
+        _cursor = row;
+    }
+
+    /// <summary>A right press on a heading or the scroll bar is not a press on the empty list.</summary>
+    private static bool InHeaderOrScrollBar(object source)
+    {
+        DependencyObject? element = source as DependencyObject;
+        while (element is Visual or System.Windows.Media.Media3D.Visual3D)
+        {
+            if (element is GridViewColumnHeader or System.Windows.Controls.Primitives.ScrollBar)
+            {
+                return true;
+            }
+
+            if (element is ListView)
+            {
+                return false;
+            }
+
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return false;
+    }
+
+    private void RowMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        Activated?.Invoke(this);
+        if (sender is not ContextMenu menu)
+        {
+            return;
+        }
+
+        bool drives = Side is LocalFiles && Folder.Length == 0;
+        bool selected = !drives && Selected.Count > 0;
+        bool one = !drives && Selected.Count == 1;
+        foreach (object entry in menu.Items)
+        {
+            if (entry is MenuItem item)
+            {
+                item.IsEnabled = item.Header switch
+                {
+                    "Copy" or "Move" or "Delete" => selected,
+                    "Rename" => one,
+                    "New Folder" => !drives,
+                    _ => item.IsEnabled,
+                };
+            }
+        }
+    }
+
+    private void RowMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string tag } ||
+            tag.Length != 2 || tag[0] != 'F' ||
+            !int.TryParse(tag[1..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int number))
+        {
+            return;
+        }
+
+        Key key = number switch
+        {
+            2 => Key.F2,
+            5 => Key.F5,
+            6 => Key.F6,
+            7 => Key.F7,
+            8 => Key.F8,
+            _ => Key.None,
+        };
+        if (key != Key.None)
+        {
+            KeyRequested?.Invoke(key);
+        }
     }
 
     private FileRow? RowAt(object source) =>

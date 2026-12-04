@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
 
@@ -66,5 +67,74 @@ public sealed class LocalFilesTests
         IReadOnlyList<FileEntry> entries = files.ListAsync(_directory).GetAwaiter().GetResult();
         Assert.AreEqual(FileKind.Link, entries.Single(entry => entry.Name == "link").Kind, "the junction");
         Assert.AreEqual(FileKind.Folder, entries.Single(entry => entry.Name == "target").Kind, "the folder beside it");
+    }
+
+    [TestMethod]
+    public async Task A_deleted_file_is_in_the_recycle_bin()
+    {
+        string file = Path.Combine(_directory, "recycled.txt");
+        File.WriteAllText(file, "bye");
+        string? recycled = null;
+        try
+        {
+            Assert.IsNull(await RecycleBin.SendAsync(file, IntPtr.Zero), "the Recycle Bin took it");
+            Assert.IsFalse(File.Exists(file), "the file is gone from the folder");
+
+            var found = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    Type? shellType = Type.GetTypeFromProgID("Shell.Application");
+                    if (shellType is null)
+                    {
+                        found.SetResult(null);
+                        return;
+                    }
+
+                    dynamic shell = Activator.CreateInstance(shellType)!;
+                    dynamic bin = shell.Namespace(10);
+                    dynamic items = bin.Items();
+                    for (int i = 0; i < items.Count; i++)
+                    {
+                        dynamic item = items.Item(i);
+                        string from = (string)item.ExtendedProperty("System.Recycle.DeletedFrom");
+                        if (string.Equals(from.TrimEnd('\\'), _directory.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                        {
+                            found.SetResult((string)item.Path);
+                            return;
+                        }
+                    }
+
+                    found.SetResult(null);
+                }
+                catch (Exception ex)
+                {
+                    found.SetException(ex);
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            recycled = await found.Task;
+            Assert.IsNotNull(recycled, "the Recycle Bin has the file");
+        }
+        finally
+        {
+            if (recycled is { } path)
+            {
+                string folder = Path.GetDirectoryName(path)!;
+                string name = Path.GetFileName(path);
+                File.Delete(path);
+                if (name.StartsWith("$R", StringComparison.Ordinal))
+                {
+                    string icon = Path.Combine(folder, "$I" + name[2..]);
+                    if (File.Exists(icon))
+                    {
+                        File.Delete(icon);
+                    }
+                }
+            }
+        }
     }
 }

@@ -3,8 +3,10 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Renci.SshNet.Common;
 
 namespace Ssh.App;
 
@@ -21,7 +23,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private CopyQueue? _queue;
     private RemoteFiles? _queueFiles;
     private bool _copying;
-    private bool _isActive;
+    private FileWork _work = FileWork.Copy;
+    private int _asks;
+    private TaskCompletionSource _active = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private volatile bool _isActive;
     private bool _consoleHadFocus;
     private bool _disposed;
     private bool _terminalClosed;
@@ -29,6 +34,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private DateTime _retryAfter;
     private FilesState _lastState = FilesState.Connected;
     private string _pillQuestion = string.Empty;
+    private bool _naming;
+    private NameMode _nameMode;
+    private FilePane? _namePane;
+    private string _nameFolder = string.Empty;
+    private FileEntry? _nameEntry;
+
+    private enum NameMode
+    {
+        Rename,
+        NewFolder,
+    }
 
     public FileView(SessionView terminal, RemoteFiles files)
     {
@@ -37,20 +53,33 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _files = files;
         LocalPane.Init(new LocalFiles(), local: true, "Local");
         RemotePane.Init(files, local: false, "Remote");
+        LocalPane.Owner = this;
+        RemotePane.Owner = this;
+        LocalPane.RowsDropped += DropRows;
+        RemotePane.RowsDropped += DropRows;
+        LocalPane.PathsDropped += DropPaths;
+        RemotePane.PathsDropped += DropPaths;
         LocalPane.SelectionChanged += _ => OnPaneChanged(LocalPane);
         RemotePane.SelectionChanged += _ => OnPaneChanged(RemotePane);
         LocalPane.Activated += OnPaneActivated;
         RemotePane.Activated += OnPaneActivated;
+        LocalPane.KeyRequested += RunKey;
+        RemotePane.KeyRequested += RunKey;
         RemotePane.FolderChanged += UpdatePrompt;
         Console.Init(this, StopCopies);
         Console.Focused += () => _consoleHadFocus = true;
         Console.PaneRequested += () => _activePane?.FocusList();
-        Console.CopyRequested += CopySelection;
+        Console.PaneKey += RunKey;
         LocalPane.Failed += message => ShowStatus(message, "Bad");
         RemotePane.Failed += message => ShowStatus(message, "Bad");
         PreviewKeyDown += OnPreviewKeyDown;
-        CopyButton.IsEnabled = true;
-        CopyButton.Click += (_, _) => CopySelection();
+        RenameButton.Click += (_, _) => RunKey(Key.F2);
+        CopyButton.Click += (_, _) => RunKey(Key.F5);
+        MoveButton.Click += (_, _) => RunKey(Key.F6);
+        NewFolderButton.Click += (_, _) => RunKey(Key.F7);
+        DeleteButton.Click += (_, _) => RunKey(Key.F8);
+        NameField.KeyDown += NameField_KeyDown;
+        NameField.LostKeyboardFocus += NameField_LostKeyboardFocus;
         StopButton.Click += (_, _) => StopOrClear();
         _activePane = RemotePane;
         _watch.Tick += async (_, _) => await WatchAsync().ConfigureAwait(true);
@@ -85,6 +114,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
 
             _isActive = value;
+            if (value)
+            {
+                _active.TrySetResult();
+            }
+            else
+            {
+                _active = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsActive)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
         }
@@ -106,13 +144,27 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public bool ShowsActivityMark => false;
 
-    public bool HasBadge => _copying;
+    public bool HasBadge => _copying || _asks > 0;
 
-    public string BadgeText => "copying";
+    public string BadgeText => _asks > 0
+        ? "asks"
+        : _work switch
+        {
+            FileWork.Move => "moving",
+            FileWork.Delete => "deleting",
+            _ => "copying",
+        };
 
     public Brush BadgeBrush => _copying ? (Brush)(TryFindResource("Acc") ?? Brushes.Gray) : Brushes.Gray;
 
-    public string? CloseQuestion => _copying ? $"stop the copy and close {TabTitle}?" : null;
+    public string? CloseQuestion => _copying
+        ? _work switch
+        {
+            FileWork.Move => $"stop the move and close {TabTitle}?",
+            FileWork.Delete => $"stop deleting and close {TabTitle}?",
+            _ => $"stop the copy and close {TabTitle}?",
+        }
+        : null;
 
     public bool IsCopying => _copying;
 
@@ -130,6 +182,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     Task<CopyReport> IFileDesk.CopyAsync(IReadOnlyList<CopyItem> items) => OnUiAsync(() =>
     {
+        if (_queue?.IsRunning != true)
+        {
+            _work = FileWork.Copy;
+        }
+
         _copying = true;
         RaiseCopyState();
         return Queue().Add(items);
@@ -219,7 +276,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 _ = Task.Run(() => old.CloseAsync());
             }
 
-            _queue = new CopyQueue(new LocalFiles(), _files);
+            _queue = new CopyQueue(new LocalFiles(), _files)
+            {
+                Owner = new WindowInteropHelper(Window.GetWindow(this)).Handle,
+                AskExisting = AskExistingAsync,
+            };
             _queueFiles = _files;
             _queue.Progressed += progress => Dispatcher.InvokeAsync(() => OnProgress(progress));
             _queue.Finished += report => Dispatcher.InvokeAsync(() => OnFinished(report));
@@ -228,24 +289,29 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         return _queue;
     }
 
-    /// <summary>F5: the active pane's selection to the other pane's folder (PLAN.md 7.1).</summary>
-    private void CopySelection()
+    /// <summary>F5 or F6: the active pane's selection to the other pane's folder (PLAN.md 7.1).</summary>
+    private void CopySelection(FileWork work)
     {
         FilePane from = _activePane;
         FilePane to = ReferenceEquals(from, LocalPane) ? RemotePane : LocalPane;
+        StartCopy(from, to, from.Folder, from.Selected, work);
+    }
+
+    private void StartCopy(FilePane from, FilePane to, string folder, IReadOnlyList<FileEntry> selected, FileWork work)
+    {
+        bool move = work == FileWork.Move;
         if (from.Side is LocalFiles && from.Folder.Length == 0)
         {
-            ShowStatus("a drive cannot be copied", "Warn");
+            ShowStatus(move ? "a drive cannot be moved" : "a drive cannot be copied", "Warn");
             return;
         }
 
         if (to.Side is LocalFiles && to.Folder.Length == 0)
         {
-            ShowStatus("the drives cannot take a copy", "Warn");
+            ShowStatus(move ? "the drives cannot take a move" : "the drives cannot take a copy", "Warn");
             return;
         }
 
-        IReadOnlyList<FileEntry> selected = from.Selected;
         if (selected.Count == 0)
         {
             ShowStatus("nothing selected", "Warn");
@@ -253,20 +319,239 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         CopyDirection direction = from.Side is LocalFiles ? CopyDirection.ToServer : CopyDirection.ToHere;
-        var items = selected.Select(entry => new CopyItem(direction, from.Folder, entry, to.Folder)).ToList();
+        var items = selected.Select(entry => new CopyItem(direction, folder, entry, to.Folder, Work: work, Ask: true)).ToList();
+        StartItems(items, selected.Count, work);
+    }
+
+    private void StartItems(List<CopyItem> items, int count, FileWork work)
+    {
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        _work = work;
         _copying = true;
         RaiseCopyState();
         ProgressRow.Visibility = Visibility.Visible;
         StopButton.Visibility = Visibility.Visible;
         ProgressText.ToolTip = null;
-        ProgressText.Text = $"copying {selected.Count}…";
+        ProgressText.Text = $"{(work == FileWork.Move ? "moving" : "copying")} {count}…";
         _ = Queue().Add(items);
+    }
+
+    private void DropRows(FilePane source, FilePane target, IReadOnlyList<FileEntry> entries, string folder, bool move)
+    {
+        if (!ReferenceEquals(source.Owner, target.Owner) || ReferenceEquals(source, target))
+        {
+            return;
+        }
+
+        Dispatcher.BeginInvoke(() => StartCopy(source, target, folder, entries, move ? FileWork.Move : FileWork.Copy));
+    }
+
+    private void DropPaths(FilePane target, IReadOnlyList<string> paths)
+    {
+        if (!ReferenceEquals(target, RemotePane))
+        {
+            return;
+        }
+
+        Dispatcher.BeginInvoke(() =>
+        {
+            var items = new List<CopyItem>();
+            foreach (string path in paths)
+            {
+                if (string.Equals(Path.GetPathRoot(path), path, StringComparison.OrdinalIgnoreCase))
+                {
+                    ShowStatus("a drive cannot be copied", "Warn");
+                    continue;
+                }
+
+                if (LocalFiles.Entry(path) is { } entry)
+                {
+                    items.Add(new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(path) ?? string.Empty, entry, target.Folder, Work: FileWork.Copy, Ask: true));
+                }
+            }
+
+            StartItems(items, items.Count, FileWork.Copy);
+        });
+    }
+
+    private void BeginDelete()
+    {
+        FilePane pane = _activePane;
+        if (pane.Side is LocalFiles && pane.Folder.Length == 0)
+        {
+            ShowStatus("a drive cannot be deleted", "Warn");
+            return;
+        }
+
+        IReadOnlyList<FileEntry> selected = pane.Selected;
+        if (selected.Count == 0)
+        {
+            ShowStatus("nothing selected", "Warn");
+            return;
+        }
+
+        string folder = pane.Folder;
+        string host = pane.Side is RemoteFiles remote ? remote.Name : string.Empty;
+        string question = DeleteQuestion(pane, selected, host);
+        if (Window.GetWindow(this) is MainWindow window)
+        {
+            window.Ask(question, "Delete", () => ConfirmDelete(pane, folder, selected), near: this);
+        }
+    }
+
+    private static string DeleteQuestion(FilePane pane, IReadOnlyList<FileEntry> selected, string host)
+    {
+        if (pane.Side is LocalFiles)
+        {
+            return selected.Count == 1
+                ? $"move {FileWords.Visible(selected[0].Name)} to the Recycle Bin?"
+                : $"move {selected.Count} selected to the Recycle Bin?";
+        }
+
+        if (selected.Count > 1)
+        {
+            return $"delete {selected.Count} selected from {host}, folders with everything in them? it cannot be undone";
+        }
+
+        FileEntry entry = selected[0];
+        string name = FileWords.Visible(entry.Name);
+        return entry.Kind == FileKind.Folder
+            ? $"delete {name} and everything in it from {host}? it cannot be undone"
+            : $"delete {name} from {host}? it cannot be undone";
+    }
+
+    private void ConfirmDelete(FilePane pane, string folder, IReadOnlyList<FileEntry> selected)
+    {
+        string[] before = selected.Select(entry => entry.Name).OrderBy(name => name, StringComparer.Ordinal).ToArray();
+        string[] now = pane.Selected.Select(entry => entry.Name).OrderBy(name => name, StringComparer.Ordinal).ToArray();
+        if (!string.Equals(pane.Folder, folder, StringComparison.Ordinal) || !before.SequenceEqual(now, StringComparer.Ordinal))
+        {
+            ShowStatus("the selection changed · nothing deleted", "Warn");
+            return;
+        }
+
+        CopyDirection direction = pane.Side is LocalFiles ? CopyDirection.ToServer : CopyDirection.ToHere;
+        var items = selected.Select(entry => new CopyItem(direction, folder, entry, string.Empty, Work: FileWork.Delete)).ToList();
+        _work = FileWork.Delete;
+        _copying = true;
+        RaiseCopyState();
+        ProgressRow.Visibility = Visibility.Visible;
+        StopButton.Visibility = Visibility.Visible;
+        ProgressText.ToolTip = null;
+        ProgressText.Text = $"deleting {selected.Count}…";
+        _ = Queue().Add(items);
+    }
+
+    private async Task<ExistingAnswer> AskExistingAsync(ExistingFile existing, CancellationToken token)
+    {
+        if (token.IsCancellationRequested)
+        {
+            return ExistingAnswer.Stop;
+        }
+
+        if (!IsActive)
+        {
+            SetAsks(true);
+            try
+            {
+                await WaitActiveAsync(token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return ExistingAnswer.Stop;
+            }
+            finally
+            {
+                SetAsks(false);
+            }
+        }
+
+        if (token.IsCancellationRequested)
+        {
+            return ExistingAnswer.Stop;
+        }
+
+        var answer = new TaskCompletionSource<ExistingAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var question = new Question
+        {
+            Text = $"{FileWords.Visible(existing.Name)} is already in {FileWords.Visible(existing.Folder)}\n" +
+                $"there: {FileText.Size(existing.SizeThere)} · {existing.ChangedThere.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}\n" +
+                $"new: {FileText.Size(existing.Size)} · {existing.Changed.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}",
+            Action = "Overwrite",
+            Tab = this,
+            Source = QuestionSource.App,
+            OnYes = () => answer.TrySetResult(ExistingAnswer.Overwrite),
+            OnCancel = () => answer.TrySetResult(ExistingAnswer.Stop),
+            More =
+            [
+                new QuestionChoice("Skip", () => answer.TrySetResult(ExistingAnswer.Skip)),
+                new QuestionChoice("Overwrite All", () => answer.TrySetResult(ExistingAnswer.OverwriteAll)),
+                new QuestionChoice("Skip All", () => answer.TrySetResult(ExistingAnswer.SkipAll)),
+            ],
+        };
+        MainWindow? window = null;
+        bool added = false;
+        await Dispatcher.InvokeAsync(() =>
+        {
+            window = Window.GetWindow(this) as MainWindow;
+            if (window is not null)
+            {
+                added = window.Ask(question);
+            }
+        });
+        if (!added)
+        {
+            answer.TrySetResult(ExistingAnswer.Stop);
+            return await answer.Task.ConfigureAwait(false);
+        }
+
+        using CancellationTokenRegistration registration = token.Register(() =>
+        {
+            if (window is not null)
+            {
+                window.Dispatcher.Invoke(() => window.RemoveQuestion(question));
+            }
+
+            answer.TrySetResult(ExistingAnswer.Stop);
+        });
+        return await answer.Task.ConfigureAwait(false);
+    }
+
+    private void SetAsks(bool on) => Dispatcher.Invoke(() =>
+    {
+        _asks = Math.Max(0, _asks + (on ? 1 : -1));
+        RaiseCopyState();
+    });
+
+    private async Task WaitActiveAsync(CancellationToken token)
+    {
+        while (!IsActive)
+        {
+            Task active = _active.Task;
+            await active.WaitAsync(token).ConfigureAwait(false);
+        }
     }
 
     private void OnProgress(CopyProgress progress)
     {
+        if (_work != progress.Work)
+        {
+            _work = progress.Work;
+            RaiseCopyState();
+        }
+
         ProgressRow.Visibility = Visibility.Visible;
         StopButton.Visibility = Visibility.Visible;
+        if (progress.Work == FileWork.Delete)
+        {
+            ProgressText.Text = $"deleting {progress.Name}";
+            return;
+        }
+
         string percent = progress.Total > 0
             ? $"{(progress.Done * 100 / progress.Total).ToString(System.Globalization.CultureInfo.InvariantCulture)} %"
             : string.Empty;
@@ -463,8 +748,180 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         StatusLine.Foreground = (Brush)(TryFindResource(brush) ?? Brushes.Gray);
     }
 
+    /// <summary>The one place the key row, the keyboard, the command line and (Task 5) the menu call.</summary>
+    public void RunKey(Key key)
+    {
+        if (_naming)
+        {
+            return;
+        }
+
+        switch (key)
+        {
+            case Key.F2:
+                BeginName(NameMode.Rename);
+                return;
+            case Key.F5:
+                CopySelection(FileWork.Copy);
+                return;
+            case Key.F6:
+                CopySelection(FileWork.Move);
+                return;
+            case Key.F7:
+                BeginName(NameMode.NewFolder);
+                return;
+            case Key.F8:
+                BeginDelete();
+                return;
+        }
+    }
+
+    private void BeginName(NameMode mode)
+    {
+        FilePane pane = _activePane;
+        if (pane.Side is LocalFiles && pane.Folder.Length == 0)
+        {
+            ShowStatus(mode == NameMode.Rename ? "a drive cannot be renamed" : "the drives cannot take a folder", "Warn");
+            return;
+        }
+
+        FileEntry? entry = null;
+        if (mode == NameMode.Rename)
+        {
+            IReadOnlyList<FileEntry> selected = pane.Selected;
+            if (selected.Count != 1)
+            {
+                ShowStatus("select one file to rename", "Warn");
+                return;
+            }
+
+            entry = selected[0];
+            if (pane.Side is LocalFiles && FileNames.WindowsProblem(entry.Name) is { } oldProblem)
+            {
+                ShowStatus($"{FileWords.Visible(entry.Name)}: {oldProblem}", "Bad");
+                return;
+            }
+        }
+
+        _nameMode = mode;
+        _namePane = pane;
+        _nameFolder = pane.Folder;
+        _nameEntry = entry;
+        _naming = true;
+        KeyRow.Visibility = Visibility.Collapsed;
+        NameRow.Visibility = Visibility.Visible;
+        if (mode == NameMode.Rename)
+        {
+            string name = entry!.Name;
+            NameLabel.Text = $"rename {FileWords.Visible(name)} to";
+            NameField.Text = name;
+            int dot = name.LastIndexOf('.');
+            if (entry.Kind == FileKind.Folder || dot <= 0)
+            {
+                NameField.SelectAll();
+            }
+            else
+            {
+                NameField.Select(0, dot);
+            }
+        }
+        else
+        {
+            NameLabel.Text = $"new folder in {FileWords.Visible(pane.Folder)}";
+            NameField.Text = string.Empty;
+        }
+
+        NameField.Focus();
+    }
+
+    private async Task CommitNameAsync()
+    {
+        if (!_naming)
+        {
+            return;
+        }
+
+        FilePane pane = _namePane!;
+        string folder = _nameFolder;
+        string newName = NameField.Text;
+        NameMode mode = _nameMode;
+        FileEntry? entry = _nameEntry;
+        _naming = false;
+        NameRow.Visibility = Visibility.Collapsed;
+        KeyRow.Visibility = Visibility.Visible;
+        try
+        {
+            if (mode == NameMode.Rename)
+            {
+                await pane.Side.RenameAsync(folder, entry!.Name, newName).ConfigureAwait(true);
+            }
+            else
+            {
+                await pane.Side.MakeFolderAsync(folder, newName).ConfigureAwait(true);
+            }
+
+            pane.SelectAfterReload(newName);
+            await pane.ReloadAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or ObjectDisposedException or InvalidOperationException)
+        {
+            ShowStatus($"{FileWords.Visible(newName)}: {OneLine(ex.Message)}", "Bad");
+        }
+        finally
+        {
+            pane.FocusList();
+        }
+    }
+
+    private void CancelName()
+    {
+        if (!_naming)
+        {
+            return;
+        }
+
+        _naming = false;
+        NameRow.Visibility = Visibility.Collapsed;
+        KeyRow.Visibility = Visibility.Visible;
+        _namePane?.FocusList();
+    }
+
+    private void NameField_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            _ = CommitNameAsync();
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CancelName();
+        }
+    }
+
+    private void NameField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (_naming)
+        {
+            CancelName();
+        }
+    }
+
+    private static string OneLine(string message)
+    {
+        string line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return line.Length == 0 ? "it did not work" : line;
+    }
+
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (_naming)
+        {
+            // The name field owns the keyboard: Escape cancels the name, not a copy.
+            return;
+        }
+
         bool inConsole = Console.IsKeyboardFocusWithin;
         if (e.Key == Key.Up && Keyboard.Modifiers == ModifierKeys.Control)
         {
@@ -480,10 +937,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (e.Key == Key.F5)
+        if (e.Key is Key.F2 or Key.F5 or Key.F6 or Key.F7 or Key.F8)
         {
             e.Handled = true;
-            CopySelection();
+            RunKey(e.Key);
             return;
         }
 

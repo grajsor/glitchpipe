@@ -32,6 +32,12 @@
                       Background="Transparent"
                       BorderThickness="0"
                       SelectionMode="Extended"
+                      AllowDrop="True"
+                      PreviewMouseLeftButtonDown="List_PreviewMouseLeftButtonDown"
+                      PreviewMouseMove="List_PreviewMouseMove"
+                      MouseLeftButtonUp="List_MouseLeftButtonUp"
+                      DragOver="List_DragOver"
+                      Drop="List_Drop"
                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                       TextSearch.TextPath="Entry.Name"
                       SelectionChanged="List_SelectionChanged"
@@ -39,7 +45,18 @@
                       PreviewGotKeyboardFocus="List_PreviewGotKeyboardFocus"
                       PreviewKeyDown="List_PreviewKeyDown"
                       PreviewMouseDown="List_PreviewMouseDown"
+                      PreviewMouseRightButtonDown="List_PreviewMouseRightButtonDown"
                       SizeChanged="List_SizeChanged">
+                <ListView.ContextMenu>
+                    <ContextMenu x:Name="RowMenu" Opened="RowMenu_Opened">
+                        <MenuItem x:Name="RowMenuCopy" Header="Copy" InputGestureText="F5" Tag="F5" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuMove" Header="Move" InputGestureText="F6" Tag="F6" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuRename" Header="Rename" InputGestureText="F2" Tag="F2" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuDelete" Header="Delete" InputGestureText="F8" Tag="F8" Click="RowMenu_Click" />
+                        <Separator />
+                        <MenuItem x:Name="RowMenuNewFolder" Header="New Folder" InputGestureText="F7" Tag="F7" Click="RowMenu_Click" />
+                    </ContextMenu>
+                </ListView.ContextMenu>
                 <ListView.ItemContainerStyle>
                     <Style TargetType="ListViewItem" BasedOn="{StaticResource FileRow}">
                         <Setter Property="automation:AutomationProperties.Name" Value="{Binding Display}" />

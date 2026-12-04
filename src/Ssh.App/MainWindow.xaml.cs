@@ -912,7 +912,7 @@ public partial class MainWindow : Window
     /// it. A question the user caused opens at once; the one on screen waits
     /// in line rather than being replaced.
     /// </summary>
-    public void Ask(string question, string yes, Action onYes, Action? onCancel = null, IAppTab? near = null, QuestionSource source = QuestionSource.User) =>
+    public bool Ask(string question, string yes, Action onYes, Action? onCancel = null, IAppTab? near = null, QuestionSource source = QuestionSource.User) =>
         Enqueue(new Question
         {
             Text = question,
@@ -922,6 +922,20 @@ public partial class MainWindow : Window
             Tab = near,
             Source = source,
         });
+
+    /// <summary>Adds a fully built question; false when the same tab and text is already asked.</summary>
+    public bool Ask(Question question) => Enqueue(question);
+
+    /// <summary>Removes a current or waiting question; the next one opens. Runs no callback.</summary>
+    public void RemoveQuestion(Question question)
+    {
+        bool onScreen = QuestionPopup.IsOpen && ReferenceEquals(_shownQuestion, question);
+        _questions.Remove(question);
+        if (onScreen)
+        {
+            RestoreAskFocus(Keyboard.FocusedElement);
+        }
+    }
 
     /// <summary>A notice has one action; Escape dismisses it without running the action.</summary>
     public void AskNotice(string question, string action, Action onAction, IAppTab? near = null) =>
@@ -940,14 +954,14 @@ public partial class MainWindow : Window
     /// line was empty, so answering the last one gives the keyboard back where
     /// it was before the first question.
     /// </summary>
-    private void Enqueue(Question question)
+    private bool Enqueue(Question question)
     {
         if (_questions.Current is null)
         {
             _focusBeforeAsk = Keyboard.FocusedElement;
         }
 
-        _questions.Add(question);
+        return _questions.Add(question);
     }
 
     /// <summary>
@@ -987,6 +1001,43 @@ public partial class MainWindow : Window
         ConfirmCancelButton.Visibility = current.ShowCancel ? Visibility.Visible : Visibility.Collapsed;
         ConfirmYesButton.IsDefault = !current.ShowCancel;
         ConfirmCancelButton.IsDefault = current.ShowCancel;
+        MoreRow.Children.Clear();
+        QuestionRow.Children.Clear();
+        QuestionRow.Children.Add(ConfirmText);
+        if (current.More.Count == 0)
+        {
+            // As before: the action and Cancel stand beside the text.
+            ConfirmYesButton.Margin = new Thickness(8, 0, 0, 0);
+            ConfirmCancelButton.Margin = new Thickness(8, 0, 0, 0);
+            QuestionRow.Children.Add(ConfirmYesButton);
+            QuestionRow.Children.Add(ConfirmCancelButton);
+            MoreRow.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            // All the buttons share one row under the text, left-aligned.
+            ConfirmYesButton.Margin = new Thickness(0);
+            ConfirmCancelButton.Margin = new Thickness(8, 0, 0, 0);
+            MoreRow.Children.Add(ConfirmYesButton);
+            for (int i = 0; i < current.More.Count; i++)
+            {
+                QuestionChoice choice = current.More[i];
+                var button = new Button
+                {
+                    Content = choice.Label,
+                    Style = (Style)FindResource("Button.Small"),
+                    Margin = new Thickness(8, 0, 0, 0),
+                    Tag = choice,
+                };
+                AutomationProperties.SetAutomationId(button, $"ConfirmMore{i + 1}");
+                button.Click += ConfirmMore_Click;
+                MoreRow.Children.Add(button);
+            }
+
+            MoreRow.Children.Add(ConfirmCancelButton);
+            MoreRow.Visibility = Visibility.Visible;
+        }
+
         QuestionPopup.IsOpen = true;
         BringQuestionCardToTop(); // at once: WPF opens a popup above every app
         _confirmShownAt = Environment.TickCount64;
@@ -1070,7 +1121,7 @@ public partial class MainWindow : Window
         double windowWidth = Root.ActualWidth;
         double maximum = windowWidth - 10 - card.ActualWidth;
         double left;
-        if (current.Tab is SessionView view &&
+        if (current.Tab is IAppTab view &&
             TabInfos.FirstOrDefault(info => ReferenceEquals(info.View, view)) is { } info &&
             TabStrip.ItemContainerGenerator.ContainerFromItem(info) is FrameworkElement pill)
         {
@@ -1158,6 +1209,20 @@ public partial class MainWindow : Window
 
         _questions.Finish();
         answered.OnYes?.Invoke();
+
+        RestoreAskFocus(Keyboard.FocusedElement);
+    }
+
+    private void ConfirmMore_Click(object sender, RoutedEventArgs e)
+    {
+        Question? answered = _questions.Current;
+        if (answered is null || sender is not Button { Tag: QuestionChoice choice })
+        {
+            return;
+        }
+
+        _questions.Finish();
+        choice.Run();
 
         RestoreAskFocus(Keyboard.FocusedElement);
     }
@@ -1964,7 +2029,8 @@ public partial class MainWindow : Window
     private void Window_StateChanged(object? sender, EventArgs e)
     {
         bool maximized = WindowState == WindowState.Maximized;
-        Root.Margin = maximized ? new Thickness(8) : new Thickness(0);
+        double border = System.Windows.Shell.WindowChrome.GetWindowChrome(this)?.ResizeBorderThickness.Left ?? 6;
+        Root.Margin = maximized ? new Thickness(border) : new Thickness(0);
         MaximizeGlyph.Data = Geometry.Parse(maximized ? RestoreGlyphData : MaximizeGlyphData);
         string name = maximized ? "Restore" : "Maximize";
         AutomationProperties.SetName(MaximizeButton, name);
@@ -2024,5 +2090,85 @@ public partial class MainWindow : Window
         {
             tab.DisposeSession();
         }
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        if (PresentationSource.FromVisual(this) is HwndSource source)
+        {
+            source.AddHook(WindowProc);
+        }
+    }
+
+    private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        _ = wParam;
+        if (msg == WmGetMinMaxInfo && lParam != IntPtr.Zero)
+        {
+            IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+            if (monitor != IntPtr.Zero)
+            {
+                var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+                if (GetMonitorInfo(monitor, ref info))
+                {
+                    MinMaxInfo mmi = Marshal.PtrToStructure<MinMaxInfo>(lParam);
+                    double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+                    double chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(this)?.ResizeBorderThickness.Left ?? 6;
+                    int border = (int)Math.Round(chrome * scale);
+                    mmi.MaxPosition.X = info.Work.Left - info.Monitor.Left - border;
+                    mmi.MaxPosition.Y = info.Work.Top - info.Monitor.Top - border;
+                    mmi.MaxSize.X = info.Work.Right - info.Work.Left + (border * 2);
+                    mmi.MaxSize.Y = info.Work.Bottom - info.Work.Top + (border * 2);
+                    Marshal.StructureToPtr(mmi, lParam, false);
+                }
+            }
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private const int WmGetMinMaxInfo = 0x0024;
+    private const uint MonitorDefaultToNearest = 2;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MinMaxInfo
+    {
+        public NativePoint Reserved;
+        public NativePoint MaxSize;
+        public NativePoint MaxPosition;
+        public NativePoint MinTrackSize;
+        public NativePoint MaxTrackSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public int Flags;
     }
 }

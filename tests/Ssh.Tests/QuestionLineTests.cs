@@ -107,6 +107,19 @@ public sealed class QuestionLineTests
         Assert.AreSame(c, removed[1]);
         Assert.AreSame(b, line.Current);
         AssertWaiting(line);
+
+        var removeLine = new QuestionLine();
+        var x = Question("x");
+        var y = Question("y", QuestionSource.App);
+        _ = removeLine.Add(x);
+        _ = removeLine.Add(y);
+
+        Assert.IsTrue(removeLine.Remove(x), "the current one");
+        Assert.AreSame(y, removeLine.Current, "the next opens");
+        AssertWaiting(removeLine);
+        Assert.IsFalse(removeLine.Remove(x), "an unknown question");
+        Assert.IsTrue(removeLine.Remove(y), "the last one");
+        Assert.IsNull(removeLine.Current);
     }
 
     [TestMethod]

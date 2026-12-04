@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 249 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 265, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 252 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 268, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -164,6 +164,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The session form is on one grid: every value, checkbox and note starts at the value edge, except the inline `if empty` after the user field; fields are one of three widths by what they hold (number 72, choice 200, name 336); the value column is 500, and host with port, font with size, key with `Browse…` and the forwards list end there; `if empty` shares the user field's row, right of it; no form field runs under the form's scroll bar, at 1100 × 900 and at 900 × 520; no label is clipped, also with a wider interface font (Courier New); a 60-character jump host keeps its width; the form fits 900 × 520 without sideways scrolling and with Connect in view | `The_ssh_form_lines_up`, `User_and_if_empty_share_a_row`, `The_form_fields_stay_left_of_the_scroll_bar`, `Labels_fit_with_a_wider_interface_font`, `A_long_jump_host_keeps_its_width`, `The_form_fits_the_smallest_window` |
 | The connection form is a modal dialog over the window: as wide as the form grid, its scroll bar's gutter and its padding (about 695) and centred, titled like the form, with Connect/Save/Save & Connect/Cancel pinned; the main window does not take input while it is open; it follows the window's move and resize and closes with Escape, Cancel or × | `LayoutTests.The_form_is_a_dialog_over_the_window`, `The_dialog_follows_the_window`, `Closing_the_window_closes_the_dialog` |
 | The dialog centres over the owner's real window rectangle, including a maximized owner, and the title is shown once (the form's own heading is hidden in the dialog) | `LayoutTests.The_dialog_centres_over_a_maximized_window`, `The_form_is_a_dialog_over_the_window` |
+| A maximized window stops at the taskbar: its bottom is the work area plus the resize border, not under the taskbar, the close button keeps its gap to the work area's edge, and the window cannot be made smaller than 900 × 520 | `The_maximized_window_stops_at_the_taskbar` |
 | Settings is a modal dialog over the window, the connection dialog's width and centred, titled `settings`, with the main window taking no input; Escape closes it without saving; a posted click in the main window leaves it open | `Settings_is_a_dialog_over_the_window` |
 | The Settings form is on the same grid: every value starts at the dialog's value edge, the name/choice/number widths hold, the number fields, the tab width and `Default` end at the value edge, the two copy checkboxes are a checkbox row apart, and no label is clipped | `The_settings_form_lines_up` |
 | The drawer's filter is a form field's height; its five footer buttons are one height on two rows each sharing a top, the second 6 below the first, with 14 to the drawer's edges and every button inside it | `The_drawer_lines_up` |
@@ -236,9 +237,13 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | An RDP jump that is not an SSH session is refused before any connect; a password jump asks in the dialog | `An_rdp_jump_must_be_an_ssh_session` |
 | A connected SSH tab's `Files (SFTP)` opens `files · <title>` beside it on the same connection (one `Connection from`); the server's folder opens by path, Enter/Backspace work, `Files (SFTP)` again selects the one file tab, closing the terminal keeps the server's pane working, and the file tab closes without a question | `Files_opens_beside_the_terminal` |
 | A server without SFTP opens no file tab and shows `<title>: the server does not offer file transfer (SFTP)` as a notice with one action | `A_server_without_sftp_gets_a_notice` |
-| At 900 × 520 the panes are equally wide, 8 apart, every list, path field and the key row is inside the window, neither list scrolls sideways, and a 60-character name does not push the columns out | `The_file_panes_line_up` |
+| At 900 × 520 the panes are equally wide, 8 apart, every list, path field, key button and the name field is inside the window, neither list scrolls sideways, and a 60-character name does not push the columns out | `The_file_panes_line_up` |
 | A file tab whose terminal drops says `connection lost · waiting for <title> to reconnect` and comes back connected in the same folder | `A_file_tab_waits_for_its_terminal` |
-| F5 copies the selected file both ways (`1 copied`, the bytes, the receiving list shows it) and again says `1 skipped (already there)` | `F5_copies_both_ways` |
+| F5 copies the selected file both ways (`1 copied`, the bytes, the receiving list shows it); a copy that would replace a file asks with `Overwrite`, `Skip`, `Overwrite All`, `Skip All` and `Cancel` on one row under the text; Skip says `1 skipped (already there)`, and Overwrite copies the bytes the server has then | `F5_copies_both_ways` |
+| F7 makes a folder and F2 renames it; an existing name says `old: already there`; F8 asks (`delete old and everything in it from <host>? it cannot be undone`) under the file tab's pill; a changed selection says `the selection changed · nothing deleted`; Delete says `1 deleted`; F6 moves (`1 moved`); the right-click menu's New Folder opens the name field | `The_file_keys_work` |
+| A file deleted here is in the Recycle Bin (`System.Recycle.DeletedFrom`), not gone | `A_deleted_file_is_in_the_recycle_bin` |
+| A move leaves a skipped file and a changed original (counted as copied, not moved), and deletes folders and links without following them; a link that replaced a folder is skipped by a move and removed by a delete, and a name Windows cannot hold is skipped for a copy, a move and a delete | `Moving_and_deleting` |
+| Dragging two server rows here copies both; Shift moves; a FileDrop from another window with Shift still copies | `Files_drag_between_the_panes` (RealInput; not run here) |
 | A running copy puts `copying` on the pill, the terminal still echoes while it runs, Ctrl+Shift+W asks `stop the copy and close files · <title>?` (Cancel keeps it), and × ends it `stopped` with the local folder empty | `Closing_during_a_copy_asks` |
 | A typed copy from the command line puts `copying` on the pill too, and Ctrl+Shift+W asks `stop the copy and close …?`; Cancel keeps it | `Closing_during_a_typed_copy_asks` |
 | The file browser's rules: folders first, Windows names, sizes, time left, the copy pace, what a file tab does next, the window's close question | `FileRulesTests` |
@@ -247,7 +252,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The command line and the panes agree: `cd` moves the server's pane and the prompt, the pane's folder moves the prompt, `lcd` moves this PC, a typed `put` copies and its row appears, Up+Enter copies again, `rm` removes the row, `exit` closes the tab | `The_command_line_and_the_panes_agree` |
 | The command line's keys: Tab completes `cd sub/`, F5 copies from it, Ctrl+Up goes to the pane last used and Ctrl+Down back, Ctrl+C drops the typed line | `The_command_lines_keys` |
 | The command line's row: inside the window, at least 108 high, below the keys, above the status, as wide as both panes | `The_file_panes_line_up` |
-| A pane is the one in use only after a key or a click; Insert marks and moves down; a re-read keeps the row and the arrows go on from it; the window's close question counts terminal tabs | `The_pane_in_use_stays_in_use`, `Insert_marks_rows`, `The_arrows_go_on_from_the_row`, `Closing_during_a_copy_asks` |
+| A pane is the one in use only after a key or a click; Insert marks and moves down; a re-read keeps the row and the arrows go on from it; Shift+Down and Shift+Up extend and shrink the selection, and Down then leaves one row; the window's close question counts terminal tabs | `The_pane_in_use_stays_in_use`, `Insert_marks_rows`, `The_arrows_go_on_from_the_row`, `Closing_during_a_copy_asks` |
 | The queue: Stop empties it, a later Add still runs, batches have their own reports, a typed copy overwrites (the server keeps its mode), CloseAsync cleans up, a folder name cannot leave its target, a refused write ends its copy, one failure does not end the folder | `A_stopped_queue_is_empty`, `Two_batches_have_their_own_reports`, `A_typed_copy_replaces`, `Closing_a_queue_cleans_up`, `A_folder_cannot_leave_its_target`, `A_full_disk_ends_the_copy`, `One_failure_does_not_end_the_folder` |
 | The commands: listings and moving, safe names, get/put both ways, `rm` never follows a link and refuses the folder you are in, names and rights, Tab completion | `Commands_list_and_move`, `Names_cannot_move_the_cursor`, `Get_and_put`, `Rm_never_follows_a_link`, `Rm_refuses_the_folder_you_are_in`, `Changing_names_and_rights`, `Tab_completes` |
 | The command line's words and wildcards, the editor's keys, history, paste and one-row drawing, and a refused upload write | `FileWordsTests`, `LineEditorTests`, `PacedStreamTests` |
@@ -487,7 +492,10 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **Reduced motion, the other state:** flip Windows' animation effects and
       reconnect: the cursor blinks or stays steady, the busy line sweeps or
       not.
-- [ ] **The file tab's look:** two cards equally wide, `this PC` and the server's host in `Dim`, a `BarField` path, `changed`/`size`/`name` headings, 24-high rows with folders first and `..` on top, the active card's `Acc` border, the `F5 Copy` row, the `copying` badge and the progress line with its ×.
+- [ ] **The file tab's look:** two cards equally wide, `this PC` and the server's host in `Dim`, a `BarField` path, `changed`/`size`/`name` headings, 24-high rows with folders first and `..` on top, the active card's `Acc` border, the `F2 Rename`/`F5 Copy`/`F6 Move`/`F7 New Folder`/`F8 Delete` row, the name row, the row menu, the `copying`/`moving`/`deleting`/`asks` badge and the progress line with its ×.
+- [ ] **Dragging in from a real Explorer window:** a file dropped on the server's pane copies; with Shift it still copies, and the original stays.
+- [ ] **Maximizing on a second monitor:** the window stops at that monitor's taskbar, the close button keeps its place, and restoring then shrinking stops at 900 × 520.
+- [ ] **Deleting on a USB stick:** F8 says `move <name> to the Recycle Bin?`; Windows warns that the item will be deleted for good, and Cancel leaves it.
 - [ ] **A server folder with thousands of files:** the window stays responsive while the pane opens.
 - [ ] **Selecting, copying and pasting with the mouse in the command line:** a drag marks text, a right press copies it, and the next right press pastes; the paste stays on one line.
 - [ ] **`ls` in a folder with thousands of files:** the command line prints the names and the window stays responsive.

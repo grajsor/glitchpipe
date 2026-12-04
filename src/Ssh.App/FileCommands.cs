@@ -745,58 +745,45 @@ public sealed class FileCommands(IFileDesk desk)
                     continue;
                 }
 
-                await DeleteRemoteAsync(channel, item, recursive, stop).ConfigureAwait(false);
-            }
-        }
-    }
-
-    private async Task DeleteRemoteAsync(SftpClient channel, RemoteItem item, bool recursive, CancellationToken stop)
-    {
-        try
-        {
-            if (item.IsLink || !item.IsFolder)
-            {
-                await channel.DeleteFileAsync(item.Path, stop).ConfigureAwait(false);
-                return;
-            }
-
-            if (!recursive)
-            {
-                desk.Print($"{item.Name}: a folder, use -r");
-                return;
-            }
-
-            var children = new List<RemoteItem>();
-            await foreach (ISftpFile child in channel.ListDirectoryAsync(item.Path, stop).ConfigureAwait(false))
-            {
-                if (child.Name is not ("." or ".."))
+                if (item.IsLink || !item.IsFolder)
                 {
-                    children.Add(new RemoteItem(JoinRemote(item.Path, child.Name), child.Name, child.IsDirectory, child.IsSymbolicLink));
-                }
-            }
+                    await RemoteDelete.RunAsync(
+                        channel,
+                        item.Path,
+                        item.Name,
+                        false,
+                        IsGone,
+                        (name, ex) => desk.Print($"{name}: {OneLine(ex.Message)}"),
+                        stop).ConfigureAwait(false);
+                    if (stop.IsCancellationRequested)
+                    {
+                        StopOnce();
+                        return;
+                    }
 
-            foreach (RemoteItem child in children)
-            {
+                    continue;
+                }
+
+                if (!recursive)
+                {
+                    desk.Print($"{item.Name}: a folder, use -r");
+                    continue;
+                }
+
+                await RemoteDelete.RunAsync(
+                    channel,
+                    item.Path,
+                    item.Name,
+                    true,
+                    IsGone,
+                    (name, ex) => desk.Print($"{name}: {OneLine(ex.Message)}"),
+                    stop).ConfigureAwait(false);
                 if (stop.IsCancellationRequested)
                 {
                     StopOnce();
                     return;
                 }
-
-                await DeleteRemoteAsync(channel, child, recursive: true, stop).ConfigureAwait(false);
             }
-
-            if (stop.IsCancellationRequested)
-            {
-                StopOnce();
-                return;
-            }
-
-            await channel.DeleteDirectoryAsync(item.Path, stop).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException && !IsGone(ex))
-        {
-            desk.Print($"{item.Name}: {OneLine(ex.Message)}");
         }
     }
 

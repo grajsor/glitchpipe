@@ -1595,15 +1595,36 @@ pane's folder, one file at a time, in the background; the progress row shows
 `<name> → <folder> · 61 % · 11 MB/s · 4 s left` with a × (Escape in a list also
 stops it), and when done `CopyReport.Summary`, with every skipped and failed
 name in its tooltip. A new file is `<name>.shh-part` until it is whole, then
-renamed without overwriting; an existing file is skipped `already there`, an
-existing folder continued into. A name Windows cannot hold is skipped with its
-reason; a selected link is followed to a file (a link to a folder is skipped
+renamed into place; an existing file asks first (F5, F6 and drags; typed copies
+overwrite) with `Overwrite`, `Skip`, `Overwrite All`, `Skip All` and `Cancel`,
+and an existing folder is continued into. A name Windows cannot hold is skipped with its
+reason, for a copy, a move and a delete alike; a selected link is followed to a file (a link to a folder is skipped
 `a link to a folder`), links inside a copied folder are skipped `a link`, and a
 device or pipe is `not a file`. The changed time is kept. After each queue both
 panes reload; nothing is selected in the receiving pane. While copying the
 pill says `copying`, closing the tab asks `stop the copy and close <title>?`,
 and the window's close question counts running copies. The local pane works
 throughout.
+
+**Renaming, moving and deleting:** the key row is `F2 Rename`, `F5 Copy`,
+`F6 Move`, `F7 New Folder`, `F8 Delete`. F2 and F7 replace it with a name
+field (`rename <name> to`, `new folder in <folder>`): Enter does it, Escape or
+losing the keyboard cancels, and the pane reloads with the new name selected.
+A refused name says `<name>: <reason>` in `Bad`.
+F6 moves (a copy, then the original goes, file by file) and F8 asks first:
+on the server `delete <name> from <host>? it cannot be undone` (a folder:
+`delete <name> and everything in it from <host>? it cannot be undone`), here
+`move <name> to the Recycle Bin?`; the answer deletes only what was asked
+about, and a changed selection says `the selection changed · nothing deleted`.
+A name that is a link by now is skipped `a link` by a move and removed as the
+link by a delete, at any depth; its target stays.
+A file already there is skipped `already there` when the move or copy would
+replace it unless the question answered `Overwrite`/`Overwrite All`. A
+right-click in a list opens `Copy`, `Move`, `Rename`, `Delete` and
+`New Folder` with its key; dragging between the panes copies, with Shift
+moves, and a drop from Explorer onto the server's pane copies. While moving or
+deleting the pill says `moving`/`deleting` and the close question says
+`stop the move…`/`stop deleting…`.
 
 **A lost connection:** a 500 ms check says `connection lost · waiting for
 <title> to reconnect`, and when the terminal is connected again the files open
@@ -1634,7 +1655,7 @@ depth. `chmod`, `chown` and `chgrp` resolve a link and change its target;
 `rename` and `ln -s` act on the link itself. Tab completes a command or a name
 on the side the command uses for that word, quoting it and keeping a folder's
 quote open; several names give their common beginning or a list. Ctrl+Up goes
-to the pane last used, Ctrl+Down to the command line, F5 copies from either;
+to the pane last used, Ctrl+Down to the command line; the F-keys work from either;
 Ctrl+C stops a running command at once, else drops the line, else stops the copies; Ctrl+Shift+V and
 Shift+Insert paste (Ctrl+V does nothing, as in a terminal tab), and a paste never runs. Right-click copies a selection or
 pastes, as in a terminal.
