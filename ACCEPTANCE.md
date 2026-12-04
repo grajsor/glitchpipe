@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 249 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 265, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 251 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 267, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -236,9 +236,13 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | An RDP jump that is not an SSH session is refused before any connect; a password jump asks in the dialog | `An_rdp_jump_must_be_an_ssh_session` |
 | A connected SSH tab's `Files (SFTP)` opens `files · <title>` beside it on the same connection (one `Connection from`); the server's folder opens by path, Enter/Backspace work, `Files (SFTP)` again selects the one file tab, closing the terminal keeps the server's pane working, and the file tab closes without a question | `Files_opens_beside_the_terminal` |
 | A server without SFTP opens no file tab and shows `<title>: the server does not offer file transfer (SFTP)` as a notice with one action | `A_server_without_sftp_gets_a_notice` |
-| At 900 × 520 the panes are equally wide, 8 apart, every list, path field and the key row is inside the window, neither list scrolls sideways, and a 60-character name does not push the columns out | `The_file_panes_line_up` |
+| At 900 × 520 the panes are equally wide, 8 apart, every list, path field, key button and the name field is inside the window, neither list scrolls sideways, and a 60-character name does not push the columns out | `The_file_panes_line_up` |
 | A file tab whose terminal drops says `connection lost · waiting for <title> to reconnect` and comes back connected in the same folder | `A_file_tab_waits_for_its_terminal` |
-| F5 copies the selected file both ways (`1 copied`, the bytes, the receiving list shows it) and again says `1 skipped (already there)` | `F5_copies_both_ways` |
+| F5 copies the selected file both ways (`1 copied`, the bytes, the receiving list shows it); a copy that would replace a file asks (`Overwrite`/`Skip`), and Skip says `1 skipped (already there)` | `F5_copies_both_ways` |
+| F7 makes a folder and F2 renames it; an existing name says `old: already there`; F8 asks (`delete old and everything in it from <host>? it cannot be undone`) under the file tab's pill; a changed selection says `the selection changed · nothing deleted`; Delete says `1 deleted`; F6 moves (`1 moved`); the right-click menu's New Folder opens the name field | `The_file_keys_work` |
+| A file deleted here is in the Recycle Bin (`System.Recycle.DeletedFrom`), not gone | `A_deleted_file_is_in_the_recycle_bin` |
+| A move leaves a skipped file and a changed original, and deletes folders and links without following them | `Moving_and_deleting` |
+| Dragging two server rows here copies both; Shift moves; a FileDrop from another window with Shift still copies | `Files_drag_between_the_panes` (RealInput; not run here) |
 | A running copy puts `copying` on the pill, the terminal still echoes while it runs, Ctrl+Shift+W asks `stop the copy and close files · <title>?` (Cancel keeps it), and × ends it `stopped` with the local folder empty | `Closing_during_a_copy_asks` |
 | A typed copy from the command line puts `copying` on the pill too, and Ctrl+Shift+W asks `stop the copy and close …?`; Cancel keeps it | `Closing_during_a_typed_copy_asks` |
 | The file browser's rules: folders first, Windows names, sizes, time left, the copy pace, what a file tab does next, the window's close question | `FileRulesTests` |
@@ -487,7 +491,9 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **Reduced motion, the other state:** flip Windows' animation effects and
       reconnect: the cursor blinks or stays steady, the busy line sweeps or
       not.
-- [ ] **The file tab's look:** two cards equally wide, `this PC` and the server's host in `Dim`, a `BarField` path, `changed`/`size`/`name` headings, 24-high rows with folders first and `..` on top, the active card's `Acc` border, the `F5 Copy` row, the `copying` badge and the progress line with its ×.
+- [ ] **The file tab's look:** two cards equally wide, `this PC` and the server's host in `Dim`, a `BarField` path, `changed`/`size`/`name` headings, 24-high rows with folders first and `..` on top, the active card's `Acc` border, the `F2 Rename`/`F5 Copy`/`F6 Move`/`F7 New Folder`/`F8 Delete` row, the name row, the row menu, the `copying`/`moving`/`deleting`/`asks` badge and the progress line with its ×.
+- [ ] **Dragging in from a real Explorer window:** a file dropped on the server's pane copies; with Shift it still copies, and the original stays.
+- [ ] **Deleting on a USB stick:** F8 says `move <name> to the Recycle Bin?`; Windows warns that the item will be deleted for good, and Cancel leaves it.
 - [ ] **A server folder with thousands of files:** the window stays responsive while the pane opens.
 - [ ] **Selecting, copying and pasting with the mouse in the command line:** a drag marks text, a right press copies it, and the next right press pastes; the paste stays on one line.
 - [ ] **`ls` in a folder with thousands of files:** the command line prints the names and the window stays responsive.

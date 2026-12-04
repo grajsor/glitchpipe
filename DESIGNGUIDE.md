@@ -899,7 +899,10 @@ question state itself is not captured this round (it needs a connected tab).
 
 A question hangs in a card, its own `Popup` window 4 px below the header: the
 question in `Warn`, the action (`Close`, `Close All`, `Paste`, `OK`) and
-`Cancel` (the default; Escape too), all `Button.Small`, 8 px apart. The card
+`Cancel` (the default; Escape too), all `Button.Small`, 8 px apart. With extra
+choices (`Question.More`) they are a row of their own 8 px under the text,
+left-aligned and 8 px apart (`ConfirmMore1`…`ConfirmMore3`); without them the
+card looks as before. The card
 is the `Card` border (padded 10 px), its text wrapping at 560 px. A tab's
 question hangs under that tab's pill, its left edge at the pill's left edge
 (clamped inside the window), and names the tab: `close db-2?`, `paste 1.2 MiB
@@ -959,10 +962,16 @@ high, `SessionsListItem` based, a hidden name in `Dim`) with
 `name` the rest less the scroll bar; nothing scrolls sideways. A folder ends
 with `\` here and `/` on the server, a link with ` →`; the first row is `..`
 except at the top. The pane in use has its card's border in `Acc`. The key row
-holds `Button.Bar`s (`F5 Copy`); the progress row is collapsed until a copy,
-then `<name> → <folder> · 61 % · 11 MB/s · 4 s left` with a `×` at its right.
+holds `Button.Bar`s (`F2 Rename`, `F5 Copy`, `F6 Move`, `F7 New Folder`,
+`F8 Delete`, 8 px apart); F2/F7 replace it with the 24 px name row: a `Status`
+label (`rename <name> to`, at most 300 with an ellipsis, or `new folder in
+<folder>`) and a `BarField` at most 400 (`FilesName`). A right press (or the
+menu key) opens `Copy`, `Move`, `Rename`, `Delete`, a separator and
+`New Folder`. The progress row is collapsed until a copy, then `<name> →
+<folder> · 61 % · 11 MB/s · 4 s left` with a `×` at its right;
 `FilesProgress` carries the summary and its tooltip. The tab's pill is
-`files · <title>`; its badge says `copying`.
+`files · <title>`; its badge says `copying`, `moving` or `deleting` (and
+`asks` while a question waits for the tab).
 
 ---
 
