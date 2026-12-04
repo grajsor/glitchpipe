@@ -871,6 +871,7 @@ public sealed partial class AcceptanceTests
         string remote = $"/tmp/acc-drag-{Guid.NewGuid():N}";
         await page.RunAsync($"mkdir -p '{remote}' && mkdir -p '{remote}/pack' && printf in > '{remote}/pack/in.txt' && printf one > '{remote}/one.txt' && printf two > '{remote}/two.txt' && head -c 300000000 /dev/zero > '{remote}/huge.bin'");
         AutomationElement? explorer = null;
+        AutomationElement? replace = null;
         try
         {
             await OpenFilesTabAsync(app);
@@ -973,16 +974,20 @@ public sealed partial class AcceptanceTests
             Assert.IsNotNull(explorer, "the Explorer window");
             IntPtr explorerHandle = new(explorer.Current.NativeWindowHandle);
             Rect localPane = app.Get("LocalFiles").Current.BoundingRectangle;
+            Rect remotePane = app.Get("RemoteFiles").Current.BoundingRectangle;
+            Point toExplorerOverLocal = new(localPane.Left + 250, localPane.Top + 200);
+            Point toExplorerOverRemote = new(remotePane.Left + 250, remotePane.Top + 200);
             _ = SetWindowPos(explorerHandle, HwndTopmost, (int)localPane.Left, (int)localPane.Top, 500, 400, SwpNoActivate);
 
-            FocusRow(app, "RemoteFiles", "pack/");
-            await app.KeyAsync(0x2D); // Insert: mark pack/
-            await app.KeyAsync(0x28); // Down: one.txt
+            SelectRow(app, "RemoteFiles", "pack/");
+            FocusRow(app, "RemoteFiles", "one.txt");
             await app.KeyAsync(0x2D); // Insert: mark one.txt
+            Assert.AreEqual(2, SelectedCount(app, "RemoteFiles"), "two server rows are marked");
+            await WaitExplorerAtAsync(explorerHandle, toExplorerOverLocal);
             RealInput.BringToForeground(window);
             await RealInput.DragAsync(
                 Row(app, "RemoteFiles", "one.txt"),
-                new Point(localPane.Left + 250, localPane.Top + 200),
+                toExplorerOverLocal,
                 window,
                 afterDrop: () => AppDriver.WaitAsync(
                     () => File.Exists(Path.Combine(dragged, "one.txt")) && File.Exists(Path.Combine(dragged, "pack", "in.txt")),
@@ -995,15 +1000,14 @@ public sealed partial class AcceptanceTests
             await page.WaitForAsync("kept", TimeSpan.FromSeconds(10));
             AppDriver.Click(app.Pills()[1]);
 
-            Rect remotePane = app.Get("RemoteFiles").Current.BoundingRectangle;
             _ = SetWindowPos(explorerHandle, HwndTopmost, (int)remotePane.Left, (int)remotePane.Top, 500, 400, SwpNoActivate);
             SelectRow(app, "LocalFiles", "two.txt");
+            await WaitExplorerAtAsync(explorerHandle, toExplorerOverRemote);
             RealInput.BringToForeground(window);
             await RealInput.DragAsync(
                 Row(app, "LocalFiles", "two.txt"),
-                new Point(remotePane.Left + 250, remotePane.Top + 200),
+                toExplorerOverRemote,
                 window,
-                shift: true,
                 afterDrop: () => AppDriver.WaitAsync(
                     () => File.Exists(Path.Combine(dragged, "two.txt")),
                     TimeSpan.FromSeconds(60),
@@ -1011,13 +1015,35 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("two", File.ReadAllText(Path.Combine(dragged, "two.txt")), "two.txt's bytes");
             Assert.IsTrue(File.Exists(Path.Combine(local, "two.txt")), "the local original stays");
 
+            // The same row again: Explorer asks whether to replace it.
+            SelectRow(app, "LocalFiles", "two.txt");
+            await WaitExplorerAtAsync(explorerHandle, toExplorerOverRemote);
+            RealInput.BringToForeground(window);
+            await RealInput.DragAsync(Row(app, "LocalFiles", "two.txt"), toExplorerOverRemote, window);
+            uint explorerPid = (uint)explorer.Current.ProcessId;
+            for (int i = 0; i < 100 && replace is null; i++)
+            {
+                await Task.Delay(100);
+                replace = AutomationElement.RootElement
+                    .FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, (int)explorerPid))
+                    .Cast<AutomationElement>()
+                    .FirstOrDefault(w => w.Current.NativeWindowHandle != explorerHandle.ToInt32());
+            }
+
+            Assert.IsNotNull(replace, "Explorer's replace question");
+            SelectRow(app, "LocalFiles", "one.txt");
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "one.txt"), "shh answers while Explorer asks");
+            ((WindowPattern)replace.GetCurrentPattern(WindowPattern.Pattern)).Close();
+            replace = null;
+
             // While Explorer still reads, the tab counts as copying.
             _ = SetWindowPos(explorerHandle, HwndTopmost, (int)localPane.Left, (int)localPane.Top, 500, 400, SwpNoActivate);
             SelectRow(app, "RemoteFiles", "huge.bin");
+            await WaitExplorerAtAsync(explorerHandle, toExplorerOverLocal);
             RealInput.BringToForeground(window);
             await RealInput.DragAsync(
                 Row(app, "RemoteFiles", "huge.bin"),
-                new Point(localPane.Left + 250, localPane.Top + 200),
+                toExplorerOverLocal,
                 window,
                 afterDrop: () => AppDriver.WaitAsync(
                     () => AppDriver.PillText(app.Pills()[1]).Contains("copying", StringComparison.Ordinal),
@@ -1039,6 +1065,18 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
+            if (replace is not null)
+            {
+                try
+                {
+                    ((WindowPattern)replace.GetCurrentPattern(WindowPattern.Pattern)).Close();
+                }
+                catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException)
+                {
+                    // Already gone.
+                }
+            }
+
             if (explorer is not null)
             {
                 try
@@ -1057,9 +1095,31 @@ public sealed partial class AcceptanceTests
 
     private const int HwndTopmost = -1;
     private const uint SwpNoActivate = 0x10;
+    private const uint GaRoot = 2;
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr window, int after, int x, int y, int width, int height, uint flags);
+
+    private static async Task WaitExplorerAtAsync(IntPtr explorer, Point point)
+    {
+        await AppDriver.WaitAsync(
+            () => GetAncestor(WindowFromPoint(new NativePoint { X = (int)Math.Round(point.X), Y = (int)Math.Round(point.Y) }), GaRoot) == explorer,
+            TimeSpan.FromSeconds(10),
+            "the Explorer window is under the drop point");
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(NativePoint point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr window, uint flags);
 
     private static Point Center(AutomationElement element)
     {
