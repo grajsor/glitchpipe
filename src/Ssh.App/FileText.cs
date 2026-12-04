@@ -103,7 +103,8 @@ public static class FileText
 
     private static bool HasControl(string text) => text.Any(char.IsControl);
 
-    public static string TimeLeft(TimeSpan time)    {
+    public static string TimeLeft(TimeSpan time)
+    {
         if (time <= TimeSpan.Zero)
         {
             return "0 s left";

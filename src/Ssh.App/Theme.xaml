@@ -1084,10 +1084,6 @@
         </Setter>
     </Style>
 
-    <!-- A file tab's key row: the bar's button, a little roomier (PLAN.md 7.1). -->
-
-    <!-- A file pane's row, 24 high. The keyboard's frame lies over the row, so it moves nothing. -->
-
     <Style x:Key="SessionsGridViewHeader" TargetType="GridViewColumnHeader">
         <Setter Property="Background" Value="{StaticResource Panel}" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
@@ -1130,8 +1126,6 @@
             </Setter.Value>
         </Setter>
     </Style>
-
-    <!-- A file tab's key row: the bar's button, a little roomier (PLAN.md 7.1). -->
 
     <!-- A file pane's row, 24 high. The keyboard's frame lies over the row, so it moves nothing. -->
     <Style x:Key="FileRow" TargetType="ListViewItem">
@@ -1180,13 +1174,14 @@
         </Style.Triggers>
     </Style>
 
+    <!-- A file tab's key row: the bar's button, a little roomier (PLAN.md 7.1). -->
     <Style x:Key="Button.FileKey" TargetType="Button" BasedOn="{StaticResource Button.Bar}">
         <Setter Property="Height" Value="24" />
         <Setter Property="Padding" Value="9,0" />
         <Setter Property="FontSize" Value="12" />
     </Style>
 
-    <!-- A file tab's rows: the sessions list's row, 24 high, dim for a hidden name (PLAN.md 7.1). -->
+    <!-- A file pane's path: plain text until the mouse or the keyboard is on it. -->
     <Style x:Key="FilePath" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
         <Setter Property="Height" Value="22" />
         <Setter Property="FontSize" Value="12" />
@@ -1222,7 +1217,6 @@
     <Style x:Key="FileHeadingLast" TargetType="GridViewColumnHeader" BasedOn="{StaticResource FileHeadingRight}">
         <Setter Property="BorderThickness" Value="0,0,0,1" />
     </Style>
-
 
     <DataTemplate x:Key="SessionsGroupHeaderTemplate">
         <Border x:Name="GroupHeader"

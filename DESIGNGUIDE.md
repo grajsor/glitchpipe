@@ -965,11 +965,12 @@ above a 1 px `Line`; then a `ListView` on the `FileRow` style (24 high, no
 `SessionsListItem`, the selected row in `RowSel` and its name in `Bright`, a
 folder or `..` in `Acc`, a hidden name in `Dim`, the keyboard's 1 px `Acc`
 frame laid over the row so it moves nothing) with `FileHeading`s (24 high, on
-the card's colour, no gripper). Columns, in this order: `name` the rest less
+the card's colour, with a gripper). Columns, in this order: `name` the rest less
 the scroll bar, `size` 68 right-aligned in `Dim`, `permissions` 92, `owner` 76,
-`group` 76 (the last three on the server's side only; `owner` and `group` need
-180 px of name each and go first as the window narrows), `changed` 68
-right-aligned in `Dim` (its tooltip is the whole time); nothing scrolls
+`group` 76 (the last three on the server's side only; the name keeps at least
+180 px: as the window narrows, `owner` and `group` go first, then
+`permissions`), `changed` 68 right-aligned in `Dim` (its tooltip is the whole
+time); nothing scrolls
 sideways. A folder ends with `\` here and `/` on the server, a link with ` →`;
 the first row is `..` except at the top. The pane in use has its card's border
 in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F5 Copy`,
@@ -979,7 +980,7 @@ ellipsis, or `new folder in
 <folder>`) and a `BarField` at most 400 (`FilesName`). A right press (or the
 menu key) opens `Copy`, `Move`, `Rename`, `Delete`, a separator and
 `New Folder`. The progress row shares the key row's first 40 px, right-aligned,
-collapsed and not hit-testable until a copy, then `<name> →
+collapsed until a copy, then `<name> →
 <folder> · 61 % · 11 MB/s · 4 s left` with a `×` 8 px after it;
 `FilesProgress` carries the summary and its tooltip. The tab's pill is
 `files · <title>`; its badge says `copying`, `moving` or `deleting` (and
