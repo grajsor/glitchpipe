@@ -348,6 +348,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _copying = true;
         RaiseCopyState();
         ProgressRow.Visibility = Visibility.Visible;
+        ProgressRow.IsHitTestVisible = true;
         StopButton.Visibility = Visibility.Visible;
         ProgressText.ToolTip = null;
         ProgressText.Text = $"{(work == FileWork.Move ? "moving" : "copying")} {count}…";
@@ -454,6 +455,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _copying = true;
         RaiseCopyState();
         ProgressRow.Visibility = Visibility.Visible;
+        ProgressRow.IsHitTestVisible = true;
         StopButton.Visibility = Visibility.Visible;
         ProgressText.ToolTip = null;
         ProgressText.Text = $"deleting {selected.Count}…";
@@ -559,6 +561,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         ProgressRow.Visibility = Visibility.Visible;
+        ProgressRow.IsHitTestVisible = true;
         StopButton.Visibility = Visibility.Visible;
         if (progress.Work == FileWork.Delete)
         {
@@ -623,6 +626,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         string? reason = skipped[0].Reason;
         ProgressRow.Visibility = Visibility.Visible;
+        ProgressRow.IsHitTestVisible = true;
         ProgressText.Text = skipped.All(problem => problem.Reason == reason)
             ? $"{skipped.Count} skipped ({reason})"
             : $"{skipped.Count} skipped";
@@ -635,6 +639,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RaiseCopyState();
         StopButton.Visibility = _copying ? Visibility.Visible : Visibility.Collapsed;
         ProgressRow.Visibility = Visibility.Visible;
+        ProgressRow.IsHitTestVisible = true;
         ProgressText.Text = report.Summary;
         var details = report.Skipped.Concat(report.Failed).ToList();
         string tooltip = string.Join('\n', details.Take(20).Select(problem => $"{problem.Name}: {problem.Reason}"));
@@ -656,6 +661,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         ProgressRow.Visibility = Visibility.Collapsed;
+        ProgressRow.IsHitTestVisible = false;
         ProgressText.Text = string.Empty;
         ProgressText.ToolTip = null;
     }

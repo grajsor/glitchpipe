@@ -951,25 +951,34 @@ gets neither the hand nor the tip, which would promise an open.
 
 ### 7.13 The file tab
 
-Two `Card`s side by side, 8 apart and equally wide, `3*` of the height (at
-least 150), above a 24 px key row and a 20 px progress row; then the command
-line, `1*` (at least 108): black, the full width, a 1 px `Line` border on top
-and 8 px inside, the terminal control filling it. Its prompt is
+Two `Card`s side by side (`Margin="6,4,6,0"`), 8 apart and equally wide, `3*` of
+the height (at least 150), above a 40 px key row, then the command line, `1*`
+(at least 108): black, 6 px wider than the panes on each side, a 1 px `Line`
+border on top and 12/8 px inside, the terminal control filling it. Its prompt is
 `<host>:<folder>>` in `Acc`, the line in the default foreground; the line stays
-on one row and scrolls sideways. The 20 px status is below. Each pane: a 28 px row with `this PC` or the server's host in `Dim`, a
-`BarField` path filling the rest, then a `ListView` on the `FileRow` style (24
-high, `SessionsListItem` based, a hidden name in `Dim`) with
-`SessionsGridViewHeader`s. Columns: `changed` 130, `size` 90 right-aligned,
-`name` the rest less the scroll bar; nothing scrolls sideways. A folder ends
-with `\` here and `/` on the server, a link with ` →`; the first row is `..`
-except at the top. The pane in use has its card's border in `Acc`. The key row
-holds `Button.Bar`s (`F2 Rename`, `F5 Copy`, `F6 Move`, `F7 New Folder`,
-`F8 Delete`, 8 px apart); F2/F7 replace it with the 24 px name row: a `Status`
-label (`rename <name> to`, at most 300 with an ellipsis, or `new folder in
+on one row and scrolls sideways. The 24 px status is below, `Margin="12,0"`. Each pane: a 31 px row with `this PC` or the server's host in `Dim`
+(at most 160) and a `FilePath` path filling the rest — text on the card's top
+line, a `Line` border on hover, `Input` behind it while it has the keyboard —
+above a 1 px `Line`; then a `ListView` on the `FileRow` style (24 high, no
+`SessionsListItem`, the selected row in `RowSel` and its name in `Bright`, a
+folder or `..` in `Acc`, a hidden name in `Dim`, the keyboard's 1 px `Acc`
+frame laid over the row so it moves nothing) with `FileHeading`s (24 high, on
+the card's colour, no gripper). Columns, in this order: `name` the rest less
+the scroll bar, `size` 68 right-aligned in `Dim`, `permissions` 92, `owner` 76,
+`group` 76 (the last three on the server's side only; `owner` and `group` need
+180 px of name each and go first as the window narrows), `changed` 68
+right-aligned in `Dim` (its tooltip is the whole time); nothing scrolls
+sideways. A folder ends with `\` here and `/` on the server, a link with ` →`;
+the first row is `..` except at the top. The pane in use has its card's border
+in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F5 Copy`,
+`F6 Move`, `F7 New Folder`, `F8 Delete`, 8 px apart); F2/F7 replace it with the
+24 px name row: a `Status` label (`rename <name> to`, at most 300 with an
+ellipsis, or `new folder in
 <folder>`) and a `BarField` at most 400 (`FilesName`). A right press (or the
 menu key) opens `Copy`, `Move`, `Rename`, `Delete`, a separator and
-`New Folder`. The progress row is collapsed until a copy, then `<name> →
-<folder> · 61 % · 11 MB/s · 4 s left` with a `×` at its right;
+`New Folder`. The progress row shares the key row's first 40 px, right-aligned,
+collapsed and not hit-testable until a copy, then `<name> →
+<folder> · 61 % · 11 MB/s · 4 s left` with a `×` 8 px after it;
 `FilesProgress` carries the summary and its tooltip. The tab's pill is
 `files · <title>`; its badge says `copying`, `moving` or `deleting` (and
 `asks` while a question waits for the tab).

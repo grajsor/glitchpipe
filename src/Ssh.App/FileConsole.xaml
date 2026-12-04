@@ -15,7 +15,7 @@
         <Border x:Name="Surface"
                 Grid.Row="1"
                 Background="Black"
-                Padding="8">
+                Padding="12,8">
             <ContentControl x:Name="ConsoleHost" />
         </Border>
     </Grid>

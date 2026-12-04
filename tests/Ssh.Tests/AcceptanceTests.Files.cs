@@ -511,8 +511,22 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(console.Height >= 108, $"the command line is at least 108 high: {console}");
         Assert.IsTrue(console.Top >= copy.Bottom - 1, $"the command line is below the keys: {console} in {copy}");
         Assert.IsTrue(console.Bottom <= statusLine.Current.BoundingRectangle.Top + 1, "the command line is above the status");
-        Assert.AreEqual(local.Left, console.Left, 1, "the command line starts at the panes' left");
-        Assert.AreEqual(remote.Right, console.Right, 1, "the command line ends at the panes' right");
+        Assert.AreEqual(local.Left - 6, console.Left, 1, "the command line starts 6 left of the panes");
+        Assert.AreEqual(remote.Right + 6, console.Right, 1, "the command line ends 6 right of the panes");
+
+        string Headings(string id) => string.Join(",", app.Get(id)
+            .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.HeaderItem))
+            .Cast<AutomationElement>()
+            .Where(heading => heading.Current.Name.Length > 0)
+            .OrderBy(heading => heading.Current.BoundingRectangle.Left)
+            .Select(heading => heading.Current.Name));
+        Assert.AreEqual("name,size,changed", Headings("LocalFiles"), "this PC's headings");
+        Assert.AreEqual("name,size,permissions,changed", Headings("RemoteFiles"), "the server's headings in the smallest window");
+        app.Resize(1280, 840);
+        await AppDriver.WaitAsync(() => Headings("RemoteFiles") == "name,size,permissions,owner,group,changed", Short, "the server's headings in a wide window");
+        Assert.AreEqual("name,size,changed", Headings("LocalFiles"), "this PC's headings stay");
+        app.Resize(900, 520);
+        await AppDriver.WaitAsync(() => Headings("RemoteFiles") == "name,size,permissions,changed", Short, "owner and group go again");
     }
 
     [TestMethod]

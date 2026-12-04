@@ -9,13 +9,12 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="3*" MinHeight="150" />
-            <RowDefinition Height="24" />
-            <RowDefinition Height="20" />
+            <RowDefinition Height="40" />
             <RowDefinition Height="1*" MinHeight="108" />
-            <RowDefinition Height="20" />
+            <RowDefinition Height="24" />
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0">
+        <Grid Grid.Row="0" Margin="6,4,6,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="8" />
@@ -25,72 +24,84 @@
             <local:FilePane x:Name="RemotePane" Grid.Column="2" />
         </Grid>
 
-        <Grid Grid.Row="1">
-            <StackPanel x:Name="KeyRow" Orientation="Horizontal" Margin="0,4,0,0">
-                <Button x:Name="RenameButton"
-                        Content="F2 Rename"
-                        Style="{StaticResource Button.Bar}"
-                        Margin="0,0,8,0"
-                        automation:AutomationProperties.AutomationId="FilesRename" />
-                <Button x:Name="CopyButton"
-                        Content="F5 Copy"
-                        Style="{StaticResource Button.Bar}"
-                        Margin="0,0,8,0"
-                        automation:AutomationProperties.AutomationId="FilesCopy" />
-                <Button x:Name="MoveButton"
-                        Content="F6 Move"
-                        Style="{StaticResource Button.Bar}"
-                        Margin="0,0,8,0"
-                        automation:AutomationProperties.AutomationId="FilesMove" />
-                <Button x:Name="NewFolderButton"
-                        Content="F7 New Folder"
-                        Style="{StaticResource Button.Bar}"
-                        Margin="0,0,8,0"
-                        automation:AutomationProperties.AutomationId="FilesNewFolder" />
-                <Button x:Name="DeleteButton"
-                        Content="F8 Delete"
-                        Style="{StaticResource Button.Bar}"
-                        automation:AutomationProperties.AutomationId="FilesDelete" />
-            </StackPanel>
-            <StackPanel x:Name="NameRow" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
-                <TextBlock x:Name="NameLabel"
-                           Style="{StaticResource Status}"
-                           MaxWidth="300"
-                           VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis" />
-                <TextBox x:Name="NameField"
-                         Style="{StaticResource BarField}"
-                         Width="400"
-                         MaxWidth="400"
-                         Margin="8,0,0,0"
-                         automation:AutomationProperties.AutomationId="FilesName" />
-            </StackPanel>
-        </Grid>
-
-        <Grid x:Name="ProgressRow" Grid.Row="2" Visibility="Collapsed">
+        <Grid Grid.Row="1" Margin="6,0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <TextBlock x:Name="ProgressText"
-                       Grid.Column="0"
-                       VerticalAlignment="Center"
-                       Style="{StaticResource Status}"
-                       automation:AutomationProperties.AutomationId="FilesProgress" />
-            <Button x:Name="StopButton"
-                    Grid.Column="1"
-                    Content="×"
-                    Style="{StaticResource Button.Bar}"
-                    Visibility="Collapsed"
-                    automation:AutomationProperties.AutomationId="FilesStop" />
+
+            <Grid x:Name="KeysArea" Grid.Column="0" VerticalAlignment="Center">
+                <StackPanel x:Name="KeyRow" Orientation="Horizontal">
+                    <Button x:Name="RenameButton"
+                            Content="F2 Rename"
+                            Style="{StaticResource Button.FileKey}"
+                            Margin="0,0,8,0"
+                            automation:AutomationProperties.AutomationId="FilesRename" />
+                    <Button x:Name="CopyButton"
+                            Content="F5 Copy"
+                            Style="{StaticResource Button.FileKey}"
+                            Margin="0,0,8,0"
+                            automation:AutomationProperties.AutomationId="FilesCopy" />
+                    <Button x:Name="MoveButton"
+                            Content="F6 Move"
+                            Style="{StaticResource Button.FileKey}"
+                            Margin="0,0,8,0"
+                            automation:AutomationProperties.AutomationId="FilesMove" />
+                    <Button x:Name="NewFolderButton"
+                            Content="F7 New Folder"
+                            Style="{StaticResource Button.FileKey}"
+                            Margin="0,0,8,0"
+                            automation:AutomationProperties.AutomationId="FilesNewFolder" />
+                    <Button x:Name="DeleteButton"
+                            Content="F8 Delete"
+                            Style="{StaticResource Button.FileKey}"
+                            automation:AutomationProperties.AutomationId="FilesDelete" />
+                </StackPanel>
+                <StackPanel x:Name="NameRow" Orientation="Horizontal" Visibility="Collapsed">
+                    <TextBlock x:Name="NameLabel"
+                               Style="{StaticResource Status}"
+                               MaxWidth="300"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBox x:Name="NameField"
+                             Style="{StaticResource BarField}"
+                             Width="400"
+                             MaxWidth="400"
+                             Margin="8,0,0,0"
+                             automation:AutomationProperties.AutomationId="FilesName" />
+                </StackPanel>
+            </Grid>
+
+            <Grid x:Name="ProgressRow" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="ProgressText"
+                           Grid.Column="0"
+                           VerticalAlignment="Center"
+                           TextAlignment="Right"
+                           TextTrimming="CharacterEllipsis"
+                           Style="{StaticResource Status}"
+                           automation:AutomationProperties.AutomationId="FilesProgress" />
+                <Button x:Name="StopButton"
+                        Grid.Column="1"
+                        Content="×"
+                        Margin="8,0,0,0"
+                        Style="{StaticResource Button.Bar}"
+                        Visibility="Collapsed"
+                        automation:AutomationProperties.AutomationId="FilesStop" />
+            </Grid>
         </Grid>
 
         <local:FileConsole x:Name="Console"
-                           Grid.Row="3"
+                           Grid.Row="2"
                            automation:AutomationProperties.AutomationId="FilesConsole" />
 
         <TextBlock x:Name="StatusLine"
-                   Grid.Row="4"
+                   Grid.Row="3"
+                   Margin="12,0"
+                   VerticalAlignment="Center"
                    Style="{StaticResource Status}"
                    automation:AutomationProperties.AutomationId="StatusLine" />
     </Grid>

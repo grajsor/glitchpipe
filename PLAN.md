@@ -1576,11 +1576,14 @@ A connected SSH tab's menu has `Files (SFTP)`: it opens a tab named `files · <t
 title>` beside it, on the same connection (no second login, jump host or 2FA),
 and choosing `Files (SFTP)` again goes to the tab it already has. Its menu has only
 `Close Tab`. The window is two panes, this PC on the left and the server on the
-right, in the app's cards: each has a 28 px heading (`this PC` / the server's
-host), a path field, and a list with `changed`, `size` and `name`; folders come
+right, in the app's cards: each has a 31 px heading (`this PC` / the server's
+host beside its path, on the card's top line) and a list with `name`, `size`
+and `changed`. The server's list also shows `permissions`, and in a wide
+window `owner` and `group` between `size` and `changed`; `owner` and `group`
+go first as the window narrows, then `permissions`. Folders come
 first, then the column, ties by name. `..` is the first row except at the top;
 a folder ends with `\` here and `/` on the server, a link with ` →`; hidden
-names are dimmed. The pane in use has an `Acc` border. The server's pane has the
+names are dimmed, and a folder's name is in `Acc`. The pane in use has an `Acc` border. The server's pane has the
 keyboard. Enter or a double-click opens a folder (or a link to one), Backspace
 goes up and selects the folder it came from, Tab changes pane, Ctrl+R reads
 both again, Insert marks a row, typing jumps to a name, Ctrl and Shift select
