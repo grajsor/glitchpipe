@@ -1848,13 +1848,16 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void DuplicateTabMenu_Click(object sender, RoutedEventArgs e)
+    private void DuplicateTabMenu_Click(object sender, RoutedEventArgs e)
     {
-        if (ViewFromMenu(sender) is not { } view)
+        if (ViewFromMenu(sender) is { } view)
         {
-            return;
+            DuplicateTab(view);
         }
+    }
 
+    private async void DuplicateTab(SessionView view)
+    {
         // A copy connects like the original: same target, auth, key and
         // terminal type; a typed password or unlocked key is reused from
         // memory (never written), and an RDP copy asks again. A connected SSH
@@ -1953,6 +1956,18 @@ public partial class MainWindow : Window
         if (shift && e.Key == Key.W && _active is not null)
         {
             CloseTab(_active);
+            e.Handled = true;
+            return true;
+        }
+
+        // A held key repeats; it still makes one copy. A file tab has no Duplicate.
+        if (shift && e.Key == Key.D)
+        {
+            if (!e.IsRepeat && _active is SessionView view)
+            {
+                DuplicateTab(view);
+            }
+
             e.Handled = true;
             return true;
         }

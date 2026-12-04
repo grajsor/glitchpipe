@@ -504,7 +504,7 @@ The tab menu is one `ContextMenu` (`TabMenu`, `x:Shared="False"`) opened by
 `▾` and by a pill's right-click or menu key. Its items, with the automation ids
 the tests use: `Copy` (`Ctrl+Shift+C`), `Paste` (`Ctrl+Shift+V`), `Select All`,
 `Find…` (`Ctrl+Shift+F`), `Forwards…`, a separator, `Reset Screen and
-Scrollback`, a separator, `Duplicate Tab`, `Close Tab` (`Ctrl+Shift+W`). Only
+Scrollback`, a separator, `Duplicate Tab` (`Ctrl+Shift+D`), `Close Tab` (`Ctrl+Shift+W`). Only
 the items that apply are shown; Escape closes it and returns the keyboard to
 the terminal.
 
@@ -1009,7 +1009,8 @@ Keyboard is first-class, and inside the terminal every key belongs to the
 remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
 
 - `Ctrl+Shift+T` new tab (or the dialog); `Ctrl+Shift+W` close tab;
-  `Ctrl+Tab` / `Ctrl+Shift+Tab` next/previous tab; `Alt+1…9` pick that tab;
+  `Ctrl+Shift+D` duplicate tab; `Ctrl+Tab` / `Ctrl+Shift+Tab` next/previous tab;
+  `Alt+1…9` pick that tab;
   `Ctrl+Shift+PageUp/PageDown` move the tab.
 - `Ctrl+Shift+O` the drawer; `Ctrl+Shift+F` find; `Ctrl+Shift+C` copy;
   `Ctrl+Shift+V` paste.

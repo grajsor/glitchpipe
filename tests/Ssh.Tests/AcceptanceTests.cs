@@ -2081,6 +2081,11 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual($"close {title}?", app.Text("ConfirmText"), "the close question");
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Cancel keeps the tab");
+
+        // Ctrl+Shift+D duplicates the active tab.
+        await app.ChordAsync(0x44, ctrl: true, shift: true);
+        await WaitChordAsync(app, () => app.Pills().Length == 2, "the chord duplicated the tab");
+        await AppDriver.WaitAsync(() => app.PillTitle(1) == title, Short, "the copy has the tab's title");
     }
 
     /// <summary>A chord's wait, with what the chord saw in the timeout.</summary>
@@ -5225,6 +5230,8 @@ public sealed partial class AcceptanceTests
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AutomationElement close = await app.WaitMenuItemAsync("Close Tab", Short);
         Assert.AreEqual("Ctrl+Shift+W", close.Current.AcceleratorKey, "the pill menu names Close Tab's shortcut");
+        AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
+        Assert.AreEqual("Ctrl+Shift+D", duplicate.Current.AcceleratorKey, "the pill menu names Duplicate Tab's shortcut");
         await app.EscapeAsync();
     }
 

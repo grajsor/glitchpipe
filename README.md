@@ -395,7 +395,7 @@ only read. Pick the hosts and a folder, and they are imported in one go.
 | Links | `Ctrl`+click an `http(s)` link, OSC 8 or plain text; other schemes do nothing; a program using the mouse keeps the click |
 | Find | `Ctrl+Shift+F` or the tab menu's **Find…**: type, Enter/Shift+Enter step through the matches, Escape or × closes and returns the keyboard |
 | Font size | `Ctrl` with plus/minus (numpad or main row) or `Ctrl`+wheel; `Ctrl+0` resets; per tab, not saved |
-| Tabs | `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch, `Alt+1` … `Alt+9` go to that tab; × on a tab closes it; right-click a tab to duplicate it; the `▾` menu left of the strip acts on the active tab (Copy, Paste, Select All, Reset Screen and Scrollback, Duplicate Tab, Close Tab) |
+| Tabs | `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Shift+D` duplicate, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch, `Alt+1` … `Alt+9` go to that tab; × on a tab closes it; right-click a tab to duplicate it; the `▾` menu left of the strip acts on the active tab (Copy, Paste, Select All, Reset Screen and Scrollback, Duplicate Tab, Close Tab) |
 | Disconnect | `exit` (the tab keeps its terminal and shows `Reconnect` / `Edit Session…`), or × on the tab |
 
 Every other key goes to the server, `Esc`, `Ctrl+C` and `Alt+…` included.

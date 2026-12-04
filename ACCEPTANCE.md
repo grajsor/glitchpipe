@@ -119,7 +119,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Closing a tab while the server floods it keeps the app up, three times over (the session's output is unhooked before the terminal goes) | `Closing_a_flooding_tab_keeps_the_app_up` |
 | The drawer lists folders and their counts, sessions without a folder first and `⚡` for a startup session; Open connects with the session's terminal type | `Drawer_lists_folders_and_opens_with_terminal` |
 | The row menu: Open, Open in New Tab (always a tab), Edit (opens the dialog filled in, adds no tab, does not connect), Duplicate (`NAME (2)`, selected), Delete asked in the drawer's message line with Cancel the default and Escape keeping it | `Drawer_row_menu_acts` |
-| Menus use `Panel`, a `BtnLine` edge, 5 px radius and no shadow; Edit, Delete and Close Tab name `F2`, `Del` and `Ctrl+Shift+W` | `Context_menus_use_the_theme_and_name_their_shortcuts`, `ThemeTests.Theme_defines_implicit_menu_styles` |
+| Menus use `Panel`, a `BtnLine` edge, 5 px radius and no shadow; Edit, Delete, Duplicate Tab and Close Tab name `F2`, `Del`, `Ctrl+Shift+D` and `Ctrl+Shift+W` | `Context_menus_use_the_theme_and_name_their_shortcuts`, `ThemeTests.Theme_defines_implicit_menu_styles` |
 | The window's one `▾` tab menu acts on the active tab: Duplicate duplicates it, Close closes it, and Enter/Escape work the keyboard | `The_tab_menu_acts_on_the_active_tab` |
 | The tab menu shows only what applies: Paste and Forwards… on a connected SSH tab, Copy with a selection, Select All on a terminal, Reset Screen and Scrollback on a terminal, only the tab items on an RDP tab, and no items at all when there is no tab, with no leading, trailing or doubled separator | `The_tab_menu_shows_only_what_applies` |
 | A pill's menu key opens the one tab menu (the same items and two separators as ▾); Duplicate Tab acts on the pill's tab without switching to it, and Forwards… makes that tab active and shows its forwards | `The_pill_menu_is_the_tab_menu` |
@@ -437,6 +437,7 @@ keep your own `known_hosts` untouched, start the exe with
       must not see them; `Alt+` a number past the last tab does nothing),
       `Ctrl+Shift+T`
       opens one, `Ctrl+Shift+W` on a connected tab asks in the header bar,
+      `Ctrl+Shift+D` duplicates the tab, once however long it is held,
       `Ctrl+Shift+C` / `Ctrl+Shift+V` copy and paste. `Shift+Tab` reaches
       the server as `ESC [ Z` (in bash, `cat -v` then `Shift+Tab` shows
       `^[[Z`) and the focus stays in the terminal. `Ctrl`, `Shift` and
