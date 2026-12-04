@@ -1458,6 +1458,54 @@ public sealed partial class AcceptanceTests
             Toggle(app, "ScrollToBottomOnInputCheck");
             app.Invoke("ApplySettingsButton");
             await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the setting back on");
+            await app.EscapeAsync();
+
+            // The terminal's answers to the app (a cursor-position reply to
+            // \e[6n) are not input: they must not pull a scrolled-back view down.
+            string Seam() => app.Get("ScrollSeam").Current.HelpText;
+            await page.RunAsync(
+                "seq 1 3000; sleep 2; n=0; for i in $(seq 1 15); do printf '\\e[6n'; if IFS= read -rsd R -t 2 r; then n=$((n+1)); fi; sleep 0.2; done; echo replies-$n");
+            await page.WaitForAsync("3000");
+            for (int i = 0; i < 10; i++)
+            {
+                await page.WheelAsync(up: true, ctrl: false);
+            }
+
+            try
+            {
+                await AppDriver.WaitAsync(() => Seam().Contains("scrolled back", StringComparison.Ordinal), Short, "scrolled back");
+            }
+            catch (TimeoutException ex)
+            {
+                throw new TimeoutException(
+                    $"{ex.Message}; seam={Seam()}; wheel presses:\n{TraceTail(app.TracePath(".press.txt"), 10, "msg=0x020A")}",
+                    ex);
+            }
+
+            await page.WaitForAsync("replies-15", TimeSpan.FromSeconds(15));
+            Assert.IsTrue(Seam().Contains("scrolled back", StringComparison.Ordinal), "a cursor-position report pulled the view down");
+
+            await page.KeyAsync(0x58, 0x2D);
+            await AppDriver.WaitAsync(() => Seam() == "terminal", Short, "a typed key snaps");
+            await page.CtrlAsync('u');
+
+            // A paste in the alternate screen is harmless: it closes nothing.
+            await page.RunAsync("printf '\\e[?1049h'");
+            for (int i = 0; i < 10; i++)
+            {
+                await page.WheelAsync(up: true, ctrl: false);
+            }
+
+            SetClipboardText("alt-paste-$((3*3))");
+            await app.ChordAsync(
+                0x56,
+                ctrl: true,
+                shift: true,
+                until: () => page.Text().Contains("alt-paste-$((3*3))", StringComparison.Ordinal));
+            await Task.Delay(300);
+            await page.RunAsync("printf '\\e[?1049l'");
+            StringAssert.StartsWith(app.Text("StatusLine"), "connected", "a paste in the alternate screen closes nothing");
+            Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.StartsWith("terminal", StringComparison.Ordinal));
         }
     }
 
@@ -1532,73 +1580,6 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task A_drag_stays_selected_after_copying()
-    {
-        (AppDriver app, Term page) = await ConnectedAsync();
-        await using (app)
-        {
-            await page.RunAsync("clear; printf 'alpha beta\\n'");
-            await page.WaitForAsync("alpha beta");
-            (double fromX, double fromY) = page.CellCenter("alpha", 0);
-            (double toX, double toY) = page.CellCenter("alpha", 5);
-            string copied = await CopiedByAsync(
-                () => page.ShiftDragAsync(fromX, fromY, toX, toY),
-                "Shift+drag");
-            Assert.AreEqual("alpha", copied);
-            Assert.AreEqual("alpha", page.SelectionText());
-            await Task.Delay(1000);
-            Assert.AreEqual("alpha", page.SelectionText(), "the selection stays");
-        }
-    }
-
-    [TestMethod]
-    public async Task The_delimiters_setting_applies_to_open_tabs()
-    {
-        (AppDriver app, Term page) = await ConnectedAsync();
-        await using (app)
-        {
-            await page.RunAsync("clear; printf 'alpha beta-gamma delta\\n'");
-            await page.WaitForAsync("alpha beta-gamma delta");
-            await app.OpenSettingsAsync();
-            app.SetValue("WordDelimitersField", AppSettings.DefaultWordDelimiters.Replace("-", string.Empty, StringComparison.Ordinal));
-            app.Invoke("ApplySettingsButton");
-            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the delimiter setting");
-            await app.EscapeAsync();
-
-            (double x, double y) = page.CellCenter("beta-gamma", 5);
-            string copied = await CopiedByAsync(() => page.DoubleClickAsync(x, y), "double-click");
-            Assert.AreEqual("beta-gamma", copied);
-
-            await app.OpenSettingsAsync();
-            app.SetValue("WordDelimitersField", AppSettings.DefaultWordDelimiters);
-            app.Invoke("ApplySettingsButton");
-            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the delimiters restored");
-        }
-    }
-
-    [TestMethod]
-    public async Task The_settings_saved_message_has_its_own_row()
-    {
-        await using AppDriver app = await StartAsync();
-        await app.OpenSettingsAsync();
-        app.SetValue("ScrollbackLinesField", "10000");
-        app.Invoke("ApplySettingsButton");
-        await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "saved");
-        Rect message = app.Get("SettingsMessage").Current.BoundingRectangle;
-        Rect form = app.Get("FormScroll").Current.BoundingRectangle;
-        Rect apply = app.Get("ApplySettingsButton").Current.BoundingRectangle;
-        // Every field is inside the scrolled form, which clips them: a field's
-        // own bounds go on below it when it is scrolled out of view.
-        Assert.IsFalse(
-            message.IntersectsWith(form),
-            $"the saved message {message} overlaps the form {form} (Apply is {apply})");
-        // DESIGNGUIDE 7.5: the message line sits above the action row, under the rule.
-        Assert.IsTrue(
-            message.Bottom <= apply.Top,
-            $"the saved message {message} is not above the action row (Apply is {apply})");
-    }
-
-    [TestMethod]
     public async Task A_card_opened_after_a_terminal_double_click_stays_open()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
@@ -1630,19 +1611,10 @@ public sealed partial class AcceptanceTests
             await page.ClickAsync(x, y);
             await AppDriver.WaitAsync(() => !app.IsShown("ForwardsCard"), Short, "the card to close on a press in the terminal");
             StringAssert.Contains(app.LastOverlayCloseReason(), "press in the terminal");
-        }
-    }
 
-    [TestMethod]
-    public async Task A_card_opened_two_seconds_after_a_terminal_double_click_stays_open()
-    {
-        (AppDriver app, Term page) = await ConnectedAsync();
-        await using (app)
-        {
-            await page.RunAsync("clear; printf 'alpha beta-gamma delta\\n'");
-            await page.WaitForAsync("alpha beta-gamma delta");
-            (double x, double y) = page.CellCenter("beta-gamma", 5);
-            DataObject? clipboard = SnapshotClipboard();
+            // A quick double-click, then two seconds, then an open: the card
+            // must not need a timing window to survive the control's own pick.
+            clipboard = SnapshotClipboard();
             try
             {
                 await page.DoubleClickAsync(x, y, quick: true);
@@ -1660,17 +1632,8 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(
                 app.IsShown("ForwardsCard"),
                 $"the card closed after a delayed open; last overlay close: {app.LastOverlayCloseReason()}");
-        }
-    }
 
-    [TestMethod]
-    public async Task A_click_in_the_window_outside_a_card_closes_it()
-    {
-        (AppDriver app, Term _) = await ConnectedAsync();
-        await using (app)
-        {
-            await OpenForwardsCardAsync(app);
-            await Task.Delay(1000);
+            // A press in the window outside the card closes it.
             var main = new IntPtr(app.Window.Current.NativeWindowHandle);
             await AppDriver.PostClickAsync(main, app.Get("TabStrip"));
             await AppDriver.WaitAsync(() => !app.IsShown("ForwardsCard"), Short, "the card to close on a window click");
@@ -1727,59 +1690,6 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task A_terminal_report_does_not_pull_the_view_down()
-    {
-        (AppDriver app, Term page) = await ConnectedAsync();
-        await using (app)
-        {
-            string Seam() => app.Get("ScrollSeam").Current.HelpText;
-            await page.RunAsync(
-                "seq 1 3000; sleep 2; n=0; for i in $(seq 1 15); do printf '\\e[6n'; if IFS= read -rsd R -t 2 r; then n=$((n+1)); fi; sleep 0.2; done; echo replies-$n");
-            await page.WaitForAsync("3000");
-            for (int i = 0; i < 10; i++)
-            {
-                await page.WheelAsync(up: true, ctrl: false);
-            }
-
-            try
-            {
-                await AppDriver.WaitAsync(() => Seam().Contains("scrolled back", StringComparison.Ordinal), Short, "scrolled back");
-            }
-            catch (TimeoutException ex)
-            {
-                throw new TimeoutException(
-                    $"{ex.Message}; seam={Seam()}; wheel presses:\n{TraceTail(app.TracePath(".press.txt"), 10, "msg=0x020A")}",
-                    ex);
-            }
-
-            await page.WaitForAsync("replies-15", TimeSpan.FromSeconds(15));
-            Assert.IsTrue(Seam().Contains("scrolled back", StringComparison.Ordinal), "a cursor-position report pulled the view down");
-
-            await page.KeyAsync(0x58, 0x2D);
-            await AppDriver.WaitAsync(() => Seam() == "terminal", Short, "a typed key snaps");
-            await page.CtrlAsync('u');
-        }
-    }
-
-    [TestMethod]
-    public async Task A_click_with_a_small_move_keeps_the_clipboard()
-    {
-        (AppDriver app, Term page) = await ConnectedAsync();
-        await using (app)
-        {
-            await page.RunAsync("clear; printf 'alpha beta\\n'");
-            await page.WaitForAsync("alpha beta");
-            SetClipboardText("kept-1");
-            (double x, double y) = page.CellCenter("alpha", 1);
-            await page.MouseAsync(Term.WmLButtonDown, x, y, 1);
-            await page.MouseAsync(Term.WmMouseMove, x + 4, y, 1);
-            await page.MouseAsync(Term.WmLButtonUp, x + 4, y, 0);
-            await Task.Delay(300);
-            Assert.AreEqual("kept-1", ClipboardText());
-        }
-    }
-
-    [TestMethod]
     public async Task The_click_drift_setting_decides_when_a_move_is_a_drag()
     {
         string pressTrace = Path.Combine(_directory, "press-trace.txt");
@@ -1791,6 +1701,25 @@ public sealed partial class AcceptanceTests
         });
         await using (app)
         {
+            // A delimiter setting applied while a tab is open reaches it.
+            await page.RunAsync("clear; printf 'alpha beta-gamma delta\\n'");
+            await page.WaitForAsync("alpha beta-gamma delta");
+            await app.OpenSettingsAsync();
+            app.SetValue("WordDelimitersField", AppSettings.DefaultWordDelimiters.Replace("-", string.Empty, StringComparison.Ordinal));
+            app.Invoke("ApplySettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the delimiter setting");
+            await app.EscapeAsync();
+
+            (double dx, double dy) = page.CellCenter("beta-gamma", 5);
+            string withDash = await CopiedByAsync(() => page.DoubleClickAsync(dx, dy), "double-click");
+            Assert.AreEqual("beta-gamma", withDash, "an open tab gets the new delimiters");
+
+            await app.OpenSettingsAsync();
+            app.SetValue("WordDelimitersField", AppSettings.DefaultWordDelimiters);
+            app.Invoke("ApplySettingsButton");
+            await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the delimiters restored");
+            await app.EscapeAsync();
+
             await page.RunAsync("clear; printf 'alpha beta\\n'");
             await page.WaitForAsync("alpha beta");
             (double x, double y) = page.CellCenter("alpha", 1);
@@ -1868,31 +1797,6 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task A_paste_in_the_alternate_screen_is_harmless()
-    {
-        (AppDriver app, Term page) = await ConnectedAsync();
-        await using (app)
-        {
-            await page.RunAsync("printf '\\e[?1049h'");
-            for (int i = 0; i < 10; i++)
-            {
-                await page.WheelAsync(up: true, ctrl: false);
-            }
-
-            SetClipboardText("alt-paste-$((3*3))");
-            await app.ChordAsync(
-                0x56,
-                ctrl: true,
-                shift: true,
-                until: () => page.Text().Contains("alt-paste-$((3*3))", StringComparison.Ordinal));
-            await Task.Delay(300);
-            await page.RunAsync("printf '\\e[?1049l'");
-            StringAssert.StartsWith(app.Text("StatusLine"), "connected");
-            Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.StartsWith("terminal", StringComparison.Ordinal));
-        }
-    }
-
-    [TestMethod]
     public async Task A_double_click_leaves_the_word_selected()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
@@ -1906,24 +1810,41 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("gamma", page.SelectionText(), "the word stays selected after copy");
             await Task.Delay(250);
             Assert.AreEqual("gamma", page.SelectionText(), "and it is still selected a moment later");
-        }
-    }
 
-    [TestMethod]
-    public async Task A_double_click_drag_extends_word_by_word()
-    {
-        (AppDriver app, Term page) = await ConnectedAsync();
-        await using (app)
-        {
+            // A Shift+drag's selection stays after it copies.
+            await page.RunAsync("clear; printf 'alpha beta\\n'");
+            await page.WaitForAsync("alpha beta");
+            (double fromX, double fromY) = page.CellCenter("alpha", 0);
+            (double toX, double toY) = page.CellCenter("alpha", 5);
+            string dragged = await CopiedByAsync(
+                () => page.ShiftDragAsync(fromX, fromY, toX, toY),
+                "Shift+drag");
+            Assert.AreEqual("alpha", dragged, "the Shift+drag copies");
+            Assert.AreEqual("alpha", page.SelectionText(), "the Shift+drag's selection");
+            await Task.Delay(1000);
+            Assert.AreEqual("alpha", page.SelectionText(), "the selection stays after the drag copied");
+
+            // A press that moves 4 px is a click, not a drag: it copies nothing.
+            await page.RunAsync("clear; printf 'alpha beta\\n'");
+            await page.WaitForAsync("alpha beta");
+            SetClipboardText("kept-1");
+            (double clickX, double clickY) = page.CellCenter("alpha", 1);
+            await page.MouseAsync(Term.WmLButtonDown, clickX, clickY, 1);
+            await page.MouseAsync(Term.WmMouseMove, clickX + 4, clickY, 1);
+            await page.MouseAsync(Term.WmLButtonUp, clickX + 4, clickY, 0);
+            await Task.Delay(300);
+            Assert.AreEqual("kept-1", ClipboardText(), "a 4 px move is a click: nothing was copied");
+
+            // A double-click drag extends the selection word by word.
             await page.RunAsync("clear; printf 'alpha%s beta-gamma delta\\n' ''");
             await page.WaitForAsync("alpha beta-gamma delta");
-            (double fromX, double fromY) = page.CellCenter("beta-gamma", 0);
-            (double toX, double toY) = page.CellCenter("delta", 2);
-            string copied = await CopiedByAsync(
-                () => page.DoubleClickAndDragAsync(fromX, fromY, toX, toY),
+            (double dragFromX, double dragFromY) = page.CellCenter("beta-gamma", 0);
+            (double dragToX, double dragToY) = page.CellCenter("delta", 2);
+            string extended = await CopiedByAsync(
+                () => page.DoubleClickAndDragAsync(dragFromX, dragFromY, dragToX, dragToY),
                 "double-click drag");
-            Assert.AreEqual("beta-gamma delta", copied);
-            Assert.AreEqual("beta-gamma delta", page.SelectionText());
+            Assert.AreEqual("beta-gamma delta", extended, "the double-click drag copies whole words");
+            Assert.AreEqual("beta-gamma delta", page.SelectionText(), "the double-click drag's selection");
         }
     }
 
@@ -2370,6 +2291,21 @@ public sealed partial class AcceptanceTests
         app.Invoke("ApplySettingsButton");
         await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the saved message");
         Assert.IsFalse(app.Get("SettingsMessage").Current.IsOffscreen, "the message row at 900 × 520");
+
+        // The saved message has a row of its own: outside the scrolled form,
+        // and above the action row.
+        Rect message = app.Get("SettingsMessage").Current.BoundingRectangle;
+        Rect form = app.Get("FormScroll").Current.BoundingRectangle;
+        Rect apply = app.Get("ApplySettingsButton").Current.BoundingRectangle;
+        // Every field is inside the scrolled form, which clips them: a field's
+        // own bounds go on below it when it is scrolled out of view.
+        Assert.IsFalse(
+            message.IntersectsWith(form),
+            $"the saved message {message} overlaps the form {form} (Apply is {apply})");
+        // DESIGNGUIDE 7.5: the message line sits above the action row, under the rule.
+        Assert.IsTrue(
+            message.Bottom <= apply.Top,
+            $"the saved message {message} is not above the action row (Apply is {apply})");
     }
 
     [TestCategory("Release")]
@@ -2814,23 +2750,9 @@ public sealed partial class AcceptanceTests
                 await page.RunAsync(
                     "echo three-$(grep -c '^three$' /tmp/paste-$$.txt) four-$(grep -c '^four$' /tmp/paste-$$.txt)");
                 await page.WaitForAsync("three-1 four-1");
-            }
-            finally
-            {
-                RestoreClipboard(original);
-            }
-        }
-    }
+                await page.CtrlAsync('c');
 
-    [TestMethod]
-    public async Task Escape_cancels_the_paste_box_by_keyboard()
-    {
-        (AppDriver app, Term page) = await ConnectedAsync();
-        await using (app)
-        {
-            DataObject? original = SnapshotClipboard();
-            try
-            {
+                // Escape closes the paste box and sends nothing.
                 SetClipboardText("pasted-x-7\npasted-y-7");
                 await app.ChordAsync(
                     0x56,
@@ -2849,7 +2771,7 @@ public sealed partial class AcceptanceTests
                 await page.CtrlAsync('c');
                 await page.RunAsync("echo esc-$((40+2))");
                 await page.WaitForAsync("esc-42");
-                Assert.IsFalse(page.Text().Contains("pasted-", StringComparison.Ordinal), "nothing was sent");
+                Assert.IsFalse(page.Text().Contains("pasted-", StringComparison.Ordinal), "Escape sent nothing");
                 Assert.AreEqual(page.Hwnd, app.FocusedHwnd(), "the terminal has the keyboard again");
             }
             finally
@@ -3886,69 +3808,58 @@ public sealed partial class AcceptanceTests
             "moving off takes the underline away (OSC 8)");
         page.AskCursor();
         await AppDriver.WaitAsync(() => LastTraceLine(hoverTrace) == "cursor default", Short, "the arrow off a link (OSC 8)");
-    }
 
-    [TestMethod]
-    public async Task The_link_underline_goes_on_leave_key_and_scroll()
-    {
-        string hoverTrace = Path.Combine(_directory, "hover.txt");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
-        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_HOVER_TRACE"] = hoverTrace });
-        await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
-        Term page = await app.ActiveTerminalAsync();
+        // The underline goes on leaving the window, on a key, and on a scroll:
+        // the mouse leaving, Ctrl (a modifier), Shift+Tab, and a wheel notch.
         await page.RunAsync(
-            "PS1=$'\\x68over> '; seq 1 200; printf 'see https://example.com/x now\\n'; echo tail-$((50+2))");
+            "clear; PS1=$'hover> '; seq 1 200; printf 'see https://example.com/x now\\n'; echo tail-$((50+2))");
         await page.WaitForAsync("hover>");
+        (double lx, double ly) = page.VisibleCellCenter("https://example.com/x", 6);
+        TerminalPixels urlLine = await PaintedAsync(() => page.CaptureVisible("https://example.com/x"), [.. urlCells, 22, 23, 24], [21], "the URL line is painted");
+        string[][] urlLineCells = CellsOf(urlLine, urlCells);
 
-        int[] urlCells = [.. Enumerable.Range(0, 21)];
-        TerminalPixels before = await PaintedAsync(() => page.CaptureVisible("https://example.com/x"), [.. urlCells, 22, 23, 24], [21], "the URL line is painted");
-        string[][] beforeCells = CellsOf(before, urlCells);
-        (double x, double y) = page.VisibleCellCenter("https://example.com/x", 6);
-
-        await page.MouseAsync(Term.WmMouseMove, x, y, 0);
+        await page.MouseAsync(Term.WmMouseMove, lx, ly, 0);
         await AppDriver.WaitAsync(
-            () => AllCellsDiffer(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            () => AllCellsDiffer(urlLineCells, page.CaptureVisible("https://example.com/x"), urlCells),
             Short,
             "the whole link is underlined");
 
         await page.KeyAsync(0x11, 0x1D);
         await Task.Delay(500); // negative window: Ctrl is a modifier and must keep the underline
         Assert.IsTrue(
-            AllCellsDiffer(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            AllCellsDiffer(urlLineCells, page.CaptureVisible("https://example.com/x"), urlCells),
             "Ctrl keeps the underline");
 
         await page.MouseAsync(0x2A3, 0, 0, 0); // WM_MOUSELEAVE
         try
         {
             await AppDriver.WaitAsync(
-                () => AllCellsMatch(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+                () => AllCellsMatch(urlLineCells, page.CaptureVisible("https://example.com/x"), urlCells),
                 Short,
                 "leaving takes the underline away");
         }
         catch (TimeoutException)
         {
             Assert.Fail("leaving takes the underline away; " +
-                DiffReport(before, page.CaptureVisible("https://example.com/x"), [0, 6, 20, 21, 22]) +
+                DiffReport(urlLine, page.CaptureVisible("https://example.com/x"), [0, 6, 20, 21, 22]) +
                 "; hover trace: " + string.Join(" | ", File.Exists(hoverTrace) ? File.ReadAllLines(hoverTrace).TakeLast(5) : []));
         }
 
-        await page.MouseAsync(Term.WmMouseMove, x, y, 0);
+        await page.MouseAsync(Term.WmMouseMove, lx, ly, 0);
         await AppDriver.WaitAsync(
-            () => AllCellsDiffer(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            () => AllCellsDiffer(urlLineCells, page.CaptureVisible("https://example.com/x"), urlCells),
             Short,
             "the whole link is underlined");
         await page.KeyAsync(0x58, 0x2D);
         await AppDriver.WaitAsync(
-            () => AllCellsMatch(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            () => AllCellsMatch(urlLineCells, page.CaptureVisible("https://example.com/x"), urlCells),
             Short,
             "a key takes the underline away");
         await page.CtrlAsync('u');
 
-        await page.MouseAsync(Term.WmMouseMove, x, y, 0);
+        await page.MouseAsync(Term.WmMouseMove, lx, ly, 0);
         await AppDriver.WaitAsync(
-            () => AllCellsDiffer(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            () => AllCellsDiffer(urlLineCells, page.CaptureVisible("https://example.com/x"), urlCells),
             Short,
             "the whole link is underlined");
         await page.WheelAsync(up: true, ctrl: false);
@@ -3962,7 +3873,7 @@ public sealed partial class AcceptanceTests
             Short,
             "the link scrolls back");
         await AppDriver.WaitAsync(
-            () => AllCellsMatch(beforeCells, page.CaptureVisible("https://example.com/x"), urlCells),
+            () => AllCellsMatch(urlLineCells, page.CaptureVisible("https://example.com/x"), urlCells),
             Short,
             "scrolling takes the underline away");
     }
@@ -4649,6 +4560,40 @@ public sealed partial class AcceptanceTests
             StringAssert.StartsWith(all, first, "the copy starts at the first line the terminal holds");
             StringAssert.Contains(all, "end-42", "the copy reaches the output end");
             StringAssert.EndsWith(all, lastLine, "the copy reaches the buffer's last line");
+
+            // The menu's Find… opens the find field with the keyboard.
+            (menu, _, _) = await TabMenuAsync(app);
+            AppDriver.Click(await app.WaitMenuItemAsync("Find…", Short));
+            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Find");
+            await AppDriver.WaitAsync(() => app.IsShown("FindField"), Short, "the find field");
+            await app.WaitFocusAsync("FindField", "the find field's focus");
+            Note(app.FocusDiagnosis());
+            await app.KeyAsync(0x1B);
+            await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape closes the find");
+
+            // The menu's Copy copies the selection and Paste pastes the clipboard.
+            await page.RunAsync("clear; printf 'MenuCopyWord\\n'");
+            await page.WaitForAsync("MenuCopyWord");
+            (double wordX, double wordY) = page.CellCenter("MenuCopyWord", 3);
+            await page.DoubleClickAsync(wordX, wordY);
+            SetClipboardText("ssh-menu-sentinel");
+
+            (menu, _, _) = await TabMenuAsync(app);
+            AppDriver.Click(await app.WaitMenuItemAsync("Copy", Short));
+            string fromMenu = await WaitCopiedAsync("ssh-menu-sentinel", "Copy from the menu");
+            Assert.AreEqual(
+                "MenuCopyWord",
+                fromMenu.Trim(),
+                $"clipboard trace:\n{TraceTail(app.TracePath(".clipboard.txt"), 10)}");
+            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Copy");
+
+            SetClipboardText("echo menu-paste-$((8+8))");
+            (menu, _, _) = await TabMenuAsync(app);
+            AppDriver.Click(await app.WaitMenuItemAsync("Paste", Short));
+            await page.WaitForAsync("echo menu-paste-$((8+8))");
+            await page.EnterAsync();
+            await page.WaitForAsync("menu-paste-16");
+            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Paste");
         }
         finally
         {
@@ -4689,66 +4634,6 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape closes the find bar");
         await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the terminal's keyboard");
         Assert.AreEqual(string.Empty, page.SelectionText(), "closing a find leaves no selection");
-    }
-
-    [TestMethod]
-    public async Task The_tab_menu_opens_find()
-    {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
-        await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
-
-        (IntPtr menu, _, _) = await TabMenuAsync(app);
-        AppDriver.Click(await app.WaitMenuItemAsync("Find…", Short));
-        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Find");
-        await AppDriver.WaitAsync(() => app.IsShown("FindField"), Short, "the find field");
-        await app.WaitFocusAsync("FindField", "the find field's focus");
-        Note(app.FocusDiagnosis());
-        await app.KeyAsync(0x1B);
-        await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape closes the find");
-    }
-
-    [TestMethod]
-    public async Task The_tab_menu_copies_and_pastes()
-    {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
-        await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
-        Term page = await app.ActiveTerminalAsync();
-        await page.RunAsync("printf 'MenuCopyWord\\n'");
-        await page.WaitForAsync("MenuCopyWord");
-        (double x, double y) = page.CellCenter("MenuCopyWord", 3);
-        await page.DoubleClickAsync(x, y);
-        DataObject? clipboard = SnapshotClipboard();
-        try
-        {
-            SetClipboardText("ssh-menu-sentinel");
-
-            (IntPtr menu, _, _) = await TabMenuAsync(app);
-            AppDriver.Click(await app.WaitMenuItemAsync("Copy", Short));
-            string copied = await WaitCopiedAsync("ssh-menu-sentinel", "Copy from the menu");
-            Assert.AreEqual(
-                "MenuCopyWord",
-                copied.Trim(),
-                $"clipboard trace:\n{TraceTail(app.TracePath(".clipboard.txt"), 10)}");
-            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Copy");
-
-            SetClipboardText("echo menu-paste-$((8+8))");
-            (menu, _, _) = await TabMenuAsync(app);
-            AppDriver.Click(await app.WaitMenuItemAsync("Paste", Short));
-            await page.WaitForAsync("echo menu-paste-$((8+8))");
-            await page.EnterAsync();
-            await page.WaitForAsync("menu-paste-16");
-            await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes after Paste");
-        }
-        finally
-        {
-            RestoreClipboard(clipboard);
-        }
     }
 
     [TestMethod]
