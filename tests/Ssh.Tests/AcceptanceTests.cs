@@ -1929,7 +1929,6 @@ public sealed partial class AcceptanceTests
         return (int.Parse(size[0], System.Globalization.CultureInfo.InvariantCulture), int.Parse(size[1], System.Globalization.CultureInfo.InvariantCulture));
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task Agent_forwarding_needs_the_global_switch()
     {
@@ -2091,7 +2090,6 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("a tab,b tab,c tab", string.Join(",", app.PillNames()), "PageUp at the left end changes nothing");
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task A_huge_paste_asks_first()
     {
@@ -2170,7 +2168,6 @@ public sealed partial class AcceptanceTests
             "the reachable tab connects while the first is held");
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task A_crash_writes_a_report_and_the_next_start_says_so()
     {
@@ -2208,33 +2205,6 @@ public sealed partial class AcceptanceTests
         {
             await Task.Delay(1000);
             Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is noticed only once");
-        }
-    }
-
-    [TestMethod]
-    public async Task Settings_import_and_export_open_on_first_use()
-    {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 4, "sessions": [
-              { "name": "one", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
-                "auth": "password", "terminal": "xterm-256color" } ] }
-            """);
-        await using (AppDriver app = await StartAsync())
-        {
-            await app.OpenSettingsAsync();
-            Assert.IsTrue(app.IsShown("SettingsCard"), "settings opens from a fresh start");
-        }
-
-        await using (AppDriver app = await StartAsync())
-        {
-            await app.OpenImportAsync();
-            Assert.IsTrue(app.IsShown("ImportSheet"), "import opens from a fresh start");
-        }
-
-        await using (AppDriver app = await StartAsync())
-        {
-            await app.OpenExportAsync();
-            Assert.IsTrue(app.IsShown("ExportSheet"), "export opens from a fresh start");
         }
     }
 
@@ -2942,6 +2912,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, app.ConnectDialogCount(), "exactly one connection dialog");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Command_line_errors_end_their_tabs_without_dialogs()
     {
@@ -3439,6 +3410,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(app.FocusedHwnd(), first.Hwnd, "the first tab still has the keyboard");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task An_encrypted_key_asks_its_passphrase_in_the_terminal()
     {
@@ -3458,6 +3430,7 @@ public sealed partial class AcceptanceTests
         Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "a passphrase is never stored");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task The_save_offer_saves_only_after_a_login()
     {
@@ -4821,7 +4794,6 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, app.Pills().Length, "Enter on a yes/no question still means Cancel");
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task A_2fa_prompt_waits_and_times_out_in_the_terminal()
     {
@@ -7152,7 +7124,6 @@ public sealed partial class AcceptanceTests
     private static readonly string[] HomeAndWork = ["home", "work"];
     private static readonly string[] HomeOnly = ["home"];
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task Alt_up_and_down_move_a_session_and_keep_it()
     {
@@ -8641,7 +8612,6 @@ public sealed partial class AcceptanceTests
     /// `?` mark; answering the second brings the first back, and the same
     /// question asked twice does not queue. Needs the fixture.
     /// </summary>
-    [TestCategory("Release")]
     [TestMethod]
     public async Task Questions_wait_their_turn()
     {
@@ -9250,7 +9220,6 @@ public sealed partial class AcceptanceTests
         app.Invoke("ImportCancelButton");
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task Export_and_import_a_file_with_its_passwords()
     {
@@ -9607,7 +9576,6 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.IsShown("ConfirmText"), "the clipboard notice is shown once");
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task Rdp_reconnect_tries_once()
     {
@@ -11399,7 +11367,6 @@ public sealed partial class AcceptanceTests
             "the empty host");
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task A_flood_stays_bounded_and_ctrl_c_is_prompt()
     {

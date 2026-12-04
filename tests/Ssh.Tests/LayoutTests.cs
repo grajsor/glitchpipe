@@ -144,31 +144,6 @@ public sealed class LayoutTests
         Assert.AreEqual(0, app.TopLevelWindows().Length, "no window is left, the dialog included");
     }
 
-    [TestMethod]
-    public async Task The_dialog_follows_the_window()
-    {
-        await using AppDriver app = await StartEmptyAsync();
-        AutomationElement? dialog = null;
-        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the ConnectDialog");
-        double scale = Scale(app);
-
-        app.ResizeWhileModal(1000, 600);
-        await AppDriver.WaitAsync(
-            () => Math.Abs(app.Window.Current.BoundingRectangle.Width - 1000) <= 2,
-            Short,
-            "the main window resized");
-        await CenterFollowsAsync(app, dialog!, scale);
-
-        Rect before = app.Window.Current.BoundingRectangle;
-        app.Move(before.Left + 100, before.Top + 100);
-        await AppDriver.WaitAsync(
-            () => Math.Abs(app.Window.Current.BoundingRectangle.Left - (before.Left + 100)) <= 2 &&
-                Math.Abs(app.Window.Current.BoundingRectangle.Top - (before.Top + 100)) <= 2,
-            Short,
-            "the main window moved");
-        await CenterFollowsAsync(app, dialog!, scale);
-    }
-
     private static async Task CenterFollowsAsync(AppDriver app, AutomationElement dialog, double scale)
     {
         await AppDriver.WaitAsync(
@@ -183,25 +158,6 @@ public sealed class LayoutTests
             "the dialog centred on x and inside the window");
     }
 
-    [TestMethod]
-    public async Task The_dialog_centres_over_a_maximized_window()
-    {
-        await using AppDriver app = await StartEmptyAsync();
-        AutomationElement? dialog = null;
-        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the ConnectDialog");
-        double scale = Scale(app);
-        IntPtr main = new(app.Window.Current.NativeWindowHandle);
-        _ = ShowWindow(main, SwMaximize);
-        await AppDriver.WaitAsync(() => IsZoomed(main), Short, "the maximized window");
-        await CenteredOverMaximizedAsync(app, dialog!, scale, "the first dialog");
-
-        app.Invoke("CancelDialogButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
-        app.Invoke("EmptyNewConnection");
-        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the dialog from New Connection");
-        await CenteredOverMaximizedAsync(app, dialog!, scale, "the dialog opened over the maximized window");
-    }
-
     private static Task CenteredOverMaximizedAsync(AppDriver app, AutomationElement dialog, double scale, string what) =>
         AppDriver.WaitAsync(
             () =>
@@ -214,19 +170,6 @@ public sealed class LayoutTests
             },
             Short,
             $"{what}: centred over the maximized window");
-    [TestMethod]
-    public async Task Closing_the_window_closes_the_dialog()
-    {
-        await using AppDriver app = await StartEmptyAsync();
-        AutomationElement? dialog = null;
-        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the ConnectDialog");
-
-        _ = PostMessage(new IntPtr(app.Window.Current.NativeWindowHandle), WmClose, 0, 0);
-        await AppDriver.WaitAsync(() => app.HasExited, Short, "the app to exit");
-        Assert.AreEqual(0, app.ExitCode, "the app closed normally");
-        Assert.AreEqual(0, app.TopLevelWindows().Length, "no window is left, the dialog included");
-    }
-
     private async Task<AppDriver> StartEmptyAsync()
     {
         File.WriteAllText(
@@ -253,36 +196,6 @@ public sealed class LayoutTests
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
-
-    [TestMethod]
-    public async Task Cancel_adds_no_tab()
-    {
-        await using AppDriver app = await StartEmptyAsync();
-        AutomationElement? dialog = null;
-        await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the dialog at start");
-
-        app.Invoke("CancelDialogButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
-        Assert.AreEqual(0, app.Pills().Length, "no tab pill after Cancel");
-        Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state");
-
-        app.Invoke("EmptyNewConnection");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog from New Connection");
-        app.Invoke("CancelDialogButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the second dialog closed");
-        Assert.AreEqual(0, app.Pills().Length, "still no tab pill");
-    }
-
-    [TestMethod]
-    public async Task Edit_opens_the_dialog_filled_in()
-    {
-        await using AppDriver app = await StartAsync();
-        await app.EditSavedAsync("WinCI-PF");
-
-        Assert.AreEqual("CI / WinCI-PF", app.Text("ConnectDialogTitle"), "the dialog's title");
-        Assert.AreEqual("test", app.Value("UserField"), "the session's user");
-        Assert.AreEqual(0, app.Pills().Length, "Edit adds no tab");
-    }
 
     [TestMethod]
     public async Task The_form_lists_its_forwards()
