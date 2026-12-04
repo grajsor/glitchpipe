@@ -425,7 +425,11 @@ public partial class FilePane : UserControl
                 ServerDrag? server = null;
                 try
                 {
-                    proxy = MarshalServerDrag(files, _dragFolder, [.. _dragSelected.Select(row => row.Entry)], out server);
+                    proxy = MarshalData(() =>
+                    {
+                        server = new ServerDrag(files, _dragFolder, [.. _dragSelected.Select(row => row.Entry)]);
+                        return server;
+                    });
                     OleDrag.Run(proxy, () =>
                     {
                         if (server is not null)
@@ -450,26 +454,19 @@ public partial class FilePane : UserControl
             }
             else
             {
-                var data = new DataObject();
-                if (_dragFolder.Length > 0)
-                {
-                    data.SetData(
-                        DataFormats.FileDrop,
-                        _dragSelected
-                            .Where(row => FileNames.WindowsProblem(row.Entry.Name) is null)
-                            .Select(row => Path.Combine(_dragFolder, row.Entry.Name))
-                            .ToArray());
-                }
-
-                data.SetData(FileDragFormat, _dragFolder);
-                IntPtr com = Marshal.GetComInterfaceForObject(data, typeof(System.Runtime.InteropServices.ComTypes.IDataObject));
+                string[] paths = _dragFolder.Length == 0
+                    ? []
+                    : [.. _dragSelected
+                        .Where(row => FileNames.WindowsProblem(row.Entry.Name) is null)
+                        .Select(row => Path.Combine(_dragFolder, row.Entry.Name))];
+                IntPtr proxy = MarshalData(() => new LocalDrag(paths));
                 try
                 {
-                    OleDrag.Run(com, () => { });
+                    OleDrag.Run(proxy, () => { });
                 }
                 finally
                 {
-                    Marshal.Release(com);
+                    Marshal.Release(proxy);
                 }
             }
         }
@@ -484,18 +481,17 @@ public partial class FilePane : UserControl
     }
 
     /// <summary>
-    /// The server's data object lives on a pool thread, as Explorer reads it
-    /// there; the window's thread gets a proxy for it.
+    /// A data object lives on a pool thread, as Explorer reads it there; the
+    /// window's thread gets a proxy for it.
     /// </summary>
-    private static IntPtr MarshalServerDrag(RemoteFiles files, string folder, IReadOnlyList<FileEntry> entries, out ServerDrag? drag)
+    private static IntPtr MarshalData(Func<object> create)
     {
         Guid iid = typeof(System.Runtime.InteropServices.ComTypes.IDataObject).GUID;
         IntPtr stream = IntPtr.Zero;
-        ServerDrag? created = null;
         Task.Run(() =>
         {
-            created = new ServerDrag(files, folder, entries);
-            IntPtr unknown = Marshal.GetComInterfaceForObject(created, typeof(System.Runtime.InteropServices.ComTypes.IDataObject));
+            object data = create();
+            IntPtr unknown = Marshal.GetComInterfaceForObject(data, typeof(System.Runtime.InteropServices.ComTypes.IDataObject));
             try
             {
                 _ = CoMarshalInterThreadInterfaceInStream(ref iid, unknown, out stream);
@@ -506,7 +502,6 @@ public partial class FilePane : UserControl
             }
         }).GetAwaiter().GetResult();
         _ = CoGetInterfaceAndReleaseStream(stream, ref iid, out IntPtr proxy);
-        drag = created;
         return proxy;
     }
 
@@ -522,9 +517,6 @@ public partial class FilePane : UserControl
         _dragRow = null;
         _dragSelected = [];
     }
-
-    /// <summary>The format our own drag carries: the source folder, as a string.</summary>
-    private const string FileDragFormat = "shh-files";
 
     /// <summary>The rows being dragged from this process, or null when the drag is not ours.</summary>
     private static FileDrag? _drag;
