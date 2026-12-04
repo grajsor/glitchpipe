@@ -37,6 +37,7 @@
                       PreviewMouseMove="List_PreviewMouseMove"
                       MouseLeftButtonUp="List_MouseLeftButtonUp"
                       DragOver="List_DragOver"
+                      DragLeave="List_DragLeave"
                       Drop="List_Drop"
                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                       TextSearch.TextPath="Entry.Name"

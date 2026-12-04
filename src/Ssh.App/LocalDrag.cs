@@ -7,11 +7,13 @@ namespace Ssh.App;
 
 /// <summary>This PC's rows as Windows' FileDrop, for ole32's drag (PLAN.md 7.1).</summary>
 [ComVisible(true)]
-internal sealed class LocalDrag : StandardOleMarshalObject, IDataObject
+internal sealed class LocalDrag : StandardOleMarshalObject, IDataObject, IDataObjectAsyncCapability
 {
     private const short CfHDrop = 15;
 
     private readonly string[] _paths;
+    private int _asyncMode = 1;
+    private bool _inOperation;
 
     public LocalDrag(string[] paths)
     {
@@ -33,7 +35,8 @@ internal sealed class LocalDrag : StandardOleMarshalObject, IDataObject
 
     public void GetDataHere(ref FORMATETC format, ref STGMEDIUM medium) => throw new COMException("", unchecked((int)0x80040064));
 
-    public int QueryGetData(ref FORMATETC format) => format.cfFormat == CfHDrop ? 0 : unchecked((int)0x80040064);
+    public int QueryGetData(ref FORMATETC format) =>
+        _paths.Length > 0 && format.cfFormat == CfHDrop ? 0 : unchecked((int)0x80040064);
 
     public int GetCanonicalFormatEtc(ref FORMATETC formatIn, out FORMATETC formatOut)
     {
@@ -46,10 +49,12 @@ internal sealed class LocalDrag : StandardOleMarshalObject, IDataObject
 
     public IEnumFORMATETC EnumFormatEtc(DATADIR direction)
     {
-        var formats = new[]
-        {
-            new FORMATETC { cfFormat = CfHDrop, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = TYMED.TYMED_HGLOBAL },
-        };
+        var formats = _paths.Length == 0
+            ? []
+            : new[]
+            {
+                new FORMATETC { cfFormat = CfHDrop, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = TYMED.TYMED_HGLOBAL },
+            };
         _ = SHCreateStdEnumFmtEtc((uint)formats.Length, formats, out IEnumFORMATETC enumerator);
         return enumerator;
     }
@@ -66,6 +71,16 @@ internal sealed class LocalDrag : StandardOleMarshalObject, IDataObject
         enumAdvise = null!;
         return unchecked((int)0x80040003);
     }
+
+    void IDataObjectAsyncCapability.SetAsyncMode(int on) => _asyncMode = on;
+
+    void IDataObjectAsyncCapability.GetAsyncMode(out int on) => on = _asyncMode;
+
+    void IDataObjectAsyncCapability.StartOperation(IntPtr border) => _inOperation = true;
+
+    void IDataObjectAsyncCapability.InOperation(out int on) => on = _inOperation ? 1 : 0;
+
+    void IDataObjectAsyncCapability.EndOperation(int hr, IntPtr border, uint effects) => _inOperation = false;
 
     /// <summary>The CF_HDROP payload: the DROPFILES header and the double-ended wide paths.</summary>
     private IntPtr DropFiles()

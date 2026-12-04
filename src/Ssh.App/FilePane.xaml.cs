@@ -416,7 +416,6 @@ public partial class FilePane : UserControl
 
         var drag = new FileDrag(this, _dragFolder, _dragSelected.Select(row => row.Entry).ToArray());
         _drag = drag;
-        OleDrag.ShiftHeld = false;
         try
         {
             if (Side is RemoteFiles files)
@@ -430,13 +429,17 @@ public partial class FilePane : UserControl
                         server = new ServerDrag(files, _dragFolder, [.. _dragSelected.Select(row => row.Entry)]);
                         return server;
                     });
-                    OleDrag.Run(proxy, () =>
+                    int hr = OleDrag.Run(proxy, () =>
                     {
                         if (server is not null)
                         {
                             server.Dropped = true;
                         }
                     });
+                    if (hr < 0)
+                    {
+                        Failed?.Invoke($"the drag failed (0x{hr:X8})");
+                    }
                 }
                 finally
                 {
@@ -462,7 +465,11 @@ public partial class FilePane : UserControl
                 IntPtr proxy = MarshalData(() => new LocalDrag(paths));
                 try
                 {
-                    OleDrag.Run(proxy, () => { });
+                    int hr = OleDrag.Run(proxy, () => { });
+                    if (hr < 0)
+                    {
+                        Failed?.Invoke($"the drag failed (0x{hr:X8})");
+                    }
                 }
                 finally
                 {
@@ -494,14 +501,14 @@ public partial class FilePane : UserControl
             IntPtr unknown = Marshal.GetComInterfaceForObject(data, typeof(System.Runtime.InteropServices.ComTypes.IDataObject));
             try
             {
-                _ = CoMarshalInterThreadInterfaceInStream(ref iid, unknown, out stream);
+                Marshal.ThrowExceptionForHR(CoMarshalInterThreadInterfaceInStream(ref iid, unknown, out stream));
             }
             finally
             {
                 Marshal.Release(unknown);
             }
         }).GetAwaiter().GetResult();
-        _ = CoGetInterfaceAndReleaseStream(stream, ref iid, out IntPtr proxy);
+        Marshal.ThrowExceptionForHR(CoGetInterfaceAndReleaseStream(stream, ref iid, out IntPtr proxy));
         return proxy;
     }
 
@@ -555,7 +562,7 @@ public partial class FilePane : UserControl
 
         if (_drag is { } drag)
         {
-            bool move = (e.KeyStates & DragDropKeyStates.ShiftKey) != 0 || OleDrag.ShiftHeld;
+            bool move = (e.KeyStates & DragDropKeyStates.ShiftKey) != 0;
             RowsDropped?.Invoke(drag.Source, this, drag.Entries, drag.Folder, move);
             return;
         }
