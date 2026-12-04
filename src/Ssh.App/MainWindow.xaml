@@ -77,6 +77,10 @@
                       InputGestureText="Ctrl+Shift+W"
                       Click="CloseTabMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuClose" />
+            <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator3" />
+            <MenuItem Header="About"
+                      Click="AboutMenu_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuAbout" />
         </ContextMenu>
     </Window.Resources>
 

@@ -490,12 +490,13 @@ frame when it is the form's editor inside the dialog.
 
 ### The modal dialog
 
-One window for the connection form and Settings. The connection dialog's
-content is the form's `ConnectScreen`; Settings' content is `SettingsPage`. Its
-automation id is the caller's (`ConnectDialog`, `SettingsDialog`), and so are
-its title and close ids. Escape, `Cancel` and `×` close it; the main window
-takes no input while it shows. Import and Export are `Overlay` sheets, not
-dialogs (7.7, 7.8).
+One window for the connection form, Settings and About. The connection dialog's
+content is the form's `ConnectScreen`; Settings' content is `SettingsPage`; About
+is `AboutPage`, 440 wide, with the app mark, the name, the build and facts about
+the exe. Its automation id is the caller's (`ConnectDialog`, `SettingsDialog`,
+`AboutDialog`), and so are its title and close ids. Escape, `Cancel` and `×`
+close it; the main window takes no input while it shows. Import and Export are
+`Overlay` sheets, not dialogs (7.7, 7.8).
 
 ### Menus
 
@@ -503,8 +504,10 @@ The tab menu is one `ContextMenu` (`TabMenu`, `x:Shared="False"`) opened by
 `▾` and by a pill's right-click or menu key. Its items, with the automation ids
 the tests use: `Copy` (`Ctrl+Shift+C`), `Paste` (`Ctrl+Shift+V`), `Select All`,
 `Find…` (`Ctrl+Shift+F`), `Forwards…`, a separator, `Reset Screen and
-Scrollback`, a separator, `Duplicate Tab` (`Ctrl+Shift+D`), `Close Tab` (`Ctrl+Shift+W`). Only
-the items that apply are shown; Escape closes it and returns the keyboard to
+Scrollback`, a separator, `Duplicate Tab` (`Ctrl+Shift+D`), `Close Tab` (`Ctrl+Shift+W`), a
+separator and `About`. Only
+the items that apply are shown; About is on `▾` only, not a pill's menu, and
+is alone when there is no tab. Escape closes it and returns the keyboard to
 the terminal.
 
 The drawer's row menus are the same kind: a session's `Open`, `Open in New

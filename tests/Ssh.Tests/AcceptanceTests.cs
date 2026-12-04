@@ -3352,9 +3352,9 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "the connected tab's items");
+        Assert.AreEqual("Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Close Tab|About", string.Join('|', items), "the connected tab's items");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
-        Assert.AreEqual(2, separators, "separators around Reset");
+        Assert.AreEqual(3, separators, "separators around Reset and before About");
         await CloseTabMenuAsync(app, menu);
 
         Term page = await app.ActiveTerminalAsync();
@@ -3363,7 +3363,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Close Tab|About", string.Join('|', items), "a selection adds Copy");
         await CloseTabMenuAsync(app, menu);
 
         // No unconnected tab or RDP form exists any more: the form is a
@@ -3375,8 +3375,19 @@ public sealed partial class AcceptanceTests
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the last tab closed");
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual(string.Empty, string.Join('|', items), "no tab: no tab items");
-        await CloseTabMenuAsync(app, menu);
+        Assert.AreEqual("About", string.Join('|', items), "no tab: only About");
+        AppDriver.Click(await app.WaitMenuItemAsync("About", Short));
+        await AppDriver.WaitAsync(() => app.Find("AboutDialog") is not null, Short, "About opens");
+        Assert.AreEqual("Gryzor / Skid Row", app.Text("AboutMadeBy"), "who made it");
+        StringAssert.Matches(app.Text("AboutBuilt"), new Regex(@"^\d{4}-\d\d-\d\d \d\d:\d\d$"), "the build's date and time");
+        Rect about = app.Get("AboutDialog").Current.BoundingRectangle;
+        foreach (string id in new[] { "AboutVersion", "AboutExe", "AboutRuntime", "AboutRunning", "AboutCloseButton" })
+        {
+            Assert.IsTrue(about.Contains(app.Get(id).Current.BoundingRectangle), $"{id} is inside the box");
+        }
+
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("AboutDialog") is null, Short, "Escape closes About");
         Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state");
 
         // An RDP tab has only the tab items.
@@ -3387,7 +3398,7 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(30),
             "the RDP tab connects");
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Close Tab", string.Join('|', items), "an RDP tab has only the tab items");
+        Assert.AreEqual("Duplicate Tab|Close Tab|About", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
         string rdpTitle = app.PillTitle(0);
         AppDriver.Click(app.CloseTabButtons()[0]);

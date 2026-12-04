@@ -200,7 +200,9 @@ Invoke-Phase 'publish' {
     dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
         -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
         -p:EnableCompressionInSingleFile=true `
-        -p:DebugType=None -p:DebugSymbols=false -o $publish @versionArgs
+        -p:DebugType=None -p:DebugSymbols=false `
+        "-p:BuildTime=$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" `
+        -o $publish @versionArgs
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 
     $exes = @(Get-ChildItem $publish -Filter *.exe)

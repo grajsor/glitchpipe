@@ -1450,7 +1450,10 @@ defaults.
   (whether or not it is active). It has Copy (a selection), Paste (connected),
   Select All (a terminal), Find… (a terminal, 6), Forwards… (a connected SSH
   tab, 3.5), Files (a connected SSH tab, 7.1), a separator, Reset Screen and Scrollback (a terminal), a separator,
-  Duplicate Tab and Close Tab. Inapplicable items are collapsed, and separators
+  Duplicate Tab and Close Tab. It ends with a separator and About, also on a file
+  tab and with no tab (then About is alone, without the separator); a pill's own
+  menu has no About. About opens a box with the app's name, who made it, the
+  version, the build's date and time, and facts about the exe. Inapplicable items are collapsed, and separators
   collapse with the items around them. The items about what a tab shows (Copy,
   Paste, Select All, Find…, Forwards…, Files, Reset Screen and Scrollback) make that
   tab active first; Duplicate Tab and Close Tab act on it without switching.

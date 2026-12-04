@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     private readonly Overlay _drawer;
     private readonly SessionDrawer _drawerContent;
     private ModalDialog? _settingsDialog;
+    private ModalDialog? _aboutDialog;
     private Overlay? _forwardsCard;
     private ForwardsCard? _forwardsContent;
     private SettingsPage? _settingsContent;
@@ -1514,6 +1515,42 @@ public partial class MainWindow : Window
         }
     }
 
+    private void AboutMenu_Click(object sender, RoutedEventArgs e) => OpenAbout();
+
+    /// <summary>The tab menu's About: the box in the same modal window as Settings.</summary>
+    private void OpenAbout()
+    {
+        if (_aboutDialog is { } already)
+        {
+            already.Activate();
+            return;
+        }
+
+        var content = new AboutPage();
+        var dialog = new ModalDialog(this, content, "about", "AboutDialog");
+        dialog.Width = 440;
+        content.CloseRequested += dialog.RequestCancel;
+        dialog.Cancelled += () => CloseAbout(dialog);
+        _aboutDialog = dialog;
+        dialog.ShowOver();
+    }
+
+    /// <summary>Closes About; the keyboard goes back to the active tab.</summary>
+    private void CloseAbout(ModalDialog dialog)
+    {
+        if (!ReferenceEquals(_aboutDialog, dialog))
+        {
+            return;
+        }
+
+        _aboutDialog = null;
+        dialog.CloseForm();
+        if (WindowState != WindowState.Minimized && IsActive)
+        {
+            _active?.RefreshFocus();
+        }
+    }
+
     /// <summary>The tab menu's Forwards…: the connected tab's live set, over that tab.</summary>
     private void OpenForwards(SessionView view)
     {
@@ -1659,6 +1696,8 @@ public partial class MainWindow : Window
         bool files = view is { CanShareShell: true, TerminalShowing: true };
         bool tab = view is not null;
         bool fileTab = info?.View is FileView;
+        bool menuButton = ReferenceEquals(menu.PlacementTarget, TabMenuButton);
+        bool hasTab = info?.View is not null;
 
         if (fileTab)
         {
@@ -1674,6 +1713,8 @@ public partial class MainWindow : Window
             ShowTabItem(menu, "TabMenuSeparator2", false);
             ShowTabItem(menu, "TabMenuDuplicate", false);
             ShowTabItem(menu, "TabMenuClose", true);
+            ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
+            ShowTabItem(menu, "TabMenuAbout", menuButton);
             return;
         }
 
@@ -1689,6 +1730,8 @@ public partial class MainWindow : Window
         ShowTabItem(menu, "TabMenuSeparator2", copy || paste || selectAll || find || forwardsVisible || files || reset);
         ShowTabItem(menu, "TabMenuDuplicate", tab);
         ShowTabItem(menu, "TabMenuClose", tab);
+        ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
+        ShowTabItem(menu, "TabMenuAbout", menuButton);
     }
 
     /// <summary>Shows or hides one item of the shared menu by the AutomationId its XAML carries.</summary>

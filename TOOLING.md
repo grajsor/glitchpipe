@@ -226,11 +226,14 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
 dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
   -p:EnableCompressionInSingleFile=true `
+  "-p:BuildTime=$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" `
   -p:DebugType=None -p:DebugSymbols=false -o artifacts\publish
 
 icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 ```
 
+- `BuildTime` is the publish's UTC time; the About box shows it as local time
+  (`AppVersion.BuildTime`).
 - `IncludeAllContentForSelfExtract` is required on .NET 11 WPF single-file: the
   C++/CLI `DirectWriteForwarder.dll` does not load from inside the bundle
   (upstream [dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842), open,
