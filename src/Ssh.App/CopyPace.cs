@@ -1,3 +1,6 @@
+using System.IO;
+using Renci.SshNet.Common;
+
 namespace Ssh.App;
 
 /// <summary>
@@ -42,6 +45,29 @@ public sealed class CopyPace
             else
             {
                 _limit = (int)Math.Min(Most, _limit * 1.5);
+            }
+        }
+    }
+
+    /// <summary>Pings every 100 ms until the token stops: one loop per copy or drag.</summary>
+    public void Start(Func<Task<TimeSpan>> ping, CancellationToken stop) => _ = LoopAsync(ping, stop);
+
+    private async Task LoopAsync(Func<Task<TimeSpan>> ping, CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(100, stop).ConfigureAwait(false);
+                Report(await ping().ConfigureAwait(false));
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception ex) when (ex is SshException or SshConnectionException or IOException or ObjectDisposedException or InvalidOperationException)
+            {
+                // A dead connection ends the copy; the copy itself reports it.
             }
         }
     }

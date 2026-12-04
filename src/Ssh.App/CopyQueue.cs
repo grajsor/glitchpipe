@@ -217,7 +217,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             // One round trip before the first byte: the copy starts at the
             // connection's pace, not at the most.
             await PingAsync().ConfigureAwait(false);
-            _ = PaceLoopAsync(paceStop.Token);
+            _pace.Start(server.PingAsync, paceStop.Token);
             while (true)
             {
                 Batch? batch;
@@ -509,7 +509,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         FileEntry entry = item.Entry;
         if (entry.Kind == FileKind.Link)
         {
-            if (await ResolveRemoteLinkAsync(remotePath, entry, batch).ConfigureAwait(false) is not { } resolved)
+            if (await server.ResolveLinkAsync(remotePath, entry, problem => batch.Skipped.Add(problem)).ConfigureAwait(false) is not { } resolved)
             {
                 return;
             }
@@ -547,54 +547,6 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
 
         await CopyLocalAsync(localPath, entry, item.ToFolder, item.ToName, item.Overwrite, work, ask, batch, askToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// A selected link: its target's kind, size and time. A link to a folder, or
-    /// to anything that is not a regular file, is skipped instead of followed.
-    /// </summary>
-    private async Task<(FileEntry Entry, string Path)?> ResolveRemoteLinkAsync(string remotePath, FileEntry link, Batch batch)
-    {
-        string target;
-        try
-        {
-            target = await server.ResolveAsync(remotePath, string.Empty).ConfigureAwait(false);
-        }
-        catch (SftpPathNotFoundException)
-        {
-            batch.Skipped.Add(new CopyProblem(link.Name, "not a file"));
-            return null;
-        }
-
-        SftpFileAttributes attributes;
-        try
-        {
-            attributes = await Channel().GetAttributesAsync(target, CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (SftpPathNotFoundException)
-        {
-            batch.Skipped.Add(new CopyProblem(link.Name, "not a file"));
-            return null;
-        }
-
-        if (attributes.IsDirectory)
-        {
-            batch.Skipped.Add(new CopyProblem(link.Name, "a link to a folder"));
-            return null;
-        }
-
-        if (!attributes.IsRegularFile)
-        {
-            batch.Skipped.Add(new CopyProblem(link.Name, "not a file"));
-            return null;
-        }
-
-        return (link with
-        {
-            Kind = FileKind.File,
-            Size = (long)attributes.Size,
-            Changed = attributes.LastWriteTimeUtc,
-        }, target);
     }
 
     private async Task<ExistingAnswer> AskAsync(ExistingFile existing, CancellationToken askToken)
@@ -1165,23 +1117,6 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         catch (Exception ex) when (ex is SshException or SshConnectionException or IOException or ObjectDisposedException or InvalidOperationException)
         {
             // A dead connection ends the copy; the copy itself reports it.
-        }
-    }
-
-    private async Task PaceLoopAsync(CancellationToken token)
-    {
-        while (!token.IsCancellationRequested)
-        {
-            try
-            {
-                await Task.Delay(100, token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-
-            await PingAsync().ConfigureAwait(false);
         }
     }
 

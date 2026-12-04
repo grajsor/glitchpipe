@@ -1626,6 +1626,19 @@ moves, and a drop from Explorer onto the server's pane copies. While moving or
 deleting the pill says `moving`/`deleting` and the close question says
 `stop the move…`/`stop deleting…`.
 
+**Dragging out:** rows from either pane can be dragged to an Explorer window
+or the desktop; it always copies, and nothing outside shh can move or delete
+an original. With Shift held, Explorer refuses the drop: Shift means move, and
+only a copy is offered. The server's files are Windows' virtual files: Explorer
+is given their names and reads each one from us after the drop, with no
+temporary copy, and a folder brings everything in it. Links follow the copy
+rules, a name Windows cannot hold is skipped, a folder that cannot be read is
+skipped with its contents, and a skipped folder takes its contents with it.
+While Explorer reads, the tab says `copying` and closing it asks
+`stop the copy and close <title>?`; a drag that skipped names shows them in the
+progress row when it ends. A lost connection gives Explorer an error, never a
+short file that looks whole.
+
 **A lost connection:** a 500 ms check says `connection lost · waiting for
 <title> to reconnect`, and when the terminal is connected again the files open
 again in the same folders; a refusal is tried again after 15 s. If the terminal

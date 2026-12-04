@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using System.Windows;
@@ -867,7 +869,8 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-drag-{Guid.NewGuid():N}";
-        await page.RunAsync($"mkdir -p '{remote}' && printf one > '{remote}/one.txt' && printf two > '{remote}/two.txt'");
+        await page.RunAsync($"mkdir -p '{remote}' && mkdir -p '{remote}/pack' && printf in > '{remote}/pack/in.txt' && printf one > '{remote}/one.txt' && printf two > '{remote}/two.txt' && truncate -s 2000000000 '{remote}/huge.bin'");
+        AutomationElement? explorer = null;
         try
         {
             await OpenFilesTabAsync(app);
@@ -881,10 +884,9 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
             IntPtr window = new(app.Window.Current.NativeWindowHandle);
 
-            app.Get("RemoteFiles").SetFocus();
-            await app.KeyAsync(0x2D);
-            await app.KeyAsync(0x2D);
-            await app.KeyAsync(0x2D);
+            FocusRow(app, "RemoteFiles", "one.txt");
+            await app.KeyAsync(0x2D); // Insert: mark one.txt, cursor two.txt
+            await app.KeyAsync(0x2D); // Insert: mark two.txt
             RealInput.BringToForeground(window);
             await RealInput.DragAsync(Row(app, "RemoteFiles", "one.txt"), Center(app.Get("LocalFiles")), window);
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "2 copied", TimeSpan.FromSeconds(30), "the two copied");
@@ -894,7 +896,17 @@ public sealed partial class AcceptanceTests
             SelectRow(app, "LocalFiles", "down.txt");
             RealInput.BringToForeground(window);
             await RealInput.DragAsync(Row(app, "LocalFiles", "down.txt"), Center(app.Get("RemoteFiles")), window, shift: true,
-                afterDrop: () => AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 moved", TimeSpan.FromSeconds(30), "the move"));
+                afterDrop: async () =>
+                {
+                    try
+                    {
+                        await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 moved", TimeSpan.FromSeconds(30), "the move");
+                    }
+                    catch (TimeoutException)
+                    {
+                        throw new AssertFailedException($"the move did not start; progress='{app.Text("FilesProgress")}'");
+                    }
+                });
             Assert.IsFalse(HasRow(app, "LocalFiles", "down.txt"), "gone here");
 
             string dropped = Path.Combine(_directory, "dropped.txt");
@@ -943,12 +955,179 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(File.Exists(dropped), "the source is still here");
             form!.Invoke(() => form.Close());
             Assert.IsTrue(done.Wait(TimeSpan.FromSeconds(5)), "the drag returned");
+
+            // Out to a real Explorer window: the server's rows are virtual
+            // files; the local rows are a FileDrop. It always copies.
+            string dragged = Path.Combine(_directory, "dragged");
+            Directory.CreateDirectory(dragged);
+            _ = Process.Start("explorer.exe", $"\"{dragged}\"");
+            for (int i = 0; i < 100 && explorer is null; i++)
+            {
+                await Task.Delay(200);
+                explorer = AutomationElement.RootElement
+                    .FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ClassNameProperty, "CabinetWClass"))
+                    .Cast<AutomationElement>()
+                    .FirstOrDefault(w => w.Current.Name.Contains(Path.GetFileName(dragged), StringComparison.OrdinalIgnoreCase));
+            }
+
+            Assert.IsNotNull(explorer, "the Explorer window");
+            IntPtr explorerHandle = new(explorer.Current.NativeWindowHandle);
+            Rect localPane = app.Get("LocalFiles").Current.BoundingRectangle;
+            Rect remotePane = app.Get("RemoteFiles").Current.BoundingRectangle;
+            Point toExplorerOverLocal = new(localPane.Left + 250, localPane.Top + 200);
+            Point toExplorerOverRemote = new(remotePane.Left + 250, remotePane.Top + 200);
+            _ = SetWindowPos(explorerHandle, HwndTopmost, (int)localPane.Left, (int)localPane.Top, 500, 400, SwpNoActivate);
+
+            SelectRow(app, "RemoteFiles", "pack/");
+            FocusRow(app, "RemoteFiles", "one.txt");
+            await app.KeyAsync(0x2D); // Insert: mark one.txt
+            Assert.AreEqual(2, SelectedCount(app, "RemoteFiles"), "two server rows are marked");
+            await WaitExplorerAtAsync(explorerHandle, toExplorerOverLocal);
+            RealInput.BringToForeground(window);
+            await RealInput.DragAsync(
+                Row(app, "RemoteFiles", "one.txt"),
+                toExplorerOverLocal,
+                window,
+                afterDrop: () => AppDriver.WaitAsync(
+                    () => TryRead(Path.Combine(dragged, "one.txt")) == "one" && TryRead(Path.Combine(dragged, "pack", "in.txt")) == "in",
+                    TimeSpan.FromSeconds(60),
+                    "the dragged server files arrive"));
+            Assert.AreEqual("one", File.ReadAllText(Path.Combine(dragged, "one.txt")), "one.txt's bytes");
+            Assert.AreEqual("in", File.ReadAllText(Path.Combine(dragged, "pack", "in.txt")), "in.txt's bytes");
+            AppDriver.Click(app.Pills()[0]);
+            await page.RunAsync($"test -e '{remote}/one.txt' && test -e '{remote}/pack/in.txt' && printf 'ke%spt'");
+            await page.WaitForAsync("kept", TimeSpan.FromSeconds(10));
+            AppDriver.Click(app.Pills()[1]);
+
+            _ = SetWindowPos(explorerHandle, HwndTopmost, (int)remotePane.Left, (int)remotePane.Top, 500, 400, SwpNoActivate);
+            SelectRow(app, "LocalFiles", "two.txt");
+            await WaitExplorerAtAsync(explorerHandle, toExplorerOverRemote);
+            RealInput.BringToForeground(window);
+            await RealInput.DragAsync(
+                Row(app, "LocalFiles", "two.txt"),
+                toExplorerOverRemote,
+                window,
+                afterDrop: () => AppDriver.WaitAsync(
+                    () => TryRead(Path.Combine(dragged, "two.txt")) == "two",
+                    TimeSpan.FromSeconds(60),
+                    "the dragged local file arrives"));
+            Assert.AreEqual("two", File.ReadAllText(Path.Combine(dragged, "two.txt")), "two.txt's bytes");
+            Assert.IsTrue(File.Exists(Path.Combine(local, "two.txt")), "the local original stays");
+
+            // The same row again: Explorer asks whether to replace it. The copy
+            // it made is changed first, or Explorer sees identical files and
+            // silently skips them.
+            File.WriteAllText(Path.Combine(dragged, "two.txt"), "other");
+            SelectRow(app, "LocalFiles", "two.txt");
+            await WaitExplorerAtAsync(explorerHandle, toExplorerOverRemote);
+            RealInput.BringToForeground(window);
+            await RealInput.DragAsync(Row(app, "LocalFiles", "two.txt"), toExplorerOverRemote, window);
+            await AppDriver.WaitAsync(() => SkipButton() is not null, TimeSpan.FromSeconds(15), "Explorer's replace question");
+            SelectRow(app, "LocalFiles", "one.txt");
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "one.txt"), "shh answers while Explorer asks");
+            ((InvokePattern)SkipButton()!.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            await AppDriver.WaitAsync(() => CopyWindow() is null, TimeSpan.FromSeconds(20), "Explorer is done after Skip");
+            Assert.AreEqual("other", File.ReadAllText(Path.Combine(dragged, "two.txt")), "the skipped file is untouched");
+
+            // While Explorer still reads, the tab counts as copying.
+            _ = SetWindowPos(explorerHandle, HwndTopmost, (int)localPane.Left, (int)localPane.Top, 500, 400, SwpNoActivate);
+            SelectRow(app, "RemoteFiles", "huge.bin");
+            await WaitExplorerAtAsync(explorerHandle, toExplorerOverLocal);
+            RealInput.BringToForeground(window);
+            await RealInput.DragAsync(
+                Row(app, "RemoteFiles", "huge.bin"),
+                toExplorerOverLocal,
+                window,
+                afterDrop: () => AppDriver.WaitAsync(
+                    () => AppDriver.PillText(app.Pills()[1]).Contains("copying", StringComparison.Ordinal),
+                    TimeSpan.FromSeconds(30),
+                    "the drag's copying badge"));
+            // The drop left Explorer in front: a person clicks shh before typing.
+            RealInput.BringToForeground(window);
+            await app.ChordAsync(0x57, ctrl: true, shift: true);
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the close question");
+            Assert.AreEqual("stop the copy and close files · modern?", app.Text("ConfirmText"));
+            app.ConfirmCancel();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Cancel keeps the drag");
+            await AppDriver.WaitAsync(
+                () => File.Exists(Path.Combine(dragged, "huge.bin")) && new FileInfo(Path.Combine(dragged, "huge.bin")).Length == 2000000000,
+                TimeSpan.FromSeconds(180),
+                "the dragged file arrives whole");
+            await AppDriver.WaitAsync(
+                () => !AppDriver.PillText(app.Pills()[1]).Contains("copying", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(30),
+                "the badge is gone after the drag");
         }
         finally
         {
+            if (SkipButton() is { } skip)
+            {
+                ((InvokePattern)skip.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            }
+
+            if (explorer is not null)
+            {
+                try
+                {
+                    ((WindowPattern)explorer.GetCurrentPattern(WindowPattern.Pattern)).Close();
+                }
+                catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException)
+                {
+                    // Already gone.
+                }
+            }
+
             await page.RunAsync($"rm -rf '{remote}'");
         }
     }
+
+    /// <summary>Explorer's copy window: the desktop's process owns it, not the Explorer window's.</summary>
+    private static AutomationElement? CopyWindow() => AutomationElement.RootElement.FindFirst(
+        TreeScope.Children, new PropertyCondition(AutomationElement.ClassNameProperty, "OperationStatusWindow"));
+
+    private static AutomationElement? SkipButton() => CopyWindow()?.FindFirst(
+        TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "IdTileKeepDest"));
+
+    private const int HwndTopmost = -1;
+    private const uint SwpNoActivate = 0x10;
+    private const uint GaRoot = 2;
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr window, int after, int x, int y, int width, int height, uint flags);
+
+    private static async Task WaitExplorerAtAsync(IntPtr explorer, Point point)
+    {
+        await AppDriver.WaitAsync(
+            () => GetAncestor(WindowFromPoint(new NativePoint { X = (int)Math.Round(point.X), Y = (int)Math.Round(point.Y) }), GaRoot) == explorer,
+            TimeSpan.FromSeconds(10),
+            "the Explorer window is under the drop point");
+    }
+
+    /// <summary>Explorer writes the file after the drop; a read may meet its lock.</summary>
+    private static string? TryRead(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? File.ReadAllText(path) : null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(NativePoint point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr window, uint flags);
 
     private static Point Center(AutomationElement element)
     {
