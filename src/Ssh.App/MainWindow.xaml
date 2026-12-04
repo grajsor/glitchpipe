@@ -4,7 +4,7 @@
         xmlns:local="clr-namespace:Ssh.App"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
-        Title="ssh"
+        Title="GLPi"
         Width="1280"
         Height="840"
         MinWidth="900"
@@ -21,7 +21,7 @@
         StateChanged="Window_StateChanged"
         Closing="Window_Closing"
         PreviewKeyDown="Window_PreviewKeyDown"
-        automation:AutomationProperties.Name="ssh">
+        automation:AutomationProperties.Name="GLPi">
 
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="34"
@@ -111,21 +111,8 @@
                         automation:AutomationProperties.AutomationId="DrawerButton"
                         shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="20"
-                                Height="20"
-                                CornerRadius="4"
-                                Background="{StaticResource Bg}"
-                                BorderBrush="{StaticResource BtnLine}"
-                                BorderThickness="1"
-                                VerticalAlignment="Center">
-                            <TextBlock Text="&gt;_"
-                                       Foreground="{StaticResource Acc}"
-                                       FontSize="9"
-                                       FontWeight="Bold"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center" />
-                        </Border>
-                        <TextBlock Text="ssh"
+                        <Image Source="{StaticResource AppMark}" Width="20" Height="20" VerticalAlignment="Center" />
+                        <TextBlock Text="GLPi"
                                    FontWeight="Bold"
                                    Foreground="{StaticResource Bright}"
                                    Margin="9,0,0,0"

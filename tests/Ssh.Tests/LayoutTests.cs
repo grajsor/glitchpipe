@@ -827,6 +827,7 @@ public sealed class LayoutTests
         await using (AppDriver app = await StartAsync())
         {
             await AppDriver.WaitAsync(() => app.IsShown("EmptyState"), Short, "the empty state");
+            Assert.AreEqual("GLPi", app.Window.Current.Name, "the window's name");
             double scale = Scale(app);
             Rect maximize = Bounds(app, "MaximizeButton");
             Assert.AreEqual(40, maximize.Height / scale, 1, "the header is 40, Windows Terminal's tab strip");

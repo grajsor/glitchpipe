@@ -933,8 +933,9 @@ secret.
 
 ### 4.2 The drawer
 
-The `>_ ssh v0.1` corner is a button (`Saved sessions`). It slides the saved
-sessions out over the content area, from the left: 300 px wide and as tall as
+The `>_ GLPi v0.1` corner is a button (`Saved sessions`). The window's title is
+`GLPi` (for GlitchPipe). It slides the saved sessions out over the content
+area, from the left: 300 px wide and as tall as
 the content area, a popup (a window of its own) so it can sit over the native
 terminal and the remote desktop without resizing either. It slides in over
 150 ms, ease-out, and slides back out the same way when it closes from inside

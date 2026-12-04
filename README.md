@@ -343,7 +343,7 @@ GSSAPI key exchange is not used, so the host key is still checked first.
 
 ### Saved sessions
 
-**`>_ ssh`** (top left), or `Ctrl+Shift+O`, slides out the saved sessions over
+**`>_ GLPi`** (top left), or `Ctrl+Shift+O`, slides out the saved sessions over
 whatever you are doing, terminal or remote desktop, without resizing it. They
 are grouped by folder under a filter (`Ctrl+F`; every word must match the name,
 folder, host or user). Double-click or Enter opens a session in a new tab;

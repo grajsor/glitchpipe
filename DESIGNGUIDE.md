@@ -88,7 +88,7 @@ palette below.)
 
 | Token | Hex | What uses it |
 |---|---|---|
-| `Bg` | `#14161A` | the window behind everything, the app mark's fill, the modal dialog's background |
+| `Bg` | `#14161A` | the window behind everything, the modal dialog's background |
 | `Panel` | `#1B1E24` | the header, cards, the drawer, the sheets, menus, tooltips, the dialog frame, popups |
 | `Line` | `#2B303A` | every 1 px border and divider: the header's bottom, cards, rows, the drawer's edge, the table header |
 | `Fg` | `#D7DBE3` | body text, field text, forward sentences, table rows |
@@ -99,7 +99,7 @@ palette below.)
 | `BtnBg` | `#2A3140` | a button's fill, an active pill's fill |
 | `BtnHover` | `#323A4C` | a hovered button or pill, a folder toggle under the pointer |
 | `BtnDown` | `#242A37` | a pressed button, a pressed pill close |
-| `BtnLine` | `#3B4457` | button and active-pill borders, popup and tooltip borders, the drag ghost, the no-folder bar, the app mark's outline |
+| `BtnLine` | `#3B4457` | button and active-pill borders, popup and tooltip borders, the drag ghost, the no-folder bar |
 | `FieldLine` | `#626B7D` | an unfocused input, combo or checkbox border |
 | `RowHover` | `#1E2229` | a hovered table or drawer row, a hovered pill, the brand under the pointer |
 | `RowSel` | `#263043` | a selected row or combo item, the drag ghost, the drop target |
@@ -295,7 +295,7 @@ Use these values, or sums of them: `2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 24`.
 | Element | Radius |
 |---|---|
 | Checkbox well, tab close, folder toggle | 3 |
-| Badge, tooltip, drag ghost, app mark | 4 |
+| Badge, tooltip, drag ghost | 4 |
 | Button, input, combo box, tab pill, popup | 5 |
 | Card | 6 |
 
@@ -416,11 +416,10 @@ answers.
 **`BarField`** — the status line's `TextBox`: height 20, font 12, padding
 `4,0`, centred.
 
-**Brand button** (`BrandButton`) — the `>_ ssh v0.1` corner. Transparent,
+**Brand button** (`BrandButton`) — the `>_ GLPi v0.1` corner. Transparent,
 13 px, padding `8,3`, margin right 10, radius 5; hover `RowHover`; while the
 drawer is open, `BtnBg` fill and `BtnLine` border; no focus border. The app
-mark is a 20 × 20 rounded square (`Bg` fill, `BtnLine` outline, a bold `>_` in
-`Acc` at 9 px).
+mark is `AppMark` at 20 × 20.
 
 **Header tab** (`HeaderTab`), a session's tab, shaped like Windows Terminal's: 32 px
 tall on the header's bottom edge (the header has no bottom line), rounded 8 on
@@ -434,7 +433,7 @@ header (the user: no box around what is clicked in the bar).
 line up with the tab titles and the menu opens below the header. The visible
 box is 26 high (inset 3 top and bottom), radius 5, a subtle 1 px `Line` border,
 `Dim` 13 px glyph; hover `RowHover` + `Fg`; no focus border;
-disabled opacity 0.45. 2 px apart; 4 px after the last tab. The `ssh` mark is
+disabled opacity 0.45. 2 px apart; 4 px after the last tab. The `GLPi` mark is
 32 high on the same edge.
 
 A connected SSH tab's 10 px activity mark
@@ -578,13 +577,13 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ [▣] ssh v0.1 [bmr@nas ×] [pi · closed ×] [new ×] [+][▾]       – □ ×          │
+│ [▣] GLPi v0.1 [bmr@nas ×] [pi · closed ×] [new ×] [+][▾]      – □ ×          │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
 - A **40 px** row, `Panel`, no bottom line, padding `14,0,8,0`; the brand, the
   tabs and the buttons are 32 high on its bottom edge.
-- Left: the brand button (20 × 20 mark, `ssh`, version), then the tabs right
+- Left: the brand button (`AppMark` 20 × 20, `GLPi`, version), then the tabs right
   beside it, then, fixed at the strip's right end: `‹` `›` (only while the tabs
   overflow), `+` and the `▾` tab menu. The four never scroll away.
 - Pills: a title (at most 120 px, shrinking to 40 with the strip), an optional
@@ -1171,7 +1170,7 @@ bounding rectangles (they need the published exe, not the fixture):
   source and folder are the right classes, the export note and passphrase do
   too, the table headers have no bright pixel (no white resize handle), and the
   `passwords` label sits in the label column, centred on its checkbox.
-- **`The_bars_are_slim`** — the header is 40; the `ssh` mark, `+`, `▾` and a
+- **`The_bars_are_slim`** — the header is 40; the `GLPi` mark, `+`, `▾` and a
   tab are 32 high on its bottom edge; the first tab is at most 14 from the mark,
   `+` at most 8 after the last tab, then `▾`; one tab shows no arrows; the tab
   menu opens below the header;
