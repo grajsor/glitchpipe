@@ -124,6 +124,9 @@ public partial class FilePane : UserControl
 
     public void FocusList() => List.Focus();
 
+    /// <summary>Selects this name after the next reload (a rename or a new folder).</summary>
+    public void SelectAfterReload(string name) => _selectAfter = name;
+
     public async Task GoUpAsync()
     {
         if (Side.Parent(Folder) is not { } parent)

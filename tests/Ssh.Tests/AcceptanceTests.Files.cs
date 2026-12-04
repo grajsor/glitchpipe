@@ -458,10 +458,18 @@ public sealed partial class AcceptanceTests
                 $"{id} is inside the window: {rect} in {window}");
         }
 
-        foreach (string id in new[] { "LocalPane", "RemotePane", "LocalPath", "RemotePath", "LocalFiles", "RemoteFiles", "FilesCopy" })
+        foreach (string id in new[] { "LocalPane", "RemotePane", "LocalPath", "RemotePath", "LocalFiles", "RemoteFiles", "FilesRename", "FilesCopy", "FilesNewFolder" })
         {
             Inside(id);
         }
+
+        SelectRow(app, "LocalFiles", new string('n', 60) + ".txt");
+        await app.KeyAsync(0x71);
+        await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field");
+        Inside("FilesName");
+        await app.KeyAsync(0x1B);
+        await AppDriver.WaitAsync(() => !app.IsShown("FilesName"), Short, "the key row is back");
+        Assert.IsTrue(app.IsShown("FilesRename"), "the key row is back");
 
         foreach (string id in new[] { "LocalFiles", "RemoteFiles" })
         {
@@ -604,6 +612,108 @@ public sealed partial class AcceptanceTests
             SelectRow(app, "RemoteFiles", "up.txt");
             await app.KeyAsync(0x74);
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 skipped (already there)", TimeSpan.FromSeconds(30), "the second copy skips");
+        }
+        finally
+        {
+            await page.RunAsync($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task The_file_keys_work()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new
+                {
+                    name = "modern",
+                    folder = string.Empty,
+                    host = FixtureHost.Address,
+                    port = 2222,
+                    user = "sshtest",
+                    auth = "key",
+                    keyPath = Out("client_ed25519"),
+                    terminal = "xterm-256color",
+                },
+            },
+        }));
+        string local = Path.Combine(_directory, "files", "target");
+        Directory.CreateDirectory(local);
+        File.WriteAllText(Path.Combine(local, "note.txt"), "note");
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        string remote = $"/tmp/acc-keys-{Guid.NewGuid():N}";
+        await page.RunAsync($"mkdir -p '{remote}'");
+        try
+        {
+            await OpenFilesTabAsync(app);
+            app.SetValue("LocalPath", local);
+            app.Get("LocalPath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+
+            await app.KeyAsync(0x76);
+            await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field for the new folder");
+            app.SetValue("FilesName", "new");
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "new/"), Short, "the new folder");
+            Assert.IsTrue(IsSelected(app, "RemoteFiles", "new/"), "the new folder is selected");
+
+            await app.KeyAsync(0x71);
+            await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field for the rename");
+            app.SetValue("FilesName", "old");
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "old/"), Short, "the renamed folder");
+            Assert.IsFalse(HasRow(app, "RemoteFiles", "new/"), "the old name is gone");
+            Assert.IsTrue(IsSelected(app, "RemoteFiles", "old/"), "the new name is selected");
+
+            await app.KeyAsync(0x76);
+            await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field for the second new folder");
+            app.SetValue("FilesName", "old");
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => VisibleStatus(app) == "old: already there", Short, "the existing name is refused");
+            Assert.AreEqual("old: already there", VisibleStatus(app), "the refusal text");
+
+            await app.KeyAsync(0x76);
+            await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field for the folder the rename needs");
+            app.SetValue("FilesName", "new");
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "new/"), Short, "the folder for the rename refusal");
+
+            await app.KeyAsync(0x71);
+            await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field for the rename refusal");
+            app.SetValue("FilesName", "old");
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => VisibleStatus(app) == "old: already there", Short, "the rename refuses an existing name");
+            Assert.AreEqual("old: already there", VisibleStatus(app), "the rename refusal text");
+            Assert.IsTrue(HasRow(app, "RemoteFiles", "new/"), "the refused rename did nothing");
+
+            await app.KeyAsync(0x71);
+            await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field for the cancelled rename");
+            await app.KeyAsync(0x1B);
+            await AppDriver.WaitAsync(() => !app.IsShown("FilesName"), Short, "the key row is back");
+            Assert.IsTrue(app.IsShown("FilesRename"), "the key row is back");
+            Assert.IsTrue(PaneHasKeyboard(app, "RemoteFiles"), "the pane has the keyboard");
+
+            await app.KeyAsync(0x09);
+            await AppDriver.WaitAsync(() => PaneHasKeyboard(app, "LocalFiles"), Short, "the local pane has the keyboard");
+            SelectRow(app, "LocalFiles", "note.txt");
+            await app.KeyAsync(0x71);
+            await AppDriver.WaitAsync(() => app.IsShown("FilesName"), Short, "the name field here");
+            app.SetValue("FilesName", "Note.txt");
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => HasRow(app, "LocalFiles", "Note.txt"), Short, "the renamed file");
+            Assert.AreEqual("Note.txt", Path.GetFileName(Directory.GetFiles(local, "Note.txt").Single()), "the name changed only in case");
         }
         finally
         {

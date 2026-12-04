@@ -29,6 +29,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private DateTime _retryAfter;
     private FilesState _lastState = FilesState.Connected;
     private string _pillQuestion = string.Empty;
+    private bool _naming;
+    private NameMode _nameMode;
+    private FilePane? _namePane;
+    private string _nameFolder = string.Empty;
+    private FileEntry? _nameEntry;
+
+    private enum NameMode
+    {
+        Rename,
+        NewFolder,
+    }
 
     public FileView(SessionView terminal, RemoteFiles files)
     {
@@ -45,12 +56,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Console.Init(this, StopCopies);
         Console.Focused += () => _consoleHadFocus = true;
         Console.PaneRequested += () => _activePane?.FocusList();
-        Console.CopyRequested += CopySelection;
+        Console.PaneKey += RunKey;
         LocalPane.Failed += message => ShowStatus(message, "Bad");
         RemotePane.Failed += message => ShowStatus(message, "Bad");
         PreviewKeyDown += OnPreviewKeyDown;
-        CopyButton.IsEnabled = true;
-        CopyButton.Click += (_, _) => CopySelection();
+        RenameButton.Click += (_, _) => RunKey(Key.F2);
+        CopyButton.Click += (_, _) => RunKey(Key.F5);
+        NewFolderButton.Click += (_, _) => RunKey(Key.F7);
+        NameField.KeyDown += NameField_KeyDown;
+        NameField.LostKeyboardFocus += NameField_LostKeyboardFocus;
         StopButton.Click += (_, _) => StopOrClear();
         _activePane = RemotePane;
         _watch.Tick += async (_, _) => await WatchAsync().ConfigureAwait(true);
@@ -463,8 +477,174 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         StatusLine.Foreground = (Brush)(TryFindResource(brush) ?? Brushes.Gray);
     }
 
+    /// <summary>The one place the key row, the keyboard, the command line and (Task 5) the menu call.</summary>
+    public void RunKey(Key key)
+    {
+        if (_naming)
+        {
+            return;
+        }
+
+        switch (key)
+        {
+            case Key.F2:
+                BeginName(NameMode.Rename);
+                return;
+            case Key.F5:
+                CopySelection();
+                return;
+            case Key.F7:
+                BeginName(NameMode.NewFolder);
+                return;
+        }
+    }
+
+    private void BeginName(NameMode mode)
+    {
+        FilePane pane = _activePane;
+        if (pane.Side is LocalFiles && pane.Folder.Length == 0)
+        {
+            ShowStatus(mode == NameMode.Rename ? "a drive cannot be renamed" : "the drives cannot take a folder", "Warn");
+            return;
+        }
+
+        FileEntry? entry = null;
+        if (mode == NameMode.Rename)
+        {
+            IReadOnlyList<FileEntry> selected = pane.Selected;
+            if (selected.Count != 1)
+            {
+                ShowStatus("select one file to rename", "Warn");
+                return;
+            }
+
+            entry = selected[0];
+            if (pane.Side is LocalFiles && FileNames.WindowsProblem(entry.Name) is { } oldProblem)
+            {
+                ShowStatus($"{FileWords.Visible(entry.Name)}: {oldProblem}", "Bad");
+                return;
+            }
+        }
+
+        _nameMode = mode;
+        _namePane = pane;
+        _nameFolder = pane.Folder;
+        _nameEntry = entry;
+        _naming = true;
+        KeyRow.Visibility = Visibility.Collapsed;
+        NameRow.Visibility = Visibility.Visible;
+        if (mode == NameMode.Rename)
+        {
+            string name = entry!.Name;
+            NameLabel.Text = $"rename {FileWords.Visible(name)} to";
+            NameField.Text = name;
+            int dot = name.LastIndexOf('.');
+            if (entry.Kind == FileKind.Folder || dot <= 0)
+            {
+                NameField.SelectAll();
+            }
+            else
+            {
+                NameField.Select(0, dot);
+            }
+        }
+        else
+        {
+            NameLabel.Text = $"new folder in {FileWords.Visible(pane.Folder)}";
+            NameField.Text = string.Empty;
+        }
+
+        NameField.Focus();
+    }
+
+    private async Task CommitNameAsync()
+    {
+        if (!_naming)
+        {
+            return;
+        }
+
+        FilePane pane = _namePane!;
+        string folder = _nameFolder;
+        string newName = NameField.Text;
+        NameMode mode = _nameMode;
+        FileEntry? entry = _nameEntry;
+        _naming = false;
+        NameRow.Visibility = Visibility.Collapsed;
+        KeyRow.Visibility = Visibility.Visible;
+        try
+        {
+            if (mode == NameMode.Rename)
+            {
+                await pane.Side.RenameAsync(folder, entry!.Name, newName).ConfigureAwait(true);
+            }
+            else
+            {
+                await pane.Side.MakeFolderAsync(folder, newName).ConfigureAwait(true);
+            }
+
+            pane.SelectAfterReload(newName);
+            await pane.ReloadAsync().ConfigureAwait(true);
+        }
+        catch (IOException ex)
+        {
+            ShowStatus($"{FileWords.Visible(newName)}: {OneLine(ex.Message)}", "Bad");
+        }
+        finally
+        {
+            pane.FocusList();
+        }
+    }
+
+    private void CancelName()
+    {
+        if (!_naming)
+        {
+            return;
+        }
+
+        _naming = false;
+        NameRow.Visibility = Visibility.Collapsed;
+        KeyRow.Visibility = Visibility.Visible;
+        _namePane?.FocusList();
+    }
+
+    private void NameField_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            _ = CommitNameAsync();
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CancelName();
+        }
+    }
+
+    private void NameField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (_naming)
+        {
+            CancelName();
+        }
+    }
+
+    private static string OneLine(string message)
+    {
+        string line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return line.Length == 0 ? "it did not work" : line;
+    }
+
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (_naming)
+        {
+            // The name field owns the keyboard: Escape cancels the name, not a copy.
+            return;
+        }
+
         bool inConsole = Console.IsKeyboardFocusWithin;
         if (e.Key == Key.Up && Keyboard.Modifiers == ModifierKeys.Control)
         {
@@ -480,10 +660,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (e.Key == Key.F5)
+        if (e.Key is Key.F2 or Key.F5 or Key.F7)
         {
             e.Handled = true;
-            CopySelection();
+            RunKey(e.Key);
             return;
         }
 

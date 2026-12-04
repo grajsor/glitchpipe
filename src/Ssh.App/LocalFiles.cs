@@ -76,4 +76,51 @@ public sealed class LocalFiles : IFileSide
 
         return entries;
     });
+
+    public Task RenameAsync(string folder, string name, string newName) => Task.Run(() =>
+    {
+        if (FileNames.WindowsProblem(newName) is { } problem)
+        {
+            throw new IOException(problem);
+        }
+
+        if (FileNames.WindowsProblem(name) is { } oldProblem)
+        {
+            throw new IOException(oldProblem);
+        }
+
+        string oldPath = Join(folder, name);
+        string newPath = Join(folder, newName);
+        bool caseOnly = !string.Equals(name, newName, StringComparison.Ordinal) &&
+            string.Equals(name, newName, StringComparison.OrdinalIgnoreCase);
+        if (!caseOnly && (File.Exists(newPath) || Directory.Exists(newPath)))
+        {
+            throw new IOException("already there");
+        }
+
+        if (Directory.Exists(oldPath))
+        {
+            Directory.Move(oldPath, newPath);
+        }
+        else
+        {
+            File.Move(oldPath, newPath);
+        }
+    });
+
+    public Task MakeFolderAsync(string folder, string name) => Task.Run(() =>
+    {
+        if (FileNames.WindowsProblem(name) is { } problem)
+        {
+            throw new IOException(problem);
+        }
+
+        string path = Join(folder, name);
+        if (File.Exists(path) || Directory.Exists(path))
+        {
+            throw new IOException("already there");
+        }
+
+        _ = Directory.CreateDirectory(path);
+    });
 }

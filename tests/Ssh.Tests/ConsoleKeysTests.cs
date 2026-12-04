@@ -22,7 +22,11 @@ public sealed class ConsoleKeysTests
         Assert.AreEqual(ConsoleAction.Console, ConsoleKeys.For(0x28, ModifierKeys.Control), "Ctrl+Down goes to the console");
         Assert.AreEqual(ConsoleAction.Edit, ConsoleKeys.For(0x24, ModifierKeys.None), "Home edits");
         Assert.AreEqual(ConsoleAction.Enter, ConsoleKeys.For(0x0D, ModifierKeys.None), "Enter runs");
-        Assert.AreEqual(ConsoleAction.Copy, ConsoleKeys.For(0x74, ModifierKeys.None), "F5 copies");
+        Assert.AreEqual(ConsoleAction.PaneKey, ConsoleKeys.For(0x71, ModifierKeys.None), "F2 renames");
+        Assert.AreEqual(ConsoleAction.PaneKey, ConsoleKeys.For(0x74, ModifierKeys.None), "F5 copies");
+        Assert.AreEqual(ConsoleAction.PaneKey, ConsoleKeys.For(0x75, ModifierKeys.None), "F6 moves");
+        Assert.AreEqual(ConsoleAction.PaneKey, ConsoleKeys.For(0x76, ModifierKeys.None), "F7 makes a folder");
+        Assert.AreEqual(ConsoleAction.PaneKey, ConsoleKeys.For(0x77, ModifierKeys.None), "F8 deletes");
         Assert.AreEqual(ConsoleAction.None, ConsoleKeys.For(0x74, ModifierKeys.Control), "Ctrl+F5 is the window's");
     }
 }

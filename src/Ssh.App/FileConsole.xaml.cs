@@ -29,7 +29,6 @@ public partial class FileConsole : UserControl
     private const int VkDown = 0x28;
     private const int VkInsert = 0x2D;
     private const int VkV = 0x56;
-    private const int VkF5 = 0x74;
 
     private TerminalControl? _terminal;
     private HwndHost? _host;
@@ -54,8 +53,8 @@ public partial class FileConsole : UserControl
     /// <summary>Ctrl+Up asks for the pane last used.</summary>
     public event Action? PaneRequested;
 
-    /// <summary>F5 from the command line.</summary>
-    public event Action? CopyRequested;
+    /// <summary>F2, F5, F6, F7 and F8 from the command line.</summary>
+    public event Action<Key>? PaneKey;
 
     public string Prompt
     {
@@ -311,8 +310,8 @@ public partial class FileConsole : UserControl
             case ConsoleAction.Console:
                 FocusConsole();
                 return;
-            case ConsoleAction.Copy:
-                CopyRequested?.Invoke();
+            case ConsoleAction.PaneKey:
+                PaneKey?.Invoke(KeyInterop.KeyFromVirtualKey(key));
                 return;
             case ConsoleAction.Paste:
                 Paste();
