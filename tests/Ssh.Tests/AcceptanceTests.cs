@@ -11880,4 +11880,29 @@ public sealed partial class AcceptanceTests
             Assert.IsNotNull(app.DrawerSessionRow("nas2"), "the other profile stays");
         }
     }
+
+    [TestMethod]
+    public async Task The_maximized_window_stops_at_the_taskbar()
+    {
+        await using AppDriver app = await StartAsync();
+        double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+        Rect work = SystemParameters.WorkArea;
+        double workBottom = work.Bottom * scale;
+        WindowPattern window = (WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern);
+        window.SetWindowVisualState(WindowVisualState.Maximized);
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                Rect rect = app.Window.Current.BoundingRectangle;
+                return window.Current.WindowVisualState == WindowVisualState.Maximized &&
+                    rect.Height > 100 &&
+                    rect.Bottom <= workBottom + (8 * scale);
+            },
+            Short,
+            "the maximized window stops at the taskbar");
+        Rect bounds = app.Window.Current.BoundingRectangle;
+        Assert.IsTrue(bounds.Bottom <= workBottom + (8 * scale), $"the window bottom is under the taskbar: {bounds} work={work}");
+        Assert.IsTrue(bounds.Bottom >= workBottom - (20 * scale), $"the window still reaches the taskbar: {bounds} work={work}");
+        window.SetWindowVisualState(WindowVisualState.Normal);
+    }
 }

@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 251 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 267, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 252 non-Regression acceptance tests
+.\build.ps1 -Acceptance -Full         # all 268, with the 16 long-running core tests
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -164,6 +164,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The session form is on one grid: every value, checkbox and note starts at the value edge, except the inline `if empty` after the user field; fields are one of three widths by what they hold (number 72, choice 200, name 336); the value column is 500, and host with port, font with size, key with `Browse…` and the forwards list end there; `if empty` shares the user field's row, right of it; no form field runs under the form's scroll bar, at 1100 × 900 and at 900 × 520; no label is clipped, also with a wider interface font (Courier New); a 60-character jump host keeps its width; the form fits 900 × 520 without sideways scrolling and with Connect in view | `The_ssh_form_lines_up`, `User_and_if_empty_share_a_row`, `The_form_fields_stay_left_of_the_scroll_bar`, `Labels_fit_with_a_wider_interface_font`, `A_long_jump_host_keeps_its_width`, `The_form_fits_the_smallest_window` |
 | The connection form is a modal dialog over the window: as wide as the form grid, its scroll bar's gutter and its padding (about 695) and centred, titled like the form, with Connect/Save/Save & Connect/Cancel pinned; the main window does not take input while it is open; it follows the window's move and resize and closes with Escape, Cancel or × | `LayoutTests.The_form_is_a_dialog_over_the_window`, `The_dialog_follows_the_window`, `Closing_the_window_closes_the_dialog` |
 | The dialog centres over the owner's real window rectangle, including a maximized owner, and the title is shown once (the form's own heading is hidden in the dialog) | `LayoutTests.The_dialog_centres_over_a_maximized_window`, `The_form_is_a_dialog_over_the_window` |
+| A maximized window stops at the taskbar: its bottom is the work area plus the resize border, not under the taskbar | `The_maximized_window_stops_at_the_taskbar` |
 | Settings is a modal dialog over the window, the connection dialog's width and centred, titled `settings`, with the main window taking no input; Escape closes it without saving; a posted click in the main window leaves it open | `Settings_is_a_dialog_over_the_window` |
 | The Settings form is on the same grid: every value starts at the dialog's value edge, the name/choice/number widths hold, the number fields, the tab width and `Default` end at the value edge, the two copy checkboxes are a checkbox row apart, and no label is clipped | `The_settings_form_lines_up` |
 | The drawer's filter is a form field's height; its five footer buttons are one height on two rows each sharing a top, the second 6 below the first, with 14 to the drawer's edges and every button inside it | `The_drawer_lines_up` |

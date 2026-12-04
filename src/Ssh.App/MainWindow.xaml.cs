@@ -2062,4 +2062,85 @@ public partial class MainWindow : Window
             tab.DisposeSession();
         }
     }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        if (PresentationSource.FromVisual(this) is HwndSource source)
+        {
+            source.AddHook(WindowProc);
+        }
+    }
+
+    private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        _ = wParam;
+        if (msg == WmGetMinMaxInfo && lParam != IntPtr.Zero)
+        {
+            IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+            if (monitor != IntPtr.Zero)
+            {
+                var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+                if (GetMonitorInfo(monitor, ref info))
+                {
+                    MinMaxInfo mmi = Marshal.PtrToStructure<MinMaxInfo>(lParam);
+                    double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+                    double chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(this)?.ResizeBorderThickness.Left ?? 6;
+                    int border = (int)Math.Round(chrome * scale);
+                    mmi.MaxPosition.X = info.Work.Left - info.Monitor.Left - border;
+                    mmi.MaxPosition.Y = info.Work.Top - info.Monitor.Top - border;
+                    mmi.MaxSize.X = info.Work.Right - info.Work.Left + (border * 2);
+                    mmi.MaxSize.Y = info.Work.Bottom - info.Work.Top + (border * 2);
+                    Marshal.StructureToPtr(mmi, lParam, false);
+                    handled = true;
+                }
+            }
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private const int WmGetMinMaxInfo = 0x0024;
+    private const uint MonitorDefaultToNearest = 2;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MinMaxInfo
+    {
+        public NativePoint Reserved;
+        public NativePoint MaxSize;
+        public NativePoint MaxPosition;
+        public NativePoint MinTrackSize;
+        public NativePoint MaxTrackSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public int Flags;
+    }
 }
