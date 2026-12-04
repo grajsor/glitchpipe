@@ -58,6 +58,11 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   attached as `Ssh.App-<tag>.exe`. To settle when picked up: how the download
   is verified, since the exe is unsigned. Raised by the user on 2026-12-03.
 
+- **A thinner border around the app.** The frame around a tab's content feels
+  chunky and needs to slim down. Today `ContentArea` in `MainWindow.xaml` has a
+  margin of 8 px at the sides and 6 px above and below. Raised by the user on
+  2026-12-04.
+
 ## Questions
 
 ## Done
