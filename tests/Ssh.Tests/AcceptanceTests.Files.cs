@@ -276,7 +276,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-console-{Guid.NewGuid():N}";
-        await page.RunAsync($"mkdir -p '{remote}/sub' && printf up > '{remote}/up.txt'");
+        await page.RunAsync($"mkdir -p '{remote}/sub' && printf up > '{remote}/up.txt' && printf case > '{remote}/case.txt' && printf CASE > '{remote}/CASE.txt'");
         try
         {
             await OpenFilesTabAsync(app);
@@ -294,6 +294,14 @@ public sealed partial class AcceptanceTests
             await console.TypeAsync($"cd {remote}\r");
             await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "cd moves the pane");
             await console.WaitForAsync($"{FixtureHost.Address}:{remote}>", TimeSpan.FromSeconds(10));
+
+            SelectRow(app, "RemoteFiles", "case.txt");
+            console.Element.SetFocus();
+            await AppDriver.WaitAsync(() => console.Element.Current.HasKeyboardFocus, Short, "the command line has the keyboard");
+            await console.TypeAsync("mkdir casedir\r");
+            await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "casedir/"), TimeSpan.FromSeconds(10), "the typed mkdir's row");
+            Assert.IsTrue(IsSelected(app, "RemoteFiles", "case.txt"), "case.txt stays selected");
+            Assert.IsFalse(IsSelected(app, "RemoteFiles", "CASE.txt"), "CASE.txt is another name");
 
             SelectRow(app, "RemoteFiles", "sub/");
             await app.KeyAsync(0x0D);
@@ -794,7 +802,7 @@ public sealed partial class AcceptanceTests
             await app.KeyAsync(0x2D); // Insert: mark keep
             await app.KeyAsync(0x26); // Up: cursor new/
             await app.KeyAsync(0x2D); // Insert: mark new/ again
-            await app.OpenContextMenuAsync(Row(app, "RemoteFiles", "new/"));
+            await app.KeyAsync(0x5D); // VK_APPS: the menu key, which does not move the focus
             AutomationElement rename = await app.WaitMenuItemAsync("Rename", Short);
             AutomationElement delete = await app.WaitMenuItemAsync("Delete", Short);
             Assert.IsFalse(rename.Current.IsEnabled, "Rename needs exactly one row");
@@ -1212,6 +1220,8 @@ public sealed partial class AcceptanceTests
         Directory.CreateDirectory(Path.Combine(local, "sub"));
         File.WriteAllText(Path.Combine(local, "a.txt"), "a");
         File.WriteAllText(Path.Combine(local, "b.txt"), "b");
+        File.WriteAllText(Path.Combine(local, "c.txt"), "c");
+        File.WriteAllText(Path.Combine(local, "d.txt"), "d");
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("modern");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
@@ -1235,6 +1245,23 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => IsSelected(app, "LocalFiles", "a.txt"), Short, "the row after the folder");
             Assert.IsTrue(IsSelected(app, "LocalFiles", "a.txt"), "the row after the folder");
             Assert.IsFalse(IsSelected(app, "LocalFiles", "sub\\"), "not the folder, and not the top of the list");
+
+            await app.ChordAsync(0x28, shift: true, until: () => IsSelected(app, "LocalFiles", "b.txt"));
+            await app.ChordAsync(0x28, shift: true, until: () => IsSelected(app, "LocalFiles", "c.txt"));
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "a.txt"), "a stays in the selection");
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "b.txt"), "b joins it");
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "c.txt"), "c joins it");
+            Assert.AreEqual(3, SelectedCount(app, "LocalFiles"), "a, b and c");
+
+            await app.ChordAsync(0x26, shift: true, until: () => !IsSelected(app, "LocalFiles", "c.txt"));
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "a.txt"), "a is still selected");
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "b.txt"), "b is still selected");
+            Assert.IsFalse(IsSelected(app, "LocalFiles", "c.txt"), "c left the selection");
+            Assert.AreEqual(2, SelectedCount(app, "LocalFiles"), "exactly a and b");
+
+            await app.KeyAsync(0x28); // VK_DOWN
+            await AppDriver.WaitAsync(() => SelectedCount(app, "LocalFiles") == 1, Short, "one row after Down");
+            Assert.AreEqual(1, SelectedCount(app, "LocalFiles"), "Down leaves exactly one row");
         }
         finally
         {
@@ -1282,6 +1309,9 @@ public sealed partial class AcceptanceTests
 
     private static bool IsSelected(AppDriver app, string listId, string name) =>
         ((SelectionItemPattern)Row(app, listId, name).GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected;
+
+    private static int SelectedCount(AppDriver app, string listId) =>
+        ((SelectionPattern)app.Get(listId).GetCurrentPattern(SelectionPattern.Pattern)).Current.GetSelection().Length;
 
     private static bool HasFocus(AppDriver app, string listId, string name) =>
         Row(app, listId, name).Current.HasKeyboardFocus;

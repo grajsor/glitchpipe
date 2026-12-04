@@ -5,7 +5,6 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Threading;
 using Renci.SshNet.Common;
 
 namespace Ssh.App;
@@ -45,6 +44,13 @@ public partial class FilePane : UserControl
     }
 
     public IFileSide Side { get; private set; } = null!;
+
+    /// <summary>This PC's names ignore case; the server's do not.</summary>
+    private StringComparison NameComparison =>
+        Side is LocalFiles ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    private StringComparer NameComparer =>
+        Side is LocalFiles ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     public string Folder { get; private set; } = string.Empty;
 
@@ -186,7 +192,7 @@ public partial class FilePane : UserControl
             if (_selectAfter is { } afterName)
             {
                 _selectAfter = null;
-                FileRow? after = _rows.FirstOrDefault(row => !row.IsUp && string.Equals(row.Entry.Name, afterName, StringComparison.OrdinalIgnoreCase));
+                FileRow? after = _rows.FirstOrDefault(row => !row.IsUp && string.Equals(row.Entry.Name, afterName, NameComparison));
                 if (after is not null)
                 {
                     List.SelectedItems.Add(after);
@@ -200,12 +206,12 @@ public partial class FilePane : UserControl
                     ? null
                     : _rows.FirstOrDefault(row => row.IsUp
                         ? cursorName == ".."
-                        : string.Equals(row.Entry.Name, cursorName, StringComparison.OrdinalIgnoreCase));
+                        : string.Equals(row.Entry.Name, cursorName, NameComparison));
             }
 
             if (!navigated)
             {
-                foreach (FileRow row in _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name, StringComparer.OrdinalIgnoreCase)))
+                foreach (FileRow row in _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name, NameComparer)))
                 {
                     if (!List.SelectedItems.Contains(row))
                     {
@@ -267,7 +273,7 @@ public partial class FilePane : UserControl
         try
         {
             List.SelectedItems.Clear();
-            foreach (FileRow row in _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name, StringComparer.OrdinalIgnoreCase)))
+            foreach (FileRow row in _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name, NameComparer)))
             {
                 List.SelectedItems.Add(row);
             }
@@ -347,32 +353,6 @@ public partial class FilePane : UserControl
         {
             _cursor = row;
             Activated?.Invoke(this);
-            if (List.SelectedItems.Contains(row))
-            {
-                // Focusing an already selected row must not drop the rest of the selection.
-                FileRow[] selected = [.. List.SelectedItems.OfType<FileRow>()];
-                _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-                {
-                    if (!List.SelectedItems.Contains(row))
-                    {
-                        return;
-                    }
-
-                    _syncing = true;
-                    try
-                    {
-                        List.SelectedItems.Clear();
-                        foreach (FileRow kept in selected)
-                        {
-                            List.SelectedItems.Add(kept);
-                        }
-                    }
-                    finally
-                    {
-                        _syncing = false;
-                    }
-                });
-            }
         }
     }
 
@@ -414,6 +394,22 @@ public partial class FilePane : UserControl
         }
 
         _dragStart = null;
+        _syncing = true;
+        try
+        {
+            // A plain press collapses the selection to the pressed row; the drag
+            // takes the rows that were selected when it was pressed.
+            List.SelectedItems.Clear();
+            foreach (FileRow row in _dragSelected)
+            {
+                List.SelectedItems.Add(row);
+            }
+        }
+        finally
+        {
+            _syncing = false;
+        }
+
         var drag = new FileDrag(this, _dragFolder, _dragSelected.Select(row => row.Entry).ToArray());
         var data = new DataObject(FileDragFormat, drag.Folder);
         _drag = drag;
@@ -432,20 +428,6 @@ public partial class FilePane : UserControl
 
     private void List_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (_dragStart is not null && _dragRow is not null && Keyboard.Modifiers == ModifierKeys.None && List.SelectedItems.Count > 1)
-        {
-            _syncing = true;
-            try
-            {
-                List.SelectedItems.Clear();
-                List.SelectedItems.Add(_dragRow);
-            }
-            finally
-            {
-                _syncing = false;
-            }
-        }
-
         _dragStart = null;
         _dragRow = null;
         _dragSelected = [];
@@ -506,7 +488,11 @@ public partial class FilePane : UserControl
         Activated?.Invoke(this);
         if (RowAt(e.OriginalSource) is not { } row)
         {
-            List.SelectedItems.Clear();
+            if (!InHeaderOrScrollBar(e.OriginalSource))
+            {
+                List.SelectedItems.Clear();
+            }
+
             return;
         }
 
@@ -517,6 +503,28 @@ public partial class FilePane : UserControl
         }
 
         _cursor = row;
+    }
+
+    /// <summary>A right press on a heading or the scroll bar is not a press on the empty list.</summary>
+    private static bool InHeaderOrScrollBar(object source)
+    {
+        DependencyObject? element = source as DependencyObject;
+        while (element is Visual or System.Windows.Media.Media3D.Visual3D)
+        {
+            if (element is GridViewColumnHeader or System.Windows.Controls.Primitives.ScrollBar)
+            {
+                return true;
+            }
+
+            if (element is ListView)
+            {
+                return false;
+            }
+
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return false;
     }
 
     private void RowMenu_Opened(object sender, RoutedEventArgs e)
