@@ -1,0 +1,474 @@
+using System.Globalization;
+using System.Text;
+
+namespace Ssh.App;
+
+/// <summary>
+/// The command line's editor (PLAN.md 7.1): one thread, one row that scrolls
+/// sideways, the history and the keys. <c>show</c> gets the text for the
+/// terminal, ANSI and all.
+/// </summary>
+public sealed class LineEditor(Action<string> show)
+{
+    private const string Acc = "\u001b[38;2;110;168;254m";
+    private const string Reset = "\u001b[0m";
+
+    private readonly List<string> _history = [];
+    private readonly StringBuilder _line = new();
+    private readonly StringBuilder _pending = new();
+    private string _prompt = "> ";
+    private int _columns = 80;
+    private int _cursor;
+    private int _historyIndex;
+    private string _draft = string.Empty;
+    private bool _busy;
+
+    public string Prompt
+    {
+        get => _prompt;
+        set
+        {
+            _prompt = value ?? string.Empty;
+            Draw();
+        }
+    }
+
+    public int Columns
+    {
+        get => _columns;
+        set
+        {
+            _columns = Math.Max(1, value);
+            Draw();
+        }
+    }
+
+    public string Line => _line.ToString();
+
+    public int Cursor => _cursor;
+
+    /// <summary>A command runs: no prompt, and the keys are kept for later.</summary>
+    public bool Busy
+    {
+        get => _busy;
+        set
+        {
+            if (_busy == value)
+            {
+                return;
+            }
+
+            _busy = value;
+            if (_busy)
+            {
+                Draw();
+                return;
+            }
+
+            string pending = _pending.ToString();
+            _pending.Clear();
+            if (pending.Length > 0)
+            {
+                Feed(pending);
+            }
+            else
+            {
+                Draw();
+            }
+        }
+    }
+
+    public event Action<string>? Entered;
+
+    public event Action? TabPressed;
+
+    /// <summary>Ctrl+C; the argument is true when it dropped a typed line.</summary>
+    public event Action<bool>? Interrupted;
+
+    public void Feed(string keys)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        if (_busy)
+        {
+            _pending.Append(keys);
+            return;
+        }
+
+        int i = 0;
+        while (i < keys.Length)
+        {
+            char character = keys[i];
+            if (character == '\u001b')
+            {
+                if (i + 1 < keys.Length && keys[i + 1] == '[')
+                {
+                    int end = i + 2;
+                    while (end < keys.Length && (char.IsAsciiDigit(keys[end]) || keys[end] == ';'))
+                    {
+                        end++;
+                    }
+
+                    if (end < keys.Length)
+                    {
+                        string body = keys[(i + 2)..end];
+                        Sequence(body, keys[end]);
+                        i = end + 1;
+                        continue;
+                    }
+
+                    i = keys.Length;
+                    continue;
+                }
+
+                i++;
+                _line.Clear();
+                _cursor = 0;
+                Draw();
+                continue;
+            }
+
+            switch (character)
+            {
+                case '\r' or '\n':
+                    i++;
+                    Enter();
+                    continue;
+                case '\t':
+                    i++;
+                    TabPressed?.Invoke();
+                    continue;
+                case '\u0003':
+                    i++;
+                    bool dropped = _line.Length > 0;
+                    _line.Clear();
+                    _cursor = 0;
+                    Interrupted?.Invoke(dropped);
+                    Draw();
+                    continue;
+                case '\u0001':
+                    _cursor = 0;
+                    i++;
+                    Draw();
+                    continue;
+                case '\u0005':
+                    _cursor = _line.Length;
+                    i++;
+                    Draw();
+                    continue;
+                case '\u0015':
+                    Remove(0, _cursor);
+                    _cursor = 0;
+                    i++;
+                    Draw();
+                    continue;
+                case '\u000b':
+                    Remove(_cursor, _line.Length - _cursor);
+                    i++;
+                    Draw();
+                    continue;
+                case '\u0017':
+                    DeleteWord();
+                    i++;
+                    Draw();
+                    continue;
+                case '\u000c':
+                    i++;
+                    Clear();
+                    continue;
+                case '\u007f' or '\b':
+                    i++;
+                    if (_cursor > 0)
+                    {
+                        int start = PreviousBoundary(_line.ToString(), _cursor);
+                        Remove(start, _cursor - start);
+                        _cursor = start;
+                    }
+
+                    Draw();
+                    continue;
+            }
+
+            if (char.IsHighSurrogate(character) && i + 1 < keys.Length && char.IsLowSurrogate(keys[i + 1]))
+            {
+                Insert(keys.Substring(i, 2));
+                i += 2;
+                Draw();
+                continue;
+            }
+
+            if (character >= ' ')
+            {
+                Insert(character.ToString());
+                Draw();
+            }
+
+            i++;
+        }
+    }
+
+    /// <summary>Line breaks become spaces; a paste never runs anything.</summary>
+    public void Paste(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        string flat = text.Replace("\r\n", " ", StringComparison.Ordinal)
+            .Replace('\r', ' ')
+            .Replace('\n', ' ');
+        Insert(flat);
+        Draw();
+    }
+
+    /// <summary>Completion: replaces a range and leaves the cursor after it.</summary>
+    public void Replace(int start, int length, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        int safeStart = Math.Clamp(start, 0, _line.Length);
+        int safeLength = Math.Clamp(length, 0, _line.Length - safeStart);
+        _line.Remove(safeStart, safeLength);
+        _line.Insert(safeStart, text);
+        _cursor = safeStart + text.Length;
+        Draw();
+    }
+
+    /// <summary>Lines above the prompt.</summary>
+    public void Print(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        string lines = text.Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace("\n", "\r\n", StringComparison.Ordinal);
+        show("\r\n" + lines + "\r\n");
+        Draw();
+    }
+
+    /// <summary>An empty screen and the prompt.</summary>
+    public void Clear()
+    {
+        show("\u001b[2J\u001b[H");
+        Draw();
+    }
+
+    private void Sequence(string body, char final)
+    {
+        switch (body, final)
+        {
+            case ("", 'A'):
+                Up();
+                return;
+            case ("", 'B'):
+                Down();
+                return;
+            case ("", 'C'):
+                _cursor = NextBoundary(_line.ToString(), _cursor);
+                Draw();
+                return;
+            case ("", 'D'):
+                _cursor = PreviousBoundary(_line.ToString(), _cursor);
+                Draw();
+                return;
+            case ("", 'H'):
+                _cursor = 0;
+                Draw();
+                return;
+            case ("", 'F'):
+                _cursor = _line.Length;
+                Draw();
+                return;
+            case ("3", '~'):
+                if (_cursor < _line.Length)
+                {
+                    int end = NextBoundary(_line.ToString(), _cursor);
+                    Remove(_cursor, end - _cursor);
+                }
+
+                Draw();
+                return;
+        }
+    }
+
+    private void Up()
+    {
+        if (_history.Count == 0)
+        {
+            return;
+        }
+
+        if (_historyIndex == _history.Count)
+        {
+            _draft = _line.ToString();
+        }
+
+        if (_historyIndex > 0)
+        {
+            _historyIndex--;
+            SetLine(_history[_historyIndex]);
+        }
+    }
+
+    private void Down()
+    {
+        if (_historyIndex >= _history.Count)
+        {
+            return;
+        }
+
+        _historyIndex++;
+        SetLine(_historyIndex == _history.Count ? _draft : _history[_historyIndex]);
+    }
+
+    private void SetLine(string text)
+    {
+        _line.Clear();
+        _line.Append(text);
+        _cursor = text.Length;
+        Draw();
+    }
+
+    private void Enter()
+    {
+        string text = _line.ToString();
+        if (text.Length > 0 && (_history.Count == 0 || _history[^1] != text))
+        {
+            _history.Add(text);
+            if (_history.Count > 200)
+            {
+                _history.RemoveAt(0);
+            }
+        }
+
+        _historyIndex = _history.Count;
+        _draft = string.Empty;
+        _line.Clear();
+        _cursor = 0;
+        Draw();
+        Entered?.Invoke(text);
+    }
+
+    private void Insert(string text)
+    {
+        _line.Insert(_cursor, text);
+        _cursor += text.Length;
+    }
+
+    private void Remove(int start, int length)
+    {
+        if (length <= 0)
+        {
+            return;
+        }
+
+        _line.Remove(start, length);
+        if (_cursor > start + length)
+        {
+            _cursor -= length;
+        }
+        else if (_cursor > start)
+        {
+            _cursor = start;
+        }
+    }
+
+    private void DeleteWord()
+    {
+        int end = _cursor;
+        int start = end;
+        while (start > 0 && _line[start - 1] == ' ')
+        {
+            start--;
+        }
+
+        while (start > 0 && _line[start - 1] != ' ')
+        {
+            start--;
+        }
+
+        Remove(start, end - start);
+    }
+
+    private void Draw()
+    {
+        if (_busy)
+        {
+            show("\r\u001b[K");
+            return;
+        }
+
+        string prompt = VisiblePrompt();
+        string line = _line.ToString();
+        int available = Math.Max(1, _columns - prompt.Length);
+        int start = WindowStart(line, available);
+        string visible = line[start..];
+        int before = Math.Clamp(_cursor - start, 0, visible.Length);
+
+        var builder = new StringBuilder(visible.Length * 2 + prompt.Length * 2 + 24);
+        builder.Append("\u001b[?7l\r\u001b[K");
+        builder.Append(Acc).Append(prompt).Append(Reset).Append(visible);
+        builder.Append('\r');
+        builder.Append(Acc).Append(prompt).Append(Reset).Append(visible[..before]);
+        builder.Append("\u001b[?7h");
+        show(builder.ToString());
+    }
+
+    private string VisiblePrompt()
+    {
+        int half = Math.Max(1, _columns / 2);
+        return _prompt.Length <= half ? _prompt : "…" + _prompt[(_prompt.Length - half + 1)..];
+    }
+
+    private int WindowStart(string line, int available)
+    {
+        if (line.Length <= available)
+        {
+            return 0;
+        }
+
+        int start = Math.Max(0, _cursor - available);
+        int snapped = BoundaryAtOrAfter(line, start);
+        return snapped <= _cursor ? snapped : start;
+    }
+
+    private static int PreviousBoundary(string text, int index)
+    {
+        if (index <= 0)
+        {
+            return 0;
+        }
+
+        int previous = 0;
+        foreach (int start in StringInfo.ParseCombiningCharacters(text))
+        {
+            if (start >= index)
+            {
+                break;
+            }
+
+            previous = start;
+        }
+
+        return previous;
+    }
+
+    private static int NextBoundary(string text, int index)
+    {
+        foreach (int start in StringInfo.ParseCombiningCharacters(text))
+        {
+            if (start > index)
+            {
+                return start;
+            }
+        }
+
+        return text.Length;
+    }
+
+    private static int BoundaryAtOrAfter(string text, int index)
+    {
+        foreach (int start in StringInfo.ParseCombiningCharacters(text))
+        {
+            if (start >= index)
+            {
+                return start;
+            }
+        }
+
+        return text.Length;
+    }
+}
