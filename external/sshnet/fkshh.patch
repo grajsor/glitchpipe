@@ -1731,6 +1731,65 @@ index ac548b2..932ef7c 100644
          /// <summary>
          /// Creates a "forwarded-tcpip" SSH channel.
          /// </summary>
+diff --git a/src/Renci.SshNet/Sftp/Responses/SftpNameResponse.cs b/src/Renci.SshNet/Sftp/Responses/SftpNameResponse.cs
+index a7e6b8e..f9ab527 100644
+--- a/src/Renci.SshNet/Sftp/Responses/SftpNameResponse.cs
++++ b/src/Renci.SshNet/Sftp/Responses/SftpNameResponse.cs
+@@ -1,4 +1,4 @@
+-﻿using System;
++using System;
+ using System.Collections.Generic;
+ using System.Globalization;
+ using System.Text;
+@@ -44,12 +48,19 @@ protected override void LoadData()
+             for (var i = 0; i < Count; i++)
+             {
+                 var fileName = ReadString(Encoding);
++                string longName = null;
+                 if (SupportsLongName(ProtocolVersion))
+                 {
+-                    _ = ReadString(Encoding); // skip longname
++                    longName = ReadString(Encoding); // the names, and the ls -l line (fkshh)
+                 }
+ 
+-                Files[i] = new KeyValuePair<string, SftpFileAttributes>(fileName, ReadAttributes());
++                var attributes = ReadAttributes();
++                if (!string.IsNullOrEmpty(longName))
++                {
++                    attributes.LongName = longName;
++                }
++
++                Files[i] = new KeyValuePair<string, SftpFileAttributes>(fileName, attributes);
+             }
+         }
+ 
+diff --git a/src/Renci.SshNet/Sftp/SftpFileAttributes.cs b/src/Renci.SshNet/Sftp/SftpFileAttributes.cs
+index 3b14aae..4a639e0 100644
+--- a/src/Renci.SshNet/Sftp/SftpFileAttributes.cs
++++ b/src/Renci.SshNet/Sftp/SftpFileAttributes.cs
+@@ -1,4 +1,4 @@
+-﻿#nullable enable
++#nullable enable
+ using System;
+ using System.Collections.Generic;
+ using System.Diagnostics;
+@@ -205,6 +205,16 @@ public bool IsRegularFile
+             }
+         }
+ 
++        /// <summary>
++        /// Gets the listing's <c>ls -l</c> line for this file (fkshh): an SFTP v3
++        /// listing sends it, with the owner's and group's names in it.
++        /// </summary>
++        /// <value>
++        /// The line next to the name in a listing (<c>-rw-r----- 1 syslog adm 18686787 Dec 4 16:00 syslog</c>),
++        /// or <see langword="null"/> when the server sent none.
++        /// </value>
++        public string? LongName { get; internal set; }
++
+         /// <summary>
+         /// Gets a value indicating whether file represents a block device.
+         /// </summary>
 diff --git a/src/Renci.SshNet/Sftp/SftpFileReader.cs b/src/Renci.SshNet/Sftp/SftpFileReader.cs
 index bdb309e..3c03789 100644
 --- a/src/Renci.SshNet/Sftp/SftpFileReader.cs
@@ -2347,14 +2406,14 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/version.json b/version.json
-index 47fd8a1..97034ba 100644
+index 47fd8a1..11d3d46 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.10",
++  "version": "2026.0.1-fkshh.11",
    "assemblyVersion": {
      "precision": "revision"
    },

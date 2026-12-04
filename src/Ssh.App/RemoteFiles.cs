@@ -77,6 +77,12 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
                 continue;
             }
 
+            (string Owner, string Group) owners = FileText.Owners(
+                file.Attributes.LongName,
+                file.IsRegularFile ? file.Length : 0,
+                file.Attributes.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                file.Attributes.GroupId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
             entries.Add(new FileEntry(
                 file.Name,
                 file.IsSymbolicLink ? FileKind.Link
@@ -88,6 +94,9 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
                 file.Name.StartsWith('.'))
             {
                 Details = Details(file.Attributes),
+                Permissions = Permissions(file.Attributes),
+                Owner = owners.Owner,
+                Group = owners.Group,
             });
         }
 
