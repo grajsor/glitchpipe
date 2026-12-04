@@ -7,7 +7,8 @@ passwords kept in Windows Credential Manager; Kerberos single sign-on; port
 forwarding you can read and change while connected, proxies and jump hosts; RDP through an SSH session, fitted to the
 tab; a file browser on the tab's own connection (this PC and the server side
 by side, F5 to copy, F2/F6/F7/F8 to rename, move, make a folder and delete,
-a copy asking before it overwrites, the right-click menu and drags, and an
+a copy asking before it overwrites, the right-click menu and drags between the
+panes and out to Explorer, and an
 `sftp`-style command line under them); automatic reconnect; your choice of fonts; and a deliberately modern
 algorithm allow-list. One self-contained `.exe`, nothing to install.
 
@@ -495,7 +496,7 @@ provide four sshd instances (2222–2225), an xrdp server (3390) and a Kerberos
 realm. Its instances, keys and password, the test switches and how to run a
 single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 843 unit and live tests cover `known_hosts`, the allow-list as
+The 844 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
