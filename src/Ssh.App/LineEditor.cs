@@ -28,7 +28,7 @@ public sealed class LineEditor(Action<string> show)
         get => _prompt;
         set
         {
-            _prompt = value ?? string.Empty;
+            _prompt = FileWords.Visible(value ?? string.Empty);
             Draw();
         }
     }
@@ -88,42 +88,46 @@ public sealed class LineEditor(Action<string> show)
     public void Feed(string keys)
     {
         ArgumentNullException.ThrowIfNull(keys);
-        if (_busy)
-        {
-            _pending.Append(keys);
-            return;
-        }
-
         int i = 0;
         while (i < keys.Length)
         {
+            if (_busy)
+            {
+                // Ctrl+C stops at once; everything else waits.
+                int stop = keys.IndexOf('\u0003', i);
+                if (stop < 0)
+                {
+                    _pending.Append(keys[i..]);
+                    return;
+                }
+
+                if (stop > i)
+                {
+                    _pending.Append(keys[i..stop]);
+                }
+
+                _pending.Clear();
+                Interrupted?.Invoke(false);
+                i = stop + 1;
+                continue;
+            }
+
             char character = keys[i];
             if (character == '\u001b')
             {
-                if (i + 1 < keys.Length && keys[i + 1] == '[')
+                int end = Escape(keys, i);
+                if (end < 0)
                 {
-                    int end = i + 2;
-                    while (end < keys.Length && (char.IsAsciiDigit(keys[end]) || keys[end] == ';'))
-                    {
-                        end++;
-                    }
-
-                    if (end < keys.Length)
-                    {
-                        string body = keys[(i + 2)..end];
-                        Sequence(body, keys[end]);
-                        i = end + 1;
-                        continue;
-                    }
-
-                    i = keys.Length;
-                    continue;
+                    _line.Clear();
+                    _cursor = 0;
+                    Draw();
+                    i++;
+                }
+                else
+                {
+                    i = end + 1;
                 }
 
-                i++;
-                _line.Clear();
-                _cursor = 0;
-                Draw();
                 continue;
             }
 
@@ -206,13 +210,14 @@ public sealed class LineEditor(Action<string> show)
         }
     }
 
-    /// <summary>Line breaks become spaces; a paste never runs anything.</summary>
+    /// <summary>Line breaks become spaces, control characters are dropped; a paste never runs anything.</summary>
     public void Paste(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
         string flat = text.Replace("\r\n", " ", StringComparison.Ordinal)
             .Replace('\r', ' ')
             .Replace('\n', ' ');
+        flat = PasteFilter.Filter(flat).Replace("\t", string.Empty, StringComparison.Ordinal);
         Insert(flat);
         Draw();
     }
@@ -229,13 +234,21 @@ public sealed class LineEditor(Action<string> show)
         Draw();
     }
 
-    /// <summary>Lines above the prompt.</summary>
+    /// <summary>Clears the prompt's row, writes the lines there, and draws the prompt below.</summary>
     public void Print(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        string lines = text.Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Replace("\n", "\r\n", StringComparison.Ordinal);
-        show("\r\n" + lines + "\r\n");
+        string[] lines = text.Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace('\r', '\n')
+            .Split('\n');
+        var builder = new StringBuilder();
+        builder.Append("\r\u001b[K");
+        foreach (string line in lines)
+        {
+            builder.Append(FileWords.Visible(line)).Append("\r\n");
+        }
+
+        show(builder.ToString());
         Draw();
     }
 
@@ -244,6 +257,71 @@ public sealed class LineEditor(Action<string> show)
     {
         show("\u001b[2J\u001b[H");
         Draw();
+    }
+
+    /// <summary>
+    /// The whole escape sequence that starts at <paramref name="i"/>, by its
+    /// last character; -1 is an Escape alone.
+    /// </summary>
+    private int Escape(string keys, int i)
+    {
+        if (i + 1 >= keys.Length)
+        {
+            return -1;
+        }
+
+        char next = keys[i + 1];
+        if (next == '[')
+        {
+            int end = i + 2;
+            while (end < keys.Length && keys[end] >= 0x20 && keys[end] <= 0x3F)
+            {
+                end++;
+            }
+
+            while (end < keys.Length && keys[end] >= 0x20 && keys[end] <= 0x2F)
+            {
+                end++;
+            }
+
+            if (end >= keys.Length)
+            {
+                return keys.Length - 1;
+            }
+
+            Sequence(keys[(i + 2)..end], keys[end]);
+            return end;
+        }
+
+        if (next == 'O')
+        {
+            return Math.Min(keys.Length - 1, i + 2);
+        }
+
+        if (next is ']' or 'P' or '^' or '_')
+        {
+            int end = i + 2;
+            while (end < keys.Length)
+            {
+                if (keys[end] == '\a')
+                {
+                    end++;
+                    break;
+                }
+
+                if (keys[end] == '\u001b' && end + 1 < keys.Length && keys[end + 1] == '\\')
+                {
+                    end += 2;
+                    break;
+                }
+
+                end++;
+            }
+
+            return Math.Min(keys.Length - 1, end - 1);
+        }
+
+        return next is >= ' ' and <= '~' ? i + 1 : i;
     }
 
     private void Sequence(string body, char final)
@@ -336,6 +414,7 @@ public sealed class LineEditor(Action<string> show)
 
         _historyIndex = _history.Count;
         _draft = string.Empty;
+        show("\r\n");
         _line.Clear();
         _cursor = 0;
         Draw();

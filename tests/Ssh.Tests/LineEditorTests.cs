@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
@@ -94,6 +95,242 @@ public sealed partial class LineEditorTests
     }
 
     [TestMethod]
+    public void The_command_stays_above_its_output()
+    {
+        (LineEditor editor, Screen screen) = MakeScreen();
+        editor.Feed("ls");
+        editor.Feed("\r");
+        editor.Busy = true;
+        editor.Print("a\nb");
+        editor.Busy = false;
+        Assert.AreEqual("> ls|a|b|> ", string.Join("|", screen.Rows));
+    }
+
+    [TestMethod]
+    public void A_result_keeps_the_line_being_typed()
+    {
+        (LineEditor editor, Screen screen) = MakeScreen();
+        editor.Feed("pu");
+        editor.Print("done");
+        Assert.AreEqual("done|> pu", string.Join("|", screen.Rows));
+    }
+
+    [TestMethod]
+    public void Ctrl_C_reaches_a_running_command()
+    {
+        (LineEditor editor, _) = MakeScreen();
+        string? entered = null;
+        int interrupted = 0;
+        editor.Entered += line =>
+        {
+            entered = line;
+            editor.Busy = true;
+        };
+        editor.Interrupted += _ => interrupted++;
+        editor.Busy = true;
+        editor.Feed("ls\r");
+        editor.Feed("\u0003");
+        Assert.AreEqual(1, interrupted, "Ctrl+C is raised at once");
+        editor.Busy = false;
+        Assert.IsNull(entered, "ls does not run afterwards");
+    }
+
+    [TestMethod]
+    public void Two_commands_typed_ahead_both_run()
+    {
+        (LineEditor editor, _) = MakeScreen();
+        var entered = new List<string>();
+        editor.Entered += line =>
+        {
+            entered.Add(line);
+            editor.Busy = true;
+        };
+        editor.Busy = true;
+        editor.Feed("ls\rpwd\r");
+        Assert.AreEqual(0, entered.Count, "nothing runs while busy");
+        editor.Busy = false;
+        Assert.AreEqual("ls", string.Join("|", entered), "the first runs, the second waits");
+        editor.Busy = false;
+        Assert.AreEqual("ls|pwd", string.Join("|", entered), "the second runs when the first ends");
+    }
+
+    [TestMethod]
+    public void Nothing_printed_is_obeyed()
+    {
+        (LineEditor editor, Screen screen) = MakeScreen();
+        editor.Print("a\u001b]52;c;QQ==\u0007b");
+        string shown = string.Join("\n", screen.Rows);
+        Assert.IsFalse(shown.Contains('\u001b'), "no raw escape reaches the terminal");
+        StringAssert.Contains(shown, "a\\x1B]52;c;QQ==\\x07b");
+
+        editor.Prompt = "x\u001b[2Jy";
+        StringAssert.Contains(string.Join("\n", screen.Rows), "x\\x1B[2Jy");
+    }
+
+    [TestMethod]
+    public void Keys_it_does_not_know_do_nothing()
+    {
+        (LineEditor editor, _) = MakeScreen();
+        editor.Feed("ab");
+        editor.Feed("\u001bOP");
+        editor.Feed("\u001bx");
+        editor.Feed("\u001b[1;5D");
+        editor.Feed("\u001b[15~");
+        Assert.AreEqual("ab", editor.Line);
+    }
+
+    private static (LineEditor Editor, Screen Screen) MakeScreen(string prompt = "> ")
+    {
+        var screen = new Screen();
+        var editor = new LineEditor(screen.Feed) { Prompt = prompt };
+        return (editor, screen);
+    }
+
+    /// <summary>The few terminal sequences the editor draws with, on rows of text.</summary>
+    private sealed class Screen
+    {
+        private readonly List<StringBuilder> _rows = [new()];
+        private int _row;
+        private int _column;
+
+        public IReadOnlyList<string> Rows => [.. _rows.Select(row => row.ToString())];
+
+        public void Feed(string text)
+        {
+            for (int i = 0; i < text.Length; i++)
+            {
+                char character = text[i];
+                if (character == '\u001b')
+                {
+                    i = Escape(text, i);
+                    continue;
+                }
+
+                if (character == '\r')
+                {
+                    _column = 0;
+                    continue;
+                }
+
+                if (character == '\n')
+                {
+                    _row++;
+                    if (_row == _rows.Count)
+                    {
+                        _rows.Add(new StringBuilder());
+                    }
+
+                    _column = 0;
+                    continue;
+                }
+
+                if (character == '\b')
+                {
+                    _column = Math.Max(0, _column - 1);
+                    continue;
+                }
+
+                if (character < ' ')
+                {
+                    continue;
+                }
+
+                StringBuilder row = _rows[_row];
+                while (row.Length < _column)
+                {
+                    row.Append(' ');
+                }
+
+                if (_column < row.Length)
+                {
+                    row[_column] = character;
+                }
+                else
+                {
+                    row.Append(character);
+                }
+
+                _column++;
+            }
+        }
+
+        private int Escape(string text, int i)
+        {
+            int j = i + 1;
+            if (j >= text.Length)
+            {
+                return j - 1;
+            }
+
+            char kind = text[j];
+            if (kind == '[')
+            {
+                int end = j + 1;
+                while (end < text.Length && text[end] >= 0x20 && text[end] <= 0x3F)
+                {
+                    end++;
+                }
+
+                while (end < text.Length && text[end] >= 0x20 && text[end] <= 0x2F)
+                {
+                    end++;
+                }
+
+                if (end >= text.Length)
+                {
+                    return text.Length - 1;
+                }
+
+                char final = text[end];
+                string body = text[(j + 1)..end];
+                if (final == 'K')
+                {
+                    _rows[_row].Length = Math.Min(_rows[_row].Length, _column);
+                }
+                else if (final == 'J' && body == "2")
+                {
+                    _rows.Clear();
+                    _rows.Add(new StringBuilder());
+                    _row = 0;
+                    _column = 0;
+                }
+                else if (final == 'H')
+                {
+                    _row = 0;
+                    _column = 0;
+                }
+
+                return end;
+            }
+
+            if (kind == ']')
+            {
+                int end = j + 1;
+                while (end < text.Length)
+                {
+                    if (text[end] == '\a')
+                    {
+                        end++;
+                        break;
+                    }
+
+                    if (text[end] == '\u001b' && end + 1 < text.Length && text[end + 1] == '\\')
+                    {
+                        end += 2;
+                        break;
+                    }
+
+                    end++;
+                }
+
+                return end - 1;
+            }
+
+            return kind == 'O' ? Math.Min(text.Length - 1, j + 1) : j;
+        }
+    }
+
+    [TestMethod]
     public void A_paste_never_runs()
     {
         (LineEditor editor, _) = Make();
@@ -103,6 +340,8 @@ public sealed partial class LineEditorTests
         editor.Paste("a\r\nb");
         Assert.AreEqual("xa b", editor.Line);
         Assert.IsNull(entered, "a pasted line break never enters");
+        editor.Paste("\u0001");
+        Assert.AreEqual("xa b", editor.Line, "a pasted control character is dropped");
     }
 
     [TestMethod]
