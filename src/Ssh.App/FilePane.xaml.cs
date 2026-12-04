@@ -309,8 +309,35 @@ public partial class FilePane : UserControl
 
     private void UpdateNameWidth()
     {
-        double width = List.ActualWidth - 130 - 90 - 28;
-        NameColumn.Width = Math.Max(80, width);
+        // 4: the headings' edges; 11: the scroll bar; 68 each: size and changed.
+        double name = List.ActualWidth - 4 - 11 - 68 - 68;
+        bool permissions = Side is RemoteFiles && name - 92 >= 180;
+        name -= permissions ? 92 : 0;
+        bool owners = permissions && name - 152 >= 180;
+        name -= owners ? 152 : 0;
+        ShowColumn(PermissionsColumn, permissions);
+        ShowColumn(OwnerColumn, owners);
+        ShowColumn(GroupColumn, owners);
+        NameColumn.Width = Math.Max(80, name);
+    }
+
+    /// <summary>A column, just before `changed`; it stays put when it is already as asked.</summary>
+    private void ShowColumn(GridViewColumn column, bool shown)
+    {
+        if (List.View is not GridView view)
+        {
+            return;
+        }
+
+        int at = view.Columns.IndexOf(column);
+        if (shown && at < 0)
+        {
+            view.Columns.Insert(view.Columns.IndexOf(ChangedColumn), column);
+        }
+        else if (!shown && at >= 0)
+        {
+            view.Columns.Remove(column);
+        }
     }
 
     private async void List_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -787,6 +814,9 @@ public partial class FilePane : UserControl
         FileSort sort = column.Header?.ToString() switch
         {
             "size" => FileSort.Size,
+            "permissions" => FileSort.Permissions,
+            "owner" => FileSort.Owner,
+            "group" => FileSort.Group,
             "changed" => FileSort.Changed,
             _ => FileSort.Name,
         };
@@ -845,9 +875,17 @@ public partial class FilePane : UserControl
                 : string.Empty;
             Display = entry.Name + suffix;
             SizeText = entry.Kind == FileKind.File ? FileText.Size(entry.Size) : string.Empty;
-            ChangedText = up || entry.Changed == DateTime.MinValue
-                ? string.Empty
-                : entry.Changed.ToLocalTime().ToString("MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            bool dated = !up && entry.Changed != DateTime.MinValue;
+            ChangedText = dated
+                ? FileText.Changed(entry.Changed.ToLocalTime(), DateTime.Now)
+                : string.Empty;
+            ChangedFull = dated
+                ? entry.Changed.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)
+                : null;
+            Permissions = up ? string.Empty : entry.Permissions;
+            Owner = up ? string.Empty : entry.Owner;
+            Group = up ? string.Empty : entry.Group;
+            IsFolder = up || entry.Kind == FileKind.Folder;
         }
 
         public FileEntry Entry { get; }
@@ -861,5 +899,17 @@ public partial class FilePane : UserControl
         public string SizeText { get; }
 
         public string ChangedText { get; }
+
+        /// <summary>The whole changed time, for the column's tooltip.</summary>
+        public string? ChangedFull { get; }
+
+        /// <summary>A folder, or <c>..</c>: it is shown in <c>Acc</c>.</summary>
+        public bool IsFolder { get; }
+
+        public string Permissions { get; }
+
+        public string Owner { get; }
+
+        public string Group { get; }
     }
 }

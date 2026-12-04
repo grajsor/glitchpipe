@@ -933,10 +933,11 @@ secret.
 
 ### 4.2 The drawer
 
-The `>_ ssh v0.1` corner is a button (`Saved sessions`). It slides the saved
-sessions out over the content area, from the left: 300 px wide and as tall as
-the content area, a popup (a window of its own) so it can sit over the native
-terminal and the remote desktop without resizing either. It slides in over
+The app's icon in the header's left corner is a button (`Saved sessions`). The
+version is in About. The window's title is `GLPi` (for GlitchPipe). It slides
+the saved sessions out over the content area, from the left: 300 px wide and as
+tall as the content area, a popup (a window of its own) so it can sit over the
+native terminal and the remote desktop without resizing either. It slides in over
 150 ms, ease-out, and slides back out the same way when it closes from inside
 the app (a click outside, Escape, the corner, opening a session); it appears
 and goes at once with Windows' animations off, and goes at once when the
@@ -985,8 +986,11 @@ HelpText, where a test's timeout names it.
   `Move to`, `Sort A–Z`, `Sort Z–A`, `Delete`; `F2` edits and `Delete` deletes.
   From the filter, Enter opens the first session of the result (nothing when
   there is none) and Down moves the keyboard into the tree.
-  - **Open** adds a tab and connects with the session's own settings.
-  - **Open in New Tab** always adds a tab.
+  - **Open** connects with the session's own settings, in a new tab, or in the
+    place of the tab in front when that one has ended (its status line offers
+    `Reconnect`, and it is not retrying on its own). The ended tab closes, with
+    its scrollback.
+  - **Open in New Tab** always adds a tab and keeps the ended one.
   - **Edit** opens the dialog filled in without adding a tab or connecting,
     and focuses the name field; the form's `Save` (3.1) writes every field it
     holds.
@@ -1449,11 +1453,15 @@ defaults.
   (whether or not it is active). It has Copy (a selection), Paste (connected),
   Select All (a terminal), Find… (a terminal, 6), Forwards… (a connected SSH
   tab, 3.5), Files (a connected SSH tab, 7.1), a separator, Reset Screen and Scrollback (a terminal), a separator,
-  Duplicate Tab and Close Tab. Inapplicable items are collapsed, and separators
+  Duplicate Tab and Close Tab. It ends with a separator and About, also on a file
+  tab and with no tab (then About is alone, without the separator); a pill's own
+  menu has no About. About opens a box with the app's name, who made it, the
+  version, the build's date and time, and facts about the exe. Inapplicable items are collapsed, and separators
   collapse with the items around them. The items about what a tab shows (Copy,
   Paste, Select All, Find…, Forwards…, Files, Reset Screen and Scrollback) make that
   tab active first; Duplicate Tab and Close Tab act on it without switching.
   Escape closes either menu and gives the active terminal the keyboard. `Ctrl+Shift+T/W`,
+  `Ctrl+Shift+D` to duplicate the active tab (nothing on a file tab),
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the
   active tab one place, and `Alt+1` … `Alt+9` for the tab at that
   place, as SecureCRT (always the app's, so the remote never sees Esc+digit
@@ -1576,11 +1584,14 @@ A connected SSH tab's menu has `Files (SFTP)`: it opens a tab named `files · <t
 title>` beside it, on the same connection (no second login, jump host or 2FA),
 and choosing `Files (SFTP)` again goes to the tab it already has. Its menu has only
 `Close Tab`. The window is two panes, this PC on the left and the server on the
-right, in the app's cards: each has a 28 px heading (`this PC` / the server's
-host), a path field, and a list with `changed`, `size` and `name`; folders come
+right, in the app's cards: each has a 31 px heading (`this PC` / the server's
+host beside its path, on the card's top line) and a list with `name`, `size`
+and `changed`. The server's list also shows `permissions`, and in a wide
+window `owner` and `group` between `size` and `changed`; `owner` and `group`
+go first as the window narrows, then `permissions`. Folders come
 first, then the column, ties by name. `..` is the first row except at the top;
 a folder ends with `\` here and `/` on the server, a link with ` →`; hidden
-names are dimmed. The pane in use has an `Acc` border. The server's pane has the
+names are dimmed, and a folder's name is in `Acc`. The pane in use has an `Acc` border. The server's pane has the
 keyboard. Enter or a double-click opens a folder (or a link to one), Backspace
 goes up and selects the folder it came from, Tab changes pane, Ctrl+R reads
 both again, Insert marks a row, typing jumps to a name, Ctrl and Shift select

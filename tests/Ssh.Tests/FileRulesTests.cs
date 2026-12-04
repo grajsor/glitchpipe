@@ -17,6 +17,20 @@ public sealed class FileRulesTests
         Assert.AreEqual("b,c.txt,A.txt", Names(entries, FileSort.Name, descending: true), "by name, reversed");
         Assert.AreEqual("b,A.txt,c.txt", Names(entries, FileSort.Size, descending: false), "by size, ties by name");
         Assert.AreEqual("b,A.txt,c.txt", Names(entries, FileSort.Changed, descending: false), "by changed, ties by name");
+
+        FileEntry[] owned = [a with { Owner = "zoe" }, c with { Owner = "bob" }, folder];
+        Assert.AreEqual("b,c.txt,A.txt", Names(owned, FileSort.Owner, descending: false), "by owner");
+
+        const string Line = "-rw-r--r--    1 bmr      domain users       10 Dec  4 16:00 a.txt";
+        Assert.AreEqual(("bmr", "domain users"), FileText.Owners(Line, 10, "1000", "1001"), "a group with a space");
+        Assert.AreEqual(("1000", "1001"), FileText.Owners(null, 10, "1000", "1001"), "no line");
+        Assert.AreEqual(("1000", "1001"), FileText.Owners("a.txt", 10, "1000", "1001"), "another shape");
+        Assert.AreEqual(("1000", "1001"), FileText.Owners(Line.Replace("bmr", "b\u001bm", StringComparison.Ordinal), 10, "1000", "1001"), "a control character");
+
+        var now = new DateTime(2026, 12, 4, 16, 0, 0, DateTimeKind.Local);
+        Assert.AreEqual("09:05", FileText.Changed(new DateTime(2026, 12, 4, 9, 5, 0, DateTimeKind.Local), now), "today");
+        Assert.AreEqual("3 dec", FileText.Changed(new DateTime(2026, 12, 3, 9, 5, 0, DateTimeKind.Local), now), "this year");
+        Assert.AreEqual("2025", FileText.Changed(new DateTime(2025, 12, 3, 9, 5, 0, DateTimeKind.Local), now), "another year");
     }
 
     [TestMethod]

@@ -7,28 +7,23 @@
     <Border x:Name="Frame" Style="{StaticResource Card}" BorderBrush="{StaticResource Line}">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="28" />
-                <RowDefinition Height="Auto" />
+                <RowDefinition Height="31" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <TextBlock x:Name="SideLabel"
-                       Grid.Row="0"
-                       Margin="8,0"
-                       VerticalAlignment="Center"
-                       Style="{StaticResource Status}"
-                       Text="this PC" />
-
-            <TextBox x:Name="PathField"
-                     Grid.Row="1"
-                     Margin="8,0,8,4"
-                     Style="{StaticResource BarField}"
-                     KeyDown="PathField_KeyDown"
-                     PreviewMouseDown="PathField_PreviewMouseDown" />
+            <Border Grid.Row="0" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+                <DockPanel Margin="8,0,4,0">
+                    <TextBlock x:Name="SideLabel" DockPanel.Dock="Left" MaxWidth="160" Margin="0,0,3,0"
+                               VerticalAlignment="Center" Style="{StaticResource Status}" FontSize="12" Text="this PC" />
+                    <TextBox x:Name="PathField" VerticalAlignment="Center" Style="{StaticResource FilePath}"
+                             KeyDown="PathField_KeyDown" PreviewMouseDown="PathField_PreviewMouseDown" />
+                </DockPanel>
+            </Border>
 
             <ListView x:Name="List"
-                      Grid.Row="2"
-                      Margin="8,0,8,8"
+                      Grid.Row="1"
+                      Margin="0,0,0,5"
+                      Padding="0"
                       Background="Transparent"
                       BorderThickness="0"
                       SelectionMode="Extended"
@@ -64,25 +59,46 @@
                     </Style>
                 </ListView.ItemContainerStyle>
                 <ListView.View>
-                    <GridView>
-                        <GridViewColumn Header="changed" Width="130">
-                            <GridViewColumn.CellTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding ChangedText}" TextTrimming="CharacterEllipsis" />
-                                </DataTemplate>
-                            </GridViewColumn.CellTemplate>
-                        </GridViewColumn>
-                        <GridViewColumn Header="size" Width="90">
-                            <GridViewColumn.CellTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding SizeText}" TextAlignment="Right" />
-                                </DataTemplate>
-                            </GridViewColumn.CellTemplate>
-                        </GridViewColumn>
+                    <GridView AllowsColumnReorder="False" ColumnHeaderContainerStyle="{StaticResource FileHeading}">
                         <GridViewColumn x:Name="NameColumn" Header="name" Width="200">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
                                     <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+                        <GridViewColumn x:Name="SizeColumn" Header="size" Width="68" HeaderContainerStyle="{StaticResource FileHeadingRight}">
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding SizeText}" Foreground="{StaticResource Dim}" TextAlignment="Right" />
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+                        <GridViewColumn x:Name="PermissionsColumn" Header="permissions" Width="92">
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Permissions}" Foreground="{StaticResource Dim}" />
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+                        <GridViewColumn x:Name="OwnerColumn" Header="owner" Width="76">
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Owner}" Foreground="{StaticResource Dim}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+                        <GridViewColumn x:Name="GroupColumn" Header="group" Width="76">
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Group}" Foreground="{StaticResource Dim}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+                        <GridViewColumn x:Name="ChangedColumn" Header="changed" Width="68" HeaderContainerStyle="{StaticResource FileHeadingLast}">
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding ChangedText}" Foreground="{StaticResource Dim}" TextAlignment="Right" ToolTip="{Binding ChangedFull}" />
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>

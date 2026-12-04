@@ -143,7 +143,7 @@
         <Setter Property="Margin" Value="0,18,0,8" />
     </Style>
 
-    <!-- 16.1: the >_ ssh v0.1 corner is the saved-sessions button. -->
+    <!-- 16.1: the app's icon in the header's corner is the saved-sessions button. -->
     <Style x:Key="BrandButton" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
@@ -151,8 +151,8 @@
         <Setter Property="Foreground" Value="{StaticResource Fg}" />
         <Setter Property="FontFamily" Value="{DynamicResource Mono}" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="Padding" Value="8,3" />
-        <Setter Property="Margin" Value="0,0,10,0" />
+        <Setter Property="Padding" Value="5,3" />
+        <Setter Property="Margin" Value="0,0,2,0" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
@@ -496,12 +496,6 @@
         <Setter Property="FontSize" Value="11" />
     </Style>
 
-    <Style x:Key="BarField" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-        <Setter Property="Height" Value="{StaticResource StatusBarHeight}" />
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="Padding" Value="4,0" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
 
     <!-- ===================== 6.1 caption buttons ===================== -->
     <Style x:Key="CaptionButton" TargetType="Button">
@@ -601,6 +595,13 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <Style x:Key="BarField" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+        <Setter Property="Height" Value="{StaticResource StatusBarHeight}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="4,0" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
 
     <Style TargetType="PasswordBox">
@@ -1083,16 +1084,6 @@
         </Setter>
     </Style>
 
-    <!-- A file tab's rows: the sessions list's row, 24 high, dim for a hidden name (PLAN.md 7.1). -->
-    <Style x:Key="FileRow" TargetType="ListViewItem" BasedOn="{StaticResource SessionsListItem}">
-        <Setter Property="Height" Value="24" />
-        <Style.Triggers>
-            <DataTrigger Binding="{Binding Hidden}" Value="True">
-                <Setter Property="Foreground" Value="{StaticResource Dim}" />
-            </DataTrigger>
-        </Style.Triggers>
-    </Style>
-
     <Style x:Key="SessionsGridViewHeader" TargetType="GridViewColumnHeader">
         <Setter Property="Background" Value="{StaticResource Panel}" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
@@ -1136,6 +1127,96 @@
         </Setter>
     </Style>
 
+    <!-- A file pane's row, 24 high. The keyboard's frame lies over the row, so it moves nothing. -->
+    <Style x:Key="FileRow" TargetType="ListViewItem">
+        <Setter Property="Height" Value="24" />
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource Fg}" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListViewItem">
+                    <Grid SnapsToDevicePixels="True">
+                        <Border x:Name="Fill" Background="{TemplateBinding Background}" />
+                        <GridViewRowPresenter Margin="2,0"
+                                              VerticalAlignment="Center"
+                                              Columns="{Binding View.Columns, RelativeSource={RelativeSource AncestorType=ListView}}"
+                                              Content="{TemplateBinding Content}" />
+                        <Border x:Name="Cursor" BorderBrush="Transparent" BorderThickness="1" IsHitTestVisible="False" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Fill" Property="Background" Value="{StaticResource RowHover}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Fill" Property="Background" Value="{StaticResource RowSel}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="Cursor" Property="BorderBrush" Value="{StaticResource Acc}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource Bright}" />
+            </Trigger>
+            <DataTrigger Binding="{Binding IsFolder}" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource Acc}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Hidden}" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource Dim}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- A file tab's key row: the bar's button, a little roomier (PLAN.md 7.1). -->
+    <Style x:Key="Button.FileKey" TargetType="Button" BasedOn="{StaticResource Button.Bar}">
+        <Setter Property="Height" Value="24" />
+        <Setter Property="Padding" Value="9,0" />
+        <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <!-- A file pane's path: plain text until the mouse or the keyboard is on it. -->
+    <Style x:Key="FilePath" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+        <Setter Property="Height" Value="22" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="3,0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter Property="Background" Value="{StaticResource Input}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- A file pane's headings: the sessions list's, on the card's colour. -->
+    <Style x:Key="FileHeading" TargetType="GridViewColumnHeader" BasedOn="{StaticResource SessionsGridViewHeader}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Padding" Value="6,0" />
+        <Setter Property="Height" Value="24" />
+        <Style.Triggers>
+            <Trigger Property="Role" Value="Padding">
+                <Setter Property="BorderThickness" Value="0,0,0,1" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="FileHeadingRight" TargetType="GridViewColumnHeader" BasedOn="{StaticResource FileHeading}">
+        <Setter Property="HorizontalContentAlignment" Value="Right" />
+    </Style>
+
+    <Style x:Key="FileHeadingLast" TargetType="GridViewColumnHeader" BasedOn="{StaticResource FileHeadingRight}">
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
 
     <DataTemplate x:Key="SessionsGroupHeaderTemplate">
         <Border x:Name="GroupHeader"

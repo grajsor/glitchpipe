@@ -4,7 +4,7 @@
         xmlns:local="clr-namespace:Ssh.App"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
-        Title="ssh"
+        Title="GLPi"
         Width="1280"
         Height="840"
         MinWidth="900"
@@ -21,7 +21,7 @@
         StateChanged="Window_StateChanged"
         Closing="Window_Closing"
         PreviewKeyDown="Window_PreviewKeyDown"
-        automation:AutomationProperties.Name="ssh">
+        automation:AutomationProperties.Name="GLPi">
 
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="34"
@@ -70,12 +70,17 @@
                       automation:AutomationProperties.AutomationId="TabMenuReset" />
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator2" />
             <MenuItem Header="Duplicate Tab"
+                      InputGestureText="Ctrl+Shift+D"
                       Click="DuplicateTabMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuDuplicate" />
             <MenuItem Header="Close Tab"
                       InputGestureText="Ctrl+Shift+W"
                       Click="CloseTabMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuClose" />
+            <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator3" />
+            <MenuItem Header="About"
+                      Click="AboutMenu_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuAbout" />
         </ContextMenu>
     </Window.Resources>
 
@@ -88,7 +93,7 @@
         <!-- ================================ header ================================ -->
         <Border Grid.Row="0"
                 Background="{StaticResource Panel}"
-                Padding="14,0,8,0"
+                Padding="4,0,8,0"
                 MouseLeftButtonDown="Header_MouseLeftButtonDown">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -102,41 +107,14 @@
                         Grid.Column="0"
                         Style="{StaticResource BrandButton}"
                         Height="32"
-                        VerticalAlignment="Bottom"
+                        VerticalAlignment="Center"
                         Click="DrawerButton_Click"
                         ToolTip="saved sessions · Ctrl+Shift+O"
                         automation:AutomationProperties.Name="Saved sessions"
                         automation:AutomationProperties.ItemStatus="off"
                         automation:AutomationProperties.AutomationId="DrawerButton"
                         shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="20"
-                                Height="20"
-                                CornerRadius="4"
-                                Background="{StaticResource Bg}"
-                                BorderBrush="{StaticResource BtnLine}"
-                                BorderThickness="1"
-                                VerticalAlignment="Center">
-                            <TextBlock Text="&gt;_"
-                                       Foreground="{StaticResource Acc}"
-                                       FontSize="9"
-                                       FontWeight="Bold"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center" />
-                        </Border>
-                        <TextBlock Text="ssh"
-                                   FontWeight="Bold"
-                                   Foreground="{StaticResource Bright}"
-                                   Margin="9,0,0,0"
-                                   VerticalAlignment="Center" />
-                        <TextBlock x:Name="VersionLabel"
-                                   Text="v0.1"
-                                   FontSize="11"
-                                   Foreground="{StaticResource Dim}"
-                                   Margin="8,0,0,0"
-                                   VerticalAlignment="Center"
-                                   automation:AutomationProperties.AutomationId="AppVersion" />
-                    </StackPanel>
+                    <Image Source="{StaticResource AppMark}" Width="24" Height="24" />
                 </Button>
 
                 <Grid x:Name="StripArea"
@@ -319,7 +297,7 @@
         </Border>
 
         <!-- ================================ content ================================ -->
-        <Grid x:Name="ContentArea" Grid.Row="1" Margin="8,6,8,6">
+        <Grid x:Name="ContentArea" Grid.Row="1" Margin="2">
             <Grid x:Name="TabHostsGrid" />
             <Grid x:Name="EmptyState"
                   HorizontalAlignment="Center"
