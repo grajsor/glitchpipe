@@ -1598,7 +1598,7 @@ name in its tooltip. A new file is `<name>.shh-part` until it is whole, then
 renamed into place; an existing file asks first (F5, F6 and drags; typed copies
 overwrite) with `Overwrite`, `Skip`, `Overwrite All`, `Skip All` and `Cancel`,
 and an existing folder is continued into. A name Windows cannot hold is skipped with its
-reason; a selected link is followed to a file (a link to a folder is skipped
+reason, for a copy, a move and a delete alike; a selected link is followed to a file (a link to a folder is skipped
 `a link to a folder`), links inside a copied folder are skipped `a link`, and a
 device or pipe is `not a file`. The changed time is kept. After each queue both
 panes reload; nothing is selected in the receiving pane. While copying the
@@ -1610,11 +1610,14 @@ throughout.
 `F6 Move`, `F7 New Folder`, `F8 Delete`. F2 and F7 replace it with a name
 field (`rename <name> to`, `new folder in <folder>`): Enter does it, Escape or
 losing the keyboard cancels, and the pane reloads with the new name selected.
+A refused name says `<name>: <reason>` in `Bad`.
 F6 moves (a copy, then the original goes, file by file) and F8 asks first:
 on the server `delete <name> from <host>? it cannot be undone` (a folder:
 `delete <name> and everything in it from <host>? it cannot be undone`), here
 `move <name> to the Recycle Bin?`; the answer deletes only what was asked
 about, and a changed selection says `the selection changed · nothing deleted`.
+A name that is a link by now is skipped `a link` by a move and removed as the
+link by a delete, at any depth; its target stays.
 A file already there is skipped `already there` when the move or copy would
 replace it unless the question answered `Overwrite`/`Overwrite All`. A
 right-click in a list opens `Copy`, `Move`, `Rename`, `Delete` and
