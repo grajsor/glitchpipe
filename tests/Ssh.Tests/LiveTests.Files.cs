@@ -765,6 +765,54 @@ public sealed partial class LiveTests
                     Assert.AreEqual(1, denied.Failed.Count, denied.Summary);
                     Assert.IsFalse(denied.Failed[0].Reason.Contains("incomplete", StringComparison.Ordinal), "the real reason, not incomplete");
                     Assert.AreEqual(before, RemoteRun($"stat -c %s '{remote}/up.txt'").Trim(), "the file is unchanged");
+
+                    string askLocal = Path.Combine(_directory, "ask-local");
+                    Directory.CreateDirectory(askLocal);
+                    File.WriteAllText(Path.Combine(askLocal, "a.txt"), "A");
+                    File.WriteAllText(Path.Combine(askLocal, "b.txt"), "B");
+                    File.WriteAllText(Path.Combine(askLocal, "c.txt"), "C");
+                    File.WriteAllText(Path.Combine(askLocal, "d.txt"), "D");
+                    RemoteRun($"mkdir -p '{remote}/ask' && printf one > '{remote}/ask/a.txt' && printf two > '{remote}/ask/b.txt' && printf three > '{remote}/ask/c.txt'");
+                    var answers = new Queue<ExistingAnswer>([ExistingAnswer.Skip, ExistingAnswer.OverwriteAll]);
+                    var asked = new List<ExistingFile>();
+                    queue.AskExisting = (existing, _) =>
+                    {
+                        asked.Add(existing);
+                        return Task.FromResult(answers.Dequeue());
+                    };
+                    CopyReport askedReport = await queue.Add(
+                        [
+                            new CopyItem(CopyDirection.ToServer, askLocal, new FileEntry("a.txt", FileKind.File, 1, DateTime.UtcNow, false), $"{remote}/ask", Ask: true),
+                            new CopyItem(CopyDirection.ToServer, askLocal, new FileEntry("b.txt", FileKind.File, 1, DateTime.UtcNow, false), $"{remote}/ask", Ask: true),
+                            new CopyItem(CopyDirection.ToServer, askLocal, new FileEntry("c.txt", FileKind.File, 1, DateTime.UtcNow, false), $"{remote}/ask", Ask: true),
+                        ]).WaitAsync(TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(2, asked.Count, "asked twice: Skip, then Overwrite All");
+                    Assert.AreEqual("a.txt", asked[0].Name, "the first file asked about");
+                    Assert.AreEqual($"{remote}/ask", asked[0].Folder, "its folder");
+                    Assert.AreEqual("one", RemoteRun($"cat '{remote}/ask/a.txt'").Trim(), "the first file is unchanged");
+                    Assert.AreEqual("B", RemoteRun($"cat '{remote}/ask/b.txt'").Trim(), "the second is replaced");
+                    Assert.AreEqual("C", RemoteRun($"cat '{remote}/ask/c.txt'").Trim(), "the third is replaced without asking");
+                    Assert.AreEqual(1, askedReport.Skipped.Count, askedReport.Summary);
+                    Assert.AreEqual(2, askedReport.Copied, askedReport.Summary);
+
+                    var never = new TaskCompletionSource<ExistingAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var asking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.AskExisting = (_, _) =>
+                    {
+                        asking.TrySetResult();
+                        return never.Task;
+                    };
+                    Task<CopyReport> waiting = queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, askLocal, new FileEntry("a.txt", FileKind.File, 1, DateTime.UtcNow, false), $"{remote}/ask", Ask: true)]);
+                    await asking.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    queue.Stop();
+                    CopyReport stoppedAsk = await waiting.WaitAsync(TimeSpan.FromSeconds(5));
+                    Assert.IsTrue(stoppedAsk.Stopped, stoppedAsk.Summary);
+                    queue.AskExisting = null;
+                    CopyReport after = await queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, askLocal, new FileEntry("d.txt", FileKind.File, 1, DateTime.UtcNow, false), $"{remote}/ask")])
+                        .WaitAsync(TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, after.Copied, after.Summary);
                 }
             }
         }

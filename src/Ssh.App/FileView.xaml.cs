@@ -23,7 +23,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private RemoteFiles? _queueFiles;
     private bool _copying;
     private FileWork _work = FileWork.Copy;
-    private bool _isActive;
+    private int _asks;
+    private TaskCompletionSource _active = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private volatile bool _isActive;
     private bool _consoleHadFocus;
     private bool _disposed;
     private bool _terminalClosed;
@@ -103,6 +105,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
 
             _isActive = value;
+            if (value)
+            {
+                _active.TrySetResult();
+            }
+            else
+            {
+                _active = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsActive)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
         }
@@ -124,14 +135,16 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public bool ShowsActivityMark => false;
 
-    public bool HasBadge => _copying;
+    public bool HasBadge => _copying || _asks > 0;
 
-    public string BadgeText => _work switch
-    {
-        FileWork.Move => "moving",
-        FileWork.Delete => "deleting",
-        _ => "copying",
-    };
+    public string BadgeText => _asks > 0
+        ? "asks"
+        : _work switch
+        {
+            FileWork.Move => "moving",
+            FileWork.Delete => "deleting",
+            _ => "copying",
+        };
 
     public Brush BadgeBrush => _copying ? (Brush)(TryFindResource("Acc") ?? Brushes.Gray) : Brushes.Gray;
 
@@ -252,6 +265,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _queue = new CopyQueue(new LocalFiles(), _files)
             {
                 Owner = new WindowInteropHelper(Window.GetWindow(this)).Handle,
+                AskExisting = AskExistingAsync,
             };
             _queueFiles = _files;
             _queue.Progressed += progress => Dispatcher.InvokeAsync(() => OnProgress(progress));
@@ -287,7 +301,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         CopyDirection direction = from.Side is LocalFiles ? CopyDirection.ToServer : CopyDirection.ToHere;
-        var items = selected.Select(entry => new CopyItem(direction, from.Folder, entry, to.Folder, Work: work)).ToList();
+        var items = selected.Select(entry => new CopyItem(direction, from.Folder, entry, to.Folder, Work: work, Ask: true)).ToList();
         _work = work;
         _copying = true;
         RaiseCopyState();
@@ -364,6 +378,96 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         ProgressText.ToolTip = null;
         ProgressText.Text = $"deleting {selected.Count}…";
         _ = Queue().Add(items);
+    }
+
+    private async Task<ExistingAnswer> AskExistingAsync(ExistingFile existing, CancellationToken token)
+    {
+        if (token.IsCancellationRequested)
+        {
+            return ExistingAnswer.Stop;
+        }
+
+        if (!IsActive)
+        {
+            SetAsks(true);
+            try
+            {
+                await WaitActiveAsync(token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return ExistingAnswer.Stop;
+            }
+            finally
+            {
+                SetAsks(false);
+            }
+        }
+
+        if (token.IsCancellationRequested)
+        {
+            return ExistingAnswer.Stop;
+        }
+
+        var answer = new TaskCompletionSource<ExistingAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var question = new Question
+        {
+            Text = $"{FileWords.Visible(existing.Name)} is already in {FileWords.Visible(existing.Folder)}\n" +
+                $"there: {FileText.Size(existing.SizeThere)} · {existing.ChangedThere.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}\n" +
+                $"new: {FileText.Size(existing.Size)} · {existing.Changed.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}",
+            Action = "Overwrite",
+            Tab = this,
+            Source = QuestionSource.App,
+            OnYes = () => answer.TrySetResult(ExistingAnswer.Overwrite),
+            OnCancel = () => answer.TrySetResult(ExistingAnswer.Stop),
+            More =
+            [
+                new QuestionChoice("Skip", () => answer.TrySetResult(ExistingAnswer.Skip)),
+                new QuestionChoice("Overwrite All", () => answer.TrySetResult(ExistingAnswer.OverwriteAll)),
+                new QuestionChoice("Skip All", () => answer.TrySetResult(ExistingAnswer.SkipAll)),
+            ],
+        };
+        MainWindow? window = null;
+        bool added = false;
+        await Dispatcher.InvokeAsync(() =>
+        {
+            window = Window.GetWindow(this) as MainWindow;
+            if (window is not null)
+            {
+                added = window.Ask(question);
+            }
+        });
+        if (!added)
+        {
+            answer.TrySetResult(ExistingAnswer.Stop);
+            return await answer.Task.ConfigureAwait(false);
+        }
+
+        token.Register(() =>
+        {
+            if (window is not null)
+            {
+                window.Dispatcher.Invoke(() => window.RemoveQuestion(question));
+            }
+
+            answer.TrySetResult(ExistingAnswer.Stop);
+        });
+        return await answer.Task.ConfigureAwait(false);
+    }
+
+    private void SetAsks(bool on) => Dispatcher.Invoke(() =>
+    {
+        _asks = Math.Max(0, _asks + (on ? 1 : -1));
+        RaiseCopyState();
+    });
+
+    private async Task WaitActiveAsync(CancellationToken token)
+    {
+        while (!IsActive)
+        {
+            Task active = _active.Task;
+            await active.WaitAsync(token).ConfigureAwait(false);
+        }
     }
 
     private void OnProgress(CopyProgress progress)

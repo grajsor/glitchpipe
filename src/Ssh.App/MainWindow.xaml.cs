@@ -912,7 +912,7 @@ public partial class MainWindow : Window
     /// it. A question the user caused opens at once; the one on screen waits
     /// in line rather than being replaced.
     /// </summary>
-    public void Ask(string question, string yes, Action onYes, Action? onCancel = null, IAppTab? near = null, QuestionSource source = QuestionSource.User) =>
+    public bool Ask(string question, string yes, Action onYes, Action? onCancel = null, IAppTab? near = null, QuestionSource source = QuestionSource.User) =>
         Enqueue(new Question
         {
             Text = question,
@@ -922,6 +922,12 @@ public partial class MainWindow : Window
             Tab = near,
             Source = source,
         });
+
+    /// <summary>Adds a fully built question; false when the same tab and text is already asked.</summary>
+    public bool Ask(Question question) => Enqueue(question);
+
+    /// <summary>Removes a current or waiting question; the next one opens. Runs no callback.</summary>
+    public void RemoveQuestion(Question question) => _questions.Remove(question);
 
     /// <summary>A notice has one action; Escape dismisses it without running the action.</summary>
     public void AskNotice(string question, string action, Action onAction, IAppTab? near = null) =>
@@ -940,14 +946,14 @@ public partial class MainWindow : Window
     /// line was empty, so answering the last one gives the keyboard back where
     /// it was before the first question.
     /// </summary>
-    private void Enqueue(Question question)
+    private bool Enqueue(Question question)
     {
         if (_questions.Current is null)
         {
             _focusBeforeAsk = Keyboard.FocusedElement;
         }
 
-        _questions.Add(question);
+        return _questions.Add(question);
     }
 
     /// <summary>
@@ -987,6 +993,23 @@ public partial class MainWindow : Window
         ConfirmCancelButton.Visibility = current.ShowCancel ? Visibility.Visible : Visibility.Collapsed;
         ConfirmYesButton.IsDefault = !current.ShowCancel;
         ConfirmCancelButton.IsDefault = current.ShowCancel;
+        MoreRow.Children.Clear();
+        for (int i = 0; i < current.More.Count; i++)
+        {
+            QuestionChoice choice = current.More[i];
+            var button = new Button
+            {
+                Content = choice.Label,
+                Style = (Style)FindResource("Button.Small"),
+                Margin = i == 0 ? new Thickness(0) : new Thickness(8, 0, 0, 0),
+                Tag = choice,
+            };
+            AutomationProperties.SetAutomationId(button, $"ConfirmMore{i + 1}");
+            button.Click += ConfirmMore_Click;
+            MoreRow.Children.Add(button);
+        }
+
+        MoreRow.Visibility = current.More.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         QuestionPopup.IsOpen = true;
         BringQuestionCardToTop(); // at once: WPF opens a popup above every app
         _confirmShownAt = Environment.TickCount64;
@@ -1158,6 +1181,20 @@ public partial class MainWindow : Window
 
         _questions.Finish();
         answered.OnYes?.Invoke();
+
+        RestoreAskFocus(Keyboard.FocusedElement);
+    }
+
+    private void ConfirmMore_Click(object sender, RoutedEventArgs e)
+    {
+        Question? answered = _questions.Current;
+        if (answered is null || sender is not Button { Tag: QuestionChoice choice })
+        {
+            return;
+        }
+
+        _questions.Finish();
+        choice.Run();
 
         RestoreAskFocus(Keyboard.FocusedElement);
     }

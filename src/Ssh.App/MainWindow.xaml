@@ -365,27 +365,33 @@
                     Padding="10"
                     PreviewMouseDown="QuestionCard_PreviewMouseDown"
                     PreviewKeyDown="QuestionCard_PreviewKeyDown">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock x:Name="ConfirmText"
-                               Foreground="{StaticResource Warn}"
-                               VerticalAlignment="Center"
-                               TextWrapping="Wrap"
-                               MaxWidth="560"
-                               automation:AutomationProperties.AutomationId="ConfirmText"
-                               automation:AutomationProperties.LiveSetting="Polite" />
-                    <Button x:Name="ConfirmYesButton"
-                            Style="{StaticResource Button.Small}"
-                            Margin="8,0,0,0"
-                            VerticalAlignment="Center"
-                            Click="ConfirmYes_Click"
-                            automation:AutomationProperties.AutomationId="ConfirmYesButton" />
-                    <Button x:Name="ConfirmCancelButton"
-                            Content="Cancel"
-                            Style="{StaticResource Button.Small}"
-                            Margin="8,0,0,0"
-                            VerticalAlignment="Center"
-                            Click="ConfirmCancel_Click"
-                            automation:AutomationProperties.AutomationId="ConfirmCancelButton" />
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="ConfirmText"
+                                   Foreground="{StaticResource Warn}"
+                                   VerticalAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   MaxWidth="560"
+                                   automation:AutomationProperties.AutomationId="ConfirmText"
+                                   automation:AutomationProperties.LiveSetting="Polite" />
+                        <Button x:Name="ConfirmYesButton"
+                                Style="{StaticResource Button.Small}"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Click="ConfirmYes_Click"
+                                automation:AutomationProperties.AutomationId="ConfirmYesButton" />
+                        <Button x:Name="ConfirmCancelButton"
+                                Content="Cancel"
+                                Style="{StaticResource Button.Small}"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Click="ConfirmCancel_Click"
+                                automation:AutomationProperties.AutomationId="ConfirmCancelButton" />
+                    </StackPanel>
+                    <StackPanel x:Name="MoreRow"
+                                Orientation="Horizontal"
+                                Margin="0,8,0,0"
+                                Visibility="Collapsed" />
                 </StackPanel>
             </Border>
         </Popup>

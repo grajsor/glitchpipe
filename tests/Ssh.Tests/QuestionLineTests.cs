@@ -158,6 +158,23 @@ public sealed class QuestionLineTests
         Assert.AreEqual(4, changes, "finishing an empty line changes nothing");
     }
 
+    [TestMethod]
+    public void Remove_takes_the_current_or_a_waiting_question()
+    {
+        var line = new QuestionLine();
+        var a = Question("a");
+        var b = Question("b", QuestionSource.App);
+        _ = line.Add(a);
+        _ = line.Add(b);
+
+        Assert.IsTrue(line.Remove(a), "the current one");
+        Assert.AreSame(b, line.Current, "the next opens");
+        AssertWaiting(line);
+        Assert.IsFalse(line.Remove(a), "an unknown question");
+        Assert.IsTrue(line.Remove(b), "the last one");
+        Assert.IsNull(line.Current);
+    }
+
     private static Question Question(
         string text,
         QuestionSource source = QuestionSource.User,

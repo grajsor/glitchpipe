@@ -611,7 +611,27 @@ public sealed partial class AcceptanceTests
 
             SelectRow(app, "RemoteFiles", "up.txt");
             await app.KeyAsync(0x74);
+            string question = await app.WaitConfirmAsync();
+            StringAssert.StartsWith(question, $"up.txt is already in {local}", question);
+            Rect window = app.Window.Current.BoundingRectangle;
+            foreach (string id in new[] { "ConfirmYesButton", "ConfirmMore1", "ConfirmMore2", "ConfirmMore3", "ConfirmCancelButton" })
+            {
+                Rect rect = app.Get(id).Current.BoundingRectangle;
+                Assert.IsTrue(
+                    rect.Left >= window.Left - 1 && rect.Right <= window.Right + 1 &&
+                    rect.Top >= window.Top - 1 && rect.Bottom <= window.Bottom + 1,
+                    $"{id} is inside the window: {rect} in {window}");
+            }
+
+            AppDriver.Click(app.Get("ConfirmMore1")); // Skip
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 skipped (already there)", TimeSpan.FromSeconds(30), "the second copy skips");
+
+            SelectRow(app, "RemoteFiles", "up.txt");
+            await app.KeyAsync(0x74);
+            await app.WaitConfirmAsync();
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the overwrite copies");
+            Assert.AreEqual("up-copy", File.ReadAllText(Path.Combine(local, "up.txt")), "the new bytes are here");
         }
         finally
         {
