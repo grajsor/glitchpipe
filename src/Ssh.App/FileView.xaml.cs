@@ -318,16 +318,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private async Task ReloadReceivingAsync()
     {
-        if (_receivePane is not { } pane)
-        {
-            return;
-        }
-
+        FilePane? pane = _receivePane;
         IReadOnlyList<string> names = _copiedNames;
         _receivePane = null;
         _copiedNames = [];
-        await pane.ReloadAsync().ConfigureAwait(true);
-        pane.Select(names);
+        await Task.WhenAll(LocalPane.ReloadAsync(), RemotePane.ReloadAsync()).ConfigureAwait(true);
+        pane?.Select(names);
     }
 
     private void StopOrClear()

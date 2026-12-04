@@ -854,7 +854,8 @@ public partial class MainWindow : Window
     internal void CloseTabFromView(IAppTab view) => CloseTab(view);
 
     private void CloseTab(IAppTab view)
-    {        if (view.CloseQuestion is { } question)
+    {
+        if (view.CloseQuestion is { } question)
         {
             Ask(question, "Close", () => RemoveTab(view), near: view);
             return;

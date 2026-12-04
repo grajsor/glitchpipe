@@ -75,9 +75,10 @@ public partial class FilePane : UserControl
                 return null;
             }
 
+            bool same = string.Equals(Folder, folder, StringComparison.Ordinal);
             Folder = folder;
             PathField.Text = folder;
-            Build(entries);
+            Build(entries, same);
             FolderChanged?.Invoke();
             return null;
         }
@@ -134,14 +135,14 @@ public partial class FilePane : UserControl
         await GoAsync(parent).ConfigureAwait(true);
     }
 
-    private void Build(IReadOnlyList<FileEntry> entries)
+    private void Build(IReadOnlyList<FileEntry> entries, bool sameFolder)
     {
         bool hadFocus = List.IsKeyboardFocusWithin;
         bool navigated = _selectAfter is not null;
-        string? cursorName = _cursor is null ? null : _cursor.IsUp ? ".." : _cursor.Entry.Name;
-        string[] selected = List.SelectedItems.OfType<FileRow>().Select(row => row.Entry.Name).ToArray();
-        string[] marked = _marked.Select(row => row.Entry.Name).ToArray();
-        ScrollViewer? scroller = FindScroller(List);
+        string? cursorName = sameFolder && _cursor is not null ? _cursor.IsUp ? ".." : _cursor.Entry.Name : null;
+        string[] selected = sameFolder ? List.SelectedItems.OfType<FileRow>().Select(row => row.Entry.Name).ToArray() : [];
+        string[] marked = sameFolder ? _marked.Select(row => row.Entry.Name).ToArray() : [];
+        ScrollViewer? scroller = sameFolder ? FindScroller(List) : null;
         double offset = scroller?.VerticalOffset ?? 0;
 
         _syncing = true;
@@ -288,6 +289,13 @@ public partial class FilePane : UserControl
     private async void List_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         Activated?.Invoke(this);
+        if (_marked.Count > 0 && e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+        {
+            e.Handled = true;
+            MoveCursor(e.Key);
+            return;
+        }
+
         switch (e.Key)
         {
             case Key.Enter:
@@ -319,7 +327,35 @@ public partial class FilePane : UserControl
         }
     }
 
-    private void List_PreviewMouseDown(object sender, MouseButtonEventArgs e) => Activated?.Invoke(this);
+    private void List_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        // A click starts a new selection: the marks go with it.
+        _marked.Clear();
+        List.SelectedItems.Clear();
+        Activated?.Invoke(this);
+    }
+
+    private void MoveCursor(Key key)
+    {
+        if (_rows.Count == 0)
+        {
+            return;
+        }
+
+        int index = _cursor is null ? 0 : _rows.IndexOf(_cursor);
+        int target = key switch
+        {
+            Key.Up or Key.Left => Math.Max(0, index - 1),
+            Key.Down or Key.Right => Math.Min(_rows.Count - 1, index + 1),
+            Key.Home => 0,
+            Key.End => _rows.Count - 1,
+            Key.PageUp => Math.Max(0, index - 10),
+            Key.PageDown => Math.Min(_rows.Count - 1, index + 10),
+            _ => index,
+        };
+        _cursor = _rows[target];
+        FocusCursor();
+    }
 
     private void PathField_PreviewMouseDown(object sender, MouseButtonEventArgs e) => Activated?.Invoke(this);
 
@@ -356,17 +392,15 @@ public partial class FilePane : UserControl
         _syncing = true;
         try
         {
-            if (_marked.Remove(_cursor))
+            if (List.SelectedItems.Contains(_cursor))
             {
                 List.SelectedItems.Remove(_cursor);
+                _marked.Remove(_cursor);
             }
             else
             {
+                List.SelectedItems.Add(_cursor);
                 _marked.Add(_cursor);
-                if (!List.SelectedItems.Contains(_cursor))
-                {
-                    List.SelectedItems.Add(_cursor);
-                }
             }
 
             int index = _rows.IndexOf(_cursor);

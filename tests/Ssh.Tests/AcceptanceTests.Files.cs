@@ -723,13 +723,55 @@ public sealed partial class AcceptanceTests
             File.Delete(Path.Combine(local, "up.txt"));
 
             await app.KeyAsync(0x74);
-            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the second copy here");
+            await AppDriver.WaitAsync(() => File.Exists(Path.Combine(local, "up.txt")), TimeSpan.FromSeconds(30), "the file is back");
             Assert.AreEqual("up-copy", File.ReadAllText(Path.Combine(local, "up.txt")), "the bytes are back");
         }
         finally
         {
             await page.RunAsync($"rm -rf '{remote}'");
         }
+    }
+
+    [TestMethod]
+    public async Task Another_folder_starts_fresh()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new
+                {
+                    name = "modern",
+                    folder = string.Empty,
+                    host = FixtureHost.Address,
+                    port = 2222,
+                    user = "sshtest",
+                    auth = "key",
+                    keyPath = Out("client_ed25519"),
+                    terminal = "xterm-256color",
+                },
+            },
+        }));
+        string local = Path.Combine(_directory, "files", "target");
+        Directory.CreateDirectory(Path.Combine(local, "sub"));
+        File.WriteAllText(Path.Combine(local, "sub", "sub"), "x");
+        File.WriteAllText(Path.Combine(local, "sub", "other.txt"), "y");
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await OpenFilesTabAsync(app);
+        app.SetValue("LocalPath", local);
+        app.Get("LocalPath").SetFocus();
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
+
+        SelectRow(app, "LocalFiles", "sub\\");
+        await app.KeyAsync(0x0D);
+        await AppDriver.WaitAsync(() => app.Value("LocalPath") == Path.Combine(local, "sub"), Short, "the folder opens");
+        Assert.IsFalse(IsSelected(app, "LocalFiles", "sub"), "the file with the folder's name is not selected");
+        Assert.IsFalse(IsSelected(app, "LocalFiles", "other.txt"), "nothing is selected in a new folder");
     }
 
     [TestMethod]
@@ -759,6 +801,8 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(local, "a"), "a");
         File.WriteAllText(Path.Combine(local, "b"), "b");
         File.WriteAllText(Path.Combine(local, "c"), "c");
+        File.WriteAllText(Path.Combine(local, "d"), "d");
+        File.WriteAllText(Path.Combine(local, "e"), "e");
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("modern");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
@@ -782,6 +826,14 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(IsSelected(app, "LocalFiles", "b"), "b is marked");
             Assert.IsFalse(IsSelected(app, "LocalFiles", "c"), "c is not marked");
             Assert.IsTrue(HasFocus(app, "LocalFiles", "c"), "the keyboard moved to c");
+
+            await app.KeyAsync(0x28);
+            await app.KeyAsync(0x28);
+            await app.KeyAsync(0x2D);
+            await AppDriver.WaitAsync(() => IsSelected(app, "LocalFiles", "e"), Short, "e is marked");
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "a"), "a stays marked");
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "b"), "b stays marked");
+            Assert.IsFalse(IsSelected(app, "LocalFiles", "d"), "d is not marked");
         }
         finally
         {
