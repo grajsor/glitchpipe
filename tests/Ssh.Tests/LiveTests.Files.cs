@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Renci.SshNet;
 using Renci.SshNet.Common;
@@ -1931,6 +1933,285 @@ public sealed partial class LiveTests
             RemoteRun($"chmod 644 '{remote}/up.txt'; rm -rf '{remote}'");
         }
     }
+
+    [TestMethod]
+    public async Task Dragging_out_gives_the_files()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}/pack' && printf a > '{remote}/a.txt' && printf in > '{remote}/pack/in.txt' && " +
+            $"printf IN > '{remote}/pack/IN.txt' && printf bad > '{remote}/pack/bad:name' && ln -s in.txt '{remote}/pack/link' && " +
+            $"ln -s a.txt '{remote}/to-file' && ln -s pack '{remote}/to-folder' && head -c 20000000 /dev/zero > '{remote}/big.bin'");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    IReadOnlyList<FileEntry> listed = await files.ListAsync(remote);
+                    FileEntry a = listed.Single(entry => entry.Name == "a.txt");
+                    FileEntry pack = listed.Single(entry => entry.Name == "pack");
+                    FileEntry toFile = listed.Single(entry => entry.Name == "to-file");
+                    FileEntry toFolder = listed.Single(entry => entry.Name == "to-folder");
+                    FileEntry big = listed.Single(entry => entry.Name == "big.bin");
+                    var drag = new ServerDrag(files, remote, [a, pack, toFile, toFolder, big]);
+                    int ended = 0;
+                    drag.Ended += () => Interlocked.Increment(ref ended);
+
+                    string[] dragged = ["a.txt", "pack", "to-file", "to-folder", "big.bin"];
+                    CollectionAssert.AreEqual(dragged, DescriptorNames(drag), "the dragged names before the drop");
+                    (IStream before, STGMEDIUM beforeMedium) = Contents(drag, 0);
+                    try
+                    {
+                        Assert.ThrowsExactly<COMException>(
+                            () => before.Read(new byte[10], 10, IntPtr.Zero), "a stream does not read before the drop");
+                    }
+                    finally
+                    {
+                        ReleaseStgMedium(ref beforeMedium);
+                    }
+
+                    drag.Dropped = true;
+
+                    string[] expanded = DescriptorNames(drag);
+                    Assert.AreEqual(5, expanded.Length, string.Join(" | ", expanded));
+                    Assert.AreEqual("a.txt", expanded[0], "the first file");
+                    Assert.AreEqual("pack", expanded[1], "the folder");
+                    Assert.IsTrue(expanded[2] is "pack\\in.txt" or "pack\\IN.txt", $"the file in the folder: {expanded[2]}");
+                    Assert.AreEqual("to-file", expanded[3], "the link to a file");
+                    Assert.AreEqual("big.bin", expanded[4], "the big file");
+                    string skippedCase = expanded[2] == "pack\\in.txt" ? "pack\\IN.txt" : "pack\\in.txt";
+                    IReadOnlyList<CopyProblem> skipped = drag.Skipped;
+                    Assert.AreEqual(4, skipped.Count, string.Join(" | ", skipped.Select(problem => $"{problem.Name}: {problem.Reason}")));
+                    Assert.AreEqual("already there", skipped.Single(problem => problem.Name == skippedCase).Reason, "the case duplicate");
+                    Assert.AreEqual(
+                        "the name has a character Windows cannot hold",
+                        skipped.Single(problem => problem.Name == "pack\\bad:name").Reason,
+                        "the colon");
+                    Assert.AreEqual("a link", skipped.Single(problem => problem.Name == "pack\\link").Reason, "the link inside");
+                    Assert.AreEqual("a link to a folder", skipped.Single(problem => problem.Name == "to-folder").Reason, "the folder link");
+
+                    Assert.AreEqual(0x80, DescriptorEntry(drag, 0).Attributes, "a file's attributes");
+                    Assert.AreEqual(a.Size, DescriptorEntry(drag, 0).Size, "a file's size");
+                    Assert.AreEqual(a.Changed.ToFileTimeUtc(), DescriptorEntry(drag, 0).Changed, "a file's changed time");
+                    Assert.AreEqual(0x10, DescriptorEntry(drag, 1).Attributes, "a folder's attributes");
+                    Assert.AreEqual(20000000, DescriptorEntry(drag, 4).Size, "the big file's size");
+
+                    Assert.AreEqual("a", ReadText(drag, 0), "a.txt's bytes");
+                    string kept = expanded[2] == "pack\\in.txt" ? "in" : "IN";
+                    Assert.AreEqual(kept, ReadText(drag, 2), "the file in the folder");
+                    Assert.AreEqual("a", ReadText(drag, 3), "the link gives its target's bytes");
+
+                    (IStream bigStream, STGMEDIUM bigMedium) = Contents(drag, 4);
+                    try
+                    {
+                        var buffer = new byte[65536];
+                        IntPtr count = Marshal.AllocHGlobal(sizeof(int));
+                        try
+                        {
+                            bigStream.Read(buffer, buffer.Length, count);
+                            Assert.AreEqual(buffer.Length, Marshal.ReadInt32(count), "one whole read");
+                            RemoteRun($"truncate -s 1000 '{remote}/big.bin'");
+                            bool failed = false;
+                            for (int i = 0; i < 200 && !failed; i++)
+                            {
+                                try
+                                {
+                                    bigStream.Read(buffer, buffer.Length, count);
+                                    Assert.AreNotEqual(0, Marshal.ReadInt32(count), "an early end is not S_OK with 0 bytes");
+                                }
+                                catch (COMException)
+                                {
+                                    failed = true;
+                                }
+                            }
+
+                            Assert.IsTrue(failed, "reading a file cut short fails");
+                        }
+                        finally
+                        {
+                            Marshal.FreeHGlobal(count);
+                        }
+                    }
+                    finally
+                    {
+                        ReleaseStgMedium(ref bigMedium);
+                    }
+
+                    RemoteRun($"head -c 20000000 /dev/zero > '{remote}/big.bin'");
+                    await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
+                    string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\\n");
+                    (Session relaySession, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts, host: "127.0.0.1");
+                    await using (relaySession)
+                    {
+                        RemoteFiles relayFiles = relaySession.OpenFiles(out string? relayRefusal) ?? throw new AssertFailedException(relayRefusal ?? "no files");
+                        await using (relayFiles)
+                        {
+                            FileEntry relayBig = (await relayFiles.ListAsync(remote)).Single(entry => entry.Name == "big.bin");
+                            var relayDrag = new ServerDrag(relayFiles, remote, [relayBig]);
+                            relayDrag.Dropped = true;
+                            (IStream stream, STGMEDIUM medium) = Contents(relayDrag, 0);
+                            try
+                            {
+                                var buffer = new byte[65536];
+                                IntPtr count = Marshal.AllocHGlobal(sizeof(int));
+                                try
+                                {
+                                    stream.Read(buffer, buffer.Length, count);
+                                    Assert.AreEqual(buffer.Length, Marshal.ReadInt32(count), "one read before the drop");
+                                    relay.Drop();
+                                    bool failed = await Task.Run(() =>
+                                    {
+                                        for (int i = 0; i < 2000; i++)
+                                        {
+                                            try
+                                            {
+                                                stream.Read(buffer, buffer.Length, count);
+                                            }
+                                            catch (COMException)
+                                            {
+                                                return true;
+                                            }
+                                        }
+
+                                        return false;
+                                    }).WaitAsync(TimeSpan.FromSeconds(60));
+                                    Assert.IsTrue(failed, "reading after the connection dropped fails");
+                                }
+                                finally
+                                {
+                                    Marshal.FreeHGlobal(count);
+                                }
+                            }
+                            finally
+                            {
+                                ReleaseStgMedium(ref medium);
+                            }
+                        }
+                    }
+
+                    drag.Stop();
+                    (IStream stopped, STGMEDIUM stoppedMedium) = Contents(drag, 0);
+                    try
+                    {
+                        Assert.ThrowsExactly<COMException>(() => stopped.Read(new byte[10], 10, IntPtr.Zero), "a stopped drag's stream fails");
+                    }
+                    finally
+                    {
+                        ReleaseStgMedium(ref stoppedMedium);
+                    }
+
+                    Assert.AreEqual(1, ended, "Ended came once");
+                    drag.Stop();
+                    Assert.AreEqual(1, ended, "Ended does not come twice");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    private static (int Attributes, long Size, long Changed) DescriptorEntry(ServerDrag drag, int index)
+    {
+        FORMATETC format = DescriptorFormat();
+        ((System.Runtime.InteropServices.ComTypes.IDataObject)drag).GetData(ref format, out STGMEDIUM medium);
+        try
+        {
+            IntPtr entry = medium.unionmember + 4 + (592 * index);
+            long size = ((long)Marshal.ReadInt32(entry, 64) << 32) | (uint)Marshal.ReadInt32(entry, 68);
+            return (Marshal.ReadInt32(entry, 36), size, Marshal.ReadInt64(entry, 56));
+        }
+        finally
+        {
+            ReleaseStgMedium(ref medium);
+        }
+    }
+
+    private static string[] DescriptorNames(ServerDrag drag)
+    {
+        FORMATETC format = DescriptorFormat();
+        ((System.Runtime.InteropServices.ComTypes.IDataObject)drag).GetData(ref format, out STGMEDIUM medium);
+        try
+        {
+            int count = Marshal.ReadInt32(medium.unionmember);
+            var names = new string[count];
+            for (int i = 0; i < count; i++)
+            {
+                names[i] = Marshal.PtrToStringUni(medium.unionmember + 4 + (592 * i) + 72)!;
+            }
+
+            return names;
+        }
+        finally
+        {
+            ReleaseStgMedium(ref medium);
+        }
+    }
+
+    private static (IStream Stream, STGMEDIUM Medium) Contents(ServerDrag drag, int index)
+    {
+        FORMATETC format = new()
+        {
+            cfFormat = (short)RegisterClipboardFormatW("FileContents"),
+            dwAspect = DVASPECT.DVASPECT_CONTENT,
+            lindex = index,
+            tymed = TYMED.TYMED_ISTREAM,
+        };
+        ((System.Runtime.InteropServices.ComTypes.IDataObject)drag).GetData(ref format, out STGMEDIUM medium);
+        return ((IStream)Marshal.GetObjectForIUnknown(medium.unionmember), medium);
+    }
+
+    private static FORMATETC DescriptorFormat() => new()
+    {
+        cfFormat = (short)RegisterClipboardFormatW("FileGroupDescriptorW"),
+        dwAspect = DVASPECT.DVASPECT_CONTENT,
+        lindex = -1,
+        tymed = TYMED.TYMED_HGLOBAL,
+    };
+
+    private static string ReadText(ServerDrag drag, int index)
+    {
+        (IStream stream, STGMEDIUM medium) = Contents(drag, index);
+        try
+        {
+            using var all = new MemoryStream();
+            var buffer = new byte[65536];
+            IntPtr count = Marshal.AllocHGlobal(sizeof(int));
+            try
+            {
+                while (true)
+                {
+                    stream.Read(buffer, buffer.Length, count);
+                    int got = Marshal.ReadInt32(count);
+                    if (got == 0)
+                    {
+                        return System.Text.Encoding.UTF8.GetString(all.ToArray());
+                    }
+
+                    all.Write(buffer, 0, got);
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(count);
+            }
+        }
+        finally
+        {
+            ReleaseStgMedium(ref medium);
+        }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "RegisterClipboardFormatW")]
+    private static extern uint RegisterClipboardFormatW(string format);
+
+    [DllImport("ole32.dll")]
+    private static extern void ReleaseStgMedium(ref STGMEDIUM medium);
 
     private static async Task<CopyReport> RunCopyAsync(CopyQueue queue, IReadOnlyList<CopyItem> items, TimeSpan timeout) =>
         await queue.Add(items).WaitAsync(timeout);

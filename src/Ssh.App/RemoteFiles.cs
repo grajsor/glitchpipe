@@ -94,6 +94,55 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         return entries;
     }
 
+    /// <summary>
+    /// A selected link: its target's kind, size and time. A link to a folder, or
+    /// to anything that is not a regular file, is skipped instead of followed.
+    /// </summary>
+    public async Task<(FileEntry Entry, string Path)?> ResolveLinkAsync(string remotePath, FileEntry link, Action<CopyProblem> skipped)
+    {
+        ArgumentNullException.ThrowIfNull(skipped);
+        string target;
+        try
+        {
+            target = await ResolveAsync(remotePath, string.Empty).ConfigureAwait(false);
+        }
+        catch (SftpPathNotFoundException)
+        {
+            skipped(new CopyProblem(link.Name, "not a file"));
+            return null;
+        }
+
+        SftpFileAttributes attributes;
+        try
+        {
+            attributes = await _browsing.GetAttributesAsync(target, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (SftpPathNotFoundException)
+        {
+            skipped(new CopyProblem(link.Name, "not a file"));
+            return null;
+        }
+
+        if (attributes.IsDirectory)
+        {
+            skipped(new CopyProblem(link.Name, "a link to a folder"));
+            return null;
+        }
+
+        if (!attributes.IsRegularFile)
+        {
+            skipped(new CopyProblem(link.Name, "not a file"));
+            return null;
+        }
+
+        return (link with
+        {
+            Kind = FileKind.File,
+            Size = (long)attributes.Size,
+            Changed = attributes.LastWriteTimeUtc,
+        }, target);
+    }
+
     /// <summary>One round trip on the browsing channel.</summary>
     public async Task<TimeSpan> PingAsync()
     {
