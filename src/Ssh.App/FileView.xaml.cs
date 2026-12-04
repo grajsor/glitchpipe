@@ -347,7 +347,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 ShowStatus($"connection lost · waiting for {Terminal.TabTitle} to reconnect", "Warn");
                 break;
             case FilesState.Gone:
-                ShowStatus("connection lost · open Files from a connected tab", "Bad");
+                ShowStatus("connection lost · open Files (SFTP) from a connected tab", "Bad");
                 break;
             case FilesState.Reopen:
                 if (!_reopening && DateTime.UtcNow >= _retryAfter)

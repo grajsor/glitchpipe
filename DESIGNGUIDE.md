@@ -601,7 +601,7 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 
 The `▾` and a pill's right-click open the same tab menu (section 6); `▾` acts
 on the active tab, a pill's menu on that pill's tab. A connected SSH tab's menu
-adds `Files` after `Forwards…` (7.13).
+adds `Files (SFTP)` after `Forwards…` (7.13).
 
 ### 7.2 The empty state
 

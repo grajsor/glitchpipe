@@ -67,7 +67,7 @@ public sealed partial class AcceptanceTests
             IntPtr[] windowsBefore = app.TopLevelWindows();
             await app.OpenContextMenuAsync(app.Pills()[0]);
             await NewWindowAsync(app, windowsBefore, "the first pill's menu");
-            AppDriver.Click(await app.WaitMenuItemAsync("Files", Short));
+            AppDriver.Click(await app.WaitMenuItemAsync("Files (SFTP)", Short));
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "Files again keeps the one file tab");
             Assert.AreEqual("on", app.Pills()[1].Current.ItemStatus, "the file tab is active");
 
@@ -118,7 +118,7 @@ public sealed partial class AcceptanceTests
         await app.OpenSavedAsync("kbd");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         (IntPtr menu, _, _) = await TabMenuAsync(app);
-        AppDriver.Click(await app.WaitMenuItemAsync("Files", Short));
+        AppDriver.Click(await app.WaitMenuItemAsync("Files (SFTP)", Short));
         await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the refusal notice");
         Assert.AreEqual("kbd: the server does not offer file transfer (SFTP)", app.Text("ConfirmText"));
         Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "a notice has one action");
@@ -928,7 +928,7 @@ public sealed partial class AcceptanceTests
     private static async Task OpenFilesTabAsync(AppDriver app)
     {
         (IntPtr menu, _, _) = await TabMenuAsync(app);
-        AppDriver.Click(await app.WaitMenuItemAsync("Files", Short));
+        AppDriver.Click(await app.WaitMenuItemAsync("Files (SFTP)", Short));
         try
         {
             await AppDriver.WaitAsync(

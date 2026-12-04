@@ -1572,9 +1572,9 @@ length and last-write time, and `Append` drops it. The drawer's filter waits
 
 ### 7.1 The file tab
 
-A connected SSH tab's menu has `Files`: it opens a tab named `files · <tab's
+A connected SSH tab's menu has `Files (SFTP)`: it opens a tab named `files · <tab's
 title>` beside it, on the same connection (no second login, jump host or 2FA),
-and choosing `Files` again goes to the tab it already has. Its menu has only
+and choosing `Files (SFTP)` again goes to the tab it already has. Its menu has only
 `Close Tab`. The window is two panes, this PC on the left and the server on the
 right, in the app's cards: each has a 28 px heading (`this PC` / the server's
 host), a path field, and a list with `changed`, `size` and `name`; folders come
@@ -1609,7 +1609,7 @@ throughout.
 <title> to reconnect`, and when the terminal is connected again the files open
 again in the same folders; a refusal is tried again after 15 s. If the terminal
 tab is closed or now reaches another server, the file tab says `connection lost
-· open Files from a connected tab` and does not follow it.
+· open Files (SFTP) from a connected tab` and does not follow it.
 
 **Refusals:** `the connection is gone`, `the server does not offer file transfer
 (SFTP)` (the subsystem was refused or its channel closed), or `the server allows

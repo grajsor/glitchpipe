@@ -61,7 +61,7 @@
             <MenuItem Header="Forwards…"
                       Click="TabMenuForwards_Click"
                       automation:AutomationProperties.AutomationId="TabMenuForwards" />
-            <MenuItem Header="Files"
+            <MenuItem Header="Files (SFTP)"
                       Click="TabMenuFiles_Click"
                       automation:AutomationProperties.AutomationId="TabMenuFiles" />
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator1" />
