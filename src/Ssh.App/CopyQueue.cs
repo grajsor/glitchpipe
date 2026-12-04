@@ -292,7 +292,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
     private async Task<bool> RunBatchAsync(Batch batch)
     {
-        using var asking = new CancellationTokenSource();
+        var asking = new CancellationTokenSource();
         lock (_gate)
         {
             _asking = asking;
@@ -354,9 +354,15 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     {
         try
         {
+            if (item.Direction == CopyDirection.ToServer && FileNames.WindowsProblem(item.Entry.Name) is { } problem)
+            {
+                batch.Skipped.Add(new CopyProblem(item.Entry.Name, problem));
+                return true;
+            }
+
             if (item.Work == FileWork.Delete)
             {
-                await DeleteEntryAsync(item, batch).ConfigureAwait(false);
+                await DeleteEntryAsync(item, batch, askToken).ConfigureAwait(false);
                 return true;
             }
 
@@ -387,7 +393,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
     private async Task MoveEntryAsync(CopyItem item, Batch batch, CancellationToken askToken)
     {
-        if (item.Entry.Kind == FileKind.Link)
+        if (await FreshKindAsync(item).ConfigureAwait(false) == FileKind.Link)
         {
             batch.Skipped.Add(new CopyProblem(item.Entry.Name, "a link"));
             return;
@@ -403,20 +409,43 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
     }
 
-    private async Task DeleteEntryAsync(CopyItem item, Batch batch)
+    /// <summary>The entry's kind now: the list that chose it can be old.</summary>
+    private async Task<FileKind> FreshKindAsync(CopyItem item)
+    {
+        if (item.Direction == CopyDirection.ToHere)
+        {
+            SftpFileAttributes? attributes = await RemoteAttributesAsync(server.Join(item.FromFolder, item.Entry.Name)).ConfigureAwait(false);
+            return attributes is null
+                ? item.Entry.Kind
+                : attributes.IsSymbolicLink ? FileKind.Link : attributes.IsDirectory ? FileKind.Folder : FileKind.File;
+        }
+
+        return LocalFiles.Entry(Path.Combine(item.FromFolder, item.Entry.Name))?.Kind ?? item.Entry.Kind;
+    }
+
+    private async Task DeleteEntryAsync(CopyItem item, Batch batch, CancellationToken stop)
     {
         Report(item.Entry.Name, string.Empty, 0, 0, FileWork.Delete);
         bool remote = item.Direction == CopyDirection.ToHere;
         string path = remote ? server.Join(item.FromFolder, item.Entry.Name) : Path.Combine(item.FromFolder, item.Entry.Name);
         if (remote)
         {
-            await RemoteDelete.RunAsync(
-                Channel(),
-                path,
-                item.Entry.Name,
-                item.Entry.Kind == FileKind.Folder,
-                () => _stopped,
-                (name, ex) => batch.Failed.Add(new CopyProblem(name, OneLine(ex.Message)))).ConfigureAwait(false);
+            try
+            {
+                await RemoteDelete.RunAsync(
+                    Channel(),
+                    path,
+                    item.Entry.Name,
+                    item.Entry.Kind == FileKind.Folder,
+                    IsGone,
+                    (name, ex) => batch.Failed.Add(new CopyProblem(name, OneLine(ex.Message))),
+                    stop).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
             if (_stopped)
             {
                 return;
@@ -440,7 +469,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             return;
         }
 
-        if (item.Entry.Kind == FileKind.Link)
+        if (LocalFiles.Entry(path) is { Kind: FileKind.Link })
         {
             try
             {
@@ -460,12 +489,6 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                 batch.Failed.Add(new CopyProblem(item.Entry.Name, OneLine(ex.Message)));
             }
 
-            return;
-        }
-
-        if (FileNames.WindowsProblem(item.Entry.Name) is { } problem)
-        {
-            batch.Skipped.Add(new CopyProblem(item.Entry.Name, problem));
             return;
         }
 
@@ -773,10 +796,9 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
             File.Move(part, destination, overwriteThis);
             batch.Written.Add(destination);
-            if (work == FileWork.Move)
+            if (work == FileWork.Move && await MoveRemoteSourceAsync(remotePath, entry, before, destination, batch).ConfigureAwait(false))
             {
                 batch.Moved++;
-                await MoveRemoteSourceAsync(remotePath, entry, before, destination, batch).ConfigureAwait(false);
             }
             else
             {
@@ -796,23 +818,25 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         return attributes is null ? null : ((long)attributes.Size, attributes.LastWriteTimeUtc);
     }
 
-    private async Task MoveRemoteSourceAsync(string remotePath, FileEntry entry, (long Size, DateTime Changed)? before, string destination, Batch batch)
+    private async Task<bool> MoveRemoteSourceAsync(string remotePath, FileEntry entry, (long Size, DateTime Changed)? before, string destination, Batch batch)
     {
         (long Size, DateTime Changed)? after = await RemoteSourceAsync(remotePath).ConfigureAwait(false);
         long copied = new FileInfo(destination).Length;
         if (before is not { } from || after is not { } to || from.Size != to.Size || from.Changed != to.Changed || copied != to.Size)
         {
             batch.Failed.Add(new CopyProblem(entry.Name, "copied, but it changed meanwhile: the original is kept"));
-            return;
+            return false;
         }
 
         try
         {
             await Channel().DeleteFileAsync(remotePath, CancellationToken.None).ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex)
         {
             batch.Failed.Add(new CopyProblem(entry.Name, $"copied, but the original could not be removed: {OneLine(ex.Message)}"));
+            return false;
         }
     }
 
@@ -904,7 +928,6 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             return;
         }
 
-        (long Size, DateTime Changed)? before = work == FileWork.Move ? LocalSource(localPath) : null;
         string fileName = toName ?? entry.Name;
         string destination = server.Join(toFolder, fileName);
         if (batch.Written.Contains(destination))
@@ -967,12 +990,12 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                 }
             }
 
+            (long Size, DateTime Changed)? beforeUpload = work == FileWork.Move ? LocalSource(localPath) : null;
             await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
             batch.Written.Add(destination);
-            if (work == FileWork.Move)
+            if (work == FileWork.Move && await MoveLocalSourceAsync(localPath, entry, beforeUpload, destination, batch).ConfigureAwait(false))
             {
                 batch.Moved++;
-                await MoveLocalSourceAsync(localPath, entry, before, destination, batch).ConfigureAwait(false);
             }
             else
             {
@@ -982,6 +1005,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             return;
         }
 
+        (long Size, DateTime Changed)? before = work == FileWork.Move ? LocalSource(localPath) : null;
         string part = destination + ".shh-part";
         await DeleteRemoteFileAsync(part).ConfigureAwait(false);
         IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, toFolder, entry.Size, work);
@@ -1012,10 +1036,9 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
             Channel().RenameFile(part, destination);
             batch.Written.Add(destination);
-            if (work == FileWork.Move)
+            if (work == FileWork.Move && await MoveLocalSourceAsync(localPath, entry, before, destination, batch).ConfigureAwait(false))
             {
                 batch.Moved++;
-                await MoveLocalSourceAsync(localPath, entry, before, destination, batch).ConfigureAwait(false);
             }
             else
             {
@@ -1035,7 +1058,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         return info.Exists ? (info.Length, info.LastWriteTimeUtc) : null;
     }
 
-    private async Task MoveLocalSourceAsync(string localPath, FileEntry entry, (long Size, DateTime Changed)? before, string destination, Batch batch)
+    private async Task<bool> MoveLocalSourceAsync(string localPath, FileEntry entry, (long Size, DateTime Changed)? before, string destination, Batch batch)
     {
         (long Size, DateTime Changed)? after = LocalSource(localPath);
         SftpFileAttributes? copied = await RemoteAttributesAsync(destination).ConfigureAwait(false);
@@ -1043,16 +1066,18 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             copied is null || (long)copied.Size != to.Size)
         {
             batch.Failed.Add(new CopyProblem(entry.Name, "copied, but it changed meanwhile: the original is kept"));
-            return;
+            return false;
         }
 
         try
         {
             File.Delete(localPath);
+            return true;
         }
         catch (Exception ex)
         {
             batch.Failed.Add(new CopyProblem(entry.Name, $"copied, but the original could not be removed: {OneLine(ex.Message)}"));
+            return false;
         }
     }
 

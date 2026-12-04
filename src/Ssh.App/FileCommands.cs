@@ -751,9 +751,10 @@ public sealed class FileCommands(IFileDesk desk)
                         channel,
                         item.Path,
                         item.Name,
-                        folder: false,
-                        () => stop.IsCancellationRequested,
-                        (name, ex) => desk.Print($"{name}: {OneLine(ex.Message)}")).ConfigureAwait(false);
+                        false,
+                        IsGone,
+                        (name, ex) => desk.Print($"{name}: {OneLine(ex.Message)}"),
+                        stop).ConfigureAwait(false);
                     if (stop.IsCancellationRequested)
                     {
                         StopOnce();
@@ -773,9 +774,10 @@ public sealed class FileCommands(IFileDesk desk)
                     channel,
                     item.Path,
                     item.Name,
-                    folder: true,
-                    () => stop.IsCancellationRequested,
-                    (name, ex) => desk.Print($"{name}: {OneLine(ex.Message)}")).ConfigureAwait(false);
+                    true,
+                    IsGone,
+                    (name, ex) => desk.Print($"{name}: {OneLine(ex.Message)}"),
+                    stop).ConfigureAwait(false);
                 if (stop.IsCancellationRequested)
                 {
                     StopOnce();

@@ -837,6 +837,9 @@ public sealed partial class LiveTests
         Directory.CreateDirectory(kept);
         File.WriteAllText(Path.Combine(kept, "keep.txt"), "keep");
         string junction = Path.Combine(_directory, "junction");
+        string dot = Path.Combine(_directory, "foo.");
+        File.WriteAllText(Path.Combine(_directory, "foo"), "foo");
+        File.WriteAllText(@"\\?\" + dot, "dot");
         RemoteRun($"mkdir -p '{remote}/pack' '{remote}/to-server' '{remote}/link-pack/kept' '{remote}/link-pack/pack' && " +
             $"printf moved > '{remote}/pack/move.txt' && printf theirs > '{remote}/pack/already.txt' && " +
             $"printf keep > '{remote}/link-pack/kept/keep.txt' && ln -s ../kept '{remote}/link-pack/pack/link' && printf data > '{remote}/link-pack/pack/data.txt'");
@@ -890,11 +893,30 @@ public sealed partial class LiveTests
                             RemoteRun($"printf '\\nnew line' >> '{remote}/grow/grow.bin'");
                             CopyReport changed = await growing.WaitAsync(TimeSpan.FromSeconds(60));
                             Assert.AreEqual(1, changed.Failed.Count, changed.Summary);
+                            Assert.AreEqual(1, changed.Copied, "the kept original counts as copied");
+                            Assert.AreEqual(0, changed.Moved, "nothing was moved");
                             StringAssert.Contains(changed.Failed[0].Reason, "copied, but it changed meanwhile: the original is kept");
                             StringAssert.Contains(RemoteRun($"cat '{remote}/grow/grow.bin'"), "new line", "the original stays with the new line");
                             Assert.IsTrue(File.Exists(Path.Combine(growTarget, "grow.bin")), "the copy is here");
                         }
                     }
+
+                    CopyReport linkMoved = await RunCopyAsync(
+                        queue,
+                        [new CopyItem(CopyDirection.ToHere, $"{remote}/link-pack/pack", new FileEntry("link", FileKind.Folder, 0, DateTime.UtcNow, false), target, Work: FileWork.Move)],
+                        TimeSpan.FromSeconds(60));
+                    Assert.AreEqual("1 skipped (a link)", linkMoved.Summary, linkMoved.Summary);
+                    Assert.IsFalse(File.Exists(Path.Combine(target, "link")), "nothing was copied");
+                    Assert.AreEqual("keep", RemoteRun($"cat '{remote}/link-pack/kept/keep.txt'").Trim(), "the link's target stays");
+                    Assert.AreEqual("here", RemoteRun($"test -L '{remote}/link-pack/pack/link' && echo here || echo gone").Trim(), "the link stays");
+
+                    CopyReport linkGone = await RunCopyAsync(
+                        queue,
+                        [new CopyItem(CopyDirection.ToHere, $"{remote}/link-pack/pack", new FileEntry("link", FileKind.Folder, 0, DateTime.UtcNow, false), string.Empty, Work: FileWork.Delete)],
+                        TimeSpan.FromSeconds(60));
+                    Assert.AreEqual("1 deleted", linkGone.Summary, linkGone.Summary);
+                    Assert.AreEqual("gone", RemoteRun($"test -L '{remote}/link-pack/pack/link' && echo here || echo gone").Trim(), "the link is gone");
+                    Assert.AreEqual("keep", RemoteRun($"cat '{remote}/link-pack/kept/keep.txt'").Trim(), "the link's target stays");
 
                     CopyReport linkDeleted = await RunCopyAsync(
                         queue,
@@ -923,6 +945,15 @@ public sealed partial class LiveTests
                         Assert.AreEqual(0, process.ExitCode, process.StandardError.ReadToEnd());
                     }
 
+                    CopyReport junctionMoved = await RunCopyAsync(
+                        queue,
+                        [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("junction", FileKind.Folder, 0, DateTime.UtcNow, false), $"{remote}/to-server", Work: FileWork.Move)],
+                        TimeSpan.FromSeconds(60));
+                    Assert.AreEqual("1 skipped (a link)", junctionMoved.Summary, junctionMoved.Summary);
+                    Assert.AreEqual("gone", RemoteRun($"test -e '{remote}/to-server/junction' && echo here || echo gone").Trim(), "nothing was copied");
+                    Assert.AreEqual("keep", File.ReadAllText(Path.Combine(kept, "keep.txt")), "the junction's target stays");
+                    Assert.IsTrue(Directory.Exists(junction), "the junction stays");
+
                     CopyReport junctionDeleted = await RunCopyAsync(
                         queue,
                         [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("junction", FileKind.Link, 0, DateTime.UtcNow, false), string.Empty, Work: FileWork.Delete)],
@@ -930,12 +961,30 @@ public sealed partial class LiveTests
                     Assert.AreEqual("1 deleted", junctionDeleted.Summary, junctionDeleted.Summary);
                     Assert.IsFalse(Directory.Exists(junction), "the junction is gone");
                     Assert.AreEqual("keep", File.ReadAllText(Path.Combine(kept, "keep.txt")), "the kept folder stays");
+
+                    CopyReport dotFiles = await RunCopyAsync(
+                        queue,
+                        [
+                            new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("foo.", FileKind.File, 0, DateTime.UtcNow, false), $"{remote}/to-server", Work: FileWork.Delete),
+                            new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("foo.", FileKind.Link, 0, DateTime.UtcNow, false), $"{remote}/to-server", Work: FileWork.Delete),
+                            new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("foo.", FileKind.File, 0, DateTime.UtcNow, false), $"{remote}/to-server", Work: FileWork.Move),
+                        ],
+                        TimeSpan.FromSeconds(60));
+                    Assert.AreEqual(3, dotFiles.Skipped.Count, dotFiles.Summary);
+                    Assert.AreEqual(0, dotFiles.Deleted, "nothing deleted");
+                    Assert.AreEqual(0, dotFiles.Moved, "nothing moved");
+                    Assert.AreEqual("foo", File.ReadAllText(Path.Combine(_directory, "foo")), "the file foo stays");
+                    Assert.AreEqual("dot", File.ReadAllText(@"\\?\" + dot), "the file foo. stays");
                 }
             }
         }
         finally
         {
             RemoteRun($"rm -rf '{remote}'");
+            if (File.Exists(@"\\?\" + dot))
+            {
+                File.Delete(@"\\?\" + dot);
+            }
         }
     }
 
