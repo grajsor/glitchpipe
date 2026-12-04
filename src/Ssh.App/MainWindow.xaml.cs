@@ -1748,6 +1748,17 @@ public partial class MainWindow : Window
         {
             string? refusal = null;
             RemoteFiles? files = await Task.Run(() => terminal.OpenFiles(out refusal));
+            if (!Tabs.Contains(terminal))
+            {
+                // The tab was closed while Files opened: no file tab for a gone terminal.
+                if (files is not null)
+                {
+                    await files.DisposeAsync().ConfigureAwait(true);
+                }
+
+                return;
+            }
+
             if (files is null)
             {
                 AskNotice($"{terminal.TabTitle}: {refusal}", "OK", () => { }, near: terminal);

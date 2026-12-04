@@ -745,6 +745,26 @@ public sealed partial class LiveTests
                         .WaitAsync(TimeSpan.FromSeconds(30));
                     Assert.AreEqual(1, here.Copied, here.Summary);
                     Assert.AreEqual("old", File.ReadAllText(Path.Combine(target, "up.txt")), "the new bytes are here");
+
+                    using (var locked = new FileStream(Path.Combine(local, "up.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    {
+                        locked.Lock(0, long.MaxValue);
+                        CopyReport incomplete = await queue.Add(
+                            [new CopyItem(CopyDirection.ToServer, local, new FileEntry("up.txt", FileKind.File, 3, DateTime.UtcNow, false), remote, Overwrite: true)])
+                            .WaitAsync(TimeSpan.FromSeconds(30));
+                        Assert.AreEqual(1, incomplete.Failed.Count, incomplete.Summary);
+                        StringAssert.Contains(incomplete.Failed[0].Reason, "incomplete on the server");
+                        Assert.AreEqual("0", RemoteRun($"stat -c %s '{remote}/up.txt'").Trim(), "the server's file is emptied");
+                    }
+
+                    RemoteRun($"chmod 444 '{remote}/up.txt'");
+                    string before = RemoteRun($"stat -c %s '{remote}/up.txt'").Trim();
+                    CopyReport denied = await queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, local, new FileEntry("up.txt", FileKind.File, 3, DateTime.UtcNow, false), remote, Overwrite: true)])
+                        .WaitAsync(TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, denied.Failed.Count, denied.Summary);
+                    Assert.IsFalse(denied.Failed[0].Reason.Contains("incomplete", StringComparison.Ordinal), "the real reason, not incomplete");
+                    Assert.AreEqual(before, RemoteRun($"stat -c %s '{remote}/up.txt'").Trim(), "the file is unchanged");
                 }
             }
         }

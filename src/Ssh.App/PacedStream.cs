@@ -17,6 +17,9 @@ public sealed class PacedStream(
 {
     private long _read;
 
+    /// <summary>The upload asked for bytes: the library has opened (and emptied) the file.</summary>
+    public bool WasRead { get; private set; }
+
     public override bool CanRead => true;
 
     public override bool CanSeek => false;
@@ -40,6 +43,7 @@ public sealed class PacedStream(
 
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
+        WasRead = true;
         bool waited = false;
         while (!stopped())
         {

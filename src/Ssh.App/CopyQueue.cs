@@ -670,19 +670,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     private async Task UploadIntoExistingAsync(string localPath, string destination, FileEntry entry, Batch batch)
     {
         IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, string.Empty, entry.Size);
-        try
-        {
-            await UploadAsync(localPath, destination, canOverride: true, progress).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            if (Interlocked.Read(ref _confirmed) > 0)
-            {
-                throw new IncompleteCopyException(ex);
-            }
-
-            throw;
-        }
+        await UploadAsync(localPath, destination, canOverride: true, progress).ConfigureAwait(false);
 
         if (_stopped)
         {
@@ -702,7 +690,14 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             () => Interlocked.Read(ref _confirmed),
             () => _stopped,
             _confirmedSignal);
-        await Channel().UploadFileAsync(paced, destination, canOverride, progress, CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            await Channel().UploadFileAsync(paced, destination, canOverride, progress, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (canOverride && paced.WasRead)
+        {
+            throw new IncompleteCopyException(ex);
+        }
     }
 
     private ConfirmingProgress ProgressFor(string name, string toFolder, long total)
@@ -837,7 +832,8 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     private void Report(string name, string toFolder, long done, long total)
     {
         DateTime now = DateTime.UtcNow;
-        if (done < total && now - _lastReport < TimeSpan.FromMilliseconds(200))
+        bool last = total > 0 && done == total;
+        if (!last && now - _lastReport < TimeSpan.FromMilliseconds(200))
         {
             return;
         }
