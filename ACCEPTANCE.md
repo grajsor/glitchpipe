@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 252 non-Regression acceptance tests
-.\build.ps1 -Acceptance -Full         # all 268, with the 16 long-running core tests
+.\build.ps1 -Acceptance               # build, publish, then the 63 release acceptance tests (marked R)
+.\build.ps1 -Acceptance -Full         # all 269, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -37,8 +37,10 @@ opens a window. Each test gets its own `known_hosts`, `sessions.json`,
 Manager prefix and SSH agent pipe (none, or a `TestAgent`), never yours; the
 clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). Tests marked
-**R** are the long-running core tests (`TestCategory=Regression`) and run only
-with `-Full`.
+**R** are in the release set (`TestCategory=Release`): a release runs these
+63 and nothing else, and every other acceptance test is nightly-only (the
+nightly runs all 269). A new test is nightly-only unless the plan says
+otherwise; see [TOOLING.md](TOOLING.md#ci).
 
 **RealInput** tests (`TestCategory=RealInput`) send the real mouse and
 keyboard on the build VM only, through `RealInput`; everywhere else they are
@@ -54,7 +56,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 
 | Item | Test |
 |---|---|
-| ed25519, ecdsa and rsa keys reach a shell; the status line shows `mlkem768x25519-sha256 · <cipher> · ssh-ed25519 SHA256:… · cols×rows` | **R** `Host_key_prompt_and_every_key_type` |
+| ed25519, ecdsa and rsa keys reach a shell; the status line shows `mlkem768x25519-sha256 · <cipher> · ssh-ed25519 SHA256:… · cols×rows` | `Host_key_prompt_and_every_key_type` |
 | The first connection asks in the terminal: `The authenticity of host '[127.0.0.1]:2222' can't be established.`, `ED25519 key fingerprint is SHA256:`, `Accept and save? (y/n):`; empty and `maybe` ask again; `n` → `host key for [127.0.0.1]:2222 was not trusted`, nothing appended; `yes` accepts and later connections and new tabs don't ask; one `[127.0.0.1]:2222` line | **R** same |
 | A changed key fails with both fingerprints and no prompt | **R** `Changed_key_and_legacy_server_fail_inline_without_a_prompt` |
 | A legacy-only server fails before auth: `no common key exchange: server offers only …` | **R** same |
@@ -217,7 +219,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A proxy password stays while a session uses that proxy and is forgotten after | `SavedPasswordsTests.A_proxy_password_stays_while_a_session_uses_that_proxy` |
 | A cut connection keeps the scrollback, says so and reconnects; the pill says `retrying` while it tries and `closed` after the limit, then Reconnect / Edit Session…; `exit` keeps the terminal and shows the same links | `A_lost_connection_retries_then_waits_for_r` |
 | A cut connection is a loss and `exit` is not; a terminal handler failure ends the tab and is not retried; an unreachable server is retryable and a refused password is not | `LiveTests` (`Closed_says_whether_…`, `A_terminal_handler_failure_ends_the_session`, `A_refused_port_is_retryable_…`) |
-| A password session waits for `r`, which asks for the password in the terminal; the others stay closed | **R** `Five_tabs_and_a_server_going_away` |
+| A password session waits for `r`, which asks for the password in the terminal; the others stay closed | `Five_tabs_and_a_server_going_away` |
 | A lost session with a typed passphrase asks for the passphrase in its terminal; a typed proxy password asks `Password for proxy …` there | `Reconnect_asks_for_the_passphrase`, `Reconnect_asks_for_the_proxy_password` |
 | An RDP session opened outside the form with no stored password asks in a centred dialog: the target, `User` pre-filled, `Password` focused, `save password`, Connect/Cancel at the bottom right on one row and inside the dialog; an empty Connect says `enter the password` and keeps the dialog; the assumed logon keeps the save pending (`password not saved yet…`), xrdp never confirms and stores nothing even after the tab closes, and on a Windows host the password is stored only after `OnLoginComplete` | `An_rdp_session_asks_its_password_in_a_dialog`, `WindowsRdpTests.A_dialog_password_is_saved_after_the_logon_completes` (Windows VM) |
 | Cancel in the RDP dialog ends the tab with `login cancelled` and Reconnect asks again; Escape ends it the same way, and Edit Session… opens the form | `Cancel_in_the_rdp_dialog_ends_the_tab_and_reconnect_asks_again`, `Duplicate_tab_of_an_rdp_tab` |
@@ -238,17 +240,18 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A connected SSH tab's `Files (SFTP)` opens `files · <title>` beside it on the same connection (one `Connection from`); the server's folder opens by path, Enter/Backspace work, `Files (SFTP)` again selects the one file tab, closing the terminal keeps the server's pane working, and the file tab closes without a question | `Files_opens_beside_the_terminal` |
 | A server without SFTP opens no file tab and shows `<title>: the server does not offer file transfer (SFTP)` as a notice with one action | `A_server_without_sftp_gets_a_notice` |
 | At 900 × 520 the panes are equally wide, 8 apart, every list, path field, key button and the name field is inside the window, neither list scrolls sideways, a 60-character name does not push the columns out, and the server's headings are `name`, `size`, `permissions`, `owner`, `group`, `changed` at 1280 wide, with `owner` and `group` gone at 900 | `The_file_panes_line_up` |
+| 20,000 files: a re-read while the folder is opening still shows it; while `ls big` runs, every answer the window gives takes under 1 s; closing the tab stops a running `rm` (the files stop being removed, no question, the terminal still answers `echo`) | `A_big_folder_stays_usable` |
 | A file tab whose terminal drops says `connection lost · waiting for <title> to reconnect` and comes back connected in the same folder | `A_file_tab_waits_for_its_terminal` |
 | F5 copies the selected file both ways (`1 copied`, the bytes, the receiving list shows it); a copy that would replace a file asks with `Overwrite`, `Skip`, `Overwrite All`, `Skip All` and `Cancel` on one row under the text; Skip says `1 skipped (already there)`, and Overwrite copies the bytes the server has then | `F5_copies_both_ways` |
 | F7 makes a folder and F2 renames it; an existing name says `old: already there`; F8 asks (`delete old and everything in it from <host>? it cannot be undone`) under the file tab's pill; a changed selection says `the selection changed · nothing deleted`; Delete says `1 deleted`; F6 moves (`1 moved`); the right-click menu's New Folder opens the name field | `The_file_keys_work` |
 | A file deleted here is in the Recycle Bin (`System.Recycle.DeletedFrom`), not gone | `A_deleted_file_is_in_the_recycle_bin` |
 | A move leaves a skipped file and a changed original (counted as copied, not moved), and deletes folders and links without following them; a link that replaced a folder is skipped by a move and removed by a delete, and a name Windows cannot hold is skipped for a copy, a move and a delete | `Moving_and_deleting` |
-| Dragging two server rows here copies both; Shift moves; a FileDrop from another window with Shift still copies; dragging rows out to an Explorer window copies the server's files (a folder too) and this PC's, the originals kept, its replace question leaves shh usable, and while a 2 GB file is read the tab says `copying` and closing it asks (Cancel keeps it) | `Files_drag_between_the_panes` (RealInput; not run here) |
+| Dragging two server rows here copies both; Shift moves; a FileDrop from another window with Shift still copies; Ctrl+click adds a row and Shift+click takes the range (`a`, Ctrl+`c` → exactly `a` and `c`; Shift+`e` → exactly `c`, `d`, `e`); dragging rows out to an Explorer window copies the server's files (a folder too) and this PC's, the originals kept, its replace question leaves shh usable, and while a 2 GB file is read the tab says `copying` and closing it asks (Cancel keeps it) | `Files_drag_between_the_panes` (RealInput; not run here) |
 | The server's files as Windows' virtual files: before the drop only the dragged rows, after it everything inside the folders (links skipped, Windows names refused, case duplicates skipped, a folder that cannot be read skipped with its contents); the bytes are the server's; a file cut short or a dropped connection fails the read rather than ending it whole | `Dragging_out_gives_the_files` |
 | A running copy puts `copying` on the pill, the terminal still echoes while it runs, Ctrl+Shift+W asks `stop the copy and close files · <title>?` (Cancel keeps it), and × ends it `stopped` with the local folder empty | `Closing_during_a_copy_asks` |
 | A typed copy from the command line puts `copying` on the pill too, and Ctrl+Shift+W asks `stop the copy and close …?`; Cancel keeps it | `Closing_during_a_typed_copy_asks` |
 | The file browser's rules: folders first, Windows names, sizes, time left, the copy pace, what a file tab does next, the window's close question | `FileRulesTests` |
-| A copied folder's bytes and changed times both ways; what is skipped (existing, Windows names, links, pipes); a planted `.shh-part` link is not followed; a cut or stopped copy leaves nothing; typing stays under 600 ms | `A_folder_copies_both_ways`, `Copying_skips_what_it_must`, `A_planted_part_file_is_not_followed`, `A_cut_copy_leaves_no_whole_file`, `A_stopped_copy_leaves_nothing`, `Typing_stays_quick_during_a_copy` |
+| A copied folder's bytes and changed times both ways; what is skipped (existing, Windows names, links, pipes); a planted `.shh-part` link is not followed; a cut or stopped copy leaves nothing; typing stays under 600 ms; a copy whose size is unknown reports at most once per 200 ms plus two | `A_folder_copies_both_ways`, `A_copy_of_unknown_size_reports_at_most_its_pace`, `Copying_skips_what_it_must`, `A_planted_part_file_is_not_followed`, `A_cut_copy_leaves_no_whole_file`, `A_stopped_copy_leaves_nothing`, `Typing_stays_quick_during_a_copy` |
 | SFTP on the tab's own connection: one `Connection from`, the borrowed client leaves it open, the server's folder lists with kinds and sizes, the files outlive the terminal, a server without SFTP and a full connection are refused, a junction is a link, and the top is the drives | `An_sftp_client_borrows_the_connection`, `The_server_side_lists_a_folder`, `Files_outlive_the_terminal`, `A_server_without_sftp_says_so`, `A_full_connection_refuses_files`, `LocalFilesTests` |
 | The command line and the panes agree: `cd` moves the server's pane and the prompt, the pane's folder moves the prompt, `lcd` moves this PC, a typed `put` copies and its row appears, Up+Enter copies again, `rm` removes the row, `exit` closes the tab | `The_command_line_and_the_panes_agree` |
 | The command line's keys: Tab completes `cd sub/`, F5 copies from it, Ctrl+Up goes to the pane last used and Ctrl+Down back, Ctrl+C drops the typed line | `The_command_lines_keys` |
@@ -264,9 +267,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | The editor keeps the command above its output, a print keeps the line, Ctrl+C while busy, two commands typed ahead, nothing printed is obeyed, unknown keys do nothing | `LineEditorTests` |
 | A key's action on the command line (V, Tab, the arrows, Enter, F5, with modifiers) | `ConsoleKeysTests` |
 | A lost connection is said once, not per file | `A_lost_connection_is_said_once` |
-| A dropped RDP connection either comes back at `connected · rdp · …` or ends `failed` within the control's budget; it never stays on `reconnecting`, and the app stays up | **R** `Rdp_a_dropped_connection_never_hangs_on_reconnecting` |
+| A dropped RDP connection either comes back at `connected · rdp · …` or ends `failed` within the control's budget; it never stays on `reconnecting`, and the app stays up | `Rdp_a_dropped_connection_never_hangs_on_reconnecting` |
 | A remote log-off ends the RDP tab `closed` (grey message), not `failed`, and the terminal stays with Reconnect / Edit Session… | `Rdp_a_remote_log_off_closes_the_tab_quietly` |
-| A dropped SSH tunnel ends its RDP tab `failed` within 20 s as `jump host modern: …` (the jump client's last error), with at most one `disconnected reason=` in the trace after the kill, and closes the local port | **R** `Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port` |
+| A dropped SSH tunnel ends its RDP tab `failed` within 20 s as `jump host modern: …` (the jump client's last error), with at most one `disconnected reason=` in the trace after the kill, and closes the local port | `Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port` |
 | A `DOMAIN\user` RDP session finds its saved password (`rdp:DOMAIN\user@host:port`) and connects without asking | `An_rdp_domain_user_uses_its_saved_password` |
 | A `DOMAIN\user` RDP startup session connects without asking | `An_rdp_domain_startup_session_connects_without_asking` |
 | An unsaved RDP form asks for its password and never uses a stored credential | `Rdp_form_asks_and_an_unsaved_form_keeps_its_credential` |
@@ -338,7 +341,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 
 | Item | Test |
 |---|---|
-| The 16 ANSI colours are exact; the 256 cube and grey ramp; a 24-bit gradient without banding | **R** `Ansi_256_and_truecolor_render_exactly` (every cell compared from a window capture) |
+| The 16 ANSI colours are exact; the 256 cube and grey ramp; a 24-bit gradient without banding | `Ansi_256_and_truecolor_render_exactly` (every cell compared from a window capture) |
 | vim gets `Esc`; less on 200 000 lines; htop and tmux; `Ctrl+C` interrupts; a multi-line paste (paste box) is bracketed; emoji and CJK take two cells; resize reaches `stty size`; `exit` leaves the scrollback readable | **R** `Programs_keys_paste_and_wide_characters` |
 | 50 MB stays responsive; nothing is dropped; endless output does not grow memory and `Ctrl+C` lands at once | **R** `A_flood_stays_bounded_and_ctrl_c_is_prompt` |
 | Input is bounded at 8 MiB: a server that stops reading returns promptly, refuses new writes, raises the full message once, and private bytes grow by under 32 MiB | `LiveTests.A_server_that_stops_reading_bounds_the_input`, `InputBacklogTests` |
@@ -352,7 +355,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | An OSC 8 link shows `<address> · Ctrl+click to open` after half a second, inside the terminal and not over the link; a detected URL shows no tip, nor a link that cannot open (`file:`), which gets no hand either; moving off, leaving or a tab change hides it | `An_osc8_link_says_where_it_goes` |
 | Words end at the delimiters (whitespace always) | `TerminalBridgeTests.Words_split_at_the_delimiters` |
 | `Ctrl`+wheel zooms the font (a plain wheel does not) and the server gets the new grid | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
-| The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | **R** `Cursor_blink_follows_the_windows_animation_setting` |
+| The cursor blinks only when Windows animation effects are on (the setting is read, never changed) | `Cursor_blink_follows_the_windows_animation_setting` |
 | The window's minimum is 900 × 520 and the form and status line fit; warnings come first, the visible fingerprint is short, and the full line with the full fingerprint is in `HelpText` | `Minimum_window_fits_the_connect_row_and_status_line` |
 | The window opens at its saved `window.json` bounds, writes a resize on close, and the second start uses it; an off-screen or tiny rectangle falls back/clamps | `The_window_comes_back_where_it_was`, `WindowPlacementTests` |
 | Closing the window with a connected RDP tab exits within 3 s, three times | `Closing_the_window_with_an_rdp_tab_exits_promptly` |
