@@ -1015,7 +1015,10 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("two", File.ReadAllText(Path.Combine(dragged, "two.txt")), "two.txt's bytes");
             Assert.IsTrue(File.Exists(Path.Combine(local, "two.txt")), "the local original stays");
 
-            // The same row again: Explorer asks whether to replace it.
+            // The same row again: Explorer asks whether to replace it. The copy
+            // it made is changed first, or Explorer sees identical files and
+            // silently skips them.
+            File.WriteAllText(Path.Combine(dragged, "two.txt"), "other");
             SelectRow(app, "LocalFiles", "two.txt");
             await WaitExplorerAtAsync(explorerHandle, toExplorerOverRemote);
             RealInput.BringToForeground(window);
