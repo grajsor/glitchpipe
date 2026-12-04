@@ -11889,6 +11889,8 @@ public sealed partial class AcceptanceTests
         Rect work = SystemParameters.WorkArea;
         double workBottom = work.Bottom * scale;
         WindowPattern window = (WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern);
+        Rect normal = app.Window.Current.BoundingRectangle;
+        double gap = normal.Right - app.Get("CloseButton").Current.BoundingRectangle.Right;
         window.SetWindowVisualState(WindowVisualState.Maximized);
         await AppDriver.WaitAsync(
             () =>
@@ -11903,6 +11905,25 @@ public sealed partial class AcceptanceTests
         Rect bounds = app.Window.Current.BoundingRectangle;
         Assert.IsTrue(bounds.Bottom <= workBottom + (8 * scale), $"the window bottom is under the taskbar: {bounds} work={work}");
         Assert.IsTrue(bounds.Bottom >= workBottom - (20 * scale), $"the window still reaches the taskbar: {bounds} work={work}");
+        double workRight = work.Right * scale;
+        double maximizedGap = workRight - app.Get("CloseButton").Current.BoundingRectangle.Right;
+        Assert.IsTrue(Math.Abs(maximizedGap - gap) <= 1, $"the close button keeps its gap: normal {gap:0.0}, maximized {maximizedGap:0.0}");
+
         window.SetWindowVisualState(WindowVisualState.Normal);
+        await AppDriver.WaitAsync(() => window.Current.WindowVisualState == WindowVisualState.Normal, Short, "the window is normal again");
+        var transform = (TransformPattern)app.Window.GetCurrentPattern(TransformPattern.Pattern);
+        Rect before = app.Window.Current.BoundingRectangle;
+        transform.Resize(300, 200);
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                Rect now = app.Window.Current.BoundingRectangle;
+                return Math.Abs(now.Width - before.Width) > 1 || Math.Abs(now.Height - before.Height) > 1;
+            },
+            Short,
+            "the window takes the smaller size");
+        Rect smallest = app.Window.Current.BoundingRectangle;
+        Assert.IsTrue(smallest.Width >= (900 * scale) - 1, $"the smallest width is 900 DIP: {smallest}");
+        Assert.IsTrue(smallest.Height >= (520 * scale) - 1, $"the smallest height is 520 DIP: {smallest}");
     }
 }

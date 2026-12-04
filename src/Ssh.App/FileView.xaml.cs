@@ -503,7 +503,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return await answer.Task.ConfigureAwait(false);
         }
 
-        token.Register(() =>
+        using CancellationTokenRegistration registration = token.Register(() =>
         {
             if (window is not null)
             {

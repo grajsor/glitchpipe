@@ -927,7 +927,15 @@ public partial class MainWindow : Window
     public bool Ask(Question question) => Enqueue(question);
 
     /// <summary>Removes a current or waiting question; the next one opens. Runs no callback.</summary>
-    public void RemoveQuestion(Question question) => _questions.Remove(question);
+    public void RemoveQuestion(Question question)
+    {
+        bool onScreen = QuestionPopup.IsOpen && ReferenceEquals(_shownQuestion, question);
+        _questions.Remove(question);
+        if (onScreen)
+        {
+            RestoreAskFocus(Keyboard.FocusedElement);
+        }
+    }
 
     /// <summary>A notice has one action; Escape dismisses it without running the action.</summary>
     public void AskNotice(string question, string action, Action onAction, IAppTab? near = null) =>
@@ -994,22 +1002,42 @@ public partial class MainWindow : Window
         ConfirmYesButton.IsDefault = !current.ShowCancel;
         ConfirmCancelButton.IsDefault = current.ShowCancel;
         MoreRow.Children.Clear();
-        for (int i = 0; i < current.More.Count; i++)
+        QuestionRow.Children.Clear();
+        QuestionRow.Children.Add(ConfirmText);
+        if (current.More.Count == 0)
         {
-            QuestionChoice choice = current.More[i];
-            var button = new Button
+            // As before: the action and Cancel stand beside the text.
+            ConfirmYesButton.Margin = new Thickness(8, 0, 0, 0);
+            ConfirmCancelButton.Margin = new Thickness(8, 0, 0, 0);
+            QuestionRow.Children.Add(ConfirmYesButton);
+            QuestionRow.Children.Add(ConfirmCancelButton);
+            MoreRow.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            // All the buttons share one row under the text, left-aligned.
+            ConfirmYesButton.Margin = new Thickness(0);
+            ConfirmCancelButton.Margin = new Thickness(8, 0, 0, 0);
+            MoreRow.Children.Add(ConfirmYesButton);
+            for (int i = 0; i < current.More.Count; i++)
             {
-                Content = choice.Label,
-                Style = (Style)FindResource("Button.Small"),
-                Margin = i == 0 ? new Thickness(0) : new Thickness(8, 0, 0, 0),
-                Tag = choice,
-            };
-            AutomationProperties.SetAutomationId(button, $"ConfirmMore{i + 1}");
-            button.Click += ConfirmMore_Click;
-            MoreRow.Children.Add(button);
+                QuestionChoice choice = current.More[i];
+                var button = new Button
+                {
+                    Content = choice.Label,
+                    Style = (Style)FindResource("Button.Small"),
+                    Margin = new Thickness(8, 0, 0, 0),
+                    Tag = choice,
+                };
+                AutomationProperties.SetAutomationId(button, $"ConfirmMore{i + 1}");
+                button.Click += ConfirmMore_Click;
+                MoreRow.Children.Add(button);
+            }
+
+            MoreRow.Children.Add(ConfirmCancelButton);
+            MoreRow.Visibility = Visibility.Visible;
         }
 
-        MoreRow.Visibility = current.More.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         QuestionPopup.IsOpen = true;
         BringQuestionCardToTop(); // at once: WPF opens a popup above every app
         _confirmShownAt = Environment.TickCount64;
@@ -2001,7 +2029,8 @@ public partial class MainWindow : Window
     private void Window_StateChanged(object? sender, EventArgs e)
     {
         bool maximized = WindowState == WindowState.Maximized;
-        Root.Margin = maximized ? new Thickness(8) : new Thickness(0);
+        double border = System.Windows.Shell.WindowChrome.GetWindowChrome(this)?.ResizeBorderThickness.Left ?? 6;
+        Root.Margin = maximized ? new Thickness(border) : new Thickness(0);
         MaximizeGlyph.Data = Geometry.Parse(maximized ? RestoreGlyphData : MaximizeGlyphData);
         string name = maximized ? "Restore" : "Maximize";
         AutomationProperties.SetName(MaximizeButton, name);
@@ -2092,7 +2121,6 @@ public partial class MainWindow : Window
                     mmi.MaxSize.X = info.Work.Right - info.Work.Left + (border * 2);
                     mmi.MaxSize.Y = info.Work.Bottom - info.Work.Top + (border * 2);
                     Marshal.StructureToPtr(mmi, lParam, false);
-                    handled = true;
                 }
             }
         }

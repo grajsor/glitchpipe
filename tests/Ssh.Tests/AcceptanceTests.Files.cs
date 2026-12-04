@@ -623,6 +623,21 @@ public sealed partial class AcceptanceTests
             await app.KeyAsync(0x74);
             string question = await app.WaitConfirmAsync();
             StringAssert.StartsWith(question, $"up.txt is already in {local}", question);
+            string[] ids = ["ConfirmYesButton", "ConfirmMore1", "ConfirmMore2", "ConfirmMore3", "ConfirmCancelButton"];
+            string[] labels = ["Overwrite", "Skip", "Overwrite All", "Skip All", "Cancel"];
+            Rect text = app.Get("ConfirmText").Current.BoundingRectangle;
+            Rect[] rects = [.. ids.Select(id => app.Get(id).Current.BoundingRectangle)];
+            for (int i = 0; i < ids.Length; i++)
+            {
+                Assert.AreEqual(labels[i], app.Get(ids[i]).Current.Name, $"{ids[i]} says {labels[i]}");
+                Assert.IsTrue(rects[i].Top >= text.Bottom - 1, $"{ids[i]} is under the text: {rects[i]} text={text}");
+                Assert.IsTrue(Math.Abs(rects[i].Top - rects[0].Top) <= 1, $"{ids[i]} shares the row: {rects[i].Top} vs {rects[0].Top}");
+                if (i > 0)
+                {
+                    Assert.IsTrue(rects[i].Left >= rects[i - 1].Right - 1, $"{ids[i]} follows {ids[i - 1]}: {rects[i]} after {rects[i - 1]}");
+                }
+            }
+
             Rect window = app.Window.Current.BoundingRectangle;
             foreach (string id in new[] { "ConfirmYesButton", "ConfirmMore1", "ConfirmMore2", "ConfirmMore3", "ConfirmCancelButton" })
             {

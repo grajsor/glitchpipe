@@ -366,7 +366,7 @@
                     PreviewMouseDown="QuestionCard_PreviewMouseDown"
                     PreviewKeyDown="QuestionCard_PreviewKeyDown">
                 <StackPanel>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel x:Name="QuestionRow" Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock x:Name="ConfirmText"
                                    Foreground="{StaticResource Warn}"
                                    VerticalAlignment="Center"
