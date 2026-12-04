@@ -113,6 +113,10 @@ public sealed partial class RdpView : UserControl, IDisposable
     }
 
     private const string InputWindowClass = "IHWindowClass";
+    private const string DisplayWindowClass = "OPContainerClass";
+
+    // HWND_MESSAGE: a parent that is never on screen.
+    private static readonly IntPtr MessageOnlyParent = new(-3);
 
     private static IntPtr FindChild(IntPtr parent, string className)
     {
@@ -144,6 +148,9 @@ public sealed partial class RdpView : UserControl, IDisposable
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetFocus(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetParent(IntPtr child, IntPtr parent);
 
     public void Dispose()
     {
@@ -178,7 +185,29 @@ public sealed partial class RdpView : UserControl, IDisposable
             // Disposing a control that never connected is not an error.
         }
 
+        DetachDisplayWindow();
         _control.Dispose();
+        RdpTrace.Write("disposed");
+    }
+
+    /// <summary>
+    /// The control draws in a window that belongs to a thread of its own. After
+    /// a reconnect that gave up, closing the control waits for that thread while
+    /// it destroys this window, and neither ever finishes: the app froze
+    /// (2026-12-04). It does not happen once the window is no longer inside ours.
+    /// </summary>
+    private void DetachDisplayWindow()
+    {
+        if (!_control.IsHandleCreated)
+        {
+            return;
+        }
+
+        IntPtr display = FindChild(_control.Handle, DisplayWindowClass);
+        if (display != IntPtr.Zero)
+        {
+            _ = SetParent(display, MessageOnlyParent);
+        }
     }
 
     private void RdpView_SizeChanged(object sender, SizeChangedEventArgs e)
