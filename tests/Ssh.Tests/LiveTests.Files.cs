@@ -2003,6 +2003,33 @@ public sealed partial class LiveTests
                     Assert.AreEqual("a", ReadText(drag, 0), "a.txt's bytes");
                     string kept = expanded[2] == "pack\\in.txt" ? "in" : "IN";
                     Assert.AreEqual(kept, ReadText(drag, 2), "the file in the folder");
+
+                    // A finished file is not opened again: Explorer may read once
+                    // more after the last byte, even when the file is gone.
+                    string keptName = expanded[2]["pack\\".Length..];
+                    (IStream finished, STGMEDIUM finishedMedium) = Contents(drag, 2);
+                    try
+                    {
+                        var finishedBuffer = new byte[64];
+                        IntPtr finishedCount = Marshal.AllocHGlobal(sizeof(int));
+                        try
+                        {
+                            finished.Read(finishedBuffer, finishedBuffer.Length, finishedCount);
+                            Assert.AreEqual(2, Marshal.ReadInt32(finishedCount), "the file is read to its last byte");
+                            RemoteRun($"rm -f '{remote}/pack/{keptName}'");
+                            finished.Read(finishedBuffer, finishedBuffer.Length, finishedCount);
+                            Assert.AreEqual(0, Marshal.ReadInt32(finishedCount), "a finished file gives 0 bytes");
+                        }
+                        finally
+                        {
+                            Marshal.FreeHGlobal(finishedCount);
+                        }
+                    }
+                    finally
+                    {
+                        ReleaseStgMedium(ref finishedMedium);
+                    }
+
                     Assert.AreEqual("a", ReadText(drag, 3), "the link gives its target's bytes");
 
                     (IStream bigStream, STGMEDIUM bigMedium) = Contents(drag, 4);

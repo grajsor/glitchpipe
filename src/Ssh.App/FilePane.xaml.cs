@@ -450,7 +450,7 @@ public partial class FilePane : UserControl
                 }
 
                 server?.Returned();
-                if (server is { IsReading: true })
+                if (server is { Dropped: true })
                 {
                     DraggedOut?.Invoke(server);
                 }
@@ -476,6 +476,10 @@ public partial class FilePane : UserControl
                     Marshal.Release(proxy);
                 }
             }
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException or InvalidOperationException or InvalidCastException or IOException)
+        {
+            Failed?.Invoke($"the drag failed ({ex.Message})");
         }
         finally
         {

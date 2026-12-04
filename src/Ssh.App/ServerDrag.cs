@@ -33,6 +33,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
     private readonly object _gate = new();
     private readonly object _buildGate = new();
     private readonly object _paceGate = new();
+    private readonly object _channelGate = new();
     private readonly List<CopyProblem> _skipped = [];
     private List<DragItem>? _expanded;
     private SftpClient? _channel;
@@ -203,8 +204,13 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
 
     private SftpClient Channel()
     {
-        lock (_gate)
+        lock (_channelGate)
         {
+            if (HasEnded)
+            {
+                throw new COMException("", unchecked((int)0x80030005));
+            }
+
             return _channel ??= _files.OpenCopyChannel();
         }
     }
@@ -225,21 +231,24 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
 
         stop?.Cancel();
         stop?.Dispose();
-        SftpClient? channel;
-        lock (_gate)
+        _ = Task.Run(() =>
         {
-            channel = _channel;
-            _channel = null;
-        }
+            SftpClient? channel;
+            lock (_channelGate)
+            {
+                channel = _channel;
+                _channel = null;
+            }
 
-        try
-        {
-            channel?.Dispose();
-        }
-        catch (Exception ex) when (ex is SshException or SshConnectionException or ObjectDisposedException or IOException)
-        {
-            // A dead channel is already gone.
-        }
+            try
+            {
+                channel?.Dispose();
+            }
+            catch (Exception ex) when (ex is SshException or SshConnectionException or ObjectDisposedException or IOException)
+            {
+                // A dead channel is already gone.
+            }
+        });
 
         Ended?.Invoke();
     }
@@ -541,6 +550,13 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
             if (!owner.Dropped || owner._stopped || owner.HasEnded)
             {
                 throw new COMException("", unchecked((int)0x80030005));
+            }
+
+            if (_size >= 0 && _position >= _size)
+            {
+                // The whole file has been read: a later read is 0, and the file
+                // is not opened again (Explorer may read once more).
+                return 0;
             }
 
             lock (_gate)
