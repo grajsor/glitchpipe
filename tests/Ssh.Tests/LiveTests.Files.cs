@@ -775,6 +775,123 @@ public sealed partial class LiveTests
     }
 
     [TestMethod]
+    public async Task Moving_and_deleting()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        string target = Path.Combine(_directory, "move-here");
+        Directory.CreateDirectory(Path.Combine(target, "pack"));
+        File.WriteAllText(Path.Combine(target, "pack", "already.txt"), "mine");
+        string localPack = Path.Combine(_directory, "pack2");
+        Directory.CreateDirectory(Path.Combine(localPack, "sub"));
+        File.WriteAllText(Path.Combine(localPack, "sub", "inner.txt"), "inner");
+        string kept = Path.Combine(_directory, "junction-kept");
+        Directory.CreateDirectory(kept);
+        File.WriteAllText(Path.Combine(kept, "keep.txt"), "keep");
+        string junction = Path.Combine(_directory, "junction");
+        RemoteRun($"mkdir -p '{remote}/pack' '{remote}/to-server' '{remote}/link-pack/kept' '{remote}/link-pack/pack' && " +
+            $"printf moved > '{remote}/pack/move.txt' && printf theirs > '{remote}/pack/already.txt' && " +
+            $"printf keep > '{remote}/link-pack/kept/keep.txt' && ln -s ../kept '{remote}/link-pack/pack/link' && printf data > '{remote}/link-pack/pack/data.txt'");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+
+                    CopyReport moved = await RunCopyAsync(
+                        queue,
+                        [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("pack", FileKind.Folder, 0, DateTime.UtcNow, false), target, Work: FileWork.Move)],
+                        TimeSpan.FromSeconds(60));
+                    Assert.AreEqual("1 moved · 1 skipped (already there)", moved.Summary, moved.Summary);
+                    Assert.AreEqual("gone", RemoteRun($"test -e '{remote}/pack/move.txt' && echo here || echo gone").Trim(), "the moved file left the server");
+                    Assert.AreEqual("theirs", RemoteRun($"cat '{remote}/pack/already.txt'").Trim(), "the skipped one stays");
+                    Assert.AreEqual("here", RemoteRun($"test -d '{remote}/pack' && echo here || echo gone").Trim(), "the folder stays");
+                    Assert.AreEqual("moved", File.ReadAllText(Path.Combine(target, "pack", "move.txt")), "the bytes are here");
+                    Assert.AreEqual("mine", File.ReadAllText(Path.Combine(target, "pack", "already.txt")), "the local one is untouched");
+
+                    CopyReport there = await RunCopyAsync(
+                        queue,
+                        [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("pack2", FileKind.Folder, 0, DateTime.UtcNow, false), $"{remote}/to-server", Work: FileWork.Move)],
+                        TimeSpan.FromSeconds(60));
+                    Assert.AreEqual("1 moved", there.Summary, there.Summary);
+                    Assert.IsFalse(Directory.Exists(localPack), "nothing is left here");
+                    Assert.AreEqual("inner", RemoteRun($"cat '{remote}/to-server/pack2/sub/inner.txt'").Trim(), "the bytes are there");
+
+                    await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
+                    RemoteRun($"mkdir -p '{remote}/grow' && head -c 4000000 /dev/zero > '{remote}/grow/grow.bin'");
+                    string growTarget = Path.Combine(_directory, "grow-target");
+                    Directory.CreateDirectory(growTarget);
+                    string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
+                    (Session growSession, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts, host: "127.0.0.1");
+                    await using (growSession)
+                    {
+                        RemoteFiles growFiles = growSession.OpenFiles(out string? growRefusal) ?? throw new AssertFailedException(growRefusal ?? "no files");
+                        await using (growFiles)
+                        {
+                            var growQueue = new CopyQueue(new LocalFiles(), growFiles);
+                            var progressed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                            growQueue.Progressed += _ => progressed.TrySetResult();
+                            Task<CopyReport> growing = growQueue.Add(
+                                [new CopyItem(CopyDirection.ToHere, $"{remote}/grow", new FileEntry("grow.bin", FileKind.File, 4000000, DateTime.UtcNow, false), growTarget, Work: FileWork.Move)]);
+                            await progressed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                            RemoteRun($"printf '\\nnew line' >> '{remote}/grow/grow.bin'");
+                            CopyReport changed = await growing.WaitAsync(TimeSpan.FromSeconds(60));
+                            Assert.AreEqual(1, changed.Failed.Count, changed.Summary);
+                            StringAssert.Contains(changed.Failed[0].Reason, "copied, but it changed meanwhile: the original is kept");
+                            StringAssert.Contains(RemoteRun($"cat '{remote}/grow/grow.bin'"), "new line", "the original stays with the new line");
+                            Assert.IsTrue(File.Exists(Path.Combine(growTarget, "grow.bin")), "the copy is here");
+                        }
+                    }
+
+                    CopyReport linkDeleted = await RunCopyAsync(
+                        queue,
+                        [new CopyItem(CopyDirection.ToHere, $"{remote}/link-pack", new FileEntry("pack", FileKind.Folder, 0, DateTime.UtcNow, false), string.Empty, Work: FileWork.Delete)],
+                        TimeSpan.FromSeconds(60));
+                    Assert.AreEqual("1 deleted", linkDeleted.Summary, linkDeleted.Summary);
+                    Assert.AreEqual("gone", RemoteRun($"test -e '{remote}/link-pack/pack' && echo here || echo gone").Trim(), "the folder is gone");
+                    Assert.AreEqual("keep", RemoteRun($"cat '{remote}/link-pack/kept/keep.txt'").Trim(), "the link's target stays");
+
+                    var start = new ProcessStartInfo("cmd.exe")
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = false,
+                        RedirectStandardError = true,
+                        RedirectStandardOutput = true,
+                    };
+                    start.ArgumentList.Add("/c");
+                    start.ArgumentList.Add("mklink");
+                    start.ArgumentList.Add("/J");
+                    start.ArgumentList.Add(junction);
+                    start.ArgumentList.Add(kept);
+                    using (Process? process = Process.Start(start))
+                    {
+                        Assert.IsNotNull(process);
+                        process.WaitForExit();
+                        Assert.AreEqual(0, process.ExitCode, process.StandardError.ReadToEnd());
+                    }
+
+                    CopyReport junctionDeleted = await RunCopyAsync(
+                        queue,
+                        [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("junction", FileKind.Link, 0, DateTime.UtcNow, false), string.Empty, Work: FileWork.Delete)],
+                        TimeSpan.FromSeconds(60));
+                    Assert.AreEqual("1 deleted", junctionDeleted.Summary, junctionDeleted.Summary);
+                    Assert.IsFalse(Directory.Exists(junction), "the junction is gone");
+                    Assert.AreEqual("keep", File.ReadAllText(Path.Combine(kept, "keep.txt")), "the kept folder stays");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
     public async Task Closing_a_queue_cleans_up()
     {
         RequireFixture();

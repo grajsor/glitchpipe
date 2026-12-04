@@ -1,0 +1,69 @@
+using System.Runtime.InteropServices;
+using System.Threading;
+
+namespace Ssh.App;
+
+/// <summary>Windows' Recycle Bin. Null when it is there, else why not.</summary>
+public static class RecycleBin
+{
+    private const uint Delete = 3;
+    private const ushort AllowUndo = 0x0040;
+    private const ushort NoConfirmation = 0x0010;
+    private const ushort NoErrorUi = 0x0400;
+    private const ushort Silent = 0x0004;
+    private const ushort WarnBeforePermanent = 0x4000;
+
+    public static Task<string?> SendAsync(string path, IntPtr owner)
+    {
+        var done = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                done.SetResult(Send(path, owner));
+            }
+            catch (Exception ex)
+            {
+                done.SetResult(ex.Message);
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
+        thread.Start();
+        return done.Task;
+    }
+
+    private static string? Send(string path, IntPtr owner)
+    {
+        var operation = new ShFileOperation
+        {
+            hwnd = owner,
+            wFunc = Delete,
+            pFrom = path + "\0",
+            fFlags = (ushort)(AllowUndo | NoConfirmation | NoErrorUi | Silent | WarnBeforePermanent),
+        };
+        int result = SHFileOperationW(ref operation);
+        if (operation.fAnyOperationsAborted)
+        {
+            return "not deleted";
+        }
+
+        return result == 0 ? null : $"Windows could not delete it ({result})";
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ShFileOperation
+    {
+        public IntPtr hwnd;
+        public uint wFunc;
+        [MarshalAs(UnmanagedType.LPWStr)] public string pFrom;
+        [MarshalAs(UnmanagedType.LPWStr)] public string pTo;
+        public ushort fFlags;
+        [MarshalAs(UnmanagedType.Bool)] public bool fAnyOperationsAborted;
+        public IntPtr hNameMappings;
+        [MarshalAs(UnmanagedType.LPWStr)] public string lpszProgressTitle;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHFileOperationW(ref ShFileOperation operation);
+}

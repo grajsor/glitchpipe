@@ -12,18 +12,29 @@ public enum CopyDirection
     ToServer,
 }
 
+public enum FileWork
+{
+    Copy,
+    Move,
+    Delete,
+}
+
 /// <summary>One entry to copy: from a folder, to another, in one direction.</summary>
 /// <param name="ToName">The name to give it there; null keeps the entry's name (typed copies).</param>
 /// <param name="Overwrite">Replace what is there instead of skipping it (typed copies).</param>
 public sealed record CopyItem(CopyDirection Direction, string FromFolder, FileEntry Entry, string ToFolder,
-    string? ToName = null, bool Overwrite = false);
+    string? ToName = null, bool Overwrite = false, FileWork Work = FileWork.Copy);
 
-public sealed record CopyProgress(string Name, string ToFolder, long Done, long Total, double BytesPerSecond);
+public sealed record CopyProgress(string Name, string ToFolder, long Done, long Total, double BytesPerSecond, FileWork Work = FileWork.Copy);
 
 public sealed record CopyProblem(string Name, string Reason);
 
 public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, IReadOnlyList<CopyProblem> Failed, bool Stopped)
 {
+    public int Moved { get; init; }
+
+    public int Deleted { get; init; }
+
     /// <summary>What the progress line says when the queue is done (PLAN.md 7.1).</summary>
     public string Summary
     {
@@ -33,6 +44,16 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
             if (Copied > 0)
             {
                 parts.Add($"{Copied} copied");
+            }
+
+            if (Moved > 0)
+            {
+                parts.Add($"{Moved} moved");
+            }
+
+            if (Deleted > 0)
+            {
+                parts.Add($"{Deleted} deleted");
             }
 
             if (Skipped.Count > 0)
@@ -74,6 +95,9 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
     Justification = "The queue lives as long as the tab; CloseAsync stops the copy and releases the channel.")]
 public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 {
+    /// <summary>The window a delete's Recycle Bin question belongs to.</summary>
+    public IntPtr Owner { get; set; }
+
     private readonly object _gate = new();
     private readonly Queue<Batch> _queue = new();
     private readonly SemaphoreSlim _confirmedSignal = new(0);
@@ -291,13 +315,25 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     {
         try
         {
+            if (item.Work == FileWork.Delete)
+            {
+                await DeleteEntryAsync(item, batch).ConfigureAwait(false);
+                return true;
+            }
+
+            if (item.Work == FileWork.Move)
+            {
+                await MoveEntryAsync(item, batch).ConfigureAwait(false);
+                return true;
+            }
+
             if (item.Direction == CopyDirection.ToHere)
             {
-                await CopyToHereAsync(item, batch).ConfigureAwait(false);
+                await CopyToHereAsync(item, batch, FileWork.Copy).ConfigureAwait(false);
             }
             else
             {
-                await CopyToServerAsync(item, batch).ConfigureAwait(false);
+                await CopyToServerAsync(item, batch, FileWork.Copy).ConfigureAwait(false);
             }
 
             return true;
@@ -310,7 +346,101 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
     }
 
-    private async Task CopyToHereAsync(CopyItem item, Batch batch)
+    private async Task MoveEntryAsync(CopyItem item, Batch batch)
+    {
+        if (item.Entry.Kind == FileKind.Link)
+        {
+            batch.Skipped.Add(new CopyProblem(item.Entry.Name, "a link"));
+            return;
+        }
+
+        if (item.Direction == CopyDirection.ToHere)
+        {
+            await CopyToHereAsync(item, batch, FileWork.Move).ConfigureAwait(false);
+        }
+        else
+        {
+            await CopyToServerAsync(item, batch, FileWork.Move).ConfigureAwait(false);
+        }
+    }
+
+    private async Task DeleteEntryAsync(CopyItem item, Batch batch)
+    {
+        bool remote = item.Direction == CopyDirection.ToHere;
+        string path = remote ? server.Join(item.FromFolder, item.Entry.Name) : Path.Combine(item.FromFolder, item.Entry.Name);
+        if (remote)
+        {
+            await RemoteDelete.RunAsync(
+                Channel(),
+                path,
+                item.Entry.Name,
+                item.Entry.Kind == FileKind.Folder,
+                () => _stopped,
+                (name, ex) => batch.Failed.Add(new CopyProblem(name, OneLine(ex.Message)))).ConfigureAwait(false);
+            if (_stopped)
+            {
+                return;
+            }
+
+            try
+            {
+                _ = await Channel().GetAttributesAsync(path, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (SftpPathNotFoundException)
+            {
+                batch.Deleted++;
+                return;
+            }
+
+            if (!batch.Failed.Any(problem => problem.Name == item.Entry.Name))
+            {
+                batch.Failed.Add(new CopyProblem(item.Entry.Name, "not deleted"));
+            }
+
+            return;
+        }
+
+        if (item.Entry.Kind == FileKind.Link)
+        {
+            try
+            {
+                if (Directory.Exists(path))
+                {
+                    Directory.Delete(path);
+                }
+                else
+                {
+                    File.Delete(path);
+                }
+
+                batch.Deleted++;
+            }
+            catch (Exception ex)
+            {
+                batch.Failed.Add(new CopyProblem(item.Entry.Name, OneLine(ex.Message)));
+            }
+
+            return;
+        }
+
+        if (FileNames.WindowsProblem(item.Entry.Name) is { } problem)
+        {
+            batch.Skipped.Add(new CopyProblem(item.Entry.Name, problem));
+            return;
+        }
+
+        string? reason = await RecycleBin.SendAsync(path, Owner).ConfigureAwait(false);
+        if (reason is null)
+        {
+            batch.Deleted++;
+        }
+        else
+        {
+            batch.Failed.Add(new CopyProblem(item.Entry.Name, reason));
+        }
+    }
+
+    private async Task CopyToHereAsync(CopyItem item, Batch batch, FileWork work)
     {
         string remotePath = server.Join(item.FromFolder, item.Entry.Name);
         FileEntry entry = item.Entry;
@@ -325,10 +455,10 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             remotePath = resolved.Path;
         }
 
-        await CopyRemoteAsync(remotePath, entry, item.ToFolder, item.ToName, item.Overwrite, batch).ConfigureAwait(false);
+        await CopyRemoteAsync(remotePath, entry, item.ToFolder, item.ToName, item.Overwrite, work, batch).ConfigureAwait(false);
     }
 
-    private async Task CopyToServerAsync(CopyItem item, Batch batch)
+    private async Task CopyToServerAsync(CopyItem item, Batch batch, FileWork work)
     {
         string localPath = Path.Combine(item.FromFolder, item.Entry.Name);
         FileEntry entry = item.Entry;
@@ -353,7 +483,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             }
         }
 
-        await CopyLocalAsync(localPath, entry, item.ToFolder, item.ToName, item.Overwrite, batch).ConfigureAwait(false);
+        await CopyLocalAsync(localPath, entry, item.ToFolder, item.ToName, item.Overwrite, work, batch).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -404,7 +534,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }, target);
     }
 
-    private async Task CopyRemoteAsync(string remotePath, FileEntry entry, string toFolder, string? toName, bool overwrite, Batch batch)
+    private async Task CopyRemoteAsync(string remotePath, FileEntry entry, string toFolder, string? toName, bool overwrite, FileWork work, Batch batch)
     {
         if (entry.Kind == FileKind.Folder)
         {
@@ -444,10 +574,15 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                     continue;
                 }
 
-                if (!await CopyEntryAsync(new CopyItem(CopyDirection.ToHere, remotePath, child, target, null, overwrite), batch).ConfigureAwait(false))
+                if (!await CopyEntryAsync(new CopyItem(CopyDirection.ToHere, remotePath, child, target, null, overwrite, work), batch).ConfigureAwait(false))
                 {
                     return;
                 }
+            }
+
+            if (work == FileWork.Move)
+            {
+                await RemoveRemoteFolderAsync(remotePath, entry, batch).ConfigureAwait(false);
             }
 
             return;
@@ -490,6 +625,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             return;
         }
 
+        (long Size, DateTime Changed)? before = work == FileWork.Move ? await RemoteSourceAsync(remotePath).ConfigureAwait(false) : null;
         string part = destination + ".shh-part";
         DeleteLocal(part);
         long total = entry.Size;
@@ -506,7 +642,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                 {
                     await target.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
                     done += read;
-                    Report(entry.Name, toFolder, done, total);
+                    Report(entry.Name, toFolder, done, total, work);
                     source.MaxReadAhead = Math.Max(2, _pace.Limit / (32 * 1024));
                 }
             }
@@ -535,7 +671,15 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
             File.Move(part, destination, overwrite);
             batch.Written.Add(destination);
-            batch.Copied++;
+            if (work == FileWork.Move)
+            {
+                batch.Moved++;
+                await MoveRemoteSourceAsync(remotePath, entry, before, destination, batch).ConfigureAwait(false);
+            }
+            else
+            {
+                batch.Copied++;
+            }
         }
         catch
         {
@@ -544,7 +688,59 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
     }
 
-    private async Task CopyLocalAsync(string localPath, FileEntry entry, string toFolder, string? toName, bool overwrite, Batch batch)
+    private async Task<(long Size, DateTime Changed)?> RemoteSourceAsync(string path)
+    {
+        SftpFileAttributes? attributes = await RemoteAttributesAsync(path).ConfigureAwait(false);
+        return attributes is null ? null : ((long)attributes.Size, attributes.LastWriteTimeUtc);
+    }
+
+    private async Task MoveRemoteSourceAsync(string remotePath, FileEntry entry, (long Size, DateTime Changed)? before, string destination, Batch batch)
+    {
+        (long Size, DateTime Changed)? after = await RemoteSourceAsync(remotePath).ConfigureAwait(false);
+        long copied = new FileInfo(destination).Length;
+        if (before is not { } from || after is not { } to || from.Size != to.Size || from.Changed != to.Changed || copied != to.Size)
+        {
+            batch.Failed.Add(new CopyProblem(entry.Name, "copied, but it changed meanwhile: the original is kept"));
+            return;
+        }
+
+        try
+        {
+            await Channel().DeleteFileAsync(remotePath, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            batch.Failed.Add(new CopyProblem(entry.Name, $"copied, but the original could not be removed: {OneLine(ex.Message)}"));
+        }
+    }
+
+    private async Task RemoveRemoteFolderAsync(string remotePath, FileEntry entry, Batch batch)
+    {
+        var children = new List<ISftpFile>();
+        await foreach (ISftpFile child in Channel().ListDirectoryAsync(remotePath, CancellationToken.None).ConfigureAwait(false))
+        {
+            if (child.Name is not ("." or ".."))
+            {
+                children.Add(child);
+            }
+        }
+
+        if (children.Count > 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await Channel().DeleteDirectoryAsync(remotePath, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            batch.Failed.Add(new CopyProblem(entry.Name, $"copied, but the original could not be removed: {OneLine(ex.Message)}"));
+        }
+    }
+
+    private async Task CopyLocalAsync(string localPath, FileEntry entry, string toFolder, string? toName, bool overwrite, FileWork work, Batch batch)
     {
         if (entry.Kind == FileKind.Folder)
         {
@@ -587,10 +783,15 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                     continue;
                 }
 
-                if (!await CopyEntryAsync(new CopyItem(CopyDirection.ToServer, localPath, child, target, null, overwrite), batch).ConfigureAwait(false))
+                if (!await CopyEntryAsync(new CopyItem(CopyDirection.ToServer, localPath, child, target, null, overwrite, work), batch).ConfigureAwait(false))
                 {
                     return;
                 }
+            }
+
+            if (work == FileWork.Move)
+            {
+                RemoveLocalFolder(localPath, entry, batch);
             }
 
             return;
@@ -601,6 +802,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             return;
         }
 
+        (long Size, DateTime Changed)? before = work == FileWork.Move ? LocalSource(localPath) : null;
         string fileName = toName ?? entry.Name;
         string destination = server.Join(toFolder, fileName);
         if (batch.Written.Contains(destination))
@@ -618,14 +820,24 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                 return;
             }
 
-            await UploadIntoExistingAsync(localPath, destination, entry, batch).ConfigureAwait(false);
+            await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
             batch.Written.Add(destination);
+            if (work == FileWork.Move)
+            {
+                batch.Moved++;
+                await MoveLocalSourceAsync(localPath, entry, before, destination, batch).ConfigureAwait(false);
+            }
+            else
+            {
+                batch.Copied++;
+            }
+
             return;
         }
 
         string part = destination + ".shh-part";
         await DeleteRemoteFileAsync(part).ConfigureAwait(false);
-        IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, toFolder, entry.Size);
+        IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, toFolder, entry.Size, work);
         try
         {
             await UploadAsync(localPath, part, canOverride: false, progress).ConfigureAwait(false);
@@ -653,7 +865,15 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
             Channel().RenameFile(part, destination);
             batch.Written.Add(destination);
-            batch.Copied++;
+            if (work == FileWork.Move)
+            {
+                batch.Moved++;
+                await MoveLocalSourceAsync(localPath, entry, before, destination, batch).ConfigureAwait(false);
+            }
+            else
+            {
+                batch.Copied++;
+            }
         }
         catch
         {
@@ -662,14 +882,58 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
     }
 
+    private static (long Size, DateTime Changed)? LocalSource(string path)
+    {
+        var info = new FileInfo(path);
+        return info.Exists ? (info.Length, info.LastWriteTimeUtc) : null;
+    }
+
+    private async Task MoveLocalSourceAsync(string localPath, FileEntry entry, (long Size, DateTime Changed)? before, string destination, Batch batch)
+    {
+        (long Size, DateTime Changed)? after = LocalSource(localPath);
+        SftpFileAttributes? copied = await RemoteAttributesAsync(destination).ConfigureAwait(false);
+        if (before is not { } from || after is not { } to || from.Size != to.Size || from.Changed != to.Changed ||
+            copied is null || (long)copied.Size != to.Size)
+        {
+            batch.Failed.Add(new CopyProblem(entry.Name, "copied, but it changed meanwhile: the original is kept"));
+            return;
+        }
+
+        try
+        {
+            File.Delete(localPath);
+        }
+        catch (Exception ex)
+        {
+            batch.Failed.Add(new CopyProblem(entry.Name, $"copied, but the original could not be removed: {OneLine(ex.Message)}"));
+        }
+    }
+
+    private static void RemoveLocalFolder(string localPath, FileEntry entry, Batch batch)
+    {
+        if (!Directory.Exists(localPath) || Directory.EnumerateFileSystemEntries(localPath).Any())
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.Delete(localPath);
+        }
+        catch (Exception ex)
+        {
+            batch.Failed.Add(new CopyProblem(entry.Name, $"copied, but the original could not be removed: {OneLine(ex.Message)}"));
+        }
+    }
+
     /// <summary>
     /// Writes into the file that is there, so its owner and permissions stay
     /// (PLAN.md 7.1). A stop or a failure leaves it incomplete, and the report
     /// says so.
     /// </summary>
-    private async Task UploadIntoExistingAsync(string localPath, string destination, FileEntry entry, Batch batch)
+    private async Task UploadIntoExistingAsync(string localPath, string destination, FileEntry entry, FileWork work)
     {
-        IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, string.Empty, entry.Size);
+        IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, string.Empty, entry.Size, work);
         await UploadAsync(localPath, destination, canOverride: true, progress).ConfigureAwait(false);
 
         if (_stopped)
@@ -678,7 +942,6 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
 
         Channel().SetLastWriteTimeUtc(destination, entry.Changed);
-        batch.Copied++;
     }
 
     private async Task UploadAsync(string localPath, string destination, bool canOverride, IProgress<UploadFileProgressReport> progress)
@@ -700,7 +963,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
     }
 
-    private ConfirmingProgress ProgressFor(string name, string toFolder, long total)
+    private ConfirmingProgress ProgressFor(string name, string toFolder, long total, FileWork work)
     {
         _confirmed = 0;
         _fileWatch = Stopwatch.StartNew();
@@ -715,7 +978,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
             Interlocked.Exchange(ref _confirmed, uploaded);
             _confirmedSignal.Release();
-            Report(name, toFolder, uploaded, total);
+            Report(name, toFolder, uploaded, total, work);
         });
     }
 
@@ -829,7 +1092,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
     }
 
-    private void Report(string name, string toFolder, long done, long total)
+    private void Report(string name, string toFolder, long done, long total, FileWork work)
     {
         DateTime now = DateTime.UtcNow;
         bool last = total > 0 && done == total;
@@ -840,7 +1103,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
         _lastReport = now;
         double seconds = _fileWatch.Elapsed.TotalSeconds;
-        var progress = new CopyProgress(name, toFolder, done, total, seconds > 0 ? done / seconds : 0);
+        var progress = new CopyProgress(name, toFolder, done, total, seconds > 0 ? done / seconds : 0, work);
         if (_caller is { } caller)
         {
             caller.Post(_ => Progressed?.Invoke(progress), null);
@@ -868,6 +1131,10 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
         public int Copied { get; set; }
 
+        public int Moved { get; set; }
+
+        public int Deleted { get; set; }
+
         public bool Stopped { get; set; }
 
         public List<CopyProblem> Skipped { get; } = [];
@@ -876,12 +1143,16 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
         public HashSet<string> Written { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        public CopyReport Report() => new(Copied, Skipped, Failed, Stopped);
+        public CopyReport Report() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted };
     }
 
     private sealed class RunTotals
     {
         public int Copied { get; set; }
+
+        public int Moved { get; set; }
+
+        public int Deleted { get; set; }
 
         public bool Stopped { get; set; }
 
@@ -892,11 +1163,13 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         public void Add(CopyReport report)
         {
             Copied += report.Copied;
+            Moved += report.Moved;
+            Deleted += report.Deleted;
             Stopped |= report.Stopped;
             Skipped.AddRange(report.Skipped);
             Failed.AddRange(report.Failed);
         }
 
-        public CopyReport ToReport() => new(Copied, Skipped, Failed, Stopped);
+        public CopyReport ToReport() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted };
     }
 }
