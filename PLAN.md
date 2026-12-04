@@ -1599,8 +1599,8 @@ renamed without overwriting; an existing file is skipped `already there`, an
 existing folder continued into. A name Windows cannot hold is skipped with its
 reason; a selected link is followed to a file (a link to a folder is skipped
 `a link to a folder`), links inside a copied folder are skipped `a link`, and a
-device or pipe is `not a file`. The changed time is kept. After each queue the
-receiving pane reloads and keeps the copied names selected. While copying the
+device or pipe is `not a file`. The changed time is kept. After each queue both
+panes reload; nothing is selected in the receiving pane. While copying the
 pill says `copying`, closing the tab asks `stop the copy and close <title>?`,
 and the window's close question counts running copies. The local pane works
 throughout.
@@ -1635,14 +1635,15 @@ depth. `chmod`, `chown` and `chgrp` resolve a link and change its target;
 on the side the command uses for that word, quoting it and keeping a folder's
 quote open; several names give their common beginning or a list. Ctrl+Up goes
 to the pane last used, Ctrl+Down to the command line, F5 copies from either;
-Ctrl+C stops a running command at once, else drops the line, else stops the copies; Ctrl+V,
-Ctrl+Shift+V and Shift+Insert paste, and a paste never runs. Right-click copies a selection or
+Ctrl+C stops a running command at once, else drops the line, else stops the copies; Ctrl+Shift+V and
+Shift+Insert paste (Ctrl+V does nothing, as in a terminal tab), and a paste never runs. Right-click copies a selection or
 pastes, as in a terminal.
 
 **The vet's fixes:** every typed path keeps its root and is made absolute without resolving a
 link; options combine, an unknown one is refused, and a quoted word is never an option; the
 listings are sorted, `-l` has aligned details, a link to a folder lists the folder; `rm` records a
-failed name and goes on, `stopped` is printed once, and every command reads the panes again;
+failed name and goes on, `stopped` is printed once, and only the side a command changed is read
+again;
 completion keeps the typed folder, quotes the whole path and matches the server's case; the
 editor keeps the command above its output, hears Ctrl+C at once, keeps the keys typed ahead,
 never obeys a name from the server and filters a paste; the tab puts the keyboard in the server's

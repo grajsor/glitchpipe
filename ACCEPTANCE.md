@@ -256,6 +256,8 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | A copy added as the queue ends arrives; a locked file leaves no part; a `put` that may not write keeps its reason | `Copies_added_one_after_another_all_arrive`, `A_locked_file_leaves_no_part` |
 | The keyboard is in the server's pane when Files opens and in the command line after Ctrl+Tab there and back; a new folder starts fresh; the arrows keep the marks | `The_keyboard_stays_where_it_was`, `Another_folder_starts_fresh`, `Insert_marks_rows` |
 | The editor keeps the command above its output, a print keeps the line, Ctrl+C while busy, two commands typed ahead, nothing printed is obeyed, unknown keys do nothing | `LineEditorTests` |
+| A key's action on the command line (V, Tab, the arrows, Enter, F5, with modifiers) | `ConsoleKeysTests` |
+| A lost connection is said once, not per file | `A_lost_connection_is_said_once` |
 | A dropped RDP connection either comes back at `connected · rdp · …` or ends `failed` within the control's budget; it never stays on `reconnecting`, and the app stays up | **R** `Rdp_a_dropped_connection_never_hangs_on_reconnecting` |
 | A remote log-off ends the RDP tab `closed` (grey message), not `failed`, and the terminal stays with Reconnect / Edit Session… | `Rdp_a_remote_log_off_closes_the_tab_quietly` |
 | A dropped SSH tunnel ends its RDP tab `failed` within 20 s as `jump host modern: …` (the jump client's last error), with at most one `disconnected reason=` in the trace after the kill, and closes the local port | **R** `Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port` |
