@@ -869,7 +869,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-drag-{Guid.NewGuid():N}";
-        await page.RunAsync($"mkdir -p '{remote}' && mkdir -p '{remote}/pack' && printf in > '{remote}/pack/in.txt' && printf one > '{remote}/one.txt' && printf two > '{remote}/two.txt'");
+        await page.RunAsync($"mkdir -p '{remote}' && mkdir -p '{remote}/pack' && printf in > '{remote}/pack/in.txt' && printf one > '{remote}/one.txt' && printf two > '{remote}/two.txt' && head -c 300000000 /dev/zero > '{remote}/huge.bin'");
         AutomationElement? explorer = null;
         try
         {
@@ -884,10 +884,9 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
             IntPtr window = new(app.Window.Current.NativeWindowHandle);
 
-            app.Get("RemoteFiles").SetFocus();
-            await app.KeyAsync(0x2D);
-            await app.KeyAsync(0x2D);
-            await app.KeyAsync(0x2D);
+            FocusRow(app, "RemoteFiles", "one.txt");
+            await app.KeyAsync(0x2D); // Insert: mark one.txt, cursor two.txt
+            await app.KeyAsync(0x2D); // Insert: mark two.txt
             RealInput.BringToForeground(window);
             await RealInput.DragAsync(Row(app, "RemoteFiles", "one.txt"), Center(app.Get("LocalFiles")), window);
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "2 copied", TimeSpan.FromSeconds(30), "the two copied");
@@ -1001,6 +1000,32 @@ public sealed partial class AcceptanceTests
                     "the dragged local file arrives"));
             Assert.AreEqual("two", File.ReadAllText(Path.Combine(dragged, "two.txt")), "two.txt's bytes");
             Assert.IsTrue(File.Exists(Path.Combine(local, "two.txt")), "the local original stays");
+
+            // While Explorer still reads, the tab counts as copying.
+            _ = SetWindowPos(explorerHandle, HwndTopmost, (int)localPane.Left, (int)localPane.Top, 500, 400, SwpNoActivate);
+            SelectRow(app, "RemoteFiles", "huge.bin");
+            RealInput.BringToForeground(window);
+            await RealInput.DragAsync(
+                Row(app, "RemoteFiles", "huge.bin"),
+                new Point(localPane.Left + 250, localPane.Top + 200),
+                window,
+                afterDrop: () => AppDriver.WaitAsync(
+                    () => AppDriver.PillText(app.Pills()[1]).Contains("copying", StringComparison.Ordinal),
+                    TimeSpan.FromSeconds(30),
+                    "the drag's copying badge"));
+            await app.ChordAsync(0x57, ctrl: true, shift: true);
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the close question");
+            Assert.AreEqual("stop the copy and close files · modern?", app.Text("ConfirmText"));
+            app.ConfirmCancel();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Cancel keeps the drag");
+            await AppDriver.WaitAsync(
+                () => File.Exists(Path.Combine(dragged, "huge.bin")) && new FileInfo(Path.Combine(dragged, "huge.bin")).Length == 300000000,
+                TimeSpan.FromSeconds(180),
+                "the dragged file arrives whole");
+            await AppDriver.WaitAsync(
+                () => !AppDriver.PillText(app.Pills()[1]).Contains("copying", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(30),
+                "the badge is gone after the drag");
         }
         finally
         {
