@@ -798,7 +798,7 @@ public sealed partial class LiveTests
     {
         RequireFixture();
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
-        RemoteRun($"mkdir -p '{remote}/sub' && printf hello > '{remote}/one.txt' && printf log > '{remote}/a.log' && printf x > '{remote}/.hidden' && printf in > '{remote}/sub/inner.txt' && ln -s sub '{remote}/linkdir'");
+        RemoteRun($"mkdir -p '{remote}/sub' && printf hello > '{remote}/one.txt' && printf log > '{remote}/a.log' && printf x > '{remote}/.hidden' && printf in > '{remote}/sub/inner.txt' && ln -s sub '{remote}/linkdir' && mkdir -p '{remote}/closed/in' && printf x > '{remote}/closed/in/x.txt' && chmod 111 '{remote}/closed'");
         string local = Path.Combine(_directory, "here");
         Directory.CreateDirectory(Path.Combine(local, "sub"));
         File.WriteAllText(Path.Combine(local, "down.txt"), "down");
@@ -858,6 +858,10 @@ public sealed partial class LiveTests
                     await commands.RunAsync("ls linkdir", 80, CancellationToken.None);
                     StringAssert.Contains(desk.Printed, "inner.txt");
 
+                    desk.Reset();
+                    await commands.RunAsync("ls closed/in", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "x.txt");
+
                     await commands.RunAsync("cd sub", 80, CancellationToken.None);
                     Assert.AreEqual($"{remote}/sub", desk.ServerFolder);
                     desk.Reset();
@@ -882,7 +886,7 @@ public sealed partial class LiveTests
         }
         finally
         {
-            RemoteRun($"rm -rf '{remote}'");
+            RemoteRun($"chmod 755 '{remote}/closed'; rm -rf '{remote}'");
         }
     }
 
@@ -919,7 +923,7 @@ public sealed partial class LiveTests
     {
         RequireFixture();
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
-        RemoteRun($"mkdir -p '{remote}/sub' && printf hello > '{remote}/one.txt' && printf log > '{remote}/a.log' && printf log > '{remote}/b.log' && printf in > '{remote}/sub/inner.txt'");
+        RemoteRun($"mkdir -p '{remote}/sub' && printf hello > '{remote}/one.txt' && printf log > '{remote}/a.log' && printf log > '{remote}/b.log' && printf in > '{remote}/sub/inner.txt' && ln -s sub '{remote}/current'");
         string local = Path.Combine(_directory, "here");
         Directory.CreateDirectory(Path.Combine(local, "sub"));
         File.WriteAllText(Path.Combine(local, "down.txt"), "down");
@@ -1009,6 +1013,11 @@ public sealed partial class LiveTests
                     await commands.RunAsync($"put down.txt '{remote}/sub/'", 80, CancellationToken.None);
                     await desk.WaitAsync(text => text.Contains("put down.txt: 1 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
                     Assert.AreEqual("down", RemoteRun($"cat '{remote}/sub/down.txt'").Trim());
+
+                    desk.Reset();
+                    await commands.RunAsync("put down.txt current/", 80, CancellationToken.None);
+                    await desk.WaitAsync(text => text.Contains("put down.txt: 1 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
+                    Assert.AreEqual("down", RemoteRun($"cat '{remote}/sub/down.txt'").Trim(), "the link's folder");
 
                     desk.HereFolder = string.Empty;
                     desk.Reset();
@@ -1123,6 +1132,20 @@ public sealed partial class LiveTests
                     Assert.AreEqual("yes", RemoteRun($"test -d '{remote}/x/y' && echo yes").Trim(), "the folder is still there");
                     Assert.AreEqual("k", RemoteRun($"cat '{remote}/x/keep.txt'").Trim(), "and what it holds");
 
+                    RemoteRun($"ln -s x '{remote}/up'");
+                    desk.ServerFolder = $"{remote}/x/y";
+                    desk.Reset();
+                    await commands.RunAsync($"rm {remote}/up", 80, CancellationToken.None);
+                    Assert.AreEqual("gone", RemoteRun($"test -L '{remote}/up' && echo link || echo gone").Trim(), "the link is deleted");
+                    Assert.AreEqual("k", RemoteRun($"cat '{remote}/x/keep.txt'").Trim(), "its target is not");
+
+                    RemoteRun($"ln -s x '{remote}/up'");
+                    desk.ServerFolder = $"{remote}/up";
+                    desk.Reset();
+                    await commands.RunAsync($"rm {remote}/up", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "you are in it");
+                    Assert.AreEqual("link", RemoteRun($"test -L '{remote}/up' && echo link || echo gone").Trim(), "the link stays");
+
                     RemoteRun($"mkdir -p '{remote}/real' && printf k > '{remote}/real/keep.txt' && ln -s real '{remote}/via'");
                     desk.ServerFolder = $"{remote}/via";
                     desk.Reset();
@@ -1229,7 +1252,21 @@ public sealed partial class LiveTests
                     var desk = new TestDesk(new LocalFiles(), files) { HereFolder = _directory, ServerFolder = remote };
                     var commands = new FileCommands(desk);
 
+                    desk.Reset();
+                    await commands.RunAsync("pwd", 80, CancellationToken.None);
+                    await commands.RunAsync("ls", 80, CancellationToken.None);
+                    Assert.AreEqual(0, desk.Changed.Count, "pwd and ls read no pane");
+
+                    desk.Reset();
                     await commands.RunAsync("mkdir d", 80, CancellationToken.None);
+                    Assert.AreEqual(1, desk.Changed.Count, "mkdir reads one pane");
+                    Assert.IsTrue(desk.Changed[0], "the server's");
+
+                    desk.Reset();
+                    await commands.RunAsync("lmkdir d", 80, CancellationToken.None);
+                    Assert.AreEqual(1, desk.Changed.Count, "lmkdir reads one pane");
+                    Assert.IsFalse(desk.Changed[0], "this PC's");
+
                     Assert.AreEqual("yes", RemoteRun($"test -d '{remote}/d' && echo yes").Trim());
                     await commands.RunAsync("rename d e", 80, CancellationToken.None);
                     Assert.AreEqual("e", RemoteRun($"test -d '{remote}/e' && echo e || echo d").Trim());
@@ -1355,6 +1392,7 @@ public sealed partial class LiveTests
     private sealed class TestDesk(LocalFiles here, RemoteFiles server) : IFileDesk
     {
         private readonly List<string> _printed = [];
+        private readonly List<bool> _changed = [];
         private readonly CopyQueue _queue = new(here, server);
 
         public LocalFiles Here { get; } = here;
@@ -1394,8 +1432,24 @@ public sealed partial class LiveTests
 
         public int ChangedCount { get; private set; }
 
+        public IReadOnlyList<bool> Changed
+        {
+            get
+            {
+                lock (_changed)
+                {
+                    return [.. _changed];
+                }
+            }
+        }
+
         public Task ChangedAsync(bool server)
         {
+            lock (_changed)
+            {
+                _changed.Add(server);
+            }
+
             ChangedCount++;
             return Task.CompletedTask;
         }
@@ -1423,6 +1477,11 @@ public sealed partial class LiveTests
             lock (_printed)
             {
                 _printed.Clear();
+            }
+
+            lock (_changed)
+            {
+                _changed.Clear();
             }
         }
 

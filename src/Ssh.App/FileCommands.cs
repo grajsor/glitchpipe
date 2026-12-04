@@ -156,14 +156,22 @@ public sealed class FileCommands(IFileDesk desk)
         }
         finally
         {
-            try
+            bool? changed = command switch
             {
-                await desk.ChangedAsync(true).ConfigureAwait(false);
-                await desk.ChangedAsync(false).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+                "rm" or "rmdir" or "mkdir" or "rename" or "chmod" or "chown" or "chgrp" or "ln" => true,
+                "lmkdir" => false,
+                _ => null,
+            };
+            if (changed is { } serverSide)
             {
-                // The tab is closing.
+                try
+                {
+                    await desk.ChangedAsync(serverSide).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+                {
+                    // The tab is closing.
+                }
             }
         }
     }
@@ -248,9 +256,17 @@ public sealed class FileCommands(IFileDesk desk)
 
         if (matches.Count == 1)
         {
-            bool isFolder = server
-                ? await IsRemoteFolderAsync(folder, matches[0]).ConfigureAwait(false)
-                : Directory.Exists(Path.Combine(folder, matches[0]));
+            bool isFolder;
+            if (server)
+            {
+                using SftpClient channel = desk.Server.OpenCopyChannel();
+                isFolder = await IsServerFolderAsync(channel, JoinRemote(folder, matches[0]), CancellationToken.None).ConfigureAwait(false);
+            }
+            else
+            {
+                isFolder = Directory.Exists(Path.Combine(folder, matches[0]));
+            }
+
             string text = CompleteOne(quotedWord ? folderPart + matches[0] : matches[0], isFolder, server);
             return new Completion(replaceStart, cursor - replaceStart, text, []);
         }
@@ -314,27 +330,11 @@ public sealed class FileCommands(IFileDesk desk)
                     continue;
                 }
 
-                if (items.Count == 1 && !FileWords.HasWildcard(word) && (items[0].IsFolder || items[0].IsLink))
+                if (items.Count == 1 && !FileWords.HasWildcard(word) &&
+                    await IsServerFolderAsync(channel, items[0].Path, stop).ConfigureAwait(false))
                 {
-                    bool folder = items[0].IsFolder;
-                    if (!folder)
-                    {
-                        try
-                        {
-                            string target = await desk.Server.ResolveAsync(items[0].Path, string.Empty).ConfigureAwait(false);
-                            folder = (await RemoteAttributesAsync(channel, target, stop).ConfigureAwait(false))?.IsDirectory == true;
-                        }
-                        catch (SftpPathNotFoundException)
-                        {
-                            folder = false;
-                        }
-                    }
-
-                    if (folder)
-                    {
-                        await ListRemoteFolderAsync(channel, items[0].Path, longFormat, all, columns, stop).ConfigureAwait(false);
-                        continue;
-                    }
+                    await ListRemoteFolderAsync(channel, items[0].Path, longFormat, all, columns, stop).ConfigureAwait(false);
+                    continue;
                 }
 
                 PrintRemoteItems(items, longFormat, all, columns);
@@ -719,7 +719,10 @@ public sealed class FileCommands(IFileDesk desk)
                     return;
                 }
 
-                if (await IsInOrAboveServerFolderAsync(item.Path).ConfigureAwait(false))
+                bool inside = item.IsLink
+                    ? IsInOrAbove(item.Path, desk.ServerFolder)
+                    : await IsInOrAboveServerFolderAsync(item.Path).ConfigureAwait(false);
+                if (inside)
                 {
                     desk.Print($"{word.Text}: you are in it");
                     continue;
@@ -1008,23 +1011,10 @@ public sealed class FileCommands(IFileDesk desk)
                 return items;
             }
 
-            string parent = ParentRemote(resolved);
-            string name = NameRemote(resolved);
-            try
+            if (await RemoteAttributesAsync(channel, resolved, stop).ConfigureAwait(false) is { } found)
             {
-                await foreach (ISftpFile file in channel.ListDirectoryAsync(parent, stop).ConfigureAwait(false))
-                {
-                    if (file.Name == name)
-                    {
-                        items.Add(new RemoteItem(resolved, name, file.IsDirectory, file.IsSymbolicLink,
-                            Details(file.Attributes), file.IsDirectory ? 0 : (long)file.Attributes.Size, file.Attributes.LastWriteTimeUtc));
-                        break;
-                    }
-                }
-            }
-            catch (SftpPathNotFoundException)
-            {
-                // Nothing there.
+                items.Add(new RemoteItem(resolved, NameRemote(resolved), found.IsDirectory, found.IsSymbolicLink,
+                    Details(found), found.IsDirectory ? 0 : (long)found.Size, found.LastWriteTimeUtc));
             }
 
             return items;
@@ -1125,7 +1115,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         bool slash = target.EndsWith('/');
         string resolved = LiteralPath(target);
-        if (await RemoteAttributesAsync(channel, resolved, stop).ConfigureAwait(false) is { IsDirectory: true })
+        if (await IsServerFolderAsync(channel, resolved, stop).ConfigureAwait(false))
         {
             return (resolved, null, null);
         }
@@ -1133,20 +1123,6 @@ public sealed class FileCommands(IFileDesk desk)
         return slash
             ? (desk.ServerFolder, null, $"{target}: no such folder")
             : (ParentRemote(resolved), NameRemote(resolved), null);
-    }
-
-    private async Task<bool> IsRemoteFolderAsync(string folder, string name)
-    {
-        using SftpClient channel = desk.Server.OpenCopyChannel();
-        await foreach (ISftpFile file in channel.ListDirectoryAsync(folder, CancellationToken.None).ConfigureAwait(false))
-        {
-            if (file.Name == name)
-            {
-                return file.IsDirectory;
-            }
-        }
-
-        return false;
     }
 
     private async Task<IReadOnlyList<string>> RemoteNamesAsync(string folder)
@@ -1162,6 +1138,26 @@ public sealed class FileCommands(IFileDesk desk)
         }
 
         return names;
+    }
+
+    /// <summary>A folder, or a link to one.</summary>
+    private async Task<bool> IsServerFolderAsync(SftpClient channel, string path, CancellationToken stop)
+    {
+        SftpFileAttributes? found = await RemoteAttributesAsync(channel, path, stop).ConfigureAwait(false);
+        if (found is { IsSymbolicLink: true })
+        {
+            try
+            {
+                string target = await desk.Server.ResolveAsync(path, string.Empty).ConfigureAwait(false);
+                found = await RemoteAttributesAsync(channel, target, stop).ConfigureAwait(false);
+            }
+            catch (SftpPathNotFoundException)
+            {
+                return false;
+            }
+        }
+
+        return found is { IsDirectory: true };
     }
 
     private static async Task<SftpFileAttributes?> RemoteAttributesAsync(SftpClient channel, string path, CancellationToken stop)
