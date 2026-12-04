@@ -9089,6 +9089,7 @@ public sealed partial class AcceptanceTests
         fresh.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => fresh.Find("ConnectDialog") is null, Short, "the dialog closed");
         Assert.AreEqual(0, fresh.Pills().Length, "Cancel adds no tab");
+        Assert.AreEqual("no connections", fresh.Text("EmptyState"), "the empty state after Cancel");
         File.WriteAllText(Path.Combine(other, "sessions.json"), """{"version":4,"folders":[],"sessions":[]}""");
         fresh.Invoke("NewTabButton");
         await AppDriver.WaitAsync(() => fresh.Find("ConnectDialog") is not null, Short, "the dialog from + with no saved sessions");
