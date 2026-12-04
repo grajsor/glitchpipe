@@ -40,7 +40,7 @@ public sealed class SshNetPatchTests
         string section = end < 0 ? patch[start..] : patch[start..end];
         StringAssert.Contains(section, "public bool Cancelled");
         StringAssert.Contains(section, "public int Attempts");
-        StringAssert.Contains(patch, "\"version\": \"2026.0.1-fkshh.8\"");
+        StringAssert.Contains(patch, "\"version\": \"2026.0.1-fkshh.10\"");
     }
 
     [TestMethod]

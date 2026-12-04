@@ -153,7 +153,7 @@ reconnect-secret tests) then run in their own `dotnet test` process, so the
 live tests never see the fixture down. The
 dependency report runs in the background from the start of the acceptance phase
 and is printed at the end. A table of phase wall times is printed last, also
-when a phase fails (`SSH_TRX` writes TRX files; see [Tests](#tests)). Every
+when a phase fails (`SSH_TRX` writes TRX files; see [Tests](#tests)). The file tab's command line has its own terminal: `AppDriver.FilesTerminalAsync()` finds it inside the `FilesConsole` element (the control's window is not a UI Automation child of the console, so it is found by its rectangle). Every
 `dotnet test` it runs has a 10-minute hang limit (`--blame-hang-timeout`): a
 test that runs that long (none does) is ended with a mini dump of its test host
 and children under `artifacts	est-results\<run>\`, and the run fails naming
@@ -176,7 +176,10 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   forwarded reads at 32 KiB, refuses a server channel with packet size 0, and
   runs forwarded channels on their own threads; fkshh.5 raises the server's
   open-failure reason for a direct-tcpip channel, so a refused forward target
-  is reported). Changing the patch
+  is reported; fkshh.9 lets an SFTP client run on an open connection
+  (`OpenSftpClient`, `ResolvePathAsync`, `SftpFileStream.MaxReadAhead`) for the
+  file browser; fkshh.10 adds `SftpClient.LiteralPaths`, so an absolute path is
+  sent as it is instead of being resolved through a link first). Changing the patch
   means a new package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
   NuGet caches by id and version. When the script packs, it also writes
@@ -445,8 +448,8 @@ xrdp server (3390) and a Kerberos realm.
 
 | Instance | Port | Auth |
 |---|---|---|
-| modern | 2222 | key, certificate (it trusts the fixture's user CA) or password, allow-list algorithms only; X11 forwarding on |
-| kbd | 2223 | key or keyboard-interactive password; `sshtest2fa` asks `Password:` and then `Verification code:` (two requests) |
+| modern | 2222 | key, certificate (it trusts the fixture's user CA) or password, allow-list algorithms only; X11 forwarding on; SFTP on (`Subsystem sftp internal-sftp`, for the file browser) |
+| kbd | 2223 | key or keyboard-interactive password; `sshtest2fa` asks `Password:` and then `Verification code:` (two requests); no SFTP, on purpose (the refusal test) |
 | legacy | 2224 | legacy algorithms only, so the client must refuse at key exchange |
 | kerberos | 2225 | Kerberos (`gssapi-with-mic`) or password; no keys |
 | xrdp | 3390 | RDP, user `sshtest`; reachable directly and through `modern` |
@@ -561,6 +564,7 @@ code can already read or replace those files.
 | `SSH_RECENT_SESSIONS` | the path of `recent-sessions.json`, the jump list's five latest saved sessions (`%APPDATA%\ssh\recent-sessions.json` otherwise) |
 | `SSH_INSTANCE_NAME` | the single-instance name (otherwise a hash of the exe's path, so each exe file is its own instance): the mutex is `Local\shh-<name>` and the handoff pipe `shh-<session>-<name>` |
 | `SSH_MAX_SHARED_SHELLS` | the most shells one connection may carry in the test seam (unlimited otherwise); `1` forces Duplicate's fallback |
+| `SSH_FILES_HOME` | the local file pane's home folder (`%USERPROFILE%` otherwise); the acceptance tests point it at their own `files` folder |
 | `SSH_PUTTY_SESSIONS`, `SSH_SECURECRT_CONFIG` | where the PuTTY and SecureCRT imports read from |
 | `SSH_FIXTURE_DIRECT=1` | a test host that cannot start WSL: the fixture is started beforehand, and only the scripts that report state work, over the fixture's SSH port; `rdp_end.sh` and `ssh_kill.sh` need real `wsl.exe` |
 | `SSH_FIXTURE_UP=1` | build.ps1 sets it once it has checked the fixture, so the acceptance class does not run `up.sh` again |

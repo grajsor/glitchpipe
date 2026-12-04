@@ -1,0 +1,145 @@
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Ssh.App;
+
+namespace Ssh.Tests;
+
+[TestClass]
+public sealed class FileRulesTests
+{
+    [TestMethod]
+    public void Folders_come_first()
+    {
+        var folder = new FileEntry("b", FileKind.Folder, 0, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), false);
+        var a = new FileEntry("A.txt", FileKind.File, 10, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), false);
+        var c = new FileEntry("c.txt", FileKind.File, 10, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), false);
+        FileEntry[] entries = [a, c, folder];
+        Assert.AreEqual("b,A.txt,c.txt", Names(entries, FileSort.Name, descending: false), "by name");
+        Assert.AreEqual("b,c.txt,A.txt", Names(entries, FileSort.Name, descending: true), "by name, reversed");
+        Assert.AreEqual("b,A.txt,c.txt", Names(entries, FileSort.Size, descending: false), "by size, ties by name");
+        Assert.AreEqual("b,A.txt,c.txt", Names(entries, FileSort.Changed, descending: false), "by changed, ties by name");
+    }
+
+    [TestMethod]
+    [DataRow("a.txt", true)]
+    [DataRow(".bashrc", true)]
+    [DataRow("résumé", true)]
+    [DataRow("console", true)]
+    [DataRow("com0", true)]
+    [DataRow("", false)]
+    [DataRow(".", false)]
+    [DataRow("..", false)]
+    [DataRow(@"a\b", false)]
+    [DataRow("a/b", false)]
+    [DataRow("C:x", false)]
+    [DataRow("x:y", false)]
+    [DataRow("a*", false)]
+    [DataRow("a?", false)]
+    [DataRow("a\"", false)]
+    [DataRow("a<", false)]
+    [DataRow("a>", false)]
+    [DataRow("a|", false)]
+    [DataRow("a\u0007", false)]
+    [DataRow("a.", false)]
+    [DataRow("a ", false)]
+    [DataRow("CON", false)]
+    [DataRow("nul.txt", false)]
+    [DataRow("Com1", false)]
+    [DataRow("LPT9.log", false)]
+    [DataRow("com¹", false)]
+    public void Windows_names(string name, bool canHold)
+    {
+        Assert.AreEqual(canHold, FileNames.WindowsProblem(name) is null, name);
+    }
+
+    [TestMethod]
+    [DataRow(0L, "0 B")]
+    [DataRow(1023L, "1023 B")]
+    [DataRow(1536L, "1.5 KB")]
+    [DataRow(102760448L, "98 MB")]
+    [DataRow(1288490189L, "1.2 GB")]
+    public void Sizes(long bytes, string text)
+    {
+        Assert.AreEqual(text, FileText.Size(bytes));
+    }
+
+    [TestMethod]
+    [DataRow(4, "4 s left")]
+    [DataRow(130, "2 min left")]
+    [DataRow(7300, "2 h left")]
+    public void Time_left(int seconds, string text)
+    {
+        Assert.AreEqual(text, FileText.TimeLeft(TimeSpan.FromSeconds(seconds)));
+    }
+
+    [TestMethod]
+    public void A_copy_backs_off_when_answers_slow_down()
+    {
+        var pace = new CopyPace();
+        Assert.AreEqual(128 * 1024, pace.Limit, "starts at 128 KiB");
+        for (int i = 0; i < 10; i++)
+        {
+            pace.Report(TimeSpan.FromMilliseconds(5));
+        }
+
+        Assert.AreEqual(CopyPace.Most, pace.Limit, "fast answers reach the most");
+        int limit = pace.Limit;
+        for (int i = 0; i < 8; i++)
+        {
+            pace.Report(TimeSpan.FromMilliseconds(400));
+            int expected = Math.Max(CopyPace.Least, limit / 2);
+            Assert.AreEqual(expected, pace.Limit, $"halves from {limit}");
+            limit = expected;
+        }
+
+        Assert.AreEqual(CopyPace.Least, pace.Limit, "never below the least");
+        pace.Report(TimeSpan.FromMilliseconds(5));
+        Assert.IsTrue(pace.Limit > CopyPace.Least, "fast answers grow it again");
+    }
+
+    [TestMethod]
+    public void The_fastest_answer_is_the_baseline()
+    {
+        var pace = new CopyPace();
+        for (int i = 0; i < 10; i++)
+        {
+            pace.Report(TimeSpan.FromMilliseconds(180));
+        }
+
+        Assert.AreEqual(CopyPace.Most, pace.Limit, "a connection that is always slow still reaches the most");
+    }
+
+    [TestMethod]
+    [DataRow(true, false, false, false, (int)FilesState.Connected)]
+    [DataRow(true, true, false, false, (int)FilesState.Connected)]
+    [DataRow(false, true, true, true, (int)FilesState.Gone)]
+    [DataRow(false, false, false, true, (int)FilesState.Waiting)]
+    [DataRow(false, false, true, true, (int)FilesState.Reopen)]
+    [DataRow(false, false, true, false, (int)FilesState.Gone)]
+    public void What_a_file_tab_does_next(bool filesOpen, bool terminalClosed, bool terminalConnected, bool sameServer, int expected)
+    {
+        Assert.AreEqual((FilesState)expected, FilesConnection.Next(filesOpen, terminalClosed, terminalConnected, sameServer));
+    }
+
+    [TestMethod]
+    [DataRow(0, 0, null, null)]
+    [DataRow(1, 0, "1 session open · close it?", "Close")]
+    [DataRow(6, 0, "6 sessions open · close all?", "Close All")]
+    [DataRow(0, 1, "1 copy running · stop it and close?", "Close")]
+    [DataRow(2, 1, "2 sessions open, 1 copy running · close all?", "Close All")]
+    public void The_windows_close_question(int sessions, int copies, string? text, string? action)
+    {
+        (string Text, string Action)? question = CloseQuestions.ForWindow(sessions, copies);
+        if (text is null)
+        {
+            Assert.IsNull(question);
+            return;
+        }
+
+        Assert.IsNotNull(question);
+        Assert.AreEqual(text, question.Value.Text);
+        Assert.AreEqual(action, question.Value.Action);
+    }
+
+    private static string Names(IEnumerable<FileEntry> entries, FileSort by, bool descending) =>
+        string.Join(",", FileEntry.Sorted(entries, by, descending).Select(entry => entry.Name));
+}

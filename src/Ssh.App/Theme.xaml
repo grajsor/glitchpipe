@@ -1083,6 +1083,16 @@
         </Setter>
     </Style>
 
+    <!-- A file tab's rows: the sessions list's row, 24 high, dim for a hidden name (PLAN.md 7.1). -->
+    <Style x:Key="FileRow" TargetType="ListViewItem" BasedOn="{StaticResource SessionsListItem}">
+        <Setter Property="Height" Value="24" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Hidden}" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource Dim}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
     <Style x:Key="SessionsGridViewHeader" TargetType="GridViewColumnHeader">
         <Setter Property="Background" Value="{StaticResource Panel}" />
         <Setter Property="Foreground" Value="{StaticResource Dim}" />

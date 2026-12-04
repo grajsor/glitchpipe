@@ -22,7 +22,7 @@ drawer with its folders; a settings popup for the defaults and the interface
 font.
 
 **Not in the app:** host certificates
-(`@cert-authority`), SFTP, `Match` blocks, a light theme. Adding anything is a change
+(`@cert-authority`), `Match` blocks, a light theme. Adding anything is a change
 to this file first.
 
 ## 2. Security
@@ -457,6 +457,10 @@ shown. With none, the launcher drawer opens when saved
 sessions exist (else the connection dialog over the empty state). **With
 positional targets on the command line, the startup sessions are skipped**
 (3.1).
+
+Every `ConnectionInfo` the app makes sets SSH.NET's `MaxSessions` to 100: its
+default of 10 makes the 11th channel wait for ever, while the server's own
+refusal should decide (7.1).
 
 ### 3.7 When the connection drops
 
@@ -1444,10 +1448,10 @@ defaults.
   and a pill's right-click or menu key opens the same menu for that pill's tab
   (whether or not it is active). It has Copy (a selection), Paste (connected),
   Select All (a terminal), Find… (a terminal, 6), Forwards… (a connected SSH
-  tab, 3.5), a separator, Reset Screen and Scrollback (a terminal), a separator,
+  tab, 3.5), Files (a connected SSH tab, 7.1), a separator, Reset Screen and Scrollback (a terminal), a separator,
   Duplicate Tab and Close Tab. Inapplicable items are collapsed, and separators
   collapse with the items around them. The items about what a tab shows (Copy,
-  Paste, Select All, Find…, Forwards…, Reset Screen and Scrollback) make that
+  Paste, Select All, Find…, Forwards…, Files, Reset Screen and Scrollback) make that
   tab active first; Duplicate Tab and Close Tab act on it without switching.
   Escape closes either menu and gives the active terminal the keyboard. `Ctrl+Shift+T/W`,
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the
@@ -1566,6 +1570,99 @@ length and last-write time, and `Append` drops it. The drawer's filter waits
   sessions, newest first, each with its quoted name as the argument; a
   session the user removes stays out until it is connected again.
 
+### 7.1 The file tab
+
+A connected SSH tab's menu has `Files (SFTP)`: it opens a tab named `files · <tab's
+title>` beside it, on the same connection (no second login, jump host or 2FA),
+and choosing `Files (SFTP)` again goes to the tab it already has. Its menu has only
+`Close Tab`. The window is two panes, this PC on the left and the server on the
+right, in the app's cards: each has a 28 px heading (`this PC` / the server's
+host), a path field, and a list with `changed`, `size` and `name`; folders come
+first, then the column, ties by name. `..` is the first row except at the top;
+a folder ends with `\` here and `/` on the server, a link with ` →`; hidden
+names are dimmed. The pane in use has an `Acc` border. The server's pane has the
+keyboard. Enter or a double-click opens a folder (or a link to one), Backspace
+goes up and selects the folder it came from, Tab changes pane, Ctrl+R reads
+both again, Insert marks a row, typing jumps to a name, Ctrl and Shift select
+as in Explorer, and a heading sorts (again reverses). A path field's Enter goes
+there and Escape puts the old path back. A folder that cannot be opened says
+`<folder>: <reason>` in `Bad` and the pane stays where it was; a slow listing
+overtaken by a newer one is dropped. One selected link shows where it points.
+The status is `connected · <host>`, then ` · N selected, <size>`.
+
+**Copying:** F5 (or `F5 Copy`) copies the pane in use's selection to the other
+pane's folder, one file at a time, in the background; the progress row shows
+`<name> → <folder> · 61 % · 11 MB/s · 4 s left` with a × (Escape in a list also
+stops it), and when done `CopyReport.Summary`, with every skipped and failed
+name in its tooltip. A new file is `<name>.shh-part` until it is whole, then
+renamed without overwriting; an existing file is skipped `already there`, an
+existing folder continued into. A name Windows cannot hold is skipped with its
+reason; a selected link is followed to a file (a link to a folder is skipped
+`a link to a folder`), links inside a copied folder are skipped `a link`, and a
+device or pipe is `not a file`. The changed time is kept. After each queue both
+panes reload; nothing is selected in the receiving pane. While copying the
+pill says `copying`, closing the tab asks `stop the copy and close <title>?`,
+and the window's close question counts running copies. The local pane works
+throughout.
+
+**A lost connection:** a 500 ms check says `connection lost · waiting for
+<title> to reconnect`, and when the terminal is connected again the files open
+again in the same folders; a refusal is tried again after 15 s. If the terminal
+tab is closed or now reaches another server, the file tab says `connection lost
+· open Files (SFTP) from a connected tab` and does not follow it.
+
+**Refusals:** `the connection is gone`, `the server does not offer file transfer
+(SFTP)` (the subsystem was refused or its channel closed), or `the server allows
+no more channels on this connection`; a refusal opens no tab and shows
+`<title>: <refusal>` as a notice under the terminal's pill.
+
+**The command line:** under the panes and the progress row, in the app's terminal
+control, black with a `Line` border on top and 8 px inside: a row of `1*`, at
+least 108 px. The prompt is `<host>:<folder>> ` from the server pane and follows
+it; the command stays above its output, a click puts the caret in the line, and the keys typed
+ahead wait for the running command. The commands are `sftp`'s: `ls`, `cd`, `pwd`, `get`, `put`, `mget`, `mput`,
+`rm`, `rmdir`, `mkdir`, `rename`, `chmod`, `chown`, `chgrp`, `ln -s`, `lls`,
+`lcd`, `lpwd`, `lmkdir`, `clear`, `help` and `exit` (closes the tab), with `-l`
+and `-a` for the listings and `-r` for `get`, `put`, `mget`, `mput` and `rm`.
+Typed copies overwrite, join the tab's queue and print `<line>: <summary>` when
+done, then up to 20 skipped or failed names. A missing match is
+`<word>: nothing matches`, a folder without `-r` is `<name>: a folder, use -r`,
+an unknown word is `<word>: no such command · help lists them`. `rm` refuses
+`/`, `.`, `..` and the server pane's folder or any folder above it, however it
+is written: `<word>: you are in it`; a link is deleted, never followed, at any
+depth. `chmod`, `chown` and `chgrp` resolve a link and change its target;
+`rename` and `ln -s` act on the link itself. Tab completes a command or a name
+on the side the command uses for that word, quoting it and keeping a folder's
+quote open; several names give their common beginning or a list. Ctrl+Up goes
+to the pane last used, Ctrl+Down to the command line, F5 copies from either;
+Ctrl+C stops a running command at once, else drops the line, else stops the copies; Ctrl+Shift+V and
+Shift+Insert paste (Ctrl+V does nothing, as in a terminal tab), and a paste never runs. Right-click copies a selection or
+pastes, as in a terminal.
+
+**The vet's fixes:** every typed path keeps its root and is made absolute without resolving a
+link; options combine, an unknown one is refused, and a quoted word is never an option; the
+listings are sorted, `-l` has aligned details, a link to a folder lists the folder; `rm`, `rmdir`, `chmod`, `chown` and `chgrp` record a
+failed name and go on, `stopped` is printed once, and only the side a command changed is read
+again;
+completion keeps the typed folder, quotes the whole path and matches the server's case; the
+editor keeps the command above its output, hears Ctrl+C at once, keeps the keys typed ahead,
+never obeys a name from the server and filters a paste; the tab puts the keyboard in the server's
+pane and gives it back to the part that had it; marks survive the arrows, a click or another
+folder clears them, and a new folder starts fresh; a copy added as the queue ends is not lost, a
+part is removed on a late failure, and `put` over a file you may not write keeps its reason.
+
+**Round 2's fixes:** a copy's folder names from the server are checked before
+they are joined to a path here, a refused write ends its copy, a failure does
+not end the rest of its folder, `Stop` empties the queue, an F5 during a copy
+joins it, and closing the tab closes the channel off the UI thread. A selected
+link is resolved to its target's kind, size and time; a planted part link is
+removed as a link. A pane is the one in use only after a key or a click; Insert
+marks and moves down; a re-read keeps the selection, the keyboard row and the
+scroll; typing searches names as Windows does; a local listing asks for a link
+target only on a reparse point; the window's close question counts terminal
+tabs; a file tab closed while it reconnects disposes what it opened; F5 in the
+drive list says `a drive cannot be copied`.
+
 ## 8. Look
 
 DESIGNGUIDE.md is the design system: sections 1–5 its rules, colour, type,
@@ -1654,8 +1751,7 @@ same-user code can already read or replace those files. There is no code gate.
 
 ## 11. Next
 
-Nothing planned. Later, if asked: nested folders, SFTP as a second view,
-host certificates. The benchmark check after the connection options is in
+Nothing planned. Later, if asked: nested folders, host certificates. The benchmark check after the connection options is in
 `documentation/BENCHMARKS.md` (2026-11-22).
 
 A full-screen mode for RDP tabs, if asked: left out of the first RDP design

@@ -1,3 +1,132 @@
+diff --git a/src/Renci.SshNet/BaseClient.cs b/src/Renci.SshNet/BaseClient.cs
+index 243d83d..f86e40a 100644
+--- a/src/Renci.SshNet/BaseClient.cs
++++ b/src/Renci.SshNet/BaseClient.cs
+@@ -1,4 +1,4 @@
+-﻿#nullable enable
++#nullable enable
+ using System;
+ using System.Net.Sockets;
+ using System.Threading;
+@@ -21,6 +21,13 @@ public abstract class BaseClient : IBaseClient
+         /// </summary>
+         private readonly bool _ownsConnectionInfo;
+ 
++        /// <summary>
++        /// Holds value indicating whether the session is owned by this client. A
++        /// client created on another client's session (fkshh) does not own it and
++        /// leaves it open when it is disposed.
++        /// </summary>
++        private readonly bool _ownsSession = true;
++
+         private readonly ILogger _logger;
+         private readonly IServiceFactory _serviceFactory;
+         private readonly object _keepAliveLock = new object();
+@@ -196,6 +203,26 @@ private protected BaseClient(ConnectionInfo connectionInfo, bool ownsConnectionI
+             _keepAliveInterval = Timeout.InfiniteTimeSpan;
+         }
+ 
++        /// <summary>
++        /// Initializes a new instance of the <see cref="BaseClient"/> class on
++        /// another client's connected session (fkshh): the SFTP client that runs on
++        /// an open SSH connection. Disposing this client never disposes that session.
++        /// </summary>
++        /// <param name="other">The connected client whose session is borrowed.</param>
++        /// <exception cref="ArgumentNullException"><paramref name="other"/> is <see langword="null"/>.</exception>
++        private protected BaseClient(BaseClient other)
++        {
++            ArgumentNullException.ThrowIfNull(other);
++
++            _connectionInfo = other._connectionInfo;
++            _serviceFactory = other._serviceFactory;
++            _logger = (_connectionInfo.LoggerFactory ?? SshNetLoggingConfiguration.LoggerFactory).CreateLogger(GetType());
++            _ownsConnectionInfo = false;
++            _ownsSession = false;
++            _keepAliveInterval = Timeout.InfiniteTimeSpan;
++            Session = other.Session;
++        }
++
+         /// <summary>
+         /// Connects client to the server.
+         /// </summary>
+@@ -236,6 +263,11 @@ public void Connect()
+             var session = Session;
+             if (session is null || !session.IsConnected)
+             {
++                if (!_ownsSession)
++                {
++                    throw new SshConnectionException("Client not connected.");
++                }
++
+                 if (session is not null)
+                 {
+                     DisposeSession(session);
+@@ -253,8 +285,12 @@ public void Connect()
+             catch
+             {
+                 // Only dispose the session as Disconnect() would have side-effects (such as remove forwarded
+-                // ports in SshClient).
+-                DisposeSession();
++                // ports in SshClient). A borrowed session is not ours to dispose.
++                if (_ownsSession)
++                {
++                    DisposeSession();
++                }
++
+                 throw;
+             }
+ 
+@@ -305,6 +341,11 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
+             var session = Session;
+             if (session is null || !session.IsConnected)
+             {
++                if (!_ownsSession)
++                {
++                    throw new SshConnectionException("Client not connected.");
++                }
++
+                 if (session is not null)
+                 {
+                     DisposeSession(session);
+@@ -332,8 +373,12 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
+             catch
+             {
+                 // Only dispose the session as Disconnect() would have side-effects (such as remove forwarded
+-                // ports in SshClient).
+-                DisposeSession();
++                // ports in SshClient). A borrowed session is not ours to dispose.
++                if (_ownsSession)
++                {
++                    DisposeSession();
++                }
++
+                 throw;
+             }
+ 
+@@ -398,7 +443,10 @@ protected virtual void OnConnected()
+         /// </summary>
+         protected virtual void OnDisconnecting()
+         {
+-            Session?.OnDisconnecting();
++            if (_ownsSession)
++            {
++                Session?.OnDisconnecting();
++            }
+         }
+ 
+         /// <summary>
+@@ -608,7 +656,10 @@ private void DisposeSession()
+             if (session != null)
+             {
+                 Session = null;
+-                DisposeSession(session);
++                if (_ownsSession)
++                {
++                    DisposeSession(session);
++                }
+             }
+         }
+ 
 diff --git a/src/Renci.SshNet/ChannelLimits.cs b/src/Renci.SshNet/ChannelLimits.cs
 new file mode 100644
 index 0000000..c450b2a
@@ -1602,8 +1731,470 @@ index ac548b2..932ef7c 100644
          /// <summary>
          /// Creates a "forwarded-tcpip" SSH channel.
          /// </summary>
+diff --git a/src/Renci.SshNet/Sftp/SftpFileReader.cs b/src/Renci.SshNet/Sftp/SftpFileReader.cs
+index bdb309e..3c03789 100644
+--- a/src/Renci.SshNet/Sftp/SftpFileReader.cs
++++ b/src/Renci.SshNet/Sftp/SftpFileReader.cs
+@@ -1,4 +1,4 @@
+-﻿#nullable enable
++#nullable enable
+ using System;
+ using System.Collections.Generic;
+ using System.Diagnostics;
+@@ -16,11 +16,12 @@ private sealed class SftpFileReader : IDisposable
+         {
+             private readonly byte[] _handle;
+             private readonly ISftpSession _sftpSession;
+-            private readonly int _maxPendingReads;
+             private readonly ulong? _fileSize;
+             private readonly Dictionary<ulong, Request> _requests = [];
+             private readonly CancellationTokenSource _cts;
+ 
++            private int _maxPendingReads;
++
+             private uint _chunkSize;
+ 
+             private ulong _offset;
+@@ -56,6 +57,22 @@ public SftpFileReader(byte[] handle, ISftpSession sftpSession, int chunkSize, lo
+                 _cts = new CancellationTokenSource();
+             }
+ 
++            /// <summary>
++            /// Gets or sets the most reads this reader may have outstanding (fkshh).
++            /// At least 1.
++            /// </summary>
++            public int MaxPendingReads
++            {
++                get
++                {
++                    return _maxPendingReads;
++                }
++                set
++                {
++                    _maxPendingReads = Math.Max(1, value);
++                }
++            }
++
+             public async Task<ReadOnlyMemoryOwner> ReadAsync(CancellationToken cancellationToken)
+             {
+                 _exception?.Throw();
+diff --git a/src/Renci.SshNet/Sftp/SftpFileStream.cs b/src/Renci.SshNet/Sftp/SftpFileStream.cs
+index d8c0d12..05b8747 100644
+--- a/src/Renci.SshNet/Sftp/SftpFileStream.cs
++++ b/src/Renci.SshNet/Sftp/SftpFileStream.cs
+@@ -1,4 +1,4 @@
+-﻿#nullable enable
++#nullable enable
+ using System;
+ using System.ComponentModel;
+ using System.Diagnostics;
+@@ -18,13 +18,36 @@ namespace Renci.SshNet.Sftp
+     /// </summary>
+     public sealed partial class SftpFileStream : Stream
+     {
+-        private const int MaxPendingReads = 100;
++        private const int DefaultMaxReadAhead = 100;
+ 
+         private readonly ISftpSession _session;
+         private readonly FileAccess _access;
+         private readonly bool _canSeek;
+         private readonly int _readBufferSize;
+ 
++        private int _maxReadAhead = DefaultMaxReadAhead;
++
++        /// <summary>
++        /// Gets or sets the most reads this stream may have outstanding on the server
++        /// (fkshh). At least 1; 100 by default. It applies to the current reader and
++        /// to any later one.
++        /// </summary>
++        public int MaxReadAhead
++        {
++            get
++            {
++                return _maxReadAhead;
++            }
++            set
++            {
++                _maxReadAhead = Math.Max(1, value);
++                if (_sftpFileReader is { } reader)
++                {
++                    reader.MaxPendingReads = _maxReadAhead;
++                }
++            }
++        }
++
+         private SftpFileReader? _sftpFileReader;
+         private ReadOnlyMemoryOwner _readBuffer;
+         private System.Net.ArrayBuffer _writeBuffer;
+@@ -309,15 +332,15 @@ private static async Task<SftpFileStream> Open(
+                     // so we can let there be several in-flight requests from the get go.
+                     // This optimisation is mostly only beneficial to smaller files on higher latency connections.
+                     // The +2 is +1 for rounding up to cover the whole file, and +1 for the final request to receive EOF.
+-                    var initialPendingReads = (int)Math.Max(1, Math.Min(MaxPendingReads, 2 + (attributes.Size / readBufferSize)));
++                    var initialPendingReads = (int)Math.Max(1, Math.Min(DefaultMaxReadAhead, 2 + (attributes.Size / readBufferSize)));
+ 
+-                    initialReader = new(handle, session, readBufferSize, position, MaxPendingReads, (ulong)attributes.Size, initialPendingReads);
++                    initialReader = new(handle, session, readBufferSize, position, DefaultMaxReadAhead, (ulong)attributes.Size, initialPendingReads);
+                 }
+                 else if ((access & FileAccess.Read) == FileAccess.Read)
+                 {
+                     // The reader can use the size information to reduce in-flight requests near the expected EOF,
+                     // so pass it in here.
+-                    initialReader = new(handle, session, readBufferSize, position, MaxPendingReads, (ulong)attributes.Size);
++                    initialReader = new(handle, session, readBufferSize, position, DefaultMaxReadAhead, (ulong)attributes.Size);
+                 }
+             }
+             else
+@@ -421,7 +444,7 @@ private int Read(Span<byte> buffer)
+                 if (_sftpFileReader is null)
+                 {
+                     Flush();
+-                    _sftpFileReader = new(Handle, _session, _readBufferSize, _position, MaxPendingReads);
++                    _sftpFileReader = new(Handle, _session, _readBufferSize, _position, _maxReadAhead);
+                 }
+ 
+                 _readBuffer = _sftpFileReader.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+@@ -475,7 +498,7 @@ private async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ca
+                 {
+                     await FlushAsync(cancellationToken).ConfigureAwait(false);
+ 
+-                    _sftpFileReader = new(Handle, _session, _readBufferSize, _position, MaxPendingReads);
++                    _sftpFileReader = new(Handle, _session, _readBufferSize, _position, _maxReadAhead);
+                 }
+ 
+                 _readBuffer = await _sftpFileReader.ReadAsync(cancellationToken).ConfigureAwait(false);
+diff --git a/src/Renci.SshNet/SftpClient.cs b/src/Renci.SshNet/SftpClient.cs
+index 947139f..a4d23f0 100644
+--- a/src/Renci.SshNet/SftpClient.cs
++++ b/src/Renci.SshNet/SftpClient.cs
+@@ -1,4 +1,4 @@
+-﻿#nullable enable
++#nullable enable
+ using System;
+ using System.Buffers;
+ using System.Collections.Generic;
+@@ -113,6 +113,21 @@ public uint BufferSize
+             }
+         }
+ 
++        /// <summary>
++        /// Gets or sets a value indicating whether absolute paths are sent to the
++        /// server as they are instead of being resolved first (fkshh).
++        /// </summary>
++        /// <value>
++        /// The default value is <see langword="false"/>.
++        /// </value>
++        /// <remarks>
++        /// Resolving a path follows symbolic links, so deleting a link through its
++        /// resolved path deletes the file it points to. With this set, an absolute
++        /// path is used as given; a relative path is still resolved. The setting
++        /// stays with the client when it connects again.
++        /// </remarks>
++        public bool LiteralPaths { get; set; }
++
+         /// <summary>
+         /// Gets a value indicating whether this client is connected to the server and
+         /// the SFTP session is open.
+@@ -282,8 +297,74 @@ internal SftpClient(ConnectionInfo connectionInfo, bool ownsConnectionInfo, ISer
+             _bufferSize = 1024 * 32;
+         }
+ 
++        /// <summary>
++        /// Initializes a new instance of the <see cref="SftpClient"/> class on another
++        /// client's connected session (fkshh). Disposing it leaves that session open.
++        /// </summary>
++        /// <param name="client">The connected client whose session is borrowed.</param>
++        internal SftpClient(BaseClient client)
++            : base(client)
++        {
++            _operationTimeout = Timeout.Infinite;
++            _bufferSize = 1024 * 32;
++        }
++
+         #endregion Constructors
+ 
++        /// <summary>
++        /// Resolves a path on the server to an absolute folder path (fkshh).
++        /// </summary>
++        /// <param name="path">The path to resolve.</param>
++        /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
++        /// <returns>The absolute path.</returns>
++        /// <exception cref="ArgumentNullException"><paramref name="path"/> is <see langword="null"/>.</exception>
++        /// <exception cref="SshConnectionException">Client is not connected.</exception>
++        public Task<string> ResolvePathAsync(string path, CancellationToken cancellationToken)
++        {
++            CheckDisposed();
++            ArgumentNullException.ThrowIfNull(path);
++
++            var sftpSession = _sftpSession;
++            if (sftpSession is null)
++            {
++                throw new SshConnectionException("Client not connected.");
++            }
++
++            return sftpSession.GetCanonicalPathAsync(path, cancellationToken);
++        }
++
++        /// <summary>
++        /// The path to send to the server: as it is when it is absolute and
++        /// <see cref="LiteralPaths"/> is set, otherwise resolved (fkshh).
++        /// </summary>
++        private string FullPath(string path)
++        {
++            var sftpSession = _sftpSession;
++            if (sftpSession is null)
++            {
++                throw new SshConnectionException("Client not connected.");
++            }
++
++            return LiteralPaths && Path.IsPathRooted(path) ? path : sftpSession.GetCanonicalPath(path);
++        }
++
++        /// <summary>
++        /// The path to send to the server: as it is when it is absolute and
++        /// <see cref="LiteralPaths"/> is set, otherwise resolved (fkshh).
++        /// </summary>
++        private async Task<string> FullPathAsync(string path, CancellationToken cancellationToken)
++        {
++            var sftpSession = _sftpSession;
++            if (sftpSession is null)
++            {
++                throw new SshConnectionException("Client not connected.");
++            }
++
++            return LiteralPaths && Path.IsPathRooted(path)
++                ? path
++                : await sftpSession.GetCanonicalPathAsync(path, cancellationToken).ConfigureAwait(false);
++        }
++
+         /// <summary>
+         /// Changes remote directory to path.
+         /// </summary>
+@@ -370,7 +451,7 @@ public void CreateDirectory(string path)
+                 throw new SshConnectionException("Client not connected.");
+             }
+ 
+-            var fullPath = _sftpSession.GetCanonicalPath(path);
++            var fullPath = FullPath(path);
+ 
+             _sftpSession.RequestMkDir(fullPath);
+         }
+@@ -396,7 +477,7 @@ public async Task CreateDirectoryAsync(string path, CancellationToken cancellati
+                 throw new SshConnectionException("Client not connected.");
+             }
+ 
+-            var fullPath = await _sftpSession.GetCanonicalPathAsync(path, cancellationToken).ConfigureAwait(false);
++            var fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
+ 
+             await _sftpSession.RequestMkDirAsync(fullPath, cancellationToken).ConfigureAwait(false);
+         }
+@@ -421,7 +502,7 @@ public void DeleteDirectory(string path)
+                 throw new SshConnectionException("Client not connected.");
+             }
+ 
+-            var fullPath = _sftpSession.GetCanonicalPath(path);
++            var fullPath = FullPath(path);
+ 
+             _sftpSession.RequestRmDir(fullPath);
+         }
+@@ -439,7 +520,7 @@ public async Task DeleteDirectoryAsync(string path, CancellationToken cancellati
+ 
+             cancellationToken.ThrowIfCancellationRequested();
+ 
+-            var fullPath = await _sftpSession.GetCanonicalPathAsync(path, cancellationToken).ConfigureAwait(false);
++            var fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
+ 
+             await _sftpSession.RequestRmDirAsync(fullPath, cancellationToken).ConfigureAwait(false);
+         }
+@@ -464,7 +545,7 @@ public void DeleteFile(string path)
+                 throw new SshConnectionException("Client not connected.");
+             }
+ 
+-            var fullPath = _sftpSession.GetCanonicalPath(path);
++            var fullPath = FullPath(path);
+ 
+             _sftpSession.RequestRemove(fullPath);
+         }
+@@ -482,7 +563,7 @@ public async Task DeleteFileAsync(string path, CancellationToken cancellationTok
+ 
+             cancellationToken.ThrowIfCancellationRequested();
+ 
+-            var fullPath = await _sftpSession.GetCanonicalPathAsync(path, cancellationToken).ConfigureAwait(false);
++            var fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
+             await _sftpSession.RequestRemoveAsync(fullPath, cancellationToken).ConfigureAwait(false);
+         }
+ 
+@@ -523,9 +604,9 @@ public void RenameFile(string oldPath, string newPath, bool isPosix)
+                 throw new SshConnectionException("Client not connected.");
+             }
+ 
+-            var oldFullPath = _sftpSession.GetCanonicalPath(oldPath);
++            var oldFullPath = FullPath(oldPath);
+ 
+-            var newFullPath = _sftpSession.GetCanonicalPath(newPath);
++            var newFullPath = FullPath(newPath);
+ 
+             if (isPosix)
+             {
+@@ -562,8 +643,8 @@ public async Task RenameFileAsync(string oldPath, string newPath, CancellationTo
+ 
+             cancellationToken.ThrowIfCancellationRequested();
+ 
+-            var oldFullPath = await _sftpSession.GetCanonicalPathAsync(oldPath, cancellationToken).ConfigureAwait(false);
+-            var newFullPath = await _sftpSession.GetCanonicalPathAsync(newPath, cancellationToken).ConfigureAwait(false);
++            var oldFullPath = await FullPathAsync(oldPath, cancellationToken).ConfigureAwait(false);
++            var newFullPath = await FullPathAsync(newPath, cancellationToken).ConfigureAwait(false);
+             await _sftpSession.RequestRenameAsync(oldFullPath, newFullPath, cancellationToken).ConfigureAwait(false);
+         }
+ 
+@@ -588,9 +669,11 @@ public void SymbolicLink(string path, string linkPath)
+                 throw new SshConnectionException("Client not connected.");
+             }
+ 
+-            var fullPath = _sftpSession.GetCanonicalPath(path);
++            // fkshh: the target is kept as typed, relative or not, so a link can
++            // point at a path that does not exist (yet).
++            var fullPath = LiteralPaths ? path : FullPath(path);
+ 
+-            var linkFullPath = _sftpSession.GetCanonicalPath(linkPath);
++            var linkFullPath = FullPath(linkPath);
+ 
+             _sftpSession.RequestSymLink(fullPath, linkFullPath);
+         }
+@@ -643,7 +726,7 @@ public async IAsyncEnumerable<ISftpFile> ListDirectoryAsync(string path, [Enumer
+ 
+             cancellationToken.ThrowIfCancellationRequested();
+ 
+-            var fullPath = await _sftpSession.GetCanonicalPathAsync(path, cancellationToken).ConfigureAwait(false);
++            var fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
+ 
+             var handle = await _sftpSession.RequestOpenDirAsync(fullPath, cancellationToken).ConfigureAwait(false);
+             try
+@@ -746,7 +829,7 @@ public ISftpFile Get(string path)
+                 throw new SshConnectionException("Client not connected.");
+             }
+ 
+-            var fullPath = _sftpSession.GetCanonicalPath(path);
++            var fullPath = FullPath(path);
+ 
+             var attributes = _sftpSession.RequestLStat(fullPath);
+ 
+@@ -778,7 +861,7 @@ public async Task<ISftpFile> GetAsync(string path, CancellationToken cancellatio
+ 
+             cancellationToken.ThrowIfCancellationRequested();
+ 
+-            var fullPath = await _sftpSession.GetCanonicalPathAsync(path, cancellationToken).ConfigureAwait(false);
++            var fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
+ 
+             var attributes = await _sftpSession.RequestLStatAsync(fullPath, cancellationToken).ConfigureAwait(false);
+ 
+@@ -807,7 +890,7 @@ public bool Exists(string path)
+                 throw new SshConnectionException("Client not connected.");
+             }
+ 
+-            var fullPath = _sftpSession.GetCanonicalPath(path);
++            var fullPath = FullPath(path);
+ 
+             /*
+              * Using SSH_FXP_REALPATH is not an alternative as the SFTP specification has not always
+@@ -865,7 +948,7 @@ public async Task<bool> ExistsAsync(string path, CancellationToken cancellationT
+ 
+             cancellationToken.ThrowIfCancellationRequested();
+ 
+-            var fullPath = await _sftpSession.GetCanonicalPathAsync(path, cancellationToken).ConfigureAwait(false);
++            var fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
+ 
+             /*
+              * Using SSH_FXP_REALPATH is not an alternative as the SFTP specification has not always
+@@ -1355,7 +1438,7 @@ public SftpFileSystemInformation GetStatus(string path)
+                 throw new SshConnectionException("Client not connected.");
+             }
+ 
+-            var fullPath = _sftpSession.GetCanonicalPath(path);
++            var fullPath = FullPath(path);
+ 
+             return _sftpSession.RequestStatVfs(fullPath);
+         }
+@@ -1384,7 +1467,7 @@ public async Task<SftpFileSystemInformation> GetStatusAsync(string path, Cancell
+ 
+             cancellationToken.ThrowIfCancellationRequested();
+ 
+-            var fullPath = await _sftpSession.GetCanonicalPathAsync(path, cancellationToken).ConfigureAwait(false);
++            var fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
+             return await _sftpSession.RequestStatVfsAsync(fullPath, cancellationToken).ConfigureAwait(false);
+         }
+ 
+@@ -2043,7 +2126,7 @@ public SftpFileAttributes GetAttributes(string path)
+                 throw new SshConnectionException("Client not connected.");
+             }
+ 
+-            var fullPath = _sftpSession.GetCanonicalPath(path);
++            var fullPath = FullPath(path);
+ 
+             return _sftpSession.RequestLStat(fullPath);
+         }
+@@ -2070,7 +2153,7 @@ public async Task<SftpFileAttributes> GetAttributesAsync(string path, Cancellati
+                 throw new SshConnectionException("Client not connected.");
+             }
+ 
+-            var fullPath = await _sftpSession.GetCanonicalPathAsync(path, cancellationToken).ConfigureAwait(false);
++            var fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
+ 
+             return await _sftpSession.RequestLStatAsync(fullPath, cancellationToken).ConfigureAwait(false);
+         }
+@@ -2092,7 +2175,7 @@ public void SetAttributes(string path, SftpFileAttributes fileAttributes)
+                 throw new SshConnectionException("Client not connected.");
+             }
+ 
+-            var fullPath = _sftpSession.GetCanonicalPath(path);
++            var fullPath = FullPath(path);
+ 
+             _sftpSession.RequestSetStat(fullPath, fileAttributes);
+         }
+@@ -2292,7 +2375,7 @@ private List<ISftpFile> InternalListDirectory(string path, SftpListDirectoryAsyn
+                 throw new SshConnectionException("Client not connected.");
+             }
+ 
+-            var fullPath = _sftpSession.GetCanonicalPath(path);
++            var fullPath = FullPath(path);
+ 
+             var handle = _sftpSession.RequestOpenDir(fullPath);
+ 
+@@ -2359,7 +2442,7 @@ private async Task InternalDownloadFile(
+ 
+             if (isAsync)
+             {
+-                var fullPath = await _sftpSession.GetCanonicalPathAsync(path, cancellationToken).ConfigureAwait(false);
++                var fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
+ 
+                 sftpStream = await SftpFileStream.OpenAsync(
+                     _sftpSession,
+@@ -2372,7 +2455,7 @@ private async Task InternalDownloadFile(
+             }
+             else
+             {
+-                var fullPath = _sftpSession.GetCanonicalPath(path);
++                var fullPath = FullPath(path);
+ 
+                 sftpStream = SftpFileStream.Open(
+                     _sftpSession,
+@@ -2470,12 +2553,12 @@ private async Task InternalUploadFile(
+ 
+             if (isAsync)
+             {
+-                fullPath = await _sftpSession.GetCanonicalPathAsync(path, cancellationToken).ConfigureAwait(false);
++                fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
+                 handle = await _sftpSession.RequestOpenAsync(fullPath, flags, cancellationToken).ConfigureAwait(false);
+             }
+             else
+             {
+-                fullPath = _sftpSession.GetCanonicalPath(path);
++                fullPath = FullPath(path);
+                 handle = _sftpSession.RequestOpen(fullPath, flags);
+             }
+ 
 diff --git a/src/Renci.SshNet/SshClient.cs b/src/Renci.SshNet/SshClient.cs
-index 331ccaf..5f36c56 100644
+index 331ccaf..4f17cc1 100644
 --- a/src/Renci.SshNet/SshClient.cs
 +++ b/src/Renci.SshNet/SshClient.cs
 @@ -1,4 +1,4 @@
@@ -1620,7 +2211,7 @@ index 331ccaf..5f36c56 100644
  
  namespace Renci.SshNet
  {
-@@ -148,6 +149,87 @@ protected override void OnDisconnecting()
+@@ -148,6 +149,117 @@ protected override void OnDisconnecting()
              }
          }
  
@@ -1705,6 +2296,36 @@ index 331ccaf..5f36c56 100644
 +            };
 +        }
 +
++        /// <summary>
++        /// Opens an SFTP client on this client's connection (fkshh): it runs on the
++        /// session this client already has, and disposing it leaves that session open.
++        /// </summary>
++        /// <returns>The connected SFTP client.</returns>
++        /// <exception cref="SshConnectionException">The client is not connected.</exception>
++        /// <exception cref="SshException">The server refused the SFTP subsystem.</exception>
++        public SftpClient OpenSftpClient()
++        {
++            CheckDisposed();
++
++            var session = Session;
++            if (session is null || !session.IsConnected)
++            {
++                throw new SshConnectionException("Client not connected.");
++            }
++
++            var client = new SftpClient(this);
++            try
++            {
++                client.Connect();
++                return client;
++            }
++            catch
++            {
++                client.Dispose();
++                throw;
++            }
++        }
++
          /// <inheritdoc />
          public void AddForwardedPort(ForwardedPort port)
          {
@@ -1726,14 +2347,14 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/version.json b/version.json
-index 47fd8a1..a42c4ab 100644
+index 47fd8a1..97034ba 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.8",
++  "version": "2026.0.1-fkshh.10",
    "assemblyVersion": {
      "precision": "revision"
    },

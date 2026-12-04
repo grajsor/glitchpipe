@@ -14,7 +14,7 @@ namespace Ssh.Tests;
 /// without WSL.
 /// </summary>
 [TestClass]
-public sealed class LiveTests
+public sealed partial class LiveTests
 {
     private const string PasswordUser = "sshtest";
     private const string Passphrase = "fixture-passphrase";
