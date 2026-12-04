@@ -228,6 +228,29 @@ public sealed partial class LiveTests
                     long remoteChanged = long.Parse(RemoteRun($"stat -c %Y '{remote}/source/big.bin'").Trim(), System.Globalization.CultureInfo.InvariantCulture);
                     long gap = Math.Abs(remoteChanged - new DateTimeOffset(changed).ToUnixTimeSeconds());
                     Assert.IsTrue(gap <= 2, $"the server's changed time differs by {gap} s");
+
+                    // A copy whose size is unknown (a row with no size, 0) reports
+                    // seldom and never as finished early: progress is paced, so it
+                    // costs at most one report per 200 ms plus two.
+                    string unknownTarget = Path.Combine(_directory, "unknown-target");
+                    Directory.CreateDirectory(unknownTarget);
+                    var unknownQueue = new CopyQueue(new LocalFiles(), files);
+                    int reports = 0;
+                    unknownQueue.Progressed += _ => Interlocked.Increment(ref reports);
+                    var unknownWatch = Stopwatch.StartNew();
+                    CopyReport unknown = await RunCopyAsync(
+                        unknownQueue,
+                        [new CopyItem(CopyDirection.ToHere, $"{remote}/source", new FileEntry("big.bin", FileKind.File, 0, DateTime.UtcNow, false), unknownTarget)],
+                        TimeSpan.FromSeconds(120));
+                    unknownWatch.Stop();
+                    int allowed = (int)(unknownWatch.Elapsed.TotalMilliseconds / 200) + 2;
+                    string unknownCopy = Path.Combine(unknownTarget, "big.bin");
+                    Assert.AreEqual(1, unknown.Copied, "it is copied once");
+                    Assert.AreEqual(3 * 1024 * 1024, new FileInfo(unknownCopy).Length, "the whole 3 MB file is here");
+                    Assert.AreEqual(Sha(Path.Combine(source, "big.bin")), Sha(unknownCopy), "its bytes are the original's");
+                    Assert.IsTrue(
+                        Volatile.Read(ref reports) <= allowed,
+                        $"{Volatile.Read(ref reports)} reports in {unknownWatch.Elapsed.TotalMilliseconds:F0} ms: at most {allowed}");
                 }
             }
         }
@@ -2249,54 +2272,6 @@ public sealed partial class LiveTests
 
     [DllImport("ole32.dll")]
     private static extern void ReleaseStgMedium(ref STGMEDIUM medium);
-
-    /// <summary>
-    /// A copy whose size is unknown (a row with no size, 0) reports seldom and
-    /// never as finished early: progress is paced, so a 2 MB copy over a slow
-    /// relay costs at most one report per 200 ms plus two.
-    /// </summary>
-    [TestMethod]
-    public async Task A_copy_of_unknown_size_reports_at_most_its_pace()
-    {
-        RequireFixture();
-        string remote = $"/tmp/shh-unknown-{Guid.NewGuid():N}";
-        RemoteRun($"mkdir -p '{remote}/source' && head -c 2000000 /dev/zero > '{remote}/source/big.bin'");
-        string target = Path.Combine(_directory, "unknown-target");
-        Directory.CreateDirectory(target);
-        string[] hostKey = File.ReadAllText(Path.Combine(OutDirectory, "host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 2 * 1024 * 1024 };
-        string knownHosts = NewKnownHostsPath($"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
-        try
-        {
-            (Session session, _) = await OpenShellAsync(relay.Port, KeyAuth("client_ed25519"), knownHosts: knownHosts, host: "127.0.0.1");
-            await using (session)
-            {
-                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
-                await using (files)
-                {
-                    var queue = new CopyQueue(new LocalFiles(), files);
-                    int reports = 0;
-                    queue.Progressed += _ => Interlocked.Increment(ref reports);
-                    var watch = Stopwatch.StartNew();
-                    CopyReport report = await RunCopyAsync(
-                        queue,
-                        [new CopyItem(CopyDirection.ToHere, $"{remote}/source", new FileEntry("big.bin", FileKind.File, 0, DateTime.UtcNow, false), target)],
-                        TimeSpan.FromSeconds(120));
-                    watch.Stop();
-                    int allowed = (int)(watch.Elapsed.TotalMilliseconds / 200) + 2;
-                    Assert.AreEqual(1, report.Copied, "it is copied once");
-                    Assert.AreEqual(2000000, new FileInfo(Path.Combine(target, "big.bin")).Length, "the whole file is here");
-                    Assert.IsTrue(
-                        Volatile.Read(ref reports) <= allowed,
-                        $"{Volatile.Read(ref reports)} reports in {watch.Elapsed.TotalMilliseconds:F0} ms: at most {allowed}");
-                }
-            }
-        }
-        finally
-        {
-            RemoteRun($"rm -rf '{remote}'");
-        }
-    }
 
     private static async Task<CopyReport> RunCopyAsync(CopyQueue queue, IReadOnlyList<CopyItem> items, TimeSpan timeout) =>
         await queue.Add(items).WaitAsync(timeout);

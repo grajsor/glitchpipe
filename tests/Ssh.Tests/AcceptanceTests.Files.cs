@@ -502,16 +502,16 @@ public sealed partial class AcceptanceTests
 
             // 3. Closing the tab stops `rm`: the files stop going.
             await console.TypeAsync("rm -r big\r");
-            await AppDriver.WaitAsync(() => Gone(ssh, $"{remote}/big") >= 20, TimeSpan.FromSeconds(30), "the files going");
+            await AppDriver.WaitAsync(() => 20000 - Left(ssh, $"{remote}/big") >= 20, TimeSpan.FromSeconds(30), "the files going");
             AppDriver.Click(app.CloseTabButtons()[^1]);
             await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "one pill is left");
             Assert.IsFalse(app.IsShown("ConfirmText"), "no question: rm is not a copy");
             await page.TypeAsync("echo still-$((5+5))\r");
             await page.WaitForAsync("still-10", TimeSpan.FromSeconds(10));
             await Task.Delay(2000); // A negative window: rm has had time to go on if closing the tab did not stop it.
-            long first = Gone(ssh, $"{remote}/big");
+            long first = Left(ssh, $"{remote}/big");
             await Task.Delay(1000); // A negative window, the same check again.
-            long second = Gone(ssh, $"{remote}/big");
+            long second = Left(ssh, $"{remote}/big");
             Assert.IsGreaterThan(0, second, "some files were still there when the tab closed");
             Assert.AreEqual(first, second, "the rm stopped with the tab");
         }
@@ -530,9 +530,9 @@ public sealed partial class AcceptanceTests
         return watch.Elapsed;
     }
 
-    /// <summary>How many of the folder's 20,000 names are gone, counted on the server.</summary>
-    private static int Gone(SshClient ssh, string folder) =>
-        int.Parse(ssh.RunCommand($"test -d '{folder}' && ls -A '{folder}' | wc -l || echo 0").Execute().Trim(), System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>How many of the folder's 20,000 names are left, counted on the server.</summary>
+    private static int Left(SshClient ssh, string folder) =>
+        int.Parse(ssh.RunCommand($"ls -A '{folder}' 2>/dev/null | wc -l").Execute().Trim(), System.Globalization.CultureInfo.InvariantCulture);
 
     [TestMethod]
     public async Task The_file_panes_line_up()
@@ -1018,7 +1018,7 @@ public sealed partial class AcceptanceTests
                 TimeSpan.FromSeconds(10),
                 "the folder to pick from");
             RealInput.BringToForeground(window);
-            await RealInput.DragAsync(Row(app, "RemoteFiles", "a"), Center(app.Get("RemoteFiles")), window);
+            await RealInput.ClickAsync(Row(app, "RemoteFiles", "a"), window);
             await AppDriver.WaitAsync(() => SelectedCount(app, "RemoteFiles") == 1 && IsSelected(app, "RemoteFiles", "a"), Short, "a plain click picks a");
             RealInput.BringToForeground(window);
             await RealInput.ClickAsync(Row(app, "RemoteFiles", "c"), window, ctrl: true);
@@ -1027,8 +1027,9 @@ public sealed partial class AcceptanceTests
             Assert.IsFalse(IsSelected(app, "RemoteFiles", "b"), "b is not selected");
             RealInput.BringToForeground(window);
             await RealInput.ClickAsync(Row(app, "RemoteFiles", "e"), window, shift: true);
-            await AppDriver.WaitAsync(() => SelectedCount(app, "RemoteFiles") == 4, Short, "Shift+click takes c to e");
+            await AppDriver.WaitAsync(() => SelectedCount(app, "RemoteFiles") == 3, Short, "Shift+click takes c to e");
             Assert.IsTrue(IsSelected(app, "RemoteFiles", "c") && IsSelected(app, "RemoteFiles", "d") && IsSelected(app, "RemoteFiles", "e"), "exactly c, d and e are selected");
+            Assert.IsFalse(IsSelected(app, "RemoteFiles", "a"), "a is not selected");
             Assert.IsFalse(IsSelected(app, "RemoteFiles", "b"), "b is still out");
 
             app.SetValue("RemotePath", remote);
