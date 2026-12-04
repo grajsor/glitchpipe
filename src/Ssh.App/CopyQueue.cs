@@ -131,10 +131,10 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     /// <summary>Every waiting batch ends with <c>Stopped</c>; the queue is emptied.</summary>
     public void Stop()
     {
-        _stopped = true;
         List<Batch> waiting;
         lock (_gate)
         {
+            _stopped = true;
             waiting = [.. _queue];
             _queue.Clear();
         }
@@ -181,7 +181,6 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                 {
                     if (_queue.Count == 0)
                     {
-                        _running = false;
                         batch = null;
                     }
                     else
@@ -213,27 +212,36 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         {
             paceStop.Cancel();
             DropChannel();
+            bool again;
             CopyReport report;
             lock (_gate)
             {
+                again = _queue.Count > 0;
                 report = _totals.ToReport();
-                _totals = new RunTotals();
+                if (!again)
+                {
+                    _totals = new RunTotals();
+                    _running = false;
+                }
             }
 
-            lock (_gate)
+            if (again)
             {
-                _running = false;
-            }
-
-            _idle.TrySetResult();
-            if (_caller is { } caller)
-            {
-                // After every progress post, so the summary is the last word.
-                caller.Post(_ => Finished?.Invoke(report), null);
+                // A batch was added while the clean-up ran: it runs now, on the fresh channel.
+                _ = Task.Run(RunAsync);
             }
             else
             {
-                Finished?.Invoke(report);
+                _idle.TrySetResult();
+                if (_caller is { } caller)
+                {
+                    // After every progress post, so the summary is the last word.
+                    caller.Post(_ => Finished?.Invoke(report), null);
+                }
+                else
+                {
+                    Finished?.Invoke(report);
+                }
             }
         }
     }
@@ -515,17 +523,25 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             return;
         }
 
-        File.SetLastWriteTimeUtc(part, entry.Changed);
-        if (Directory.Exists(destination) || (!overwrite && File.Exists(destination)))
+        try
+        {
+            File.SetLastWriteTimeUtc(part, entry.Changed);
+            if (Directory.Exists(destination) || (!overwrite && File.Exists(destination)))
+            {
+                DeleteLocal(part);
+                batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
+                return;
+            }
+
+            File.Move(part, destination, overwrite);
+            batch.Written.Add(destination);
+            batch.Copied++;
+        }
+        catch
         {
             DeleteLocal(part);
-            batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
-            return;
+            throw;
         }
-
-        File.Move(part, destination, overwrite);
-        batch.Written.Add(destination);
-        batch.Copied++;
     }
 
     private async Task CopyLocalAsync(string localPath, FileEntry entry, string toFolder, string? toName, bool overwrite, Batch batch)
@@ -625,17 +641,25 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             return;
         }
 
-        Channel().SetLastWriteTimeUtc(part, entry.Changed);
-        if (await RemoteAttributesAsync(destination).ConfigureAwait(false) is not null)
+        try
+        {
+            Channel().SetLastWriteTimeUtc(part, entry.Changed);
+            if (await RemoteAttributesAsync(destination).ConfigureAwait(false) is not null)
+            {
+                await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+                batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
+                return;
+            }
+
+            Channel().RenameFile(part, destination);
+            batch.Written.Add(destination);
+            batch.Copied++;
+        }
+        catch
         {
             await DeleteRemoteFileAsync(part).ConfigureAwait(false);
-            batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
-            return;
+            throw;
         }
-
-        Channel().RenameFile(part, destination);
-        batch.Written.Add(destination);
-        batch.Copied++;
     }
 
     /// <summary>
@@ -652,7 +676,12 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
         catch (Exception ex)
         {
-            throw new IncompleteCopyException(ex);
+            if (Interlocked.Read(ref _confirmed) > 0)
+            {
+                throw new IncompleteCopyException(ex);
+            }
+
+            throw;
         }
 
         if (_stopped)

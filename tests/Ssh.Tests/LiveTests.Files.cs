@@ -1445,6 +1445,92 @@ public sealed partial class LiveTests
         public Task CloseAsync() => _queue.CloseAsync();
     }
 
+    [TestMethod]
+    public async Task Copies_added_one_after_another_all_arrive()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}'");
+        string local = Path.Combine(_directory, "local");
+        Directory.CreateDirectory(local);
+        for (int i = 0; i < 30; i++)
+        {
+            File.WriteAllText(Path.Combine(local, $"f{i}.txt"), i.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    for (int i = 0; i < 30; i++)
+                    {
+                        CopyReport report = await queue.Add(
+                            [new CopyItem(CopyDirection.ToServer, local, new FileEntry($"f{i}.txt", FileKind.File, 1, DateTime.UtcNow, false), remote)])
+                            .WaitAsync(TimeSpan.FromSeconds(30));
+                        Assert.AreEqual(1, report.Copied, $"f{i}: {report.Summary}");
+                    }
+
+                    int count = int.Parse(RemoteRun($"ls -A '{remote}' | wc -l").Trim(), System.Globalization.CultureInfo.InvariantCulture);
+                    Assert.AreEqual(30, count, "all 30 arrived");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_locked_file_leaves_no_part()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}' && printf old > '{remote}/up.txt' && chmod 444 '{remote}/up.txt'");
+        string local = Path.Combine(_directory, "local");
+        string target = Path.Combine(_directory, "target");
+        Directory.CreateDirectory(local);
+        Directory.CreateDirectory(target);
+        File.WriteAllText(Path.Combine(local, "up.txt"), "new");
+        File.WriteAllText(Path.Combine(target, "up.txt"), "old");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var queue = new CopyQueue(new LocalFiles(), files);
+                    using (var locked = new FileStream(Path.Combine(target, "up.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    {
+                        CopyReport here = await queue.Add(
+                            [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("up.txt", FileKind.File, 3, DateTime.UtcNow, false), target, Overwrite: true)])
+                            .WaitAsync(TimeSpan.FromSeconds(30));
+                        Assert.AreEqual(1, here.Failed.Count, here.Summary);
+                        Assert.AreEqual(0, Directory.GetFiles(target, "*.shh-part", SearchOption.AllDirectories).Length, "no part here");
+                    }
+
+                    CopyReport there = await queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, local, new FileEntry("up.txt", FileKind.File, 3, DateTime.UtcNow, false), remote, Overwrite: true)])
+                        .WaitAsync(TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, there.Failed.Count, there.Summary);
+                    StringAssert.Contains(there.Failed[0].Reason.ToLowerInvariant(), "denied", there.Summary);
+                    Assert.AreEqual("old", RemoteRun($"cat '{remote}/up.txt'").Trim(), "the file is unchanged");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"chmod 644 '{remote}/up.txt'; rm -rf '{remote}'");
+        }
+    }
+
     private static async Task<CopyReport> RunCopyAsync(CopyQueue queue, IReadOnlyList<CopyItem> items, TimeSpan timeout) =>
         await queue.Add(items).WaitAsync(timeout);
 
