@@ -1033,7 +1033,14 @@ public sealed partial class AcceptanceTests
                     .FirstOrDefault(w => w.Current.NativeWindowHandle != explorerHandle.ToInt32());
             }
 
-            Assert.IsNotNull(replace, "Explorer's replace question");
+            Assert.IsNotNull(
+                replace,
+                "Explorer's replace question; windows: " + string.Join(
+                    " | ",
+                    AutomationElement.RootElement
+                        .FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, (int)explorerPid))
+                        .Cast<AutomationElement>()
+                        .Select(w => $"{w.Current.ClassName}:{w.Current.Name}:{w.Current.NativeWindowHandle}")));
             SelectRow(app, "LocalFiles", "one.txt");
             Assert.IsTrue(IsSelected(app, "LocalFiles", "one.txt"), "shh answers while Explorer asks");
             ((WindowPattern)replace.GetCurrentPattern(WindowPattern.Pattern)).Close();
