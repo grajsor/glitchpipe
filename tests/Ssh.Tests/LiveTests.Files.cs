@@ -1939,7 +1939,7 @@ public sealed partial class LiveTests
     {
         RequireFixture();
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
-        RemoteRun($"mkdir -p '{remote}/pack' && printf a > '{remote}/a.txt' && printf in > '{remote}/pack/in.txt' && " +
+        RemoteRun($"mkdir -p '{remote}/pack' && mkdir -p '{remote}/pack/locked' && printf x > '{remote}/pack/locked/inside.txt' && chmod 000 '{remote}/pack/locked' && printf a > '{remote}/a.txt' && printf in > '{remote}/pack/in.txt' && " +
             $"printf IN > '{remote}/pack/IN.txt' && printf bad > '{remote}/pack/bad:name' && ln -s in.txt '{remote}/pack/link' && " +
             $"ln -s a.txt '{remote}/to-file' && ln -s pack '{remote}/to-folder' && head -c 20000000 /dev/zero > '{remote}/big.bin'");
         try
@@ -1984,7 +1984,7 @@ public sealed partial class LiveTests
                     Assert.AreEqual("big.bin", expanded[4], "the big file");
                     string skippedCase = expanded[2] == "pack\\in.txt" ? "pack\\IN.txt" : "pack\\in.txt";
                     IReadOnlyList<CopyProblem> skipped = drag.Skipped;
-                    Assert.AreEqual(4, skipped.Count, string.Join(" | ", skipped.Select(problem => $"{problem.Name}: {problem.Reason}")));
+                    Assert.AreEqual(5, skipped.Count, string.Join(" | ", skipped.Select(problem => $"{problem.Name}: {problem.Reason}")));
                     Assert.AreEqual("already there", skipped.Single(problem => problem.Name == skippedCase).Reason, "the case duplicate");
                     Assert.AreEqual(
                         "the name has a character Windows cannot hold",
@@ -1992,6 +1992,7 @@ public sealed partial class LiveTests
                         "the colon");
                     Assert.AreEqual("a link", skipped.Single(problem => problem.Name == "pack\\link").Reason, "the link inside");
                     Assert.AreEqual("a link to a folder", skipped.Single(problem => problem.Name == "to-folder").Reason, "the folder link");
+                    Assert.AreEqual("cannot be read", skipped.Single(problem => problem.Name == "pack\\locked").Reason, "the locked folder");
 
                     Assert.AreEqual(0x80, DescriptorEntry(drag, 0).Attributes, "a file's attributes");
                     Assert.AreEqual(a.Size, DescriptorEntry(drag, 0).Size, "a file's size");
@@ -2112,7 +2113,7 @@ public sealed partial class LiveTests
         }
         finally
         {
-            RemoteRun($"rm -rf '{remote}'");
+            RemoteRun($"chmod 700 '{remote}/pack/locked'; rm -rf '{remote}'");
         }
     }
 

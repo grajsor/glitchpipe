@@ -64,6 +64,9 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
     /// <summary>Between <c>StartOperation</c> and <c>EndOperation</c>.</summary>
     public bool IsReading => _reading;
 
+    /// <summary>True once the drag has ended (Explorer is done, or the tab stopped it).</summary>
+    internal bool HasEnded => Volatile.Read(ref _ended) != 0;
+
     /// <summary>What the list could not take, known after it was made.</summary>
     public IReadOnlyList<CopyProblem> Skipped
     {
@@ -355,10 +358,26 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
                 return;
 
             case FileKind.Folder:
-                items.Add(new DragItem(name, true, 0, entry.Changed, folderPath));
                 string childFolder = relativeFolder.Length == 0 ? entry.Name : relativeFolder + "\\" + entry.Name;
                 string childPath = _files.Join(folderPath, entry.Name);
-                foreach (FileEntry child in await _files.ListAsync(childPath).ConfigureAwait(false))
+                IReadOnlyList<FileEntry> children;
+                try
+                {
+                    children = await _files.ListAsync(childPath).ConfigureAwait(false);
+                }
+                catch (SftpPermissionDeniedException)
+                {
+                    Skip(name, "cannot be read");
+                    return;
+                }
+                catch (SftpPathNotFoundException)
+                {
+                    Skip(name, "cannot be read");
+                    return;
+                }
+
+                items.Add(new DragItem(name, true, 0, entry.Changed, folderPath));
+                foreach (FileEntry child in children)
                 {
                     await AddAsync(child, childFolder, childPath, items, seen).ConfigureAwait(false);
                 }
@@ -519,7 +538,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
 
         private int Fill(byte[] buffer, int count)
         {
-            if (!owner.Dropped || owner._stopped)
+            if (!owner.Dropped || owner._stopped || owner.HasEnded)
             {
                 throw new COMException("", unchecked((int)0x80030005));
             }
@@ -530,24 +549,45 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
                 {
                     (_stream, _size) = owner.OpenStream(item.Path);
                     owner.StartPace();
+                    if (_position > 0)
+                    {
+                        _stream.Seek(_position, SeekOrigin.Begin);
+                    }
                 }
 
-                int got = 0;
-                while (got < count && _position < _size)
+                try
                 {
-                    int want = (int)Math.Min(count - got, _size - _position);
-                    int read = _stream.Read(buffer, got, want);
-                    if (read <= 0)
+                    int got = 0;
+                    while (got < count && _position < _size)
                     {
-                        throw new COMException("", unchecked((int)0x8003001E));
+                        int want = (int)Math.Min(count - got, _size - _position);
+                        int read = _stream.Read(buffer, got, want);
+                        if (read <= 0)
+                        {
+                            throw new COMException("", unchecked((int)0x8003001E));
+                        }
+
+                        got += read;
+                        _position += read;
+                        _stream.MaxReadAhead = Math.Max(2, owner.PaceLimit / (32 * 1024));
                     }
 
-                    got += read;
-                    _position += read;
-                    _stream.MaxReadAhead = Math.Max(2, owner.PaceLimit / (32 * 1024));
-                }
+                    if (_position >= _size)
+                    {
+                        // The whole file has been read: close it now, so a large
+                        // folder never holds more than a few open at a time.
+                        _stream.Dispose();
+                        _stream = null;
+                    }
 
-                return got;
+                    return got;
+                }
+                catch
+                {
+                    _stream?.Dispose();
+                    _stream = null;
+                    throw;
+                }
             }
         }
     }
