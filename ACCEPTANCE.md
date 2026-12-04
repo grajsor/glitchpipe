@@ -39,8 +39,11 @@ clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). Tests marked
 **R** are in the release set (`TestCategory=Release`): a release runs these
 63 and nothing else, and every other acceptance test is nightly-only (the
-nightly runs all 269). A new test is nightly-only unless the plan says
-otherwise; see [TOOLING.md](TOOLING.md#ci).
+nightly runs all 269). The marks sit on 8 rows here because a row often lists
+behaviour several tests share; the exact 63 are those with the label —
+`dotnet test … --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`
+names them. A new test is nightly-only unless the plan says otherwise; see
+[TOOLING.md](TOOLING.md#ci).
 
 **RealInput** tests (`TestCategory=RealInput`) send the real mouse and
 keyboard on the build VM only, through `RealInput`; everywhere else they are
@@ -57,9 +60,9 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Item | Test |
 |---|---|
 | ed25519, ecdsa and rsa keys reach a shell; the status line shows `mlkem768x25519-sha256 · <cipher> · ssh-ed25519 SHA256:… · cols×rows` | `Host_key_prompt_and_every_key_type` |
-| The first connection asks in the terminal: `The authenticity of host '[127.0.0.1]:2222' can't be established.`, `ED25519 key fingerprint is SHA256:`, `Accept and save? (y/n):`; empty and `maybe` ask again; `n` → `host key for [127.0.0.1]:2222 was not trusted`, nothing appended; `yes` accepts and later connections and new tabs don't ask; one `[127.0.0.1]:2222` line | **R** same |
+| The first connection asks in the terminal: `The authenticity of host '[127.0.0.1]:2222' can't be established.`, `ED25519 key fingerprint is SHA256:`, `Accept and save? (y/n):`; empty and `maybe` ask again; `n` → `host key for [127.0.0.1]:2222 was not trusted`, nothing appended; `yes` accepts and later connections and new tabs don't ask; one `[127.0.0.1]:2222` line | same |
 | A changed key fails with both fingerprints and no prompt | **R** `Changed_key_and_legacy_server_fail_inline_without_a_prompt` |
-| A legacy-only server fails before auth: `no common key exchange: server offers only …` | **R** same |
+| A legacy-only server fails before auth: `no common key exchange: server offers only …` | same |
 | A new key type for a known host is announced in the terminal with today's text, an empty answer asks again, **n** declines, and nothing is appended | **R** `A_new_key_type_for_a_known_host_is_announced_with_no_as_default` |
 | Key types known_hosts holds are negotiated first; `@revoked` wins (including a tab-separated marker); hashed and wildcard lines match; two parallel first connects write one line | `LiveTests` (`A_tab_separated_revoked_key_fails_hard`), `KnownHostsTests` (`Parallel_appends_write_one_line`) |
 | Only allow-listed algorithms are offered; compression only when asked; user keys never sign with SHA-1 | `AllowListTests`, `LiveTests.An_rsa_key_never_offers_sha1` |
@@ -345,7 +348,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | vim gets `Esc`; less on 200 000 lines; htop and tmux; `Ctrl+C` interrupts; a multi-line paste (paste box) is bracketed; emoji and CJK take two cells; resize reaches `stty size`; `exit` leaves the scrollback readable | **R** `Programs_keys_paste_and_wide_characters` |
 | 50 MB stays responsive; nothing is dropped; endless output does not grow memory and `Ctrl+C` lands at once | **R** `A_flood_stays_bounded_and_ctrl_c_is_prompt` |
 | Input is bounded at 8 MiB: a server that stops reading returns promptly, refuses new writes, raises the full message once, and private bytes grow by under 32 MiB | `LiveTests.A_server_that_stops_reading_bounds_the_input`, `InputBacklogTests` |
-| Five tabs with `top`; a hidden tab keeps receiving output; vim survives switching; the server going away closes every tab readably; closing the window asks once with the count | **R** `Five_tabs_and_a_server_going_away` |
+| Five tabs with `top`; a hidden tab keeps receiving output; vim survives switching; the server going away closes every tab readably; closing the window asks once with the count | `Five_tabs_and_a_server_going_away` |
 | Double-click copies the word; a program that takes the mouse gets SGR reports | **R** `Double_click_and_shift_gestures_copy_the_selection` |
 | Copy and paste as SecureCRT: `Shift`+click, `Shift`+double-click and `Shift`+drag copy at once, split at the default delimiters (a quick double-click, its release already queued, does not swallow the next drag's release); a right press on the marked text copies it and clears the marker without pasting, a plain right-click pastes by default and not with the setting off, and `Shift`+right-click always pastes once nothing is selected; a multi-line paste opens the paste box, edited text is sent bracketed, Cancel sends nothing; the three settings are saved and apply at once (a space-only delimiter, plain right-click paste after the selection is cleared, multi-line sent straight) | `Copy_and_paste_work_like_securecrt` |
 | `Ctrl+Shift+V` with two lines opens the paste box with the keyboard: its window has the focus, `Paste` is pre-selected, Enter pastes once, and in the text Enter adds a line while `Ctrl+Enter` pastes the edited text | `The_paste_box_takes_the_keyboard` |

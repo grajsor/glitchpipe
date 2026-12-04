@@ -100,7 +100,11 @@ resolve() {
     out skip "$skip"; out id "$id"; out sha "$sha"
     # The publish step, a later process, needs the same choice: a YYMMDD.N tag
     # as the ref is a release, and its gate ran the release tests only.
-    if [ -n "${GITHUB_ENV:-}" ]; then echo "GATE_RELEASE=$version" >> "$GITHUB_ENV"; fi
+    if [ -n "${GITHUB_ENV:-}" ]; then
+        release=false
+        [ -n "$version" ] && release=true
+        echo "GATE_RELEASE=$release" >> "$GITHUB_ENV"
+    fi
 }
 
 start() {

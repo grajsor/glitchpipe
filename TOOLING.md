@@ -814,6 +814,12 @@ the release set only; the release's own text says
 `.\build.ps1 -Version <tag> -Release` does the same from any machine
 ([Publish](#publish)).
 
+**After changing `ci/runner/*.sh`, reinstall them on the runner**
+(`ci/runner/install.sh`): the workflow runs the installed copy, not the
+repository's. A stale copy whose examples still exclude the old category gives
+a focused run no test at all (that category no longer exists), and it prints
+the old gate text on a release.
+
 **How a run works.** The runner `CI` (repo-scoped, label `build-vm`, one job
 at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
 `/usr/local/lib/shh-ci/gate.sh` (from `ci/runner/gate.sh`):

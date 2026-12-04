@@ -3564,6 +3564,7 @@ public sealed partial class AcceptanceTests
         await Task.Delay(3000); // negative window: a cancelled connect never comes back
         Assert.IsFalse(app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), "no connection after Cancel");
     }
+
     [TestCategory("Release")]
     [TestMethod]
     public async Task An_ended_tab_keeps_its_terminal_and_offers_reconnect()
@@ -10056,6 +10057,7 @@ public sealed partial class AcceptanceTests
             await acceptLoop;
         }
     }
+
     [TestCategory("Release")]
     [TestMethod]
     public async Task Rdp_opens_a_saved_session_and_fits_the_tab()
