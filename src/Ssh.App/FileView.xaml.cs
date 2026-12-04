@@ -165,6 +165,12 @@ public partial class FileView : UserControl, IAppTab
     {
         FilePane from = _activePane;
         FilePane to = ReferenceEquals(from, LocalPane) ? RemotePane : LocalPane;
+        if (from.Side is LocalFiles && from.Folder.Length == 0)
+        {
+            ShowStatus("a drive cannot be copied", "Warn");
+            return;
+        }
+
         if (to.Side is LocalFiles && to.Folder.Length == 0)
         {
             ShowStatus("the drives cannot take a copy", "Warn");
@@ -311,6 +317,16 @@ public partial class FileView : UserControl, IAppTab
             string folder = RemotePane.Folder;
             string? refusal = null;
             RemoteFiles? files = await Task.Run(() => Terminal.OpenFiles(out refusal));
+            if (_disposed)
+            {
+                if (files is not null)
+                {
+                    await files.DisposeAsync().ConfigureAwait(true);
+                }
+
+                return;
+            }
+
             if (files is null)
             {
                 // The terminal is back but the server will not give files again:
@@ -336,7 +352,6 @@ public partial class FileView : UserControl, IAppTab
             });
             RemotePane.Init(files, local: false, "Remote");
             await RemotePane.GoAsync(folder).ConfigureAwait(true);
-            ActivatePane(RemotePane);
             UpdateStatus();
         }
         finally
@@ -354,7 +369,6 @@ public partial class FileView : UserControl, IAppTab
 
     private void OnPaneChanged(FilePane pane)
     {
-        ActivatePane(pane);
         UpdateStatus();
     }
 

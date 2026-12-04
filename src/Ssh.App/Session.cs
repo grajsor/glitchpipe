@@ -1078,13 +1078,15 @@ public sealed partial class Session : IAsyncDisposable
     }
 
     private static string DescribeFilesRefusal(Exception ex) =>
-        ex is SshException ssh &&
-            (ssh.Message.Contains("Subsystem", StringComparison.Ordinal) ||
-             ssh.Message.Contains("Channel was closed", StringComparison.Ordinal))
-            ? "the server does not offer file transfer (SFTP)"
-            : ex is SshException
-                ? "the server allows no more channels on this connection"
-                : "the connection is gone";
+        ex is SshConnectionException
+            ? "the connection is gone"
+            : ex is SshException ssh &&
+                (ssh.Message.Contains("Subsystem", StringComparison.Ordinal) ||
+                 ssh.Message.Contains("Channel was closed", StringComparison.Ordinal))
+                ? "the server does not offer file transfer (SFTP)"
+                : ex is SshException
+                    ? "the server allows no more channels on this connection"
+                    : "the connection is gone";
 
     /// <summary>The last session on a connection: the client, the jump host and the keys go with it.</summary>
     private static void DisposeConnection(

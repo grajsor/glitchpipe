@@ -23,7 +23,8 @@
                      Grid.Row="1"
                      Margin="8,0,8,4"
                      Style="{StaticResource BarField}"
-                     KeyDown="PathField_KeyDown" />
+                     KeyDown="PathField_KeyDown"
+                     PreviewMouseDown="PathField_PreviewMouseDown" />
 
             <ListView x:Name="List"
                       Grid.Row="2"
@@ -32,9 +33,12 @@
                       BorderThickness="0"
                       SelectionMode="Extended"
                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                      TextSearch.TextPath="Entry.Name"
                       SelectionChanged="List_SelectionChanged"
                       MouseDoubleClick="List_MouseDoubleClick"
+                      PreviewGotKeyboardFocus="List_PreviewGotKeyboardFocus"
                       PreviewKeyDown="List_PreviewKeyDown"
+                      PreviewMouseDown="List_PreviewMouseDown"
                       SizeChanged="List_SizeChanged">
                 <ListView.ItemContainerStyle>
                     <Style TargetType="ListViewItem" BasedOn="{StaticResource FileRow}">

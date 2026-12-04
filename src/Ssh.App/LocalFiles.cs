@@ -65,7 +65,8 @@ public sealed class LocalFiles : IFileSide
         foreach (FileSystemInfo info in new DirectoryInfo(folder).EnumerateFileSystemInfos())
         {
             FileAttributes attributes = info.Attributes;
-            FileKind kind = info.LinkTarget is not null
+            bool reparse = (attributes & FileAttributes.ReparsePoint) != 0;
+            FileKind kind = reparse && info.LinkTarget is not null
                 ? FileKind.Link
                 : (attributes & FileAttributes.Directory) != 0 ? FileKind.Folder : FileKind.File;
             long size = kind == FileKind.File && info is FileInfo file ? file.Length : 0;

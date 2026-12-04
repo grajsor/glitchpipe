@@ -13,10 +13,14 @@ namespace Ssh.App;
 public partial class FilePane : UserControl
 {
     private readonly ObservableCollection<FileRow> _rows = [];
+    private readonly HashSet<FileRow> _marked = [];
     private FileSort _sort = FileSort.Name;
     private bool _descending;
     private int _generation;
     private string? _selectAfter;
+    private FileRow? _cursor;
+    private bool _syncing;
+    private bool _focusing;
 
     public FilePane()
     {
@@ -89,10 +93,25 @@ public partial class FilePane : UserControl
     /// <summary>Selects the rows with these names, keeping the receiving pane's selection after a copy.</summary>
     public void Select(IReadOnlyList<string> names)
     {
-        List.SelectedItems.Clear();
-        foreach (FileRow row in _rows.Where(row => !row.IsUp && names.Contains(row.Entry.Name, StringComparer.OrdinalIgnoreCase)))
+        _syncing = true;
+        try
         {
-            List.SelectedItems.Add(row);
+            List.SelectedItems.Clear();
+            _marked.Clear();
+            foreach (FileRow row in _rows.Where(row => !row.IsUp && names.Contains(row.Entry.Name, StringComparer.OrdinalIgnoreCase)))
+            {
+                List.SelectedItems.Add(row);
+                _marked.Add(row);
+            }
+        }
+        finally
+        {
+            _syncing = false;
+        }
+
+        if (List.SelectedItem is FileRow selected)
+        {
+            _cursor = selected;
         }
     }
 
@@ -109,34 +128,147 @@ public partial class FilePane : UserControl
 
     private void Build(IReadOnlyList<FileEntry> entries)
     {
-        List.SelectedItems.Clear();
-        _rows.Clear();
-        if (Side.Parent(Folder) is not null)
+        bool hadFocus = List.IsKeyboardFocusWithin;
+        bool navigated = _selectAfter is not null;
+        string? cursorName = _cursor is null ? null : _cursor.IsUp ? ".." : _cursor.Entry.Name;
+        string[] selected = List.SelectedItems.OfType<FileRow>().Select(row => row.Entry.Name).ToArray();
+        string[] marked = _marked.Select(row => row.Entry.Name).ToArray();
+        ScrollViewer? scroller = FindScroller(List);
+        double offset = scroller?.VerticalOffset ?? 0;
+
+        _syncing = true;
+        try
         {
-            _rows.Add(new FileRow(new FileEntry("..", FileKind.Folder, 0, DateTime.MinValue, false), up: true, local: Side is LocalFiles));
+            List.SelectedItems.Clear();
+            _rows.Clear();
+            _marked.Clear();
+            if (Side.Parent(Folder) is not null)
+            {
+                _rows.Add(new FileRow(new FileEntry("..", FileKind.Folder, 0, DateTime.MinValue, false), up: true, local: Side is LocalFiles));
+            }
+
+            foreach (FileEntry entry in FileEntry.Sorted(entries, _sort, _descending))
+            {
+                _rows.Add(new FileRow(entry, up: false, local: Side is LocalFiles));
+            }
+
+            if (_selectAfter is { } afterName)
+            {
+                _selectAfter = null;
+                FileRow? after = _rows.FirstOrDefault(row => !row.IsUp && string.Equals(row.Entry.Name, afterName, StringComparison.OrdinalIgnoreCase));
+                if (after is not null)
+                {
+                    List.SelectedItems.Add(after);
+                    _cursor = after;
+                }
+            }
+
+            if (_cursor is null || !_rows.Contains(_cursor))
+            {
+                _cursor = cursorName is null
+                    ? null
+                    : _rows.FirstOrDefault(row => row.IsUp
+                        ? cursorName == ".."
+                        : string.Equals(row.Entry.Name, cursorName, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (!navigated)
+            {
+                foreach (FileRow row in _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name, StringComparer.OrdinalIgnoreCase)))
+                {
+                    if (!List.SelectedItems.Contains(row))
+                    {
+                        List.SelectedItems.Add(row);
+                    }
+                }
+            }
+
+            foreach (FileRow row in _rows.Where(row => !row.IsUp && marked.Contains(row.Entry.Name, StringComparer.OrdinalIgnoreCase)))
+            {
+                _marked.Add(row);
+            }
+
+            _cursor ??= _rows.FirstOrDefault();
+        }
+        finally
+        {
+            _syncing = false;
         }
 
-        foreach (FileEntry entry in FileEntry.Sorted(entries, _sort, _descending))
+        List.UpdateLayout();
+        if (scroller is not null)
         {
-            _rows.Add(new FileRow(entry, up: false, local: Side is LocalFiles));
+            scroller.ScrollToVerticalOffset(offset);
         }
 
-        FileRow? select = _selectAfter is { } name
-            ? _rows.FirstOrDefault(row => !row.IsUp && string.Equals(row.Entry.Name, name, StringComparison.OrdinalIgnoreCase))
-            : null;
-        _selectAfter = null;
-        if (select is not null)
+        if (hadFocus && _cursor is not null)
         {
-            List.SelectedItem = select;
-            List.ScrollIntoView(select);
-        }
-        else if (_rows.Count > 0)
-        {
-            List.SelectedIndex = 0;
+            FocusCursor();
         }
 
         UpdateNameWidth();
         SelectionChanged?.Invoke(this);
+    }
+
+    /// <summary>Moves the keyboard to the cursor's row without changing the selection.</summary>
+    private void FocusCursor()
+    {
+        if (_cursor is null)
+        {
+            return;
+        }
+
+        List.ScrollIntoView(_cursor);
+        List.UpdateLayout();
+        if (List.ItemContainerGenerator.ContainerFromItem(_cursor) is not ListViewItem item)
+        {
+            return;
+        }
+
+        // Focusing a row selects it and clears the marks; put the marks back.
+        string[] selected = List.SelectedItems.OfType<FileRow>().Select(row => row.Entry.Name).ToArray();
+        _focusing = true;
+        try
+        {
+            item.Focus();
+        }
+        finally
+        {
+            _focusing = false;
+        }
+
+        _syncing = true;
+        try
+        {
+            List.SelectedItems.Clear();
+            foreach (FileRow row in _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name, StringComparer.OrdinalIgnoreCase)))
+            {
+                List.SelectedItems.Add(row);
+            }
+        }
+        finally
+        {
+            _syncing = false;
+        }
+    }
+
+    private static ScrollViewer? FindScroller(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, i);
+            if (child is ScrollViewer scroller)
+            {
+                return scroller;
+            }
+
+            if (FindScroller(child) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     private void UpdateNameWidth()
@@ -163,22 +295,25 @@ public partial class FilePane : UserControl
                 ToggleAndDown();
                 return;
         }
+    }
 
-        if (Keyboard.Modifiers == ModifierKeys.None && e.Key is >= Key.A and <= Key.Z or >= Key.D0 and <= Key.D9)
+    private void List_PreviewGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (_syncing || _focusing)
         {
-            string typed = e.Key is >= Key.D0 and <= Key.D9
-                ? ((char)('0' + (e.Key - Key.D0))).ToString()
-                : e.Key.ToString();
-            FileRow? row = _rows.FirstOrDefault(candidate => !candidate.IsUp &&
-                candidate.Entry.Name.StartsWith(typed, StringComparison.OrdinalIgnoreCase));
-            if (row is not null)
-            {
-                List.SelectedItem = row;
-                List.ScrollIntoView(row);
-                e.Handled = true;
-            }
+            return;
+        }
+
+        if (e.NewFocus is ListViewItem { DataContext: FileRow row })
+        {
+            _cursor = row;
+            Activated?.Invoke(this);
         }
     }
+
+    private void List_PreviewMouseDown(object sender, MouseButtonEventArgs e) => Activated?.Invoke(this);
+
+    private void PathField_PreviewMouseDown(object sender, MouseButtonEventArgs e) => Activated?.Invoke(this);
 
     private async Task OpenSelectedAsync()
     {
@@ -205,31 +340,48 @@ public partial class FilePane : UserControl
 
     private void ToggleAndDown()
     {
-        if (List.SelectedItem is not FileRow row)
+        if (_cursor is null)
         {
             return;
         }
 
-        int index = _rows.IndexOf(row);
-        if (List.SelectedItems.Contains(row))
+        _syncing = true;
+        try
         {
-            List.SelectedItems.Remove(row);
+            if (_marked.Remove(_cursor))
+            {
+                List.SelectedItems.Remove(_cursor);
+            }
+            else
+            {
+                _marked.Add(_cursor);
+                if (!List.SelectedItems.Contains(_cursor))
+                {
+                    List.SelectedItems.Add(_cursor);
+                }
+            }
+
+            int index = _rows.IndexOf(_cursor);
+            if (index + 1 < _rows.Count)
+            {
+                _cursor = _rows[index + 1];
+            }
         }
-        else
+        finally
         {
-            List.SelectedItems.Add(row);
+            _syncing = false;
         }
 
-        if (index + 1 < _rows.Count)
-        {
-            List.SelectedItem = _rows[index + 1];
-            List.ScrollIntoView(_rows[index + 1]);
-        }
+        FocusCursor();
     }
 
     private void List_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        Activated?.Invoke(this);
+        if (!_syncing && List.SelectedItem is FileRow row)
+        {
+            _cursor = row;
+        }
+
         SelectionChanged?.Invoke(this);
     }
 
@@ -263,6 +415,7 @@ public partial class FilePane : UserControl
 
     private async void PathField_KeyDown(object sender, KeyEventArgs e)
     {
+        Activated?.Invoke(this);
         if (e.Key == Key.Escape)
         {
             PathField.Text = Folder;

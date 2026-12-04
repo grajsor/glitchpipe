@@ -1975,7 +1975,7 @@ public partial class MainWindow : Window
 
         _forwardsCard?.Close();
         _pendingView?.HideForm();
-        int connected = Tabs.Count(tab => tab.CloseQuestion is not null);
+        int connected = Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null);
         int copies = TabInfos.Select(info => info.View).OfType<FileView>().Count(view => view.IsCopying);
         (string Text, string Action)? close = CloseQuestions.ForWindow(connected, copies);
         if (close is { } question && !_closeConfirmed)
