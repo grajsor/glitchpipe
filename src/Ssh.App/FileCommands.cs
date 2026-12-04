@@ -1,0 +1,1268 @@
+using System.Globalization;
+using System.IO;
+using Renci.SshNet;
+using Renci.SshNet.Common;
+using Renci.SshNet.Sftp;
+
+namespace Ssh.App;
+
+/// <summary>What the command line needs from the file tab; a plain object in the tests.</summary>
+public interface IFileDesk
+{
+    LocalFiles Here { get; }
+
+    RemoteFiles Server { get; }
+
+    /// <summary>Always the pane's own folder, never a copy of it.</summary>
+    string HereFolder { get; }
+
+    string ServerFolder { get; }
+
+    /// <summary>Why it could not, or null.</summary>
+    Task<string?> GoHereAsync(string folder);
+
+    Task<string?> GoServerAsync(string folder);
+
+    Task<CopyReport> CopyAsync(IReadOnlyList<CopyItem> items);
+
+    Task ChangedAsync(bool server);
+
+    void Print(string text);
+
+    void Clear();
+
+    void CloseTab();
+}
+
+/// <summary>What Tab offers: the range to replace, the text, and the choices when several fit.</summary>
+public sealed record Completion(int Start, int Length, string Text, IReadOnlyList<string> Choices);
+
+/// <summary>The file browser's command line (PLAN.md 7.1): <c>sftp</c>'s commands.</summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1031:Do not catch general exception types",
+    Justification = "RunAsync never throws: a failed command prints its reason.")]
+public sealed class FileCommands(IFileDesk desk)
+{
+    private static readonly string[] CommandNames =
+    [
+        "cd", "chgrp", "chmod", "chown", "clear", "exit", "get", "help", "lcd", "lls", "lmkdir",
+        "ln", "lpwd", "ls", "mkdir", "mget", "mput", "pwd", "put", "rename", "rm", "rmdir",
+    ];
+
+    public async Task RunAsync(string line, int columns, CancellationToken stop)
+    {
+        IReadOnlyList<FileWord> words = FileWords.Split(line);
+        if (words.Count == 0)
+        {
+            return;
+        }
+
+        string command = words[0].Text;
+        FileWord[] args = [.. words.Skip(1)];
+        try
+        {
+            switch (command)
+            {
+                case "ls":
+                    await ListAsync(server: true, args, columns, showHidden: false, stop).ConfigureAwait(false);
+                    break;
+                case "lls":
+                    await ListAsync(server: false, args, columns, showHidden: true, stop).ConfigureAwait(false);
+                    break;
+                case "cd":
+                    await ChangeFolderAsync(server: true, args).ConfigureAwait(false);
+                    break;
+                case "lcd":
+                    await ChangeFolderAsync(server: false, args).ConfigureAwait(false);
+                    break;
+                case "pwd":
+                    desk.Print(desk.ServerFolder);
+                    break;
+                case "lpwd":
+                    desk.Print(desk.HereFolder);
+                    break;
+                case "get":
+                    await GetAsync(args, stop).ConfigureAwait(false);
+                    break;
+                case "put":
+                    await PutAsync(args, stop).ConfigureAwait(false);
+                    break;
+                case "mget":
+                    await MultiCopyAsync(server: true, args, stop).ConfigureAwait(false);
+                    break;
+                case "mput":
+                    await MultiCopyAsync(server: false, args, stop).ConfigureAwait(false);
+                    break;
+                case "rm":
+                    await RemoveAsync(args, stop).ConfigureAwait(false);
+                    break;
+                case "rmdir":
+                    await RemoveFolderAsync(args, stop).ConfigureAwait(false);
+                    break;
+                case "mkdir":
+                    await MakeFolderAsync(server: true, args, stop).ConfigureAwait(false);
+                    break;
+                case "lmkdir":
+                    await MakeFolderAsync(server: false, args, stop).ConfigureAwait(false);
+                    break;
+                case "rename":
+                    await RenameAsync(args, stop).ConfigureAwait(false);
+                    break;
+                case "chmod":
+                    await ChangeModeAsync(args, stop).ConfigureAwait(false);
+                    break;
+                case "chown":
+                    await ChangeOwnerAsync(group: false, args, stop).ConfigureAwait(false);
+                    break;
+                case "chgrp":
+                    await ChangeOwnerAsync(group: true, args, stop).ConfigureAwait(false);
+                    break;
+                case "ln":
+                    await LinkAsync(args, stop).ConfigureAwait(false);
+                    break;
+                case "clear":
+                    desk.Clear();
+                    break;
+                case "help" or "?":
+                    PrintHelp();
+                    break;
+                case "exit" or "quit" or "bye":
+                    desk.CloseTab();
+                    break;
+                default:
+                    desk.Print($"{command}: no such command · help lists them");
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            desk.Print(IsGone(ex) ? "connection lost" : OneLine(ex.Message));
+        }
+    }
+
+    public async Task<Completion?> CompleteAsync(string line, int cursor)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        List<FileWord> words = [.. FileWords.Split(line)];
+        FileWord? word = null;
+        foreach (FileWord candidate in words)
+        {
+            int end = candidate.Start + (candidate.Quoted ? candidate.Text.Length + 2 : candidate.Text.Length);
+            if (candidate.Start <= cursor && cursor <= end)
+            {
+                word = candidate;
+                break;
+            }
+
+            if (candidate.Start > cursor)
+            {
+                break;
+            }
+        }
+
+        int index = word is null ? words.Count : words.IndexOf(word);
+        string prefix = word is null
+            ? string.Empty
+            : line[word.Start..cursor].TrimStart('"', '\'');
+        int replaceStart = word is not null && word.Quoted ? word.Start : cursor - prefix.Length;
+
+        if (index == 0)
+        {
+            return CompleteCommands(prefix, replaceStart, cursor);
+        }
+
+        string command = words[0].Text;
+        (bool server, int? expected) = SideFor(command, index - 1);
+        if (expected is null)
+        {
+            return null;
+        }
+
+        string folder;
+        try
+        {
+            folder = server
+                ? await desk.Server.ResolveAsync(PathFolder(prefix, server: true), desk.ServerFolder).ConfigureAwait(false)
+                : await desk.Here.ResolveAsync(PathFolder(prefix, server: false), desk.HereFolder).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is SshException or IOException or InvalidOperationException or ArgumentException)
+        {
+            return null;
+        }
+
+        string part = PathName(prefix, server);
+        IReadOnlyList<string> names = server
+            ? await RemoteNamesAsync(folder).ConfigureAwait(false)
+            : (await desk.Here.ListAsync(folder).ConfigureAwait(false)).Select(entry => entry.Name).ToList();
+        var matches = names
+            .Where(name => name.StartsWith(part, StringComparison.OrdinalIgnoreCase))
+            .Where(name => FileWords.Quote(name) is not null)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (matches.Count == 0)
+        {
+            return null;
+        }
+
+        if (matches.Count == 1)
+        {
+            bool isFolder = server
+                ? await IsRemoteFolderAsync(folder, matches[0]).ConfigureAwait(false)
+                : Directory.Exists(Path.Combine(folder, matches[0]));
+            return new Completion(replaceStart, cursor - replaceStart, CompleteOne(matches[0], isFolder, server), []);
+        }
+
+        string common = Common(matches);
+        if (common.Length > part.Length)
+        {
+            return new Completion(replaceStart, cursor - replaceStart, common, []);
+        }
+
+        return new Completion(replaceStart, 0, string.Empty, matches);
+    }
+
+    private static Completion? CompleteCommands(string prefix, int start, int cursor)
+    {
+        var matches = CommandNames
+            .Where(name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (matches.Count == 0)
+        {
+            return null;
+        }
+
+        if (matches.Count == 1)
+        {
+            return new Completion(start, cursor - start, matches[0] + " ", []);
+        }
+
+        string common = Common(matches);
+        return common.Length > prefix.Length
+            ? new Completion(start, cursor - start, common, [])
+            : new Completion(start, 0, string.Empty, matches);
+    }
+
+    private async Task ListAsync(bool server, FileWord[] args, int columns, bool showHidden, CancellationToken stop)
+    {
+        bool longFormat = false;
+        bool all = showHidden;
+        var paths = new List<FileWord>();
+        foreach (FileWord word in args)
+        {
+            switch (word.Text)
+            {
+                case "-l":
+                    longFormat = true;
+                    break;
+                case "-a":
+                    all = true;
+                    break;
+                default:
+                    if (!word.Text.StartsWith('-'))
+                    {
+                        paths.Add(word);
+                    }
+
+                    break;
+            }
+        }
+
+        if (paths.Count == 0)
+        {
+            await ListFolderAsync(server, server ? desk.ServerFolder : desk.HereFolder, longFormat, all, columns, stop).ConfigureAwait(false);
+            return;
+        }
+
+        foreach (FileWord word in paths)
+        {
+            if (server)
+            {
+                using SftpClient channel = desk.Server.OpenCopyChannel();
+                var items = await ExpandRemoteAsync(word, channel, stop).ConfigureAwait(false);
+                if (items.Count == 0)
+                {
+                    desk.Print($"{word.Text}: nothing matches");
+                    continue;
+                }
+
+                if (items.Count == 1 && items[0].IsFolder && !FileWords.HasWildcard(word))
+                {
+                    await ListRemoteFolderAsync(channel, items[0].Path, longFormat, all, columns, stop).ConfigureAwait(false);
+                }
+                else
+                {
+                    PrintRemoteItems(items, longFormat, all, columns);
+                }
+            }
+            else
+            {
+                var items = await ExpandLocalAsync(word, stop).ConfigureAwait(false);
+                if (items.Count == 0)
+                {
+                    desk.Print($"{word.Text}: nothing matches");
+                    continue;
+                }
+
+                if (items.Count == 1 && items[0].Kind == FileKind.Folder && !FileWords.HasWildcard(word))
+                {
+                    await ListHereFolderAsync(items[0].Path, longFormat, all, columns).ConfigureAwait(false);
+                }
+                else
+                {
+                    PrintLocalItems(items, longFormat, all, columns);
+                }
+            }
+        }
+    }
+
+    private async Task ListFolderAsync(bool server, string folder, bool longFormat, bool all, int columns, CancellationToken stop)
+    {
+        if (server)
+        {
+            using SftpClient channel = desk.Server.OpenCopyChannel();
+            await ListRemoteFolderAsync(channel, folder, longFormat, all, columns, stop).ConfigureAwait(false);
+        }
+        else
+        {
+            await ListHereFolderAsync(folder, longFormat, all, columns).ConfigureAwait(false);
+        }
+    }
+
+    private async Task ListRemoteFolderAsync(SftpClient channel, string folder, bool longFormat, bool all, int columns, CancellationToken stop)
+    {
+        var names = new List<string>();
+        var lines = new List<string>();
+        await foreach (ISftpFile file in channel.ListDirectoryAsync(folder, stop).ConfigureAwait(false))
+        {
+            if (file.Name is "." or ".." || (!all && file.Name.StartsWith('.')))
+            {
+                continue;
+            }
+
+            string display = FileWords.Visible(file.Name) + (file.IsDirectory ? "/" : string.Empty);
+            if (longFormat)
+            {
+                lines.Add($"{Details(file.Attributes)} {FileText.Size(file.IsDirectory ? 0 : (long)file.Attributes.Size)} {Changed(file.Attributes.LastWriteTimeUtc)} {display}");
+            }
+            else
+            {
+                names.Add(display);
+            }
+        }
+
+        if (longFormat)
+        {
+            foreach (string line in lines)
+            {
+                desk.Print(line);
+            }
+        }
+        else
+        {
+            PrintColumns(names, columns);
+        }
+    }
+
+    private async Task ListHereFolderAsync(string folder, bool longFormat, bool all, int columns)
+    {
+        IReadOnlyList<FileEntry> entries = await desk.Here.ListAsync(folder).ConfigureAwait(false);
+        var names = new List<string>();
+        var lines = new List<string>();
+        foreach (FileEntry entry in entries.Where(entry => all || !entry.Hidden))
+        {
+            string display = FileWords.Visible(entry.Name) + (entry.Kind == FileKind.Folder ? "\\" : string.Empty);
+            if (longFormat)
+            {
+                lines.Add($"{entry.Details} {FileText.Size(entry.Size)} {Changed(entry.Changed)} {display}".TrimStart());
+            }
+            else
+            {
+                names.Add(display);
+            }
+        }
+
+        if (longFormat)
+        {
+            foreach (string line in lines)
+            {
+                desk.Print(line);
+            }
+        }
+        else
+        {
+            PrintColumns(names, columns);
+        }
+    }
+
+    private void PrintRemoteItems(List<RemoteItem> items, bool longFormat, bool all, int columns)
+    {
+        var names = new List<string>();
+        foreach (RemoteItem item in items.Where(item => all || !item.Name.StartsWith('.')))
+        {
+            string display = FileWords.Visible(item.Name) + (item.IsFolder ? "/" : string.Empty);
+            if (longFormat)
+            {
+                desk.Print(display);
+            }
+            else
+            {
+                names.Add(display);
+            }
+        }
+
+        PrintColumns(names, columns);
+    }
+
+    private void PrintLocalItems(List<LocalItem> items, bool longFormat, bool all, int columns)
+    {
+        var names = new List<string>();
+        foreach (LocalItem item in items.Where(item => all || !item.Entry.Hidden))
+        {
+            string display = FileWords.Visible(item.Name) + (item.Kind == FileKind.Folder ? "\\" : string.Empty);
+            if (longFormat)
+            {
+                desk.Print(display);
+            }
+            else
+            {
+                names.Add(display);
+            }
+        }
+
+        PrintColumns(names, columns);
+    }
+
+    private void PrintColumns(List<string> names, int columns)
+    {
+        if (names.Count == 0)
+        {
+            return;
+        }
+
+        int width = names.Max(name => name.Length) + 2;
+        int perRow = Math.Max(1, Math.Max(columns, 1) / width);
+        for (int i = 0; i < names.Count; i += perRow)
+        {
+            desk.Print(string.Join(string.Empty, names.Skip(i).Take(perRow).Select(name => name.PadRight(width))).TrimEnd());
+        }
+    }
+
+    private async Task ChangeFolderAsync(bool server, FileWord[] args)
+    {
+        string typed = args.Length == 0 ? string.Empty : args[0].Text;
+        string folder = server
+            ? await desk.Server.ResolveAsync(typed, desk.ServerFolder).ConfigureAwait(false)
+            : await desk.Here.ResolveAsync(typed, desk.HereFolder).ConfigureAwait(false);
+        string? refusal = server ? await desk.GoServerAsync(folder).ConfigureAwait(false) : await desk.GoHereAsync(folder).ConfigureAwait(false);
+        if (refusal is not null)
+        {
+            desk.Print($"{(typed.Length == 0 ? "~" : typed)}: {refusal}");
+        }
+    }
+
+    private async Task GetAsync(FileWord[] args, CancellationToken stop)
+    {
+        (bool recursive, FileWord[] words) = Flags(args, "-r");
+        if (words.Length == 0)
+        {
+            desk.Print("get: a name is needed");
+            return;
+        }
+
+        FileWord source = words[0];
+        string? target = words.Length > 1 ? words[1].Text : null;
+        using SftpClient channel = desk.Server.OpenCopyChannel();
+        var items = await ExpandRemoteAsync(source, channel, stop).ConfigureAwait(false);
+        if (items.Count == 0)
+        {
+            desk.Print($"{source.Text}: nothing matches");
+            return;
+        }
+
+        RemoteItem item = items[0];
+        if (item.IsFolder && !recursive)
+        {
+            desk.Print($"{item.Name}: a folder, use -r");
+            return;
+        }
+
+        (string toFolder, string? toName) = await HereTargetAsync(target, item.Name).ConfigureAwait(false);
+        SftpFileAttributes attributes = await channel.GetAttributesAsync(item.Path, stop).ConfigureAwait(false);
+        FileEntry entry = EntryFor(item, attributes);
+        StartCopy($"get {source.Text}", [new CopyItem(CopyDirection.ToHere, ParentRemote(item.Path), entry, toFolder, toName, Overwrite: true)]);
+    }
+
+    private async Task PutAsync(FileWord[] args, CancellationToken stop)
+    {
+        (bool recursive, FileWord[] words) = Flags(args, "-r");
+        if (words.Length == 0)
+        {
+            desk.Print("put: a name is needed");
+            return;
+        }
+
+        FileWord source = words[0];
+        string? target = words.Length > 1 ? words[1].Text : null;
+        var items = await ExpandLocalAsync(source, stop).ConfigureAwait(false);
+        if (items.Count == 0)
+        {
+            desk.Print($"{source.Text}: nothing matches");
+            return;
+        }
+
+        LocalItem item = items[0];
+        if (item.Kind == FileKind.Folder && !recursive)
+        {
+            desk.Print($"{item.Name}: a folder, use -r");
+            return;
+        }
+
+        using SftpClient channel = desk.Server.OpenCopyChannel();
+        (string toFolder, string? toName) = await ServerTargetAsync(target, item.Name, channel, stop).ConfigureAwait(false);
+        StartCopy($"put {source.Text}", [new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(item.Path) ?? desk.HereFolder, item.Entry, toFolder, toName, Overwrite: true)]);
+    }
+
+    private async Task MultiCopyAsync(bool server, FileWord[] args, CancellationToken stop)
+    {
+        (bool recursive, FileWord[] words) = Flags(args, "-r");
+        if (words.Length == 0)
+        {
+            desk.Print($"{(server ? "mget" : "mput")}: a name is needed");
+            return;
+        }
+
+        var items = new List<CopyItem>();
+        using SftpClient? channel = server ? desk.Server.OpenCopyChannel() : null;
+        foreach (FileWord word in words)
+        {
+            bool matched = false;
+            if (server)
+            {
+                foreach (RemoteItem item in await ExpandRemoteAsync(word, channel!, stop).ConfigureAwait(false))
+                {
+                    matched = true;
+                    if (item.IsFolder && !recursive)
+                    {
+                        desk.Print($"{item.Name}: a folder, use -r");
+                        continue;
+                    }
+
+                    SftpFileAttributes attributes = await channel!.GetAttributesAsync(item.Path, stop).ConfigureAwait(false);
+                    items.Add(new CopyItem(CopyDirection.ToHere, ParentRemote(item.Path), EntryFor(item, attributes), desk.HereFolder, null, Overwrite: true));
+                }
+            }
+            else
+            {
+                foreach (LocalItem item in await ExpandLocalAsync(word, stop).ConfigureAwait(false))
+                {
+                    matched = true;
+                    if (item.Kind == FileKind.Folder && !recursive)
+                    {
+                        desk.Print($"{item.Name}: a folder, use -r");
+                        continue;
+                    }
+
+                    items.Add(new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(item.Path) ?? desk.HereFolder, item.Entry, desk.ServerFolder, null, Overwrite: true));
+                }
+            }
+
+            if (!matched)
+            {
+                desk.Print($"{word.Text}: nothing matches");
+            }
+        }
+
+        if (items.Count > 0)
+        {
+            string label = $"{(server ? "mget" : "mput")} {string.Join(' ', words.Select(word => word.Text))}";
+            StartCopy(label, items);
+        }
+    }
+
+    private void StartCopy(string label, IReadOnlyList<CopyItem> items)
+    {
+        Task<CopyReport> copy = desk.CopyAsync(items);
+        _ = AnnounceAsync(label, copy);
+    }
+
+    private async Task AnnounceAsync(string label, Task<CopyReport> copy)
+    {
+        CopyReport report = await copy.ConfigureAwait(false);
+        desk.Print($"{label}: {report.Summary}");
+        foreach (CopyProblem problem in report.Skipped.Concat(report.Failed).Take(20))
+        {
+            desk.Print($"{problem.Name}: {problem.Reason}");
+        }
+    }
+
+    private async Task RemoveAsync(FileWord[] args, CancellationToken stop)
+    {
+        (bool recursive, FileWord[] words) = Flags(args, "-r");
+        using SftpClient channel = desk.Server.OpenCopyChannel();
+        foreach (FileWord word in words)
+        {
+            var items = await ExpandRemoteAsync(word, channel, stop).ConfigureAwait(false);
+            if (items.Count == 0)
+            {
+                desk.Print($"{word.Text}: nothing matches");
+                continue;
+            }
+
+            foreach (RemoteItem item in items)
+            {
+                if (stop.IsCancellationRequested)
+                {
+                    desk.Print("stopped");
+                    return;
+                }
+
+                if (IsInOrAboveServerFolder(item.Path))
+                {
+                    desk.Print($"{word.Text}: you are in it");
+                    continue;
+                }
+
+                await DeleteRemoteAsync(channel, item, recursive, stop).ConfigureAwait(false);
+            }
+        }
+
+        await desk.ChangedAsync(true).ConfigureAwait(false);
+    }
+
+    private async Task DeleteRemoteAsync(SftpClient channel, RemoteItem item, bool recursive, CancellationToken stop)
+    {
+        if (item.IsLink || !item.IsFolder)
+        {
+            await channel.DeleteFileAsync(item.Path, stop).ConfigureAwait(false);
+            return;
+        }
+
+        if (!recursive)
+        {
+            desk.Print($"{item.Name}: a folder, use -r");
+            return;
+        }
+
+        var children = new List<RemoteItem>();
+        await foreach (ISftpFile child in channel.ListDirectoryAsync(item.Path, stop).ConfigureAwait(false))
+        {
+            if (child.Name is not ("." or ".."))
+            {
+                children.Add(new RemoteItem(JoinRemote(item.Path, child.Name), child.Name, child.IsDirectory, child.IsSymbolicLink));
+            }
+        }
+
+        foreach (RemoteItem child in children)
+        {
+            if (stop.IsCancellationRequested)
+            {
+                desk.Print("stopped");
+                return;
+            }
+
+            await DeleteRemoteAsync(channel, child, recursive: true, stop).ConfigureAwait(false);
+        }
+
+        await channel.DeleteDirectoryAsync(item.Path, stop).ConfigureAwait(false);
+    }
+
+    private async Task RemoveFolderAsync(FileWord[] args, CancellationToken stop)
+    {
+        using SftpClient channel = desk.Server.OpenCopyChannel();
+        foreach (FileWord word in args.Where(word => !word.Text.StartsWith('-')))
+        {
+            var items = await ExpandRemoteAsync(word, channel, stop).ConfigureAwait(false);
+            if (items.Count == 0)
+            {
+                desk.Print($"{word.Text}: nothing matches");
+                continue;
+            }
+
+            RemoteItem item = items[0];
+            if (!item.IsFolder)
+            {
+                desk.Print($"{item.Name}: not a folder");
+                continue;
+            }
+
+            if (IsInOrAboveServerFolder(item.Path))
+            {
+                desk.Print($"{word.Text}: you are in it");
+                continue;
+            }
+
+            await channel.DeleteDirectoryAsync(item.Path, stop).ConfigureAwait(false);
+        }
+
+        await desk.ChangedAsync(true).ConfigureAwait(false);
+    }
+
+    private async Task MakeFolderAsync(bool server, FileWord[] args, CancellationToken stop)
+    {
+        foreach (FileWord word in args.Where(word => !word.Text.StartsWith('-')))
+        {
+            if (server)
+            {
+                string folder = await desk.Server.ResolveAsync(word.Text, desk.ServerFolder).ConfigureAwait(false);
+                using SftpClient channel = desk.Server.OpenCopyChannel();
+                if (await EntryAsync(channel, folder, stop).ConfigureAwait(false) is not null)
+                {
+                    desk.Print($"{word.Text}: already there");
+                    continue;
+                }
+
+                await channel.CreateDirectoryAsync(folder, stop).ConfigureAwait(false);
+                await desk.ChangedAsync(true).ConfigureAwait(false);
+            }
+            else
+            {
+                string folder = await desk.Here.ResolveAsync(word.Text, desk.HereFolder).ConfigureAwait(false);
+                if (Directory.Exists(folder) || File.Exists(folder))
+                {
+                    desk.Print($"{word.Text}: already there");
+                    continue;
+                }
+
+                Directory.CreateDirectory(folder);
+                await desk.ChangedAsync(false).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task RenameAsync(FileWord[] args, CancellationToken stop)
+    {
+        if (args.Length < 2)
+        {
+            desk.Print("rename: two names are needed");
+            return;
+        }
+
+        string oldPath = LiteralPath(args[0].Text);
+        string newPath = LiteralPath(args[1].Text);
+        using SftpClient channel = desk.Server.OpenCopyChannel();
+        if (await EntryAsync(channel, oldPath, stop).ConfigureAwait(false) is null)
+        {
+            desk.Print($"{args[0].Text}: nothing matches");
+            return;
+        }
+
+        if (await EntryAsync(channel, newPath, stop).ConfigureAwait(false) is not null)
+        {
+            desk.Print($"{args[1].Text}: already there");
+            return;
+        }
+
+        await channel.RenameFileAsync(oldPath, newPath, stop).ConfigureAwait(false);
+        await desk.ChangedAsync(true).ConfigureAwait(false);
+    }
+
+    private async Task ChangeModeAsync(FileWord[] args, CancellationToken stop)
+    {
+        if (args.Length < 2 || !IsOctal(args[0].Text))
+        {
+            desk.Print("chmod: a mode (3 or 4 octal digits) and a name are needed");
+            return;
+        }
+
+        short mode = short.Parse(args[0].Text, NumberStyles.None, CultureInfo.InvariantCulture);
+        using SftpClient channel = desk.Server.OpenCopyChannel();
+        foreach (FileWord word in args.Skip(1))
+        {
+            foreach (RemoteItem item in await ExpandRemoteAsync(word, channel, stop).ConfigureAwait(false))
+            {
+                try
+                {
+                    string target = await desk.Server.ResolveAsync(item.Path, string.Empty).ConfigureAwait(false);
+                    channel.ChangePermissions(target, mode);
+                    await desk.ChangedAsync(true).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    desk.Print($"{item.Name}: {OneLine(ex.Message)}");
+                }
+            }
+        }
+    }
+
+    private async Task ChangeOwnerAsync(bool group, FileWord[] args, CancellationToken stop)
+    {
+        if (args.Length < 2 || !int.TryParse(args[0].Text, NumberStyles.None, CultureInfo.InvariantCulture, out int number))
+        {
+            desk.Print($"{(group ? "chgrp" : "chown")}: a number and a name are needed");
+            return;
+        }
+
+        using SftpClient channel = desk.Server.OpenCopyChannel();
+        foreach (FileWord word in args.Skip(1))
+        {
+            foreach (RemoteItem item in await ExpandRemoteAsync(word, channel, stop).ConfigureAwait(false))
+            {
+                try
+                {
+                    string target = await desk.Server.ResolveAsync(item.Path, string.Empty).ConfigureAwait(false);
+                    SftpFileAttributes attributes = await channel.GetAttributesAsync(target, stop).ConfigureAwait(false);
+                    if (group)
+                    {
+                        attributes.GroupId = number;
+                    }
+                    else
+                    {
+                        attributes.UserId = number;
+                    }
+
+                    channel.SetAttributes(target, attributes);
+                    await desk.ChangedAsync(true).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    desk.Print($"{item.Name}: {OneLine(ex.Message)}");
+                }
+            }
+        }
+    }
+
+    private async Task LinkAsync(FileWord[] args, CancellationToken stop)
+    {
+        if (args.Length < 3 || args[0].Text != "-s")
+        {
+            desk.Print("ln: -s <target> <name> is needed");
+            return;
+        }
+
+        string target = args[1].Text;
+        string linkPath = LiteralPath(args[2].Text);
+        using SftpClient channel = desk.Server.OpenCopyChannel();
+        if (await EntryAsync(channel, linkPath, stop).ConfigureAwait(false) is not null)
+        {
+            desk.Print($"{args[2].Text}: already there");
+            return;
+        }
+
+        channel.SymbolicLink(target, linkPath);
+        await desk.ChangedAsync(true).ConfigureAwait(false);
+    }
+
+    private void PrintHelp()
+    {
+        foreach (string line in new[]
+        {
+            "ls [-l] [-a] [R…] · list the server's folder",
+            "lls [-l] [L…] · list this PC's folder",
+            "cd [R] · lcd [L] · move a pane; no folder is the home folder",
+            "pwd · lpwd · a pane's folder",
+            "get [-r] R [L] · put [-r] L [R] · copy one",
+            "mget [-r] R… · mput [-r] L… · copy into the other pane's folder",
+            "rm [-r] R… · delete at once; a link is deleted, never followed",
+            "rmdir R · mkdir R · lmkdir L · rename R R · chmod <mode> R…",
+            "chown <number> R… · chgrp <number> R… · ln -s <target> R",
+            "clear · help · exit",
+        })
+        {
+            desk.Print(line);
+        }
+    }
+
+    private async Task<List<RemoteItem>> ExpandRemoteAsync(FileWord word, SftpClient channel, CancellationToken stop)
+    {
+        var items = new List<RemoteItem>();
+        bool wildcard = FileWords.HasWildcard(word);
+        string typed = word.Text.TrimEnd('/');
+        if (typed.Length == 0)
+        {
+            typed = "/";
+        }
+
+        if (!wildcard)
+        {
+            string resolved = LiteralPath(typed);
+            if (resolved == "/")
+            {
+                items.Add(new RemoteItem("/", "/", IsFolder: true, IsLink: false));
+                return items;
+            }
+
+            string parent = ParentRemote(resolved);
+            string name = NameRemote(resolved);
+            try
+            {
+                await foreach (ISftpFile file in channel.ListDirectoryAsync(parent, stop).ConfigureAwait(false))
+                {
+                    if (file.Name == name)
+                    {
+                        items.Add(new RemoteItem(resolved, name, file.IsDirectory, file.IsSymbolicLink));
+                        break;
+                    }
+                }
+            }
+            catch (SftpPathNotFoundException)
+            {
+                // Nothing there.
+            }
+
+            return items;
+        }
+
+        (string folder, string pattern) = SplitPattern(typed, server: true);
+        string wildcardFolder;
+        try
+        {
+            wildcardFolder = await desk.Server.ResolveAsync(folder.Length == 0 ? "." : folder, desk.ServerFolder).ConfigureAwait(false);
+        }
+        catch (SftpPathNotFoundException)
+        {
+            return items;
+        }
+
+        try
+        {
+            await foreach (ISftpFile file in channel.ListDirectoryAsync(wildcardFolder, stop).ConfigureAwait(false))
+            {
+                if (file.Name is "." or "..")
+                {
+                    continue;
+                }
+
+                if (FileWords.Matches(pattern, file.Name, ignoreCase: false))
+                {
+                    items.Add(new RemoteItem(JoinRemote(wildcardFolder, file.Name), file.Name, file.IsDirectory, file.IsSymbolicLink));
+                }
+            }
+        }
+        catch (SftpPathNotFoundException)
+        {
+            // Nothing there.
+        }
+
+        return items;
+    }
+
+    private async Task<List<LocalItem>> ExpandLocalAsync(FileWord word, CancellationToken stop)
+    {
+        string typed = word.Text.TrimEnd('\\', '/');
+        (string folder, string pattern) = SplitPattern(typed, server: false);
+        var items = new List<LocalItem>();
+        string parent;
+        try
+        {
+            parent = await desk.Here.ResolveAsync(folder.Length == 0 ? "." : folder, desk.HereFolder).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            return items;
+        }
+
+        bool wildcard = FileWords.HasWildcard(word);
+        IReadOnlyList<FileEntry> entries;
+        try
+        {
+            entries = await desk.Here.ListAsync(parent).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            return items;
+        }
+
+        foreach (FileEntry entry in entries)
+        {
+            stop.ThrowIfCancellationRequested();
+            if (wildcard ? FileWords.Matches(pattern, entry.Name, ignoreCase: false) : entry.Name == pattern)
+            {
+                items.Add(new LocalItem(Path.Combine(parent, entry.Name), entry.Name, entry.Kind, entry));
+            }
+        }
+
+        return items;
+    }
+
+    private async Task<(string Folder, string? Name)> HereTargetAsync(string? target, string sourceName)
+    {
+        if (target is null)
+        {
+            return (desk.HereFolder, null);
+        }
+
+        string resolved = await desk.Here.ResolveAsync(target, desk.HereFolder).ConfigureAwait(false);
+        if (Directory.Exists(resolved))
+        {
+            return (resolved, null);
+        }
+
+        return (Path.GetDirectoryName(resolved) ?? desk.HereFolder, Path.GetFileName(resolved));
+    }
+
+    private async Task<(string Folder, string? Name)> ServerTargetAsync(string? target, string sourceName, SftpClient channel, CancellationToken stop)
+    {
+        if (target is null)
+        {
+            return (desk.ServerFolder, null);
+        }
+
+        string resolved = await desk.Server.ResolveAsync(target, desk.ServerFolder).ConfigureAwait(false);
+        if (await EntryAsync(channel, resolved, stop).ConfigureAwait(false) is { IsDirectory: true })
+        {
+            return (resolved, null);
+        }
+
+        return (ParentRemote(resolved), NameRemote(resolved));
+    }
+
+    private async Task<bool> IsRemoteFolderAsync(string folder, string name)
+    {
+        using SftpClient channel = desk.Server.OpenCopyChannel();
+        await foreach (ISftpFile file in channel.ListDirectoryAsync(folder, CancellationToken.None).ConfigureAwait(false))
+        {
+            if (file.Name == name)
+            {
+                return file.IsDirectory;
+            }
+        }
+
+        return false;
+    }
+
+    private async Task<IReadOnlyList<string>> RemoteNamesAsync(string folder)
+    {
+        using SftpClient channel = desk.Server.OpenCopyChannel();
+        var names = new List<string>();
+        await foreach (ISftpFile file in channel.ListDirectoryAsync(folder, CancellationToken.None).ConfigureAwait(false))
+        {
+            if (file.Name is not ("." or ".."))
+            {
+                names.Add(file.Name);
+            }
+        }
+
+        return names;
+    }
+
+    private static async Task<ISftpFile?> EntryAsync(SftpClient channel, string path, CancellationToken stop)
+    {
+        string parent = ParentRemote(path);
+        string name = NameRemote(path);
+        await foreach (ISftpFile file in channel.ListDirectoryAsync(parent, stop).ConfigureAwait(false))
+        {
+            if (file.Name == name)
+            {
+                return file;
+            }
+        }
+
+        return null;
+    }
+
+    private static (bool Recursive, FileWord[] Words) Flags(FileWord[] args, string flag)
+    {
+        bool found = false;
+        var words = new List<FileWord>();
+        foreach (FileWord word in args)
+        {
+            if (word.Text == flag)
+            {
+                found = true;
+            }
+            else if (!word.Text.StartsWith('-'))
+            {
+                words.Add(word);
+            }
+        }
+
+        return (found, [.. words]);
+    }
+
+    private static (string Folder, string Pattern) SplitPattern(string typed, bool server)
+    {
+        int slash = server ? typed.LastIndexOf('/') : typed.LastIndexOfAny('/', '\\');
+        return slash < 0 ? (string.Empty, typed) : (typed[..slash], typed[(slash + 1)..]);
+    }
+
+    private static string PathFolder(string typed, bool server)
+    {
+        int slash = server ? typed.LastIndexOf('/') : typed.LastIndexOfAny('/', '\\');
+        if (slash < 0)
+        {
+            return ".";
+        }
+
+        string folder = typed[..slash];
+        return folder.Length == 0 ? (server ? "/" : ".") : folder;
+    }
+
+    private static string PathName(string typed, bool server)
+    {
+        int slash = server ? typed.LastIndexOf('/') : typed.LastIndexOfAny('/', '\\');
+        return slash < 0 ? typed : typed[(slash + 1)..];
+    }
+
+    private static string JoinRemote(string folder, string name) => folder == "/" ? "/" + name : folder + "/" + name;
+
+    /// <summary>
+    /// A path as typed, made absolute without asking the server: resolving would
+    /// follow a link, and a rename or a new link must act on the link itself.
+    /// </summary>
+    private string LiteralPath(string typed)
+    {
+        string path = typed;
+        if (path == "~")
+        {
+            path = desk.Server.Home;
+        }
+        else if (path.StartsWith("~/", StringComparison.Ordinal))
+        {
+            path = desk.Server.Home + path[1..];
+        }
+        else if (!path.StartsWith('/'))
+        {
+            path = JoinRemote(desk.ServerFolder, path);
+        }
+
+        return Normalize(path);
+    }
+
+    private static string Normalize(string path)
+    {
+        var parts = new List<string>();
+        foreach (string part in path.Split('/'))
+        {
+            if (part.Length == 0 || part == ".")
+            {
+                continue;
+            }
+
+            if (part == "..")
+            {
+                if (parts.Count > 0)
+                {
+                    parts.RemoveAt(parts.Count - 1);
+                }
+
+                continue;
+            }
+
+            parts.Add(part);
+        }
+
+        return "/" + string.Join('/', parts);
+    }
+
+    private static string ParentRemote(string path)
+    {
+        int slash = path.LastIndexOf('/');
+        return slash <= 0 ? "/" : path[..slash];
+    }
+
+    private static string NameRemote(string path)
+    {
+        int slash = path.LastIndexOf('/');
+        return path[(slash + 1)..];
+    }
+
+    private static FileEntry EntryFor(RemoteItem item, SftpFileAttributes attributes) =>
+        new(item.Name, item.IsLink ? FileKind.Link : item.IsFolder ? FileKind.Folder : FileKind.File,
+            item.IsFolder ? 0 : (long)attributes.Size, attributes.LastWriteTimeUtc, item.Name.StartsWith('.'))
+        {
+            Details = Details(attributes),
+        };
+
+    private static string Details(SftpFileAttributes attributes) =>
+        $"{Permissions(attributes)} {attributes.UserId.ToString(CultureInfo.InvariantCulture)} {attributes.GroupId.ToString(CultureInfo.InvariantCulture)}";
+
+    private static string Permissions(SftpFileAttributes attributes) =>
+        $"{(attributes.OwnerCanRead ? 'r' : '-')}{(attributes.OwnerCanWrite ? 'w' : '-')}{(attributes.OwnerCanExecute ? 'x' : '-')}" +
+        $"{(attributes.GroupCanRead ? 'r' : '-')}{(attributes.GroupCanWrite ? 'w' : '-')}{(attributes.GroupCanExecute ? 'x' : '-')}" +
+        $"{(attributes.OthersCanRead ? 'r' : '-')}{(attributes.OthersCanWrite ? 'w' : '-')}{(attributes.OthersCanExecute ? 'x' : '-')}";
+
+    private static string Changed(DateTime utc) =>
+        utc == DateTime.MinValue ? string.Empty : utc.ToLocalTime().ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+    private static bool IsOctal(string text) =>
+        text.Length is 3 or 4 && text.All(character => character is >= '0' and <= '7');
+
+    private static string CompleteOne(string name, bool folder, bool server)
+    {
+        string? quoted = FileWords.Quote(name);
+        if (quoted is null)
+        {
+            return name;
+        }
+
+        bool wasQuoted = quoted.Length >= 2 && (quoted[0] == '"' || quoted[0] == '\'') && quoted[^1] == quoted[0];
+        if (folder)
+        {
+            string suffix = server ? "/" : "\\";
+            return wasQuoted ? quoted[..^1] + suffix : quoted + suffix;
+        }
+
+        return quoted + " ";
+    }
+
+    private static string Common(List<string> names)
+    {
+        string common = names[0];
+        foreach (string name in names.Skip(1))
+        {
+            int length = 0;
+            while (length < common.Length && length < name.Length &&
+                char.ToUpperInvariant(common[length]) == char.ToUpperInvariant(name[length]))
+            {
+                length++;
+            }
+
+            common = common[..length];
+        }
+
+        return common;
+    }
+
+    private static (bool Server, int? Word) SideFor(string command, int index) => command switch
+    {
+        "get" => index switch
+        {
+            0 => (true, 0),
+            1 => (false, 1),
+            _ => (true, null),
+        },
+        "put" => index switch
+        {
+            0 => (false, 0),
+            1 => (true, 1),
+            _ => (true, null),
+        },
+        "cd" or "ls" or "rm" or "rmdir" or "mkdir" or "chmod" or "chown" or "chgrp" or "rename" => (true, index),
+        "ln" => (true, index),
+        "mget" => (true, index),
+        "lcd" or "lls" or "lmkdir" or "mput" => (false, index),
+        _ => (true, null),
+    };
+
+    private bool IsInOrAboveServerFolder(string path)
+    {
+        string folder = desk.ServerFolder.TrimEnd('/');
+        string item = path.TrimEnd('/');
+        if (item.Length == 0)
+        {
+            item = "/";
+        }
+
+        if (item == "/" || item == folder)
+        {
+            return true;
+        }
+
+        return folder.StartsWith(item + "/", StringComparison.Ordinal);
+    }
+
+    private bool IsGone(Exception ex) =>
+        ex is SshConnectionException or ObjectDisposedException || !desk.Server.IsConnected;
+
+    private static string OneLine(string message)
+    {
+        string line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return line.Length == 0 ? "the command failed" : line;
+    }
+
+    private sealed record RemoteItem(string Path, string Name, bool IsFolder, bool IsLink);
+
+    private sealed record LocalItem(string Path, string Name, FileKind Kind, FileEntry Entry);
+}

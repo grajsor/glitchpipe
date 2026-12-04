@@ -20,6 +20,9 @@ public enum FileSort
 /// <summary>One row in a file pane, on either side.</summary>
 public sealed record FileEntry(string Name, FileKind Kind, long Size, DateTime Changed, bool Hidden)
 {
+    /// <summary>The server's <c>rwxr-xr-x 1000 1000</c>; empty here.</summary>
+    public string Details { get; init; } = string.Empty;
+
     /// <summary>Folders first, always; then the column, ties by name ignoring case.</summary>
     public static IReadOnlyList<FileEntry> Sorted(IEnumerable<FileEntry> entries, FileSort by, bool descending)
     {

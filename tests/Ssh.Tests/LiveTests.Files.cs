@@ -793,6 +793,460 @@ public sealed partial class LiveTests
         }
     }
 
+    [TestMethod]
+    public async Task Commands_list_and_move()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}/sub' && printf hello > '{remote}/one.txt' && printf log > '{remote}/a.log' && printf x > '{remote}/.hidden'");
+        string local = Path.Combine(_directory, "here");
+        Directory.CreateDirectory(Path.Combine(local, "sub"));
+        File.WriteAllText(Path.Combine(local, "down.txt"), "down");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var desk = new TestDesk(new LocalFiles(), files) { HereFolder = local, ServerFolder = remote };
+                    var commands = new FileCommands(desk);
+
+                    await commands.RunAsync("ls", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "one.txt");
+                    StringAssert.Contains(desk.Printed, "sub/");
+                    Assert.IsFalse(desk.Printed.Contains(".hidden", StringComparison.Ordinal), "a hidden name needs -a");
+
+                    desk.Reset();
+                    await commands.RunAsync("ls -a", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, ".hidden");
+
+                    desk.Reset();
+                    await commands.RunAsync("ls -l", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "one.txt");
+                    StringAssert.Contains(desk.Printed, "rw");
+
+                    desk.Reset();
+                    await commands.RunAsync("ls *.txt", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "one.txt");
+                    Assert.IsFalse(desk.Printed.Contains("a.log", StringComparison.Ordinal), "only the .txt");
+
+                    await commands.RunAsync("cd sub", 80, CancellationToken.None);
+                    Assert.AreEqual($"{remote}/sub", desk.ServerFolder);
+                    desk.Reset();
+                    await commands.RunAsync("pwd", 80, CancellationToken.None);
+                    Assert.AreEqual($"{remote}/sub", desk.Printed.Trim());
+
+                    await commands.RunAsync("cd", 80, CancellationToken.None);
+                    Assert.AreEqual(files.Home, desk.ServerFolder, "no folder is the home folder");
+
+                    await commands.RunAsync("lcd sub", 80, CancellationToken.None);
+                    Assert.AreEqual(Path.Combine(local, "sub"), desk.HereFolder);
+                    await commands.RunAsync("lcd " + local, 80, CancellationToken.None);
+                    desk.Reset();
+                    await commands.RunAsync("lls", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "down.txt");
+
+                    desk.Reset();
+                    await commands.RunAsync("nope", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "no such command");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task Names_cannot_move_the_cursor()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}' && touch '{remote}/a'$'\\x1b'\"[2Jb\"");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var desk = new TestDesk(new LocalFiles(), files) { HereFolder = _directory, ServerFolder = remote };
+                    var commands = new FileCommands(desk);
+                    await commands.RunAsync("ls", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "a\\x1B[2Jb");
+                    Assert.IsFalse(desk.Printed.Contains('\u001b'), "the escape is shown, never obeyed");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task Get_and_put()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}/sub' && printf hello > '{remote}/one.txt' && printf log > '{remote}/a.log' && printf log > '{remote}/b.log' && printf in > '{remote}/sub/inner.txt'");
+        string local = Path.Combine(_directory, "here");
+        Directory.CreateDirectory(Path.Combine(local, "sub"));
+        File.WriteAllText(Path.Combine(local, "down.txt"), "down");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var desk = new TestDesk(new LocalFiles(), files) { HereFolder = local, ServerFolder = remote };
+                    var commands = new FileCommands(desk);
+
+                    await commands.RunAsync("get one.txt", 80, CancellationToken.None);
+                    await desk.WaitAsync(text => text.Contains("get one.txt: 1 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
+                    Assert.AreEqual("hello", File.ReadAllText(Path.Combine(local, "one.txt")));
+
+                    desk.Reset();
+                    await commands.RunAsync("get one.txt renamed.txt", 80, CancellationToken.None);
+                    await desk.WaitAsync(text => text.Contains("get one.txt: 1 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
+                    Assert.AreEqual("hello", File.ReadAllText(Path.Combine(local, "renamed.txt")));
+
+                    desk.Reset();
+                    await commands.RunAsync($"get one.txt '{Path.Combine(local, "sub")}'", 80, CancellationToken.None);
+                    await desk.WaitAsync(text => text.Contains("1 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
+                    Assert.AreEqual("hello", File.ReadAllText(Path.Combine(local, "sub", "one.txt")));
+
+                    RemoteRun($"printf new > '{remote}/one.txt'");
+                    desk.Reset();
+                    await commands.RunAsync("get one.txt", 80, CancellationToken.None);
+                    await desk.WaitAsync(text => text.Contains("get one.txt: 1 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
+                    Assert.AreEqual("new", File.ReadAllText(Path.Combine(local, "one.txt")), "a typed get overwrites");
+
+                    desk.Reset();
+                    await commands.RunAsync("get sub", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "sub: a folder, use -r");
+                    desk.Reset();
+                    await commands.RunAsync("get -r sub", 80, CancellationToken.None);
+                    await desk.WaitAsync(text => text.Contains("get sub: 1 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
+                    Assert.AreEqual("in", File.ReadAllText(Path.Combine(local, "sub", "inner.txt")));
+
+                    desk.Reset();
+                    await commands.RunAsync("mget *.log", 80, CancellationToken.None);
+                    await desk.WaitAsync(text => text.Contains("mget *.log: 2 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
+                    Assert.AreEqual("log", File.ReadAllText(Path.Combine(local, "a.log")));
+                    Assert.AreEqual("log", File.ReadAllText(Path.Combine(local, "b.log")));
+
+                    desk.Reset();
+                    await commands.RunAsync("mget *.none", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "*.none: nothing matches");
+
+                    desk.Reset();
+                    await commands.RunAsync("put down.txt", 80, CancellationToken.None);
+                    await desk.WaitAsync(text => text.Contains("put down.txt: 1 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
+                    Assert.AreEqual("down", RemoteRun($"cat '{remote}/down.txt'").Trim());
+
+                    desk.Reset();
+                    await commands.RunAsync("put down.txt up.txt", 80, CancellationToken.None);
+                    await desk.WaitAsync(text => text.Contains("put down.txt: 1 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
+                    Assert.AreEqual("down", RemoteRun($"cat '{remote}/up.txt'").Trim());
+
+                    desk.Reset();
+                    await commands.RunAsync("put sub", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "sub: a folder, use -r");
+                    desk.Reset();
+                    await commands.RunAsync("put -r sub", 80, CancellationToken.None);
+                    await desk.WaitAsync(text => text.Contains("put sub: 2 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
+                    Assert.AreEqual("in", RemoteRun($"cat '{remote}/sub/inner.txt'").Trim());
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task Rm_never_follows_a_link()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}/keep' '{remote}/gone/sub' '{remote}/dir' && printf k > '{remote}/keep/file.txt' && printf f > '{remote}/file.txt' && ln -s ../keep '{remote}/gone/link' && printf i > '{remote}/gone/sub/inner.txt' && ln -s ../keep '{remote}/dir/link' && printf d > '{remote}/dir/data.txt' && ln -s file.txt '{remote}/link-to-file'");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var desk = new TestDesk(new LocalFiles(), files) { HereFolder = _directory, ServerFolder = remote };
+                    var commands = new FileCommands(desk);
+
+                    await commands.RunAsync("rm -r gone", 80, CancellationToken.None);
+                    Assert.AreEqual("k", RemoteRun($"cat '{remote}/keep/file.txt'").Trim(), "the link's target is untouched");
+                    Assert.AreEqual("gone", RemoteRun($"test -e '{remote}/gone' && echo here || echo gone").Trim());
+
+                    await commands.RunAsync("rm link-to-file", 80, CancellationToken.None);
+                    Assert.AreEqual("f", RemoteRun($"cat '{remote}/file.txt'").Trim(), "the file the link pointed to stays");
+                    Assert.AreEqual("gone", RemoteRun($"test -L '{remote}/link-to-file' && echo here || echo gone").Trim());
+
+                    await commands.RunAsync("rm -r dir", 80, CancellationToken.None);
+                    Assert.AreEqual("k", RemoteRun($"cat '{remote}/keep/file.txt'").Trim(), "a link at depth is not followed either");
+                    Assert.AreEqual("gone", RemoteRun($"test -e '{remote}/dir' && echo here || echo gone").Trim());
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task Rm_refuses_the_folder_you_are_in()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}/x/y' && printf k > '{remote}/x/keep.txt'");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var desk = new TestDesk(new LocalFiles(), files) { HereFolder = _directory, ServerFolder = $"{remote}/x/y" };
+                    var commands = new FileCommands(desk);
+                    foreach (string line in new[] { "rm -r .", "rm -r ..", "rm -r ../y", "rm -r " + remote + "/x", "rm -r ../../*" })
+                    {
+                        desk.Reset();
+                        await commands.RunAsync(line, 80, CancellationToken.None);
+                        StringAssert.Contains(desk.Printed, "you are in it");
+                    }
+
+                    Assert.AreEqual("yes", RemoteRun($"test -d '{remote}/x/y' && echo yes").Trim(), "the folder is still there");
+                    Assert.AreEqual("k", RemoteRun($"cat '{remote}/x/keep.txt'").Trim(), "and what it holds");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task Changing_names_and_rights()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}' && printf a > '{remote}/a.txt' && printf b > '{remote}/b.txt' && printf k > '{remote}/keep.txt'");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var desk = new TestDesk(new LocalFiles(), files) { HereFolder = _directory, ServerFolder = remote };
+                    var commands = new FileCommands(desk);
+
+                    await commands.RunAsync("mkdir d", 80, CancellationToken.None);
+                    Assert.AreEqual("yes", RemoteRun($"test -d '{remote}/d' && echo yes").Trim());
+                    await commands.RunAsync("rename d e", 80, CancellationToken.None);
+                    Assert.AreEqual("e", RemoteRun($"test -d '{remote}/e' && echo e || echo d").Trim());
+
+                    desk.Reset();
+                    await commands.RunAsync("rename a.txt b.txt", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "b.txt: already there");
+                    Assert.AreEqual("a", RemoteRun($"cat '{remote}/a.txt'").Trim());
+                    Assert.AreEqual("b", RemoteRun($"cat '{remote}/b.txt'").Trim());
+
+                    await commands.RunAsync("ln -s keep.txt link", 80, CancellationToken.None);
+                    Assert.AreEqual("keep.txt", RemoteRun($"readlink '{remote}/link'").Trim());
+                    await commands.RunAsync("rename link link2", 80, CancellationToken.None);
+                    Assert.AreEqual("keep.txt", RemoteRun($"readlink '{remote}/link2'").Trim(), $"the link is renamed: {desk.Printed}");
+                    Assert.AreEqual("k", RemoteRun($"cat '{remote}/keep.txt'").Trim(), "its target stays");
+
+                    await commands.RunAsync("chmod 640 a.txt", 80, CancellationToken.None);
+                    Assert.AreEqual("640", RemoteRun($"stat -c %a '{remote}/a.txt'").Trim());
+                    await commands.RunAsync("chmod 2755 e", 80, CancellationToken.None);
+                    Assert.AreEqual("2755", RemoteRun($"stat -c %a '{remote}/e'").Trim());
+
+                    await commands.RunAsync("ln -s a.txt alink", 80, CancellationToken.None);
+                    await commands.RunAsync("chmod 600 alink", 80, CancellationToken.None);
+                    Assert.AreEqual("600", RemoteRun($"stat -c %a '{remote}/a.txt'").Trim(), "chmod goes through the link");
+
+                    await commands.RunAsync("ln -s ../keep.txt rel", 80, CancellationToken.None);
+                    Assert.AreEqual("../keep.txt", RemoteRun($"readlink '{remote}/rel'").Trim(), "the target is kept as typed");
+
+                    await commands.RunAsync("rmdir e", 80, CancellationToken.None);
+                    Assert.AreEqual("gone", RemoteRun($"test -e '{remote}/e' && echo here || echo gone").Trim());
+
+                    desk.Reset();
+                    await commands.RunAsync("chown 0 a.txt", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "a.txt:");
+                    Assert.AreEqual("yes", RemoteRun($"test -f '{remote}/a.txt' && echo yes").Trim(), "the file is still there");
+
+                    desk.Reset();
+                    await commands.RunAsync("chgrp 0 a.txt", 80, CancellationToken.None);
+                    StringAssert.Contains(desk.Printed, "a.txt:");
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task Tab_completes()
+    {
+        RequireFixture();
+        string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
+        RemoteRun($"mkdir -p '{remote}/sub' && printf hello > '{remote}/one.txt' && printf space > '{remote}/my file.txt'");
+        string local = Path.Combine(_directory, "here");
+        Directory.CreateDirectory(local);
+        File.WriteAllText(Path.Combine(local, "down.txt"), "down");
+        try
+        {
+            (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
+            await using (session)
+            {
+                RemoteFiles files = session.OpenFiles(out string? refusal) ?? throw new AssertFailedException(refusal ?? "no files");
+                await using (files)
+                {
+                    var desk = new TestDesk(new LocalFiles(), files) { HereFolder = local, ServerFolder = remote };
+                    var commands = new FileCommands(desk);
+
+                    Completion? folder = await commands.CompleteAsync("cd su", 5);
+                    Assert.IsNotNull(folder);
+                    Assert.AreEqual("sub/", folder.Text);
+                    Assert.AreEqual(3, folder.Start);
+                    Assert.AreEqual(2, folder.Length);
+
+                    Completion? quoted = await commands.CompleteAsync("get my", 6);
+                    Assert.IsNotNull(quoted);
+                    Assert.AreEqual("\"my file.txt\" ", quoted.Text);
+
+                    Completion? here = await commands.CompleteAsync("get one.txt ", 12);
+                    Assert.IsNotNull(here);
+                    Assert.AreEqual("down.txt ", here.Text);
+
+                    Completion? several = await commands.CompleteAsync("m", 1);
+                    Assert.IsNotNull(several);
+                    CollectionAssert.Contains(several.Choices.ToList(), "mget");
+
+                    Completion? pwd = await commands.CompleteAsync("pw", 2);
+                    Assert.IsNotNull(pwd);
+                    Assert.AreEqual("pwd ", pwd.Text);
+                }
+            }
+        }
+        finally
+        {
+            RemoteRun($"rm -rf '{remote}'");
+        }
+    }
+
+    /// <summary>The file tab as the command line sees it, with a real copy queue.</summary>
+    private sealed class TestDesk(LocalFiles here, RemoteFiles server) : IFileDesk
+    {
+        private readonly List<string> _printed = [];
+        private readonly CopyQueue _queue = new(here, server);
+
+        public LocalFiles Here { get; } = here;
+
+        public RemoteFiles Server { get; } = server;
+
+        public string HereFolder { get; set; } = here.Home;
+
+        public string ServerFolder { get; set; } = server.Home;
+
+        public bool Closed { get; private set; }
+
+        public string Printed
+        {
+            get
+            {
+                lock (_printed)
+                {
+                    return string.Join("\n", _printed);
+                }
+            }
+        }
+
+        public Task<string?> GoHereAsync(string folder)
+        {
+            HereFolder = folder;
+            return Task.FromResult<string?>(null);
+        }
+
+        public Task<string?> GoServerAsync(string folder)
+        {
+            ServerFolder = folder;
+            return Task.FromResult<string?>(null);
+        }
+
+        public Task<CopyReport> CopyAsync(IReadOnlyList<CopyItem> items) => _queue.Add(items);
+
+        public Task ChangedAsync(bool server) => Task.CompletedTask;
+
+        public void Print(string text)
+        {
+            lock (_printed)
+            {
+                _printed.Add(text);
+            }
+        }
+
+        public void Clear()
+        {
+            lock (_printed)
+            {
+                _printed.Clear();
+            }
+        }
+
+        public void CloseTab() => Closed = true;
+
+        public void Reset()
+        {
+            lock (_printed)
+            {
+                _printed.Clear();
+            }
+        }
+
+        public async Task WaitAsync(Func<string, bool> predicate, TimeSpan timeout)
+        {
+            var watch = Stopwatch.StartNew();
+            while (watch.Elapsed < timeout)
+            {
+                if (predicate(Printed))
+                {
+                    return;
+                }
+
+                await Task.Delay(20);
+            }
+
+            throw new AssertFailedException($"timed out waiting for the output: {Printed}");
+        }
+
+        public Task CloseAsync() => _queue.CloseAsync();
+    }
+
     private static async Task<CopyReport> RunCopyAsync(CopyQueue queue, IReadOnlyList<CopyItem> items, TimeSpan timeout) =>
         await queue.Add(items).WaitAsync(timeout);
 

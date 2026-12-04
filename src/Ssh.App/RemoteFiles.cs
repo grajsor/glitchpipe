@@ -84,7 +84,10 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
                     : FileKind.Other,
                 file.IsRegularFile ? file.Length : 0,
                 file.LastWriteTimeUtc,
-                file.Name.StartsWith('.')));
+                file.Name.StartsWith('.'))
+            {
+                Details = Details(file.Attributes),
+            });
         }
 
         return entries;
@@ -120,4 +123,13 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         await Task.Run(() => browsing.Dispose()).ConfigureAwait(false);
         _shared.Release();
     }
+
+    /// <summary>The server's <c>rwxr-xr-x 1000 1000</c>, for <c>ls -l</c>.</summary>
+    private static string Details(SftpFileAttributes attributes) =>
+        $"{Permissions(attributes)} {attributes.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture)} {attributes.GroupId.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+
+    private static string Permissions(SftpFileAttributes attributes) =>
+        $"{(attributes.OwnerCanRead ? 'r' : '-')}{(attributes.OwnerCanWrite ? 'w' : '-')}{(attributes.OwnerCanExecute ? 'x' : '-')}" +
+        $"{(attributes.GroupCanRead ? 'r' : '-')}{(attributes.GroupCanWrite ? 'w' : '-')}{(attributes.GroupCanExecute ? 'x' : '-')}" +
+        $"{(attributes.OthersCanRead ? 'r' : '-')}{(attributes.OthersCanWrite ? 'w' : '-')}{(attributes.OthersCanExecute ? 'x' : '-')}";
 }
