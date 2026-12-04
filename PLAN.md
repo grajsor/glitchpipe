@@ -1618,8 +1618,9 @@ no more channels on this connection`; a refusal opens no tab and shows
 
 **The command line:** under the panes and the progress row, in the app's terminal
 control, black with a `Line` border on top and 8 px inside: a row of `1*`, at
-least 108 px. The prompt is `<host>:<folder>>` from the server pane and follows
-it. The commands are `sftp`'s: `ls`, `cd`, `pwd`, `get`, `put`, `mget`, `mput`,
+least 108 px. The prompt is `<host>:<folder>> ` from the server pane and follows
+it; the command stays above its output, a click puts the caret in the line, and the keys typed
+ahead wait for the running command. The commands are `sftp`'s: `ls`, `cd`, `pwd`, `get`, `put`, `mget`, `mput`,
 `rm`, `rmdir`, `mkdir`, `rename`, `chmod`, `chown`, `chgrp`, `ln -s`, `lls`,
 `lcd`, `lpwd`, `lmkdir`, `clear`, `help` and `exit` (closes the tab), with `-l`
 and `-a` for the listings and `-r` for `get`, `put`, `mget`, `mput` and `rm`.
@@ -1634,8 +1635,20 @@ depth. `chmod`, `chown` and `chgrp` resolve a link and change its target;
 on the side the command uses for that word, quoting it and keeping a folder's
 quote open; several names give their common beginning or a list. Ctrl+Up goes
 to the pane last used, Ctrl+Down to the command line, F5 copies from either;
-Ctrl+C stops a running command, else drops the line, else stops the copies.
-Right-click copies a selection or pastes, as in a terminal.
+Ctrl+C stops a running command at once, else drops the line, else stops the copies; Ctrl+V,
+Ctrl+Shift+V and Shift+Insert paste, and a paste never runs. Right-click copies a selection or
+pastes, as in a terminal.
+
+**The vet's fixes:** every typed path keeps its root and is made absolute without resolving a
+link; options combine, an unknown one is refused, and a quoted word is never an option; the
+listings are sorted, `-l` has aligned details, a link to a folder lists the folder; `rm` records a
+failed name and goes on, `stopped` is printed once, and every command reads the panes again;
+completion keeps the typed folder, quotes the whole path and matches the server's case; the
+editor keeps the command above its output, hears Ctrl+C at once, keeps the keys typed ahead,
+never obeys a name from the server and filters a paste; the tab puts the keyboard in the server's
+pane and gives it back to the part that had it; marks survive the arrows, a click or another
+folder clears them, and a new folder starts fresh; a copy added as the queue ends is not lost, a
+part is removed on a late failure, and `put` over a file you may not write keeps its reason.
 
 **Round 2's fixes:** a copy's folder names from the server are checked before
 they are joined to a path here, a refused write ends its copy, a failure does
