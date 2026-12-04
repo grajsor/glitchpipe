@@ -12,6 +12,9 @@ internal static class OleDrag
     /// <summary>Over a pane of ours with Shift down: the pointer shows Windows' move cursor.</summary>
     public static bool ShowsMove { get; set; }
 
+    /// <summary>The source's last key state: WPF's Drop may not carry Shift from the last DragOver.</summary>
+    public static bool ShiftHeld { get; set; }
+
     /// <summary>Runs the drag on the window's thread; <paramref name="released"/> runs when the button is let go over a target.</summary>
     public static void Run(IntPtr dataObject, Action released)
     {
@@ -38,6 +41,7 @@ internal static class OleDrag
     {
         public int QueryContinueDrag(int escape, int keys)
         {
+            ShiftHeld = (keys & 4) != 0;
             if (escape != 0)
             {
                 return 0x40101; // DRAGDROP_S_CANCEL

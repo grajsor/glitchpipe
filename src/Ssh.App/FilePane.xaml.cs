@@ -416,6 +416,7 @@ public partial class FilePane : UserControl
 
         var drag = new FileDrag(this, _dragFolder, _dragSelected.Select(row => row.Entry).ToArray());
         _drag = drag;
+        OleDrag.ShiftHeld = false;
         try
         {
             if (Side is RemoteFiles files)
@@ -562,7 +563,8 @@ public partial class FilePane : UserControl
 
         if (_drag is { } drag)
         {
-            RowsDropped?.Invoke(drag.Source, this, drag.Entries, drag.Folder, (e.KeyStates & DragDropKeyStates.ShiftKey) != 0);
+            bool move = (e.KeyStates & DragDropKeyStates.ShiftKey) != 0 || OleDrag.ShiftHeld;
+            RowsDropped?.Invoke(drag.Source, this, drag.Entries, drag.Folder, move);
             return;
         }
 

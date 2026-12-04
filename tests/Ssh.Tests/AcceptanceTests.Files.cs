@@ -896,7 +896,17 @@ public sealed partial class AcceptanceTests
             SelectRow(app, "LocalFiles", "down.txt");
             RealInput.BringToForeground(window);
             await RealInput.DragAsync(Row(app, "LocalFiles", "down.txt"), Center(app.Get("RemoteFiles")), window, shift: true,
-                afterDrop: () => AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 moved", TimeSpan.FromSeconds(30), "the move"));
+                afterDrop: async () =>
+                {
+                    try
+                    {
+                        await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 moved", TimeSpan.FromSeconds(30), "the move");
+                    }
+                    catch (TimeoutException)
+                    {
+                        throw new AssertFailedException($"the move did not start; progress='{app.Text("FilesProgress")}'");
+                    }
+                });
             Assert.IsFalse(HasRow(app, "LocalFiles", "down.txt"), "gone here");
 
             string dropped = Path.Combine(_directory, "dropped.txt");
