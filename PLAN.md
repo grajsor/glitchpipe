@@ -986,8 +986,11 @@ HelpText, where a test's timeout names it.
   `Move to`, `Sort A–Z`, `Sort Z–A`, `Delete`; `F2` edits and `Delete` deletes.
   From the filter, Enter opens the first session of the result (nothing when
   there is none) and Down moves the keyboard into the tree.
-  - **Open** adds a tab and connects with the session's own settings.
-  - **Open in New Tab** always adds a tab.
+  - **Open** connects with the session's own settings, in a new tab, or in the
+    place of the tab in front when that one has ended (its status line offers
+    `Reconnect`, and it is not retrying on its own). The ended tab closes, with
+    its scrollback.
+  - **Open in New Tab** always adds a tab and keeps the ended one.
   - **Edit** opens the dialog filled in without adding a tab or connecting,
     and focuses the name field; the form's `Save` (3.1) writes every field it
     holds.

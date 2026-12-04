@@ -346,9 +346,10 @@ GSSAPI key exchange is not used, so the host key is still checked first.
 **`>_ GLPi`** (top left), or `Ctrl+Shift+O`, slides out the saved sessions over
 whatever you are doing, terminal or remote desktop, without resizing it. They
 are grouped by folder under a filter (`Ctrl+F`; every word must match the name,
-folder, host or user). Double-click or Enter opens a session in a new tab;
-right-click one, or press the Menu key, for **Open**,
-**Open in New Tab**, **Edit**, **Duplicate**, **Move to** and **Delete**;
+folder, host or user). Double-click or Enter opens a session in a new tab, or in
+the place of the tab in front when that one has ended; right-click one, or press
+the Menu key, for **Open**, **Open in New Tab** (always a new tab), **Edit**,
+**Duplicate**, **Move to** and **Delete**;
 `F2` edits and `Delete` deletes. **Edit** opens the dialog filled in without
 connecting or adding a tab, and its **Save** writes the session with every
 field.

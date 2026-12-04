@@ -11479,6 +11479,8 @@ public sealed partial class AcceptanceTests
         string sessionJson = $$"""
             { "version": 2, "sessions": [
               { "name": "term", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": "", "terminal": "xterm" },
+              { "name": "other", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "key", "keyPath": "", "terminal": "xterm" } ] }
             """;
 
@@ -11517,6 +11519,21 @@ public sealed partial class AcceptanceTests
             Term reconnected = await app.ActiveTerminalAsync();
             await reconnected.RunAsync("echo again-$TERM");
             await reconnected.WaitForAsync("again-xterm");
+
+            // Open takes the place of the ended tab in front.
+            AppDriver.Click(app.Pills()[0]);
+            await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "the first pill is selected");
+            Term first = await app.ActiveTerminalAsync();
+            await first.RunAsync("exit");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("disconnected", StringComparison.Ordinal), Short, "the first tab ended");
+            await app.OpenSavedAsync("other");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "other connects");
+            Assert.AreEqual(2, app.Pills().Length, "the ended tab is gone");
+            Assert.AreEqual("other", app.PillTitle(0), "the new tab is in the ended tab's place");
+
+            // A connected tab in front is left alone.
+            await app.OpenSavedAsync("term");
+            await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "Open adds a tab beside a connected one");
         }
 
         string passwordJson = $$"""

@@ -1327,9 +1327,16 @@ public partial class MainWindow : Window
 
     private async void OpenSavedSession(SavedSession session)
     {
+        SessionView? ended = _active is SessionView { IsEnded: true } active ? active : null;
         if (AddTab() is not { } view)
         {
             return;
+        }
+
+        if (ended is not null)
+        {
+            MoveTab(Tabs.Count - 1, Tabs.IndexOf(ended) + 1);
+            RemoveTab(ended);
         }
 
         SelectTab(view);

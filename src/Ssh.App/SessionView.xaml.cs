@@ -940,6 +940,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     public bool IsNewTab => !_connected && !_connecting &&
         string.IsNullOrWhiteSpace(TargetField.Text) && _linkedSession is null;
 
+    /// <summary>An ended tab: not connected, not connecting, not retrying, and offering Reconnect.</summary>
+    internal bool IsEnded => !IsConnected && !_connecting && _retryTimer is null &&
+        StatusLinks.Visibility == Visibility.Visible;
+
     public string TabAutomationName => $"{TabTitle} tab";
 
     /// <summary>
