@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Renci.SshNet;
 
 namespace Ssh.Tests;
 
@@ -125,6 +126,169 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task The_command_line_and_the_panes_agree()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new
+                {
+                    name = "modern",
+                    folder = string.Empty,
+                    host = FixtureHost.Address,
+                    port = 2222,
+                    user = "sshtest",
+                    auth = "key",
+                    keyPath = Out("client_ed25519"),
+                    terminal = "xterm-256color",
+                },
+            },
+        }));
+        string local = Path.Combine(_directory, "files", "target");
+        Directory.CreateDirectory(local);
+        File.WriteAllText(Path.Combine(local, "down.txt"), "down");
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        string remote = $"/tmp/acc-console-{Guid.NewGuid():N}";
+        await page.RunAsync($"mkdir -p '{remote}/sub' && printf up > '{remote}/up.txt'");
+        try
+        {
+            await OpenFilesTabAsync(app);
+            app.SetValue("LocalPath", local);
+            app.Get("LocalPath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "the local folder");
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+
+            Term console = await app.FilesTerminalAsync();
+            console.Element.SetFocus();
+            await console.TypeAsync($"cd {remote}\r");
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "cd moves the pane");
+            await console.WaitForAsync($"{FixtureHost.Address}:{remote}>", TimeSpan.FromSeconds(10));
+
+            SelectRow(app, "RemoteFiles", "sub/");
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == $"{remote}/sub", Short, "the folder opens");
+            await console.WaitForAsync($"{remote}/sub>", TimeSpan.FromSeconds(10));
+
+            console.Element.SetFocus();
+            await console.TypeAsync($"lcd {local}\r");
+            await AppDriver.WaitAsync(() => app.Value("LocalPath") == local, Short, "lcd moves this PC");
+
+            await console.TypeAsync("put down.txt\r");
+            await console.WaitForAsync("put down.txt: 1 copied", TimeSpan.FromSeconds(30));
+            using (var key = new PrivateKeyFile(Out("client_ed25519")))
+            using (var ssh = new SshClient(FixtureHost.Address, 2222, "sshtest", key))
+            {
+                ssh.Connect();
+                string listing = ssh.RunCommand($"ls -A '{remote}/sub'").Execute();
+                Assert.IsTrue(listing.Contains("down.txt", StringComparison.Ordinal), $"the server's sub: {listing}; pane='{app.Value("RemotePath")}'");
+            }
+
+            await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", "down.txt"), TimeSpan.FromSeconds(30), $"the server's pane shows it: path='{app.Value("RemotePath")}'");
+
+            await console.TypeAsync("clear\r");
+            await console.WaitForAsync($"{remote}/sub>", TimeSpan.FromSeconds(10));
+            await app.KeyAsync(0x26);
+            await app.KeyAsync(0x26);
+            await app.KeyAsync(0x0D);
+            await console.WaitForAsync("put down.txt: 1 copied", TimeSpan.FromSeconds(30));
+
+            await console.TypeAsync("rm down.txt\r");
+            await AppDriver.WaitAsync(() => !HasRow(app, "RemoteFiles", "down.txt"), TimeSpan.FromSeconds(30), "rm removes the row");
+
+            await console.TypeAsync("exit\r");
+            await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "exit closes the tab");
+        }
+        finally
+        {
+            await page.RunAsync($"rm -rf '{remote}'");
+        }
+    }
+
+    [TestMethod]
+    public async Task The_command_lines_keys()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new
+                {
+                    name = "modern",
+                    folder = string.Empty,
+                    host = FixtureHost.Address,
+                    port = 2222,
+                    user = "sshtest",
+                    auth = "key",
+                    keyPath = Out("client_ed25519"),
+                    terminal = "xterm-256color",
+                },
+            },
+        }));
+        string local = Path.Combine(_directory, "files", "target");
+        Directory.CreateDirectory(local);
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+        string remote = $"/tmp/acc-keys-{Guid.NewGuid():N}";
+        await page.RunAsync($"mkdir -p '{remote}/sub' && printf up > '{remote}/up.txt'");
+        try
+        {
+            await OpenFilesTabAsync(app);
+            app.SetValue("RemotePath", remote);
+            app.Get("RemotePath").SetFocus();
+            await app.KeyAsync(0x0D);
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "the server's folder");
+
+            Term console = await app.FilesTerminalAsync();
+            console.Element.SetFocus();
+            await console.TypeAsync("cd su");
+            await console.TabAsync();
+            await console.WaitForAsync("cd sub/", TimeSpan.FromSeconds(10));
+            await console.TypeAsync("\r");
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == $"{remote}/sub", Short, "Tab completed the folder");
+            await console.TypeAsync("cd ..\r");
+            await AppDriver.WaitAsync(() => app.Value("RemotePath") == remote, Short, "back in the server folder");
+
+            SelectRow(app, "RemoteFiles", "up.txt");
+            console.Element.SetFocus();
+            await app.KeyAsync(0x74);
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "F5 from the command line");
+
+            console.Element.SetFocus();
+            await app.ChordAsync(0x26, ctrl: true, until: () => app.Get("RemoteFiles").Current.HasKeyboardFocus);
+            await AppDriver.WaitAsync(() => app.Get("RemoteFiles").Current.HasKeyboardFocus, Short, "Ctrl+Up goes to the pane");
+            await app.ChordAsync(0x28, ctrl: true, until: () => console.Element.Current.HasKeyboardFocus);
+            await AppDriver.WaitAsync(() => console.Element.Current.HasKeyboardFocus, Short, "Ctrl+Down comes back");
+
+            await console.TypeAsync("zzz");
+            await app.ChordAsync(0x43, ctrl: true);
+            await console.TypeAsync("pwd\r");
+            await console.WaitForAsync($"{remote}>", TimeSpan.FromSeconds(10));
+            Assert.IsFalse(console.Text().Contains("no such command", StringComparison.Ordinal), "Ctrl+C dropped the typed line");
+        }
+        finally
+        {
+            await page.RunAsync($"rm -rf '{remote}'");
+        }
+    }
+
+    private static bool HasRow(AppDriver app, string listId, string name) =>
+        app.Get(listId).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name)) is not null;
+
+    [TestMethod]
     public async Task The_file_panes_line_up()
     {
         string filesHome = Path.Combine(_directory, "files");
@@ -193,6 +357,19 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(
             app.Get("LocalFiles").Current.BoundingRectangle.Right <= local.Right + 1,
             "the long name does not push the columns out of the pane");
+
+        Inside("FilesConsole");
+        Rect console = app.Get("FilesConsole").Current.BoundingRectangle;
+        Rect copy = app.Get("FilesCopy").Current.BoundingRectangle;
+        AutomationElement statusLine = app.Window
+            .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "StatusLine"))
+            .Cast<AutomationElement>()
+            .First(status => !status.Current.IsOffscreen);
+        Assert.IsTrue(console.Height >= 108, $"the command line is at least 108 high: {console}");
+        Assert.IsTrue(console.Top >= copy.Bottom - 1, $"the command line is below the keys: {console} in {copy}");
+        Assert.IsTrue(console.Bottom <= statusLine.Current.BoundingRectangle.Top + 1, "the command line is above the status");
+        Assert.AreEqual(local.Left, console.Left, 1, "the command line starts at the panes' left");
+        Assert.AreEqual(remote.Right, console.Right, 1, "the command line ends at the panes' right");
     }
 
     [TestMethod]

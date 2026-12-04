@@ -13,7 +13,7 @@ namespace Ssh.App;
     "Design",
     "CA1001:Types that own disposable fields should be disposable",
     Justification = "The window closes a tab through DisposeSession, which closes the queue and disposes the files off the UI thread.")]
-public partial class FileView : UserControl, IAppTab
+public partial class FileView : UserControl, IAppTab, IFileDesk
 {
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private RemoteFiles _files;
@@ -42,6 +42,10 @@ public partial class FileView : UserControl, IAppTab
         RemotePane.SelectionChanged += _ => OnPaneChanged(RemotePane);
         LocalPane.Activated += ActivatePane;
         RemotePane.Activated += ActivatePane;
+        RemotePane.FolderChanged += UpdatePrompt;
+        Console.Init(this, StopCopies);
+        Console.PaneRequested += () => _activePane?.FocusList();
+        Console.CopyRequested += CopySelection;
         LocalPane.Failed += message => ShowStatus(message, "Bad");
         RemotePane.Failed += message => ShowStatus(message, "Bad");
         PreviewKeyDown += OnPreviewKeyDown;
@@ -57,6 +61,7 @@ public partial class FileView : UserControl, IAppTab
                 LocalPane.GoAsync(LocalPane.Side.Home),
                 RemotePane.GoAsync(RemotePane.Side.Home)).ConfigureAwait(true);
             ActivatePane(RemotePane);
+            UpdatePrompt();
         };
     }
 
@@ -110,12 +115,51 @@ public partial class FileView : UserControl, IAppTab
 
     public bool IsCopying => _copying;
 
+    LocalFiles IFileDesk.Here => (LocalFiles)LocalPane.Side;
+
+    RemoteFiles IFileDesk.Server => _files;
+
+    string IFileDesk.HereFolder => LocalPane.Folder;
+
+    string IFileDesk.ServerFolder => RemotePane.Folder;
+
+    Task<string?> IFileDesk.GoHereAsync(string folder) => OnUiAsync(() => LocalPane.GoAsync(folder));
+
+    Task<string?> IFileDesk.GoServerAsync(string folder) => OnUiAsync(() => RemotePane.GoAsync(folder));
+
+    Task<CopyReport> IFileDesk.CopyAsync(IReadOnlyList<CopyItem> items) => OnUiAsync(() => Queue().Add(items));
+
+    async Task IFileDesk.ChangedAsync(bool server)
+    {
+        await Dispatcher.InvokeAsync(async () =>
+        {
+            await (server ? RemotePane.ReloadAsync() : LocalPane.ReloadAsync()).ConfigureAwait(true);
+        }).Task.Unwrap().ConfigureAwait(true);
+    }
+
+    void IFileDesk.Print(string text) => Console.Print(text);
+
+    void IFileDesk.Clear() => Console.Clear();
+
+    void IFileDesk.CloseTab() => Dispatcher.InvokeAsync(() => (Window.GetWindow(this) as MainWindow)?.CloseTabFromView(this));
+
+    private async Task<T> OnUiAsync<T>(Func<Task<T>> work)
+    {
+        Task<T> task = await Dispatcher.InvokeAsync(work);
+        return await task;
+    }
+
+    private void StopCopies() => _queue?.Stop();
+
+    private void UpdatePrompt() => Console.Prompt = $"{_files.Name}:{RemotePane.Folder}>";
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public void RefreshFocus() => _activePane.FocusList();
 
     public void SettingsChanged()
     {
+        Console.SettingsChanged();
     }
 
     public void DisposeSession()
@@ -127,6 +171,7 @@ public partial class FileView : UserControl, IAppTab
 
         _disposed = true;
         _watch.Stop();
+        Console.Close();
         CopyQueue? queue = _queue;
         _queue = null;
         RemoteFiles files = _files;
@@ -401,6 +446,21 @@ public partial class FileView : UserControl, IAppTab
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        bool inConsole = Console.IsKeyboardFocusWithin;
+        if (e.Key == Key.Up && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            _activePane.FocusList();
+            return;
+        }
+
+        if (e.Key == Key.Down && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            Console.FocusConsole();
+            return;
+        }
+
         if (e.Key == Key.F5)
         {
             e.Handled = true;
@@ -408,10 +468,22 @@ public partial class FileView : UserControl, IAppTab
             return;
         }
 
+        if (e.Key == Key.Escape && inConsole)
+        {
+            // The command line's own Escape empties its line.
+            return;
+        }
+
         if (e.Key == Key.Escape && _copying)
         {
             e.Handled = true;
             _queue?.Stop();
+            return;
+        }
+
+        if (e.Key == Key.Tab && inConsole)
+        {
+            // Tab completes in the command line.
             return;
         }
 

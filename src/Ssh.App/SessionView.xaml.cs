@@ -4346,7 +4346,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>The standard xterm ANSI palette (PLAN.md 6), not design tokens.</summary>
-    private static TerminalTheme MakeTheme() => new()
+    internal static TerminalTheme MakeTheme() => new()
     {
         DefaultBackground = Rgb(0x000000),
         DefaultForeground = Rgb(0xE5E5E5),
@@ -4369,7 +4369,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// says. The control blinks whatever the theme says, so the sequence is
     /// sent too. A program may still change it.
     /// </summary>
-    private static string CursorStyleSequence => CursorStyles.CursorSequence(
+    internal static string CursorStyleSequence => CursorStyles.CursorSequence(
         AppSettings.Current.CursorShape,
         AppSettings.Current.CursorBlink,
         SystemParameters.ClientAreaAnimation);
@@ -4377,7 +4377,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>0xRRGGBB as a Win32 COLORREF (0x00BBGGRR).</summary>
     private static uint Rgb(int rgb) => (uint)(((rgb >> 16) & 0xFF) | (rgb & 0xFF00) | ((rgb & 0xFF) << 16));
 
-    private static HwndHost? FindHwndHost(DependencyObject root)
+    internal static HwndHost? FindHwndHost(DependencyObject root)
     {
         if (root is HwndHost host)
         {

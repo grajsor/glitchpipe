@@ -8,9 +8,10 @@
              Focusable="True">
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="*" />
+            <RowDefinition Height="3*" MinHeight="150" />
             <RowDefinition Height="24" />
             <RowDefinition Height="20" />
+            <RowDefinition Height="1*" MinHeight="108" />
             <RowDefinition Height="20" />
         </Grid.RowDefinitions>
 
@@ -50,8 +51,12 @@
                     automation:AutomationProperties.AutomationId="FilesStop" />
         </Grid>
 
+        <local:FileConsole x:Name="Console"
+                           Grid.Row="3"
+                           automation:AutomationProperties.AutomationId="FilesConsole" />
+
         <TextBlock x:Name="StatusLine"
-                   Grid.Row="3"
+                   Grid.Row="4"
                    Style="{StaticResource Status}"
                    automation:AutomationProperties.AutomationId="StatusLine" />
     </Grid>

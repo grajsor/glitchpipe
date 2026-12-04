@@ -50,6 +50,9 @@ public partial class FilePane : UserControl
 
     public event Action<string>? Failed;
 
+    /// <summary>The pane moved to another folder.</summary>
+    public event Action? FolderChanged;
+
     public void Init(IFileSide side, bool local, string automationPrefix)
     {
         Side = side;
@@ -61,7 +64,7 @@ public partial class FilePane : UserControl
         PathField.Text = Folder;
     }
 
-    public async Task GoAsync(string folder, bool quiet = false)
+    public async Task<string?> GoAsync(string folder, bool quiet = false)
     {
         int generation = ++_generation;
         try
@@ -69,20 +72,25 @@ public partial class FilePane : UserControl
             IReadOnlyList<FileEntry> entries = await Side.ListAsync(folder).ConfigureAwait(true);
             if (generation != _generation)
             {
-                return;
+                return null;
             }
 
             Folder = folder;
             PathField.Text = folder;
             Build(entries);
+            FolderChanged?.Invoke();
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or
             ArgumentException or NotSupportedException or System.Net.Sockets.SocketException)
         {
+            string reason = OneLine(ex.Message);
             if (generation == _generation && !quiet)
             {
-                Failed?.Invoke($"{folder}: {OneLine(ex.Message)}");
+                Failed?.Invoke($"{folder}: {reason}");
             }
+
+            return reason;
         }
     }
 

@@ -850,9 +850,11 @@ public partial class MainWindow : Window
     /// fresh one (<see cref="RemoveTab"/>): only the window's own close quits
     /// the app, as in SecureCRT.
     /// </summary>
+    /// <summary>The file tab's command line asks to close its own tab.</summary>
+    internal void CloseTabFromView(IAppTab view) => CloseTab(view);
+
     private void CloseTab(IAppTab view)
-    {
-        if (view.CloseQuestion is { } question)
+    {        if (view.CloseQuestion is { } question)
         {
             Ask(question, "Close", () => RemoveTab(view), near: view);
             return;

@@ -491,7 +491,7 @@ public sealed class FileCommands(IFileDesk desk)
         (string toFolder, string? toName) = await HereTargetAsync(target, item.Name).ConfigureAwait(false);
         SftpFileAttributes attributes = await channel.GetAttributesAsync(item.Path, stop).ConfigureAwait(false);
         FileEntry entry = EntryFor(item, attributes);
-        StartCopy($"get {source.Text}", [new CopyItem(CopyDirection.ToHere, ParentRemote(item.Path), entry, toFolder, toName, Overwrite: true)]);
+        StartCopy($"get {source.Text}", server: false, [new CopyItem(CopyDirection.ToHere, ParentRemote(item.Path), entry, toFolder, toName, Overwrite: true)]);
     }
 
     private async Task PutAsync(FileWord[] args, CancellationToken stop)
@@ -521,7 +521,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         using SftpClient channel = desk.Server.OpenCopyChannel();
         (string toFolder, string? toName) = await ServerTargetAsync(target, item.Name, channel, stop).ConfigureAwait(false);
-        StartCopy($"put {source.Text}", [new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(item.Path) ?? desk.HereFolder, item.Entry, toFolder, toName, Overwrite: true)]);
+        StartCopy($"put {source.Text}", server: true, [new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(item.Path) ?? desk.HereFolder, item.Entry, toFolder, toName, Overwrite: true)]);
     }
 
     private async Task MultiCopyAsync(bool server, FileWord[] args, CancellationToken stop)
@@ -577,17 +577,17 @@ public sealed class FileCommands(IFileDesk desk)
         if (items.Count > 0)
         {
             string label = $"{(server ? "mget" : "mput")} {string.Join(' ', words.Select(word => word.Text))}";
-            StartCopy(label, items);
+            StartCopy(label, !server, items);
         }
     }
 
-    private void StartCopy(string label, IReadOnlyList<CopyItem> items)
+    private void StartCopy(string label, bool server, IReadOnlyList<CopyItem> items)
     {
         Task<CopyReport> copy = desk.CopyAsync(items);
-        _ = AnnounceAsync(label, copy);
+        _ = AnnounceAsync(label, copy, server);
     }
 
-    private async Task AnnounceAsync(string label, Task<CopyReport> copy)
+    private async Task AnnounceAsync(string label, Task<CopyReport> copy, bool server)
     {
         CopyReport report = await copy.ConfigureAwait(false);
         desk.Print($"{label}: {report.Summary}");
@@ -595,6 +595,8 @@ public sealed class FileCommands(IFileDesk desk)
         {
             desk.Print($"{problem.Name}: {problem.Reason}");
         }
+
+        await desk.ChangedAsync(server).ConfigureAwait(false);
     }
 
     private async Task RemoveAsync(FileWord[] args, CancellationToken stop)

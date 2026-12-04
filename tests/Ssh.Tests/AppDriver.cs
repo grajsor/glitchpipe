@@ -2429,8 +2429,41 @@ internal sealed class AppDriver : IAsyncDisposable
     private static readonly PropertyCondition TerminalCardCondition = new(AutomationElement.AutomationIdProperty, "TerminalCard");
 
     /// <summary>The terminal of the visible tab.</summary>
-    public async Task<Term> ActiveTerminalAsync()
+    /// <summary>The terminal inside the file tab's command line.</summary>
+    public async Task<Term> FilesTerminalAsync()
     {
+        AutomationElement? terminal = null;
+        await WaitAsync(
+            () =>
+            {
+                try
+                {
+                    Rect console = Get("FilesConsole").Current.BoundingRectangle;
+                    terminal = Window.FindAll(TreeScope.Descendants, TerminalCondition)
+                        .Cast<AutomationElement>()
+                        .FirstOrDefault(element =>
+                        {
+                            Rect rect = element.Current.BoundingRectangle;
+                            return rect.Width > 0 &&
+                                console.Contains(new Point(rect.Left + (rect.Width / 2), rect.Top + (rect.Height / 2)));
+                        });
+                    return terminal is not null;
+                }
+                catch (COMException)
+                {
+                    return false;
+                }
+                catch (InvalidOperationException)
+                {
+                    return false;
+                }
+            },
+            TimeSpan.FromSeconds(15),
+            "the file tab's terminal");
+        return Term.For(terminal!);
+    }
+
+    public async Task<Term> ActiveTerminalAsync()    {
         var watch = Stopwatch.StartNew();
         while (watch.Elapsed < TimeSpan.FromSeconds(15))
         {
