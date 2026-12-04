@@ -574,6 +574,7 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the copy here");
             Assert.AreEqual("up-copy", File.ReadAllText(Path.Combine(local, "up.txt")), "the bytes on this PC");
             Assert.IsNotNull(Row(app, "LocalFiles", "up.txt"), "the local list shows it");
+            Assert.IsFalse(IsSelected(app, "LocalFiles", "up.txt"), "the copied file is not selected here");
 
             await app.KeyAsync(0x09); // Tab to this PC
             SelectRow(app, "LocalFiles", "down.txt");
@@ -803,6 +804,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(local, "c"), "c");
         File.WriteAllText(Path.Combine(local, "d"), "d");
         File.WriteAllText(Path.Combine(local, "e"), "e");
+        Directory.CreateDirectory(Path.Combine(local, "x"));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("modern");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
@@ -834,6 +836,17 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(IsSelected(app, "LocalFiles", "a"), "a stays marked");
             Assert.IsTrue(IsSelected(app, "LocalFiles", "b"), "b stays marked");
             Assert.IsFalse(IsSelected(app, "LocalFiles", "d"), "d is not marked");
+
+            SelectRow(app, "LocalFiles", "a");
+            await app.ChordAsync(0x28, shift: true, until: () => IsSelected(app, "LocalFiles", "b"));
+            await app.KeyAsync(0x2D); // VK_INSERT
+            await AppDriver.WaitAsync(() => !IsSelected(app, "LocalFiles", "b"), Short, "b is not marked");
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "a"), "a is still marked");
+
+            await app.KeyAsync(0x24); // VK_HOME
+            await app.KeyAsync(0x28); // VK_DOWN, onto x\
+            await app.KeyAsync(0x0D); // VK_RETURN
+            await AppDriver.WaitAsync(() => app.Value("LocalPath").EndsWith("\\x", StringComparison.Ordinal), Short, "x opens");
         }
         finally
         {

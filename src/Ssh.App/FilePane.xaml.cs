@@ -13,7 +13,6 @@ namespace Ssh.App;
 public partial class FilePane : UserControl
 {
     private readonly ObservableCollection<FileRow> _rows = [];
-    private readonly HashSet<FileRow> _marked = [];
     private FileSort _sort = FileSort.Name;
     private bool _descending;
     private int _generation;
@@ -21,6 +20,9 @@ public partial class FilePane : UserControl
     private FileRow? _cursor;
     private bool _syncing;
     private bool _focusing;
+    private bool _marking;
+    private bool _opening;
+    private bool _reloadAfter;
 
     public FilePane()
     {
@@ -67,6 +69,7 @@ public partial class FilePane : UserControl
     public async Task<string?> GoAsync(string folder, bool quiet = false)
     {
         int generation = ++_generation;
+        _opening = !string.Equals(folder, Folder, StringComparison.Ordinal);
         try
         {
             IReadOnlyList<FileEntry> entries = await Side.ListAsync(folder).ConfigureAwait(true);
@@ -75,6 +78,8 @@ public partial class FilePane : UserControl
                 return null;
             }
 
+            _opening = false;
+            _reloadAfter = false;
             bool same = string.Equals(Folder, folder, StringComparison.Ordinal);
             Folder = folder;
             PathField.Text = folder;
@@ -86,43 +91,38 @@ public partial class FilePane : UserControl
             ArgumentException or NotSupportedException or System.Net.Sockets.SocketException)
         {
             string reason = OneLine(ex.Message);
-            if (generation == _generation && !quiet)
+            if (generation == _generation)
             {
-                Failed?.Invoke($"{folder}: {reason}");
+                _opening = false;
+                if (_reloadAfter)
+                {
+                    _reloadAfter = false;
+                    _ = ReloadAsync();
+                }
+
+                if (!quiet)
+                {
+                    Failed?.Invoke($"{folder}: {reason}");
+                }
             }
 
             return reason;
         }
     }
 
-    public Task ReloadAsync() => GoAsync(Folder);
+    public Task ReloadAsync()
+    {
+        if (_opening)
+        {
+            // Another folder is on its way, and it is read fresh. If it fails, this one is read again.
+            _reloadAfter = true;
+            return Task.CompletedTask;
+        }
+
+        return GoAsync(Folder);
+    }
 
     public void FocusList() => List.Focus();
-
-    /// <summary>Selects the rows with these names, keeping the receiving pane's selection after a copy.</summary>
-    public void Select(IReadOnlyList<string> names)
-    {
-        _syncing = true;
-        try
-        {
-            List.SelectedItems.Clear();
-            _marked.Clear();
-            foreach (FileRow row in _rows.Where(row => !row.IsUp && names.Contains(row.Entry.Name, StringComparer.OrdinalIgnoreCase)))
-            {
-                List.SelectedItems.Add(row);
-                _marked.Add(row);
-            }
-        }
-        finally
-        {
-            _syncing = false;
-        }
-
-        if (List.SelectedItem is FileRow selected)
-        {
-            _cursor = selected;
-        }
-    }
 
     public async Task GoUpAsync()
     {
@@ -141,16 +141,19 @@ public partial class FilePane : UserControl
         bool navigated = _selectAfter is not null;
         string? cursorName = sameFolder && _cursor is not null ? _cursor.IsUp ? ".." : _cursor.Entry.Name : null;
         string[] selected = sameFolder ? List.SelectedItems.OfType<FileRow>().Select(row => row.Entry.Name).ToArray() : [];
-        string[] marked = sameFolder ? _marked.Select(row => row.Entry.Name).ToArray() : [];
         ScrollViewer? scroller = sameFolder ? FindScroller(List) : null;
         double offset = scroller?.VerticalOffset ?? 0;
+
+        if (!sameFolder)
+        {
+            _marking = false;
+        }
 
         _syncing = true;
         try
         {
             List.SelectedItems.Clear();
             _rows.Clear();
-            _marked.Clear();
             if (Side.Parent(Folder) is not null)
             {
                 _rows.Add(new FileRow(new FileEntry("..", FileKind.Folder, 0, DateTime.MinValue, false), up: true, local: Side is LocalFiles));
@@ -190,11 +193,6 @@ public partial class FilePane : UserControl
                         List.SelectedItems.Add(row);
                     }
                 }
-            }
-
-            foreach (FileRow row in _rows.Where(row => !row.IsUp && marked.Contains(row.Entry.Name, StringComparer.OrdinalIgnoreCase)))
-            {
-                _marked.Add(row);
             }
 
             _cursor ??= _rows.FirstOrDefault();
@@ -289,7 +287,8 @@ public partial class FilePane : UserControl
     private async void List_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         Activated?.Invoke(this);
-        if (_marked.Count > 0 && e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+        if (_marking && Keyboard.Modifiers == ModifierKeys.None &&
+            e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)
         {
             e.Handled = true;
             MoveCursor(e.Key);
@@ -300,7 +299,12 @@ public partial class FilePane : UserControl
         {
             case Key.Enter:
                 e.Handled = true;
-                await OpenSelectedAsync().ConfigureAwait(true);
+                FileRow? row = Keyboard.FocusedElement is ListViewItem { DataContext: FileRow focused } ? focused : List.SelectedItem as FileRow;
+                if (row is not null)
+                {
+                    await OpenAsync(row).ConfigureAwait(true);
+                }
+
                 return;
             case Key.Back:
                 e.Handled = true;
@@ -329,11 +333,18 @@ public partial class FilePane : UserControl
 
     private void List_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
-        // A click starts a new selection: the marks go with it.
-        _marked.Clear();
-        List.SelectedItems.Clear();
+        if (RowAt(e.OriginalSource) is not null)
+        {
+            _marking = false;
+        }
+
         Activated?.Invoke(this);
     }
+
+    private FileRow? RowAt(object source) =>
+        source is DependencyObject element && ItemsControl.ContainerFromElement(List, element) is ListViewItem { DataContext: FileRow row }
+            ? row
+            : null;
 
     private void MoveCursor(Key key)
     {
@@ -359,13 +370,8 @@ public partial class FilePane : UserControl
 
     private void PathField_PreviewMouseDown(object sender, MouseButtonEventArgs e) => Activated?.Invoke(this);
 
-    private async Task OpenSelectedAsync()
+    private async Task OpenAsync(FileRow row)
     {
-        if (List.SelectedItem is not FileRow row)
-        {
-            return;
-        }
-
         if (row.IsUp)
         {
             await GoUpAsync().ConfigureAwait(true);
@@ -395,12 +401,10 @@ public partial class FilePane : UserControl
             if (List.SelectedItems.Contains(_cursor))
             {
                 List.SelectedItems.Remove(_cursor);
-                _marked.Remove(_cursor);
             }
             else
             {
                 List.SelectedItems.Add(_cursor);
-                _marked.Add(_cursor);
             }
 
             int index = _rows.IndexOf(_cursor);
@@ -414,14 +418,15 @@ public partial class FilePane : UserControl
             _syncing = false;
         }
 
+        _marking = List.SelectedItems.Count > 0;
         FocusCursor();
     }
 
     private void List_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_syncing && List.SelectedItem is FileRow row)
+        if (!_syncing && !_focusing)
         {
-            _cursor = row;
+            _marking = false;
         }
 
         SelectionChanged?.Invoke(this);
@@ -429,9 +434,9 @@ public partial class FilePane : UserControl
 
     private async void List_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (List.SelectedItem is FileRow)
+        if (RowAt(e.OriginalSource) is { } row)
         {
-            await OpenSelectedAsync().ConfigureAwait(true);
+            await OpenAsync(row).ConfigureAwait(true);
         }
     }
 

@@ -20,8 +20,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private FilePane _activePane;
     private CopyQueue? _queue;
     private RemoteFiles? _queueFiles;
-    private FilePane? _receivePane;
-    private IReadOnlyList<string> _copiedNames = [];
     private bool _copying;
     private bool _isActive;
     private bool _consoleHadFocus;
@@ -270,8 +268,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         CopyDirection direction = from.Side is LocalFiles ? CopyDirection.ToServer : CopyDirection.ToHere;
         var items = selected.Select(entry => new CopyItem(direction, from.Folder, entry, to.Folder)).ToList();
-        _receivePane = to;
-        _copiedNames = [.. _copiedNames, .. selected.Select(entry => entry.Name)];
         _copying = true;
         RaiseCopyState();
         ProgressRow.Visibility = Visibility.Visible;
@@ -300,9 +296,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void OnFinished(CopyReport report)
     {
-        _copying = false;
+        _copying = _queue?.IsRunning == true;
         RaiseCopyState();
-        StopButton.Visibility = Visibility.Collapsed;
+        StopButton.Visibility = _copying ? Visibility.Visible : Visibility.Collapsed;
         ProgressRow.Visibility = Visibility.Visible;
         ProgressText.Text = report.Summary;
         var details = report.Skipped.Concat(report.Failed).ToList();
@@ -313,17 +309,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         ProgressText.ToolTip = tooltip.Length > 0 ? tooltip : null;
-        _ = ReloadReceivingAsync();
-    }
-
-    private async Task ReloadReceivingAsync()
-    {
-        FilePane? pane = _receivePane;
-        IReadOnlyList<string> names = _copiedNames;
-        _receivePane = null;
-        _copiedNames = [];
-        await Task.WhenAll(LocalPane.ReloadAsync(), RemotePane.ReloadAsync()).ConfigureAwait(true);
-        pane?.Select(names);
+        _ = Task.WhenAll(LocalPane.ReloadAsync(), RemotePane.ReloadAsync());
     }
 
     private void StopOrClear()
