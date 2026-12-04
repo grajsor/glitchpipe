@@ -5,7 +5,11 @@ a real xterm-compatible terminal (the Windows Terminal control), or in Windows'
 own Remote Desktop control for `rdp` sessions; saved sessions in folders, with
 passwords kept in Windows Credential Manager; Kerberos single sign-on; port
 forwarding you can read and change while connected, proxies and jump hosts; RDP through an SSH session, fitted to the
-tab; automatic reconnect; your choice of fonts; and a deliberately modern
+tab; a file browser on the tab's own connection (this PC and the server side
+by side, F5 to copy, F2/F6/F7/F8 to rename, move, make a folder and delete,
+a copy asking before it overwrites, the right-click menu and drags between the
+panes and out to Explorer, and an
+`sftp`-style command line under them); automatic reconnect; your choice of fonts; and a deliberately modern
 algorithm allow-list. One self-contained `.exe`, nothing to install.
 
 ## Get it
@@ -339,12 +343,13 @@ GSSAPI key exchange is not used, so the host key is still checked first.
 
 ### Saved sessions
 
-**`>_ ssh`** (top left), or `Ctrl+Shift+O`, slides out the saved sessions over
+**The app's icon** (top left), or `Ctrl+Shift+O`, slides out the saved sessions over
 whatever you are doing, terminal or remote desktop, without resizing it. They
 are grouped by folder under a filter (`Ctrl+F`; every word must match the name,
-folder, host or user). Double-click or Enter opens a session in a new tab;
-right-click one, or press the Menu key, for **Open**,
-**Open in New Tab**, **Edit**, **Duplicate**, **Move to** and **Delete**;
+folder, host or user). Double-click or Enter opens a session in a new tab, or in
+the place of the tab in front when that one has ended; right-click one, or press
+the Menu key, for **Open**, **Open in New Tab** (always a new tab), **Edit**,
+**Duplicate**, **Move to** and **Delete**;
 `F2` edits and `Delete` deletes. **Edit** opens the dialog filled in without
 connecting or adding a tab, and its **Save** writes the session with every
 field.
@@ -391,7 +396,7 @@ only read. Pick the hosts and a folder, and they are imported in one go.
 | Links | `Ctrl`+click an `http(s)` link, OSC 8 or plain text; other schemes do nothing; a program using the mouse keeps the click |
 | Find | `Ctrl+Shift+F` or the tab menu's **Find…**: type, Enter/Shift+Enter step through the matches, Escape or × closes and returns the keyboard |
 | Font size | `Ctrl` with plus/minus (numpad or main row) or `Ctrl`+wheel; `Ctrl+0` resets; per tab, not saved |
-| Tabs | `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch, `Alt+1` … `Alt+9` go to that tab; × on a tab closes it; right-click a tab to duplicate it; the `▾` menu left of the strip acts on the active tab (Copy, Paste, Select All, Reset Screen and Scrollback, Duplicate Tab, Close Tab) |
+| Tabs | `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Shift+D` duplicate, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch, `Alt+1` … `Alt+9` go to that tab; × on a tab closes it; right-click a tab to duplicate it; the `▾` menu left of the strip acts on the active tab (Copy, Paste, Select All, Reset Screen and Scrollback, Duplicate Tab, Close Tab, About) |
 | Disconnect | `exit` (the tab keeps its terminal and shows `Reconnect` / `Edit Session…`), or × on the tab |
 
 Every other key goes to the server, `Esc`, `Ctrl+C` and `Alt+…` included.
@@ -457,8 +462,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # build, run the unit/live tests, publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 235 non-Regression UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 251, with the 16 long-running core tests
+.\build.ps1 -Acceptance        # then the 252 non-Regression UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 268, with the 16 long-running core tests
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
@@ -492,7 +497,7 @@ provide four sshd instances (2222–2225), an xrdp server (3390) and a Kerberos
 realm. Its instances, keys and password, the test switches and how to run a
 single test are in [TOOLING.md](TOOLING.md#tests).
 
-The 719 unit and live tests cover `known_hosts`, the allow-list as
+The 844 unit and live tests cover `known_hosts`, the allow-list as
 applied, the terminal bridge (mode tracking, mouse encodings, split UTF-8, the
 Microsoft signatures), the session and settings stores, the RDP control's
 resize math and settings, the `~/.ssh/config`
@@ -510,7 +515,7 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 251 acceptance tests (`TestCategory=Acceptance`, only with
+The 268 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse (the few `RealInput`
 tests use them, on the build VM only), and never a system setting; but each test window takes focus, so don't type while they run. The

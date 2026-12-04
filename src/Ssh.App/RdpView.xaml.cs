@@ -113,6 +113,13 @@ public sealed partial class RdpView : UserControl, IDisposable
     }
 
     private const string InputWindowClass = "IHWindowClass";
+    private const string DisplayWindowClass = "OPContainerClass";
+
+    // HWND_MESSAGE: a parent that is never on screen.
+    private static readonly IntPtr MessageOnlyParent = new(-3);
+
+    // WM_CLOSE
+    private const uint CloseMessage = 0x0010;
 
     private static IntPtr FindChild(IntPtr parent, string className)
     {
@@ -144,6 +151,13 @@ public sealed partial class RdpView : UserControl, IDisposable
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetFocus(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetParent(IntPtr child, IntPtr parent);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
 
     public void Dispose()
     {
@@ -178,7 +192,39 @@ public sealed partial class RdpView : UserControl, IDisposable
             // Disposing a control that never connected is not an error.
         }
 
+        IntPtr display = DetachDisplayWindow();
         _control.Dispose();
+        if (display != IntPtr.Zero)
+        {
+            // Outside ours it outlives the control, and its next message, such
+            // as the notice that the PC was locked, crashed the app (2026-12-04).
+            _ = PostMessage(display, CloseMessage, 0, 0);
+        }
+
+        RdpTrace.Write("disposed");
+    }
+
+    /// <summary>
+    /// The control draws in a window that belongs to a thread of its own. After
+    /// a reconnect that gave up, closing the control waits for that thread while
+    /// it destroys this window, and neither ever finishes: the app froze
+    /// (2026-12-04). It does not happen once the window is no longer inside ours.
+    /// The caller closes the returned window after the control.
+    /// </summary>
+    private IntPtr DetachDisplayWindow()
+    {
+        if (!_control.IsHandleCreated)
+        {
+            return IntPtr.Zero;
+        }
+
+        IntPtr display = FindChild(_control.Handle, DisplayWindowClass);
+        if (display != IntPtr.Zero)
+        {
+            _ = SetParent(display, MessageOnlyParent);
+        }
+
+        return display;
     }
 
     private void RdpView_SizeChanged(object sender, SizeChangedEventArgs e)

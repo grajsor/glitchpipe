@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -48,6 +49,13 @@ public sealed class TcpRelay : IAsyncDisposable
 
     /// <summary>The loopback port clients connect to.</summary>
     public int Port { get; }
+
+    /// <summary>
+    /// Bytes a second each way; 0 is unlimited. Set it before a connection is
+    /// accepted; the average is kept with a stopwatch and the sockets get 64 KiB
+    /// buffers, so a copy is paced rather than bursty.
+    /// </summary>
+    public int BytesPerSecond { get; set; }
 
     /// <summary>Client connections accepted so far.</summary>
     public int Accepted => Volatile.Read(ref _accepted);
@@ -168,6 +176,14 @@ public sealed class TcpRelay : IAsyncDisposable
         try
         {
             await upstream.ConnectAsync(_upstreamHost, _upstreamPort).ConfigureAwait(false);
+            if (BytesPerSecond > 0)
+            {
+                client.ReceiveBufferSize = 64 * 1024;
+                client.SendBufferSize = 64 * 1024;
+                upstream.ReceiveBufferSize = 64 * 1024;
+                upstream.SendBufferSize = 64 * 1024;
+            }
+
             pair = new Pair(client, upstream, this);
             lock (_gate)
             {
@@ -234,6 +250,9 @@ public sealed class TcpRelay : IAsyncDisposable
             NetworkStream source = from.GetStream();
             NetworkStream target = to.GetStream();
             byte[] buffer = new byte[16 * 1024];
+            int rate = BytesPerSecond;
+            long sent = 0;
+            var pace = Stopwatch.StartNew();
             while (true)
             {
                 if (_frozen)
@@ -262,6 +281,16 @@ public sealed class TcpRelay : IAsyncDisposable
                 }
 
                 await target.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
+                if (rate > 0)
+                {
+                    sent += read;
+                    double due = sent * 1000.0 / rate;
+                    double behind = due - pace.Elapsed.TotalMilliseconds;
+                    if (behind > 0)
+                    {
+                        await Task.Delay(TimeSpan.FromMilliseconds(behind)).ConfigureAwait(false);
+                    }
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)

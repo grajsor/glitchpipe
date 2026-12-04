@@ -1041,6 +1041,53 @@ public sealed partial class Session : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Opens the server's files on this session's connection (PLAN.md 7.1): no
+    /// login, no jump host crossed again. Blocks while the SFTP channel opens;
+    /// call it off the UI thread. Null with <paramref name="refusal"/> when the
+    /// server will not offer files.
+    /// </summary>
+    public RemoteFiles? OpenFiles(out string? refusal)
+    {
+        refusal = null;
+        SharedClient? owner = _shared;
+        SshClient? client = _client;
+        if (owner is null || client is not { IsConnected: true })
+        {
+            refusal = "the connection is gone";
+            return null;
+        }
+
+        // The file tab counts as a user of the connection before its channel
+        // opens, so the last tab on it cannot close it under us.
+        owner.Add();
+        SftpClient? browsing = null;
+        try
+        {
+            browsing = client.OpenSftpClient();
+            browsing.OperationTimeout = TimeSpan.FromSeconds(30);
+            return new RemoteFiles(this, owner, client, browsing);
+        }
+        catch (Exception ex) when (ex is SshException or SshConnectionException or SocketException or ObjectDisposedException or InvalidOperationException or IOException)
+        {
+            browsing?.Dispose();
+            owner.Release();
+            refusal = DescribeFilesRefusal(ex);
+            return null;
+        }
+    }
+
+    private static string DescribeFilesRefusal(Exception ex) =>
+        ex is SshConnectionException
+            ? "the connection is gone"
+            : ex is SshException ssh &&
+                (ssh.Message.Contains("Subsystem", StringComparison.Ordinal) ||
+                 ssh.Message.Contains("Channel was closed", StringComparison.Ordinal))
+                ? "the server does not offer file transfer (SFTP)"
+                : ex is SshException
+                    ? "the server allows no more channels on this connection"
+                    : "the connection is gone";
+
     /// <summary>The last session on a connection: the client, the jump host and the keys go with it.</summary>
     private static void DisposeConnection(
         SshClient? client, SshClient? jump, List<PrivateKeyFile>? jumpKeys, List<PrivateKeyFile>? keys)
@@ -1721,6 +1768,7 @@ public sealed partial class Session : IAsyncDisposable
         {
             Timeout = TimeSpan.FromSeconds(10),
             ChannelCloseTimeout = TimeSpan.FromSeconds(5),
+            MaxSessions = 100,
         };
         AllowList.Apply(connectionInfo, _options.Compression);
         PreferKnownHostKeyTypes(connectionInfo, host, port, knownHosts);

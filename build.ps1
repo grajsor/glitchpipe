@@ -4,8 +4,8 @@
 #   .\build.ps1              # build, the unit/live tests, then publish .\Ssh.App.exe
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-#   .\build.ps1 -Acceptance        # terminal-native, then the 235 non-Regression UI tests (opens windows)
-#   .\build.ps1 -Acceptance -Full  # all 251, with the 16 long-running core tests
+#   .\build.ps1 -Acceptance        # terminal-native, then the 252 non-Regression UI tests (opens windows)
+#   .\build.ps1 -Acceptance -Full  # all 268, with the 16 long-running core tests
 #   .\build.ps1 -Acceptance -Only "<filter>"  # build, publish, start the fixture, then only those tests
 #   .\build.ps1 -Acceptance -Full -WindowsRdp  # also the dormant real-Windows RDP tests (needs SSH_WINRDP_HOST)
 #
@@ -200,7 +200,9 @@ Invoke-Phase 'publish' {
     dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
         -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
         -p:EnableCompressionInSingleFile=true `
-        -p:DebugType=None -p:DebugSymbols=false -o $publish @versionArgs
+        -p:DebugType=None -p:DebugSymbols=false `
+        "-p:BuildTime=$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" `
+        -o $publish @versionArgs
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 
     $exes = @(Get-ChildItem $publish -Filter *.exe)

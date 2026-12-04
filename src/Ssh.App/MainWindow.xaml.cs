@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     private readonly Overlay _drawer;
     private readonly SessionDrawer _drawerContent;
     private ModalDialog? _settingsDialog;
+    private ModalDialog? _aboutDialog;
     private Overlay? _forwardsCard;
     private ForwardsCard? _forwardsContent;
     private SettingsPage? _settingsContent;
@@ -29,8 +30,9 @@ public partial class MainWindow : Window
     private ImportSheet? _importContent;
     private Overlay? _exportSheet;
     private ExportSheet? _exportContent;
-    private SessionView? _active;
+    private IAppTab? _active;
     private SessionView? _pendingView;
+    private bool _filesOpening;
     private readonly QuestionLine _questions = new();
     private Question? _shownQuestion;
     private bool _closeConfirmed;
@@ -64,7 +66,6 @@ public partial class MainWindow : Window
         _commandTargets = commandTargets ?? [];
         InitializeComponent();
         DataContext = this;
-        VersionLabel.Text = AppVersion.Current();
         TraceKeys();
         ClipboardWatch.Start(this);
         _ = new TabStripDrag(TabStrip, MoveTab);
@@ -446,7 +447,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Scrolls the active tab's pill into view (PLAN.md 7: the wheel and a selection scroll).</summary>
-    private void BringPillIntoView(SessionView view)
+    private void BringPillIntoView(IAppTab view)
     {
         TabInfo? info = TabInfos.FirstOrDefault(candidate => ReferenceEquals(candidate.View, view));
         if (info is null)
@@ -645,7 +646,7 @@ public partial class MainWindow : Window
         }
     }
 
-    public ObservableCollection<SessionView> Tabs { get; } = [];
+    public ObservableCollection<IAppTab> Tabs { get; } = [];
 
     public ObservableCollection<TabInfo> TabInfos { get; } = [];
 
@@ -668,14 +669,18 @@ public partial class MainWindow : Window
     }
 
     /// <summary>A view becomes a tab: its pill, its host, selected, and the empty state goes.</summary>
-    private void RegisterTab(SessionView view)
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Performance",
+        "CA1859:Use concrete types when possible for improved performance",
+        Justification = "A file tab is not a SessionView (Task 7).")]
+    private void RegisterTab(IAppTab view)
     {
         Tabs.Add(view);
         TabInfos.Add(new TabInfo(view));
-        TabHostsGrid.Children.Add(view);
+        TabHostsGrid.Children.Add(view.Element);
         view.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(SessionView.TabTitle))
+            if (e.PropertyName == nameof(IAppTab.TabTitle))
             {
                 RequestStripLayout();
             }
@@ -726,7 +731,7 @@ public partial class MainWindow : Window
             return false;
         }
 
-        return !Tabs.Any(tab => !ReferenceEquals(tab, view) && tab.IsFormShown);
+        return !Tabs.OfType<SessionView>().Any(tab => !ReferenceEquals(tab, view) && tab.IsFormShown);
     }
 
     /// <summary>The pending form's dialog: a new empty one, or the drawer's filled-in Edit.</summary>
@@ -796,14 +801,14 @@ public partial class MainWindow : Window
         _drawerContent.FocusFilter();
     }
 
-    private void SelectTab(SessionView view)
+    private void SelectTab(IAppTab view)
     {
         CloseDrawer();
         _forwardsCard?.Close();
-        foreach (SessionView tab in Tabs)
+        foreach (IAppTab tab in Tabs)
         {
             tab.IsActive = ReferenceEquals(tab, view);
-            tab.Visibility = tab.IsActive ? Visibility.Visible : Visibility.Collapsed;
+            tab.Element.Visibility = tab.IsActive ? Visibility.Visible : Visibility.Collapsed;
         }
 
         _active = view;
@@ -841,22 +846,25 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Closes a tab, asking first when it is connected. The last tab is
-    /// replaced by a fresh one (<see cref="RemoveTab"/>): only the window's own
-    /// close quits the app, as in SecureCRT.
+    /// Closes a tab, asking first when it asks. The last tab is replaced by a
+    /// fresh one (<see cref="RemoveTab"/>): only the window's own close quits
+    /// the app, as in SecureCRT.
     /// </summary>
-    private void CloseTab(SessionView view)
+    /// <summary>The file tab's command line asks to close its own tab.</summary>
+    internal void CloseTabFromView(IAppTab view) => CloseTab(view);
+
+    private void CloseTab(IAppTab view)
     {
-        if (view.IsConnected)
+        if (view.CloseQuestion is { } question)
         {
-            Ask($"close {view.TabTitle}?", "Close", () => RemoveTab(view), near: view);
+            Ask(question, "Close", () => RemoveTab(view), near: view);
             return;
         }
 
         RemoveTab(view);
     }
 
-    private void RemoveTab(SessionView view)
+    private void RemoveTab(IAppTab view)
     {
         foreach (Question removed in _questions.RemoveTab(view))
         {
@@ -872,8 +880,20 @@ public partial class MainWindow : Window
 
         Tabs.Remove(view);
         TabInfos.Remove(TabInfos.First(info => ReferenceEquals(info.View, view)));
-        TabHostsGrid.Children.Remove(view);
+        TabHostsGrid.Children.Remove(view.Element);
         view.DisposeSession();
+        if (view is FileView file)
+        {
+            file.Terminal.RefreshSharedStatus();
+        }
+        else if (view is SessionView terminal)
+        {
+            foreach (FileView files in TabInfos.Select(info => info.View).OfType<FileView>().Where(item => ReferenceEquals(item.Terminal, terminal)).ToList())
+            {
+                files.TerminalClosed();
+            }
+        }
+
         RequestStripLayout();
 
         if (Tabs.Count == 0)
@@ -892,7 +912,7 @@ public partial class MainWindow : Window
     /// it. A question the user caused opens at once; the one on screen waits
     /// in line rather than being replaced.
     /// </summary>
-    public void Ask(string question, string yes, Action onYes, Action? onCancel = null, SessionView? near = null, QuestionSource source = QuestionSource.User) =>
+    public bool Ask(string question, string yes, Action onYes, Action? onCancel = null, IAppTab? near = null, QuestionSource source = QuestionSource.User) =>
         Enqueue(new Question
         {
             Text = question,
@@ -903,8 +923,22 @@ public partial class MainWindow : Window
             Source = source,
         });
 
+    /// <summary>Adds a fully built question; false when the same tab and text is already asked.</summary>
+    public bool Ask(Question question) => Enqueue(question);
+
+    /// <summary>Removes a current or waiting question; the next one opens. Runs no callback.</summary>
+    public void RemoveQuestion(Question question)
+    {
+        bool onScreen = QuestionPopup.IsOpen && ReferenceEquals(_shownQuestion, question);
+        _questions.Remove(question);
+        if (onScreen)
+        {
+            RestoreAskFocus(Keyboard.FocusedElement);
+        }
+    }
+
     /// <summary>A notice has one action; Escape dismisses it without running the action.</summary>
-    public void AskNotice(string question, string action, Action onAction, SessionView? near = null) =>
+    public void AskNotice(string question, string action, Action onAction, IAppTab? near = null) =>
         Enqueue(new Question
         {
             Text = question,
@@ -920,14 +954,14 @@ public partial class MainWindow : Window
     /// line was empty, so answering the last one gives the keyboard back where
     /// it was before the first question.
     /// </summary>
-    private void Enqueue(Question question)
+    private bool Enqueue(Question question)
     {
         if (_questions.Current is null)
         {
             _focusBeforeAsk = Keyboard.FocusedElement;
         }
 
-        _questions.Add(question);
+        return _questions.Add(question);
     }
 
     /// <summary>
@@ -967,6 +1001,43 @@ public partial class MainWindow : Window
         ConfirmCancelButton.Visibility = current.ShowCancel ? Visibility.Visible : Visibility.Collapsed;
         ConfirmYesButton.IsDefault = !current.ShowCancel;
         ConfirmCancelButton.IsDefault = current.ShowCancel;
+        MoreRow.Children.Clear();
+        QuestionRow.Children.Clear();
+        QuestionRow.Children.Add(ConfirmText);
+        if (current.More.Count == 0)
+        {
+            // As before: the action and Cancel stand beside the text.
+            ConfirmYesButton.Margin = new Thickness(8, 0, 0, 0);
+            ConfirmCancelButton.Margin = new Thickness(8, 0, 0, 0);
+            QuestionRow.Children.Add(ConfirmYesButton);
+            QuestionRow.Children.Add(ConfirmCancelButton);
+            MoreRow.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            // All the buttons share one row under the text, left-aligned.
+            ConfirmYesButton.Margin = new Thickness(0);
+            ConfirmCancelButton.Margin = new Thickness(8, 0, 0, 0);
+            MoreRow.Children.Add(ConfirmYesButton);
+            for (int i = 0; i < current.More.Count; i++)
+            {
+                QuestionChoice choice = current.More[i];
+                var button = new Button
+                {
+                    Content = choice.Label,
+                    Style = (Style)FindResource("Button.Small"),
+                    Margin = new Thickness(8, 0, 0, 0),
+                    Tag = choice,
+                };
+                AutomationProperties.SetAutomationId(button, $"ConfirmMore{i + 1}");
+                button.Click += ConfirmMore_Click;
+                MoreRow.Children.Add(button);
+            }
+
+            MoreRow.Children.Add(ConfirmCancelButton);
+            MoreRow.Visibility = Visibility.Visible;
+        }
+
         QuestionPopup.IsOpen = true;
         BringQuestionCardToTop(); // at once: WPF opens a popup above every app
         _confirmShownAt = Environment.TickCount64;
@@ -1050,7 +1121,7 @@ public partial class MainWindow : Window
         double windowWidth = Root.ActualWidth;
         double maximum = windowWidth - 10 - card.ActualWidth;
         double left;
-        if (current.Tab is SessionView view &&
+        if (current.Tab is IAppTab view &&
             TabInfos.FirstOrDefault(info => ReferenceEquals(info.View, view)) is { } info &&
             TabStrip.ItemContainerGenerator.ContainerFromItem(info) is FrameworkElement pill)
         {
@@ -1138,6 +1209,20 @@ public partial class MainWindow : Window
 
         _questions.Finish();
         answered.OnYes?.Invoke();
+
+        RestoreAskFocus(Keyboard.FocusedElement);
+    }
+
+    private void ConfirmMore_Click(object sender, RoutedEventArgs e)
+    {
+        Question? answered = _questions.Current;
+        if (answered is null || sender is not Button { Tag: QuestionChoice choice })
+        {
+            return;
+        }
+
+        _questions.Finish();
+        choice.Run();
 
         RestoreAskFocus(Keyboard.FocusedElement);
     }
@@ -1241,9 +1326,16 @@ public partial class MainWindow : Window
 
     private async void OpenSavedSession(SavedSession session)
     {
+        SessionView? ended = _active is SessionView { IsEnded: true } active ? active : null;
         if (AddTab() is not { } view)
         {
             return;
+        }
+
+        if (ended is not null)
+        {
+            MoveTab(Tabs.Count - 1, Tabs.IndexOf(ended) + 1);
+            RemoveTab(ended);
         }
 
         SelectTab(view);
@@ -1396,7 +1488,7 @@ public partial class MainWindow : Window
         var content = new SettingsPage();
         content.Saved += () =>
         {
-            foreach (SessionView tab in Tabs)
+            foreach (IAppTab tab in Tabs)
             {
                 tab.SettingsChanged();
             }
@@ -1422,6 +1514,42 @@ public partial class MainWindow : Window
 
         _settingsDialog = null;
         _settingsContent = null;
+        dialog.CloseForm();
+        if (WindowState != WindowState.Minimized && IsActive)
+        {
+            _active?.RefreshFocus();
+        }
+    }
+
+    private void AboutMenu_Click(object sender, RoutedEventArgs e) => OpenAbout();
+
+    /// <summary>The tab menu's About: the box in the same modal window as Settings.</summary>
+    private void OpenAbout()
+    {
+        if (_aboutDialog is { } already)
+        {
+            already.Activate();
+            return;
+        }
+
+        var content = new AboutPage();
+        var dialog = new ModalDialog(this, content, "about", "AboutDialog");
+        dialog.Width = 440;
+        content.CloseRequested += dialog.RequestCancel;
+        dialog.Cancelled += () => CloseAbout(dialog);
+        _aboutDialog = dialog;
+        dialog.ShowOver();
+    }
+
+    /// <summary>Closes About; the keyboard goes back to the active tab.</summary>
+    private void CloseAbout(ModalDialog dialog)
+    {
+        if (!ReferenceEquals(_aboutDialog, dialog))
+        {
+            return;
+        }
+
+        _aboutDialog = null;
         dialog.CloseForm();
         if (WindowState != WindowState.Minimized && IsActive)
         {
@@ -1562,7 +1690,7 @@ public partial class MainWindow : Window
             ? fromPill
             : TabInfos.FirstOrDefault(candidate => ReferenceEquals(candidate.View, _active));
         menu.DataContext = info;
-        SessionView? view = info?.View;
+        SessionView? view = info?.View as SessionView;
         bool copy = view?.TerminalHasSelection == true;
         bool paste = view?.IsConnected == true && view.TerminalShowing;
         bool selectAll = view?.TerminalShowing == true;
@@ -1571,7 +1699,30 @@ public partial class MainWindow : Window
         bool sharedForwards = view?.IsSharedShell == true;
         bool forwardsVisible = forwards || sharedForwards;
         bool reset = view?.TerminalShowing == true;
+        bool files = view is { CanShareShell: true, TerminalShowing: true };
         bool tab = view is not null;
+        bool fileTab = info?.View is FileView;
+        bool menuButton = ReferenceEquals(menu.PlacementTarget, TabMenuButton);
+        bool hasTab = info?.View is not null;
+
+        if (fileTab)
+        {
+            // A file tab's own menu has only what applies to it (PLAN.md 7.1).
+            ShowTabItem(menu, "TabMenuCopy", false);
+            ShowTabItem(menu, "TabMenuPaste", false);
+            ShowTabItem(menu, "TabMenuSelectAll", false);
+            ShowTabItem(menu, "TabMenuFind", false);
+            ShowTabItem(menu, "TabMenuForwards", false);
+            ShowTabItem(menu, "TabMenuFiles", false);
+            ShowTabItem(menu, "TabMenuReset", false);
+            ShowTabItem(menu, "TabMenuSeparator1", false);
+            ShowTabItem(menu, "TabMenuSeparator2", false);
+            ShowTabItem(menu, "TabMenuDuplicate", false);
+            ShowTabItem(menu, "TabMenuClose", true);
+            ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
+            ShowTabItem(menu, "TabMenuAbout", menuButton);
+            return;
+        }
 
         ShowTabItem(menu, "TabMenuCopy", copy);
         ShowTabItem(menu, "TabMenuPaste", paste);
@@ -1579,11 +1730,14 @@ public partial class MainWindow : Window
         ShowTabItem(menu, "TabMenuFind", find);
         ShowTabItem(menu, "TabMenuForwards", forwardsVisible);
         SetTabItem(menu, "TabMenuForwards", forwards, sharedForwards ? view!.SharedForwardsOwner : null);
+        ShowTabItem(menu, "TabMenuFiles", files);
         ShowTabItem(menu, "TabMenuReset", reset);
-        ShowTabItem(menu, "TabMenuSeparator1", (copy || paste || selectAll || find || forwardsVisible) && reset);
-        ShowTabItem(menu, "TabMenuSeparator2", copy || paste || selectAll || find || forwardsVisible || reset);
+        ShowTabItem(menu, "TabMenuSeparator1", (copy || paste || selectAll || find || forwardsVisible || files) && reset);
+        ShowTabItem(menu, "TabMenuSeparator2", copy || paste || selectAll || find || forwardsVisible || files || reset);
         ShowTabItem(menu, "TabMenuDuplicate", tab);
         ShowTabItem(menu, "TabMenuClose", tab);
+        ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
+        ShowTabItem(menu, "TabMenuAbout", menuButton);
     }
 
     /// <summary>Shows or hides one item of the shared menu by the AutomationId its XAML carries.</summary>
@@ -1659,7 +1813,7 @@ public partial class MainWindow : Window
         return view;
     }
 
-    private static SessionView? ViewFromMenu(object sender)
+    private static IAppTab? TabFromMenu(object sender)
     {
         if (sender is not MenuItem item)
         {
@@ -1675,21 +1829,84 @@ public partial class MainWindow : Window
         return (item.DataContext as TabInfo)?.View;
     }
 
+    private static SessionView? ViewFromMenu(object sender) => TabFromMenu(sender) as SessionView;
+
+    private async void TabMenuFiles_Click(object sender, RoutedEventArgs e)
+    {
+        if (ActivateFromMenu(sender) is { } terminal)
+        {
+            await OpenFilesAsync(terminal);
+        }
+    }
+
+    /// <summary>
+    /// Opens the file tab beside a connected terminal (PLAN.md 7.1): the
+    /// terminal's connection, no second login. A refusal opens no tab and says
+    /// so under the terminal's pill.
+    /// </summary>
+    private async Task OpenFilesAsync(SessionView terminal)
+    {
+        if (TabInfos.Select(info => info.View).OfType<FileView>().FirstOrDefault(view => ReferenceEquals(view.Terminal, terminal)) is { } open)
+        {
+            SelectTab(open);
+            return;
+        }
+
+        if (_filesOpening)
+        {
+            return;
+        }
+
+        _filesOpening = true;
+        try
+        {
+            string? refusal = null;
+            RemoteFiles? files = await Task.Run(() => terminal.OpenFiles(out refusal));
+            if (!Tabs.Contains(terminal))
+            {
+                // The tab was closed while Files opened: no file tab for a gone terminal.
+                if (files is not null)
+                {
+                    await files.DisposeAsync().ConfigureAwait(true);
+                }
+
+                return;
+            }
+
+            if (files is null)
+            {
+                AskNotice($"{terminal.TabTitle}: {refusal}", "OK", () => { }, near: terminal);
+                return;
+            }
+
+            var view = new FileView(terminal, files);
+            RegisterTab(view);
+            terminal.RefreshSharedStatus();
+        }
+        finally
+        {
+            _filesOpening = false;
+        }
+    }
+
     private void CloseTabMenu_Click(object sender, RoutedEventArgs e)
     {
-        if (ViewFromMenu(sender) is { } view)
+        if (TabFromMenu(sender) is { } view)
         {
             CloseTab(view);
         }
     }
 
-    private async void DuplicateTabMenu_Click(object sender, RoutedEventArgs e)
+    private void DuplicateTabMenu_Click(object sender, RoutedEventArgs e)
     {
-        if (ViewFromMenu(sender) is not { } view)
+        if (ViewFromMenu(sender) is { } view)
         {
-            return;
+            DuplicateTab(view);
         }
+    }
 
+    private async void DuplicateTab(SessionView view)
+    {
         // A copy connects like the original: same target, auth, key and
         // terminal type; a typed password or unlocked key is reused from
         // memory (never written), and an RDP copy asks again. A connected SSH
@@ -1792,6 +2009,18 @@ public partial class MainWindow : Window
             return true;
         }
 
+        // A held key repeats; it still makes one copy. A file tab has no Duplicate.
+        if (shift && e.Key == Key.D)
+        {
+            if (!e.IsRepeat && _active is SessionView view)
+            {
+                DuplicateTab(view);
+            }
+
+            e.Handled = true;
+            return true;
+        }
+
         if (shift && e.Key == Key.O)
         {
             ToggleDrawer();
@@ -1801,7 +2030,7 @@ public partial class MainWindow : Window
 
         if (shift && e.Key == Key.F && _active is not null)
         {
-            _active.OpenFind();
+            (_active as SessionView)?.OpenFind();
             e.Handled = true;
             return true;
         }
@@ -1864,7 +2093,8 @@ public partial class MainWindow : Window
     private void Window_StateChanged(object? sender, EventArgs e)
     {
         bool maximized = WindowState == WindowState.Maximized;
-        Root.Margin = maximized ? new Thickness(8) : new Thickness(0);
+        double border = System.Windows.Shell.WindowChrome.GetWindowChrome(this)?.ResizeBorderThickness.Left ?? 6;
+        Root.Margin = maximized ? new Thickness(border) : new Thickness(0);
         MaximizeGlyph.Data = Geometry.Parse(maximized ? RestoreGlyphData : MaximizeGlyphData);
         string name = maximized ? "Restore" : "Maximize";
         AutomationProperties.SetName(MaximizeButton, name);
@@ -1889,13 +2119,15 @@ public partial class MainWindow : Window
 
         _forwardsCard?.Close();
         _pendingView?.HideForm();
-        int connected = Tabs.Count(tab => tab.IsConnected);
-        if (connected > 0 && !_closeConfirmed)
+        int connected = Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null);
+        int copies = TabInfos.Select(info => info.View).OfType<FileView>().Count(view => view.IsCopying);
+        (string Text, string Action)? close = CloseQuestions.ForWindow(connected, copies);
+        if (close is { } question && !_closeConfirmed)
         {
             e.Cancel = true;
             Ask(
-                connected == 1 ? "1 session open · close it?" : $"{connected} sessions open · close all?",
-                connected == 1 ? "Close" : "Close All",
+                question.Text,
+                question.Action,
                 () =>
                 {
                     _closeConfirmed = true;
@@ -1918,9 +2150,89 @@ public partial class MainWindow : Window
             // A window position is a convenience; closing must not fail on it.
         }
 
-        foreach (SessionView tab in Tabs.ToArray())
+        foreach (IAppTab tab in Tabs.ToArray())
         {
             tab.DisposeSession();
         }
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        if (PresentationSource.FromVisual(this) is HwndSource source)
+        {
+            source.AddHook(WindowProc);
+        }
+    }
+
+    private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        _ = wParam;
+        if (msg == WmGetMinMaxInfo && lParam != IntPtr.Zero)
+        {
+            IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+            if (monitor != IntPtr.Zero)
+            {
+                var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+                if (GetMonitorInfo(monitor, ref info))
+                {
+                    MinMaxInfo mmi = Marshal.PtrToStructure<MinMaxInfo>(lParam);
+                    double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+                    double chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(this)?.ResizeBorderThickness.Left ?? 6;
+                    int border = (int)Math.Round(chrome * scale);
+                    mmi.MaxPosition.X = info.Work.Left - info.Monitor.Left - border;
+                    mmi.MaxPosition.Y = info.Work.Top - info.Monitor.Top - border;
+                    mmi.MaxSize.X = info.Work.Right - info.Work.Left + (border * 2);
+                    mmi.MaxSize.Y = info.Work.Bottom - info.Work.Top + (border * 2);
+                    Marshal.StructureToPtr(mmi, lParam, false);
+                }
+            }
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private const int WmGetMinMaxInfo = 0x0024;
+    private const uint MonitorDefaultToNearest = 2;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MinMaxInfo
+    {
+        public NativePoint Reserved;
+        public NativePoint MaxSize;
+        public NativePoint MaxPosition;
+        public NativePoint MinTrackSize;
+        public NativePoint MaxTrackSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public int Flags;
     }
 }

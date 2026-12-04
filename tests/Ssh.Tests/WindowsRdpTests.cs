@@ -317,6 +317,12 @@ public sealed class WindowsRdpTests
         relay.StopListening();
         relay.Drop();
         await EndsFailedAfterReconnectingAsync(app);
+        await AppDriver.WaitAsync(() => TraceText().Contains(" disposed", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(20), "closing the control does not freeze the app");
+
+        // A display window left behind crashes the app when the PC is locked.
+        await AppDriver.WaitAsync(() => !HasLeftoverDisplay(app.ProcessId),
+            TimeSpan.FromSeconds(10), "the control's display window is gone");
     }
 
     [TestMethod]
@@ -745,6 +751,22 @@ public sealed class WindowsRdpTests
         Thread.Sleep(20);
     }
 
+    private static bool HasLeftoverDisplay(int processId)
+    {
+        IntPtr messageOnly = new(-3);
+        IntPtr window = IntPtr.Zero;
+        while ((window = FindWindowEx(messageOnly, window, "OPContainerClass", null)) != IntPtr.Zero)
+        {
+            _ = GetWindowThreadProcessId(window, out uint owner);
+            if (owner == (uint)processId)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static IntPtr FindChild(IntPtr parent, string className)
     {
         IntPtr child = IntPtr.Zero;
@@ -772,6 +794,9 @@ public sealed class WindowsRdpTests
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hwnd, [Out] char[] name, int capacity);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
 
     [DllImport("user32.dll")]
     private static extern uint MapVirtualKey(uint code, uint mapType);

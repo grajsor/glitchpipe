@@ -1,0 +1,915 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using Renci.SshNet.Common;
+
+namespace Ssh.App;
+
+/// <summary>One side of the file tab (PLAN.md 7.1): a path, a heading row and the folder's rows.</summary>
+public partial class FilePane : UserControl
+{
+    private readonly ObservableCollection<FileRow> _rows = [];
+    private FileSort _sort = FileSort.Name;
+    private bool _descending;
+    private int _generation;
+    private string? _selectAfter;
+    private FileRow? _cursor;
+    private bool _syncing;
+    private bool _focusing;
+    private bool _marking;
+    private bool _opening;
+    private bool _reloadAfter;
+    private Point? _dragStart;
+    private FileRow? _dragRow;
+    private FileRow[] _dragSelected = [];
+    private string _dragFolder = string.Empty;
+
+    public FileView? Owner { get; set; }
+
+    /// <summary>Rows dragged from another pane of this tab: source, target, entries, folder, move.</summary>
+    public event Action<FilePane, FilePane, IReadOnlyList<FileEntry>, string, bool>? RowsDropped;
+
+    /// <summary>Paths dropped from Explorer: the target pane and the paths.</summary>
+    public event Action<FilePane, IReadOnlyList<string>>? PathsDropped;
+
+    public FilePane()
+    {
+        InitializeComponent();
+        List.ItemsSource = _rows;
+        AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Heading_Click));
+    }
+
+    public IFileSide Side { get; private set; } = null!;
+
+    /// <summary>This PC's names ignore case; the server's do not.</summary>
+    private StringComparison NameComparison =>
+        Side is LocalFiles ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    private StringComparer NameComparer =>
+        Side is LocalFiles ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    public string Folder { get; private set; } = string.Empty;
+
+    public IReadOnlyList<FileEntry> Selected => List.SelectedItems
+        .OfType<FileRow>()
+        .Where(row => !row.IsUp)
+        .Select(row => row.Entry)
+        .ToList();
+
+    public bool IsActive
+    {
+        set => Frame.BorderBrush = (Brush)(TryFindResource(value ? "Acc" : "Line") ?? Brushes.Transparent);
+    }
+
+    public event Action<FilePane>? SelectionChanged;
+
+    public event Action<FilePane>? Activated;
+
+    public event Action<string>? Failed;
+
+    /// <summary>The pane moved to another folder.</summary>
+    public event Action? FolderChanged;
+
+    /// <summary>The row menu asked for a key; the tab runs it as if it were pressed.</summary>
+    public event Action<Key>? KeyRequested;
+
+    /// <summary>Explorer is reading a drag from the server's pane; the tab counts it as copying.</summary>
+    public event Action<ServerDrag>? DraggedOut;
+
+    public void Init(IFileSide side, bool local, string automationPrefix)
+    {
+        Side = side;
+        AutomationProperties.SetAutomationId(Frame, automationPrefix + "Pane");
+        AutomationProperties.SetAutomationId(PathField, automationPrefix + "Path");
+        AutomationProperties.SetAutomationId(List, automationPrefix + "Files");
+        SideLabel.Text = local ? "this PC" : side is RemoteFiles remote ? remote.Name : "server";
+        Folder = side.Home;
+        PathField.Text = Folder;
+    }
+
+    public async Task<string?> GoAsync(string folder, bool quiet = false)
+    {
+        int generation = ++_generation;
+        _opening = !string.Equals(folder, Folder, StringComparison.Ordinal);
+        try
+        {
+            IReadOnlyList<FileEntry> entries = await Side.ListAsync(folder).ConfigureAwait(true);
+            if (generation != _generation)
+            {
+                return null;
+            }
+
+            _opening = false;
+            _reloadAfter = false;
+            bool same = string.Equals(Folder, folder, StringComparison.Ordinal);
+            Folder = folder;
+            PathField.Text = folder;
+            Build(entries, same);
+            FolderChanged?.Invoke();
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or
+            ArgumentException or NotSupportedException or System.Net.Sockets.SocketException)
+        {
+            string reason = OneLine(ex.Message);
+            if (generation == _generation)
+            {
+                _opening = false;
+                if (_reloadAfter)
+                {
+                    _reloadAfter = false;
+                    _ = ReloadAsync();
+                }
+
+                if (!quiet)
+                {
+                    Failed?.Invoke($"{folder}: {reason}");
+                }
+            }
+
+            return reason;
+        }
+    }
+
+    public Task ReloadAsync()
+    {
+        if (_opening)
+        {
+            // Another folder is on its way, and it is read fresh. If it fails, this one is read again.
+            _reloadAfter = true;
+            return Task.CompletedTask;
+        }
+
+        return GoAsync(Folder);
+    }
+
+    public void FocusList() => List.Focus();
+
+    /// <summary>Selects this name after the next reload (a rename or a new folder).</summary>
+    public void SelectAfterReload(string name) => _selectAfter = name;
+
+    public async Task GoUpAsync()
+    {
+        if (Side.Parent(Folder) is not { } parent)
+        {
+            return;
+        }
+
+        _selectAfter = Path.GetFileName(Folder.TrimEnd('\\', '/'));
+        await GoAsync(parent).ConfigureAwait(true);
+    }
+
+    private void Build(IReadOnlyList<FileEntry> entries, bool sameFolder)
+    {
+        bool hadFocus = List.IsKeyboardFocusWithin;
+        bool navigated = _selectAfter is not null;
+        string? cursorName = sameFolder && _cursor is not null ? _cursor.IsUp ? ".." : _cursor.Entry.Name : null;
+        string[] selected = sameFolder ? List.SelectedItems.OfType<FileRow>().Select(row => row.Entry.Name).ToArray() : [];
+        ScrollViewer? scroller = sameFolder ? FindScroller(List) : null;
+        double offset = scroller?.VerticalOffset ?? 0;
+
+        if (!sameFolder)
+        {
+            _marking = false;
+        }
+
+        _syncing = true;
+        try
+        {
+            List.SelectedItems.Clear();
+            _rows.Clear();
+            if (Side.Parent(Folder) is not null)
+            {
+                _rows.Add(new FileRow(new FileEntry("..", FileKind.Folder, 0, DateTime.MinValue, false), up: true, local: Side is LocalFiles));
+            }
+
+            foreach (FileEntry entry in FileEntry.Sorted(entries, _sort, _descending))
+            {
+                _rows.Add(new FileRow(entry, up: false, local: Side is LocalFiles));
+            }
+
+            if (_selectAfter is { } afterName)
+            {
+                _selectAfter = null;
+                FileRow? after = _rows.FirstOrDefault(row => !row.IsUp && string.Equals(row.Entry.Name, afterName, NameComparison));
+                if (after is not null)
+                {
+                    List.SelectedItems.Add(after);
+                    _cursor = after;
+                }
+            }
+
+            if (_cursor is null || !_rows.Contains(_cursor))
+            {
+                _cursor = cursorName is null
+                    ? null
+                    : _rows.FirstOrDefault(row => row.IsUp
+                        ? cursorName == ".."
+                        : string.Equals(row.Entry.Name, cursorName, NameComparison));
+            }
+
+            if (!navigated)
+            {
+                foreach (FileRow row in _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name, NameComparer)))
+                {
+                    if (!List.SelectedItems.Contains(row))
+                    {
+                        List.SelectedItems.Add(row);
+                    }
+                }
+            }
+
+            _cursor ??= _rows.FirstOrDefault();
+        }
+        finally
+        {
+            _syncing = false;
+        }
+
+        List.UpdateLayout();
+        if (scroller is not null)
+        {
+            scroller.ScrollToVerticalOffset(offset);
+        }
+
+        if (hadFocus && _cursor is not null)
+        {
+            FocusCursor();
+        }
+
+        UpdateNameWidth();
+        SelectionChanged?.Invoke(this);
+    }
+
+    /// <summary>Moves the keyboard to the cursor's row without changing the selection.</summary>
+    private void FocusCursor()
+    {
+        if (_cursor is null)
+        {
+            return;
+        }
+
+        List.ScrollIntoView(_cursor);
+        List.UpdateLayout();
+        if (List.ItemContainerGenerator.ContainerFromItem(_cursor) is not ListViewItem item)
+        {
+            return;
+        }
+
+        // Focusing a row selects it and clears the marks; put the marks back.
+        string[] selected = List.SelectedItems.OfType<FileRow>().Select(row => row.Entry.Name).ToArray();
+        _focusing = true;
+        try
+        {
+            item.Focus();
+        }
+        finally
+        {
+            _focusing = false;
+        }
+
+        _syncing = true;
+        try
+        {
+            List.SelectedItems.Clear();
+            foreach (FileRow row in _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name, NameComparer)))
+            {
+                List.SelectedItems.Add(row);
+            }
+        }
+        finally
+        {
+            _syncing = false;
+        }
+    }
+
+    private static ScrollViewer? FindScroller(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, i);
+            if (child is ScrollViewer scroller)
+            {
+                return scroller;
+            }
+
+            if (FindScroller(child) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private void UpdateNameWidth()
+    {
+        // 4: the headings' edges; 11: the scroll bar; 68 each: size and changed.
+        double name = List.ActualWidth - 4 - 11 - 68 - 68;
+        bool permissions = Side is RemoteFiles && name - 92 >= 180;
+        name -= permissions ? 92 : 0;
+        bool owners = permissions && name - 152 >= 180;
+        name -= owners ? 152 : 0;
+        ShowColumn(PermissionsColumn, permissions);
+        ShowColumn(OwnerColumn, owners);
+        ShowColumn(GroupColumn, owners);
+        NameColumn.Width = Math.Max(80, name);
+    }
+
+    /// <summary>A column, just before `changed`; it stays put when it is already as asked.</summary>
+    private void ShowColumn(GridViewColumn column, bool shown)
+    {
+        if (List.View is not GridView view)
+        {
+            return;
+        }
+
+        int at = view.Columns.IndexOf(column);
+        if (shown && at < 0)
+        {
+            view.Columns.Insert(view.Columns.IndexOf(ChangedColumn), column);
+        }
+        else if (!shown && at >= 0)
+        {
+            view.Columns.Remove(column);
+        }
+    }
+
+    private async void List_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        Activated?.Invoke(this);
+        if (_marking && Keyboard.Modifiers == ModifierKeys.None &&
+            e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+        {
+            e.Handled = true;
+            MoveCursor(e.Key);
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Enter:
+                e.Handled = true;
+                FileRow? row = Keyboard.FocusedElement is ListViewItem { DataContext: FileRow focused } ? focused : List.SelectedItem as FileRow;
+                if (row is not null)
+                {
+                    await OpenAsync(row).ConfigureAwait(true);
+                }
+
+                return;
+            case Key.Back:
+                e.Handled = true;
+                await GoUpAsync().ConfigureAwait(true);
+                return;
+            case Key.Insert:
+                e.Handled = true;
+                ToggleAndDown();
+                return;
+        }
+    }
+
+    private void List_PreviewGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (_syncing || _focusing)
+        {
+            return;
+        }
+
+        if (e.NewFocus is ListViewItem { DataContext: FileRow row })
+        {
+            _cursor = row;
+            Activated?.Invoke(this);
+        }
+    }
+
+    private void List_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (RowAt(e.OriginalSource) is not null)
+        {
+            _marking = false;
+        }
+
+        Activated?.Invoke(this);
+    }
+
+    private void List_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        FileRow? row = RowAt(e.OriginalSource);
+        _dragRow = row is { IsUp: false } ? row : null;
+        _dragFolder = Folder;
+        _dragStart = _dragRow is not null && Keyboard.Modifiers == ModifierKeys.None ? e.GetPosition(List) : null;
+        _dragSelected = _dragRow is null
+            ? []
+            : List.SelectedItems.Contains(_dragRow)
+                ? [.. List.SelectedItems.OfType<FileRow>().Where(selected => !selected.IsUp)]
+                : [_dragRow];
+    }
+
+    private void List_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_dragStart is not { } start || _dragRow is null || e.LeftButton != MouseButtonState.Pressed || _dragSelected.Length == 0)
+        {
+            return;
+        }
+
+        Point now = e.GetPosition(List);
+        if (Math.Abs(now.X - start.X) <= SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(now.Y - start.Y) <= SystemParameters.MinimumVerticalDragDistance)
+        {
+            return;
+        }
+
+        _dragStart = null;
+        _syncing = true;
+        try
+        {
+            // A plain press collapses the selection to the pressed row; the drag
+            // takes the rows that were selected when it was pressed.
+            List.SelectedItems.Clear();
+            foreach (FileRow row in _dragSelected)
+            {
+                List.SelectedItems.Add(row);
+            }
+        }
+        finally
+        {
+            _syncing = false;
+        }
+
+        var drag = new FileDrag(this, _dragFolder, _dragSelected.Select(row => row.Entry).ToArray());
+        _drag = drag;
+        try
+        {
+            if (Side is RemoteFiles files)
+            {
+                IntPtr proxy = IntPtr.Zero;
+                ServerDrag? server = null;
+                try
+                {
+                    proxy = MarshalData(() =>
+                    {
+                        server = new ServerDrag(files, _dragFolder, [.. _dragSelected.Select(row => row.Entry)]);
+                        return server;
+                    });
+                    int hr = OleDrag.Run(proxy, () =>
+                    {
+                        if (server is not null)
+                        {
+                            server.Dropped = true;
+                        }
+                    });
+                    if (hr < 0)
+                    {
+                        Failed?.Invoke($"the drag failed (0x{hr:X8})");
+                    }
+                }
+                finally
+                {
+                    if (proxy != IntPtr.Zero)
+                    {
+                        Marshal.Release(proxy);
+                    }
+                }
+
+                server?.Returned();
+                if (server is { Dropped: true })
+                {
+                    DraggedOut?.Invoke(server);
+                }
+            }
+            else
+            {
+                string[] paths = _dragFolder.Length == 0
+                    ? []
+                    : [.. _dragSelected
+                        .Where(row => FileNames.WindowsProblem(row.Entry.Name) is null)
+                        .Select(row => Path.Combine(_dragFolder, row.Entry.Name))];
+                IntPtr proxy = MarshalData(() => new LocalDrag(paths));
+                try
+                {
+                    int hr = OleDrag.Run(proxy, () => { });
+                    if (hr < 0)
+                    {
+                        Failed?.Invoke($"the drag failed (0x{hr:X8})");
+                    }
+                }
+                finally
+                {
+                    Marshal.Release(proxy);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException or InvalidOperationException or InvalidCastException or IOException)
+        {
+            Failed?.Invoke($"the drag failed ({ex.Message})");
+        }
+        finally
+        {
+            _drag = null;
+            OleDrag.ShowsMove = false;
+        }
+
+        _dragRow = null;
+        _dragSelected = [];
+    }
+
+    /// <summary>
+    /// A data object lives on a pool thread, as Explorer reads it there; the
+    /// window's thread gets a proxy for it.
+    /// </summary>
+    private static IntPtr MarshalData(Func<object> create)
+    {
+        Guid iid = typeof(System.Runtime.InteropServices.ComTypes.IDataObject).GUID;
+        IntPtr stream = IntPtr.Zero;
+        Task.Run(() =>
+        {
+            object data = create();
+            IntPtr unknown = Marshal.GetComInterfaceForObject(data, typeof(System.Runtime.InteropServices.ComTypes.IDataObject));
+            try
+            {
+                Marshal.ThrowExceptionForHR(CoMarshalInterThreadInterfaceInStream(ref iid, unknown, out stream));
+            }
+            finally
+            {
+                Marshal.Release(unknown);
+            }
+        }).GetAwaiter().GetResult();
+        Marshal.ThrowExceptionForHR(CoGetInterfaceAndReleaseStream(stream, ref iid, out IntPtr proxy));
+        return proxy;
+    }
+
+    [DllImport("ole32.dll")]
+    private static extern int CoMarshalInterThreadInterfaceInStream(ref Guid iid, IntPtr unknown, out IntPtr stream);
+
+    [DllImport("ole32.dll")]
+    private static extern int CoGetInterfaceAndReleaseStream(IntPtr stream, ref Guid iid, out IntPtr proxy);
+
+    private void List_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _dragStart = null;
+        _dragRow = null;
+        _dragSelected = [];
+    }
+
+    /// <summary>The rows being dragged from this process, or null when the drag is not ours.</summary>
+    private static FileDrag? _drag;
+
+    private DragDropEffects EffectFor(DragEventArgs e)
+    {
+        if (_drag is { } drag)
+        {
+            bool sameTab = Owner is not null && ReferenceEquals(drag.Source.Owner, Owner) && !ReferenceEquals(drag.Source, this);
+            OleDrag.ShowsMove = sameTab && (e.KeyStates & DragDropKeyStates.ShiftKey) != 0;
+            return sameTab ? DragDropEffects.Copy : DragDropEffects.None;
+        }
+
+        return Side is RemoteFiles && e.Data.GetDataPresent(DataFormats.FileDrop)
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
+    }
+
+    private void List_DragLeave(object sender, DragEventArgs e) => OleDrag.ShowsMove = false;
+
+    private void List_DragOver(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        e.Effects = EffectFor(e);
+    }
+
+    private void List_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        e.Effects = EffectFor(e);
+        OleDrag.ShowsMove = false;
+        if (e.Effects == DragDropEffects.None)
+        {
+            return;
+        }
+
+        if (_drag is { } drag)
+        {
+            bool move = (e.KeyStates & DragDropKeyStates.ShiftKey) != 0;
+            RowsDropped?.Invoke(drag.Source, this, drag.Entries, drag.Folder, move);
+            return;
+        }
+
+        if (Side is RemoteFiles && e.Data.GetDataPresent(DataFormats.FileDrop) &&
+            e.Data.GetData(DataFormats.FileDrop) is string[] paths)
+        {
+            PathsDropped?.Invoke(this, paths);
+        }
+    }
+
+    private sealed record FileDrag(FilePane Source, string Folder, IReadOnlyList<FileEntry> Entries);
+
+    private void List_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        Activated?.Invoke(this);
+        if (RowAt(e.OriginalSource) is not { } row)
+        {
+            if (!InHeaderOrScrollBar(e.OriginalSource))
+            {
+                List.SelectedItems.Clear();
+            }
+
+            return;
+        }
+
+        if (!List.SelectedItems.Contains(row))
+        {
+            List.SelectedItems.Clear();
+            List.SelectedItems.Add(row);
+        }
+
+        _cursor = row;
+    }
+
+    /// <summary>A right press on a heading or the scroll bar is not a press on the empty list.</summary>
+    private static bool InHeaderOrScrollBar(object source)
+    {
+        DependencyObject? element = source as DependencyObject;
+        while (element is Visual or System.Windows.Media.Media3D.Visual3D)
+        {
+            if (element is GridViewColumnHeader or System.Windows.Controls.Primitives.ScrollBar)
+            {
+                return true;
+            }
+
+            if (element is ListView)
+            {
+                return false;
+            }
+
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return false;
+    }
+
+    private void RowMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        Activated?.Invoke(this);
+        if (sender is not ContextMenu menu)
+        {
+            return;
+        }
+
+        bool drives = Side is LocalFiles && Folder.Length == 0;
+        bool selected = !drives && Selected.Count > 0;
+        bool one = !drives && Selected.Count == 1;
+        foreach (object entry in menu.Items)
+        {
+            if (entry is MenuItem item)
+            {
+                item.IsEnabled = item.Header switch
+                {
+                    "Copy" or "Move" or "Delete" => selected,
+                    "Rename" => one,
+                    "New Folder" => !drives,
+                    _ => item.IsEnabled,
+                };
+            }
+        }
+    }
+
+    private void RowMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string tag } ||
+            tag.Length != 2 || tag[0] != 'F' ||
+            !int.TryParse(tag[1..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int number))
+        {
+            return;
+        }
+
+        Key key = number switch
+        {
+            2 => Key.F2,
+            5 => Key.F5,
+            6 => Key.F6,
+            7 => Key.F7,
+            8 => Key.F8,
+            _ => Key.None,
+        };
+        if (key != Key.None)
+        {
+            // A click on an item closes the menu; UI Automation's Invoke does not.
+            RowMenu.IsOpen = false;
+            KeyRequested?.Invoke(key);
+        }
+    }
+
+    private FileRow? RowAt(object source) =>
+        source is DependencyObject element && ItemsControl.ContainerFromElement(List, element) is ListViewItem { DataContext: FileRow row }
+            ? row
+            : null;
+
+    private void MoveCursor(Key key)
+    {
+        if (_rows.Count == 0)
+        {
+            return;
+        }
+
+        int index = _cursor is null ? 0 : _rows.IndexOf(_cursor);
+        int target = key switch
+        {
+            Key.Up or Key.Left => Math.Max(0, index - 1),
+            Key.Down or Key.Right => Math.Min(_rows.Count - 1, index + 1),
+            Key.Home => 0,
+            Key.End => _rows.Count - 1,
+            Key.PageUp => Math.Max(0, index - 10),
+            Key.PageDown => Math.Min(_rows.Count - 1, index + 10),
+            _ => index,
+        };
+        _cursor = _rows[target];
+        FocusCursor();
+    }
+
+    private void PathField_PreviewMouseDown(object sender, MouseButtonEventArgs e) => Activated?.Invoke(this);
+
+    private async Task OpenAsync(FileRow row)
+    {
+        if (row.IsUp)
+        {
+            await GoUpAsync().ConfigureAwait(true);
+            return;
+        }
+
+        if (row.Entry.Kind == FileKind.Folder)
+        {
+            await GoAsync(Side.Join(Folder, row.Entry.Name)).ConfigureAwait(true);
+        }
+        else if (row.Entry.Kind == FileKind.Link)
+        {
+            await GoAsync(Side.Join(Folder, row.Entry.Name), quiet: true).ConfigureAwait(true);
+        }
+    }
+
+    private void ToggleAndDown()
+    {
+        if (_cursor is null)
+        {
+            return;
+        }
+
+        _syncing = true;
+        try
+        {
+            if (List.SelectedItems.Contains(_cursor))
+            {
+                List.SelectedItems.Remove(_cursor);
+            }
+            else
+            {
+                List.SelectedItems.Add(_cursor);
+            }
+
+            int index = _rows.IndexOf(_cursor);
+            if (index + 1 < _rows.Count)
+            {
+                _cursor = _rows[index + 1];
+            }
+        }
+        finally
+        {
+            _syncing = false;
+        }
+
+        _marking = List.SelectedItems.Count > 0;
+        FocusCursor();
+    }
+
+    private void List_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_syncing && !_focusing)
+        {
+            _marking = false;
+        }
+
+        SelectionChanged?.Invoke(this);
+    }
+
+    private async void List_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (RowAt(e.OriginalSource) is { } row)
+        {
+            await OpenAsync(row).ConfigureAwait(true);
+        }
+    }
+
+    private void List_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateNameWidth();
+
+    private async void Heading_Click(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is not GridViewColumnHeader { Column: { } column } header || header.Role == GridViewColumnHeaderRole.Padding)
+        {
+            return;
+        }
+
+        FileSort sort = column.Header?.ToString() switch
+        {
+            "size" => FileSort.Size,
+            "permissions" => FileSort.Permissions,
+            "owner" => FileSort.Owner,
+            "group" => FileSort.Group,
+            "changed" => FileSort.Changed,
+            _ => FileSort.Name,
+        };
+        _descending = sort == _sort ? !_descending : false;
+        _sort = sort;
+        await ReloadAsync().ConfigureAwait(true);
+    }
+
+    private async void PathField_KeyDown(object sender, KeyEventArgs e)
+    {
+        Activated?.Invoke(this);
+        if (e.Key == Key.Escape)
+        {
+            PathField.Text = Folder;
+            FocusList();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key != Key.Enter)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        string typed = PathField.Text;
+        try
+        {
+            string folder = await Side.ResolveAsync(typed, Folder).ConfigureAwait(true);
+            await GoAsync(folder).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or
+            ArgumentException or NotSupportedException or System.Net.Sockets.SocketException)
+        {
+            Failed?.Invoke($"{typed}: {OneLine(ex.Message)}");
+        }
+    }
+
+    private static string OneLine(string message)
+    {
+        string line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return line.Length == 0 ? "could not be opened" : line;
+    }
+
+    /// <summary>One row: <c>..</c> or a file, with the words the columns show.</summary>
+    public sealed class FileRow
+    {
+        public FileRow(FileEntry entry, bool up, bool local)
+        {
+            Entry = entry;
+            IsUp = up;
+            Hidden = !up && entry.Hidden;
+            string suffix = up ? string.Empty
+                : entry.Kind == FileKind.Folder ? (local ? "\\" : "/")
+                : entry.Kind == FileKind.Link ? " →"
+                : string.Empty;
+            Display = entry.Name + suffix;
+            SizeText = entry.Kind == FileKind.File ? FileText.Size(entry.Size) : string.Empty;
+            bool dated = !up && entry.Changed != DateTime.MinValue;
+            ChangedText = dated
+                ? FileText.Changed(entry.Changed.ToLocalTime(), DateTime.Now)
+                : string.Empty;
+            ChangedFull = dated
+                ? entry.Changed.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)
+                : null;
+            Permissions = up ? string.Empty : entry.Permissions;
+            Owner = up ? string.Empty : entry.Owner;
+            Group = up ? string.Empty : entry.Group;
+            IsFolder = up || entry.Kind == FileKind.Folder;
+        }
+
+        public FileEntry Entry { get; }
+
+        public bool IsUp { get; }
+
+        public bool Hidden { get; }
+
+        public string Display { get; }
+
+        public string SizeText { get; }
+
+        public string ChangedText { get; }
+
+        /// <summary>The whole changed time, for the column's tooltip.</summary>
+        public string? ChangedFull { get; }
+
+        /// <summary>A folder, or <c>..</c>: it is shown in <c>Acc</c>.</summary>
+        public bool IsFolder { get; }
+
+        public string Permissions { get; }
+
+        public string Owner { get; }
+
+        public string Group { get; }
+    }
+}

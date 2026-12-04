@@ -2081,6 +2081,11 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual($"close {title}?", app.Text("ConfirmText"), "the close question");
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Cancel keeps the tab");
+
+        // Ctrl+Shift+D duplicates the active tab.
+        await app.ChordAsync(0x44, ctrl: true, shift: true);
+        await WaitChordAsync(app, () => app.Pills().Length == 2, "the chord duplicated the tab");
+        await AppDriver.WaitAsync(() => app.PillTitle(1) == title, Short, "the copy has the tab's title");
     }
 
     /// <summary>A chord's wait, with what the chord saw in the timeout.</summary>
@@ -3305,7 +3310,7 @@ public sealed partial class AcceptanceTests
             .Cast<AutomationElement>()
             .Select(item => item.Current.Name)];
         Assert.AreEqual(
-            "Paste|Select All|Find…|Forwards…|Reset Screen and Scrollback|Duplicate Tab|Close Tab",
+            "Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Close Tab",
             string.Join('|', items),
             "a pill's menu is the tab menu");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
@@ -3347,9 +3352,9 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Paste|Select All|Find…|Forwards…|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "the connected tab's items");
+        Assert.AreEqual("Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Close Tab|About", string.Join('|', items), "the connected tab's items");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
-        Assert.AreEqual(2, separators, "separators around Reset");
+        Assert.AreEqual(3, separators, "separators around Reset and before About");
         await CloseTabMenuAsync(app, menu);
 
         Term page = await app.ActiveTerminalAsync();
@@ -3358,7 +3363,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Reset Screen and Scrollback|Duplicate Tab|Close Tab", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Close Tab|About", string.Join('|', items), "a selection adds Copy");
         await CloseTabMenuAsync(app, menu);
 
         // No unconnected tab or RDP form exists any more: the form is a
@@ -3370,8 +3375,19 @@ public sealed partial class AcceptanceTests
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the last tab closed");
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual(string.Empty, string.Join('|', items), "no tab: no tab items");
-        await CloseTabMenuAsync(app, menu);
+        Assert.AreEqual("About", string.Join('|', items), "no tab: only About");
+        AppDriver.Click(await app.WaitMenuItemAsync("About", Short));
+        await AppDriver.WaitAsync(() => app.Find("AboutDialog") is not null, Short, "About opens");
+        Assert.AreEqual("Gryzor / Skid Row", app.Text("AboutMadeBy"), "who made it");
+        StringAssert.Matches(app.Text("AboutBuilt"), new Regex(@"^\d{4}-\d\d-\d\d \d\d:\d\d$"), "the build's date and time");
+        Rect about = app.Get("AboutDialog").Current.BoundingRectangle;
+        foreach (string id in new[] { "AboutVersion", "AboutExe", "AboutRuntime", "AboutRunning", "AboutCloseButton" })
+        {
+            Assert.IsTrue(about.Contains(app.Get(id).Current.BoundingRectangle), $"{id} is inside the box");
+        }
+
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("AboutDialog") is null, Short, "Escape closes About");
         Assert.AreEqual("no connections", app.Text("EmptyState"), "the empty state");
 
         // An RDP tab has only the tab items.
@@ -3382,7 +3398,7 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(30),
             "the RDP tab connects");
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Close Tab", string.Join('|', items), "an RDP tab has only the tab items");
+        Assert.AreEqual("Duplicate Tab|Close Tab|About", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
         string rdpTitle = app.PillTitle(0);
         AppDriver.Click(app.CloseTabButtons()[0]);
@@ -5225,6 +5241,8 @@ public sealed partial class AcceptanceTests
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AutomationElement close = await app.WaitMenuItemAsync("Close Tab", Short);
         Assert.AreEqual("Ctrl+Shift+W", close.Current.AcceleratorKey, "the pill menu names Close Tab's shortcut");
+        AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
+        Assert.AreEqual("Ctrl+Shift+D", duplicate.Current.AcceleratorKey, "the pill menu names Duplicate Tab's shortcut");
         await app.EscapeAsync();
     }
 
@@ -7172,6 +7190,8 @@ public sealed partial class AcceptanceTests
             double gap = (card.Top - window.Top) / scale;
             Note($"terminal starts {gap:0} DIP below the window top (header 48)");
             Assert.IsTrue(gap <= 48 + 16, $"the terminal starts right under the header, not {gap:0} DIP down");
+            double side = (card.Left - window.Left) / scale;
+            Assert.IsTrue(side is >= 6 and <= 8, $"the border is thin, and the window's edge can still be grabbed: {side:0.#} DIP");
 
             // Nothing on a connected tab takes the keyboard, so a Tab key press
             // is the shell's: bash completes `ech`, and the focus stays put.
@@ -7373,7 +7393,7 @@ public sealed partial class AcceptanceTests
                 $"the drawer starts below the header, {drawer.Top - window.Top:0} px down");
             Assert.AreEqual(300, drawer.Width / scale, 2, "the drawer is 300 DIP wide");
             Assert.IsTrue(
-                Math.Abs((window.Bottom - drawer.Bottom) / scale - 6) <= 3,
+                Math.Abs((window.Bottom - drawer.Bottom) / scale - 2) <= 3,
                 $"the drawer reaches the content area's bottom, {(window.Bottom - drawer.Bottom) / scale:0} DIP above it");
 
             await Task.Delay(ResizeDebounceMs + 500); // past the 300 ms resize debounce
@@ -11459,6 +11479,8 @@ public sealed partial class AcceptanceTests
         string sessionJson = $$"""
             { "version": 2, "sessions": [
               { "name": "term", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                "auth": "key", "keyPath": "", "terminal": "xterm" },
+              { "name": "other", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "key", "keyPath": "", "terminal": "xterm" } ] }
             """;
 
@@ -11497,6 +11519,21 @@ public sealed partial class AcceptanceTests
             Term reconnected = await app.ActiveTerminalAsync();
             await reconnected.RunAsync("echo again-$TERM");
             await reconnected.WaitForAsync("again-xterm");
+
+            // Open takes the place of the ended tab in front.
+            AppDriver.Click(app.Pills()[0]);
+            await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "the first pill is selected");
+            Term first = await app.ActiveTerminalAsync();
+            await first.RunAsync("exit");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("disconnected", StringComparison.Ordinal), Short, "the first tab ended");
+            await app.OpenSavedAsync("other");
+            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "other connects");
+            Assert.AreEqual(2, app.Pills().Length, "the ended tab is gone");
+            Assert.AreEqual("other", app.PillTitle(0), "the new tab is in the ended tab's place");
+
+            // A connected tab in front is left alone.
+            await app.OpenSavedAsync("term");
+            await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "Open adds a tab beside a connected one");
         }
 
         string passwordJson = $$"""
@@ -11879,5 +11916,51 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.DrawerSessionRow("kbd") is null, Short, "the deleted row");
             Assert.IsNotNull(app.DrawerSessionRow("nas2"), "the other profile stays");
         }
+    }
+
+    [TestMethod]
+    public async Task The_maximized_window_stops_at_the_taskbar()
+    {
+        await using AppDriver app = await StartAsync();
+        double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+        Rect work = SystemParameters.WorkArea;
+        double workBottom = work.Bottom * scale;
+        WindowPattern window = (WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern);
+        Rect normal = app.Window.Current.BoundingRectangle;
+        double gap = normal.Right - app.Get("CloseButton").Current.BoundingRectangle.Right;
+        window.SetWindowVisualState(WindowVisualState.Maximized);
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                Rect rect = app.Window.Current.BoundingRectangle;
+                return window.Current.WindowVisualState == WindowVisualState.Maximized &&
+                    rect.Height > 100 &&
+                    rect.Bottom <= workBottom + (8 * scale);
+            },
+            Short,
+            "the maximized window stops at the taskbar");
+        Rect bounds = app.Window.Current.BoundingRectangle;
+        Assert.IsTrue(bounds.Bottom <= workBottom + (8 * scale), $"the window bottom is under the taskbar: {bounds} work={work}");
+        Assert.IsTrue(bounds.Bottom >= workBottom - (20 * scale), $"the window still reaches the taskbar: {bounds} work={work}");
+        double workRight = work.Right * scale;
+        double maximizedGap = workRight - app.Get("CloseButton").Current.BoundingRectangle.Right;
+        Assert.IsTrue(Math.Abs(maximizedGap - gap) <= 1, $"the close button keeps its gap: normal {gap:0.0}, maximized {maximizedGap:0.0}");
+
+        window.SetWindowVisualState(WindowVisualState.Normal);
+        await AppDriver.WaitAsync(() => window.Current.WindowVisualState == WindowVisualState.Normal, Short, "the window is normal again");
+        var transform = (TransformPattern)app.Window.GetCurrentPattern(TransformPattern.Pattern);
+        Rect before = app.Window.Current.BoundingRectangle;
+        transform.Resize(300, 200);
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                Rect now = app.Window.Current.BoundingRectangle;
+                return Math.Abs(now.Width - before.Width) > 1 || Math.Abs(now.Height - before.Height) > 1;
+            },
+            Short,
+            "the window takes the smaller size");
+        Rect smallest = app.Window.Current.BoundingRectangle;
+        Assert.IsTrue(smallest.Width >= (900 * scale) - 1, $"the smallest width is 900 DIP: {smallest}");
+        Assert.IsTrue(smallest.Height >= (520 * scale) - 1, $"the smallest height is 520 DIP: {smallest}");
     }
 }

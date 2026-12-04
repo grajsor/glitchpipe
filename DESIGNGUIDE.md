@@ -50,7 +50,7 @@ else is a thin frame around it.
    up. The one exception is a tab pill's title font (section 3).
 7. **Compact but not cramped.** The header is a 40 px row (Windows Terminal's tab strip), the status line 20;
    a form row is about 27 px with 6 px between rows, a checkbox row 26 px
-   apart, a table row 28 px, and the content area's margins are `8,6,8,6`.
+   apart, a table row 28 px, and the content area's margin is `2` (6 px of it is the window's resize edge).
 8. **Quiet motion.** Almost none: a 2 px busy line, a 150 ms drawer slide and
    pill reorder, a 0.7 s hover delay before a truncated tab title scrolls. No
    fades, bounces or page transitions.
@@ -88,7 +88,7 @@ palette below.)
 
 | Token | Hex | What uses it |
 |---|---|---|
-| `Bg` | `#14161A` | the window behind everything, the app mark's fill, the modal dialog's background |
+| `Bg` | `#14161A` | the window behind everything, the modal dialog's background |
 | `Panel` | `#1B1E24` | the header, cards, the drawer, the sheets, menus, tooltips, the dialog frame, popups |
 | `Line` | `#2B303A` | every 1 px border and divider: the header's bottom, cards, rows, the drawer's edge, the table header |
 | `Fg` | `#D7DBE3` | body text, field text, forward sentences, table rows |
@@ -99,7 +99,7 @@ palette below.)
 | `BtnBg` | `#2A3140` | a button's fill, an active pill's fill |
 | `BtnHover` | `#323A4C` | a hovered button or pill, a folder toggle under the pointer |
 | `BtnDown` | `#242A37` | a pressed button, a pressed pill close |
-| `BtnLine` | `#3B4457` | button and active-pill borders, popup and tooltip borders, the drag ghost, the no-folder bar, the app mark's outline |
+| `BtnLine` | `#3B4457` | button and active-pill borders, popup and tooltip borders, the drag ghost, the no-folder bar |
 | `FieldLine` | `#626B7D` | an unfocused input, combo or checkbox border |
 | `RowHover` | `#1E2229` | a hovered table or drawer row, a hovered pill, the brand under the pointer |
 | `RowSel` | `#263043` | a selected row or combo item, the drag ghost, the drop target |
@@ -261,9 +261,9 @@ Use these values, or sums of them: `2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 24`.
 
 | Situation | Value |
 |---|---|
-| Window content margins | `8,6,8,6` |
-| Header padding | `14,0,8,0` |
-| Header brand gaps | 9 (mark to `ssh`), 8 (`ssh` to version), 14 (to the strip) |
+| Window content margin | 2 |
+| Header padding | `4,0,8,0` |
+| Header brand gaps | 2 (icon to the strip) |
 | Between tab pills | 4 |
 | Form row | margin `0,3` (about 27 px high, 6 px between) |
 | Checkbox row | `FormCheck` margin `144,2,0,2`, 26 px apart |
@@ -282,8 +282,10 @@ Use these values, or sums of them: `2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 24`.
 - Default **1280 × 840**; minimum **900 × 520**.
 - Maximized: an 8 px inset around the root.
 - The header is a **40 px** row; the caption area is **34 px** (the 6 px
-  difference is the content area's top margin).
-- The content area sits below the header with `8,6,8,6`.
+  difference is the window's resize edge).
+- The content area sits below the header with a 2 px margin: a thin border
+  around every tab, while the window's outer 6 px stays free for resizing
+  (the RDP card adds 3 px inside it for the same reason).
 - The status line is a **20 px** row with a **3 px** top margin, inside each
   tab's surface. A shared tab's status adds ` · shared with <first tab's
   title>`; the first tab's adds ` · shared with N more`.
@@ -293,7 +295,7 @@ Use these values, or sums of them: `2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 24`.
 | Element | Radius |
 |---|---|
 | Checkbox well, tab close, folder toggle | 3 |
-| Badge, tooltip, drag ghost, app mark | 4 |
+| Badge, tooltip, drag ghost | 4 |
 | Button, input, combo box, tab pill, popup | 5 |
 | Card | 6 |
 
@@ -414,11 +416,10 @@ answers.
 **`BarField`** — the status line's `TextBox`: height 20, font 12, padding
 `4,0`, centred.
 
-**Brand button** (`BrandButton`) — the `>_ ssh v0.1` corner. Transparent,
-13 px, padding `8,3`, margin right 10, radius 5; hover `RowHover`; while the
-drawer is open, `BtnBg` fill and `BtnLine` border; no focus border. The app
-mark is a 20 × 20 rounded square (`Bg` fill, `BtnLine` outline, a bold `>_` in
-`Acc` at 9 px).
+**Brand button** (`BrandButton`) — the app's icon in the header's corner. 32
+high and centred in the header; transparent, padding `5,3`, margin right 2,
+radius 5; hover `RowHover`; while the drawer is open, `BtnBg` fill and
+`BtnLine` border; no focus border. The mark is `AppMark` at 24 × 24, no text.
 
 **Header tab** (`HeaderTab`), a session's tab, shaped like Windows Terminal's: 32 px
 tall on the header's bottom edge (the header has no bottom line), rounded 8 on
@@ -432,8 +433,8 @@ header (the user: no box around what is clicked in the bar).
 line up with the tab titles and the menu opens below the header. The visible
 box is 26 high (inset 3 top and bottom), radius 5, a subtle 1 px `Line` border,
 `Dim` 13 px glyph; hover `RowHover` + `Fg`; no focus border;
-disabled opacity 0.45. 2 px apart; 4 px after the last tab. The `ssh` mark is
-32 high on the same edge.
+disabled opacity 0.45. 2 px apart; 4 px after the last tab. The app's icon is
+32 high and centred in the header.
 
 A connected SSH tab's 10 px activity mark
 sits 4 px from the left edge and 4 px before the title: an `Ok` checkmark while
@@ -489,12 +490,13 @@ frame when it is the form's editor inside the dialog.
 
 ### The modal dialog
 
-One window for the connection form and Settings. The connection dialog's
-content is the form's `ConnectScreen`; Settings' content is `SettingsPage`. Its
-automation id is the caller's (`ConnectDialog`, `SettingsDialog`), and so are
-its title and close ids. Escape, `Cancel` and `×` close it; the main window
-takes no input while it shows. Import and Export are `Overlay` sheets, not
-dialogs (7.7, 7.8).
+One window for the connection form, Settings and About. The connection dialog's
+content is the form's `ConnectScreen`; Settings' content is `SettingsPage`; About
+is `AboutPage`, 440 wide, with the app mark, the name, the build and facts about
+the exe. Its automation id is the caller's (`ConnectDialog`, `SettingsDialog`,
+`AboutDialog`), and so are its title and close ids. Escape, `Cancel` and `×`
+close it; the main window takes no input while it shows. Import and Export are
+`Overlay` sheets, not dialogs (7.7, 7.8).
 
 ### Menus
 
@@ -502,8 +504,10 @@ The tab menu is one `ContextMenu` (`TabMenu`, `x:Shared="False"`) opened by
 `▾` and by a pill's right-click or menu key. Its items, with the automation ids
 the tests use: `Copy` (`Ctrl+Shift+C`), `Paste` (`Ctrl+Shift+V`), `Select All`,
 `Find…` (`Ctrl+Shift+F`), `Forwards…`, a separator, `Reset Screen and
-Scrollback`, a separator, `Duplicate Tab`, `Close Tab` (`Ctrl+Shift+W`). Only
-the items that apply are shown; Escape closes it and returns the keyboard to
+Scrollback`, a separator, `Duplicate Tab` (`Ctrl+Shift+D`), `Close Tab` (`Ctrl+Shift+W`), a
+separator and `About`. Only
+the items that apply are shown; About is on `▾` only, not a pill's menu, and
+is alone when there is no tab. Escape closes it and returns the keyboard to
 the terminal.
 
 The drawer's row menus are the same kind: a session's `Open`, `Open in New
@@ -576,15 +580,15 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ [▣] ssh v0.1 [bmr@nas ×] [pi · closed ×] [new ×] [+][▾]       – □ ×          │
+│ [▣] [bmr@nas ×] [pi · closed ×] [new ×] [+][▾]              – □ ×          │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- A **40 px** row, `Panel`, no bottom line, padding `14,0,8,0`; the brand, the
-  tabs and the buttons are 32 high on its bottom edge.
-- Left: the brand button (20 × 20 mark, `ssh`, version), then the tabs right
-  beside it, then, fixed at the strip's right end: `‹` `›` (only while the tabs
-  overflow), `+` and the `▾` tab menu. The four never scroll away.
+- A **40 px** row, `Panel`, no bottom line, padding `4,0,8,0`; the app's icon is
+  centred, and the tabs and the buttons are 32 high on its bottom edge.
+- Left: the brand button (`AppMark` 24 × 24, no text, 32 high and centred), then
+  the tabs right beside it, then, fixed at the strip's right end: `‹` `›` (only
+  while the tabs overflow), `+` and the `▾` tab menu. The four never scroll away.
 - Pills: a title (at most 120 px, shrinking to 40 with the strip), an optional
   activity mark, a badge and a `×`; active `Bg`/`Bright` (joined to the
   content), others transparent/`Dim`; the pill whose question is on the card
@@ -600,7 +604,8 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   window's hangs at the right, under the caption buttons (7.10).
 
 The `▾` and a pill's right-click open the same tab menu (section 6); `▾` acts
-on the active tab, a pill's menu on that pill's tab.
+on the active tab, a pill's menu on that pill's tab. A connected SSH tab's menu
+adds `Files (SFTP)` after `Forwards…` (7.13).
 
 ### 7.2 The empty state
 
@@ -898,7 +903,11 @@ question state itself is not captured this round (it needs a connected tab).
 
 A question hangs in a card, its own `Popup` window 4 px below the header: the
 question in `Warn`, the action (`Close`, `Close All`, `Paste`, `OK`) and
-`Cancel` (the default; Escape too), all `Button.Small`, 8 px apart. The card
+`Cancel` (the default; Escape too), all `Button.Small`, 8 px apart. With extra
+choices (`Question.More`) the action, the extra buttons and `Cancel` share one
+row 8 px under the text, left-aligned and 8 px apart, in that order
+(`ConfirmMore1`…`ConfirmMore3`); without them the action and `Cancel` stand
+beside the text as before. The card
 is the `Card` border (padded 10 px), its text wrapping at 560 px. A tab's
 question hangs under that tab's pill, its left edge at the pill's left edge
 (clamped inside the window), and names the tab: `close db-2?`, `paste 1.2 MiB
@@ -944,6 +953,43 @@ gets neither the hand nor the tip, which would promise an open.
 
 ---
 
+### 7.13 The file tab
+
+Two `Card`s side by side (`Margin="6,4,6,0"`), 8 apart and equally wide, `3*` of
+the height (at least 150), above a 40 px key row, then the command line, `1*`
+(at least 108): black, 6 px wider than the panes on each side, a 1 px `Line`
+border on top and 12/8 px inside, the terminal control filling it. Its prompt is
+`<host>:<folder>>` in `Acc`, the line in the default foreground; the line stays
+on one row and scrolls sideways. The 24 px status is below, `Margin="12,0"`. Each pane: a 31 px row with `this PC` or the server's host in `Dim`
+(at most 160) and a `FilePath` path filling the rest — text on the card's top
+line, a `Line` border on hover, `Input` behind it while it has the keyboard —
+above a 1 px `Line`; then a `ListView` on the `FileRow` style (24 high, no
+`SessionsListItem`, the selected row in `RowSel` and its name in `Bright`, a
+folder or `..` in `Acc`, a hidden name in `Dim`, the keyboard's 1 px `Acc`
+frame laid over the row so it moves nothing) with `FileHeading`s (24 high, on
+the card's colour, with a gripper). Columns, in this order: `name` the rest less
+the scroll bar, `size` 68 right-aligned in `Dim`, `permissions` 92, `owner` 76,
+`group` 76 (the last three on the server's side only; the name keeps at least
+180 px: as the window narrows, `owner` and `group` go first, then
+`permissions`), `changed` 68 right-aligned in `Dim` (its tooltip is the whole
+time); nothing scrolls
+sideways. A folder ends with `\` here and `/` on the server, a link with ` →`;
+the first row is `..` except at the top. The pane in use has its card's border
+in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F5 Copy`,
+`F6 Move`, `F7 New Folder`, `F8 Delete`, 8 px apart); F2/F7 replace it with the
+24 px name row: a `Status` label (`rename <name> to`, at most 300 with an
+ellipsis, or `new folder in
+<folder>`) and a `BarField` at most 400 (`FilesName`). A right press (or the
+menu key) opens `Copy`, `Move`, `Rename`, `Delete`, a separator and
+`New Folder`. The progress row shares the key row's first 40 px, right-aligned,
+collapsed until a copy, then `<name> →
+<folder> · 61 % · 11 MB/s · 4 s left` with a `×` 8 px after it;
+`FilesProgress` carries the summary and its tooltip. The tab's pill is
+`files · <title>`; its badge says `copying`, `moving` or `deleting` (and
+`asks` while a question waits for the tab).
+
+---
+
 ## 8. Interaction, motion and accessibility
 
 | Interaction | Behaviour |
@@ -966,7 +1012,8 @@ Keyboard is first-class, and inside the terminal every key belongs to the
 remote (including `Esc`, `Ctrl+C`, `/`, `F5` and `Alt+…`). The app's own keys:
 
 - `Ctrl+Shift+T` new tab (or the dialog); `Ctrl+Shift+W` close tab;
-  `Ctrl+Tab` / `Ctrl+Shift+Tab` next/previous tab; `Alt+1…9` pick that tab;
+  `Ctrl+Shift+D` duplicate tab; `Ctrl+Tab` / `Ctrl+Shift+Tab` next/previous tab;
+  `Alt+1…9` pick that tab;
   `Ctrl+Shift+PageUp/PageDown` move the tab.
 - `Ctrl+Shift+O` the drawer; `Ctrl+Shift+F` find; `Ctrl+Shift+C` copy;
   `Ctrl+Shift+V` paste.
@@ -1126,10 +1173,11 @@ bounding rectangles (they need the published exe, not the fixture):
   source and folder are the right classes, the export note and passphrase do
   too, the table headers have no bright pixel (no white resize handle), and the
   `passwords` label sits in the label column, centred on its checkbox.
-- **`The_bars_are_slim`** — the header is 40; the `ssh` mark, `+`, `▾` and a
-  tab are 32 high on its bottom edge; the first tab is at most 14 from the mark,
-  `+` at most 8 after the last tab, then `▾`; one tab shows no arrows; the tab
-  menu opens below the header;
+- **`The_bars_are_slim`** — the header is 40; the app's icon is 32 high and
+  centred, `+`, `▾` and a tab are 32 high on its bottom edge; the first tab is at
+  most 14 from the icon and at most 46 from the window's left edge, `+` at most 8
+  after the last tab, then `▾`; one tab shows no arrows; the tab menu opens below
+  the header;
 - **`Many_tabs_scroll_with_fixed_arrows`** — 16 tabs: `‹ › + ▾` in that order
   left of the caption buttons, the arrows walk to either end (dimmed there, still enabled)
   and none of the four moves; the

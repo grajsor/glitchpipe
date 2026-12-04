@@ -1,0 +1,481 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using Renci.SshNet.Common;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using Microsoft.Terminal.Wpf;
+
+namespace Ssh.App;
+
+/// <summary>The file tab's command line (PLAN.md 7.1), in the app's own terminal control.</summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "The tab calls Close, which cancels the running command.")]
+public partial class FileConsole : UserControl
+{
+    private const int WmKeyDown = 0x0100;
+    private const int WmSysKeyDown = 0x0104;
+    private const int WmChar = 0x0102;
+    private const int WmSetFocus = 0x0007;
+    private const int WmLButtonUp = 0x0202;
+    private const int WmRButtonDown = 0x0204;
+    private const int WmRButtonUp = 0x0205;
+    private const int VkUp = 0x26;
+    private const int VkDown = 0x28;
+    private const int VkInsert = 0x2D;
+    private const int VkV = 0x56;
+
+    private TerminalControl? _terminal;
+    private HwndHost? _host;
+    private IntPtr _hwnd;
+    private TerminalBridge? _bridge;
+    private LineEditor? _editor;
+    private FileCommands? _commands;
+    private Action? _stopCopies;
+    private CancellationTokenSource? _running;
+    private bool _rightPressTookSelection;
+    private bool _closed;
+
+    public FileConsole()
+    {
+        InitializeComponent();
+        Loaded += async (_, _) => await PrepareAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>The terminal took the keyboard.</summary>
+    public event Action? Focused;
+
+    /// <summary>Ctrl+Up asks for the pane last used.</summary>
+    public event Action? PaneRequested;
+
+    /// <summary>F2, F5, F6, F7 and F8 from the command line.</summary>
+    public event Action<Key>? PaneKey;
+
+    public string Prompt
+    {
+        get => _editor?.Prompt ?? string.Empty;
+        set
+        {
+            if (_editor is not null && !_closed)
+            {
+                _editor.Prompt = value;
+            }
+        }
+    }
+
+    public void Init(IFileDesk desk, Action stopCopies)
+    {
+        ArgumentNullException.ThrowIfNull(desk);
+        _stopCopies = stopCopies;
+        _bridge = new TerminalBridge();
+        _bridge.Resized += (columns, _) => _editor!.Columns = (int)Math.Max(columns, 1);
+        _editor = new LineEditor(text => _bridge.Show(text)) { Prompt = ">" };
+        _bridge.InputWithoutSession += text => _editor.Feed(text);
+        _editor.Entered += line => _ = RunAsync(line);
+        _editor.TabPressed += () => _ = CompleteAsync();
+        _editor.Interrupted += OnInterrupted;
+        _commands = new FileCommands(desk);
+    }
+
+    public void Print(string text) => Dispatcher.InvokeAsync(() =>
+    {
+        if (!_closed)
+        {
+            _editor?.Print(text);
+        }
+    });
+
+    public void Clear() => Dispatcher.InvokeAsync(() =>
+    {
+        if (!_closed)
+        {
+            _editor?.Clear();
+        }
+    });
+
+    public void FocusConsole()
+    {
+        if (_terminal is not null)
+        {
+            _ = _terminal.Focus();
+        }
+
+        if (_hwnd != IntPtr.Zero)
+        {
+            _ = SetFocus(_hwnd);
+        }
+    }
+
+    public void SettingsChanged()
+    {
+        if (_terminal is null || _bridge is null)
+        {
+            return;
+        }
+
+        (string family, int size) = Font();
+        _terminal.SetTheme(SessionView.MakeTheme(), family, (short)size, Colors.Black);
+        _bridge.Show(SessionView.CursorStyleSequence);
+    }
+
+    public void Close()
+    {
+        _closed = true;
+        ComponentDispatcher.ThreadFilterMessage -= Filter;
+        _running?.Cancel();
+        if (_host is not null)
+        {
+            _host.MessageHook -= HostHook;
+        }
+
+        if (_terminal is not null)
+        {
+            HwndHost? host = _host;
+            _terminal = null;
+            _host = null;
+            _hwnd = IntPtr.Zero;
+            ConsoleHost.Content = null;
+            host?.Dispose();
+        }
+    }
+
+    private async Task PrepareAsync()
+    {
+        if (_terminal is not null || _closed || _bridge is null || _editor is null)
+        {
+            return;
+        }
+
+        TerminalNative.SetHistorySize(AppSettings.Current.ScrollbackLines);
+        var terminal = new TerminalControl();
+        AutomationProperties.SetAutomationId(terminal, "FilesTerminal");
+        AutomationProperties.SetName(terminal, "File terminal");
+        ConsoleHost.Content = terminal;
+
+        if (!terminal.IsLoaded)
+        {
+            var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnLoaded(object sender, RoutedEventArgs e) => loaded.TrySetResult();
+            terminal.Loaded += OnLoaded;
+            try
+            {
+                await loaded.Task.WaitAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(true);
+            }
+            catch (TimeoutException)
+            {
+                ConsoleHost.Content = null;
+                return;
+            }
+            finally
+            {
+                terminal.Loaded -= OnLoaded;
+            }
+
+            if (_closed)
+            {
+                SessionView.FindHwndHost(terminal)?.Dispose();
+                ConsoleHost.Content = null;
+                return;
+            }
+        }
+
+        (string family, int size) = Font();
+        terminal.SetTheme(SessionView.MakeTheme(), family, (short)size, Colors.Black);
+        terminal.Connection = _bridge;
+        _bridge.Show(SessionView.CursorStyleSequence);
+        await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
+        if (_closed)
+        {
+            SessionView.FindHwndHost(terminal)?.Dispose();
+            ConsoleHost.Content = null;
+            return;
+        }
+
+        _terminal = terminal;
+        TerminalNative.SetSnapOnInput(terminal, true);
+        string delimiters = AppSettings.Current.WordDelimiters.Contains(' ')
+            ? AppSettings.Current.WordDelimiters
+            : AppSettings.Current.WordDelimiters + " ";
+        TerminalNative.SetWordDelimiters(terminal, delimiters);
+
+        _editor.Columns = (int)Math.Max(terminal.Columns, 1);
+
+        _host = SessionView.FindHwndHost(terminal);
+        _hwnd = _host?.Handle ?? IntPtr.Zero;
+        if (_hwnd != IntPtr.Zero)
+        {
+            ComponentDispatcher.ThreadFilterMessage += Filter;
+            _host!.MessageHook += HostHook;
+        }
+
+    }
+
+    /// <summary>WM_SETFOCUS is sent, not posted: the thread filter never sees it.</summary>
+    private IntPtr HostHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmSetFocus)
+        {
+            Focused?.Invoke();
+        }
+
+        return IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// The terminal window's keys, before its own procedure: the command line
+    /// has no shell behind it, so the text feeds the editor. The control's
+    /// posted keys never reach its connection when there is no session, so the
+    /// messages are read here.
+    /// </summary>
+    private void Filter(ref MSG msg, ref bool handled)
+    {
+        if (handled || _closed || msg.hwnd != _hwnd || _editor is null)
+        {
+            return;
+        }
+
+        if (msg.message == WmChar)
+        {
+            _editor.Feed(((char)(long)msg.wParam).ToString());
+            handled = true;
+            return;
+        }
+
+        if (msg.message is not (WmKeyDown or WmSysKeyDown))
+        {
+            if (msg.message == WmLButtonUp)
+            {
+                CopySelection();
+                return;
+            }
+
+            if (msg.message == WmRButtonDown)
+            {
+                handled = true;
+                FocusConsole();
+                string? selection = _terminal is null ? null : TerminalNative.TakeSelection(_terminal);
+                if (!string.IsNullOrEmpty(selection))
+                {
+                    try
+                    {
+                        Clipboard.SetText(selection);
+                    }
+                    catch (ExternalException)
+                    {
+                        // Another process holds the clipboard.
+                    }
+
+                    _rightPressTookSelection = true;
+                }
+            }
+            else if (msg.message == WmRButtonUp)
+            {
+                handled = true;
+                bool paste = !_rightPressTookSelection &&
+                    ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 || AppSettings.Current.RightClickPastes);
+                _rightPressTookSelection = false;
+                if (paste)
+                {
+                    Paste();
+                }
+            }
+
+            return;
+        }
+
+        int key = (int)(long)msg.wParam;
+        ConsoleAction action = ConsoleKeys.For(key, Keyboard.Modifiers);
+        if (action == ConsoleAction.None)
+        {
+            return;
+        }
+
+        handled = true;
+        switch (action)
+        {
+            case ConsoleAction.Complete:
+                _ = CompleteAsync();
+                return;
+            case ConsoleAction.Enter:
+                _editor.Feed("\r");
+                return;
+            case ConsoleAction.Panes:
+                PaneRequested?.Invoke();
+                return;
+            case ConsoleAction.Console:
+                FocusConsole();
+                return;
+            case ConsoleAction.PaneKey:
+                PaneKey?.Invoke(KeyInterop.KeyFromVirtualKey(key));
+                return;
+            case ConsoleAction.Paste:
+                Paste();
+                return;
+            case ConsoleAction.Edit:
+                string? feed = key switch
+                {
+                    0x25 => "\u001b[D",
+                    0x27 => "\u001b[C",
+                    0x24 => "\u001b[H",
+                    0x23 => "\u001b[F",
+                    0x2E => "\u001b[3~",
+                    0x26 => "\u001b[A",
+                    0x28 => "\u001b[B",
+                    _ => null,
+                };
+                if (feed is not null)
+                {
+                    _editor.Feed(feed);
+                }
+
+                return;
+            default:
+                return;
+        }
+    }
+
+    private async Task RunAsync(string line)
+    {
+        if (_running is not null || _commands is null || _editor is null)
+        {
+            return;
+        }
+
+        _running = new CancellationTokenSource();
+        int columns = _editor.Columns;
+        _editor.Busy = true;
+        try
+        {
+            await Task.Run(() => _commands.RunAsync(line, columns, _running.Token)).ConfigureAwait(true);
+        }
+        finally
+        {
+            _running.Dispose();
+            _running = null;
+            if (!_closed)
+            {
+                _editor.Busy = false;
+            }
+        }
+    }
+
+    private async Task CompleteAsync()
+    {
+        if (_commands is null || _editor is null || _running is not null)
+        {
+            return;
+        }
+
+        string line = _editor.Line;
+        int cursor = _editor.Cursor;
+        Completion? completion;
+        try
+        {
+            completion = await Task.Run(() => _commands.CompleteAsync(line, cursor)).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is SshException or IOException or InvalidOperationException or ObjectDisposedException)
+        {
+            return;
+        }
+
+        if (_editor.Line != line || _editor.Cursor != cursor)
+        {
+            // The line changed while Tab was being answered.
+            return;
+        }
+
+        if (completion is null)
+        {
+            return;
+        }
+
+        if (completion.Choices.Count > 0)
+        {
+            _editor.Print(Choices(completion.Choices, _editor.Columns));
+            return;
+        }
+
+        _editor.Replace(completion.Start, completion.Length, completion.Text);
+    }
+
+    private static string Choices(IReadOnlyList<string> choices, int columns)
+    {
+        int width = choices.Max(choice => choice.Length) + 2;
+        int perRow = Math.Max(1, Math.Max(columns, 1) / Math.Max(width, 1));
+        var lines = new List<string>();
+        for (int i = 0; i < choices.Count; i += perRow)
+        {
+            lines.Add(string.Join(string.Empty, choices.Skip(i).Take(perRow).Select(choice => choice.PadRight(width))).TrimEnd());
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    private void OnInterrupted(bool dropped)
+    {
+        if (_running is { } running)
+        {
+            running.Cancel();
+            return;
+        }
+
+        if (!dropped)
+        {
+            _stopCopies?.Invoke();
+        }
+    }
+
+    private void CopySelection()
+    {
+        if (_terminal is null)
+        {
+            return;
+        }
+
+        string? selection = TerminalNative.GetSelection(_terminal);
+        if (string.IsNullOrEmpty(selection))
+        {
+            return;
+        }
+
+        try
+        {
+            Clipboard.SetText(selection);
+        }
+        catch (ExternalException)
+        {
+            // Another process holds the clipboard.
+        }
+    }
+
+    private void Paste()
+    {
+        if (_editor is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (Clipboard.ContainsText())
+            {
+                _editor.Paste(Clipboard.GetText());
+            }
+        }
+        catch (ExternalException)
+        {
+            // Another process holds the clipboard.
+        }
+    }
+
+    private static (string Family, int Size) Font() =>
+        (AppSettings.Current.TerminalFont, AppSettings.Current.TerminalFontSize);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetFocus(IntPtr hWnd);
+}

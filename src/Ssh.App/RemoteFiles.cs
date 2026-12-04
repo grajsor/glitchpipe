@@ -1,0 +1,250 @@
+using System.Diagnostics;
+using System.IO;
+using Renci.SshNet;
+using Renci.SshNet.Common;
+using Renci.SshNet.Sftp;
+
+namespace Ssh.App;
+
+/// <summary>The server's files, over the tab's own connection (PLAN.md 7.1).</summary>
+public sealed class RemoteFiles : IFileSide, IAsyncDisposable
+{
+    private readonly Session _session;
+    private readonly SharedClient _shared;
+    private readonly SshClient _client;
+    private readonly SftpClient _browsing;
+    private bool _disposed;
+
+    internal RemoteFiles(Session session, SharedClient shared, SshClient client, SftpClient browsing)
+    {
+        _session = session;
+        _shared = shared;
+        _client = client;
+        _browsing = browsing;
+        _browsing.LiteralPaths = true;
+    }
+
+    public bool IsConnected => !_disposed && _browsing.IsConnected;
+
+    /// <summary><c>user@host:port</c>, the connection this side lives on.</summary>
+    public string Server => $"{_session.User}@{_session.Host}:{_session.Port}";
+
+    /// <summary>The server's host name, for the pane's heading.</summary>
+    public string Name => _session.Host;
+
+    public string Home => _browsing.WorkingDirectory;
+
+    public string? Parent(string folder)
+    {
+        if (folder is "" or "/")
+        {
+            return null;
+        }
+
+        int slash = folder.LastIndexOf('/');
+        return slash <= 0 ? "/" : folder[..slash];
+    }
+
+    public string Join(string folder, string name) => folder == "/" ? "/" + name : folder + "/" + name;
+
+    public async Task<string> ResolveAsync(string typed, string current)
+    {
+        string path = typed.Trim();
+        if (path.Length == 0 || path == "~")
+        {
+            path = Home;
+        }
+        else if (path.StartsWith("~/", StringComparison.Ordinal))
+        {
+            path = Home == "/" ? path[1..] : Home + path[1..];
+        }
+        else if (path[0] != '/')
+        {
+            string folder = current.Length == 0 ? Home : current;
+            path = folder == "/" ? "/" + path : folder + "/" + path;
+        }
+
+        return await _browsing.ResolvePathAsync(path, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<FileEntry>> ListAsync(string folder)
+    {
+        var entries = new List<FileEntry>();
+        await foreach (ISftpFile file in _browsing.ListDirectoryAsync(folder, CancellationToken.None).ConfigureAwait(false))
+        {
+            if (file.Name is "." or "..")
+            {
+                continue;
+            }
+
+            (string Owner, string Group) owners = FileText.Owners(
+                file.Attributes.LongName,
+                file.Length,
+                file.Attributes.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                file.Attributes.GroupId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+            entries.Add(new FileEntry(
+                file.Name,
+                file.IsSymbolicLink ? FileKind.Link
+                    : file.IsDirectory ? FileKind.Folder
+                    : file.IsRegularFile ? FileKind.File
+                    : FileKind.Other,
+                file.IsRegularFile ? file.Length : 0,
+                file.LastWriteTimeUtc,
+                file.Name.StartsWith('.'))
+            {
+                Details = Details(file.Attributes),
+                Permissions = Permissions(file.Attributes),
+                Owner = owners.Owner,
+                Group = owners.Group,
+            });
+        }
+
+        return entries;
+    }
+
+    /// <summary>
+    /// A selected link: its target's kind, size and time. A link to a folder, or
+    /// to anything that is not a regular file, is skipped instead of followed.
+    /// </summary>
+    public async Task<(FileEntry Entry, string Path)?> ResolveLinkAsync(string remotePath, FileEntry link, Action<CopyProblem> skipped)
+    {
+        ArgumentNullException.ThrowIfNull(skipped);
+        string target;
+        try
+        {
+            target = await ResolveAsync(remotePath, string.Empty).ConfigureAwait(false);
+        }
+        catch (SftpPathNotFoundException)
+        {
+            skipped(new CopyProblem(link.Name, "not a file"));
+            return null;
+        }
+
+        SftpFileAttributes attributes;
+        try
+        {
+            attributes = await _browsing.GetAttributesAsync(target, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (SftpPathNotFoundException)
+        {
+            skipped(new CopyProblem(link.Name, "not a file"));
+            return null;
+        }
+
+        if (attributes.IsDirectory)
+        {
+            skipped(new CopyProblem(link.Name, "a link to a folder"));
+            return null;
+        }
+
+        if (!attributes.IsRegularFile)
+        {
+            skipped(new CopyProblem(link.Name, "not a file"));
+            return null;
+        }
+
+        return (link with
+        {
+            Kind = FileKind.File,
+            Size = (long)attributes.Size,
+            Changed = attributes.LastWriteTimeUtc,
+        }, target);
+    }
+
+    /// <summary>One round trip on the browsing channel.</summary>
+    public async Task<TimeSpan> PingAsync()
+    {
+        var watch = Stopwatch.StartNew();
+        await _browsing.ResolvePathAsync(".", CancellationToken.None).ConfigureAwait(false);
+        watch.Stop();
+        return watch.Elapsed;
+    }
+
+    /// <summary>A channel of its own for a copy; the caller disposes it.</summary>
+    public SftpClient OpenCopyChannel()
+    {
+        SftpClient channel = _client.OpenSftpClient();
+        channel.LiteralPaths = true;
+        channel.OperationTimeout = TimeSpan.FromSeconds(60);
+        return channel;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        SftpClient browsing = _browsing;
+        await Task.Run(() => browsing.Dispose()).ConfigureAwait(false);
+        _shared.Release();
+    }
+
+    public async Task RenameAsync(string folder, string name, string newName)
+    {
+        if (!ServerName(newName))
+        {
+            throw new IOException("not a name");
+        }
+
+        string oldPath = Join(folder, name);
+        string newPath = Join(folder, newName);
+        try
+        {
+            if (await _browsing.ExistsAsync(newPath, CancellationToken.None).ConfigureAwait(false))
+            {
+                throw new IOException("already there");
+            }
+
+            await _browsing.RenameFileAsync(oldPath, newPath, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (SshException ex)
+        {
+            throw new IOException(OneLine(ex.Message));
+        }
+    }
+
+    public async Task MakeFolderAsync(string folder, string name)
+    {
+        if (!ServerName(name))
+        {
+            throw new IOException("not a name");
+        }
+
+        string path = Join(folder, name);
+        try
+        {
+            if (await _browsing.ExistsAsync(path, CancellationToken.None).ConfigureAwait(false))
+            {
+                throw new IOException("already there");
+            }
+
+            await _browsing.CreateDirectoryAsync(path, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (SshException ex)
+        {
+            throw new IOException(OneLine(ex.Message));
+        }
+    }
+
+    private static bool ServerName(string name) =>
+        name.Length > 0 && name is not "." and not ".." && !name.Contains('/');
+
+    private static string OneLine(string message)
+    {
+        string line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return line.Length == 0 ? "the server refused" : line;
+    }
+
+    /// <summary>The server's <c>rwxr-xr-x 1000 1000</c>, for <c>ls -l</c>.</summary>
+    private static string Details(SftpFileAttributes attributes) =>
+        $"{Permissions(attributes)} {attributes.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture)} {attributes.GroupId.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+
+    private static string Permissions(SftpFileAttributes attributes) =>
+        $"{(attributes.OwnerCanRead ? 'r' : '-')}{(attributes.OwnerCanWrite ? 'w' : '-')}{(attributes.OwnerCanExecute ? 'x' : '-')}" +
+        $"{(attributes.GroupCanRead ? 'r' : '-')}{(attributes.GroupCanWrite ? 'w' : '-')}{(attributes.GroupCanExecute ? 'x' : '-')}" +
+        $"{(attributes.OthersCanRead ? 'r' : '-')}{(attributes.OthersCanWrite ? 'w' : '-')}{(attributes.OthersCanExecute ? 'x' : '-')}";
+}

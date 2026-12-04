@@ -608,7 +608,7 @@
         </Border>
 
         <!-- ============================ rdp card ============================ -->
-        <Border x:Name="RdpCard" Grid.Row="0" Style="{StaticResource Card}" Visibility="Collapsed">
+        <Border x:Name="RdpCard" Grid.Row="0" Style="{StaticResource Card}" Padding="3" Visibility="Collapsed">
             <ContentControl x:Name="RdpHost" />
         </Border>
 

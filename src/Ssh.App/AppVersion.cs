@@ -34,6 +34,25 @@ public static class AppVersion
     public static string Current() => Label(
         Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
 
+    /// <summary>The publish's UTC time as local time, or "unknown" when the build did not set it.</summary>
+    public static string BuildTime()
+    {
+        string? value = Assembly.GetEntryAssembly()
+            ?.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "BuildTime")?.Value;
+        if (string.IsNullOrWhiteSpace(value) ||
+            !DateTimeOffset.TryParse(
+                value,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                out DateTimeOffset utc))
+        {
+            return "unknown";
+        }
+
+        return utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+    }
+
     private static bool IsRelease(string value)
     {
         if (value.Length < 8 || value[6] != '.')

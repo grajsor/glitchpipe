@@ -86,7 +86,7 @@ internal static class PostedMouse
 /// <summary>One tab: connect row, message line, terminal card and status line.</summary>
 [SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
     Justification = "SessionView is disposed through DisposeSession by its owning tab.")]
-public partial class SessionView : UserControl, INotifyPropertyChanged
+public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 {
     private readonly ObservableCollection<string> _recent = [];
     private readonly ObservableCollection<string> _keys = [];
@@ -304,6 +304,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    public UIElement Element => this;
+
+    /// <summary>A connected terminal asks before closing; an ended or pending one does not.</summary>
+    public string? CloseQuestion => IsConnected ? $"close {TabTitle}?" : null;
 
     public string TabTitle
     {
@@ -935,6 +940,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     public bool IsNewTab => !_connected && !_connecting &&
         string.IsNullOrWhiteSpace(TargetField.Text) && _linkedSession is null;
 
+    /// <summary>An ended tab: not connected, not connecting, not retrying, and offering Reconnect.</summary>
+    internal bool IsEnded => !IsConnected && !_connecting && _retryTimer is null &&
+        StatusLinks.Visibility == Visibility.Visible;
+
     public string TabAutomationName => $"{TabTitle} tab";
 
     /// <summary>
@@ -1165,6 +1174,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
 
     /// <summary>The first tab's status counts its shared copies again.</summary>
     internal void RefreshSharedStatus() => UpdateConnectedStatus();
+
+    /// <summary>user@host:port of the live connection, for a file tab's same-server test.</summary>
+    internal string ServerIdentity => _session is { } session ? $"{session.User}@{session.Host}:{session.Port}" : string.Empty;
+
+    /// <summary>The server's files on this tab's connection, for the file tab (PLAN.md 7.1).</summary>
+    internal RemoteFiles? OpenFiles(out string? refusal)
+    {
+        if (_session is not { } session)
+        {
+            refusal = "the connection is gone";
+            return null;
+        }
+
+        return session.OpenFiles(out refusal);
+    }
 
     /// <summary>Fills the form from a session and connects; a named one links the tab to it.</summary>
     public async Task OpenSavedSessionAsync(SavedSession session, LoginReuse? reuse = null)
@@ -4326,7 +4350,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     }
 
     /// <summary>The standard xterm ANSI palette (PLAN.md 6), not design tokens.</summary>
-    private static TerminalTheme MakeTheme() => new()
+    internal static TerminalTheme MakeTheme() => new()
     {
         DefaultBackground = Rgb(0x000000),
         DefaultForeground = Rgb(0xE5E5E5),
@@ -4349,7 +4373,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// says. The control blinks whatever the theme says, so the sequence is
     /// sent too. A program may still change it.
     /// </summary>
-    private static string CursorStyleSequence => CursorStyles.CursorSequence(
+    internal static string CursorStyleSequence => CursorStyles.CursorSequence(
         AppSettings.Current.CursorShape,
         AppSettings.Current.CursorBlink,
         SystemParameters.ClientAreaAnimation);
@@ -4357,7 +4381,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged
     /// <summary>0xRRGGBB as a Win32 COLORREF (0x00BBGGRR).</summary>
     private static uint Rgb(int rgb) => (uint)(((rgb >> 16) & 0xFF) | (rgb & 0xFF00) | ((rgb & 0xFF) << 16));
 
-    private static HwndHost? FindHwndHost(DependencyObject root)
+    internal static HwndHost? FindHwndHost(DependencyObject root)
     {
         if (root is HwndHost host)
         {

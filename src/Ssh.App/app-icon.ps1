@@ -1,34 +1,22 @@
-# app-icon.ps1 - draws app.ico, the header's app mark (DESIGNGUIDE 7.1) as
-# the exe's icon: a Bg rounded square, BtnLine outline, ">_" in Acc.
+# app-icon.ps1 - draws app.ico from AppMark.xaml, the same mark the header
+# and About show: a dark rounded square with the prompt glyph.
 #   pwsh -STA -File src\Ssh.App\app-icon.ps1
 # Classic 32-bit frames up to 48 px (any loader reads them), PNG for 256.
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName PresentationCore, WindowsBase
+Add-Type -AssemblyName PresentationCore, PresentationFramework, WindowsBase
 
-function Brush([string]$hex) { [Windows.Media.SolidColorBrush]::new([Windows.Media.ColorConverter]::ConvertFromString($hex)) }
-$bg = Brush '#14161A'     # Bg
-$line = Brush '#3B4457'   # BtnLine
-$acc = Brush '#6EA8FE'    # Acc
+$reader = [IO.File]::OpenRead((Join-Path $PSScriptRoot 'AppMark.xaml'))
+try {
+    $mark = ([Windows.Markup.XamlReader]::Load($reader))['AppMark']
+}
+finally {
+    $reader.Dispose()
+}
 
 function Render([int]$size) {
     $visual = [Windows.Media.DrawingVisual]::new()
     $dc = $visual.RenderOpen()
-    $edge = [Math]::Max(1.0, $size / 20)
-    $half = $edge / 2
-    $dc.DrawRoundedRectangle($bg, [Windows.Media.Pen]::new($line, $edge),
-        [Windows.Rect]::new($half, $half, $size - $edge, $size - $edge), $size * 0.2, $size * 0.2)
-
-    $pen = [Windows.Media.Pen]::new($acc, [Math]::Max(1.5, $size * 0.09))
-    $pen.StartLineCap = $pen.EndLineCap = $pen.LineJoin = 'Round'
-    function P([double]$x, [double]$y) { [Windows.Point]::new($x * $size, $y * $size) }
-    $chevron = [Windows.Media.StreamGeometry]::new()
-    $g = $chevron.Open()
-    $g.BeginFigure((P 0.26 0.32), $false, $false)
-    $g.LineTo((P 0.46 0.5), $true, $true)
-    $g.LineTo((P 0.26 0.68), $true, $true)
-    $g.Close()
-    $dc.DrawGeometry($null, $pen, $chevron)
-    $dc.DrawLine($pen, (P 0.54 0.68), (P 0.76 0.68))
+    $dc.DrawImage($mark, [Windows.Rect]::new(0, 0, $size, $size))
     $dc.Close()
 
     $bitmap = [Windows.Media.Imaging.RenderTargetBitmap]::new($size, $size, 96, 96, [Windows.Media.PixelFormats]::Pbgra32)

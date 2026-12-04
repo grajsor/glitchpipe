@@ -1,0 +1,110 @@
+<UserControl x:Class="Ssh.App.FilePane"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
+             FontFamily="{DynamicResource Mono}"
+             FontSize="12">
+    <Border x:Name="Frame" Style="{StaticResource Card}" BorderBrush="{StaticResource Line}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="31" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+                <DockPanel Margin="8,0,4,0">
+                    <TextBlock x:Name="SideLabel" DockPanel.Dock="Left" MaxWidth="160" Margin="0,0,3,0"
+                               VerticalAlignment="Center" Style="{StaticResource Status}" FontSize="12" Text="this PC" />
+                    <TextBox x:Name="PathField" VerticalAlignment="Center" Style="{StaticResource FilePath}"
+                             KeyDown="PathField_KeyDown" PreviewMouseDown="PathField_PreviewMouseDown" />
+                </DockPanel>
+            </Border>
+
+            <ListView x:Name="List"
+                      Grid.Row="1"
+                      Margin="0,0,0,5"
+                      Padding="0"
+                      Background="Transparent"
+                      BorderThickness="0"
+                      SelectionMode="Extended"
+                      AllowDrop="True"
+                      PreviewMouseLeftButtonDown="List_PreviewMouseLeftButtonDown"
+                      PreviewMouseMove="List_PreviewMouseMove"
+                      MouseLeftButtonUp="List_MouseLeftButtonUp"
+                      DragOver="List_DragOver"
+                      DragLeave="List_DragLeave"
+                      Drop="List_Drop"
+                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                      TextSearch.TextPath="Entry.Name"
+                      SelectionChanged="List_SelectionChanged"
+                      MouseDoubleClick="List_MouseDoubleClick"
+                      PreviewGotKeyboardFocus="List_PreviewGotKeyboardFocus"
+                      PreviewKeyDown="List_PreviewKeyDown"
+                      PreviewMouseDown="List_PreviewMouseDown"
+                      PreviewMouseRightButtonDown="List_PreviewMouseRightButtonDown"
+                      SizeChanged="List_SizeChanged">
+                <ListView.ContextMenu>
+                    <ContextMenu x:Name="RowMenu" Opened="RowMenu_Opened">
+                        <MenuItem x:Name="RowMenuCopy" Header="Copy" InputGestureText="F5" Tag="F5" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuMove" Header="Move" InputGestureText="F6" Tag="F6" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuRename" Header="Rename" InputGestureText="F2" Tag="F2" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuDelete" Header="Delete" InputGestureText="F8" Tag="F8" Click="RowMenu_Click" />
+                        <Separator />
+                        <MenuItem x:Name="RowMenuNewFolder" Header="New Folder" InputGestureText="F7" Tag="F7" Click="RowMenu_Click" />
+                    </ContextMenu>
+                </ListView.ContextMenu>
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem" BasedOn="{StaticResource FileRow}">
+                        <Setter Property="automation:AutomationProperties.Name" Value="{Binding Display}" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.View>
+                    <GridView AllowsColumnReorder="False" ColumnHeaderContainerStyle="{StaticResource FileHeading}">
+                        <GridViewColumn x:Name="NameColumn" Header="name" Width="200">
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+                        <GridViewColumn x:Name="SizeColumn" Header="size" Width="68" HeaderContainerStyle="{StaticResource FileHeadingRight}">
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding SizeText}" Foreground="{StaticResource Dim}" TextAlignment="Right" />
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+                        <GridViewColumn x:Name="PermissionsColumn" Header="permissions" Width="92">
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Permissions}" Foreground="{StaticResource Dim}" />
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+                        <GridViewColumn x:Name="OwnerColumn" Header="owner" Width="76">
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Owner}" Foreground="{StaticResource Dim}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+                        <GridViewColumn x:Name="GroupColumn" Header="group" Width="76">
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Group}" Foreground="{StaticResource Dim}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+                        <GridViewColumn x:Name="ChangedColumn" Header="changed" Width="68" HeaderContainerStyle="{StaticResource FileHeadingLast}">
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding ChangedText}" Foreground="{StaticResource Dim}" TextAlignment="Right" ToolTip="{Binding ChangedFull}" />
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+                    </GridView>
+                </ListView.View>
+            </ListView>
+        </Grid>
+    </Border>
+</UserControl>
