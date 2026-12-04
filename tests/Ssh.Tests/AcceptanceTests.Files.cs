@@ -869,9 +869,8 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-drag-{Guid.NewGuid():N}";
-        await page.RunAsync($"mkdir -p '{remote}' && mkdir -p '{remote}/pack' && printf in > '{remote}/pack/in.txt' && printf one > '{remote}/one.txt' && printf two > '{remote}/two.txt' && head -c 300000000 /dev/zero > '{remote}/huge.bin'");
+        await page.RunAsync($"mkdir -p '{remote}' && mkdir -p '{remote}/pack' && printf in > '{remote}/pack/in.txt' && printf one > '{remote}/one.txt' && printf two > '{remote}/two.txt' && truncate -s 2000000000 '{remote}/huge.bin'");
         AutomationElement? explorer = null;
-        AutomationElement? replace = null;
         try
         {
             await OpenFilesTabAsync(app);
@@ -1023,28 +1022,12 @@ public sealed partial class AcceptanceTests
             await WaitExplorerAtAsync(explorerHandle, toExplorerOverRemote);
             RealInput.BringToForeground(window);
             await RealInput.DragAsync(Row(app, "LocalFiles", "two.txt"), toExplorerOverRemote, window);
-            uint explorerPid = (uint)explorer.Current.ProcessId;
-            for (int i = 0; i < 100 && replace is null; i++)
-            {
-                await Task.Delay(100);
-                replace = AutomationElement.RootElement
-                    .FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, (int)explorerPid))
-                    .Cast<AutomationElement>()
-                    .FirstOrDefault(w => w.Current.NativeWindowHandle != explorerHandle.ToInt32());
-            }
-
-            Assert.IsNotNull(
-                replace,
-                "Explorer's replace question; windows: " + string.Join(
-                    " | ",
-                    AutomationElement.RootElement
-                        .FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, (int)explorerPid))
-                        .Cast<AutomationElement>()
-                        .Select(w => $"{w.Current.ClassName}:{w.Current.Name}:{w.Current.NativeWindowHandle}")));
+            await AppDriver.WaitAsync(() => SkipButton() is not null, TimeSpan.FromSeconds(15), "Explorer's replace question");
             SelectRow(app, "LocalFiles", "one.txt");
             Assert.IsTrue(IsSelected(app, "LocalFiles", "one.txt"), "shh answers while Explorer asks");
-            ((WindowPattern)replace.GetCurrentPattern(WindowPattern.Pattern)).Close();
-            replace = null;
+            ((InvokePattern)SkipButton()!.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            await AppDriver.WaitAsync(() => CopyWindow() is null, TimeSpan.FromSeconds(20), "Explorer is done after Skip");
+            Assert.AreEqual("other", File.ReadAllText(Path.Combine(dragged, "two.txt")), "the skipped file is untouched");
 
             // While Explorer still reads, the tab counts as copying.
             _ = SetWindowPos(explorerHandle, HwndTopmost, (int)localPane.Left, (int)localPane.Top, 500, 400, SwpNoActivate);
@@ -1059,13 +1042,15 @@ public sealed partial class AcceptanceTests
                     () => AppDriver.PillText(app.Pills()[1]).Contains("copying", StringComparison.Ordinal),
                     TimeSpan.FromSeconds(30),
                     "the drag's copying badge"));
+            // The drop left Explorer in front: a person clicks shh before typing.
+            RealInput.BringToForeground(window);
             await app.ChordAsync(0x57, ctrl: true, shift: true);
             await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the close question");
             Assert.AreEqual("stop the copy and close files · modern?", app.Text("ConfirmText"));
             app.ConfirmCancel();
             await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Cancel keeps the drag");
             await AppDriver.WaitAsync(
-                () => File.Exists(Path.Combine(dragged, "huge.bin")) && new FileInfo(Path.Combine(dragged, "huge.bin")).Length == 300000000,
+                () => File.Exists(Path.Combine(dragged, "huge.bin")) && new FileInfo(Path.Combine(dragged, "huge.bin")).Length == 2000000000,
                 TimeSpan.FromSeconds(180),
                 "the dragged file arrives whole");
             await AppDriver.WaitAsync(
@@ -1075,16 +1060,9 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            if (replace is not null)
+            if (SkipButton() is { } skip)
             {
-                try
-                {
-                    ((WindowPattern)replace.GetCurrentPattern(WindowPattern.Pattern)).Close();
-                }
-                catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException)
-                {
-                    // Already gone.
-                }
+                ((InvokePattern)skip.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
             }
 
             if (explorer is not null)
@@ -1102,6 +1080,13 @@ public sealed partial class AcceptanceTests
             await page.RunAsync($"rm -rf '{remote}'");
         }
     }
+
+    /// <summary>Explorer's copy window: the desktop's process owns it, not the Explorer window's.</summary>
+    private static AutomationElement? CopyWindow() => AutomationElement.RootElement.FindFirst(
+        TreeScope.Children, new PropertyCondition(AutomationElement.ClassNameProperty, "OperationStatusWindow"));
+
+    private static AutomationElement? SkipButton() => CopyWindow()?.FindFirst(
+        TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "IdTileKeepDest"));
 
     private const int HwndTopmost = -1;
     private const uint SwpNoActivate = 0x10;
