@@ -2502,24 +2502,6 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Save_by_typing_a_name_works()
-    {
-        // Typed the way a keyboard types: into whatever window has focus.
-        await using AppDriver app = await StartAsync();
-        app.SetValue("TargetField", Modern);
-        app.SelectAuth("password");
-        app.Get("FormName").SetFocus();
-        await app.WaitFocusAsync("FormName", "the name field");
-        await app.TypeIntoFocusAsync("before", enter: false);
-        app.Invoke("SaveSessionButton");
-        await AppDriver.WaitAsync(
-            () => File.Exists(app.SessionsPath) && File.ReadAllText(app.SessionsPath).Contains("\"before\"", StringComparison.Ordinal),
-            Short,
-            "the name typed into the form is saved");
-        Assert.IsFalse(app.Text("StatusLine").StartsWith("connect", StringComparison.Ordinal), "Save does not connect");
-    }
-
-    [TestMethod]
     public async Task A_refused_key_asks_for_the_password_like_ssh()
     {
         await using AppDriver app = await StartAsync();
@@ -3377,7 +3359,8 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task An_ended_tab_keeps_its_terminal_and_offers_reconnect()
     {
-        await using AppDriver app = await StartAsync();
+        // A lost connection retries every second, so the part at the end is quick.
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RECONNECT_INTERVAL"] = "1" });
         AutomationElement? dialog = null;
         await AppDriver.WaitAsync(() => (dialog = app.Find("ConnectDialog")) is not null, Short, "the dialog at start");
         await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
@@ -3411,6 +3394,20 @@ public sealed partial class AcceptanceTests
             Short,
             "r reconnects after exit");
         Assert.AreEqual(1, app.Pills().Length, "still the same tab");
+
+        // A lost connection says so, keeps its scrollback, retries, and comes back.
+        await reconnected.RunAsync("echo before-$((1+1))");
+        await reconnected.WaitForAsync("before-2");
+        await reconnected.RunAsync("kill -9 $PPID");
+        await reconnected.WaitForAsync("[connection lost: ", TimeSpan.FromSeconds(10));
+        StringAssert.Contains(reconnected.Text(), "reconnecting every 1 s · r retries now");
+        await AppDriver.WaitAsync(
+            () => app.Pills()[0].Current.ItemStatus.Contains("retrying", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(5),
+            "the tab says retrying while the timer runs");
+        await reconnected.WaitForAsync("[reconnected after 1 attempt]", TimeSpan.FromSeconds(15));
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected again");
+        StringAssert.Contains(reconnected.Text(), "before-2", "the scrollback stays");
     }
 
     [TestMethod]
@@ -4632,18 +4629,30 @@ public sealed partial class AcceptanceTests
             sessions = new object[]
             {
                 new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "c", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "d", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
             },
         }));
 
         await using AppDriver app = await StartAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "three startup tabs");
+        AppDriver.Click(app.Pills()[1]);
+        await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "the second tab selected");
+
+        // The user's look (2026-12-03): a jump list item opened its session as
+        // the last tab but selected the first tab, whichever tab was active.
+        Assert.AreEqual(0, await app.StartSecondCopyAsync("d"), "the second copy hands over and exits");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 4, Short, "a tab for d");
         await AppDriver.WaitAsync(
-            () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            () => app.Pills()[3].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
             Short,
-            "the startup session");
+            "the handed-over session's tab is selected");
+        Assert.IsFalse(app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "not the first tab");
 
         int code = await app.StartSecondCopyAsync("a");
         Assert.AreEqual(0, code, "the second copy hands over and exits");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a tab for a");
+        await AppDriver.WaitAsync(() => app.Pills().Length == 5, Short, "a tab for a");
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
             Short,
@@ -4656,37 +4665,6 @@ public sealed partial class AcceptanceTests
     /// the last tab but selected the first tab, whichever tab was active. The
     /// handed-over session's tab is the one selected.
     /// </summary>
-    [TestMethod]
-    public async Task A_handed_over_session_is_the_selected_tab()
-    {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 5,
-            folders = Array.Empty<string>(),
-            sessions = new object[]
-            {
-                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-                new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-                new { name = "c", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-                new { name = "d", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-            },
-        }));
-
-        await using AppDriver app = await StartAsync();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "three startup tabs");
-        AppDriver.Click(app.Pills()[1]);
-        await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Short, "the second tab selected");
-
-        Assert.AreEqual(0, await app.StartSecondCopyAsync("d"), "the second copy hands over and exits");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 4, Short, "a tab for d");
-        await AppDriver.WaitAsync(
-            () => app.Pills()[3].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
-            Short,
-            "the handed-over session's tab is selected");
-        Assert.IsFalse(app.Pills()[0].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), "not the first tab");
-    }
-
     [TestMethod]
     public async Task A_second_start_with_new_opens_the_connection_dialog()
     {
@@ -4703,54 +4681,24 @@ public sealed partial class AcceptanceTests
 
         await using AppDriver app = await StartAsync();
         await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the startup session");
+
+        // A start with no arguments only brings the window forward.
+        Assert.AreEqual(0, await app.StartSecondCopyAsync(), "the second copy exits");
+        await Task.Delay(500); // negative window: no tab appears
+        Assert.AreEqual(1, app.Pills().Length, "no new tab");
+        Assert.AreEqual(1, MainWindowCount(app), "no second window");
+
+        // --drawer opens the drawer.
+        Assert.AreEqual(0, await app.StartSecondCopyAsync("--drawer"), "the second copy exits");
+        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer");
+        Assert.AreEqual(1, MainWindowCount(app), "no second window");
+
+        // --new opens the connection dialog.
         Assert.AreEqual(0, await app.StartSecondCopyAsync("--new"), "the second copy exits");
         await AppDriver.WaitAsync(
             () => app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "TargetField")) is not null,
             Short,
             "the connection dialog");
-        Assert.AreEqual(1, MainWindowCount(app), "no second window");
-    }
-
-    [TestMethod]
-    public async Task A_second_start_with_drawer_opens_the_drawer()
-    {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 5,
-            folders = Array.Empty<string>(),
-            sessions = new object[]
-            {
-                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-            },
-        }));
-
-        await using AppDriver app = await StartAsync();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the startup session");
-        Assert.AreEqual(0, await app.StartSecondCopyAsync("--drawer"), "the second copy exits");
-        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer");
-        Assert.AreEqual(1, MainWindowCount(app), "no second window");
-    }
-
-    [TestMethod]
-    public async Task A_second_start_with_nothing_only_brings_the_window_forward()
-    {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 5,
-            folders = Array.Empty<string>(),
-            sessions = new object[]
-            {
-                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-            },
-        }));
-
-        await using AppDriver app = await StartAsync();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the startup session");
-        Assert.AreEqual(0, await app.StartSecondCopyAsync(), "the second copy exits");
-        await Task.Delay(500); // negative window: no tab appears
-        Assert.AreEqual(1, app.Pills().Length, "no new tab");
         Assert.AreEqual(1, MainWindowCount(app), "no second window");
     }
 
@@ -6515,33 +6463,10 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the first tab closed");
         await copy.RunAsync("echo kept-$((6*7))");
         await copy.WaitForAsync("kept-42", Short);
-    }
 
-    [TestMethod]
-    public async Task A_shared_tab_cannot_edit_forwards()
-    {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 5,
-            folders = Array.Empty<string>(),
-            sessions = new object[]
-            {
-                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-            },
-        }));
-
-        await using AppDriver app = await StartAsync();
-        await AppDriver.WaitAsync(
-            () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the startup session");
-        await app.OpenContextMenuAsync(app.Pills()[0]);
-        AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the shared copy");
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").Contains("shared with", StringComparison.Ordinal), Short, $"the shared status: '{app.Text("StatusLine")}'");
-
+        // A shared tab cannot edit forwards: the menu item is there, disabled,
+        // and its tooltip names the tab that holds them.
+        int menusBefore = app.TopLevelWindows().Length;
         await app.OpenContextMenuAsync(app.Pills()[^1]);
         AutomationElement? forwards = null;
         try
@@ -6569,6 +6494,8 @@ public sealed partial class AcceptanceTests
             (string)forwards.GetCurrentPropertyValue(AutomationElement.HelpTextProperty),
             "forwards belong to",
             "the tooltip names the owner");
+        await app.KeyAsync(0x1B);
+        await AppDriver.WaitAsync(() => app.TopLevelWindows().Length <= menusBefore, Short, "the menu closed");
     }
 
     [TestMethod]
@@ -7380,10 +7307,12 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task A_folder_sorts_its_sessions_on_demand()
     {
+        // `home`, `work` and `lab` (with `lab1` in it): the folder moves need
+        // a third folder, `lab`, to move among `home` and `work`.
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
             version = 5,
-            folders = HomeAndWork,
+            folders = HomeWorkAndLab,
             sessions = new object[]
             {
                 new { name = "scratch", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
@@ -7391,6 +7320,7 @@ public sealed partial class AcceptanceTests
                 new { name = "alpha", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
                 new { name = "Mid", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
                 new { name = "dc", folder = "work", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+                new { name = "lab1", folder = "lab", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
             },
         }));
 
@@ -7405,11 +7335,49 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => HomeNames(app) == "zeta,Mid,alpha", Short, "the Z–A sort");
         Assert.AreEqual("scratch", app.DrawerSessionRow("scratch")?.Current.Name, "the top level is unchanged");
         Assert.AreEqual("dc", app.DrawerSessionRow("dc")?.Current.Name, "the other folder is unchanged");
+
+        // A filtered row does not move, and nothing is written.
+        app.SetValue("DrawerFilter", "alpha");
+        SelectDrawerRow(app, "alpha");
+        await app.ChordAsync(0x26, alt: true, until: () => true);
+        await AppDriver.WaitAsync(
+            () => app.Text("DrawerMessage") == "clear the filter to move sessions", Short, "the filter refusal");
+        Assert.AreEqual("scratch,zeta,Mid,alpha,dc,lab1", SavedNames(app), "nothing moved");
+        app.SetValue("DrawerFilter", "");
+        await AppDriver.WaitAsync(() => app.DrawerFolderRow("lab") is not null, Short, "the rows again");
+
+        // A folder moves among the folders with the same keys.
+        AutomationElement lab = app.DrawerFolderRow("lab")!;
+        ((SelectionItemPattern)lab.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        lab.SetFocus();
+        await app.ChordAsync(0x26, alt: true, until: () => true);
+        await AppDriver.WaitAsync(() => SavedFolders(app) == "home,lab,work", Short, "lab one place up");
+        await app.ChordAsync(0x26, alt: true, until: () => true);
+        await AppDriver.WaitAsync(() => SavedFolders(app) == "lab,home,work", Short, "lab at the top");
+        await app.ChordAsync(0x28, alt: true, until: () => true);
+        await AppDriver.WaitAsync(() => SavedFolders(app) == "home,lab,work", Short, "lab one place down");
     }
 
     [TestMethod]
     public async Task A_new_session_goes_to_the_bottom()
     {
+        // A saved session `before`, typed into the form, check that Save does
+        // not connect; then the two sessions the order is asserted on.
+        await using (AppDriver first = await StartAsync())
+        {
+            first.SetValue("TargetField", Modern);
+            first.SelectAuth("password");
+            first.Get("FormName").SetFocus();
+            await first.WaitFocusAsync("FormName", "the name field");
+            await first.TypeIntoFocusAsync("before", enter: false);
+            first.Invoke("SaveSessionButton");
+            await AppDriver.WaitAsync(
+                () => File.Exists(first.SessionsPath) && File.ReadAllText(first.SessionsPath).Contains("\"before\"", StringComparison.Ordinal),
+                Short,
+                "the name typed into the form is saved");
+            Assert.IsFalse(first.Text("StatusLine").StartsWith("connect", StringComparison.Ordinal), "Save does not connect");
+        }
+
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
             version = 5,
@@ -7426,7 +7394,7 @@ public sealed partial class AcceptanceTests
         app.SetValue("TargetField", FixtureHost.Address);
         app.SetValue("PortField", "2222");
         app.SetValue("UserField", "sshtest");
-        app.SetValue("FormName", "new");
+        await SetNameTypedAsync(app, "new");
         app.SetValue("FormFolder", "home");
         Assert.AreEqual("home", app.Value("FormFolder"), "the form has the folder");
         app.Invoke("SaveSessionButton");
@@ -7437,28 +7405,12 @@ public sealed partial class AcceptanceTests
             () => HomeNames(app) == "b,a,new", Short, "the new session at the folder's bottom");
     }
 
-    [TestMethod]
-    public async Task Moves_wait_for_the_filter_to_clear()
+    /// <summary>The name field filled the way a keyboard fills it: typed into whatever has the focus.</summary>
+    private static async Task SetNameTypedAsync(AppDriver app, string name)
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 5,
-            folders = Array.Empty<string>(),
-            sessions = new object[]
-            {
-                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
-                new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
-            },
-        }));
-
-        await using AppDriver app = await StartAsync();
-        await app.ShowDrawerAsync();
-        app.SetValue("DrawerFilter", "a");
-        SelectDrawerRow(app, "a");
-        await app.ChordAsync(0x26, alt: true, until: () => true);
-        await AppDriver.WaitAsync(
-            () => app.Text("DrawerMessage") == "clear the filter to move sessions", Short, "the filter refusal");
-        Assert.AreEqual("a,b", SavedNames(app), "nothing moved");
+        app.Get("FormName").SetFocus();
+        await app.WaitFocusAsync("FormName", "the name field");
+        await app.TypeIntoFocusAsync(name, enter: false);
     }
 
     /// <summary>Selects a drawer row the way a click does, and gives the tree the keyboard.</summary>
@@ -7467,35 +7419,6 @@ public sealed partial class AcceptanceTests
     /// drawer's keyboard moves dead with a real keyboard, 2026-12-03), and the
     /// folder order is kept in the file.
     /// </summary>
-    [TestMethod]
-    public async Task Alt_up_and_down_move_a_folder()
-    {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 5,
-            folders = ThreeFolders,
-            sessions = new object[]
-            {
-                new { name = "s1", folder = "one", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
-                new { name = "s2", folder = "two", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
-                new { name = "s3", folder = "three", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
-            },
-        }));
-
-        await using AppDriver app = await StartAsync();
-        await app.ShowDrawerAsync();
-        await AppDriver.WaitAsync(() => app.DrawerFolderRow("three") is not null, Short, "the three folder");
-        AutomationElement three = app.DrawerFolderRow("three")!;
-        ((SelectionItemPattern)three.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
-        three.SetFocus();
-        await app.ChordAsync(0x26, alt: true, until: () => true);
-        await AppDriver.WaitAsync(() => SavedFolders(app) == "one,three,two", Short, "three one place up");
-        await app.ChordAsync(0x26, alt: true, until: () => true);
-        await AppDriver.WaitAsync(() => SavedFolders(app) == "three,one,two", Short, "three at the top");
-        await app.ChordAsync(0x28, alt: true, until: () => true);
-        await AppDriver.WaitAsync(() => SavedFolders(app) == "one,three,two", Short, "three one place down");
-    }
-
     [TestMethod]
     public async Task A_start_deletes_an_old_unpacked_copy_of_the_app()
     {
@@ -7518,6 +7441,8 @@ public sealed partial class AcceptanceTests
     }
 
     private static readonly string[] ThreeFolders = ["one", "two", "three"];
+
+    private static readonly string[] HomeWorkAndLab = ["home", "work", "lab"];
 
     /// <summary>The folders in the saved file's order.</summary>
     private static string SavedFolders(AppDriver app)
@@ -7721,6 +7646,30 @@ public sealed partial class AcceptanceTests
     {
         RealInput.SkipUnlessAvailable();
         await using AppDriver app = await RealDrawerAsync(ThreeFolders, ("s1", "one"), ("s2", "two"), ("s3", "three"));
+
+        // Escape ends a drag and letting go clicks nothing.
+        await RealInput.DragAsync(app.DrawerFolderRow("three")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
+        {
+            await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, Short, "the drag");
+            await RealInput.KeyAsync(0x1B); // Escape
+            await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is null, Short, "Escape ends the drag");
+        });
+        await Task.Delay(300); // a negative window: letting go does nothing
+        Assert.AreEqual("one,s1,two,s2,three,s3", DrawerNames(app), "the drawer is open and no folder closed");
+        Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
+
+        // A press on a folder's arrow drags nothing.
+        AutomationElement arrow = app.DrawerFolderRow("three")!.FindFirst(
+            TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderToggle"));
+        bool ghost = true;
+        await RealInput.DragAsync(arrow, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
+        {
+            await Task.Delay(300); // a negative window: no drag starts
+            ghost = app.Find("DrawerDragGhost") is not null;
+        });
+        Assert.IsFalse(ghost, "the arrow starts no drag");
+        Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
+
         await RealInput.DragAsync(app.DrawerFolderRow("three")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
         {
             await AppDriver.WaitAsync(() => app.Find("DrawerDropLine") is not null, Short, "the line");
@@ -7756,23 +7705,6 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("one,web-1,two,web-2,three,x3", DrawerNames(app), "letting go closed no folder");
     }
 
-    [TestMethod]
-    [TestCategory("RealInput")]
-    public async Task Escape_ends_a_drag_and_letting_go_clicks_nothing()
-    {
-        RealInput.SkipUnlessAvailable();
-        await using AppDriver app = await RealDrawerAsync(ThreeFolders, ("s1", "one"), ("s2", "two"), ("s3", "three"));
-        await RealInput.DragAsync(app.DrawerFolderRow("three")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
-        {
-            await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, Short, "the drag");
-            await RealInput.KeyAsync(0x1B); // Escape
-            await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is null, Short, "Escape ends the drag");
-        });
-        await Task.Delay(300); // a negative window: letting go does nothing
-        Assert.AreEqual("one,s1,two,s2,three,s3", DrawerNames(app), "the drawer is open and no folder closed");
-        Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
-    }
-
     private static readonly string[] SmallAndLong = ["small", "long"];
 
     [TestMethod]
@@ -7797,24 +7729,6 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual(tree.Bottom, line.Bottom, 2 * scale, "the line is at the list's bottom edge");
         });
         await AppDriver.WaitAsync(() => SavedFolders(app) == "long,small", Short, "small is after long");
-    }
-
-    [TestMethod]
-    [TestCategory("RealInput")]
-    public async Task A_press_on_a_folders_arrow_drags_nothing()
-    {
-        RealInput.SkipUnlessAvailable();
-        await using AppDriver app = await RealDrawerAsync(ThreeFolders, ("s1", "one"), ("s2", "two"), ("s3", "three"));
-        AutomationElement arrow = app.DrawerFolderRow("three")!.FindFirst(
-            TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderToggle"));
-        bool ghost = true;
-        await RealInput.DragAsync(arrow, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
-        {
-            await Task.Delay(300); // a negative window: no drag starts
-            ghost = app.Find("DrawerDragGhost") is not null;
-        });
-        Assert.IsFalse(ghost, "the arrow starts no drag");
-        Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
     }
 
     [TestMethod]
@@ -9240,6 +9154,7 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the app to open the drawer");
         await app.WaitFocusAsync("DrawerFilter", "the launcher's filter");
+        Assert.AreEqual(0, app.Pills().Length, "the launcher adds no tab");
 
         // Typing narrows the tree and Enter opens the first match in this tab.
         await app.TypeIntoFocusAsync("p", enter: true);
@@ -9280,6 +9195,16 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => fresh.IsShown("TargetField"), Short, "the fresh form");
         Assert.IsFalse(fresh.IsShown("SessionDrawer"), "no saved sessions: no drawer");
         await WaitHostFieldFocusAsync(fresh);
+
+        // Cancel adds nothing; with no saved sessions a new tab opens the
+        // dialog and still adds no tab.
+        fresh.Invoke("CancelDialogButton");
+        await AppDriver.WaitAsync(() => fresh.Find("ConnectDialog") is null, Short, "the dialog closed");
+        Assert.AreEqual(0, fresh.Pills().Length, "Cancel adds no tab");
+        File.WriteAllText(Path.Combine(other, "sessions.json"), """{"version":4,"folders":[],"sessions":[]}""");
+        fresh.Invoke("NewTabButton");
+        await AppDriver.WaitAsync(() => fresh.Find("ConnectDialog") is not null, Short, "the dialog from + with no saved sessions");
+        Assert.AreEqual(0, fresh.Pills().Length, "+ adds no tab before Connect");
     }
 
 

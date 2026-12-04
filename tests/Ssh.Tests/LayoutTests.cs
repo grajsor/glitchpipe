@@ -237,29 +237,6 @@ public sealed class LayoutTests
     }
 
     [TestMethod]
-    public async Task Plus_opens_the_launcher_or_the_dialog()
-    {
-        await using AppDriver app = await StartAsync();
-        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the launcher drawer");
-        await AppDriver.WaitAsync(
-            () => app.Find("DrawerFilter")?.Current.HasKeyboardFocus == true,
-            Short,
-            "the drawer filter's focus");
-        Assert.AreEqual(0, app.Pills().Length, "the launcher adds no tab");
-
-        app.Invoke("DrawerNewSession");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog from New Session");
-        Assert.AreEqual(0, app.Pills().Length, "New Session adds no tab");
-        app.Invoke("CancelDialogButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the dialog closed");
-
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """{"version":4,"folders":[],"sessions":[]}""");
-        app.Invoke("NewTabButton");
-        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog from + with no saved sessions");
-        Assert.AreEqual(0, app.Pills().Length, "+ adds no tab before Connect");
-    }
-
-    [TestMethod]
     public async Task Edit_opens_the_dialog_filled_in()
     {
         await using AppDriver app = await StartAsync();
