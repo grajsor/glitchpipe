@@ -1,4 +1,6 @@
+using System.IO;
 using System.Runtime.InteropServices;
+using Renci.SshNet.Common;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -19,6 +21,8 @@ public partial class FileConsole : UserControl
     private const int WmKeyDown = 0x0100;
     private const int WmSysKeyDown = 0x0104;
     private const int WmChar = 0x0102;
+    private const int WmSetFocus = 0x0007;
+    private const int WmLButtonUp = 0x0202;
     private const int WmRButtonDown = 0x0204;
     private const int WmRButtonUp = 0x0205;
     private const int VkUp = 0x26;
@@ -44,6 +48,9 @@ public partial class FileConsole : UserControl
         Loaded += async (_, _) => await PrepareAsync().ConfigureAwait(true);
     }
 
+    /// <summary>The terminal took the keyboard.</summary>
+    public event Action? Focused;
+
     /// <summary>Ctrl+Up asks for the pane last used.</summary>
     public event Action? PaneRequested;
 
@@ -67,6 +74,7 @@ public partial class FileConsole : UserControl
         ArgumentNullException.ThrowIfNull(desk);
         _stopCopies = stopCopies;
         _bridge = new TerminalBridge();
+        _bridge.Resized += (columns, _) => _editor!.Columns = (int)Math.Max(columns, 1);
         _editor = new LineEditor(text => _bridge.Show(text)) { Prompt = ">" };
         _bridge.InputWithoutSession += text => _editor.Feed(text);
         _editor.Entered += line => _ = RunAsync(line);
@@ -109,6 +117,15 @@ public partial class FileConsole : UserControl
         _closed = true;
         ComponentDispatcher.ThreadFilterMessage -= Filter;
         _running?.Cancel();
+        if (_terminal is not null)
+        {
+            HwndHost? host = _host;
+            _terminal = null;
+            _host = null;
+            _hwnd = IntPtr.Zero;
+            ConsoleHost.Content = null;
+            host?.Dispose();
+        }
     }
 
     private async Task PrepareAsync()
@@ -153,7 +170,6 @@ public partial class FileConsole : UserControl
         TerminalNative.SetWordDelimiters(terminal, delimiters);
 
         _editor.Columns = (int)Math.Max(terminal.Columns, 1);
-        terminal.SizeChanged += (_, _) => _editor.Columns = (int)Math.Max(terminal.Columns, 1);
 
         _host = SessionView.FindHwndHost(terminal);
         _hwnd = _host?.Handle ?? IntPtr.Zero;
@@ -162,7 +178,6 @@ public partial class FileConsole : UserControl
             ComponentDispatcher.ThreadFilterMessage += Filter;
         }
 
-        FocusConsole();
     }
 
     /// <summary>
@@ -178,6 +193,12 @@ public partial class FileConsole : UserControl
             return;
         }
 
+        if (msg.message == WmSetFocus)
+        {
+            Focused?.Invoke();
+            return;
+        }
+
         if (msg.message == WmChar)
         {
             _editor.Feed(((char)(long)msg.wParam).ToString());
@@ -187,6 +208,12 @@ public partial class FileConsole : UserControl
 
         if (msg.message is not (WmKeyDown or WmSysKeyDown))
         {
+            if (msg.message == WmLButtonUp)
+            {
+                CopySelection();
+                return;
+            }
+
             if (msg.message == WmRButtonDown)
             {
                 handled = true;
@@ -198,7 +225,7 @@ public partial class FileConsole : UserControl
                     {
                         Clipboard.SetText(selection);
                     }
-                    catch (COMException)
+                    catch (ExternalException)
                     {
                         // Another process holds the clipboard.
                     }
@@ -223,7 +250,7 @@ public partial class FileConsole : UserControl
 
         int key = (int)(long)msg.wParam;
         ModifierKeys modifiers = Keyboard.Modifiers;
-        if (key == 0x09)
+        if (key == 0x09 && (modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) == 0)
         {
             handled = true;
             _ = CompleteAsync();
@@ -258,7 +285,7 @@ public partial class FileConsole : UserControl
         }
 
         if ((key == VkInsert && (modifiers & ModifierKeys.Shift) != 0) ||
-            (key == VkV && (modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == (ModifierKeys.Control | ModifierKeys.Shift)))
+            (key == VkV && (modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0))
         {
             handled = true;
             Paste();
@@ -312,7 +339,24 @@ public partial class FileConsole : UserControl
             return;
         }
 
-        Completion? completion = await _commands.CompleteAsync(_editor.Line, _editor.Cursor).ConfigureAwait(true);
+        string line = _editor.Line;
+        int cursor = _editor.Cursor;
+        Completion? completion;
+        try
+        {
+            completion = await Task.Run(() => _commands.CompleteAsync(line, cursor)).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is SshException or IOException or InvalidOperationException or ObjectDisposedException)
+        {
+            return;
+        }
+
+        if (_editor.Line != line || _editor.Cursor != cursor)
+        {
+            // The line changed while Tab was being answered.
+            return;
+        }
+
         if (completion is null)
         {
             return;
@@ -354,11 +398,46 @@ public partial class FileConsole : UserControl
         }
     }
 
+    private void CopySelection()
+    {
+        if (_terminal is null)
+        {
+            return;
+        }
+
+        string? selection = TerminalNative.GetSelection(_terminal);
+        if (string.IsNullOrEmpty(selection))
+        {
+            return;
+        }
+
+        try
+        {
+            Clipboard.SetText(selection);
+        }
+        catch (ExternalException)
+        {
+            // Another process holds the clipboard.
+        }
+    }
+
     private void Paste()
     {
-        if (_editor is not null && Clipboard.ContainsText())
+        if (_editor is null)
         {
-            _editor.Paste(Clipboard.GetText());
+            return;
+        }
+
+        try
+        {
+            if (Clipboard.ContainsText())
+            {
+                _editor.Paste(Clipboard.GetText());
+            }
+        }
+        catch (ExternalException)
+        {
+            // Another process holds the clipboard.
         }
     }
 

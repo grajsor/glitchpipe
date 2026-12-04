@@ -24,6 +24,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private IReadOnlyList<string> _copiedNames = [];
     private bool _copying;
     private bool _isActive;
+    private bool _consoleHadFocus;
     private bool _disposed;
     private bool _terminalClosed;
     private bool _reopening;
@@ -44,6 +45,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RemotePane.Activated += ActivatePane;
         RemotePane.FolderChanged += UpdatePrompt;
         Console.Init(this, StopCopies);
+        Console.Focused += () => _consoleHadFocus = true;
         Console.PaneRequested += () => _activePane?.FocusList();
         Console.CopyRequested += CopySelection;
         LocalPane.Failed += message => ShowStatus(message, "Bad");
@@ -62,6 +64,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 RemotePane.GoAsync(RemotePane.Side.Home)).ConfigureAwait(true);
             ActivatePane(RemotePane);
             UpdatePrompt();
+            RemotePane.FocusList();
+            if (Window.GetWindow(this) is Window window)
+            {
+                window.Activated += Window_Activated;
+            }
         };
     }
 
@@ -86,6 +93,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _isActive = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsActive)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
+            if (value)
+            {
+                Dispatcher.InvokeAsync(RefreshFocus);
+            }
         }
     }
 
@@ -156,11 +167,29 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void StopCopies() => _queue?.Stop();
 
-    private void UpdatePrompt() => Console.Prompt = $"{_files.Name}:{RemotePane.Folder}>";
+    private void UpdatePrompt() => Console.Prompt = $"{_files.Name}:{RemotePane.Folder}> ";
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public void RefreshFocus() => _activePane.FocusList();
+    /// <summary>Back to the part that had the keyboard: a pane, or the command line.</summary>
+    public void RefreshFocus()
+    {
+        if (!IsActive || _disposed)
+        {
+            return;
+        }
+
+        if (_consoleHadFocus)
+        {
+            Console.FocusConsole();
+        }
+        else
+        {
+            _activePane.FocusList();
+        }
+    }
+
+    private void Window_Activated(object? sender, EventArgs e) => RefreshFocus();
 
     public void SettingsChanged()
     {
@@ -176,6 +205,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         _disposed = true;
         _watch.Stop();
+        if (Window.GetWindow(this) is Window window)
+        {
+            window.Activated -= Window_Activated;
+        }
+
         Console.Close();
         CopyQueue? queue = _queue;
         _queue = null;
@@ -413,6 +447,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private void ActivatePane(FilePane pane)
     {
         _activePane = pane;
+        _consoleHadFocus = false;
         LocalPane.IsActive = ReferenceEquals(pane, LocalPane);
         RemotePane.IsActive = ReferenceEquals(pane, RemotePane);
     }

@@ -191,6 +191,45 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task The_keyboard_stays_where_it_was()
+    {
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 4,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new
+                {
+                    name = "modern",
+                    folder = string.Empty,
+                    host = FixtureHost.Address,
+                    port = 2222,
+                    user = "sshtest",
+                    auth = "key",
+                    keyPath = Out("client_ed25519"),
+                    terminal = "xterm-256color",
+                },
+            },
+        }));
+        await using AppDriver app = await StartAsync();
+        await app.OpenSavedAsync("modern");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await OpenFilesTabAsync(app);
+        await AppDriver.WaitAsync(() => app.Get("RemoteFiles").Current.HasKeyboardFocus, Short, "the server's pane has the keyboard");
+
+        Term console = await app.FilesTerminalAsync();
+        console.Element.SetFocus();
+        await AppDriver.WaitAsync(() => console.Element.Current.HasKeyboardFocus, Short, "the command line has the keyboard");
+
+        await app.ChordAsync(0x09, ctrl: true);
+        await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "the terminal tab");
+        await app.ChordAsync(0x09, ctrl: true);
+        await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus == "on", Short, "the file tab");
+        await AppDriver.WaitAsync(() => console.Element.Current.HasKeyboardFocus, Short, "the command line has it again");
+    }
+
+    [TestMethod]
     public async Task The_command_line_and_the_panes_agree()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
@@ -250,6 +289,10 @@ public sealed partial class AcceptanceTests
 
             await console.TypeAsync("put down.txt\r");
             await console.WaitForAsync("put down.txt: 1 copied", TimeSpan.FromSeconds(30));
+            string shown = console.Text();
+            int typedAt = shown.IndexOf("> put down.txt", StringComparison.Ordinal);
+            int resultAt = shown.IndexOf("put down.txt: 1 copied", StringComparison.Ordinal);
+            Assert.IsTrue(typedAt >= 0 && typedAt < resultAt, $"the line stays above its output: {shown}");
             using (var key = new PrivateKeyFile(Out("client_ed25519")))
             using (var ssh = new SshClient(FixtureHost.Address, 2222, "sshtest", key))
             {
