@@ -319,7 +319,7 @@
         </Border>
 
         <!-- ================================ content ================================ -->
-        <Grid x:Name="ContentArea" Grid.Row="1" Margin="8,6,8,6">
+        <Grid x:Name="ContentArea" Grid.Row="1" Margin="2">
             <Grid x:Name="TabHostsGrid" />
             <Grid x:Name="EmptyState"
                   HorizontalAlignment="Center"

@@ -50,7 +50,7 @@ else is a thin frame around it.
    up. The one exception is a tab pill's title font (section 3).
 7. **Compact but not cramped.** The header is a 40 px row (Windows Terminal's tab strip), the status line 20;
    a form row is about 27 px with 6 px between rows, a checkbox row 26 px
-   apart, a table row 28 px, and the content area's margins are `8,6,8,6`.
+   apart, a table row 28 px, and the content area's margin is `2` (6 px of it is the window's resize edge).
 8. **Quiet motion.** Almost none: a 2 px busy line, a 150 ms drawer slide and
    pill reorder, a 0.7 s hover delay before a truncated tab title scrolls. No
    fades, bounces or page transitions.
@@ -261,7 +261,7 @@ Use these values, or sums of them: `2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 24`.
 
 | Situation | Value |
 |---|---|
-| Window content margins | `8,6,8,6` |
+| Window content margin | 2 |
 | Header padding | `14,0,8,0` |
 | Header brand gaps | 9 (mark to `ssh`), 8 (`ssh` to version), 14 (to the strip) |
 | Between tab pills | 4 |
@@ -282,8 +282,10 @@ Use these values, or sums of them: `2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 24`.
 - Default **1280 × 840**; minimum **900 × 520**.
 - Maximized: an 8 px inset around the root.
 - The header is a **40 px** row; the caption area is **34 px** (the 6 px
-  difference is the content area's top margin).
-- The content area sits below the header with `8,6,8,6`.
+  difference is the window's resize edge).
+- The content area sits below the header with a 2 px margin: a thin border
+  around every tab, while the window's outer 6 px stays free for resizing
+  (the RDP card adds 3 px inside it for the same reason).
 - The status line is a **20 px** row with a **3 px** top margin, inside each
   tab's surface. A shared tab's status adds ` · shared with <first tab's
   title>`; the first tab's adds ` · shared with N more`.

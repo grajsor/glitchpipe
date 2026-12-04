@@ -7172,6 +7172,8 @@ public sealed partial class AcceptanceTests
             double gap = (card.Top - window.Top) / scale;
             Note($"terminal starts {gap:0} DIP below the window top (header 48)");
             Assert.IsTrue(gap <= 48 + 16, $"the terminal starts right under the header, not {gap:0} DIP down");
+            double side = (card.Left - window.Left) / scale;
+            Assert.IsTrue(side is >= 6 and <= 8, $"the border is thin, and the window's edge can still be grabbed: {side:0.#} DIP");
 
             // Nothing on a connected tab takes the keyboard, so a Tab key press
             // is the shell's: bash completes `ech`, and the focus stays put.
