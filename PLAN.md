@@ -1748,6 +1748,7 @@ same-user code can already read or replace those files. There is no code gate.
 | A delegated Kerberos ticket is used by whoever is root on the server | off by default, per session, and shown in `Warn` |
 | Kerberos through SSPI cannot be automated here | MIT GSS-API in WSL proves the protocol; SSPI against a domain host is on the manual list |
 | The app hung once on close with an RDP and an SSH tab connected (2026-11-26, Windows `AppHangB1`, no dump) | not reproduced in 40 rounds (20 with each tab active), 2026-11-26; no code fix was claimed; if it recurs, dump the hung process (`dotnet-dump collect -p <pid>`) before ending it |
+| Closing the RDP control after a reconnect gave up froze the app (2026-12-04) | the control's display window is moved out of ours before the control is closed; `A_long_drop_ends_the_tab_failed` waits for the close |
 
 ## 11. Next
 

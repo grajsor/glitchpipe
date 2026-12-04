@@ -317,6 +317,8 @@ public sealed class WindowsRdpTests
         relay.StopListening();
         relay.Drop();
         await EndsFailedAfterReconnectingAsync(app);
+        await AppDriver.WaitAsync(() => TraceText().Contains(" disposed", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(20), "closing the control does not freeze the app");
     }
 
     [TestMethod]
