@@ -669,7 +669,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-keys-{Guid.NewGuid():N}";
-        await page.RunAsync($"mkdir -p '{remote}' && printf move > '{remote}/move.txt'");
+        await page.RunAsync($"mkdir -p '{remote}' && printf move > '{remote}/move.txt' && printf keep > '{remote}/keep.txt'");
         try
         {
             await OpenFilesTabAsync(app);
@@ -779,6 +779,25 @@ public sealed partial class AcceptanceTests
             await page.RunAsync($"test -e '{remote}/move.txt' && echo here || echo gone");
             await page.WaitForAsync("gone", TimeSpan.FromSeconds(10));
             AppDriver.Click(app.Pills()[1]);
+
+            SelectRow(app, "RemoteFiles", "new/");
+            await app.OpenContextMenuAsync(Row(app, "RemoteFiles", "new/"));
+            AppDriver.Click(await app.WaitMenuItemAsync("New Folder", Short));
+            await AppDriver.WaitAsync(() => app.Get("FilesName").Current.HasKeyboardFocus, Short, "the name field from the menu");
+            await app.KeyAsync(0x1B);
+            await AppDriver.WaitAsync(() => !app.IsShown("FilesName"), Short, "the name row gone");
+
+            SelectRow(app, "RemoteFiles", "new/");
+            await app.KeyAsync(0x2D); // Insert: mark new/ off, cursor keep
+            await app.KeyAsync(0x2D); // Insert: mark keep
+            await app.KeyAsync(0x26); // Up: cursor new/
+            await app.KeyAsync(0x2D); // Insert: mark new/ again
+            await app.OpenContextMenuAsync(Row(app, "RemoteFiles", "new/"));
+            AutomationElement rename = await app.WaitMenuItemAsync("Rename", Short);
+            AutomationElement delete = await app.WaitMenuItemAsync("Delete", Short);
+            Assert.IsFalse(rename.Current.IsEnabled, "Rename needs exactly one row");
+            Assert.IsTrue(delete.Current.IsEnabled, "Delete takes several");
+            await app.KeyAsync(0x1B);
         }
         finally
         {

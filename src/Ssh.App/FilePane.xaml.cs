@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Renci.SshNet.Common;
 
 namespace Ssh.App;
@@ -54,6 +55,9 @@ public partial class FilePane : UserControl
 
     /// <summary>The pane moved to another folder.</summary>
     public event Action? FolderChanged;
+
+    /// <summary>The row menu asked for a key; the tab runs it as if it were pressed.</summary>
+    public event Action<Key>? KeyRequested;
 
     public void Init(IFileSide side, bool local, string automationPrefix)
     {
@@ -331,6 +335,32 @@ public partial class FilePane : UserControl
         {
             _cursor = row;
             Activated?.Invoke(this);
+            if (List.SelectedItems.Contains(row))
+            {
+                // Focusing an already selected row must not drop the rest of the selection.
+                FileRow[] selected = [.. List.SelectedItems.OfType<FileRow>()];
+                _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+                {
+                    if (!List.SelectedItems.Contains(row))
+                    {
+                        return;
+                    }
+
+                    _syncing = true;
+                    try
+                    {
+                        List.SelectedItems.Clear();
+                        foreach (FileRow kept in selected)
+                        {
+                            List.SelectedItems.Add(kept);
+                        }
+                    }
+                    finally
+                    {
+                        _syncing = false;
+                    }
+                });
+            }
         }
     }
 
@@ -342,6 +372,74 @@ public partial class FilePane : UserControl
         }
 
         Activated?.Invoke(this);
+    }
+
+    private void List_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        Activated?.Invoke(this);
+        if (RowAt(e.OriginalSource) is not { } row)
+        {
+            List.SelectedItems.Clear();
+            return;
+        }
+
+        if (!List.SelectedItems.Contains(row))
+        {
+            List.SelectedItems.Clear();
+            List.SelectedItems.Add(row);
+        }
+
+        _cursor = row;
+    }
+
+    private void RowMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        Activated?.Invoke(this);
+        if (sender is not ContextMenu menu)
+        {
+            return;
+        }
+
+        bool drives = Side is LocalFiles && Folder.Length == 0;
+        bool selected = !drives && Selected.Count > 0;
+        bool one = !drives && Selected.Count == 1;
+        foreach (object entry in menu.Items)
+        {
+            if (entry is MenuItem item)
+            {
+                item.IsEnabled = item.Header switch
+                {
+                    "Copy" or "Move" or "Delete" => selected,
+                    "Rename" => one,
+                    "New Folder" => !drives,
+                    _ => item.IsEnabled,
+                };
+            }
+        }
+    }
+
+    private void RowMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string tag } ||
+            tag.Length != 2 || tag[0] != 'F' ||
+            !int.TryParse(tag[1..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int number))
+        {
+            return;
+        }
+
+        Key key = number switch
+        {
+            2 => Key.F2,
+            5 => Key.F5,
+            6 => Key.F6,
+            7 => Key.F7,
+            8 => Key.F8,
+            _ => Key.None,
+        };
+        if (key != Key.None)
+        {
+            KeyRequested?.Invoke(key);
+        }
     }
 
     private FileRow? RowAt(object source) =>

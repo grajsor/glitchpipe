@@ -56,6 +56,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RemotePane.SelectionChanged += _ => OnPaneChanged(RemotePane);
         LocalPane.Activated += OnPaneActivated;
         RemotePane.Activated += OnPaneActivated;
+        LocalPane.KeyRequested += RunKey;
+        RemotePane.KeyRequested += RunKey;
         RemotePane.FolderChanged += UpdatePrompt;
         Console.Init(this, StopCopies);
         Console.Focused += () => _consoleHadFocus = true;
