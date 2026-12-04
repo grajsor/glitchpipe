@@ -63,7 +63,8 @@ resolve() {
     mode=full; release=false; skip=false
     case $event in
         # The nightly is the full gate plus the dormant real-Windows RDP
-        # tests (build.ps1 -WindowsRdp), which run nowhere else.
+        # tests (build.ps1 -WindowsRdp), which run nowhere else. It runs every
+        # test; a release (a tag) runs the Release tests only (vm-gate.ps1).
         schedule) ref=master; mode=nightly ;;
         # A pushed YYMMDD.N tag is a release: gate it and, if green, publish it
         # in the same run (the by-hand publish stays for a retry).
@@ -97,6 +98,9 @@ resolve() {
     echo "ref=$ref version=${version:-none} mode=$mode release=$release skip=$skip id=$id sha=${sha:-?}"
     out ref "$ref"; out version "$version"; out mode "$mode"; out release "$release"
     out skip "$skip"; out id "$id"; out sha "$sha"
+    # The publish step, a later process, needs the same choice: a YYMMDD.N tag
+    # as the ref is a release, and its gate ran the release tests only.
+    if [ -n "${GITHUB_ENV:-}" ]; then echo "GATE_RELEASE=$version" >> "$GITHUB_ENV"; fi
 }
 
 start() {
@@ -192,6 +196,7 @@ publish() {
     fi
     [ "$code" = 404 ] || die "cannot tell whether release $VERSION exists (HTTP $code)"
     body="Gated: built and tested (full gate) on the build VM."
+    if [ "${GATE_RELEASE:-}" = true ]; then body="Gated: built and passed the release tests on the build VM. The nightly runs all tests."; fi
     if [ "${MODE:-full}" = build-only ]; then body="Untested: built on the build VM without running the tests (mode $MODE)."; fi
     id=$(curl -fsS -H "$auth" -H 'Content-Type: application/json' \
         -d "$(jq -n --arg t "$VERSION" --arg b "$body" '{tag_name: $t, name: $t, body: $b, draft: false, prerelease: false}')" \

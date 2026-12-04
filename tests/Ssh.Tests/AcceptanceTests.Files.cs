@@ -14,6 +14,7 @@ namespace Ssh.Tests;
 /// <summary>The file tab's acceptance tests (PLAN.md 7.1).</summary>
 public sealed partial class AcceptanceTests
 {
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Files_opens_beside_the_terminal()
     {
@@ -248,6 +249,7 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(PaneHasKeyboard(app, "RemoteFiles"), "the pane has the keyboard");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task The_command_line_and_the_panes_agree()
     {
@@ -575,6 +577,7 @@ public sealed partial class AcceptanceTests
             "the file tab comes back in the same folder");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task F5_copies_both_ways()
     {
@@ -1149,6 +1152,7 @@ public sealed partial class AcceptanceTests
         return new Point(rect.Left + (rect.Width / 2), rect.Top + (rect.Height / 2));
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Closing_during_a_copy_asks()
     {

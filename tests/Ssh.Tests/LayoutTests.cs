@@ -629,6 +629,7 @@ public sealed class LayoutTests
         Assert.IsTrue(app.IsShown("SettingsCard"), "a click in the main window leaves Settings open");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task The_settings_form_lines_up()
     {
@@ -661,6 +662,7 @@ public sealed class LayoutTests
         AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "InterfaceFontCombo", minLabels: 9);
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task The_drawer_lines_up()
     {
@@ -977,6 +979,7 @@ public sealed class LayoutTests
         Assert.IsTrue(app.Get(id).Current.IsEnabled, $"{id} at its end stays enabled, so it keeps its clicks");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task The_ssh_form_lines_up()
     {
@@ -1006,6 +1009,7 @@ public sealed class LayoutTests
         AssertLabelsNotClipped(app, "Cascadia Mono");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task The_form_fits_the_smallest_window()
     {
@@ -1109,6 +1113,7 @@ public sealed class LayoutTests
         Assert.AreEqual(20, indent, 1, "every key sits one box in, under forward agent");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task The_rdp_form_lines_up()
     {

@@ -384,7 +384,6 @@ public sealed partial class AcceptanceTests
     // ================================================== connect and auth
 
     [TestMethod]
-    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Host_key_prompt_and_every_key_type()
     {
         // This test is about the host-key question itself.
@@ -466,8 +465,8 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(0, app.HostKeyPrompts);
     }
 
+    [TestCategory("Release")]
     [TestMethod]
-    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Encrypted_key_asks_for_its_passphrase_in_place()
     {
         await using AppDriver app = await StartAsync();
@@ -491,8 +490,8 @@ public sealed partial class AcceptanceTests
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
-    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Password_keyboard_interactive_and_wrong_passwords()
     {
         await using AppDriver app = await StartAsync();
@@ -519,8 +518,8 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestCategory("Release")]
     [TestMethod]
-    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Changed_key_and_legacy_server_fail_inline_without_a_prompt()
     {
         await using AppDriver app = await StartAsync();
@@ -540,8 +539,8 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(0, app.HostKeyPrompts);
     }
 
+    [TestCategory("Release")]
     [TestMethod]
-    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task A_new_key_type_for_a_known_host_is_announced_with_no_as_default()
     {
         await using AppDriver app = await StartAsync();
@@ -614,7 +613,6 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Ansi_256_and_truecolor_render_exactly()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
@@ -880,8 +878,8 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestCategory("Release")]
     [TestMethod]
-    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Programs_keys_paste_and_wide_characters()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
@@ -992,7 +990,6 @@ public sealed partial class AcceptanceTests
     // ========================================================= tabs, window
 
     [TestMethod]
-    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Five_tabs_and_a_server_going_away()
     {
         // This test answers the one host-key prompt in the terminal and counts
@@ -1464,6 +1461,7 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Clicking_a_tab_shows_its_terminal()
     {
@@ -1680,6 +1678,7 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Mouse_reporting_double_click_goes_to_the_program_and_shift_selects()
     {
@@ -1928,8 +1927,8 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestCategory("Release")]
     [TestMethod]
-    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Double_click_and_shift_gestures_copy_the_selection()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
@@ -2009,6 +2008,7 @@ public sealed partial class AcceptanceTests
         return (int.Parse(size[0], System.Globalization.CultureInfo.InvariantCulture), int.Parse(size[1], System.Globalization.CultureInfo.InvariantCulture));
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Agent_forwarding_needs_the_global_switch()
     {
@@ -2101,6 +2101,7 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Tabs_move_with_ctrl_shift_page_keys()
     {
@@ -2169,6 +2170,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("a tab,b tab,c tab", string.Join(",", app.PillNames()), "PageUp at the left end changes nothing");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task A_huge_paste_asks_first()
     {
@@ -2272,6 +2274,7 @@ public sealed partial class AcceptanceTests
             "the every-key choice saved");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task A_crash_writes_a_report_and_the_next_start_says_so()
     {
@@ -2369,6 +2372,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.Get("SettingsMessage").Current.IsOffscreen, "the message row at 900 × 520");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Settings_ok_apply_cancel_and_defaults()
     {
@@ -2414,6 +2418,7 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task The_window_comes_back_where_it_was()
     {
@@ -2594,6 +2599,7 @@ public sealed partial class AcceptanceTests
         StringAssert.StartsWith(await app.PressConnectAsync(), "connected");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Copy_and_paste_work_like_securecrt()
     {
@@ -2885,6 +2891,7 @@ public sealed partial class AcceptanceTests
         return box!;
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Saved_password_connects_and_a_refused_one_asks()
     {
@@ -3228,6 +3235,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "Escape closes the tab menu");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task The_tab_menu_acts_on_the_active_tab()
     {
@@ -3425,6 +3433,7 @@ public sealed partial class AcceptanceTests
         StringAssert.StartsWith(app.Text("StatusLine"), "disconnected · login cancelled");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Connect_from_the_dialog_adds_the_tab_and_closes_it()
     {
@@ -3456,6 +3465,7 @@ public sealed partial class AcceptanceTests
             "the dialog closes once connected");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task A_failed_connect_keeps_the_dialog_and_cancel_removes_the_tab()
     {
@@ -3554,6 +3564,7 @@ public sealed partial class AcceptanceTests
         await Task.Delay(3000); // negative window: a cancelled connect never comes back
         Assert.IsFalse(app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), "no connection after Cancel");
     }
+    [TestCategory("Release")]
     [TestMethod]
     public async Task An_ended_tab_keeps_its_terminal_and_offers_reconnect()
     {
@@ -3748,6 +3759,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.IsShown("SaveOfferSave"), "no offer for a target marked never");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Ctrl_click_opens_a_link_and_nothing_else()
     {
@@ -4200,6 +4212,7 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task An_rdp_session_asks_its_password_in_a_dialog()
     {
@@ -4465,6 +4478,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(log.Contains("Failed password for sshtest", StringComparison.Ordinal), $"a stale secret reached sshd:\n{log}");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task A_saved_session_asks_its_password_in_the_terminal()
     {
@@ -4580,6 +4594,7 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab offers Reconnect");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task A_typed_password_is_not_traced_or_shown()
     {
@@ -4640,6 +4655,7 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Find_highlights_steps_and_gives_the_keyboard_back()
     {
@@ -4749,6 +4765,7 @@ public sealed partial class AcceptanceTests
         Assert.AreNotEqual("#626B7D", Edge(focused), "the focused field keeps its focus colour");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task A_second_start_opens_its_session_in_the_running_window()
     {
@@ -4893,6 +4910,7 @@ public sealed partial class AcceptanceTests
                 window.FindFirst(TreeScope.Descendants, strip) is not null);
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task A_saved_session_named_on_the_command_line_connects()
     {
@@ -4932,6 +4950,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(AppDriver.PillText(app.Pills()[0]).StartsWith("term", StringComparison.Ordinal), "no saved name");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task A_password_on_the_command_line_is_refused()
     {
@@ -5020,6 +5039,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, app.Pills().Length, "Enter on a yes/no question still means Cancel");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task A_2fa_prompt_waits_and_times_out_in_the_terminal()
     {
@@ -5246,6 +5266,7 @@ public sealed partial class AcceptanceTests
         await app.EscapeAsync();
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Drawer_row_menu_acts()
     {
@@ -5329,6 +5350,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "100 saved sessions is the limit", Short, "the limit");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Connect_screen_saves_and_connects()
     {
@@ -5606,6 +5628,7 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Closing_tabs_on_dead_connections_stays_responsive()
     {
@@ -5655,7 +5678,6 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    [TestCategory("Regression")] // stops the fixture: only with build.ps1 -Full
     public async Task Reconnect_asks_for_the_passphrase()
     {
         await using AppDriver app = await StartAsync();
@@ -5686,7 +5708,6 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    [TestCategory("Regression")] // stops the fixture: only with build.ps1 -Full
     public async Task Reconnect_asks_for_the_proxy_password()
     {
         using var proxy = new HttpConnectProxy("px", "proxy-pw");
@@ -5888,6 +5909,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(2, app.FormForwardRows().Length, "Cancel keeps the form's list");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task The_forwards_card_adds_removes_and_opens()
     {
@@ -6449,6 +6471,7 @@ public sealed partial class AcceptanceTests
         await app.ExitAsync();
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task A_jump_host_is_another_saved_session()
     {
@@ -6600,6 +6623,7 @@ public sealed partial class AcceptanceTests
     /// </summary>
     private static string FixtureLog(string name) => FixtureHost.ReadLog(name);
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Duplicate_opens_a_second_shell_on_the_same_connection()
     {
@@ -6755,6 +6779,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(copyTerm.Text().Contains("Password:", StringComparison.Ordinal), "the copy does not ask for the jump password");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task The_agent_logs_in_without_a_key_file_or_password()
     {
@@ -7077,6 +7102,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(c.Hwnd, app.FocusedHwnd(), "the asking right-most tab's terminal has the keyboard");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Startup_sessions_connect_in_their_own_tabs()
     {
@@ -7175,6 +7201,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(page.Hwnd, app.FocusedHwnd(), "the focus is still in the terminal");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Connected_tab_is_all_terminal_and_tab_completes()
     {
@@ -7331,6 +7358,7 @@ public sealed partial class AcceptanceTests
     /// Closing the last tab leaves a fresh one: only the window's own close
     /// quits the app (PLAN.md 7). Needs no server.
     /// </summary>
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Closing_the_last_tab_leaves_the_empty_state()
     {
@@ -7480,6 +7508,7 @@ public sealed partial class AcceptanceTests
     private static readonly string[] HomeAndWork = ["home", "work"];
     private static readonly string[] HomeOnly = ["home"];
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Alt_up_and_down_move_a_session_and_keep_it()
     {
@@ -7754,6 +7783,7 @@ public sealed partial class AcceptanceTests
         return new Point(bounds.Left + (bounds.Width / 2), bounds.Top + (bounds.Height * fraction));
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     [TestCategory("RealInput")]
     public async Task A_session_drags_to_its_place()
@@ -8616,6 +8646,7 @@ public sealed partial class AcceptanceTests
     /// window's own question hangs at the right, under the caption buttons
     /// (DESIGNGUIDE 7.10). Needs the fixture.
     /// </summary>
+    [TestCategory("Release")]
     [TestMethod]
     public async Task A_tab_question_hangs_under_its_pill_and_names_it()
     {
@@ -8979,6 +9010,7 @@ public sealed partial class AcceptanceTests
     /// `?` mark; answering the second brings the first back, and the same
     /// question asked twice does not queue. Needs the fixture.
     /// </summary>
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Questions_wait_their_turn()
     {
@@ -9130,7 +9162,6 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Cursor_blink_follows_the_windows_animation_setting()
     {
         // Reads the user's setting and never changes it: it is global desktop
@@ -9164,6 +9195,7 @@ public sealed partial class AcceptanceTests
     }
 
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Drawer_filter_narrows_the_tree()
     {
@@ -9425,6 +9457,7 @@ public sealed partial class AcceptanceTests
     }
 
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Drawer_lists_folders_and_opens_with_terminal()
     {
@@ -9575,6 +9608,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("ImportCancelButton");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Export_and_import_a_file_with_its_passwords()
     {
@@ -9831,6 +9865,7 @@ public sealed partial class AcceptanceTests
     }
 
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Closing_the_window_with_an_rdp_tab_exits_promptly()
     {
@@ -9958,6 +9993,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.IsShown("ConfirmText"), "the default test profile has already noticed the clipboard");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Rdp_reconnect_tries_once()
     {
@@ -10020,6 +10056,7 @@ public sealed partial class AcceptanceTests
             await acceptLoop;
         }
     }
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Rdp_opens_a_saved_session_and_fits_the_tab()
     {
@@ -10640,6 +10677,7 @@ public sealed partial class AcceptanceTests
             "the jump host's own reason, not the control's generic message");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Rdp_through_an_ssh_session()
     {
@@ -11032,7 +11070,6 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    [TestCategory("Regression")] // leg B can take minutes
     public async Task Rdp_a_dropped_connection_never_hangs_on_reconnecting()
     {
         await using var relay = new TcpRelay(3390);
@@ -11207,7 +11244,6 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    [TestCategory("Regression")]
     public async Task Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port()
     {
         Directory.CreateDirectory(Path.Combine(_directory, "keys"));
@@ -11469,6 +11505,7 @@ public sealed partial class AcceptanceTests
             $"trace '{tracePath}':\n{TraceText(tracePath)}");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Opening_a_session_connects_with_its_settings()
     {
@@ -11730,6 +11767,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(oneKey, app.ComboSelection("KeyPathField"), "the choice stays");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Edit_from_the_drawer_saves_through_the_form()
     {
@@ -11794,8 +11832,8 @@ public sealed partial class AcceptanceTests
             "the empty host");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
-    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task A_flood_stays_bounded_and_ctrl_c_is_prompt()
     {
         (AppDriver app, Term page) = await ConnectedAsync();
@@ -11856,8 +11894,8 @@ public sealed partial class AcceptanceTests
         }
     }
 
+    [TestCategory("Release")]
     [TestMethod]
-    [TestCategory("Regression")] // long-running core test: only with build.ps1 -Full
     public async Task Saved_sessions_round_trip_edit_and_delete()
     {
         await using (AppDriver app = await StartAsync())

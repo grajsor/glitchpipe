@@ -4,8 +4,8 @@
 #   .\build.ps1              # build, the unit/live tests, then publish .\Ssh.App.exe
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-#   .\build.ps1 -Acceptance        # terminal-native, then the 252 non-Regression UI tests (opens windows)
-#   .\build.ps1 -Acceptance -Full  # all 268, with the 16 long-running core tests
+#   .\build.ps1 -Acceptance        # terminal-native, then the 63 release UI tests (opens windows)
+#   .\build.ps1 -Acceptance -Full  # all 269, as the nightly's gate runs them
 #   .\build.ps1 -Acceptance -Only "<filter>"  # build, publish, start the fixture, then only those tests
 #   .\build.ps1 -Acceptance -Full -WindowsRdp  # also the dormant real-Windows RDP tests (needs SSH_WINRDP_HOST)
 #
@@ -234,11 +234,11 @@ if ($Acceptance) {
     $env:SSH_ACCEPTANCE = '1'
     $env:SSH_ACCEPTANCE_EXE = $script:target
     try {
-        # The long-running core tests (host keys, key types, pixels, flood, five
-        # tabs, ...) are TestCategory=Regression and run only with -Full.
-        $filter = if ($Full) { 'TestCategory=Acceptance' } else { 'TestCategory=Acceptance&TestCategory!=Regression' }
-        # These two stop and restart the fixture; they run after the overlap, when
-        # no live test is connecting. Both are Regression, so not in the default run.
+        # A release runs the tests in the release set (TestCategory=Release); the
+        # nightly and a gate by hand run every acceptance test (-Full).
+        $filter = if ($Full) { 'TestCategory=Acceptance' } else { 'TestCategory=Acceptance&TestCategory=Release' }
+        # These stop and restart the fixture; they run after the overlap, when
+        # no live test is connecting. None is in the release set.
         $restartFilter = 'Name=Five_tabs_and_a_server_going_away|Name=A_lost_connection_retries_then_waits_for_r|Name=Reconnect_asks_for_the_passphrase|Name=Reconnect_asks_for_the_proxy_password'
 
         if ($NoTest) {
@@ -323,7 +323,7 @@ if ($Acceptance) {
             $overlapFilter = if ($Full) {
                 "$filter&Name!=Five_tabs_and_a_server_going_away&Name!=A_lost_connection_retries_then_waits_for_r&Name!=Reconnect_asks_for_the_passphrase&Name!=Reconnect_asks_for_the_proxy_password"
             } else {
-                "$filter&Name!=Reconnect_asks_for_the_passphrase&Name!=Reconnect_asks_for_the_proxy_password"
+                $filter
             }
 
             if ($Only) {
