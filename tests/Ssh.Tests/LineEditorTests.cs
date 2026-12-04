@@ -42,6 +42,13 @@ public sealed partial class LineEditorTests
         Assert.AreEqual(4, editor.Cursor, "Right at the end stays");
         editor.Feed("\u001b[Z");
         Assert.AreEqual(4, editor.Cursor, "an unknown sequence is ignored");
+
+        var shown = new List<string>();
+        var longEditor = new LineEditor(shown.Add) { Columns = 20 };
+        string typed = new([.. Enumerable.Range(0x21, 60).Select(code => (char)code)]);
+        longEditor.Feed(typed);
+        longEditor.Feed("\r");
+        Assert.IsTrue(shown.Any(text => text.Contains(typed, StringComparison.Ordinal)), "the whole line is shown once, in one text");
     }
 
     [TestMethod]

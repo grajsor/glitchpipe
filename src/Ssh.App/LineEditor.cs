@@ -414,7 +414,7 @@ public sealed class LineEditor(Action<string> show)
 
         _historyIndex = _history.Count;
         _draft = string.Empty;
-        show("\r\n");
+        show("\r\u001b[K" + Acc + VisiblePrompt() + Reset + text + "\r\n");
         _line.Clear();
         _cursor = 0;
         Draw();

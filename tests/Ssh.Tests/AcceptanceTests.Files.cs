@@ -226,7 +226,22 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "the terminal tab");
         await app.ChordAsync(0x09, ctrl: true);
         await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus == "on", Short, "the file tab");
-        await AppDriver.WaitAsync(() => console.Element.Current.HasKeyboardFocus, Short, "the command line has it again");
+
+        await app.KeyAsync(0x51);
+        await console.WaitForAsync("> q", Short);
+
+        await app.KeyAsync(0x03);
+        await app.ChordAsync(0x26, ctrl: true);
+        await AppDriver.WaitAsync(() => PaneHasKeyboard(app, "RemoteFiles"), Short, "the pane has the keyboard");
+
+        await app.ChordAsync(0x09, ctrl: true);
+        await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "the terminal tab");
+        await app.ChordAsync(0x09, ctrl: true);
+        await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus == "on", Short, "the file tab");
+        await app.KeyAsync(0x51);
+        await Task.Delay(300); // A negative window: the command line must not get a new q.
+        Assert.AreEqual(0, Occurrences(console.Text(), "> q"), "the command line did not get the key");
+        Assert.IsTrue(PaneHasKeyboard(app, "RemoteFiles"), "the pane has the keyboard");
     }
 
     [TestMethod]
@@ -953,6 +968,19 @@ public sealed partial class AcceptanceTests
 
     private static bool HasFocus(AppDriver app, string listId, string name) =>
         Row(app, listId, name).Current.HasKeyboardFocus;
+
+    private static bool PaneHasKeyboard(AppDriver app, string listId)
+    {
+        AutomationElement list = app.Get(listId);
+        if (list.Current.HasKeyboardFocus)
+        {
+            return true;
+        }
+
+        return list.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
+            .Cast<AutomationElement>()
+            .Any(row => row.Current.HasKeyboardFocus);
+    }
 
     /// <summary>The active tab's status line (the other tab's is collapsed).</summary>
     private static string VisibleStatus(AppDriver app) => app.Window

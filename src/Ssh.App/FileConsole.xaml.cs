@@ -62,7 +62,7 @@ public partial class FileConsole : UserControl
         get => _editor?.Prompt ?? string.Empty;
         set
         {
-            if (_editor is not null)
+            if (_editor is not null && !_closed)
             {
                 _editor.Prompt = value;
             }
@@ -83,9 +83,21 @@ public partial class FileConsole : UserControl
         _commands = new FileCommands(desk);
     }
 
-    public void Print(string text) => Dispatcher.InvokeAsync(() => _editor?.Print(text));
+    public void Print(string text) => Dispatcher.InvokeAsync(() =>
+    {
+        if (!_closed)
+        {
+            _editor?.Print(text);
+        }
+    });
 
-    public void Clear() => Dispatcher.InvokeAsync(() => _editor?.Clear());
+    public void Clear() => Dispatcher.InvokeAsync(() =>
+    {
+        if (!_closed)
+        {
+            _editor?.Clear();
+        }
+    });
 
     public void FocusConsole()
     {
@@ -117,6 +129,11 @@ public partial class FileConsole : UserControl
         _closed = true;
         ComponentDispatcher.ThreadFilterMessage -= Filter;
         _running?.Cancel();
+        if (_host is not null)
+        {
+            _host.MessageHook -= HostHook;
+        }
+
         if (_terminal is not null)
         {
             HwndHost? host = _host;
@@ -150,9 +167,21 @@ public partial class FileConsole : UserControl
             {
                 await loaded.Task.WaitAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(true);
             }
+            catch (TimeoutException)
+            {
+                ConsoleHost.Content = null;
+                return;
+            }
             finally
             {
                 terminal.Loaded -= OnLoaded;
+            }
+
+            if (_closed)
+            {
+                SessionView.FindHwndHost(terminal)?.Dispose();
+                ConsoleHost.Content = null;
+                return;
             }
         }
 
@@ -161,6 +190,12 @@ public partial class FileConsole : UserControl
         terminal.Connection = _bridge;
         _bridge.Show(SessionView.CursorStyleSequence);
         await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
+        if (_closed)
+        {
+            SessionView.FindHwndHost(terminal)?.Dispose();
+            ConsoleHost.Content = null;
+            return;
+        }
 
         _terminal = terminal;
         TerminalNative.SetSnapOnInput(terminal, true);
@@ -176,8 +211,20 @@ public partial class FileConsole : UserControl
         if (_hwnd != IntPtr.Zero)
         {
             ComponentDispatcher.ThreadFilterMessage += Filter;
+            _host!.MessageHook += HostHook;
         }
 
+    }
+
+    /// <summary>WM_SETFOCUS is sent, not posted: the thread filter never sees it.</summary>
+    private IntPtr HostHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmSetFocus)
+        {
+            Focused?.Invoke();
+        }
+
+        return IntPtr.Zero;
     }
 
     /// <summary>
@@ -190,12 +237,6 @@ public partial class FileConsole : UserControl
     {
         if (handled || _closed || msg.hwnd != _hwnd || _editor is null)
         {
-            return;
-        }
-
-        if (msg.message == WmSetFocus)
-        {
-            Focused?.Invoke();
             return;
         }
 
@@ -249,64 +290,53 @@ public partial class FileConsole : UserControl
         }
 
         int key = (int)(long)msg.wParam;
-        ModifierKeys modifiers = Keyboard.Modifiers;
-        if (key == 0x09 && (modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) == 0)
+        ConsoleAction action = ConsoleKeys.For(key, Keyboard.Modifiers);
+        if (action == ConsoleAction.None)
         {
-            handled = true;
-            _ = CompleteAsync();
             return;
         }
 
-        if (key == 0x0D)
+        handled = true;
+        switch (action)
         {
-            handled = true;
-            _editor.Feed("\r");
-            return;
-        }
-        if (key == VkUp && modifiers == ModifierKeys.Control)
-        {
-            handled = true;
-            PaneRequested?.Invoke();
-            return;
-        }
+            case ConsoleAction.Complete:
+                _ = CompleteAsync();
+                return;
+            case ConsoleAction.Enter:
+                _editor.Feed("\r");
+                return;
+            case ConsoleAction.Panes:
+                PaneRequested?.Invoke();
+                return;
+            case ConsoleAction.Console:
+                FocusConsole();
+                return;
+            case ConsoleAction.Copy:
+                CopyRequested?.Invoke();
+                return;
+            case ConsoleAction.Paste:
+                Paste();
+                return;
+            case ConsoleAction.Edit:
+                string? feed = key switch
+                {
+                    0x25 => "\u001b[D",
+                    0x27 => "\u001b[C",
+                    0x24 => "\u001b[H",
+                    0x23 => "\u001b[F",
+                    0x2E => "\u001b[3~",
+                    0x26 => "\u001b[A",
+                    0x28 => "\u001b[B",
+                    _ => null,
+                };
+                if (feed is not null)
+                {
+                    _editor.Feed(feed);
+                }
 
-        if (key == VkDown && modifiers == ModifierKeys.Control)
-        {
-            handled = true;
-            FocusConsole();
-            return;
-        }
-
-        if (key == VkF5)
-        {
-            handled = true;
-            CopyRequested?.Invoke();
-            return;
-        }
-
-        if ((key == VkInsert && (modifiers & ModifierKeys.Shift) != 0) ||
-            (key == VkV && (modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0))
-        {
-            handled = true;
-            Paste();
-            return;
-        }
-
-        string? feed = key switch
-        {
-            0x25 => "\u001b[D",
-            0x27 => "\u001b[C",
-            0x24 => "\u001b[H",
-            0x23 => "\u001b[F",
-            0x2E => "\u001b[3~",
-            0x26 => "\u001b[A",
-            0x28 => "\u001b[B",
-            _ => null,
-        };
-        if (feed is not null)
-        {
-            handled = true;
-            _editor.Feed(feed);
+                return;
+            default:
+                return;
         }
     }
 
@@ -328,7 +358,10 @@ public partial class FileConsole : UserControl
         {
             _running.Dispose();
             _running = null;
-            _editor.Busy = false;
+            if (!_closed)
+            {
+                _editor.Busy = false;
+            }
         }
     }
 

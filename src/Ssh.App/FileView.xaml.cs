@@ -39,8 +39,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RemotePane.Init(files, local: false, "Remote");
         LocalPane.SelectionChanged += _ => OnPaneChanged(LocalPane);
         RemotePane.SelectionChanged += _ => OnPaneChanged(RemotePane);
-        LocalPane.Activated += ActivatePane;
-        RemotePane.Activated += ActivatePane;
+        LocalPane.Activated += OnPaneActivated;
+        RemotePane.Activated += OnPaneActivated;
         RemotePane.FolderChanged += UpdatePrompt;
         Console.Init(this, StopCopies);
         Console.Focused += () => _consoleHadFocus = true;
@@ -63,10 +63,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             ActivatePane(RemotePane);
             UpdatePrompt();
             RemotePane.FocusList();
-            if (Window.GetWindow(this) is Window window)
-            {
-                window.Activated += Window_Activated;
-            }
         };
     }
 
@@ -91,10 +87,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _isActive = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsActive)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
-            if (value)
-            {
-                Dispatcher.InvokeAsync(RefreshFocus);
-            }
         }
     }
 
@@ -177,6 +169,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
+        UpdateLayout();
         if (_consoleHadFocus)
         {
             Console.FocusConsole();
@@ -186,8 +179,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _activePane.FocusList();
         }
     }
-
-    private void Window_Activated(object? sender, EventArgs e) => RefreshFocus();
 
     public void SettingsChanged()
     {
@@ -203,11 +194,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         _disposed = true;
         _watch.Stop();
-        if (Window.GetWindow(this) is Window window)
-        {
-            window.Activated -= Window_Activated;
-        }
-
         Console.Close();
         CopyQueue? queue = _queue;
         _queue = null;
@@ -432,6 +418,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _consoleHadFocus = false;
         LocalPane.IsActive = ReferenceEquals(pane, LocalPane);
         RemotePane.IsActive = ReferenceEquals(pane, RemotePane);
+    }
+
+    private void OnPaneActivated(FilePane pane)
+    {
+        if (!IsActive)
+        {
+            // The tab is hidden: its panes must not take the keyboard from the new tab's part.
+            return;
+        }
+
+        ActivatePane(pane);
     }
 
     private void OnPaneChanged(FilePane pane)
