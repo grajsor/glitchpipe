@@ -238,7 +238,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         string part = PathName(prefix, server);
         string folderPart = prefix[..(prefix.Length - part.Length)];
-        int replaceStart = word is not null && word.Quoted ? word.Start : cursor - part.Length;
+        int replaceStart = word?.Start ?? cursor;
         bool quotedWord = word is not null && word.Quoted;
         string quote = quotedWord ? line[word!.Start].ToString() : string.Empty;
         IReadOnlyList<string> names = server
@@ -246,7 +246,7 @@ public sealed class FileCommands(IFileDesk desk)
             : (await desk.Here.ListAsync(folder).ConfigureAwait(false)).Select(entry => entry.Name).ToList();
         var matches = names
             .Where(name => name.StartsWith(part, server ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase))
-            .Where(name => FileWords.Quote(name) is not null)
+            .Where(name => FileWords.Quote(folderPart + name) is not null)
             .Order(StringComparer.OrdinalIgnoreCase)
             .ToList();
         if (matches.Count == 0)
@@ -267,14 +267,18 @@ public sealed class FileCommands(IFileDesk desk)
                 isFolder = Directory.Exists(Path.Combine(folder, matches[0]));
             }
 
-            string text = CompleteOne(quotedWord ? folderPart + matches[0] : matches[0], isFolder, server);
+            string text = CompleteOne(folderPart + matches[0], isFolder, server);
             return new Completion(replaceStart, cursor - replaceStart, text, []);
         }
 
-        string common = Common(matches);
+        string common = Common(matches, ignoreCase: !server);
         if (common.Length > part.Length)
         {
-            return new Completion(replaceStart, cursor - replaceStart, quotedWord ? quote + folderPart + common : common, []);
+            string begun = folderPart + common;
+            string text = quotedWord ? quote + begun
+                : FileWords.Quote(begun) is { } whole && whole != begun ? whole[..^1]
+                : begun;
+            return new Completion(replaceStart, cursor - replaceStart, text, []);
         }
 
         return new Completion(replaceStart, 0, string.Empty, matches);
@@ -296,7 +300,7 @@ public sealed class FileCommands(IFileDesk desk)
             return new Completion(start, cursor - start, matches[0] + " ", []);
         }
 
-        string common = Common(matches);
+        string common = Common(matches, ignoreCase: true);
         return common.Length > prefix.Length
             ? new Completion(start, cursor - start, common, [])
             : new Completion(start, 0, string.Empty, matches);
@@ -1406,14 +1410,16 @@ public sealed class FileCommands(IFileDesk desk)
         return quoted + " ";
     }
 
-    private static string Common(List<string> names)
+    private static string Common(List<string> names, bool ignoreCase)
     {
         string common = names[0];
         foreach (string name in names.Skip(1))
         {
             int length = 0;
             while (length < common.Length && length < name.Length &&
-                char.ToUpperInvariant(common[length]) == char.ToUpperInvariant(name[length]))
+                (ignoreCase
+                    ? char.ToUpperInvariant(common[length]) == char.ToUpperInvariant(name[length])
+                    : common[length] == name[length]))
             {
                 length++;
             }

@@ -1396,7 +1396,7 @@ public sealed partial class LiveTests
     {
         RequireFixture();
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
-        RemoteRun($"mkdir -p '{remote}/sub' '{remote}/sp dir' && printf hello > '{remote}/one.txt' && printf space > '{remote}/my file.txt' && printf in > '{remote}/sub/inner.txt' && printf inner > '{remote}/sp dir/file.txt'");
+        RemoteRun($"mkdir -p '{remote}/sub' '{remote}/sp dir' '{remote}/two' '{remote}/case' && printf hello > '{remote}/one.txt' && printf space > '{remote}/my file.txt' && printf in > '{remote}/sub/inner.txt' && printf inner > '{remote}/sp dir/file.txt' && printf m > '{remote}/sub/my file.txt' && printf a > '{remote}/two/sp a.txt' && printf b > '{remote}/two/sp b.txt' && printf A > '{remote}/case/ReadA' && printf B > '{remote}/case/REadB'");
         string local = Path.Combine(_directory, "here");
         Directory.CreateDirectory(local);
         File.WriteAllText(Path.Combine(local, "down.txt"), "down");
@@ -1452,6 +1452,27 @@ public sealed partial class LiveTests
                     Completion? localRoot = await commands.CompleteAsync(line, line.Length);
                     Assert.IsNotNull(localRoot);
                     Assert.AreEqual("put C:\\Windows\\", Apply(line, localRoot));
+
+                    line = "get sub/my";
+                    Completion? spaced = await commands.CompleteAsync(line, line.Length);
+                    Assert.IsNotNull(spaced);
+                    Assert.AreEqual("get \"sub/my file.txt\" ", Apply(line, spaced));
+
+                    line = "get two/s";
+                    Completion? begun = await commands.CompleteAsync(line, line.Length);
+                    Assert.IsNotNull(begun);
+                    Assert.AreEqual("get \"two/sp ", Apply(line, begun));
+                    string opened = Apply(line, begun);
+                    Completion? choices = await commands.CompleteAsync(opened, opened.Length);
+                    Assert.IsNotNull(choices);
+                    Assert.AreEqual(2, choices.Choices.Count, "the two names are offered");
+                    Assert.AreEqual(opened, Apply(opened, choices), "the line stays");
+
+                    line = "get case/R";
+                    Completion? caseChoices = await commands.CompleteAsync(line, line.Length);
+                    Assert.IsNotNull(caseChoices);
+                    Assert.AreEqual(2, caseChoices.Choices.Count, "case counts on the server");
+                    Assert.AreEqual(line, Apply(line, caseChoices), "the line stays");
                 }
             }
         }
