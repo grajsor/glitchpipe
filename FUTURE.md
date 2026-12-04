@@ -63,6 +63,11 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   margin of 8 px at the sides and 6 px above and below. Raised by the user on
   2026-12-04.
 
+- **A new connection reuses the disconnected tab.** When a shell has ended (for
+  example with Ctrl+D) and its disconnected tab is the one in front, a session
+  chosen in the session picker connects in that tab. Today it opens a new tab and
+  leaves the disconnected one behind. Raised by the user on 2026-12-04.
+
 ## Questions
 
 ## Done
