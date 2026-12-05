@@ -236,9 +236,9 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   (`AppVersion.BuildTime`).
 - `PublishReadyToRun` precompiles the app's own managed assemblies (and the
   patched `SSH.NET.dll`) to native code, so they are not JIT-compiled while the
-  app starts: a warm launch reaches `window-shown` 89 ms sooner (504 ms against
-  593 ms, five-launch medians on this box, 2026-12-05). It costs 13 822 844 bytes (13.2 MiB) in the
-  exe (82.4 → 96.2 MB; 78.6 → 91.7 MiB) and makes the first start of a build
+  app starts: a warm launch reaches `window-shown` 127 ms sooner (582 ms against
+  709 ms, five-launch medians on this box, 2026-12-05). It costs about 13.8 MB
+  (13.2 MiB) in the exe (82.4 → 96.2 MB; 78.6 → 91.7 MiB) and makes the first start of a build
   slower, because the bigger bundle is extracted (`window-shown` 1 919 ms cold
   against 1 399 ms), and the first publish after adding the flag costs about
   half a minute more (37–46 s against 7 s), because the crossgen compiler is
