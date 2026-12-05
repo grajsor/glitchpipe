@@ -36,5 +36,11 @@ public sealed class WakeTests
             "-mac 9c:6b:00:86:08:9e -check-host 192.168.0.9 -check-port 3389 -skip-check",
             Wake.ProgramArguments("9C-6B-00-86-08-9E", "192.168.0.9", 3389),
             "the wake program's arguments");
+
+        // A MAC typed wrong in an unsaved form ends the attempt with a message, not an exception.
+        Assert.AreEqual(
+            "wake MAC is not a MAC address (aa:bb:cc:dd:ee:ff)",
+            Wake.SendAsync("9c:6b:00", "192.168.0.9", 3389, CancellationToken.None).GetAwaiter().GetResult(),
+            "a bad MAC is a message");
     }
 }

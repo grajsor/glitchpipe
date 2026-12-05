@@ -85,6 +85,11 @@ public static class Wake
     /// </summary>
     public static async Task<string?> SendAsync(string mac, string host, int port, CancellationToken cancellationToken)
     {
+        if (!TryParseMac(mac, out _))
+        {
+            return "wake MAC is not a MAC address (aa:bb:cc:dd:ee:ff)";
+        }
+
         string program = AppSettings.Current.WakeProgram;
         if (program.Length > 0)
         {
@@ -94,7 +99,15 @@ public static class Wake
         byte[] packet = MagicPacket(mac);
         (string broadcastHost, int broadcastPort) = BroadcastTarget();
         using var client = new UdpClient { EnableBroadcast = true };
-        await client.SendAsync(packet, broadcastHost, broadcastPort, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await client.SendAsync(packet, broadcastHost, broadcastPort, cancellationToken).ConfigureAwait(false);
+        }
+        catch (SocketException ex)
+        {
+            return $"wake packet not sent: {ex.SocketErrorCode}";
+        }
+
         return null;
     }
 
@@ -178,7 +191,17 @@ public static class Wake
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        using var process = Process.Start(info);
+        Process? started;
+        try
+        {
+            started = Process.Start(info);
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            return $"wake program did not start: {ex.Message}";
+        }
+
+        using Process? process = started;
         if (process is null)
         {
             return "wake program did not start";

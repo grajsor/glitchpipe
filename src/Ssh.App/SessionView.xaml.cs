@@ -2580,6 +2580,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
+        // A typed form's wake fields get the checks a saved session gets (PLAN.md 3.14).
+        if (advanced.WakeMac.Length > 0 && !Wake.TryParseMac(advanced.WakeMac, out _))
+        {
+            ShowAdvanced(true);
+            ShowMessage("wake MAC is not a MAC address (aa:bb:cc:dd:ee:ff)", "Bad");
+            WakeMacField.Focus();
+            return false;
+        }
+
+        if (advanced.WakeWait is < 5 or > 600)
+        {
+            ShowAdvanced(true);
+            ShowMessage("wake wait is 5 to 600 seconds", "Bad");
+            WakeWaitField.Focus();
+            return false;
+        }
+
         if (!SavedSession.TryParseEnvironment(advanced.Environment, out _, out string environmentError))
         {
             ShowAdvanced(true);
@@ -3621,7 +3638,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         // A sleeping direct host is woken before its login is asked (PLAN.md 3.14).
-        if (jump is null)
+        if (jump is null && session.WakeMac.Length > 0)
         {
             _connectCancel?.Dispose();
             _connectCancel = new CancellationTokenSource();

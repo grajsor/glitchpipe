@@ -4454,7 +4454,10 @@ public sealed partial class AcceptanceTests
             wakePort = ((IPEndPoint)free.Client.LocalEndPoint!).Port;
         }
 
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(sleepy));
+        // The session dials 127.0.0.1, so its host key is listed under that name
+        // (the fixture's own address differs on the build VM).
+        string[] hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), $"[127.0.0.1]:{sleepy} {hostKey[0]} {hostKey[1]}\n");
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
             version = 5,
