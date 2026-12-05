@@ -95,6 +95,10 @@ public partial class App : Application, IDisposable
         if (Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } keyTrace)
         {
             DispatcherStallTrace.Install(Dispatcher, keyTrace);
+
+            // And each second, how much of the UI thread went to answering UI
+            // Automation and to top-level dispatcher operations (nightly 257).
+            UiLoadTrace.Install(Dispatcher, keyTrace);
         }
 
         ParsedCommandLine commandLine = CommandLine.Parse(

@@ -245,6 +245,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private HwndHost? _terminalHost;
     private IntPtr _terminalHwnd;
     private IDisposable? _scrollChangedSubscription;
+
+    /// <summary>
+    /// True while a queued <see cref="UpdateScrollHelp"/> is waiting to run: a
+    /// burst of scroll changes then queues one update, not one per change, and
+    /// the queued update reads the position that is current when it runs.
+    /// </summary>
+    private bool _scrollHelpQueued;
     private ThreadMessageEventHandler? _mouseFilter;
 
     // Mouse state for the terminal window (UI thread only).
@@ -2251,6 +2258,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _scrollChangedSubscription?.Dispose();
         _scrollChangedSubscription = null;
+        _scrollHelpQueued = false;
         ClearHover();
         if (_terminalHost is not null)
         {
@@ -4321,7 +4329,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             () =>
             {
                 ClearHover();
-                _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, UpdateScrollHelp);
+                if (_scrollHelpQueued)
+                {
+                    // A burst of scroll changes: the queued update reads the
+                    // position that is current when it runs, so only the last
+                    // one of the burst matters.
+                    return;
+                }
+
+                _scrollHelpQueued = true;
+                _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+                {
+                    _scrollHelpQueued = false;
+                    UpdateScrollHelp();
+                });
             });
         string delimiters = AppSettings.Current.WordDelimiters.Contains(' ')
             ? AppSettings.Current.WordDelimiters
@@ -5601,19 +5622,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             $"{DateTime.Now:O} paste decision={decision} length={length} scrolled={ScrolledBack()}"));
     }
 
-    private static void AppendKeyTrace(string line)
-    {
-        try
-        {
-            File.AppendAllText(KeyTracePath!, line + "\n");
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
-    }
+    private static void AppendKeyTrace(string line) => KeyTraceFile.Append(KeyTracePath!, line);
 
     private int ScrolledBack() => _terminal is null ? 0 : TerminalNative.ScrolledBack(_terminal);
 
