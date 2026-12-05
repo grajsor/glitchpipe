@@ -64,7 +64,7 @@
                 </GeometryDrawing>
                 <GeometryDrawing>
                     <GeometryDrawing.Pen>
-                        <Pen Brush="#3A68C3" Thickness="7.5" />
+                        <Pen Brush="#4982F4" Thickness="7.5" />
                     </GeometryDrawing.Pen>
                     <GeometryDrawing.Geometry>
                         <EllipseGeometry Center="25,50" RadiusX="10" RadiusY="10" />
