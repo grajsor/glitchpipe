@@ -16,8 +16,8 @@ type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 56 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 215, as the nightly's gate runs them
+.\build.ps1 -Acceptance               # build, publish, then the 57 release acceptance tests
+.\build.ps1 -Acceptance -Full         # all 216, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -38,8 +38,8 @@ Manager prefix and SSH agent pipe (none, or a `TestAgent`), never yours; the
 clipboard is snapshotted and put back in full around the copy and paste tests.
 Two tests stop and restart the fixture (`down.sh` / `up.sh`). The label in
 the code says which tests a release runs: `[TestCategory("Release")]` marks
-the release set (56), and every other acceptance test is nightly-only (the
-nightly runs all 215). The release set is listed by
+the release set (57), and every other acceptance test is nightly-only (the
+nightly runs all 216). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise; see
@@ -325,7 +325,7 @@ start WSL or write `%TEMP%` (a Low integrity label) are in
 | Folders: an empty one is created and survives a restart; an existing name selects that folder; a 41-character name is refused; Move to moves a session; rename (F2 and the menu, typed and Enter, as a keyboard does) and merge; Delete Folder ungroups without a question and loses no session or saved password; a collapsed folder stays collapsed when the drawer closes and opens | `Drawer_folders_create_move_rename_and_ungroup` |
 | Every control in the drawer, the Settings dialog and both sheets has an accessible name; Up/Down/Left/Right/Enter/F2/Delete work in the tree; the drawer fits at 900 × 520 | `Drawer_keyboard_and_names` |
 | The status line, the header question and every message line (connection, drawer, settings, import, export) are polite live regions, announced once per changed text; the WPF peer reads `Polite`; a form error reaches the connection message line | `AccessibilityTests.Message_lines_are_polite_live_regions`, `AccessibilityTests.LiveSetting_polite_is_read_by_the_wpf_peer`, `A_closed_port_asks_no_password`; manual NVDA item |
-| Settings, import and export open on first use from a fresh start (lazy overlays) | `Settings_ok_apply_cancel_and_defaults` |
+| Settings, import and export open on first use from a fresh start (lazy overlays) | `The_settings_form_lines_up`, `Import_from_ssh_config` and `Export_and_import_a_file_with_its_passwords` |
 | The Settings dialog at 900 × 520 scrolls its fields and keeps Apply, Cancel and the message row on screen; the last row comes into view at the bottom | `Settings_card_keeps_its_actions_in_view` |
 | Settings: `OK` saves and closes; `Apply` saves and stays; `Cancel` closes without saving; `Defaults` fills the built-in values without writing; a refused value keeps the card open with its message and the field; Escape closes | `Settings_ok_apply_cancel_and_defaults` |
 | `~/.ssh/config` is parsed like OpenSSH (agrees with `ssh -G`); `Match exec` never runs | `SshConfigTests` |

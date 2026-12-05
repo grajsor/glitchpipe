@@ -462,8 +462,8 @@ The full set of decisions is in [PLAN.md](PLAN.md).
 ```powershell
 .\build.ps1                    # build, run the unit/live tests, publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
-.\build.ps1 -Acceptance        # then the 56 release UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 215, as the nightly's gate runs them
+.\build.ps1 -Acceptance        # then the 57 release UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all 216, as the nightly's gate runs them
 ```
 
 `build.ps1` first makes the patched SSH.NET package if it isn't there yet,
@@ -515,11 +515,11 @@ and forwarded to the server), X11 forwarding (through with the cookie, which
 the X server never sees; a wrong cookie never through; refused), telling
 a lost connection from an `exit`, and output not kept in memory.
 
-The 215 acceptance tests (`TestCategory=Acceptance`, only with
+The 216 acceptance tests (`TestCategory=Acceptance`, only with
 `SSH_ACCEPTANCE=1`) drive the real exe through UI Automation and messages
 posted to its own windows, never your keyboard or mouse (the few `RealInput`
 tests use them, on the build VM only), and never a system setting; but each test window takes focus, so don't type while they run.
-A release runs the 56 tests that drive the app (`TestCategory=Release`, about
+A release runs the 57 tests that drive the app (`TestCategory=Release`, about
 8 minutes: logging in, the terminal, tabs, saved sessions and settings, RDP,
 forwarding, starting and closing, layout, and the file browser's main paths);
 every other acceptance test is nightly-only, so a new test never slows a

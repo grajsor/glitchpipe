@@ -4,8 +4,8 @@
 #   .\build.ps1              # build, the unit/live tests, then publish .\Ssh.App.exe
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-#   .\build.ps1 -Acceptance        # terminal-native, then the 56 release UI tests (opens windows)
-#   .\build.ps1 -Acceptance -Full  # all 215, as the nightly's gate runs them
+#   .\build.ps1 -Acceptance        # terminal-native, then the 57 release UI tests (opens windows)
+#   .\build.ps1 -Acceptance -Full  # all 216, as the nightly's gate runs them
 #   .\build.ps1 -Acceptance -Only "<filter>"  # build, publish, start the fixture, then only those tests
 #   .\build.ps1 -Acceptance -Full -WindowsRdp  # also the dormant real-Windows RDP tests (needs SSH_WINRDP_HOST)
 #

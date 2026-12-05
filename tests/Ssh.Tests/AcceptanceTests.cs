@@ -2259,18 +2259,6 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Settings_ok_apply_cancel_and_defaults()
     {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 4, "sessions": [
-              { "name": "one", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
-                "auth": "password", "terminal": "xterm-256color" } ] }
-            """);
-        // Settings opens from a fresh start.
-        await using (AppDriver first = await StartAsync())
-        {
-            await first.OpenSettingsAsync();
-            Assert.IsTrue(first.IsShown("SettingsCard"), "settings opens from a fresh start");
-        }
-
         await using AppDriver app = await StartAsync();
         await app.OpenSettingsAsync();
         await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Short, "the settings card");
@@ -6368,14 +6356,6 @@ public sealed partial class AcceptanceTests
         string log = FixtureLog("modern.log")[logOffset..];
         Assert.AreEqual(1, log.Split("Connection from", StringSplitOptions.None).Length - 1, "no second connection");
 
-        await app.OpenContextMenuAsync(app.Pills()[0]);
-        AppDriver.Click(await app.WaitMenuItemAsync("Close Tab", Short));
-        await AppDriver.WaitAsync(() => app.IsShown("ConfirmYesButton"), Short, "closing a connected tab asks");
-        app.ConfirmYes();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the first tab closed");
-        await copy.RunAsync("echo kept-$((6*7))");
-        await copy.WaitForAsync("kept-42", Short);
-
         // A shared tab cannot edit forwards: the menu item is there, disabled,
         // and its tooltip names the tab that holds them.
         int menusBefore = app.TopLevelWindows().Length;
@@ -6408,6 +6388,14 @@ public sealed partial class AcceptanceTests
             "the tooltip names the owner");
         await app.KeyAsync(0x1B);
         await AppDriver.WaitAsync(() => app.TopLevelWindows().Length <= menusBefore, Short, "the menu closed");
+
+        await app.OpenContextMenuAsync(app.Pills()[0]);
+        AppDriver.Click(await app.WaitMenuItemAsync("Close Tab", Short));
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmYesButton"), Short, "closing a connected tab asks");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the first tab closed");
+        await copy.RunAsync("echo kept-$((6*7))");
+        await copy.WaitForAsync("kept-42", Short);
     }
 
     [TestMethod]
@@ -10122,6 +10110,10 @@ public sealed partial class AcceptanceTests
             () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
             TimeSpan.FromSeconds(30),
             "the startup rdp tab");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("clipboard shared", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the clipboard is shared");
 
         // The default test profile has already noticed the clipboard.
         await Task.Delay(2000);

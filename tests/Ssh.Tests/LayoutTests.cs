@@ -557,6 +557,39 @@ public sealed class LayoutTests
 
     [TestCategory("Release")]
     [TestMethod]
+    public async Task The_settings_form_lines_up()
+    {
+        await using AppDriver app = await StartAsync();
+        await app.OpenSettingsAsync();
+
+        AssertStartsAtValueEdgeIn(
+            app,
+            "SettingsDialog",
+            "InterfaceFontCombo", "TerminalFontCombo", "TabTitleCombo", "TabFontCombo", "KeepAliveDefaultField",
+            "CompressionDefaultCombo", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
+            "EditMultiLinePasteCheck", "ScrollbackLinesField", "ScrollToBottomOnInputCheck", "AgentForwardingCheck");
+        AssertSameWidth(app, Name, "InterfaceFontCombo");
+        AssertSameWidth(app, Choice, "TabTitleCombo", "TabFontWidthCombo", "CompressionDefaultCombo");
+        AssertSameWidth(app, Number, "TerminalFontSizeField", "KeepAliveDefaultField", "ClickDriftField", "ScrollbackLinesField");
+
+        double scale = Scale(app);
+        double right = DialogValueEdgeX(app, "SettingsDialog") + (ValueColumn * scale);
+        foreach (string id in new[] { "TerminalFontSizeField", "TabFontWidthCombo", "DefaultDelimitersButton" })
+        {
+            Assert.AreEqual(right, Bounds(app, id).Right, scale, $"{id} ends at the value edge");
+        }
+
+        Assert.AreEqual(
+            CheckRow * scale,
+            Bounds(app, "EditMultiLinePasteCheck").Top - Bounds(app, "RightClickPastesCheck").Top,
+            scale,
+            "the two copy checkboxes are a checkbox row apart");
+        // Settings has nine labels (the inline size/width sit right of the edge).
+        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "InterfaceFontCombo", minLabels: 9);
+    }
+
+    [TestCategory("Release")]
+    [TestMethod]
     public async Task The_drawer_lines_up()
     {
         await using AppDriver app = await StartAsync();
