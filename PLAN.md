@@ -849,6 +849,27 @@ reconnecting the jump); cancelling the target's login closes it.
   property bag — so the certificate warning shows the tunnel's `127.0.0.1` and
   the user decides.
 
+### 3.14 Wake a sleeping host
+
+A saved session may carry a wake MAC — typed as `aa:bb:cc:dd:ee:ff` (`:` or
+`-` separators, or twelve hex digits; saved lower-case with colons), or filled
+by **Look up** from Windows' ARP table while the host is awake — and a wake
+wait (5–600 s, 60 when empty). Connecting a direct session (no jump host, no
+proxy) whose port does not answer wakes the host: the tab shows
+`waking <host>…`, sends the magic packet, then shows
+`waking <host> · waiting up to <n> s` while it waits for the port. With a wake
+program set in Settings it runs that program (it gets `-mac`,
+`-check-host`, `-check-port` and `-skip-check`); without one the packet goes
+out on this network as a broadcast. When the port answers the tab connects as
+usual; when it does not, the tab ends
+`no answer from <host:port> after waking (<n> s)` (the RDP card shows it). A
+wake program that is missing, fails or runs longer than 15 s ends the same way
+with `wake program not found: <path>`, `wake program failed (exit <n>)` or
+`wake program did not finish`. Cancel stops the wake as it stops a connect.
+Sessions with a jump host or a proxy never wake. Look up leaves the field and
+says `not in the ARP table; connect once while it is awake` when the host has
+no IPv4 ARP entry.
+
 ## 4. Saved sessions
 
 ### 4.1 `sessions.json`
@@ -897,6 +918,8 @@ secret.
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
 | `proxy` | as in 3.8; empty is none |
 | `jump` | another saved session's name, as in 3.9; empty is none |
+| `wakeMac` | the host's MAC for wake-on-LAN (3.14), canonical lower-case; empty is no wake |
+| `wakeWait` | seconds to wait for the port after waking (3.14); null is 60, else 5–600 |
 | `forwardAgent` | as in 3.10; false when missing |
 | `x11` | an X11 display as in 3.11; empty is off |
 | `delegateKerberos` | as in 3.12; false when missing |
@@ -1269,6 +1292,7 @@ settings are written to `%APPDATA%\ssh\settings.json`:
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
+| `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
 | `clickDriftPixels` | 5 | pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; 0–50 |
 | `rightClickPastes` | true | a plain right-click pastes (`Shift`+right-click always does) when nothing is selected; off means only `Shift`+right-click does; a press on a marked selection clears it first |

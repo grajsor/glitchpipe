@@ -57,6 +57,9 @@ public sealed record AppSettings
     /// <summary>Compression for sessions that say default (PLAN.md 5: off).</summary>
     public bool Compression { get; init; }
 
+    /// <summary>A program that wakes a host (PLAN.md 3.14); empty sends the packet on this network.</summary>
+    public string WakeProgram { get; init; } = string.Empty;
+
     /// <summary>History lines for terminals created after a change; open tabs keep theirs.</summary>
     public int ScrollbackLines { get; init; } = DefaultScrollbackLines;
 

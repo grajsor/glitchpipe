@@ -1683,6 +1683,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ProxyField.Text = session.Proxy;
         ProxyPasswordField.Clear();
         ShowJumpChoices(session.Name, session.Jump);
+        WakeMacField.Text = session.WakeMac;
+        WakeWaitField.Text = session.WakeWait?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
         ForwardAgentCheck.IsChecked = session.ForwardAgent;
         AgentAllKeysCheck.IsChecked = session.ForwardAllAgentKeys;
         UpdateAgentForwardingState();
@@ -1691,7 +1693,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ShowAdvanced(session.Protocol == SessionProtocol.Rdp ||
             session.DelegateKerberos || session.KeepAlive is not null || session.Compression is not null || session.Environment.Length > 0 ||
             session.Forwards.Length > 0 || session.Proxy.Length > 0 || session.Jump.Length > 0 || session.ForwardAgent ||
-            session.X11.Length > 0);
+            session.X11.Length > 0 || session.WakeMac.Length > 0 || session.WakeWait is not null);
         StartupCheck.IsChecked = session.Startup;
         _passwordStateTarget = CredentialTargetOf(session);
         UpdatePasswordState(session);
@@ -1838,6 +1840,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             Forwards = rdp ? string.Empty : FormForwardsText,
             Proxy = rdp ? string.Empty : ProxyField.Text,
             Jump = FormJump(),
+            WakeMac = WakeMacField.Text.Trim(),
+            WakeWait = FormWakeWait(),
             ForwardAgent = !rdp && ForwardAgentCheck.IsChecked == true,
             ForwardAllAgentKeys = !rdp && ForwardAgentCheck.IsChecked == true && AgentAllKeysCheck.IsChecked == true,
             X11 = rdp ? string.Empty : X11Field.Text,
@@ -1862,6 +1866,67 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) ? seconds : -1;
 
     private bool? FormCompression() => CompressionCombo.SelectedIndex switch { 1 => true, 2 => false, _ => null };
+
+    /// <summary>Empty is null (the default); anything not a number is -1, which validation refuses.</summary>
+    private int? FormWakeWait() =>
+        WakeWaitField.Text.Trim() is not { Length: > 0 } text ? null :
+        int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) ? seconds : -1;
+
+    /// <summary>Fills the wake MAC from Windows' ARP table while the host is awake (PLAN.md 3.14).</summary>
+    private async void WakeLookupButton_Click(object sender, RoutedEventArgs e)
+    {
+        SplitTargetField();
+        string host = TargetField.Text.Trim();
+        if (host.Length == 0)
+        {
+            ShowMessage("wake MAC needs a host to look up", "Bad");
+            return;
+        }
+
+        string? mac = await Task.Run(() => Wake.MacFromArp(host));
+        if (mac is null)
+        {
+            ShowMessage("not in the ARP table; connect once while it is awake", "Warn");
+            return;
+        }
+
+        WakeMacField.Text = mac;
+    }
+
+    /// <summary>
+    /// Wakes a direct session's host when its port does not answer (PLAN.md
+    /// 3.14): null when there is nothing to do or the port answered, else the
+    /// reason the attempt must end with.
+    /// </summary>
+    private async Task<string?> WakeIfAsleepAsync(SavedSession session, string host, int port, CancellationToken cancellationToken)
+    {
+        if (session.WakeMac.Length == 0 || session.Jump.Length > 0 || session.Proxy.Length > 0)
+        {
+            return null;
+        }
+
+        if (await Session.ProbeAsync(host, port, TimeSpan.FromSeconds(3), cancellationToken) is null)
+        {
+            return null;
+        }
+
+        SetConnecting(true);
+        SetStatus($"waking {host}…", DimBrush);
+        if (!IsRdp)
+        {
+            _bridge.Show($"waking {host}…\r\n");
+        }
+
+        string? sent = await Wake.SendAsync(session.WakeMac, host, port, cancellationToken);
+        if (sent is not null)
+        {
+            return sent;
+        }
+
+        int seconds = session.WakeWait ?? Wake.DefaultWaitSeconds;
+        SetStatus($"waking {host} · waiting up to {seconds} s", DimBrush);
+        return await Wake.WaitForPortAsync(host, port, seconds, cancellationToken);
+    }
 
     private const string NoJump = "none";
 
@@ -2495,6 +2560,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         var advanced = new SavedSession
         {
+            Jump = FormJump(),
+            WakeMac = WakeMacField.Text.Trim(),
+            WakeWait = FormWakeWait(),
             KeepAlive = FormKeepAlive(),
             Compression = FormCompression(),
             Environment = EnvironmentField.Text,
@@ -2509,6 +2577,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             ShowAdvanced(true);
             ShowMessage($"keepalive must be 0–{AppSettings.MaxKeepAlive} seconds", "Bad");
             KeepAliveField.Focus();
+            return false;
+        }
+
+        // A typed form's wake fields get the checks a saved session gets (PLAN.md 3.14).
+        if (advanced.WakeMac.Length > 0 && !Wake.TryParseMac(advanced.WakeMac, out _))
+        {
+            ShowAdvanced(true);
+            ShowMessage("wake MAC is not a MAC address (aa:bb:cc:dd:ee:ff)", "Bad");
+            WakeMacField.Focus();
+            return false;
+        }
+
+        if (advanced.WakeWait is < 5 or > 600)
+        {
+            ShowAdvanced(true);
+            ShowMessage("wake wait is 5 to 600 seconds", "Bad");
+            WakeWaitField.Focus();
             return false;
         }
 
@@ -2830,6 +2915,33 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             AfterFailure();
             return false;
+        }
+
+        // A sleeping host is woken before anything is asked (PLAN.md 3.14).
+        string? awake = null;
+        try
+        {
+            (_, string wakeHost, int wakePort) = Session.ParseTarget("probe" + target);
+            awake = await WakeIfAsleepAsync(advanced, wakeHost, wakePort, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            SetConnecting(false);
+            if (!_disposed)
+            {
+                ClearBadge();
+                SetStatus("not connected", DimBrush);
+                ShowMessage("connect cancelled", "Dim");
+                ShowConnectScreen();
+                AfterFailure();
+            }
+
+            return false;
+        }
+
+        if (awake is not null)
+        {
+            return await ConnectFailedAsync(new SshConnectException(awake) { Retryable = true }, null);
         }
 
         if (askProxyInTerminal)
@@ -3523,6 +3635,33 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 // before the target's login.
                 keyJumpForLogin.Auth.AskPassphrase = (name, attempt) => AskRdpJumpPasswordInRdpDialog(keyJumpForLogin, attempt, name);
             }
+        }
+
+        // A sleeping direct host is woken before its login is asked (PLAN.md 3.14).
+        if (jump is null && session.WakeMac.Length > 0)
+        {
+            _connectCancel?.Dispose();
+            _connectCancel = new CancellationTokenSource();
+            string? awake;
+            try
+            {
+                awake = await WakeIfAsleepAsync(session, session.Host, session.Port, _connectCancel.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                _connectCancel?.Dispose();
+                _connectCancel = null;
+                CancelLogin();
+                return false;
+            }
+
+            if (awake is not null)
+            {
+                OnRdpEnded(new RdpEnd(awake, Failed: true));
+                return false;
+            }
+
+            SetConnecting(false);
         }
 
         // Without a jump host and without a password there is nothing to

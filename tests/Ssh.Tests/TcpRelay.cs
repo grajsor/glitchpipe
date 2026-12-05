@@ -30,18 +30,21 @@ public sealed class TcpRelay : IAsyncDisposable
     private volatile bool _frozen;
 
     /// <summary>Listens on a free loopback port and relays to the fixture's <paramref name="upstreamPort"/>.</summary>
-    public TcpRelay(int upstreamPort, bool holdUpstream = false)
-        : this(FixtureHost.Address, upstreamPort, holdUpstream)
+    public TcpRelay(int upstreamPort, bool holdUpstream = false, int listenPort = 0)
+        : this(FixtureHost.Address, upstreamPort, holdUpstream, listenPort)
     {
     }
 
-    /// <summary>Listens on a free loopback port and relays to <paramref name="upstreamHost"/>:<paramref name="upstreamPort"/>.</summary>
-    public TcpRelay(string upstreamHost, int upstreamPort, bool holdUpstream = false)
+    /// <summary>
+    /// Listens on a free loopback port (or <paramref name="listenPort"/>) and
+    /// relays to <paramref name="upstreamHost"/>:<paramref name="upstreamPort"/>.
+    /// </summary>
+    public TcpRelay(string upstreamHost, int upstreamPort, bool holdUpstream = false, int listenPort = 0)
     {
         _upstreamHost = upstreamHost;
         _upstreamPort = upstreamPort;
         _holdUpstream = holdUpstream;
-        _listener = new TcpListener(IPAddress.Loopback, 0);
+        _listener = new TcpListener(IPAddress.Loopback, listenPort);
         _listener.Start();
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
         Track(AcceptLoopAsync());

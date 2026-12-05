@@ -315,6 +315,37 @@
                                                   automation:AutomationProperties.Name="Jump host"
                                                   automation:AutomationProperties.AutomationId="JumpCombo" />
                                     </DockPanel>
+                                    <DockPanel Style="{StaticResource FormRow}">
+                                        <TextBlock Text="wake MAC" Style="{StaticResource FormLabel}" />
+                                        <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="WakeMacField"
+                                                     ToolTip="wakes the host when its port does not answer; direct sessions only (no jump host or proxy)"
+                                                     automation:AutomationProperties.Name="Wake MAC address"
+                                                     automation:AutomationProperties.AutomationId="WakeMacField" />
+                                            <Button x:Name="WakeLookupButton"
+                                                    Grid.Column="1"
+                                                    Content="Look up"
+                                                    Style="{StaticResource Button.Small}"
+                                                    Margin="8,0,0,0"
+                                                    Click="WakeLookupButton_Click"
+                                                    automation:AutomationProperties.AutomationId="WakeLookupButton" />
+                                        </Grid>
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource FormRow}">
+                                        <TextBlock Text="wake wait" Style="{StaticResource FormLabel}" />
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBox x:Name="WakeWaitField"
+                                                     Width="{StaticResource NumberWidth}"
+                                                     ToolTip="seconds to wait for the port after waking; 5–600, empty is 60"
+                                                     automation:AutomationProperties.Name="Wake wait seconds"
+                                                     automation:AutomationProperties.AutomationId="WakeWaitField" />
+                                            <TextBlock Text="seconds, default 60" Style="{StaticResource FieldHint}" />
+                                        </StackPanel>
+                                    </DockPanel>
                                     <StackPanel x:Name="SshOnlyAdvancedPanel">
                                         <DockPanel Style="{StaticResource FormRow}">
                                             <TextBlock Text="keepalive" Style="{StaticResource FormLabel}" />

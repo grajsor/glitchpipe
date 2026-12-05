@@ -140,6 +140,12 @@ public sealed record SavedSession
     /// <summary>The name of the saved session to go through (PLAN.md 3.9); empty connects directly.</summary>
     public string Jump { get; init; } = string.Empty;
 
+    /// <summary>The host's wake MAC, canonical lower-case; empty means no wake (PLAN.md 3.14).</summary>
+    public string WakeMac { get; init; } = string.Empty;
+
+    /// <summary>Seconds to wait for the port after waking; null means <see cref="Wake.DefaultWaitSeconds"/>.</summary>
+    public int? WakeWait { get; init; }
+
     /// <summary>The parsed <see cref="Proxy"/>; null when there is none (or it is invalid).</summary>
     [JsonIgnore]
     public ProxySetting? ParsedProxy => ProxySetting.TryParse(Proxy, out ProxySetting? proxy, out _) ? proxy : null;
@@ -538,6 +544,18 @@ public sealed record SavedSession
             return false;
         }
 
+        if (session.WakeMac.Length > 0 && !Wake.TryParseMac(session.WakeMac, out _))
+        {
+            error = "wake MAC is not a MAC address (aa:bb:cc:dd:ee:ff)";
+            return false;
+        }
+
+        if (session.WakeWait is < Wake.MinWaitSeconds or > Wake.MaxWaitSeconds)
+        {
+            error = $"wake wait is {Wake.MinWaitSeconds} to {Wake.MaxWaitSeconds} seconds";
+            return false;
+        }
+
         if (session.Font.Length > 0 && !AppSettings.IsFontName(session.Font))
         {
             error = "font must be a font family name";
@@ -567,6 +585,7 @@ public sealed record SavedSession
         Forwards = Forwards.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         Proxy = Proxy.Trim(),
         Jump = Jump.Trim(),
+        WakeMac = Wake.TryParseMac(WakeMac, out string wakeMac) ? wakeMac : WakeMac.Trim(),
         X11 = X11.Trim(),
     };
 }
@@ -1280,6 +1299,8 @@ public sealed class SavedSessionStore
             Forwards = json.Forwards ?? string.Empty,
             Proxy = json.Proxy ?? string.Empty,
             Jump = json.Jump ?? string.Empty,
+            WakeMac = json.WakeMac ?? string.Empty,
+            WakeWait = json.WakeWait,
             ForwardAgent = json.ForwardAgent ?? false,
             ForwardAllAgentKeys = json.ForwardAllAgentKeys ?? false,
             X11 = json.X11 ?? string.Empty,
@@ -1415,6 +1436,8 @@ public sealed class SavedSessionStore
         Forwards = session.Forwards,
         Proxy = session.Proxy,
         Jump = session.Jump,
+        WakeMac = session.WakeMac,
+        WakeWait = session.WakeWait,
         ForwardAgent = session.ForwardAgent,
         ForwardAllAgentKeys = session.ForwardAllAgentKeys ? true : null,
         X11 = session.X11,
@@ -1474,6 +1497,10 @@ public sealed class SavedSessionStore
         public string? Proxy { get; init; }
 
         public string? Jump { get; init; }
+
+        public string? WakeMac { get; init; }
+
+        public int? WakeWait { get; init; }
 
         public bool? ForwardAgent { get; init; }
 

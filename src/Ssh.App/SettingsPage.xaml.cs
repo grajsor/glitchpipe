@@ -77,6 +77,7 @@ public partial class SettingsPage : UserControl
         TerminalFontSizeField.Text = settings.TerminalFontSize.ToString(CultureInfo.InvariantCulture);
         KeepAliveDefaultField.Text = settings.KeepAliveSeconds.ToString(CultureInfo.InvariantCulture);
         CompressionDefaultCombo.SelectedIndex = settings.Compression ? 1 : 0;
+        WakeProgramField.Text = settings.WakeProgram;
         ScrollbackLinesField.Text = settings.ScrollbackLines.ToString(CultureInfo.InvariantCulture);
         ScrollToBottomOnInputCheck.IsChecked = settings.ScrollToBottomOnInput;
         AgentForwardingCheck.IsChecked = settings.AgentForwarding;
@@ -141,6 +142,7 @@ public partial class SettingsPage : UserControl
                 ? seconds
                 : -1,
             Compression = CompressionDefaultCombo.SelectedIndex == 1,
+            WakeProgram = WakeProgramField.Text.Trim(),
             ScrollbackLines = int.TryParse(ScrollbackLinesField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int scrollback)
                 ? scrollback
                 : -1,
