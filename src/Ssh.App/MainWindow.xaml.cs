@@ -311,19 +311,24 @@ public partial class MainWindow : Window
         }
 
 
-        // The fixed buttons at the strip's right end: the scroll arrows (while
-        // shown), + and the tab menu.
+        // The fixed buttons at the strip's right end: + and the tab menu, and
+        // the scroll arrows while they are shown.
+        bool arrowShown = TabScrollLeft.Visibility == Visibility.Visible;
+        double arrowSpace = TabScrollLeft.Width + TabScrollLeft.Margin.Left + TabScrollLeft.Margin.Right +
+            TabScrollRight.Width + TabScrollRight.Margin.Left + TabScrollRight.Margin.Right;
         double plus = StripButtons.ActualWidth + StripButtons.Margin.Left + StripButtons.Margin.Right;
         if (plus <= 0)
         {
             plus = StripButtons.DesiredSize.Width + StripButtons.Margin.Left + StripButtons.Margin.Right;
         }
 
-        double forPills = Math.Max(0, available - plus);
-        if (Math.Abs(TabStripScroller.MaxWidth - forPills) > 0.5)
-        {
-            TabStripScroller.MaxWidth = forPills;
-        }
+        // The room the pills would have without the arrows. It is the same in
+        // both arrow states, so the arrows' own visibility cannot change the
+        // decision that shows them: with "the strip is scrollable" as the test,
+        // the two states differed by the arrows' 52 DIP, each one chose the
+        // other, and the strip re-laid itself out ~100 times a second while a
+        // question was open (VM run 265).
+        double withoutArrows = Math.Max(0, available - (arrowShown ? plus - arrowSpace : plus));
 
         var chrome = new List<double>(TabInfos.Count);
         foreach (TabInfo info in TabInfos)
@@ -341,6 +346,20 @@ public partial class MainWindow : Window
             // inside the clipping box; the pill's chrome is what the box
             // (not the overflowing text) leaves of the pill.
             chrome.Add(Math.Max(0, container.ActualWidth - TitleBoxWidth(title)));
+        }
+
+        // The arrows show only while the titles cannot fit at MinTitle
+        // (PLAN.md 7): below that the pills fill the space they are given, and a
+        // couple of pixels of rounding were enough to make "scrollable" true.
+        bool scrolls = TabStripLayout.Overflows(withoutArrows, chrome);
+        Visibility arrows = scrolls ? Visibility.Visible : Visibility.Collapsed;
+        TabScrollLeft.Visibility = arrows;
+        TabScrollRight.Visibility = arrows;
+
+        double forPills = scrolls ? Math.Max(0, withoutArrows - arrowSpace) : withoutArrows;
+        if (Math.Abs(TabStripScroller.MaxWidth - forPills) > 0.5)
+        {
+            TabStripScroller.MaxWidth = forPills;
         }
 
         double width = TabStripLayout.TitleWidth(forPills, chrome);
@@ -441,19 +460,9 @@ public partial class MainWindow : Window
     /// </summary>
     private void TabStripScroller_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
-        double arrows = TabScrollLeft.Width + TabScrollLeft.Margin.Left + TabScrollRight.Width + TabScrollRight.Margin.Left;
-        bool shown = TabScrollLeft.Visibility == Visibility.Visible;
-        bool overflow = shown
-            ? TabStripScroller.ExtentWidth > TabStripScroller.ViewportWidth + arrows + 0.5
-            : TabStripScroller.ScrollableWidth > 0.5;
-        if (overflow != shown)
-        {
-            Visibility visibility = overflow ? Visibility.Visible : Visibility.Collapsed;
-            TabScrollLeft.Visibility = visibility;
-            TabScrollRight.Visibility = visibility;
-            RequestStripLayout();
-        }
-
+        // The arrows' visibility is decided by UpdateStripLayout from the room
+        // the pills have at MinTitle, not from here: this event fires on every
+        // layout change, including the ones the arrows themselves cause.
         SetArrowAtEnd(TabScrollLeft, TabStripScroller.HorizontalOffset <= 0.5);
         SetArrowAtEnd(TabScrollRight, TabStripScroller.HorizontalOffset >= TabStripScroller.ScrollableWidth - 0.5);
         if (e.HorizontalChange != 0 || e.ExtentWidthChange != 0 || e.ViewportWidthChange != 0)
