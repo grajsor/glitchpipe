@@ -1404,10 +1404,12 @@ defaults.
   grid size, then `zlib`, active forwards and the `via jump`/`via proxy`
   wording. The whole line, including the full fingerprint, is the `ToolTip`
   and UI Automation `HelpText`; the visible line stays one row. `· <n> ms` at
-  its right end for a connected SSH tab, the network round trip Windows
-  measures on the connection, every 5 s, for every connected SSH tab, a shared
-  Duplicate included; `to <jump>` through a jump host, `to
-  proxy` through a proxy; hidden when Windows has no figure.
+  its right end for a connected SSH tab: the lowest network round trip Windows
+  has measured on the connection, which is close to what `ping` says. The
+  smoothed round trip, which also counts the time the server holds back its
+  acknowledgements, is in its tooltip (`smoothed <n> ms`). Every 5 s, for every
+  connected SSH tab, a shared Duplicate included; `to <jump>` through a jump
+  host, `to proxy` through a proxy; hidden when Windows has no figure.
 - **Scroll position:** `TerminalNative.ScrolledBack` reads the wrapper's own
   `ScrollBar` (`Maximum - Value`); `ScrollToBottom` calls
   `TerminalUserScroll(handle, int.MaxValue)` and then sets the bar to its

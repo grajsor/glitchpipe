@@ -6364,6 +6364,10 @@ public sealed partial class AcceptanceTests
             () => Regex.IsMatch(app.Text("StatusLatency"), @"^(<1|\d+) ms$"),
             TimeSpan.FromSeconds(12),
             "the round trip in the status line");
+        await AppDriver.WaitAsync(
+            () => Regex.IsMatch(app.Find("StatusLatency")?.Current.HelpText ?? string.Empty, @"^smoothed (<1|\d+) ms$"),
+            Short,
+            "the smoothed round trip in the figure's tooltip");
 
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));

@@ -156,6 +156,8 @@ public sealed partial class LiveTests
                 Assert.AreEqual(firstPort, secondPort, "the shared shell runs on the first shell's connection");
                 Assert.IsNotNull(first.RoundTrip, "Windows measures the connection's round trip");
                 Assert.AreEqual(string.Empty, first.RoundTripTo);
+                Assert.IsNotNull(first.LowestRoundTrip, "Windows keeps the connection's lowest round trip");
+                Assert.IsTrue(first.LowestRoundTrip <= first.RoundTrip, $"the lowest is not above the smoothed: {first.LowestRoundTrip} and {first.RoundTrip}");
                 Assert.IsTrue(second.IsShared);
                 Assert.AreEqual(2, second.SharedCount);
             }
@@ -1111,6 +1113,7 @@ public sealed partial class LiveTests
             Assert.AreEqual("jump", session.JumpDisplay);
             Assert.IsNotNull(session.RoundTrip, "the jump host's connection has a round trip");
             Assert.AreEqual("jump", session.RoundTripTo);
+            Assert.IsNotNull(session.LowestRoundTrip, "the jump host's connection has a lowest round trip");
             CollectionAssert.AreEqual(
                 new[] { $"[{TestHost}]:{ModernPort}", $"[{TestHost}]:{KeyboardPort}" }, asked,
                 "the jump host's key first, then the target's under its own name");

@@ -6195,24 +6195,33 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         _latencyTimer?.Stop();
         StatusLatency.Text = string.Empty;
+        StatusLatency.ToolTip = null;
+        AutomationProperties.SetHelpText(StatusLatency, string.Empty);
         StatusLatency.Visibility = Visibility.Collapsed;
     }
 
     private void ShowLatency()
     {
-        if (_session is not { } session || session.RoundTrip is not { } roundTrip)
+        if (_session is not { } session || session.LowestRoundTrip is not { } lowest)
         {
+            StatusLatency.Text = string.Empty;
+            StatusLatency.ToolTip = null;
+            AutomationProperties.SetHelpText(StatusLatency, string.Empty);
             StatusLatency.Visibility = Visibility.Collapsed;
             return;
         }
 
-        string figure = roundTrip < TimeSpan.FromMilliseconds(1)
-            ? "<1 ms"
-            : $"{roundTrip.TotalMilliseconds:0} ms";
+        string figure = LatencyFigure(lowest);
         string to = session.RoundTripTo;
         StatusLatency.Text = to.Length > 0 ? $"{figure} to {to}" : figure;
+        string smoothed = session.RoundTrip is { } roundTrip ? $"smoothed {LatencyFigure(roundTrip)}" : string.Empty;
+        StatusLatency.ToolTip = smoothed.Length > 0 ? smoothed : null;
+        AutomationProperties.SetHelpText(StatusLatency, smoothed);
         StatusLatency.Visibility = Visibility.Visible;
     }
+
+    private static string LatencyFigure(TimeSpan span) =>
+        span < TimeSpan.FromMilliseconds(1) ? "<1 ms" : $"{span.TotalMilliseconds:0} ms";
 
     private void SetStatus(string text, Brush brush, string? full = null)
     {

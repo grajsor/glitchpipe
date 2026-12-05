@@ -372,6 +372,13 @@ public sealed partial class Session : IAsyncDisposable
     public TimeSpan? RoundTrip => (_jumpClient ?? _client)?.RoundTrip;
 
     /// <summary>
+    /// The lowest round trip Windows has measured on the connection (the same
+    /// hop as <see cref="RoundTrip"/>), close to what ping says; null when it
+    /// is not connected, Windows has no figure, or it has no sample.
+    /// </summary>
+    public TimeSpan? LowestRoundTrip => (_jumpClient ?? _client)?.LowestRoundTrip;
+
+    /// <summary>
     /// Where <see cref="RoundTrip"/> is measured to: the jump host's name, or
     /// <c>proxy</c> through a proxy; empty for a direct connection.
     /// </summary>
