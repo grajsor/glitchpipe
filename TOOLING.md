@@ -573,8 +573,14 @@ run can say how much of its time goes to stalled UI work and where. `priority=`
 is the one it was recorded at (for a timer's operation, the raised one) and
 `waited=` counts from when the operation could first run: its post, or — for a
 `DispatcherTimer`'s operation, posted at `Inactive` — the raise that makes it
-due, so a timer's tick on time is no stall. It also carries the launch's
-`startup` lines, each phase at most once per process: `startup phase=on-startup
+due, so a timer's tick on time is no stall. It also carries one
+`ssh-connect <user>@<host>:<port>` line per new SSH connection, written before
+the connect starts (so an attempt that fails counts too), with the target's own
+host and port even when a jump host dials it through a tunnel: the acceptance
+tests count their app's own connections from these lines
+(`AppDriver.SshConnects(port)`) instead of counting lines in the fixture's
+shared sshd log, which other tests write to at the same time. It also carries
+the launch's `startup` lines, each phase at most once per process: `startup phase=on-startup
 ms=…` (the first statement of `App.OnStartup`), `before-window` (just before the
 main window is made), `xaml-done` (right after the window's
 `InitializeComponent`), `window-built` (just after `new MainWindow`),
@@ -657,7 +663,7 @@ code can already read or replace those files.
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
 | `SSH_PRESS_TRACE=<file>` | appends every mouse message the terminal filter sees (message, window class and parent chain, times, extra info, whether the app's own `PostPick` claimed it), every mouse-up decision, every completed copy, and each overlay's open and window-press decision |
 | `SSH_CLIPBOARD_TRACE=<file>` | appends every clipboard write's length and reason (never the text) |
-| `SSH_KEY_TRACE=<file>` | appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, each terminal/WPF key or char decision with `ScrolledBack` before and after, and the focus trace (`focus queue`, `focus question-callback`, `focus still-queued`, `focus question-open`, `focus question`, `focus question-idle`, `focus terminal`), and each operation queued at `Input` or lower that waited 200 ms or more (`stall priority=… waited=… from=…`); the key and focus lines also carry the queue's `input=0x…`; the launch's `startup phase=… ms=…` lines (`ms` since the process started; each phase once per process: `on-startup`, `before-window`, `xaml-done`, `window-built`, `show-called`, `loaded`, `show-returned`, `crash-notice-done`, `questions-waited`, `startup-tabs-done`, `window-shown`, `first-terminal`, `first-idle`, `jumplist-done`); `ui-load uia-calls=… uia-ms=… ui-ms=…` once a second |
+| `SSH_KEY_TRACE=<file>` | appends one `ssh-connect <user>@<host>:<port>` line per new SSH connection (before the connect, so failures count; the target's own host and port, not a jump tunnel's); appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, each terminal/WPF key or char decision with `ScrolledBack` before and after, and the focus trace (`focus queue`, `focus question-callback`, `focus still-queued`, `focus question-open`, `focus question`, `focus question-idle`, `focus terminal`), and each operation queued at `Input` or lower that waited 200 ms or more (`stall priority=… waited=… from=…`); the key and focus lines also carry the queue's `input=0x…`; the launch's `startup phase=… ms=…` lines (`ms` since the process started; each phase once per process: `on-startup`, `before-window`, `xaml-done`, `window-built`, `show-called`, `loaded`, `show-returned`, `crash-notice-done`, `questions-waited`, `startup-tabs-done`, `window-shown`, `first-terminal`, `first-idle`, `jumplist-done`); `ui-load uia-calls=… uia-ms=… ui-ms=…` once a second |
 | `SSH_KEY_TRACE_DIR=<dir>` | when the test process has it, every app's key trace is `<dir>\<test>-<n>.txt` instead of the test folder, so it survives the test; the driver also appends its waits to `<dir>\driver-waits.txt` (`<time> <test> <kind> <ms> <what>`, `kind` = `start`/`wait`/`connect`/`terminal`/`chord`/`pause`/`dispose`, ` (timed out)` on a timeout) |
 | `SSH_DRAG_TRACE=<file>` | appends every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 

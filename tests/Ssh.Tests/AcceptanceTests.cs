@@ -6357,7 +6357,6 @@ public sealed partial class AcceptanceTests
             },
         }));
 
-        int logOffset = FixtureLog("modern.log").Length;
         await using AppDriver app = await StartAsync();
         await AppDriver.WaitAsync(
             () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
@@ -6372,8 +6371,7 @@ public sealed partial class AcceptanceTests
             () => app.Text("StatusLine").Contains("shared with", StringComparison.Ordinal), Short, $"the shared status: '{app.Text("StatusLine")}'");
         Assert.IsFalse(copy.Text().Contains("Password:", StringComparison.Ordinal), "the copy does not log in");
 
-        string log = FixtureLog("modern.log")[logOffset..];
-        Assert.AreEqual(1, log.Split("Connection from", StringSplitOptions.None).Length - 1, "no second connection");
+        Assert.AreEqual(1, app.SshConnects(2222), "no second connection");
 
         // A shared tab cannot edit forwards: the menu item is there, disabled,
         // and its tooltip names the tab that holds them.
@@ -6431,7 +6429,6 @@ public sealed partial class AcceptanceTests
             },
         }));
 
-        int logOffset = FixtureLog("modern.log").Length;
         await using AppDriver app = await StartAsync(env: new Dictionary<string, string> { ["SSH_MAX_SHARED_SHELLS"] = "1" });
         await AppDriver.WaitAsync(
             () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
@@ -6445,10 +6442,7 @@ public sealed partial class AcceptanceTests
             () => app.Text("StatusLine").Contains("new connection: the server allows no more shells on one", StringComparison.Ordinal),
             Short,
             "the fallback's status");
-        await AppDriver.WaitAsync(
-            () => FixtureLog("modern.log")[logOffset..].Split("Connection from", StringSplitOptions.None).Length - 1 >= 2,
-            Short,
-            $"two connections:\n{FixtureLog("modern.log")[logOffset..]}");
+        await AppDriver.WaitAsync(() => app.SshConnects(2222) == 2, Short, "two connections");
     }
 
     [TestCategory("Release")]
@@ -6942,7 +6936,6 @@ public sealed partial class AcceptanceTests
                 new { name = "enc", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519_enc"), terminal = "xterm-256color", startup = true },
             },
         }));
-        int logOffset = FixtureLog("modern.log").Length;
         await using AppDriver app = await StartAsync();
         Term term = await app.ActiveTerminalAsync();
         await term.WaitForAsync("Enter passphrase for ssh-fixture:", Short);
@@ -6962,11 +6955,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(
             app.Pills().Any(pill => pill.Current.ItemStatus.Contains("asks", StringComparison.Ordinal)),
             "the copy does not ask for the passphrase");
-        string sharedLog = FixtureLog("modern.log")[logOffset..];
-        Assert.AreEqual(
-            1,
-            sharedLog.Split("Connection from", StringSplitOptions.None).Length - 1,
-            "the copy does not connect again");
+        Assert.AreEqual(1, app.SshConnects(2222), "the copy does not connect again");
 
         // A copy of the copy works after the original has gone (stage 1's
         // rule, restored after four-features removed it): it never asks.

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Net.Sockets;
 using System.Reflection;
@@ -1614,6 +1615,18 @@ public sealed partial class Session : IAsyncDisposable
         ProxySetting? proxy,
         CancellationToken cancellationToken)
     {
+        // Every new SSH connection says so in the key trace, before it is made,
+        // so an attempt that fails counts too: the acceptance tests count their
+        // app's own connections this way instead of reading the shared sshd log,
+        // which other tests write to at the same time (2026-12-05). The target
+        // is host/port, never the jump tunnel's connectHost/connectPort.
+        if (Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } tracePath)
+        {
+            KeyTraceFile.Append(
+                tracePath,
+                string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} ssh-connect {user}@{host}:{port}"));
+        }
+
         var keyFiles = new List<PrivateKeyFile>();
         var methods = new List<AuthenticationMethod>();
         IGssapiContext? kerberos = null;
