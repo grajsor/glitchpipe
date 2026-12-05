@@ -2355,6 +2355,53 @@ internal sealed class AppDriver : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// How many SSH connections this app made to <paramref name="port"/>, from
+    /// its own key trace's <c>ssh-connect</c> lines (the line is written before
+    /// each connect, so failed attempts count too). The port is the whole text
+    /// after the last <c>:</c>, so 222 does not match 2222. A trace that is
+    /// missing or being written returns 0.
+    /// </summary>
+    public int SshConnects(int port)
+    {
+        string text;
+        try
+        {
+            if (!File.Exists(KeyTracePath))
+            {
+                return 0;
+            }
+
+            using var stream = new FileStream(KeyTracePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            text = reader.ReadToEnd();
+        }
+        catch (IOException)
+        {
+            return 0;
+        }
+
+        string wanted = port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        int count = 0;
+        foreach (string line in text.Split('\n'))
+        {
+            int at = line.IndexOf(" ssh-connect ", StringComparison.Ordinal);
+            if (at < 0)
+            {
+                continue;
+            }
+
+            string tail = line[(at + " ssh-connect ".Length)..].TrimEnd('\r');
+            int colon = tail.LastIndexOf(':');
+            if (colon >= 0 && string.Equals(tail[(colon + 1)..], wanted, StringComparison.Ordinal))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
     /// <summary>What the last chord saw: threads, attach/state results, focus, and whether its key reached the app.</summary>
     public string LastChordDiagnostics { get; private set; } = "no chord yet";
 

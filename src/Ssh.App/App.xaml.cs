@@ -154,6 +154,7 @@ public partial class App : Application, IDisposable
         }
 
         JumpListBuilder.Refresh();
+        StartupTrace.Mark("jumplist-done");
         _ = Task.Run(() => UnpackedCopies.Clean(AppContext.BaseDirectory, DateTime.UtcNow));
 
         // Test seam: fail on purpose after the window is up (TOOLING.md).

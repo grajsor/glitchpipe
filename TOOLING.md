@@ -234,24 +234,32 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 
 - `BuildTime` is the publish's UTC time; the About box shows it as local time
   (`AppVersion.BuildTime`).
+- **Not precompiled (ReadyToRun), measured 2026-12-05:** rejected. On the build
+  VM's nightly gate a precompiled build reached `first-idle` 47–148 ms sooner a
+  launch (12–37 s a night), but its publish took about 130 s longer on every
+  gate, so the gate was slower, and the exe was 13.2 MiB bigger (91.7 against
+  78.6 MiB). Don't add it back without a VM nightly that shows a net gain.
 - `IncludeAllContentForSelfExtract` is required on .NET 11 WPF single-file: the
   C++/CLI `DirectWriteForwarder.dll` does not load from inside the bundle
   (upstream [dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842), open,
   Priority:1, not fixed as of 2026-11-25). It also carries the terminal's native
   `Microsoft.Terminal.Control.dll`. The whole bundle is extracted to
-  `%TEMP%\.net\Ssh.App\<hash>` on the first start of a build, about 170 MB each,
+  `%TEMP%\.net\Ssh.App\<hash>` on the first start of a build, about 176 MB each,
   and .NET never deletes old ones. Each start of the app deletes the copies no
   one has started for a day (`UnpackedCopies`), and on the build VM each gate and
   focus run clears the folder first (`ci\vm-gate.ps1`, `ci\vm-focus.ps1`). The SDK warns
   (`NETSDK1244`); that is expected. If the bug is fixed in a runtime pack
   update, drop the property and republish, keeping in mind that the cheap
   manifest fix would leave two or three DLLs beside the exe.
-- The folder then holds exactly one file, `Ssh.App.exe` (78.4 MiB on
-  2026-11-30, compressed; 178.4 MiB without compression).
-- **Single-file compression, measured 2026-11-29:** kept. The exe is
-  82,202,195 bytes (78.4 MiB) in the final build (82,136,976 when measured)
+- The folder then holds exactly one file, `Ssh.App.exe`: about 82.4 MB
+  (78.6 MiB), measured 2026-12-05, compressed (82,373,157 bytes in the build
+  that was measured; a republish differs by a few hundred bytes, because the
+  `BuildTime` stamp is inside the assembly); 178.4 MiB without compression.
+- **Single-file compression, measured 2026-11-29:** kept. On the 2026-11-29
+  build the exe is 82,202,195 bytes (78.4 MiB) (82,136,976 when measured)
   against 187,035,010 bytes (178.4 MiB) plain, 56.1
-  % smaller. The bundle extracts the same 470 files (175,511,563 bytes); its
+  % smaller; the current size is the one in the bullet above. That build's
+  bundle extracts 470 files (175,511,563 bytes); its
   ten largest are System.Private.CoreLib.dll 17.4 MiB,
   PresentationFramework.dll 15.2, System.Windows.Forms.dll 13.5,
   PresentationCore.dll 7.9, System.Private.Xml.dll 7.3,
@@ -568,18 +576,30 @@ run can say how much of its time goes to stalled UI work and where. `priority=`
 is the one it was recorded at (for a timer's operation, the raised one) and
 `waited=` counts from when the operation could first run: its post, or — for a
 `DispatcherTimer`'s operation, posted at `Inactive` — the raise that makes it
-due, so a timer's tick on time is no stall. It also carries the launch's
-`startup` lines, once each: `startup phase=on-startup ms=…` (the first statement
-of `App.OnStartup`), `before-window` (just before the main window is made),
-`xaml-done` (right after the window's `InitializeComponent`), `window-built`
-(just after `new MainWindow`), `show-called` (just before `window.Show()`),
-`loaded` (the window's first `Loaded`), `show-returned` (right after
-`window.Show()`; `loaded` can precede it, because `Show()` raises `Loaded`),
-`window-shown` (the window's first `ContentRendered`) and `first-idle` (an
-operation queued at `ApplicationIdle` from that `ContentRendered`), where `ms`
-counts from the process's own start, so a test's first waits can be read against
-its app starting up; with `SSH_KEY_TRACE` unset not one is written and nothing is
-measured. It also carries `ui-load`, once a second while the
+due, so a timer's tick on time is no stall. It also carries one
+`ssh-connect <user>@<host>:<port>` line per new SSH connection, written before
+the connect starts (so an attempt that fails counts too), with the target's own
+host and port even when a jump host dials it through a tunnel: the acceptance
+tests count their app's own connections from these lines
+(`AppDriver.SshConnects(port)`) instead of counting lines in the fixture's
+shared sshd log, which other tests write to at the same time. It also carries
+the launch's `startup` lines, each phase at most once per process: `startup phase=on-startup
+ms=…` (the first statement of `App.OnStartup`), `before-window` (just before the
+main window is made), `xaml-done` (right after the window's
+`InitializeComponent`), `window-built` (just after `new MainWindow`),
+`show-called` (just before `window.Show()`), `loaded` (the window's first
+`Loaded`), `show-returned` (right after `window.Show()`; `loaded` can precede it,
+because `Show()` raises `Loaded`), `crash-notice-done` (right after
+`ShowCrashNotice()` in that `Loaded`), `questions-waited` (after
+`await WaitForQuestionsAsync()`), `startup-tabs-done` (after
+`await OpenStartupTabsAsync()`), `window-shown` (the window's first
+`ContentRendered`), `first-terminal` (the first terminal control's own window,
+in `SessionView`), `first-idle` (an operation queued at `ApplicationIdle` from
+that `ContentRendered`) and `jumplist-done` (right after
+`JumpListBuilder.Refresh()`), where `ms` counts from the process's own start, so
+a test's first waits can be read against its app starting up. The ones after
+`loaded` can come after `show-returned`, because the handler awaits; with
+`SSH_KEY_TRACE` unset not one is written and nothing is measured. It also carries `ui-load`, once a second while the
 trace is on: `ui-load uia-calls=<n> uia-ms=<ms> ui-ms=<ms>` is the UI Automation
 calls answered on the UI thread in that second (how many and how long), and the
 time spent in top-level dispatcher operations; raw window messages (input,
@@ -646,7 +666,7 @@ code can already read or replace those files.
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
 | `SSH_PRESS_TRACE=<file>` | appends every mouse message the terminal filter sees (message, window class and parent chain, times, extra info, whether the app's own `PostPick` claimed it), every mouse-up decision, every completed copy, and each overlay's open and window-press decision |
 | `SSH_CLIPBOARD_TRACE=<file>` | appends every clipboard write's length and reason (never the text) |
-| `SSH_KEY_TRACE=<file>` | appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, each terminal/WPF key or char decision with `ScrolledBack` before and after, and the focus trace (`focus queue`, `focus question-callback`, `focus still-queued`, `focus question-open`, `focus question`, `focus question-idle`, `focus terminal`), and each operation queued at `Input` or lower that waited 200 ms or more (`stall priority=… waited=… from=…`); the key and focus lines also carry the queue's `input=0x…`; the launch's nine `startup phase=on-startup\|before-window\|xaml-done\|window-built\|show-called\|loaded\|show-returned\|window-shown\|first-idle ms=…` lines (`ms` since the process started); `ui-load uia-calls=… uia-ms=… ui-ms=…` once a second |
+| `SSH_KEY_TRACE=<file>` | appends one `ssh-connect <user>@<host>:<port>` line per new SSH connection (before the connect, so failures count; the target's own host and port, not a jump tunnel's); appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, each terminal/WPF key or char decision with `ScrolledBack` before and after, and the focus trace (`focus queue`, `focus question-callback`, `focus still-queued`, `focus question-open`, `focus question`, `focus question-idle`, `focus terminal`), and each operation queued at `Input` or lower that waited 200 ms or more (`stall priority=… waited=… from=…`); the key and focus lines also carry the queue's `input=0x…`; the launch's `startup phase=… ms=…` lines (`ms` since the process started; each phase once per process: `on-startup`, `before-window`, `xaml-done`, `window-built`, `show-called`, `loaded`, `show-returned`, `crash-notice-done`, `questions-waited`, `startup-tabs-done`, `window-shown`, `first-terminal`, `first-idle`, `jumplist-done`); `ui-load uia-calls=… uia-ms=… ui-ms=…` once a second |
 | `SSH_KEY_TRACE_DIR=<dir>` | when the test process has it, every app's key trace is `<dir>\<test>-<n>.txt` instead of the test folder, so it survives the test; the driver also appends its waits to `<dir>\driver-waits.txt` (`<time> <test> <kind> <ms> <what>`, `kind` = `start`/`wait`/`connect`/`terminal`/`chord`/`pause`/`dispose`, ` (timed out)` on a timeout) |
 | `SSH_DRAG_TRACE=<file>` | appends every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 

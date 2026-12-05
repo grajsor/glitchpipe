@@ -140,30 +140,22 @@ public sealed partial class LiveTests
         (Session first, ShellCapture firstOut) = await OpenShellAsync(ModernPort, PasswordAuth());
         try
         {
-            await WriteAsync(first, "echo pid-$$-end\n");
-            string firstPid = await SharedPidAsync(firstOut);
-            // The first connection's line is already in the log: the shared
-            // shell must add none (another test's line can still be in flight).
-            await Task.Delay(100);
-            int logOffset = FixtureHost.ReadLog("modern.log").Length;
+            await WriteAsync(first, SharedProbe);
+            string firstPid = await EchoedNumberAsync(firstOut, "pid");
+            string firstPort = await EchoedNumberAsync(firstOut, "port");
             Session? second = first.OpenSharedShell(120, 40, out string? refusal);
             Assert.IsNotNull(second, refusal);
             await using (second)
             {
                 var secondOut = new ShellCapture();
                 second.DataReceived += data => secondOut.Append(data.ToArray());
-                await WriteAsync(second, "echo pid-$$-end\n");
-                string secondPid = await SharedPidAsync(secondOut);
+                await WriteAsync(second, SharedProbe);
+                string secondPid = await EchoedNumberAsync(secondOut, "pid");
+                string secondPort = await EchoedNumberAsync(secondOut, "port");
                 Assert.AreNotEqual(firstPid, secondPid, "two shells");
+                Assert.AreEqual(firstPort, secondPort, "the shared shell runs on the first shell's connection");
                 Assert.IsTrue(second.IsShared);
                 Assert.AreEqual(2, second.SharedCount);
-
-                string log = FixtureHost.ReadLog("modern.log")[logOffset..];
-                int connections = log.Split("Connection from", StringSplitOptions.None).Length - 1;
-                Assert.AreEqual(
-                    0,
-                    connections,
-                    $"the shared shell adds no connection: offset {logOffset}, total {logOffset + log.Length}\n{log}");
             }
         }
         finally
@@ -229,12 +221,22 @@ public sealed partial class LiveTests
         }
     }
 
-    private static async Task<string> SharedPidAsync(ShellCapture output)
+    /// <summary>
+    /// The line both shells run: their pid, and the client port of the
+    /// connection the shell runs on (<c>$SSH_CLIENT</c> is
+    /// <c>&lt;client ip&gt; &lt;client port&gt; &lt;server port&gt;</c>). A shared
+    /// shell runs on the first connection, so it reports the same client port.
+    /// </summary>
+    private const string SharedProbe =
+        "echo pid-$$-end port-$(echo $SSH_CLIENT | cut -d' ' -f2)-end\n";
+
+    private static async Task<string> EchoedNumberAsync(ShellCapture output, string tag)
     {
+        string pattern = System.Text.RegularExpressions.Regex.Escape(tag) + @"-(\d+)-end";
         for (int attempt = 0; attempt < 100; attempt++)
         {
             System.Text.RegularExpressions.Match match =
-                System.Text.RegularExpressions.Regex.Match(output.Text, @"pid-(\d+)-end");
+                System.Text.RegularExpressions.Regex.Match(output.Text, pattern);
             if (match.Success)
             {
                 return match.Groups[1].Value;
@@ -243,7 +245,7 @@ public sealed partial class LiveTests
             await Task.Delay(100);
         }
 
-        throw new AssertFailedException($"no pid in:\n{output.Text}");
+        throw new AssertFailedException($"no {tag} in:\n{output.Text}");
     }
 
     private sealed class ShellCapture

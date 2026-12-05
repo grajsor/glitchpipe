@@ -4358,6 +4358,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _terminalHwnd = _terminalHost?.Handle ?? IntPtr.Zero;
         if (_terminalHost is not null)
         {
+            StartupTrace.Mark("first-terminal");
             _terminalHost.MessageHook += TerminalMessageHook;
         }
 

@@ -45,9 +45,9 @@ public sealed partial class AcceptanceTests
         await page.RunAsync($"mkdir -p '{folder}/sub' && printf a > '{folder}/one.txt' && printf b > '{folder}/two.txt' && printf c > '{folder}/sub/back.txt'");
         try
         {
-            int before = Connections();
+            int before = app.SshConnects(2222);
             await OpenFilesTabAsync(app);
-            Assert.AreEqual(before, Connections(), "the file tab made no second connection");
+            Assert.AreEqual(before, app.SshConnects(2222), "the file tab made no second connection");
 
             app.SetValue("RemotePath", folder);
             app.Get("RemotePath").SetFocus();
@@ -1612,11 +1612,4 @@ public sealed partial class AcceptanceTests
         app.Get(listId).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, name))
         ?? throw new InvalidOperationException($"{listId} has no row {name}");
 
-    /// <summary>The fixture's modern.log counts every connection this fixture has served; sshd keeps it open.</summary>
-    private static int Connections()
-    {
-        using var stream = new FileStream(Out("modern.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd().Split('\n').Count(line => line.Contains("Connection from", StringComparison.Ordinal));
-    }
 }
