@@ -1666,6 +1666,16 @@ internal sealed class AppDriver : IAsyncDisposable
         }
     }
 
+    /// <summary>Where the machine's real pointer is, and the main window's rectangle, in screen pixels.</summary>
+    public string RealPointerReport()
+    {
+        _ = GetWindowRect(new IntPtr(Window.Current.NativeWindowHandle), out WindowRect window);
+        string rect = $"window ({window.Left}, {window.Top}, {window.Right}, {window.Bottom})";
+        return GetCursorPos(out CursorPoint point)
+            ? $"real pointer ({point.X}, {point.Y}), {rect}"
+            : $"real pointer unknown, {rect}";
+    }
+
     public void Close()
     {
         _closing = true;
