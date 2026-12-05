@@ -245,6 +245,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private HwndHost? _terminalHost;
     private IntPtr _terminalHwnd;
     private IDisposable? _scrollChangedSubscription;
+
+    /// <summary>
+    /// True while a queued <see cref="UpdateScrollHelp"/> is waiting to run: a
+    /// burst of scroll changes then queues one update, not one per change, and
+    /// the queued update reads the position that is current when it runs.
+    /// </summary>
+    private bool _scrollHelpQueued;
     private ThreadMessageEventHandler? _mouseFilter;
 
     // Mouse state for the terminal window (UI thread only).
@@ -4321,7 +4328,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             () =>
             {
                 ClearHover();
-                _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, UpdateScrollHelp);
+                if (_scrollHelpQueued)
+                {
+                    // A burst of scroll changes: the queued update reads the
+                    // position that is current when it runs, so only the last
+                    // one of the burst matters.
+                    return;
+                }
+
+                _scrollHelpQueued = true;
+                _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+                {
+                    _scrollHelpQueued = false;
+                    UpdateScrollHelp();
+                });
             });
         string delimiters = AppSettings.Current.WordDelimiters.Contains(' ')
             ? AppSettings.Current.WordDelimiters
