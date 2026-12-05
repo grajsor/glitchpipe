@@ -7263,6 +7263,7 @@ public sealed partial class AcceptanceTests
             first.SetValue("TargetField", Modern);
             first.SelectAuth("password");
             await SetNameTypedAsync(first, "before");
+            string firstForm = FormState(first);
             first.Invoke("SaveSessionButton");
             try
             {
@@ -7273,7 +7274,7 @@ public sealed partial class AcceptanceTests
             }
             catch (TimeoutException exception)
             {
-                throw new AssertFailedException(SaveState(first, exception));
+                throw new AssertFailedException(SaveState(first, exception, firstForm));
             }
             Assert.IsFalse(first.Text("StatusLine").StartsWith("connect", StringComparison.Ordinal), "Save does not connect");
             // The pending form's status line is gone once Save closes it: a tab
@@ -7300,6 +7301,7 @@ public sealed partial class AcceptanceTests
         await SetNameTypedAsync(app, "new");
         app.SetValue("FormFolder", "home");
         Assert.AreEqual("home", app.Value("FormFolder"), "the form has the folder");
+        string newForm = FormState(app);
         app.Invoke("SaveSessionButton");
         try
         {
@@ -7307,7 +7309,7 @@ public sealed partial class AcceptanceTests
         }
         catch (TimeoutException exception)
         {
-            throw new AssertFailedException(SaveState(app, exception));
+            throw new AssertFailedException(SaveState(app, exception, newForm));
         }
         Assert.AreEqual("b,a,new", SavedNames(app), "the saved order");
         await app.ShowDrawerAsync();
@@ -7324,25 +7326,41 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Value("FormName") == name, Short, "the typed name");
     }
 
-    /// <summary>A save wait's timeout, plus what the form and the file showed when it ran out.</summary>
-    private static string SaveState(AppDriver app, TimeoutException exception)
+    /// <summary>A save wait's timeout, plus the form before Save and as it is when the wait runs out.</summary>
+    private static string SaveState(AppDriver app, TimeoutException exception, string beforeSave)
     {
-        string name;
-        try
-        {
-            name = app.Value("FormName");
-        }
-        catch (InvalidOperationException)
-        {
-            name = "(the form is closed)";
-        }
-
         string saved = File.Exists(app.SessionsPath) ? SavedNames(app) : "none";
         return $"{exception.Message}{Environment.NewLine}" +
-            $"FormName: '{name}'{Environment.NewLine}" +
-            $"MessageLine: '{app.Text("MessageLine")}'{Environment.NewLine}" +
-            $"StatusLine: '{app.Text("StatusLine")}'{Environment.NewLine}" +
+            $"before Save:{Environment.NewLine}{beforeSave}{Environment.NewLine}" +
+            $"at the timeout:{Environment.NewLine}{FormState(app)}{Environment.NewLine}" +
             $"saved sessions: {saved}";
+    }
+
+    /// <summary>The save dialog's shown state, as a save wait's failure message reports it.</summary>
+    private static string FormState(AppDriver app) =>
+        $"FormName: '{FieldValue(app, "FormName")}'{Environment.NewLine}" +
+        $"MessageLine: '{app.Text("MessageLine")}'{Environment.NewLine}" +
+        $"StatusLine: '{app.Text("StatusLine")}'";
+
+    /// <summary>An element's value when it is in the tree, without the dialog guard <see cref="AppDriver.Get"/> applies.</summary>
+    private static string FieldValue(AppDriver app, string automationId)
+    {
+        try
+        {
+            AutomationElement? element = app.Find(automationId);
+            if (element is null)
+            {
+                return "(not shown)";
+            }
+
+            return element.TryGetCurrentPattern(ValuePattern.Pattern, out object? pattern)
+                ? ((ValuePattern)pattern).Current.Value
+                : element.Current.Name;
+        }
+        catch (ElementNotAvailableException)
+        {
+            return "(not available)";
+        }
     }
 
     [TestMethod]
