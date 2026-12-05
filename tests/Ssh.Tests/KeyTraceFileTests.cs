@@ -28,8 +28,8 @@ public sealed class KeyTraceFileTests
     /// <summary>
     /// Four threads appending at once must not lose each other's lines: the key
     /// trace has one writer with one lock, not one <c>File.AppendAllText</c> per
-    /// caller (nightly 258: a <c>ui-load</c> tick on the timer thread made the
-    /// driver's <c>chord-marker</c> line vanish).
+    /// caller (found in the ui-load vet: a <c>ui-load</c> tick on the timer thread
+    /// could make the driver's <c>chord-marker</c> line vanish).
     /// </summary>
     [TestMethod]
     public void Writers_on_four_threads_lose_no_line()

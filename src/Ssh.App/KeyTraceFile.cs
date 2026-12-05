@@ -6,7 +6,7 @@ namespace Ssh.App;
 /// The one writer of the <c>SSH_KEY_TRACE</c> file: the UI thread's key, focus
 /// and stall lines and the <c>ui-load</c> timer's line all go through it, so one
 /// thread's write cannot make another thread's line vanish with a sharing
-/// violation (nightly 258). A trace that cannot be written is dropped, as every
+/// violation (found in the ui-load vet). A trace that cannot be written is dropped, as every
 /// writer did on its own before.
 /// </summary>
 public static class KeyTraceFile
