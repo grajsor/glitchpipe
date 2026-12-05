@@ -1130,14 +1130,16 @@ public sealed partial class AcceptanceTests
             Point toExplorerOverRemote = new(remotePane.Left + 250, remotePane.Top + 200);
             _ = SetWindowPos(explorerHandle, HwndTopmost, (int)localPane.Left, (int)localPane.Top, 500, 400, SwpNoActivate);
 
-            SelectRow(app, "RemoteFiles", "one.txt");
+            // pack first: Explorer lists what arrives in this order, and a later drop
+            // lands on the second row, which must not be the folder.
+            SelectRow(app, "RemoteFiles", "pack/");
             RealInput.BringToForeground(window);
-            await RealInput.ClickAsync(Row(app, "RemoteFiles", "pack/"), window, ctrl: true);
+            await RealInput.ClickAsync(Row(app, "RemoteFiles", "one.txt"), window, ctrl: true);
             await AppDriver.WaitAsync(() => SelectedCount(app, "RemoteFiles") == 2, Short, "two server rows are marked");
             await WaitExplorerAtAsync(explorerHandle, toExplorerOverLocal);
             RealInput.BringToForeground(window);
             await RealInput.DragAsync(
-                Row(app, "RemoteFiles", "one.txt"),
+                Row(app, "RemoteFiles", "pack/"),
                 toExplorerOverLocal,
                 window,
                 afterDrop: () => AppDriver.WaitAsync(
