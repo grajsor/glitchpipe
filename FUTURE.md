@@ -88,22 +88,18 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   copy of PowerShell's. Give it a look of its own: the icon, the taskbar and
   jump list, and anywhere else it shows. Raised by the user on 2026-12-05.
 
-- **Tab pills show the name, not `user@`.** A pill drops the `username@`
-  prefix: it shows the session's display name, or the host name when the
-  session has none. Raised by the user on 2026-12-05.
-
-- **Check that the port answers before asking for a password.** Opening a
-  session from the session manager with no key file or user saved asks for the
-  password first, so the user may type it for a host whose port is not even
-  answering. Make a cheap, quick check first (a TCP connect to the host and
-  port, with a short timeout); when it fails, show "connection refused" (or
-  that the host does not answer) at once instead of the prompt. To settle when
-  picked up: the timeout, and how it works through a jump host or a proxy,
-  where the first hop is what can be checked. Raised by the user on 2026-12-05.
-
 ## Questions
 
 ## Done
+
+- **A typed tab is titled by its host, not `user@host`** (pill-names-port-check,
+  merged in `3dbba07`, 2026-12-05). A saved session already showed its name in
+  the default `name` mode; `user@` showed because the setting was `userAtName`.
+
+- **A session that asks for its user name checks the port first**
+  (pill-names-port-check, merged in `3dbba07`, 2026-12-05): a 3 s TCP connect,
+  direct connections only. The password needed no check: it is asked after the
+  server answers.
 
 - **A thinner border around the app** (file-browser-look, merged in `0eceb4d`,
   2026-12-04).
