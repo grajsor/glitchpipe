@@ -354,6 +354,11 @@ assertions fail; see [Machines](#machines). A disconnected one fails the
 native-dialog tests. Tests only see public types: there is no
 `InternalsVisibleTo`, so a type a test needs is public.
 
+A posted hover only holds while the real pointer is off the app window: opening
+the tip's popup makes Windows post a `WM_MOUSEMOVE` at the real pointer, which
+lands on another cell and clears it. The hover tests therefore move the window
+(never the pointer) with `MoveOffRealPointer`.
+
 An acceptance test starts with the fixture's host keys trusted for ports
 2222-2225 (`AcceptanceTests.StartAsync` writes them into the test's
 `known_hosts` when the test has not written its own), so the host-key question
