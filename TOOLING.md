@@ -247,7 +247,8 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   restored and run. Nightly, focus and development builds are precompiled;
   release builds (`-Version`, and so every tag the gate builds) are plain,
   because a user starts the app once per session while the tests launch it
-  249 times a night.
+  249 times a night. The figures above describe those precompiled builds: a
+  release build trades the 127 ms for the 13.8 MB.
 - `IncludeAllContentForSelfExtract` is required on .NET 11 WPF single-file: the
   C++/CLI `DirectWriteForwarder.dll` does not load from inside the bundle
   (upstream [dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842), open,
