@@ -63,7 +63,9 @@ internal static class DispatcherStallTrace
             }
 
             // The priority it started at: a changed priority does not move the
-            // posted time, and the line shows where it ran.
+            // posted time, so the line shows where it ran and the wait still
+            // counts from the post (a raised operation's wait includes the
+            // time it spent at the raised priority).
             Append(path, args.Operation.Priority, waited, entry.From);
         };
 

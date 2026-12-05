@@ -564,7 +564,10 @@ since the last check. It also carries the stall trace: `stall priority=… waite
 one line for each operation the app queued at `Input` priority or lower that
 waited 200 ms or more before it started, with the `Ssh.App` frame that posted
 it (`MainWindow.ShowCurrentQuestion`, or `(framework)` when none is), so a slow
-run can say how much of its time goes to stalled UI work and where.
+run can say how much of its time goes to stalled UI work and where. `priority=`
+is the one it started at and `waited=` counts from the post, so an operation
+whose priority was raised after posting shows the raised one and its wait
+includes the raised time.
 `SSH_KEY_TRACE_DIR=<dir>` keeps each app's trace as `<test>-<n>.txt`
 there instead of the test folder, so a failed gate keeps it; the driver sets it
 only when the test process has it.
