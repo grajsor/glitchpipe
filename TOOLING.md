@@ -567,7 +567,11 @@ it (`MainWindow.ShowCurrentQuestion`, or `(framework)` when none is), so a slow
 run can say how much of its time goes to stalled UI work and where. `priority=`
 is the one it started at and `waited=` counts from the post, so an operation
 whose priority was raised after posting shows the raised one and its wait
-includes the raised time.
+includes the raised time. It also carries `ui-load`, once a second while the
+trace is on: `ui-load uia-calls=<n> uia-ms=<ms> ui-ms=<ms>` is the UI Automation
+calls answered on the UI thread in that second (how many and how long), and the
+time spent in top-level dispatcher operations; raw window messages (input,
+paint) are not counted, and a second with nothing to report writes no line.
 `SSH_KEY_TRACE_DIR=<dir>` keeps each app's trace as `<test>-<n>.txt`
 there instead of the test folder, so a failed gate keeps it; the driver sets it
 only when the test process has it.
@@ -608,7 +612,7 @@ code can already read or replace those files.
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
 | `SSH_PRESS_TRACE=<file>` | appends every mouse message the terminal filter sees (message, window class and parent chain, times, extra info, whether the app's own `PostPick` claimed it), every mouse-up decision, every completed copy, and each overlay's open and window-press decision |
 | `SSH_CLIPBOARD_TRACE=<file>` | appends every clipboard write's length and reason (never the text) |
-| `SSH_KEY_TRACE=<file>` | appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, each terminal/WPF key or char decision with `ScrolledBack` before and after, and the focus trace (`focus queue`, `focus question-callback`, `focus still-queued`, `focus question-open`, `focus question`, `focus question-idle`, `focus terminal`), and each operation queued at `Input` or lower that waited 200 ms or more (`stall priority=… waited=… from=…`); the key and focus lines also carry the queue's `input=0x…` |
+| `SSH_KEY_TRACE=<file>` | appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, each terminal/WPF key or char decision with `ScrolledBack` before and after, and the focus trace (`focus queue`, `focus question-callback`, `focus still-queued`, `focus question-open`, `focus question`, `focus question-idle`, `focus terminal`), and each operation queued at `Input` or lower that waited 200 ms or more (`stall priority=… waited=… from=…`); the key and focus lines also carry the queue's `input=0x…`; `ui-load uia-calls=… uia-ms=… ui-ms=…` once a second |
 | `SSH_KEY_TRACE_DIR=<dir>` | when the test process has it, every app's key trace is `<dir>\<test>-<n>.txt` instead of the test folder, so it survives the test |
 | `SSH_DRAG_TRACE=<file>` | appends every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 
