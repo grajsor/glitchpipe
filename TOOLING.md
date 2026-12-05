@@ -637,8 +637,8 @@ so only the nightly runs them, or a run told to explicitly: `build.ps1
 `build.ps1` forgets `SSH_WINRDP_HOST` for its run, so no filter (however
 broad) reaches them; they skip. The scheduled gate resolves to mode `nightly`
 (`ci/runner/gate.sh`), which `ci/vm-gate.ps1` turns into `build.ps1
--Acceptance -Full -WindowsRdp`; a dispatched or tag gate (mode `full`) leaves
-them out. To run them on purpose elsewhere: `-WindowsRdp` with the host named,
+-Acceptance -Full -WindowsRdp`; a gate run by hand with mode `nightly` does
+the same. A tag gate or a by-hand gate with mode `full` leaves them out. To run them on purpose elsewhere: `-WindowsRdp` with the host named,
 or the `dotnet test` command above.
 
 **In the nightly.** `build.ps1 -Acceptance -Full -WindowsRdp` runs the set as
@@ -783,7 +783,7 @@ in both.
 |---|---|---|
 | nightly, 01:00 UTC | every test on `master` (`-Acceptance -Full -WindowsRdp`); skipped when `master` is the commit the last green nightly gated | never |
 | a pushed tag `YYMMDD.N` (`261201.2`) | that tag, stamped with its version: the **release set only** | **yes, when green**: the same run creates the release |
-| by hand: Actions → gate → Run workflow | the `ref` given (branch, tag or commit), `mode` `full` or `build-only` (`.\build.ps1 -NoTest`, under a minute, for checking the pipeline) | only with **publish** ticked and a `YYMMDD.N` tag as the ref; with `mode` `build-only` it is an **untested release** |
+| by hand: Actions → gate → Run workflow | the `ref` given (branch, tag or commit), `mode` `full` (every test; the release set on a `YYMMDD.N` tag), `nightly` (what the nightly runs: every test plus the Windows RDP tests; when it is green on `master`, the scheduled nightly skips that commit) or `build-only` (`.\build.ps1 -NoTest`, under a minute, for checking the pipeline) | only with **publish** ticked and a `YYMMDD.N` tag as the ref; with `mode` `build-only` it is an **untested release** |
 
 There is no `pull_request` trigger, and there must never be one: the
 repository is public, and the runner reaches the VM and the fixture.

@@ -14,9 +14,9 @@ on:
         type: string
         default: master
       mode:
-        description: 'full = the release tests (Release) on a YYMMDD.N tag, everything otherwise; build-only = .\build.ps1 -NoTest'
+        description: 'full = the release tests (Release) on a YYMMDD.N tag, everything otherwise; nightly = everything plus the Windows RDP tests, as the scheduled nightly; build-only = .\build.ps1 -NoTest'
         type: choice
-        options: [full, build-only]
+        options: [full, nightly, build-only]
         default: full
       publish:
         description: 'Publish a release when green (the ref must be a YYMMDD.N tag; with build-only it is an untested release)'
@@ -131,7 +131,9 @@ jobs:
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
 
       - name: Remember the gated nightly
-        if: success() && github.event_name == 'schedule' && steps.plan.outputs.skip != 'true'
+        # A nightly started by hand on master counts too: the scheduled one
+        # then skips that commit.
+        if: success() && steps.plan.outputs.skip != 'true' && (github.event_name == 'schedule' || (steps.plan.outputs.mode == 'nightly' && steps.plan.outputs.ref == 'master'))
         run: /usr/local/lib/shh-ci/gate.sh nightly-done
         env:
           ID: ${{ steps.plan.outputs.id }}
