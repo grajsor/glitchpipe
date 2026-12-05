@@ -21,6 +21,11 @@ public static class KeyTraceFile
     /// <summary>Appends one line; an unwritable trace drops it and the app goes on.</summary>
     public static void Append(string path, string line)
     {
+        // A caller's bug fails loudly here, outside the lock, not as an
+        // ArgumentNullException thrown by File.AppendAllText inside it.
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(line);
+
         lock (WriteLock)
         {
             try
