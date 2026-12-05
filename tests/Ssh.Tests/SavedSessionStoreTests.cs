@@ -9,7 +9,7 @@ namespace Ssh.Tests;
 public sealed class SavedSessionStoreTests
 {
     private static readonly string[] SessionProperties =
-        ["name", "folder", "host", "port", "user", "auth", "keyPath", "terminal", "startup", "askUser", "font", "fontSize", "keepAlive", "compression", "environment", "forwards", "proxy", "jump", "forwardAgent", "x11", "delegateKerberos", "protocol"];
+        ["name", "folder", "host", "port", "user", "auth", "keyPath", "terminal", "startup", "askUser", "font", "fontSize", "keepAlive", "compression", "environment", "forwards", "proxy", "jump", "wakeMac", "wakeWait", "forwardAgent", "x11", "delegateKerberos", "protocol"];
 
     [TestMethod]
     public void Startup_is_saved_and_missing_means_false()
@@ -63,7 +63,9 @@ public sealed class SavedSessionStoreTests
         string user = "bmr",
         SavedSessionAuth auth = SavedSessionAuth.Key,
         string keyPath = "~/.ssh/id_ed25519",
-        string terminal = TerminalTypes.Default) => new()
+        string terminal = TerminalTypes.Default,
+        string wakeMac = "",
+        int? wakeWait = null) => new()
     {
         Name = name,
         Folder = folder,
@@ -73,6 +75,8 @@ public sealed class SavedSessionStoreTests
         Auth = auth,
         KeyPath = keyPath,
         Terminal = terminal,
+        WakeMac = wakeMac,
+        WakeWait = wakeWait,
     };
 
     private void Write(string json) => File.WriteAllText(_path, json);
@@ -427,7 +431,9 @@ public sealed class SavedSessionStoreTests
                 user: "root",
                 auth: SavedSessionAuth.Password,
                 keyPath: "",
-                terminal: TerminalTypes.Xterm),
+                terminal: TerminalTypes.Xterm,
+                wakeMac: "9c:6b:00:86:08:9e",
+                wakeWait: 30),
         ];
 
         store.Save(sessions);

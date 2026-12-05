@@ -142,6 +142,14 @@
                         <ComboBoxItem Content="zlib" />
                     </ComboBox>
                 </DockPanel>
+                <DockPanel Style="{StaticResource FormRow}">
+                    <TextBlock Text="wake program" Style="{StaticResource FormLabel}" />
+                    <TextBox x:Name="WakeProgramField"
+                             Width="{StaticResource FormValueWidth}"
+                             ToolTip="a program that wakes a host (gowake); it gets -mac, -check-host, -check-port and -skip-check. Empty sends the packet on this network"
+                             automation:AutomationProperties.Name="Wake program"
+                             automation:AutomationProperties.AutomationId="WakeProgramField" />
+                </DockPanel>
 
                 <!-- PLAN.md 6: copy and paste, as SecureCRT. -->
                 <TextBlock Text="COPY AND PASTE" Style="{StaticResource SectionHeading}" />

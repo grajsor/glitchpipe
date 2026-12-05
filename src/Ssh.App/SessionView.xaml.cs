@@ -1683,6 +1683,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ProxyField.Text = session.Proxy;
         ProxyPasswordField.Clear();
         ShowJumpChoices(session.Name, session.Jump);
+        WakeMacField.Text = session.WakeMac;
+        WakeWaitField.Text = session.WakeWait?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
         ForwardAgentCheck.IsChecked = session.ForwardAgent;
         AgentAllKeysCheck.IsChecked = session.ForwardAllAgentKeys;
         UpdateAgentForwardingState();
@@ -1691,7 +1693,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ShowAdvanced(session.Protocol == SessionProtocol.Rdp ||
             session.DelegateKerberos || session.KeepAlive is not null || session.Compression is not null || session.Environment.Length > 0 ||
             session.Forwards.Length > 0 || session.Proxy.Length > 0 || session.Jump.Length > 0 || session.ForwardAgent ||
-            session.X11.Length > 0);
+            session.X11.Length > 0 || session.WakeMac.Length > 0 || session.WakeWait is not null);
         StartupCheck.IsChecked = session.Startup;
         _passwordStateTarget = CredentialTargetOf(session);
         UpdatePasswordState(session);
@@ -1838,6 +1840,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             Forwards = rdp ? string.Empty : FormForwardsText,
             Proxy = rdp ? string.Empty : ProxyField.Text,
             Jump = FormJump(),
+            WakeMac = WakeMacField.Text.Trim(),
+            WakeWait = FormWakeWait(),
             ForwardAgent = !rdp && ForwardAgentCheck.IsChecked == true,
             ForwardAllAgentKeys = !rdp && ForwardAgentCheck.IsChecked == true && AgentAllKeysCheck.IsChecked == true,
             X11 = rdp ? string.Empty : X11Field.Text,
@@ -1862,6 +1866,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) ? seconds : -1;
 
     private bool? FormCompression() => CompressionCombo.SelectedIndex switch { 1 => true, 2 => false, _ => null };
+
+    /// <summary>Empty is null (the default); anything not a number is -1, which validation refuses.</summary>
+    private int? FormWakeWait() =>
+        WakeWaitField.Text.Trim() is not { Length: > 0 } text ? null :
+        int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) ? seconds : -1;
+
+    /// <summary>Fills the wake MAC from Windows' ARP table while the host is awake (PLAN.md 3.14).</summary>
+    private async void WakeLookupButton_Click(object sender, RoutedEventArgs e)
+    {
+        SplitTargetField();
+        string host = TargetField.Text.Trim();
+        if (host.Length == 0)
+        {
+            ShowMessage("wake MAC needs a host to look up", "Bad");
+            return;
+        }
+
+        string? mac = await Task.Run(() => Wake.MacFromArp(host));
+        if (mac is null)
+        {
+            ShowMessage("not in the ARP table; connect once while it is awake", "Warn");
+            return;
+        }
+
+        WakeMacField.Text = mac;
+    }
 
     private const string NoJump = "none";
 

@@ -566,11 +566,12 @@ public sealed class LayoutTests
             app,
             "SettingsDialog",
             "InterfaceFontCombo", "TerminalFontCombo", "TabTitleCombo", "TabFontCombo", "KeepAliveDefaultField",
-            "CompressionDefaultCombo", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
+            "CompressionDefaultCombo", "WakeProgramField", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
             "EditMultiLinePasteCheck", "ScrollbackLinesField", "ScrollToBottomOnInputCheck", "AgentForwardingCheck");
         AssertSameWidth(app, Name, "InterfaceFontCombo");
         AssertSameWidth(app, Choice, "TabTitleCombo", "TabFontWidthCombo", "CompressionDefaultCombo");
         AssertSameWidth(app, Number, "TerminalFontSizeField", "KeepAliveDefaultField", "ClickDriftField", "ScrollbackLinesField");
+        AssertSameWidth(app, ValueColumn, "WakeProgramField");
 
         double scale = Scale(app);
         double right = DialogValueEdgeX(app, "SettingsDialog") + (ValueColumn * scale);
@@ -916,11 +917,12 @@ public sealed class LayoutTests
             app,
             "ProtocolCombo", "TargetField", "UserField", "AuthCombo", "PasswordField",
             "TerminalCombo", "FontCombo", "FormName", "FormFolder", "StartupCheck", "JumpCombo",
+            "WakeMacField", "WakeWaitField",
             "KeepAliveField", "CompressionCombo", "ProxyField", "ProxyPasswordField", "FormForwardsList",
             "EditForwardsButton", "ForwardsExposure", "X11Field", "EnvironmentField");
         AssertSameWidth(app, Choice, "ProtocolCombo", "UserField", "UserModeCombo", "AuthCombo", "TerminalCombo", "FormFolder", "CompressionCombo");
         AssertSameWidth(app, Name, "PasswordField", "ProxyPasswordField", "FormName", "ProxyField", "JumpCombo", "EnvironmentField");
-        AssertSameWidth(app, Number, "PortField", "FontSizeField", "KeepAliveField");
+        AssertSameWidth(app, Number, "PortField", "FontSizeField", "KeepAliveField", "WakeWaitField");
         AssertSameWidth(app, ValueColumn, "FormForwardsList");
 
         double right = Bounds(app, "UserModeCombo").Right;
@@ -931,6 +933,7 @@ public sealed class LayoutTests
         app.SelectAuth("key");
         await AppDriver.WaitAsync(() => app.Find("BrowseKeyButton") is not null, Short, "the key row");
         Assert.AreEqual(right, Bounds(app, "BrowseKeyButton").Right, 1, "key and Browse… end at the value column's edge");
+        Assert.AreEqual(right, Bounds(app, "WakeLookupButton").Right, 1, "wake MAC and Look up end at the value column's edge");
 
         AssertLabelsNotClipped(app, "Cascadia Mono");
 
@@ -1085,6 +1088,7 @@ public sealed class LayoutTests
 
         string[] boxes = ["RdpClipboardCheck", "RdpDrivesCheck", "RdpPrintersCheck", "RdpSmartCardsCheck"];
         AssertStartsAtValueEdge(app, boxes);
+        Assert.IsTrue(app.IsShown("WakeMacField"), "the wake MAC is there for rdp too");
         double row = (Bounds(app, "UserModeCombo").Top - Bounds(app, "UserField").Top) / Scale(app);
         for (int i = 1; i < boxes.Length; i++)
         {
