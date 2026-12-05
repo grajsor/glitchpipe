@@ -2644,6 +2644,87 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         bool jumpTypedPassphrase = false;
         FocusTerminal();
 
+        async Task<bool> ConnectFailedAsync(SshConnectException ex, Session? session)
+        {
+            if (session is not null)
+            {
+                await session.DisposeAsync();
+            }
+            SetConnecting(false);
+            StopBusy();
+            _rdpPendingSave = null;
+            if (retrying)
+            {
+                _retryFailure = ex;
+                return false;
+            }
+
+            if (ex.Cancelled)
+            {
+                ShowEnded("login cancelled", "failed", BadBrush);
+                return false;
+            }
+
+            if (!_connectFromForm &&
+                (auth.Kind == AuthKind.Password || passwordAsked || jump is not null) &&
+                ex.Message.Contains("authentication failed", StringComparison.Ordinal) &&
+                !ex.Message.Contains("no answer within", StringComparison.Ordinal))
+            {
+                // Three refused passwords (or the server's own limit) end the
+                // tab, including a refused key's password fallback and a jump
+                // host's refused login. A question that timed out keeps its own
+                // message on the status line.
+                ShowEnded("login failed", "failed", BadBrush);
+                return false;
+            }
+
+            // The connect screen comes back first: the field asked for must be
+            // shown before it can take the focus.
+            ShowConnectScreen();
+            if (!IsFormShown)
+            {
+                // No dialog was open: the tab ends with the reason on the status line.
+                EndWithoutDialog(ex.Message);
+                return false;
+            }
+
+            if (auth.Kind == AuthKind.Key && ex.PasswordAllowed)
+            {
+                // Like ssh(1): the key was refused, so ask for the password in place.
+                AuthCombo.SelectedIndex = 1;
+                SetBadge("failed", BadBrush);
+                ShowMessage($"{ex.Message} · enter the password", "Warn");
+                SetStatus("not connected", DimBrush);
+                AskIn(PasswordField);
+            }
+            else if (auth.Kind == AuthKind.Key && ex.KeyPath is { Length: > 0 } barKey)
+            {
+                _keyPath = barKey;
+                EnterPassphraseMode();
+                ShowMessage(ex.Message, "Warn");
+                SetBadge("failed", BadBrush);
+            }
+            else
+            {
+                SetBadge("failed", BadBrush);
+                ShowMessage(
+                    _usedSavedPassword && ex.Message == "authentication failed: the server refused the password"
+                        ? "authentication failed: the server refused the saved password"
+                        : ex.Message,
+                    "Bad");
+                // A refused password or a wrong passphrase is typed again right away.
+                if (_passphraseMode || auth.Kind == AuthKind.Password)
+                {
+                    AskIn(PasswordField);
+                }
+
+                SetStatus("not connected", DimBrush);
+            }
+
+            AfterFailure();
+            return false;
+        }
+
         if (askProxyInTerminal)
         {
             proxyPassword = await Task.Run(
@@ -2654,6 +2735,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
 
             typedProxyPassword = true;
+        }
+
+        // The only question asked before the connection opens is the user
+        // name; a plain TCP connect first settles whether the port answers.
+        if (!_connectFromForm && loginUser.Length == 0 && jump is null && proxy is null)
+        {
+            var (_, probeHost, probePort) = Session.ParseTarget("probe" + target);
+            string? unreachable = await Session.ProbeAsync(probeHost, probePort, TimeSpan.FromSeconds(3), cancellationToken);
+            if (unreachable is not null)
+            {
+                return await ConnectFailedAsync(new SshConnectException(unreachable) { Retryable = true }, null);
+            }
         }
 
         if (!_connectFromForm && loginUser.Length == 0)
@@ -2872,80 +2965,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (SshConnectException ex)
         {
-            await session.DisposeAsync();
-            SetConnecting(false);
-            StopBusy();
-            _rdpPendingSave = null;
-            if (retrying)
-            {
-                _retryFailure = ex;
-                return false;
-            }
-
-            if (ex.Cancelled)
-            {
-                ShowEnded("login cancelled", "failed", BadBrush);
-                return false;
-            }
-
-            if (!_connectFromForm &&
-                (auth.Kind == AuthKind.Password || passwordAsked || jump is not null) &&
-                ex.Message.Contains("authentication failed", StringComparison.Ordinal) &&
-                !ex.Message.Contains("no answer within", StringComparison.Ordinal))
-            {
-                // Three refused passwords (or the server's own limit) end the
-                // tab, including a refused key's password fallback and a jump
-                // host's refused login. A question that timed out keeps its own
-                // message on the status line.
-                ShowEnded("login failed", "failed", BadBrush);
-                return false;
-            }
-
-            // The connect screen comes back first: the field asked for must be
-            // shown before it can take the focus.
-            ShowConnectScreen();
-            if (!IsFormShown)
-            {
-                // No dialog was open: the tab ends with the reason on the status line.
-                EndWithoutDialog(ex.Message);
-                return false;
-            }
-
-            if (auth.Kind == AuthKind.Key && ex.PasswordAllowed)
-            {
-                // Like ssh(1): the key was refused, so ask for the password in place.
-                AuthCombo.SelectedIndex = 1;
-                SetBadge("failed", BadBrush);
-                ShowMessage($"{ex.Message} · enter the password", "Warn");
-                SetStatus("not connected", DimBrush);
-                AskIn(PasswordField);
-            }
-            else if (auth.Kind == AuthKind.Key && ex.KeyPath is { Length: > 0 } barKey)
-            {
-                _keyPath = barKey;
-                EnterPassphraseMode();
-                ShowMessage(ex.Message, "Warn");
-                SetBadge("failed", BadBrush);
-            }
-            else
-            {
-                SetBadge("failed", BadBrush);
-                ShowMessage(
-                    _usedSavedPassword && ex.Message == "authentication failed: the server refused the password"
-                        ? "authentication failed: the server refused the saved password"
-                        : ex.Message,
-                    "Bad");
-                // A refused password or a wrong passphrase is typed again right away.
-                if (_passphraseMode || auth.Kind == AuthKind.Password)
-                {
-                    AskIn(PasswordField);
-                }
-
-                SetStatus("not connected", DimBrush);
-            }
-
-            AfterFailure();
-            return false;
+            return await ConnectFailedAsync(ex, session);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException)
         {

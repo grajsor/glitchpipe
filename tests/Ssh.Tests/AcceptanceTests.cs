@@ -4369,6 +4369,7 @@ public sealed partial class AcceptanceTests
             sessions = new object[]
             {
                 new { name = "nouser", folder = "", host = FixtureHost.Address, port = 2222, user = "", askUser = true, auth = "password", keyPath = "", terminal = "xterm-256color" },
+                new { name = "nouser-closed", folder = "", host = FixtureHost.Address, port = 2226, user = "", askUser = true, auth = "password", keyPath = "", terminal = "xterm-256color" },
                 new { name = "pw", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
             },
         }));
@@ -4428,6 +4429,13 @@ public sealed partial class AcceptanceTests
         await term.TypeAsync(Password);
         await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the user name and password connect");
+
+        // A port that does not answer ends the tab at once, before the question.
+        await app.OpenSavedAsync("nouser-closed");
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the closed port ends the tab");
+        StringAssert.Contains(app.Text("StatusLine"), $"connection refused by [{FixtureHost.Address}]:2226", "the port check's message");
+        Term closed = await app.ActiveTerminalAsync();
+        Assert.IsFalse(closed.Text().Contains("Username:", StringComparison.Ordinal), "no user name is asked for a port that does not answer");
     }
 
     [TestMethod]

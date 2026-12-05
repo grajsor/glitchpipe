@@ -104,7 +104,11 @@ The form's authentication `method` is one of:
   for <host>.`, then `Username: <user>` (printed) and `Password: ` (hidden).
   With no user known, `Username: ` (echoed) is asked before the connection
   opens, and the status line says `connecting to <host>[:port]` with no bare
-  `@`. A saved password prints the three lines filled in (`Password: ` then
+  `@`; but first the host's port is tried with a plain TCP connect (3 s), and
+  when it does not answer the tab ends at once with the connect's own message
+  (`connection refused by …`, `timed out connecting to …`) and nothing is
+  asked. Not through a jump host or a proxy. A saved password prints the three
+  lines filled in (`Password: ` then
   a newline, nothing shown) and the login goes on without waiting. A refused
   password prints `Access denied` then `Password: ` again, up to three in
   total or the server's own limit; then the tab ends
