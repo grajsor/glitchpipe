@@ -98,10 +98,9 @@ try {
     $vbsCheck = Join-Path $repo 'ci\assert-no-vbs.ps1'
     if (Test-Path $vbsCheck) { & $vbsCheck }
 
-    # Every build of the exe unpacks itself (about 176 MB, 212 MB with
-    # ReadyToRun, which only nightly and development builds use) into %TEMP%
-    # on its first start and never deletes it: 119 copies filled the VM's disk
-    # on 2026-12-03.
+    # Every build of the exe unpacks itself (about 176 MB) into %TEMP% on its
+    # first start and never deletes it: 119 copies filled the VM's disk on
+    # 2026-12-03.
     Remove-Item (Join-Path $env:TEMP '.net\Ssh.App') -Recurse -Force -ErrorAction SilentlyContinue
 
     $global:LASTEXITCODE = 0

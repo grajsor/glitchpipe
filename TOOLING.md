@@ -225,51 +225,35 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
 ```powershell
 dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
-  -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=true `
+  -p:EnableCompressionInSingleFile=true `
   "-p:BuildTime=$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" `
   -p:DebugType=None -p:DebugSymbols=false -o artifacts\publish
 
 icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 ```
 
-`build.ps1` passes `-p:PublishReadyToRun=true` only when no `-Version` is given.
-
 - `BuildTime` is the publish's UTC time; the About box shows it as local time
   (`AppVersion.BuildTime`).
-- `PublishReadyToRun` precompiles the app's own managed assemblies (and the
-  patched `SSH.NET.dll`) to native code, so they are not JIT-compiled while the
-  app starts: a warm launch reaches `window-shown` 127 ms sooner (582 ms against
-  709 ms, five-launch medians on this box, 2026-12-05). It costs about 13.8 MB
-  (13.2 MiB) in the exe (82.4 → 96.2 MB; 78.6 → 91.7 MiB) and makes the first start of a build
-  slower, because the bigger bundle is extracted (`window-shown` 1 919 ms cold
-  against 1 399 ms), and the first publish after adding the flag costs about
-  half a minute more (37–46 s against 7 s), because the crossgen compiler is
-  restored and run. Nightly, focus and development builds are precompiled;
-  release builds (`-Version`, and so every tag the gate builds) are plain,
-  because a user starts the app once per session while the tests launch it
-  249 times a night. The figures above describe those precompiled builds: a
-  release build trades the 127 ms for the 13.8 MB.
+- **Not precompiled (ReadyToRun), measured 2026-12-05:** rejected. On the build
+  VM's nightly gate a precompiled build reached `first-idle` 47–148 ms sooner a
+  launch (12–37 s a night), but its publish took about 130 s longer on every
+  gate, so the gate was slower, and the exe was 13.2 MiB bigger (91.7 against
+  78.6 MiB). Don't add it back without a VM nightly that shows a net gain.
 - `IncludeAllContentForSelfExtract` is required on .NET 11 WPF single-file: the
   C++/CLI `DirectWriteForwarder.dll` does not load from inside the bundle
   (upstream [dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842), open,
   Priority:1, not fixed as of 2026-11-25). It also carries the terminal's native
   `Microsoft.Terminal.Control.dll`. The whole bundle is extracted to
-  `%TEMP%\.net\Ssh.App\<hash>` on the first start of a build, about 176 MB each
-  (212 MB with ReadyToRun), and .NET never deletes old ones. Each start of the app deletes the copies no
+  `%TEMP%\.net\Ssh.App\<hash>` on the first start of a build, about 176 MB each,
+  and .NET never deletes old ones. Each start of the app deletes the copies no
   one has started for a day (`UnpackedCopies`), and on the build VM each gate and
   focus run clears the folder first (`ci\vm-gate.ps1`, `ci\vm-focus.ps1`). The SDK warns
   (`NETSDK1244`); that is expected. If the bug is fixed in a runtime pack
   update, drop the property and republish, keeping in mind that the cheap
   manifest fix would leave two or three DLLs beside the exe.
-- The folder then holds exactly one file, `Ssh.App.exe`: 96,195,016 bytes
-  (91.7 MiB) for a precompiled build, 82,373,091 bytes (78.6 MiB) for a release
-  build (`-Version`), both measured 2026-12-05, compressed; 178.4 MiB without
-  compression, measured before ReadyToRun.
-- **Single-file compression, measured 2026-11-29:** kept. With ReadyToRun
-  (2026-12-05) the bundle extracts 471 files (211,662,520 bytes), of which
-  `Ssh.App.r2r.dll` is 116,338,688 — the app's and SSH.NET's code precompiled
-  into one composite image. The measurement below is from before ReadyToRun.
-  The exe is
+- The folder then holds exactly one file, `Ssh.App.exe`: 82,373,157 bytes
+  (78.6 MiB), measured 2026-12-05, compressed; 178.4 MiB without compression.
+- **Single-file compression, measured 2026-11-29:** kept. The exe is
   82,202,195 bytes (78.4 MiB) in the final build (82,136,976 when measured)
   against 187,035,010 bytes (178.4 MiB) plain, 56.1
   % smaller. The bundle extracts the same 470 files (175,511,563 bytes); its
