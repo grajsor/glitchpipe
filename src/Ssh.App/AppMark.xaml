@@ -1,8 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <!-- The app's mark: the header, About and app.ico (app-icon.ps1) all draw this one.
-         A prompt with light and dark blue edges, its middle slice pushed right. -->
+    <!-- About's mark: a prompt with light and dark blue edges, its middle slice pushed right. -->
     <Geometry x:Key="AppMarkPrompt">M24,28 L46,50 L24,72 M54,73 H77</Geometry>
 
     <DrawingCollection x:Key="AppMarkGlyph">
@@ -27,7 +26,7 @@
         </GeometryDrawing>
     </DrawingCollection>
 
-    <DrawingImage x:Key="AppMark">
+    <DrawingImage x:Key="AboutMark">
         <DrawingImage.Drawing>
             <DrawingGroup>
                 <GeometryDrawing>
@@ -47,6 +46,43 @@
                 <DrawingGroup ClipGeometry="M0,42 H100 V56 H0 Z">
                     <DrawingGroup Transform="1,0,0,1,7,0" Children="{StaticResource AppMarkGlyph}" />
                 </DrawingGroup>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <!-- The app's mark: the header and app.ico (app-icon.ps1) draw this one.
+         Two linked ends on a navy tile, the line between them ending in a chevron. -->
+    <DrawingImage x:Key="AppMark">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="#051026">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#0A2459" Thickness="3.125" />
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <RectangleGeometry Rect="1.5625,1.5625,96.875,96.875" RadiusX="21.875" RadiusY="21.875" />
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#1B3770" Thickness="7.5" />
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <EllipseGeometry Center="25,50" RadiusX="10" RadiusY="10" />
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Brush="#0A2459">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#0A2459" Thickness="7.5" />
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <EllipseGeometry Center="75,50" RadiusX="10" RadiusY="10" />
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M36.5625,50 H42.5 M46.875,38.125 L58.125,50 L46.875,61.875">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#2E539C" Thickness="7.5" StartLineCap="Round" EndLineCap="Round" LineJoin="Round" />
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
             </DrawingGroup>
         </DrawingImage.Drawing>
     </DrawingImage>

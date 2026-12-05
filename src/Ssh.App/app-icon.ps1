@@ -1,5 +1,5 @@
 # app-icon.ps1 - draws app.ico from AppMark.xaml, the same mark the header
-# and About show: a dark rounded square with the prompt glyph.
+# shows: two linked ends on a navy tile, the line between them a chevron.
 #   pwsh -STA -File src\Ssh.App\app-icon.ps1
 # Classic 32-bit frames up to 48 px (any loader reads them), PNG for 256.
 $ErrorActionPreference = 'Stop'

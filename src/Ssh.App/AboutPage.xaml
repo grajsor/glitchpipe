@@ -19,7 +19,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Image Source="{StaticResource AppMark}" Width="64" Height="64" />
+            <Image Source="{StaticResource AboutMark}" Width="64" Height="64" />
             <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
                 <TextBlock Text="GlitchPipe"
                            FontSize="20"

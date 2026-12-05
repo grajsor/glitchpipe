@@ -58,10 +58,6 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   attached as `Ssh.App-<tag>.exe`. To settle when picked up: how the download
   is verified, since the exe is unsigned. Raised by the user on 2026-12-03.
 
-- **Redesign the logo.** The app's icon (`src/Ssh.App/app.ico`) looks like a
-  copy of PowerShell's. Give it a look of its own: the icon, the taskbar and
-  jump list, and anywhere else it shows. Raised by the user on 2026-12-05.
-
 ## Questions
 
 ## Done
@@ -130,3 +126,6 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
 - **The title bar matches Windows Terminal's tabs** (titlebar, merged in
   `c637784`).
+
+- **A logo of its own**: two linked ends and a chevron on a navy tile;
+  About keeps the glitched prompt (new-logo, 2026-12-06).
