@@ -541,7 +541,10 @@ marker, and whether the key reached the app. `SSH_KEY_TRACE` logs every key-down
 and the chord marker; it also logs each terminal key/char message's decision
 (`handled-…`, `pass`, `other-window`) with the control's `ScrolledBack` before
 and after, each WPF key handler decision, and each paste's decision and payload
-length. It also carries the focus trace: each `focus question` line (the Win32
+length. It also carries the focus trace, which says whether the question card's
+focus step was reached at all: `focus queue` (the card opened, before the step
+is queued), `focus question-callback` (the queued Input-priority step starting),
+each `focus question` line (the Win32
 focus, the active and foreground windows, the card's popup and the main window,
 whether `SetFocus` on the popup succeeded, and whether Cancel has the keyboard),
 its `focus question-idle` snapshot from the app's idle queue, and each

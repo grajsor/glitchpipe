@@ -1040,16 +1040,29 @@ public partial class MainWindow : Window
         }
 
         QuestionPopup.IsOpen = true;
+        TraceFocus("queue", PopupHandle());
         BringQuestionCardToTop(); // at once: WPF opens a popup above every app
         _confirmShownAt = Environment.TickCount64;
         PlaceQuestionCard();
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        try
         {
-            BringQuestionCardToTop();
-            TakeQuestionFocus(current);
-            AutomationPeer? peer = UIElementAutomationPeer.FromElement(ConfirmText) ?? UIElementAutomationPeer.CreatePeerForElement(ConfirmText);
-            peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-        });
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                // Before TakeQuestionFocus: this line says the queued focus step
+                // ran at all, which is what a question that never gets the
+                // keyboard has to show (nightly 249).
+                TraceFocus("question-callback", PopupHandle());
+                BringQuestionCardToTop();
+                TakeQuestionFocus(current);
+                AutomationPeer? peer = UIElementAutomationPeer.FromElement(ConfirmText) ?? UIElementAutomationPeer.CreatePeerForElement(ConfirmText);
+                peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+            });
+        }
+        catch (InvalidOperationException)
+        {
+            // The dispatcher is shutting down; nothing can take the keyboard then.
+        }
+
         if (!current.WasShown)
         {
             current.WasShown = true;
@@ -1163,7 +1176,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void TakeQuestionFocus(Question question)
     {
-        IntPtr popup = PresentationSource.FromVisual(ConfirmText) is HwndSource source ? source.Handle : IntPtr.Zero;
+        IntPtr popup = PopupHandle();
         string setFocus = "setfocus=none";
         if (popup != IntPtr.Zero)
         {
@@ -1190,6 +1203,13 @@ public partial class MainWindow : Window
     /// <summary>True while the question card is up, so the terminal must not take the keyboard.</summary>
     public bool QuestionCardOpen => QuestionPopup.IsOpen;
 
+    /// <summary>The card's popup window, or zero while the popup has no window yet.</summary>
+    private IntPtr PopupHandle() =>
+        PresentationSource.FromVisual(ConfirmText) is HwndSource source ? source.Handle : IntPtr.Zero;
+
+    private static readonly string? FocusTracePath =
+        Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } keyTrace ? keyTrace : null;
+
     /// <summary>
     /// One line for the focus trace: where the keyboard is (the Win32 focus, the
     /// active and foreground windows) and the card's own state, so a question
@@ -1199,14 +1219,13 @@ public partial class MainWindow : Window
     /// </summary>
     private void TraceFocus(string label, IntPtr popup, string? setFocus = null)
     {
-        string? path = Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } given ? given : null;
-        if (path is null)
+        if (FocusTracePath is null)
         {
             return;
         }
 
         IntPtr main = new WindowInteropHelper(this).Handle;
-        AppendKeyTrace(path, string.Create(
+        AppendKeyTrace(FocusTracePath, string.Create(
             CultureInfo.InvariantCulture,
             $"{DateTime.Now:O} focus {label} {(setFocus is null ? string.Empty : setFocus + " ")}" +
             $"focus=0x{GetFocus():X} active=0x{GetActiveWindow():X} foreground=0x{GetForegroundWindow():X} " +
