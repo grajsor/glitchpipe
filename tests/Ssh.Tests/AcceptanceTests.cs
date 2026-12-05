@@ -7240,14 +7240,19 @@ public sealed partial class AcceptanceTests
         {
             first.SetValue("TargetField", Modern);
             first.SelectAuth("password");
-            first.Get("FormName").SetFocus();
-            await first.WaitFocusAsync("FormName", "the name field");
-            await first.TypeIntoFocusAsync("before", enter: false);
+            await SetNameTypedAsync(first, "before");
             first.Invoke("SaveSessionButton");
-            await AppDriver.WaitAsync(
-                () => File.Exists(first.SessionsPath) && File.ReadAllText(first.SessionsPath).Contains("\"before\"", StringComparison.Ordinal),
-                Short,
-                "the name typed into the form is saved");
+            try
+            {
+                await AppDriver.WaitAsync(
+                    () => File.Exists(first.SessionsPath) && File.ReadAllText(first.SessionsPath).Contains("\"before\"", StringComparison.Ordinal),
+                    Short,
+                    "the name typed into the form is saved");
+            }
+            catch (TimeoutException exception)
+            {
+                throw new AssertFailedException(SaveState(first, exception));
+            }
             Assert.IsFalse(first.Text("StatusLine").StartsWith("connect", StringComparison.Ordinal), "Save does not connect");
             // The pending form's status line is gone once Save closes it: a tab
             // is the observable a Save that started a connect would add.
@@ -7274,7 +7279,14 @@ public sealed partial class AcceptanceTests
         app.SetValue("FormFolder", "home");
         Assert.AreEqual("home", app.Value("FormFolder"), "the form has the folder");
         app.Invoke("SaveSessionButton");
-        await app.WaitSavedAsync("new");
+        try
+        {
+            await app.WaitSavedAsync("new");
+        }
+        catch (TimeoutException exception)
+        {
+            throw new AssertFailedException(SaveState(app, exception));
+        }
         Assert.AreEqual("b,a,new", SavedNames(app), "the saved order");
         await app.ShowDrawerAsync();
         await AppDriver.WaitAsync(
@@ -7287,6 +7299,28 @@ public sealed partial class AcceptanceTests
         app.Get("FormName").SetFocus();
         await app.WaitFocusAsync("FormName", "the name field");
         await app.TypeIntoFocusAsync(name, enter: false);
+        await AppDriver.WaitAsync(() => app.Value("FormName") == name, Short, "the typed name");
+    }
+
+    /// <summary>A save wait's timeout, plus what the form and the file showed when it ran out.</summary>
+    private static string SaveState(AppDriver app, TimeoutException exception)
+    {
+        string name;
+        try
+        {
+            name = app.Value("FormName");
+        }
+        catch (InvalidOperationException)
+        {
+            name = "(the form is closed)";
+        }
+
+        string saved = File.Exists(app.SessionsPath) ? SavedNames(app) : "none";
+        return $"{exception.Message}{Environment.NewLine}" +
+            $"FormName: '{name}'{Environment.NewLine}" +
+            $"MessageLine: '{app.Text("MessageLine")}'{Environment.NewLine}" +
+            $"StatusLine: '{app.Text("StatusLine")}'{Environment.NewLine}" +
+            $"saved sessions: {saved}";
     }
 
     [TestMethod]
