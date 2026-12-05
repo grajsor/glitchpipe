@@ -3882,7 +3882,7 @@ public sealed partial class AcceptanceTests
             string trace = TraceTail(hoverTrace, 5);
             throw new AssertFailedException(
                 $"{exception.Message}{Environment.NewLine}the mouse was over {where}; the last five hover trace lines:" +
-                $"{Environment.NewLine}{trace}{Environment.NewLine}{app.RealPointerReport()}");
+                $"{Environment.NewLine}{trace}{Environment.NewLine}the real pointer: {app.RealPointerReport()}");
         }
     }
 

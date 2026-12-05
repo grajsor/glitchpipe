@@ -1669,7 +1669,7 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>Where the machine's real pointer is, and the main window's rectangle, in screen pixels.</summary>
     public string RealPointerReport()
     {
-        _ = GetWindowRect(new IntPtr(Window.Current.NativeWindowHandle), out WindowRect window);
+        _ = GetWindowRect(MainWindowHandle, out WindowRect window);
         string rect = $"window ({window.Left}, {window.Top}, {window.Right}, {window.Bottom})";
         return GetCursorPos(out CursorPoint point)
             ? $"real pointer ({point.X}, {point.Y}), {rect}"
@@ -1699,11 +1699,13 @@ internal sealed class AppDriver : IAsyncDisposable
     /// never moves. A posted hover cannot hold while the real pointer is over
     /// the window: opening the tip's popup makes Windows post a WM_MOUSEMOVE at
     /// the real pointer, which lands on another cell and clears the hover.
+    /// What matters is that the real pointer is not over a terminal cell; off
+    /// the whole window is the simple way to be sure of that.
     /// </summary>
     public void MoveOffRealPointer()
     {
         if (!GetCursorPos(out CursorPoint pointer) ||
-            !GetWindowRect(new IntPtr(Window.Current.NativeWindowHandle), out WindowRect window) ||
+            !GetWindowRect(MainWindowHandle, out WindowRect window) ||
             pointer.X < window.Left || pointer.X >= window.Right ||
             pointer.Y < window.Top || pointer.Y >= window.Bottom)
         {
@@ -1713,7 +1715,7 @@ internal sealed class AppDriver : IAsyncDisposable
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         if (!GetMonitorInfo(MonitorFromPoint(pointer, MonitorDefaultToNearest), ref info))
         {
-            throw new AssertFailedException($"no room to move the window off the real pointer: {RealPointerReport()}");
+            throw new AssertFailedException($"cannot read the real pointer's monitor: {RealPointerReport()}");
         }
 
         int width = window.Right - window.Left;
@@ -1747,7 +1749,7 @@ internal sealed class AppDriver : IAsyncDisposable
 
         Move(left, top);
 
-        if (GetWindowRect(new IntPtr(Window.Current.NativeWindowHandle), out WindowRect moved) &&
+        if (GetWindowRect(MainWindowHandle, out WindowRect moved) &&
             pointer.X >= moved.Left && pointer.X < moved.Right &&
             pointer.Y >= moved.Top && pointer.Y < moved.Bottom)
         {
