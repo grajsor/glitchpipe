@@ -72,6 +72,7 @@ public partial class MainWindow : Window
         _ = new TabStripDrag(TabStrip, MoveTab);
         _questions.Changed += ShowCurrentQuestion;
         IsEnabledChanged += (_, _) => ShowCurrentQuestion();
+        ContentRendered += OnFirstContentRendered;
         TabStrip.SizeChanged += (_, _) => { RequestStripLayout(); PlaceQuestionCard(); };
         StripArea.SizeChanged += (_, _) => { RequestStripLayout(); PlaceQuestionCard(); };
         LocationChanged += (_, _) => PlaceQuestionCard();
@@ -99,6 +100,20 @@ public partial class MainWindow : Window
             await WaitForQuestionsAsync();
             await OpenStartupTabsAsync();
         };
+    }
+
+    /// <summary>
+    /// The key trace's <c>window-shown</c> phase, once, then its
+    /// <c>first-idle</c> one queued at the idle priority: the earliest moment
+    /// the app is on screen and has no queued work left (nightly 259).
+    /// </summary>
+    private void OnFirstContentRendered(object? sender, EventArgs e)
+    {
+        ContentRendered -= OnFirstContentRendered;
+        StartupTrace.Mark("window-shown");
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.ApplicationIdle,
+            () => StartupTrace.Mark("first-idle"));
     }
 
     /// <summary>
