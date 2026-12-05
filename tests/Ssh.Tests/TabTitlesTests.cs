@@ -3,7 +3,7 @@ using Ssh.App;
 
 namespace Ssh.Tests;
 
-/// <summary>What a tab pill says (PLAN.md 5, 7): the settings' tab title, with user@host for a tab that has no saved session.</summary>
+/// <summary>What a tab pill says (PLAN.md 5, 7): the settings' tab title, with the host for a tab that has no saved session.</summary>
 [TestClass]
 public sealed class TabTitlesTests
 {
@@ -18,8 +18,8 @@ public sealed class TabTitlesTests
     [TestMethod]
     [DataRow(TabTitleMode.UserAtName)]
     [DataRow(TabTitleMode.Name)]
-    public void A_tab_without_a_saved_session_falls_back_to_user_at_host(TabTitleMode mode) =>
-        Assert.AreEqual("bmr@192.168.0.8", TabTitles.For(mode, "bmr", "192.168.0.8", string.Empty));
+    public void A_tab_without_a_saved_session_shows_the_host(TabTitleMode mode) =>
+        Assert.AreEqual("192.168.0.8", TabTitles.For(mode, "bmr", "192.168.0.8", string.Empty));
 
     [TestMethod]
     public void Host_needs_no_name() =>

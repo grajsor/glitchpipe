@@ -428,7 +428,7 @@ public sealed partial class AcceptanceTests
         string firstStatus = app.Text("StatusLine");
         StringAssert.StartsWith(firstStatus, $"connected · mlkem768x25519-sha256 · {AllowList.Cipher[0]} · ssh-ed25519 SHA256:");
         StringAssert.Matches(firstStatus, new System.Text.RegularExpressions.Regex(@" · \d+×\d+$"));
-        Assert.AreEqual($"sshtest@{FixtureHost.Address} tab", app.Pills()[0].Current.Name);
+        Assert.AreEqual($"{FixtureHost.Address} tab", app.Pills()[0].Current.Name);
         Assert.IsFalse(app.IsShown("TargetField"), "a connected tab has no connect row");
         string[] lines = File.ReadAllLines(app.KnownHostsPath);
         Assert.AreEqual(1, lines.Length);
@@ -444,7 +444,7 @@ public sealed partial class AcceptanceTests
             string status = await app.ConnectAsync(Modern, keyPath: Out(key));
             StringAssert.StartsWith(status, $"connected · mlkem768x25519-sha256 · {AllowList.Cipher[0]} · ssh-ed25519 SHA256:");
             StringAssert.Matches(status, new System.Text.RegularExpressions.Regex(@" · \d+×\d+$"));
-            Assert.AreEqual($"sshtest@{FixtureHost.Address} tab", app.Pills()[0].Current.Name);
+            Assert.AreEqual($"{FixtureHost.Address} tab", app.Pills()[0].Current.Name);
             Assert.IsFalse(app.IsShown("TargetField"), "a connected tab has no connect row");
             await app.ExitAsync();
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("disconnected", StringComparison.Ordinal), Short, "disconnect");
@@ -6643,11 +6643,11 @@ public sealed partial class AcceptanceTests
         double condensed = TitleWidth();
         Assert.IsTrue(condensed < normal * 0.95, $"a condensed tab font is narrower: {condensed:0} against {normal:0} px");
 
-        // A tab with no saved session falls back to user@host in the name modes.
+        // A tab with no saved session falls back to the host in the name modes.
         await ChooseAsync("name");
         await app.OpenNewConnectionAsync();
         await connectTyped();
-        await AppDriver.WaitAsync(() => Active() == $"{user}@{host} tab", wait, "a typed connection titled user@host");
+        await AppDriver.WaitAsync(() => Active() == $"{host} tab", wait, "a typed connection titled by its host");
     }
 
     [TestMethod]
@@ -8031,9 +8031,9 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    private static readonly string[] StartedTabOrder = [$"sshtest@{FixtureHost.Address} tab", "tab-b tab", "tab-c tab"];
-    private static readonly string[] TabOrderAfterDragging = ["tab-b tab", "tab-c tab", $"sshtest@{FixtureHost.Address} tab"];
-    private static readonly string[] TabOrderAfterClosing = [$"sshtest@{FixtureHost.Address} tab", "tab-b tab"];
+    private static readonly string[] StartedTabOrder = [$"{FixtureHost.Address} tab", "tab-b tab", "tab-c tab"];
+    private static readonly string[] TabOrderAfterDragging = ["tab-b tab", "tab-c tab", $"{FixtureHost.Address} tab"];
+    private static readonly string[] TabOrderAfterClosing = [$"{FixtureHost.Address} tab", "tab-b tab"];
 
     /// <summary>
     /// Posts a drag until the expected pill order appears. WPF sometimes drops

@@ -29,14 +29,14 @@ public static class TabTitles
     /// <summary>
     /// A tab's title in <paramref name="mode"/>. A tab with no saved session
     /// (<paramref name="name"/> empty: a target typed into the form) has no
-    /// name to show, so the name modes fall back to <c>user@host</c>.
+    /// name to show, so the name modes fall back to the host.
     /// </summary>
     public static string For(TabTitleMode mode, string user, string host, string name)
     {
         ArgumentNullException.ThrowIfNull(name);
         if (name.Length == 0 && mode is TabTitleMode.UserAtName or TabTitleMode.Name)
         {
-            mode = TabTitleMode.UserAtHost;
+            mode = TabTitleMode.Host;
         }
 
         return mode switch
