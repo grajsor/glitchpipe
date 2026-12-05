@@ -75,7 +75,7 @@ public partial class MainWindow : Window
         ContentRendered += OnFirstContentRendered;
         TabStrip.SizeChanged += (_, _) => { RequestStripLayout(); RequestQuestionCardPlacement(); };
         StripArea.SizeChanged += (_, _) => { RequestStripLayout(); RequestQuestionCardPlacement(); };
-        LocationChanged += (_, _) => RequestQuestionCardPlacement();
+        LocationChanged += (_, _) => RequestQuestionCardPlacement(moved: true);
         SizeChanged += (_, _) => RequestQuestionCardPlacement();
         _drawerContent = new SessionDrawer();
         _drawer = new Overlay(this, ContentArea, _drawerContent, OverlayKind.Drawer)
@@ -394,6 +394,12 @@ public partial class MainWindow : Window
 
     private bool _questionPlacementQueued;
 
+    /// <summary>True while a placement runs: the layout it forces must not ask for another.</summary>
+    private bool _placingQuestionCard;
+
+    /// <summary>Set by a move: the card's offsets do not make WPF follow it, so it needs the nudge.</summary>
+    private bool _questionCardMoved;
+
     /// <summary>
     /// Asks for one placement of the open card at the end of the current
     /// layout burst: a resize, move or scroll arrives many times while the
@@ -402,18 +408,26 @@ public partial class MainWindow : Window
     /// <c>Loaded</c> runs after layout and before render, so the card still
     /// lands in the same frame.
     /// </summary>
-    private void RequestQuestionCardPlacement()
+    private void RequestQuestionCardPlacement(bool moved = false)
     {
-        if (!QuestionPopup.IsOpen || _questionPlacementQueued)
+        // A placement runs UpdateLayout and BringIntoView, which raise the same
+        // size and scroll events again; asking from inside one of them would
+        // queue the next placement and keep the UI thread above Input in a loop
+        // (VM diagnosis, run 262: 973 placements, all changed=False, while
+        // ui-ms was 940 for ten seconds).
+        if (!QuestionPopup.IsOpen || _questionPlacementQueued || _placingQuestionCard)
         {
             return;
         }
 
         _questionPlacementQueued = true;
+        _questionCardMoved |= moved;
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
             _questionPlacementQueued = false;
-            PlaceQuestionCard();
+            bool nudge = _questionCardMoved;
+            _questionCardMoved = false;
+            PlaceQuestionCard(nudge);
         });
     }
 
@@ -442,7 +456,10 @@ public partial class MainWindow : Window
 
         SetArrowAtEnd(TabScrollLeft, TabStripScroller.HorizontalOffset <= 0.5);
         SetArrowAtEnd(TabScrollRight, TabStripScroller.HorizontalOffset >= TabStripScroller.ScrollableWidth - 0.5);
-        RequestQuestionCardPlacement();
+        if (e.HorizontalChange != 0 || e.ExtentWidthChange != 0 || e.ViewportWidthChange != 0)
+        {
+            RequestQuestionCardPlacement();
+        }
     }
 
     /// <summary>
@@ -1019,7 +1036,7 @@ public partial class MainWindow : Window
         bool fresh = !ReferenceEquals(_shownQuestion, current) || !QuestionPopup.IsOpen;
         if (!fresh)
         {
-            PlaceQuestionCard();
+            PlaceQuestionCard(nudge: false);
             return;
         }
 
@@ -1071,7 +1088,7 @@ public partial class MainWindow : Window
         TraceFocus("queue", PopupHandle());
         BringQuestionCardToTop(); // at once: WPF opens a popup above every app
         _confirmShownAt = Environment.TickCount64;
-        PlaceQuestionCard();
+        PlaceQuestionCard(nudge: false);
         // The popup's window exists by now, so the card takes the keyboard
         // right here instead of waiting for a queued step the UI thread can
         // starve while it answers UI Automation (nightly 249, run 253: queued,
@@ -1208,7 +1225,7 @@ public partial class MainWindow : Window
     /// inside the window; a question with no tab ends 10 DIP inside the
     /// window's right edge.
     /// </summary>
-    private void PlaceQuestionCard()
+    private void PlaceQuestionCard(bool nudge)
     {
         Question? current = _questions.Current;
         if (!QuestionPopup.IsOpen || current is null || QuestionPopup.Child is not FrameworkElement card)
@@ -1216,6 +1233,19 @@ public partial class MainWindow : Window
             return;
         }
 
+        _placingQuestionCard = true;
+        try
+        {
+            PlaceQuestionCardCore(current, card, nudge);
+        }
+        finally
+        {
+            _placingQuestionCard = false;
+        }
+    }
+
+    private void PlaceQuestionCardCore(Question current, FrameworkElement card, bool nudge)
+    {
         card.UpdateLayout();
         double windowWidth = Root.ActualWidth;
         double maximum = windowWidth - 10 - card.ActualWidth;
@@ -1245,10 +1275,11 @@ public partial class MainWindow : Window
         QuestionPopup.VerticalOffset = Root.RowDefinitions[0].ActualHeight + 4;
 
         // A Relative popup keeps its screen place when the window moves; the
-        // same offsets do not make WPF re-position it, so nudge them once.
+        // same offsets do not make WPF re-position it, so nudge them once. Only
+        // a move needs it: after a size or scroll change the place itself moved.
         // Compared with the clamped place: a card pushed in from the right
         // edge must follow the window too.
-        if (unchanged)
+        if (nudge && unchanged)
         {
             QuestionPopup.HorizontalOffset = placed + 0.5;
             QuestionPopup.HorizontalOffset = placed;
