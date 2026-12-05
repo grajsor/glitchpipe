@@ -431,6 +431,11 @@ public partial class MainWindow : Window
     /// </summary>
     private void RequestQuestionCardPlacement(bool moved = false)
     {
+        // A move is remembered even while one of the others is queued: a size
+        // and a move can arrive in one burst, and the placement that follows
+        // must still nudge (or the Relative popup keeps its screen place).
+        _questionCardMoved |= moved;
+
         // A placement runs UpdateLayout and BringIntoView, which raise the same
         // size and scroll events again; asking from inside one of them would
         // queue the next placement and keep the UI thread above Input in a loop
@@ -442,7 +447,6 @@ public partial class MainWindow : Window
         }
 
         _questionPlacementQueued = true;
-        _questionCardMoved |= moved;
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
             _questionPlacementQueued = false;

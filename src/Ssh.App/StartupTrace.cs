@@ -4,10 +4,12 @@ using System.Globalization;
 namespace Ssh.App;
 
 /// <summary>
-/// <c>SSH_KEY_TRACE</c>'s <c>startup</c> line: the four phases of one launch
-/// (<c>on-startup</c>, <c>window-built</c>, <c>window-shown</c>,
-/// <c>first-idle</c>) with the time since the process started, so a nightly can
-/// say whether a test's first waits are its app starting up (nightly 259).
+/// <c>SSH_KEY_TRACE</c>'s <c>startup</c> line: the phases of one launch, from
+/// <c>on-startup</c> through <c>before-window</c>, <c>xaml-done</c>,
+/// <c>window-built</c>, <c>show-called</c>, <c>loaded</c>, <c>show-returned</c>
+/// and <c>window-shown</c> to <c>first-idle</c> (TOOLING.md lists them), with
+/// the time since the process started, so a nightly can say whether a test's
+/// first waits are its app starting up (nightly 259).
 /// Written only when the key trace is on; a trace that cannot be written never
 /// breaks the app.
 /// </summary>
