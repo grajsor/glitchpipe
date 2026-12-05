@@ -180,6 +180,10 @@ public delegate void SessionDataHandler(ReadOnlySpan<byte> data);
 public sealed partial class Session : IAsyncDisposable
 {
     private const int ShellBufferSize = 64 * 1024;
+
+    /// <summary>The key trace, read once: null when SSH_KEY_TRACE is unset or empty, as StartupTrace.</summary>
+    private static readonly string? KeyTrace =
+        Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } trace ? trace : null;
     private static readonly string[] DefaultKeyNames = ["id_rsa", "id_ecdsa", "id_ed25519"];
 
     /// <summary>
@@ -1620,7 +1624,7 @@ public sealed partial class Session : IAsyncDisposable
         // app's own connections this way instead of reading the shared sshd log,
         // which other tests write to at the same time (2026-12-05). The target
         // is host/port, never the jump tunnel's connectHost/connectPort.
-        if (Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } tracePath)
+        if (KeyTrace is { } tracePath)
         {
             KeyTraceFile.Append(
                 tracePath,

@@ -6432,6 +6432,12 @@ public sealed partial class AcceptanceTests
             Short,
             "the fallback's status");
         await AppDriver.WaitAsync(() => app.SshConnects(2222) == 2, Short, "two connections");
+        // The count alone would also accept a second attempt that never
+        // connected (the line is written before the connect), so the copy must
+        // have a working shell on it, as a user would find.
+        Term copy = await app.ActiveTerminalAsync();
+        await copy.RunAsync("echo fallback-42");
+        await copy.WaitForAsync("fallback-42", Short);
     }
 
     [TestCategory("Release")]
