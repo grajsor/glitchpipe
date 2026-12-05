@@ -73,10 +73,10 @@ public partial class MainWindow : Window
         _questions.Changed += ShowCurrentQuestion;
         IsEnabledChanged += (_, _) => ShowCurrentQuestion();
         ContentRendered += OnFirstContentRendered;
-        TabStrip.SizeChanged += (_, _) => { RequestStripLayout(); PlaceQuestionCard(); };
-        StripArea.SizeChanged += (_, _) => { RequestStripLayout(); PlaceQuestionCard(); };
-        LocationChanged += (_, _) => PlaceQuestionCard();
-        SizeChanged += (_, _) => PlaceQuestionCard();
+        TabStrip.SizeChanged += (_, _) => { RequestStripLayout(); RequestQuestionCardPlacement(); };
+        StripArea.SizeChanged += (_, _) => { RequestStripLayout(); RequestQuestionCardPlacement(); };
+        LocationChanged += (_, _) => RequestQuestionCardPlacement();
+        SizeChanged += (_, _) => RequestQuestionCardPlacement();
         _drawerContent = new SessionDrawer();
         _drawer = new Overlay(this, ContentArea, _drawerContent, OverlayKind.Drawer)
         {
@@ -392,6 +392,31 @@ public partial class MainWindow : Window
         return title.ActualWidth;
     }
 
+    private bool _questionPlacementQueued;
+
+    /// <summary>
+    /// Asks for one placement of the open card at the end of the current
+    /// layout burst: a resize, move or scroll arrives many times while the
+    /// window drags or the strip changes, and each placement runs
+    /// <c>UpdateLayout</c> (nightly 259: 1 177 queued operations in one test).
+    /// <c>Loaded</c> runs after layout and before render, so the card still
+    /// lands in the same frame.
+    /// </summary>
+    private void RequestQuestionCardPlacement()
+    {
+        if (!QuestionPopup.IsOpen || _questionPlacementQueued)
+        {
+            return;
+        }
+
+        _questionPlacementQueued = true;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            _questionPlacementQueued = false;
+            PlaceQuestionCard();
+        });
+    }
+
     /// <summary>One press of a scroll arrow moves the tabs this far: a full-width title.</summary>
     private const double TabScrollStep = 120;
 
@@ -417,7 +442,7 @@ public partial class MainWindow : Window
 
         SetArrowAtEnd(TabScrollLeft, TabStripScroller.HorizontalOffset <= 0.5);
         SetArrowAtEnd(TabScrollRight, TabStripScroller.HorizontalOffset >= TabStripScroller.ScrollableWidth - 0.5);
-        PlaceQuestionCard();
+        RequestQuestionCardPlacement();
     }
 
     /// <summary>
