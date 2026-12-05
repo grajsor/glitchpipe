@@ -164,8 +164,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private static readonly TimeSpan RetryGiveUp = SecondsFromEnvironment("SSH_RECONNECT_GIVEUP", 300);
     private DispatcherTimer? _retryTimer;
 
-    // The status line's round-trip figure: every 5 s while the tab is in front
-    // (PLAN.md 3.1, the status line).
+    // The status line's round-trip figure: every 5 s for every connected SSH
+    // tab (PLAN.md 3.1, the status line).
     private DispatcherTimer? _latencyTimer;
     private readonly DispatcherTimer _findTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly DispatcherTimer _linkTipTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -1154,6 +1154,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _bridge.Session = shared;
         _connected = true;
         HasConnected = true;
+        StartLatencyTimer();
         SetConnecting(false);
         ClearBadge();
         ShowMessage(string.Empty, "Dim");
@@ -6091,7 +6092,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>
     /// Reads the connected session's round trip every 5 s, and hides the figure
-    /// when Windows has none, the tab is not in front, or there is no session.
+    /// when Windows has none or there is no session. A tab behind keeps its
+    /// figure current, so it is right when the tab comes to the front.
     /// </summary>
     private void StartLatencyTimer()
     {
@@ -6114,7 +6116,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void ShowLatency()
     {
-        if (!IsVisible || _session is not { } session || session.RoundTrip is not { } roundTrip)
+        if (_session is not { } session || session.RoundTrip is not { } roundTrip)
         {
             StatusLatency.Visibility = Visibility.Collapsed;
             return;

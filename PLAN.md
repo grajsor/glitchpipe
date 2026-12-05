@@ -1401,7 +1401,8 @@ defaults.
   wording. The whole line, including the full fingerprint, is the `ToolTip`
   and UI Automation `HelpText`; the visible line stays one row. `· <n> ms` at
   its right end for a connected SSH tab, the network round trip Windows
-  measures on the connection, every 5 s; `to <jump>` through a jump host, `to
+  measures on the connection, every 5 s, for every connected SSH tab, a shared
+  Duplicate included; `to <jump>` through a jump host, `to
   proxy` through a proxy; hidden when Windows has no figure.
 - **Scroll position:** `TerminalNative.ScrolledBack` reads the wrapper's own
   `ScrollBar` (`Maximum - Value`); `ScrollToBottom` calls

@@ -6371,6 +6371,10 @@ public sealed partial class AcceptanceTests
         Term copy = await app.ActiveTerminalAsync();
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").Contains("shared with", StringComparison.Ordinal), Short, $"the shared status: '{app.Text("StatusLine")}'");
+        await AppDriver.WaitAsync(
+            () => Regex.IsMatch(app.Text("StatusLatency"), @"^(<1|\d+) ms$"),
+            Short,
+            "the copy's round trip in the status line");
         Assert.IsFalse(copy.Text().Contains("Password:", StringComparison.Ordinal), "the copy does not log in");
 
         Assert.AreEqual(1, app.SshConnects(2222), "no second connection");
