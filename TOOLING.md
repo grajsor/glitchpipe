@@ -571,7 +571,10 @@ includes the raised time. It also carries `ui-load`, once a second while the
 trace is on: `ui-load uia-calls=<n> uia-ms=<ms> ui-ms=<ms>` is the UI Automation
 calls answered on the UI thread in that second (how many and how long), and the
 time spent in top-level dispatcher operations; raw window messages (input,
-paint) are not counted, and a second with nothing to report writes no line.
+paint) are not counted, and a second with nothing to report writes no line. The
+two times overlap — a remembered call can itself be a top-level operation, and a
+nested call's time is already inside its parent's — so they are never added to
+each other.
 `SSH_KEY_TRACE_DIR=<dir>` keeps each app's trace as `<test>-<n>.txt`
 there instead of the test folder, so a failed gate keeps it; the driver sets it
 only when the test process has it.

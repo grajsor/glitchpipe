@@ -2258,6 +2258,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _scrollChangedSubscription?.Dispose();
         _scrollChangedSubscription = null;
+        _scrollHelpQueued = false;
         ClearHover();
         if (_terminalHost is not null)
         {

@@ -72,14 +72,18 @@ internal static class UiLoadTrace
         dispatcher.Hooks.OperationCompleted += (_, args) =>
         {
             DispatcherOperation operation = args.Operation;
+            // The remembered entry goes first: a completion the start hook did
+            // not see (it cannot, both are subscribed together) still leaves
+            // nothing behind in the table.
+            bool automation = AutomationCalls.TryRemove(operation, out byte _);
             if (!started.Remove(operation, out (long At, bool Top) entry))
             {
                 return;
             }
 
-            depth--;
+            depth = Math.Max(0, depth - 1);
             long elapsed = Stopwatch.GetTimestamp() - entry.At;
-            if (AutomationCalls.TryRemove(operation, out byte _))
+            if (automation)
             {
                 Interlocked.Add(ref _uiaTicks, elapsed);
                 Interlocked.Increment(ref _uiaCalls);
@@ -94,7 +98,11 @@ internal static class UiLoadTrace
         // An aborted operation never ran: no time, and nothing left behind.
         dispatcher.Hooks.OperationAborted += (_, args) =>
         {
-            _ = started.Remove(args.Operation);
+            if (started.Remove(args.Operation))
+            {
+                depth = Math.Max(0, depth - 1);
+            }
+
             _ = AutomationCalls.TryRemove(args.Operation, out byte _);
         };
 
