@@ -114,6 +114,11 @@ public sealed class RdpEvents : IMsTscAxEvents
         RdpTrace.Write("auto-reconnected");
         AutoReconnected?.Invoke();
     }
+
+    void IMsTscAxEvents.OnNetworkStatusChanged(uint qualityLevel, int bandwidth, int rtt)
+    {
+        RdpTrace.Write($"rdp-network quality={qualityLevel} bandwidth={bandwidth} rtt={rtt}");
+    }
 }
 
 /// <summary>The connection point's dispinterface; internal because the sink is the public type.</summary>
@@ -136,6 +141,9 @@ internal interface IMsTscAxEvents
 
     [DispId(17)]
     void OnAutoReconnecting(int disconnectReason, int attemptCount, ref int continueStatus);
+
+    [DispId(32)]
+    void OnNetworkStatusChanged(uint qualityLevel, int bandwidth, int rtt);
 
     [DispId(33)]
     void OnAutoReconnected();
