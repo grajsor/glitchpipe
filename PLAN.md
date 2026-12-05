@@ -776,7 +776,8 @@ reconnecting the jump); cancelling the target's login closes it.
   tab that fails to connect checks the port (3 s, as for SSH): the card's first
   line is that check's result (`connection refused by …`, `timed out connecting
   to …`, `network unreachable for …`). Below it is Windows' text, cut after its
-  numbered list, with each number in white and its `)` in light blue.
+  numbered list, each item on a line of its own, with each number in white and
+  its `)` in light blue.
 - **Measured against the fixture (xrdp 0.10.1, 2026-11-25):** the control
   reports `can-auto-reconnect false` and never fires `LoginComplete`; a
   dropped connection ends at once with reason 2308, with no retry sequence. A

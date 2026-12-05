@@ -22,9 +22,9 @@ public sealed class ReasonTextTests
             ReasonText.ForCard(Lines),
             "the lines after the list are dropped");
         Assert.AreEqual(
-            "Remote Desktop can't connect to the remote computer for one of these reasons: 1) Remote access to the server is not enabled 2) The remote computer is turned off 3) The remote computer is not available on the network",
+            "Remote Desktop can't connect to the remote computer for one of these reasons:\n1) Remote access to the server is not enabled\n2) The remote computer is turned off\n3) The remote computer is not available on the network",
             ReasonText.ForCard(Flat),
-            "the advice after the list is cut, with no line breaks to go by");
+            "the advice after the list is cut and each item starts a line, with no line breaks to go by");
         Assert.AreEqual(
             "jump host modern: channel open failed",
             ReasonText.ForCard("jump host modern: channel open failed"),

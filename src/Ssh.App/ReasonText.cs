@@ -43,7 +43,8 @@ public static class ReasonText
         }
 
         // One line: after the item's first word, cut before the first later
-        // word that starts with an upper-case letter (Windows' advice).
+        // word that starts with an upper-case letter (Windows' advice). Each
+        // item then starts a line of its own, as the lines form has it.
         int at = description.IndexOf(')', last) + 1;
         while (at < description.Length && char.IsWhiteSpace(description[at]))
         {
@@ -69,7 +70,7 @@ public static class ReasonText
 
             if (char.IsUpper(description[at]))
             {
-                return description[..at].TrimEnd();
+                return OneItemPerLine(description[..at].TrimEnd());
             }
 
             while (at < description.Length && !char.IsWhiteSpace(description[at]))
@@ -78,7 +79,29 @@ public static class ReasonText
             }
         }
 
-        return description;
+        return OneItemPerLine(description);
+    }
+
+    /// <summary>Starts each numbered item of a one-line text on a line of its own.</summary>
+    private static string OneItemPerLine(string text)
+    {
+        var lines = new System.Text.StringBuilder(text.Length + 8);
+        foreach ((string run, ReasonPart part) in Parts(text))
+        {
+            if (part == ReasonPart.Number && lines.Length > 0)
+            {
+                while (lines.Length > 0 && lines[^1] == ' ')
+                {
+                    lines.Length--;
+                }
+
+                lines.Append('\n');
+            }
+
+            lines.Append(run);
+        }
+
+        return lines.ToString();
     }
 
     /// <summary>
