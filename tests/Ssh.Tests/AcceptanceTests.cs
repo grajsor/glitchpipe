@@ -4440,6 +4440,55 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
+    public async Task A_sleeping_host_is_woken_then_connected()
+    {
+        // A loopback SSH port that is closed until the relay below starts, and
+        // a UDP port to catch the magic packet.
+        var picker = new TcpListener(IPAddress.Loopback, 0);
+        picker.Start();
+        int sleepy = ((IPEndPoint)picker.LocalEndpoint).Port;
+        picker.Stop();
+        int wakePort;
+        using (var free = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0)))
+        {
+            wakePort = ((IPEndPoint)free.Client.LocalEndPoint!).Port;
+        }
+
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(sleepy));
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 5,
+            folders = Array.Empty<string>(),
+            sessions = new object[]
+            {
+                new { name = "sleeper", folder = "", host = "127.0.0.1", port = sleepy, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", wakeMac = "9c:6b:00:86:08:9e", wakeWait = 30 },
+            },
+        }));
+
+        using var receiver = new UdpClient(new IPEndPoint(IPAddress.Loopback, wakePort));
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_WAKE_BROADCAST"] = $"127.0.0.1:{wakePort}" });
+
+        await app.OpenSavedAsync("sleeper");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("waking 127.0.0.1", StringComparison.Ordinal),
+            Short,
+            "the status says it is waking the host");
+
+        UdpReceiveResult received = await receiver.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        CollectionAssert.AreEqual(Wake.MagicPacket("9c:6b:00:86:08:9e"), received.Buffer, "the magic packet for the session's MAC");
+        Assert.AreEqual(0, app.SshConnects(sleepy), "no connection before the port answers");
+
+        // The host wakes: the relay starts listening on its port.
+        await using var relay = new TcpRelay(2222, listenPort: sleepy);
+
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(15),
+            "the woken host is connected");
+        Assert.AreEqual(1, app.SshConnects(sleepy), "one connection, after the wake");
+    }
+
+    [TestMethod]
     public async Task Three_wrong_passwords_after_a_refused_key_end_the_tab()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());

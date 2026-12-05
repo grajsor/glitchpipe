@@ -1893,6 +1893,41 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         WakeMacField.Text = mac;
     }
 
+    /// <summary>
+    /// Wakes a direct session's host when its port does not answer (PLAN.md
+    /// 3.14): null when there is nothing to do or the port answered, else the
+    /// reason the attempt must end with.
+    /// </summary>
+    private async Task<string?> WakeIfAsleepAsync(SavedSession session, string host, int port, CancellationToken cancellationToken)
+    {
+        if (session.WakeMac.Length == 0 || session.Jump.Length > 0 || session.Proxy.Length > 0)
+        {
+            return null;
+        }
+
+        if (await Session.ProbeAsync(host, port, TimeSpan.FromSeconds(3), cancellationToken) is null)
+        {
+            return null;
+        }
+
+        SetConnecting(true);
+        SetStatus($"waking {host}…", DimBrush);
+        if (!IsRdp)
+        {
+            _bridge.Show($"waking {host}…\r\n");
+        }
+
+        string? sent = await Wake.SendAsync(session.WakeMac, host, port, cancellationToken);
+        if (sent is not null)
+        {
+            return sent;
+        }
+
+        int seconds = session.WakeWait ?? Wake.DefaultWaitSeconds;
+        SetStatus($"waking {host} · waiting up to {seconds} s", DimBrush);
+        return await Wake.WaitForPortAsync(host, port, seconds, cancellationToken);
+    }
+
     private const string NoJump = "none";
 
     /// <summary>The tab's connection asked to forward the agent: the status line says how that went, in Warn.</summary>
@@ -2525,6 +2560,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         var advanced = new SavedSession
         {
+            Jump = FormJump(),
+            WakeMac = WakeMacField.Text.Trim(),
+            WakeWait = FormWakeWait(),
             KeepAlive = FormKeepAlive(),
             Compression = FormCompression(),
             Environment = EnvironmentField.Text,
@@ -2860,6 +2898,33 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             AfterFailure();
             return false;
+        }
+
+        // A sleeping host is woken before anything is asked (PLAN.md 3.14).
+        string? awake = null;
+        try
+        {
+            (_, string wakeHost, int wakePort) = Session.ParseTarget("probe" + target);
+            awake = await WakeIfAsleepAsync(advanced, wakeHost, wakePort, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            SetConnecting(false);
+            if (!_disposed)
+            {
+                ClearBadge();
+                SetStatus("not connected", DimBrush);
+                ShowMessage("connect cancelled", "Dim");
+                ShowConnectScreen();
+                AfterFailure();
+            }
+
+            return false;
+        }
+
+        if (awake is not null)
+        {
+            return await ConnectFailedAsync(new SshConnectException(awake) { Retryable = true }, null);
         }
 
         if (askProxyInTerminal)
@@ -3553,6 +3618,33 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 // before the target's login.
                 keyJumpForLogin.Auth.AskPassphrase = (name, attempt) => AskRdpJumpPasswordInRdpDialog(keyJumpForLogin, attempt, name);
             }
+        }
+
+        // A sleeping direct host is woken before its login is asked (PLAN.md 3.14).
+        if (jump is null)
+        {
+            _connectCancel?.Dispose();
+            _connectCancel = new CancellationTokenSource();
+            string? awake;
+            try
+            {
+                awake = await WakeIfAsleepAsync(session, session.Host, session.Port, _connectCancel.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                _connectCancel?.Dispose();
+                _connectCancel = null;
+                CancelLogin();
+                return false;
+            }
+
+            if (awake is not null)
+            {
+                OnRdpEnded(new RdpEnd(awake, Failed: true));
+                return false;
+            }
+
+            SetConnecting(false);
         }
 
         // Without a jump host and without a password there is nothing to
