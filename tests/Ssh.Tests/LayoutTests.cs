@@ -1149,16 +1149,22 @@ public sealed class LayoutTests
         // The port is closed, so opening the session ends its tab at once.
         await app.OpenSavedAsync("asleep");
         await AppDriver.WaitAsync(() => app.IsShown("RdpEndedCard"), TimeSpan.FromSeconds(30), "the ended rdp tab's card");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpEndedCause"), Short, "the card's cause line");
+        StringAssert.StartsWith(app.Text("RdpEndedCause"), "connection refused by ", "the port check's result");
+        Assert.IsFalse(app.Text("RdpEndedText").Contains("Make sure", StringComparison.Ordinal), "the advice after the list is cut");
+        StringAssert.Contains(app.Text("RdpEndedText"), "3)", "the list stays");
 
         Rect window = app.Window.Current.BoundingRectangle;
         Rect status = Bounds(app, "StatusLine");
         Rect card = Bounds(app, "RdpEndedCard");
+        Rect cause = Bounds(app, "RdpEndedCause");
         Rect text = Bounds(app, "RdpEndedText");
         Rect reconnect = Bounds(app, "RdpEndedReconnect");
         Rect edit = Bounds(app, "RdpEndedEdit");
         Assert.IsTrue(
             card.Left >= window.Left && card.Right <= window.Right && card.Top >= window.Top && card.Bottom <= status.Top,
             $"the card is inside the tab area: card {card}, window {window}, status line {status}");
+        Assert.IsTrue(card.Contains(cause), $"the cause is inside the card: {cause} in {card}");
         Assert.IsTrue(card.Contains(text), $"the reason is inside the card: {text} in {card}");
         Assert.IsTrue(card.Contains(reconnect), $"Reconnect is inside the card: {reconnect} in {card}");
         Assert.IsTrue(card.Contains(edit), $"Edit session is inside the card: {edit} in {card}");

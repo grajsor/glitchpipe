@@ -633,6 +633,12 @@
                            Foreground="{StaticResource Fg}"
                            TextWrapping="Wrap"
                            automation:AutomationProperties.AutomationId="RdpEndedTitle" />
+                <TextBlock x:Name="RdpEndedCause"
+                           Margin="0,6,0,0"
+                           Foreground="{StaticResource Fg}"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed"
+                           automation:AutomationProperties.AutomationId="RdpEndedCause" />
                 <TextBlock x:Name="RdpEndedText"
                            Margin="0,6,0,0"
                            Foreground="{StaticResource Dim}"
@@ -646,11 +652,11 @@
                             automation:AutomationProperties.Name="Reconnect"
                             automation:AutomationProperties.AutomationId="RdpEndedReconnect" />
                     <Button x:Name="RdpEndedEdit"
-                            Content="Edit session"
+                            Content="Edit Session…"
                             Style="{StaticResource Button.Small}"
                             Margin="8,0,0,0"
                             Click="StatusEditSession_Click"
-                            automation:AutomationProperties.Name="Edit session"
+                            automation:AutomationProperties.Name="Edit Session"
                             automation:AutomationProperties.AutomationId="RdpEndedEdit" />
                 </StackPanel>
             </StackPanel>

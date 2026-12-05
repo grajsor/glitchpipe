@@ -10936,6 +10936,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.HasExited, "the app is still up");
         Assert.IsTrue(app.IsShown("RdpEndedCard"), "the ended rdp tab shows its card");
         StringAssert.Contains(app.Text("RdpEndedText"), "jump host modern: ", "the card says why");
+        Assert.IsFalse(app.IsShown("RdpEndedCause"), "a tab through a jump host runs no port check");
         app.Invoke("RdpEndedEdit");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null && !app.IsShown("RdpEndedCard"), Short, "Edit session opens the form and the card goes");
     }
