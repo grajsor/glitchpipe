@@ -199,7 +199,7 @@ Invoke-Phase 'publish' {
     $publish = Join-Path $PSScriptRoot 'artifacts\publish'
     dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
         -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
-        -p:EnableCompressionInSingleFile=true `
+        -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=true `
         -p:DebugType=None -p:DebugSymbols=false `
         "-p:BuildTime=$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" `
         -o $publish @versionArgs
