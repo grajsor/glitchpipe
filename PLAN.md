@@ -772,6 +772,8 @@ reconnecting the jump); cancelling the target's login closes it.
   is the reconnect itself, the tab does not end, and the 30 s guard for the
   first attempt decides. When a disconnect ends the tab, it puts its own
   description on the status line and shows the ended tab with `Reconnect` and `Edit Session…`.
+  An RDP tab also shows them, with the reason, in a card in the middle of its
+  area.
 - **Measured against the fixture (xrdp 0.10.1, 2026-11-25):** the control
   reports `can-auto-reconnect false` and never fires `LoginComplete`; a
   dropped connection ends at once with reason 2308, with no retry sequence. A

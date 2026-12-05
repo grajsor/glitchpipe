@@ -1119,6 +1119,61 @@ public sealed class LayoutTests
         }
     }
 
+    /// <summary>
+    /// An ended RDP tab's card at the smallest window: the reason and both
+    /// ways on inside the tab's area, Escape leaves only the card, and the
+    /// same session opened again shows its own card (PLAN.md 3.13).
+    /// </summary>
+    [TestMethod]
+    public async Task The_rdp_ended_card_fits()
+    {
+        File.WriteAllText(
+            Path.Combine(_directory, "sessions.json"),
+            JsonSerializer.Serialize(new
+            {
+                version = 5,
+                folders = Array.Empty<string>(),
+                sessions = new object[]
+                {
+                    new { name = "asleep", folder = "", host = FixtureHost.Address, port = 3399, user = "sshtest", auth = "password", protocol = "rdp", rdp = new { }, terminal = "xterm-256color" },
+                },
+            }));
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3399", "not-used");
+        await using AppDriver app = await StartAsync();
+        app.Resize(900, 520);
+        await AppDriver.WaitAsync(
+            () => Math.Abs(app.Window.Current.BoundingRectangle.Width - (900 * Scale(app))) <= 2,
+            Short,
+            "the smallest window");
+
+        // The port is closed, so opening the session ends its tab at once.
+        await app.OpenSavedAsync("asleep");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpEndedCard"), TimeSpan.FromSeconds(30), "the ended rdp tab's card");
+
+        Rect window = app.Window.Current.BoundingRectangle;
+        Rect status = Bounds(app, "StatusLine");
+        Rect card = Bounds(app, "RdpEndedCard");
+        Rect text = Bounds(app, "RdpEndedText");
+        Rect reconnect = Bounds(app, "RdpEndedReconnect");
+        Rect edit = Bounds(app, "RdpEndedEdit");
+        Assert.IsTrue(
+            card.Left >= window.Left && card.Right <= window.Right && card.Top >= window.Top && card.Bottom <= status.Top,
+            $"the card is inside the tab area: card {card}, window {window}, status line {status}");
+        Assert.IsTrue(card.Contains(text), $"the reason is inside the card: {text} in {card}");
+        Assert.IsTrue(card.Contains(reconnect), $"Reconnect is inside the card: {reconnect} in {card}");
+        Assert.IsTrue(card.Contains(edit), $"Edit session is inside the card: {edit} in {card}");
+        Assert.IsFalse(reconnect.IntersectsWith(edit), $"the two buttons do not overlap: {reconnect} and {edit}");
+
+        // Escape leaves the card; the status line's buttons stay.
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("RdpEndedCard"), Short, "Escape collapses the card");
+        Assert.IsTrue(app.IsShown("StatusReconnect"), "the status-line Reconnect stays");
+
+        // The same session opened again shows its own card.
+        await app.OpenSavedAsync("asleep");
+        await AppDriver.WaitAsync(() => app.IsShown("RdpEndedCard"), TimeSpan.FromSeconds(30), "the card after reopening");
+    }
+
     private static async Task ChooseAsync(AppDriver app, string comboId, string item)
     {
         AutomationElement combo = app.Get(comboId);

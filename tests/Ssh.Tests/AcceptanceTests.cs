@@ -4436,6 +4436,7 @@ public sealed partial class AcceptanceTests
         StringAssert.Contains(app.Text("StatusLine"), $"connection refused by [{FixtureHost.Address}]:2226", "the port check's message");
         Term closed = await app.ActiveTerminalAsync();
         Assert.IsFalse(closed.Text().Contains("Username:", StringComparison.Ordinal), "no user name is asked for a port that does not answer");
+        Assert.IsFalse(app.IsShown("RdpEndedCard"), "an ssh tab has no card");
     }
 
     [TestMethod]
@@ -10925,6 +10926,10 @@ public sealed partial class AcceptanceTests
         StringAssert.Contains(status, "jump host modern: ", "the jump is named in the status");
         Assert.IsTrue(disconnects <= 1, $"the control reports the dead tunnel at most once; trace:\n{trace}");
         Assert.IsFalse(app.HasExited, "the app is still up");
+        Assert.IsTrue(app.IsShown("RdpEndedCard"), "the ended rdp tab shows its card");
+        StringAssert.Contains(app.Text("RdpEndedText"), "jump host modern: ", "the card says why");
+        app.Invoke("RdpEndedEdit");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null && !app.IsShown("RdpEndedCard"), Short, "Edit session opens the form and the card goes");
     }
 
     /// <summary>Opens a saved session the user's way: the drawer, the row menu, Open.</summary>

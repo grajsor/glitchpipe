@@ -1416,8 +1416,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void CancelDialog_Click(object sender, RoutedEventArgs e) => _dialog?.RequestCancel();
 
     /// <summary>An ended tab's status row: Reconnect and Edit Session… (design 10).</summary>
-    private void ShowStatusLinks(bool show) =>
+    private void ShowStatusLinks(bool show)
+    {
         StatusLinks.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+
+        // An ended RDP tab says why in the middle of its area too (PLAN.md 3.13).
+        bool card = show && IsRdp;
+        RdpEndedCard.Visibility = card ? Visibility.Visible : Visibility.Collapsed;
+        if (card)
+        {
+            RdpEndedTitle.Text = TabTitle;
+            RdpEndedText.Text = StatusText.Text;
+            RdpEndedReconnect.Focus();
+        }
+    }
+
+    /// <summary>Escape leaves the card; the status line's buttons stay (PLAN.md 3.13).</summary>
+    private void RdpEndedCard_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape)
+        {
+            return;
+        }
+
+        RdpEndedCard.Visibility = Visibility.Collapsed;
+        e.Handled = true;
+    }
 
     /// <summary>The session ended but the surface stays: the status says why and offers the two ways on.</summary>
     private void ShowEnded(string reason, string badge, Brush brush)
@@ -6446,4 +6470,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ApplyAuthVisibility();
         ShowMessage(string.Empty, "Dim");
     }
+}
+
+/// <summary>
+/// A Border UI Automation can see. A plain <see cref="Border"/> has no
+/// automation peer, so a test (or a screen reader) could not find the ended
+/// RDP tab's card by its <c>AutomationId</c> even though its children are in
+/// the tree (PLAN.md 3.13).
+/// </summary>
+public sealed class ExposedBorder : Border
+{
+    protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
 }
