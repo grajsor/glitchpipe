@@ -1722,8 +1722,8 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the delimiters restored");
             await app.EscapeAsync();
 
-            await page.RunAsync("clear; printf 'alpha beta\\n'");
-            await page.WaitForAsync("alpha beta");
+            await page.RunAsync("clear; printf 'alpha%s three\\n' ''");
+            await page.WaitForAsync("alpha three");
             (double x, double y) = page.CellCenter("alpha", 1);
 
             async Task DragAsync(double toX)
@@ -1814,8 +1814,8 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("gamma", page.SelectionText(), "and it is still selected a moment later");
 
             // A Shift+drag's selection stays after it copies.
-            await page.RunAsync("clear; printf 'alpha beta\\n'");
-            await page.WaitForAsync("alpha beta");
+            await page.RunAsync("clear; printf 'alpha%s one\\n' ''");
+            await page.WaitForAsync("alpha one");
             (double fromX, double fromY) = page.CellCenter("alpha", 0);
             (double toX, double toY) = page.CellCenter("alpha", 5);
             string dragged = await CopiedByAsync(
@@ -1827,8 +1827,8 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("alpha", page.SelectionText(), "the selection stays after the drag copied");
 
             // A press that moves 4 px is a click, not a drag: it copies nothing.
-            await page.RunAsync("clear; printf 'alpha beta\\n'");
-            await page.WaitForAsync("alpha beta");
+            await page.RunAsync("clear; printf 'alpha%s two\\n' ''");
+            await page.WaitForAsync("alpha two");
             SetClipboardText("kept-1");
             (double clickX, double clickY) = page.CellCenter("alpha", 1);
             await page.MouseAsync(Term.WmLButtonDown, clickX, clickY, 1);
@@ -3721,10 +3721,10 @@ public sealed partial class AcceptanceTests
         // The underline goes on leaving the window, on a key, and on a scroll:
         // the mouse leaving, Ctrl (a modifier), Shift+Tab, and a wheel notch.
         await page.RunAsync(
-            "clear; PS1=$'hover> '; seq 1 200; printf 'see https://example.com/x now\\n'; echo tail-$((50+2))");
+            "clear; PS1=$'\\x68over> '; seq 1 200; printf 'see https://example.com/x now\\n'; echo tail-$((50+2))");
         await page.WaitForAsync("hover>");
-        (double lx, double ly) = page.VisibleCellCenter("https://example.com/x", 6);
         TerminalPixels urlLine = await PaintedAsync(() => page.CaptureVisible("https://example.com/x"), [.. urlCells, 22, 23, 24], [21], "the URL line is painted");
+        (double lx, double ly) = page.VisibleCellCenter("https://example.com/x", 6);
         string[][] urlLineCells = CellsOf(urlLine, urlCells);
 
         await page.MouseAsync(Term.WmMouseMove, lx, ly, 0);
@@ -4152,8 +4152,6 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab's Reconnect");
         app.Invoke("StatusReconnect");
         await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "Reconnect asks again");
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").Contains("login cancelled", StringComparison.Ordinal), Short, "the reconnect's question");
         app.Invoke("RdpLoginCancel");
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").Contains("login cancelled", StringComparison.Ordinal) && !app.IsShown("RdpLoginDialog"),
@@ -4298,6 +4296,8 @@ public sealed partial class AcceptanceTests
             "the form's port error");
 
         app.SetValue("PortField", "2222");
+        app.Get("ConnectButton").SetFocus();
+        await app.WaitFocusAsync("ConnectButton", "the keyboard on Connect");
         app.Invoke("ConnectButton");
         await AppDriver.WaitAsync(() => app.Text("MessageLine") == "password is empty", Short, "the empty form password");
         // The empty password leaves the focus in the password box, not on Connect.
@@ -4502,7 +4502,7 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => !app.IsShown("FindField"), Short, "Escape closes the find");
 
             // The menu's Copy copies the selection and Paste pastes the clipboard.
-            await page.RunAsync("clear; printf 'MenuCopyWord\\n'");
+            await page.RunAsync("clear; printf 'Menu%s\\n' CopyWord");
             await page.WaitForAsync("MenuCopyWord");
             (double wordX, double wordY) = page.CellCenter("MenuCopyWord", 3);
             await page.DoubleClickAsync(wordX, wordY);
@@ -4624,11 +4624,6 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, MainWindowCount(app), "no second window");
     }
 
-    /// <summary>
-    /// The user's look (2026-12-03): a jump list item opened its session as
-    /// the last tab but selected the first tab, whichever tab was active. The
-    /// handed-over session's tab is the one selected.
-    /// </summary>
     [TestMethod]
     public async Task A_second_start_with_new_opens_the_connection_dialog()
     {
@@ -7212,6 +7207,7 @@ public sealed partial class AcceptanceTests
 
         // A filtered row does not move, and nothing is written.
         app.SetValue("DrawerFilter", "alpha");
+        await AppDriver.WaitAsync(() => app.DrawerSessionRow("dc") is null, Short, "the filtered rows");
         SelectDrawerRow(app, "alpha");
         await app.ChordAsync(0x26, alt: true, until: () => true);
         await AppDriver.WaitAsync(
@@ -7220,6 +7216,9 @@ public sealed partial class AcceptanceTests
         app.SetValue("DrawerFilter", "");
         await AppDriver.WaitAsync(() => app.DrawerFolderRow("lab") is not null, Short, "the rows again");
 
+        // Alt+Up/Down moves a folder among the folders too (the user found the
+        // drawer's keyboard moves dead with a real keyboard, 2026-12-03), and the
+        // folder order is kept in the file.
         // A folder moves among the folders with the same keys.
         AutomationElement lab = app.DrawerFolderRow("lab")!;
         ((SelectionItemPattern)lab.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
@@ -7290,12 +7289,6 @@ public sealed partial class AcceptanceTests
         await app.TypeIntoFocusAsync(name, enter: false);
     }
 
-    /// <summary>Selects a drawer row the way a click does, and gives the tree the keyboard.</summary>
-    /// <summary>
-    /// Alt+Up/Down moves a folder among the folders too (the user found the
-    /// drawer's keyboard moves dead with a real keyboard, 2026-12-03), and the
-    /// folder order is kept in the file.
-    /// </summary>
     [TestMethod]
     public async Task A_start_deletes_an_old_unpacked_copy_of_the_app()
     {
@@ -7328,6 +7321,7 @@ public sealed partial class AcceptanceTests
         return string.Join(',', document.RootElement.GetProperty("folders").EnumerateArray().Select(folder => folder.GetString()));
     }
 
+    /// <summary>Selects a drawer row the way a click does, and gives the tree the keyboard.</summary>
     private static void SelectDrawerRow(AppDriver app, string name)
     {
         AutomationElement row = app.DrawerSessionRow(name)
