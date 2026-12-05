@@ -58,32 +58,6 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   attached as `Ssh.App-<tag>.exe`. To settle when picked up: how the download
   is verified, since the exe is unsigned. Raised by the user on 2026-12-03.
 
-- **Latency in the status line, without sending probes.** A small `17 ms` for
-  the tab in front, updated every few seconds and hidden when there is no
-  number.
-  - **SSH:** Windows measures the round trip from the connection's own traffic,
-    and `Socket.IOControl` with `SIO_TCP_INFO` (`0xD8000027`, version 0) reads it
-    without admin rights: `RttUs` at byte 20, `MinRttUs` at 24. Tried on
-    2026-12-04 against the test server: 17.1 ms, and a ping gave 17 ms. It needs
-    the socket from SSH.NET's `Session`, so a small addition to our patch.
-  - **RDP:** the control has an event for it, `OnNetworkStatusChanged`
-    (`IMsTscAxEvents`, id 32: quality level, bandwidth, rtt), which `RdpEvents.cs`
-    does not handle yet. Not tried: whether it fires in our app, and whether
-    xrdp supports it.
-  - **Limits for SSH:** it is the network's latency, not how fast the server
-    answers a key; through a jump host or proxy it covers only the first hop; on
-    an idle tab it is as old as the last traffic.
-
-  Raised by the user on 2026-12-04.
-
-- **Reconnect and Edit session in a more convenient place.** When a tab is
-  disconnected or its connection is refused, Reconnect and Edit session sit at
-  the bottom right, in the status line's gutter, far from where the eye is.
-  Place them where the user is already looking, for example beside the message
-  in the terminal area or under the tab's pill. To settle when picked up: the
-  place, and how it reads beside the keyboard path (`r` in the terminal).
-  Raised by the user on 2026-12-05.
-
 - **Redesign the logo.** The app's icon (`src/Ssh.App/app.ico`) looks like a
   copy of PowerShell's. Give it a look of its own: the icon, the taskbar and
   jump list, and anywhere else it shows. Raised by the user on 2026-12-05.
@@ -103,6 +77,16 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 ## Questions
 
 ## Done
+
+- **Latency in the status line, without sending probes** (rdp-card-latency,
+  merged in `553b849`, 2026-12-05). SSH tabs show the lowest round trip Windows
+  measured on the connection, close to `ping`, with the smoothed one in the
+  tooltip. RDP tabs show none: the control sends no network status with xrdp.
+
+- **Reconnect and Edit session in a more convenient place** (rdp-card-latency,
+  merged in `553b849`, 2026-12-05). An ended RDP tab shows a card in the middle
+  of its area with the real cause, Windows' reasons and both buttons; SSH tabs
+  keep `r` in the terminal.
 
 - **A typed tab is titled by its host, not `user@host`** (pill-names-port-check,
   merged in `3dbba07`, 2026-12-05). A saved session already showed its name in
