@@ -922,7 +922,7 @@ public sealed partial class AcceptanceTests
             while (await page.ContainsAsync("[acc]"))
             {
                 Assert.IsTrue(tmuxGone.Elapsed < Short, "tmux did not exit");
-                await Task.Delay(100);
+                await AppDriver.PauseAsync(100);
             }
 
             Note($"tmux gone after {tmuxGone.ElapsedMilliseconds} ms");
@@ -931,7 +931,7 @@ public sealed partial class AcceptanceTests
 
             // Ctrl+C interrupts.
             await page.RunAsync("sleep 30");
-            await Task.Delay(300);
+            await AppDriver.PauseAsync(300);
             var watch = Stopwatch.StartNew();
             await page.CtrlAsync('c');
             await page.RunAsync("echo intr-$((7+7))");
@@ -951,7 +951,7 @@ public sealed partial class AcceptanceTests
 
                 // A negative check: the pasted text is shown before a wrongly
                 // executed line would print its output, so give it time to.
-                await Task.Delay(700);
+                await AppDriver.PauseAsync(700);
             }
             finally
             {
@@ -1152,7 +1152,7 @@ public sealed partial class AcceptanceTests
                 return;
             }
 
-            await Task.Delay(100);
+            await AppDriver.PauseAsync(100);
         }
 
         throw new TimeoutException("the expected tab did not become active");
@@ -1258,7 +1258,7 @@ public sealed partial class AcceptanceTests
             await first.WaitForAsync("Tasks");
             AppDriver.Click(app.Pills()[1]);
             await WaitActiveAsync(app, second);
-            await Task.Delay(TimeSpan.FromSeconds(6));
+            await AppDriver.PauseAsync((int)TimeSpan.FromSeconds(6).TotalMilliseconds);
             Assert.AreEqual("off", app.Pills()[0].Current.ItemStatus, "htop's redraws are not activity");
 
             // + opens the dialog; no unconnected tab is made.
@@ -1447,11 +1447,11 @@ public sealed partial class AcceptanceTests
                 ctrl: true,
                 shift: true,
                 until: () => page.Text().Contains("kept-scroll-$((4*4))", StringComparison.Ordinal));
-            await Task.Delay(300); // negative window: a paste must not move the view in this time
+            await AppDriver.PauseAsync(300); // negative window: a paste must not move the view in this time
             Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal), "off: a paste keeps the view");
             await page.CtrlAsync('U');
             await page.TypeAsync("x");
-            await Task.Delay(300); // negative window: typing must not move the view in this time
+            await AppDriver.PauseAsync(300); // negative window: typing must not move the view in this time
             Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal), "off: typing keeps the view");
 
             await app.OpenSettingsAsync();
@@ -1504,7 +1504,7 @@ public sealed partial class AcceptanceTests
                 ctrl: true,
                 shift: true,
                 until: () => page.Text().Contains("alt-paste-$((3*3))", StringComparison.Ordinal));
-            await Task.Delay(300);
+            await AppDriver.PauseAsync(300);
             await page.RunAsync("printf '\\e[?1049l'");
             StringAssert.StartsWith(app.Text("StatusLine"), "connected", "a paste in the alternate screen closes nothing");
             Assert.IsTrue(app.Get("ScrollSeam").Current.HelpText.StartsWith("terminal", StringComparison.Ordinal));
@@ -1603,7 +1603,7 @@ public sealed partial class AcceptanceTests
             }
 
             await OpenForwardsCardAsync(app);
-            await Task.Delay(2000);
+            await AppDriver.PauseAsync(2000);
             Assert.IsTrue(
                 app.IsShown("ForwardsCard"),
                 $"the card closed after a terminal double-click; last overlay close: {app.LastOverlayCloseReason()}");
@@ -1628,9 +1628,9 @@ public sealed partial class AcceptanceTests
 
             // The control's own pick for the double-click has long arrived: a
             // later open must not need a timing window to survive it.
-            await Task.Delay(2000);
+            await AppDriver.PauseAsync(2000);
             await OpenForwardsCardAsync(app);
-            await Task.Delay(2000);
+            await AppDriver.PauseAsync(2000);
             Assert.IsTrue(
                 app.IsShown("ForwardsCard"),
                 $"the card closed after a delayed open; last overlay close: {app.LastOverlayCloseReason()}");
@@ -1652,7 +1652,7 @@ public sealed partial class AcceptanceTests
         {
             await page.RunAsync("clear; printf 'alpha beta-gamma delta\\n'; printf '\\e[?1000h\\e[?1006h'; cat -v");
             await page.WaitForAsync("alpha beta-gamma delta");
-            await Task.Delay(300);
+            await AppDriver.PauseAsync(300);
             (double x, double y) = page.CellCenter("alpha beta-gamma delta", 13);
             SetClipboardText("kept-2");
             int before = Occurrences(page.Text(), "^[[<0;");
@@ -1810,7 +1810,7 @@ public sealed partial class AcceptanceTests
             string copied = await CopiedByAsync(() => page.DoubleClickAsync(x, y), "double-click");
             Assert.AreEqual("gamma", copied);
             Assert.AreEqual("gamma", page.SelectionText(), "the word stays selected after copy");
-            await Task.Delay(250);
+            await AppDriver.PauseAsync(250);
             Assert.AreEqual("gamma", page.SelectionText(), "and it is still selected a moment later");
 
             // A Shift+drag's selection stays after it copies.
@@ -1823,7 +1823,7 @@ public sealed partial class AcceptanceTests
                 "Shift+drag");
             Assert.AreEqual("alpha", dragged, "the Shift+drag copies");
             Assert.AreEqual("alpha", page.SelectionText(), "the Shift+drag's selection");
-            await Task.Delay(1000);
+            await AppDriver.PauseAsync(1000);
             Assert.AreEqual("alpha", page.SelectionText(), "the selection stays after the drag copied");
 
             // A press that moves 4 px is a click, not a drag: it copies nothing.
@@ -1834,7 +1834,7 @@ public sealed partial class AcceptanceTests
             await page.MouseAsync(Term.WmLButtonDown, clickX, clickY, 1);
             await page.MouseAsync(Term.WmMouseMove, clickX + 4, clickY, 1);
             await page.MouseAsync(Term.WmLButtonUp, clickX + 4, clickY, 0);
-            await Task.Delay(300);
+            await AppDriver.PauseAsync(300);
             Assert.AreEqual("kept-1", ClipboardText(), "a 4 px move is a click: nothing was copied");
 
             // A double-click drag extends the selection word by word.
@@ -1879,7 +1879,7 @@ public sealed partial class AcceptanceTests
                 // and_shift_selects with HoldModifiersAsync.
                 await page.RunAsync("clear; printf 'click%s here\\n' ''; printf '\\e[?1000h\\e[?1006h'; cat -v");
                 await page.WaitForAsync("click here");
-                await Task.Delay(300);
+                await AppDriver.PauseAsync(300);
                 (double cx, double cy) = await CellAsync(page, "click here", 6);
                 await page.MouseAsync(Term.WmLButtonDown, cx, cy, 1);
                 await page.MouseAsync(Term.WmLButtonUp, cx, cy, 0);
@@ -1963,7 +1963,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("SettingsMessage") == "saved", Short, "the settings save");
         await app.EscapeAsync();
         app.Resize(1200, 800);
-        await Task.Delay(300);
+        await AppDriver.PauseAsync(300);
         StringAssert.Contains(app.Text("StatusLine"), "agent forwarding off in settings", "the connected tab keeps its connection state");
         await app.OpenSavedInNewTabAsync("agent-pw");
         await AppDriver.WaitAsync(
@@ -2073,13 +2073,13 @@ public sealed partial class AcceptanceTests
 
         AppDriver.Click(app.Pills()[1]);
         app.Window.SetFocus();
-        await Task.Delay(100);
+        await AppDriver.PauseAsync(100);
         await app.ChordAsync(
             0x21,
             ctrl: true,
             shift: true,
             until: () => string.Join(",", app.PillNames()) == "a tab,b tab,c tab"); // PageUp
-        await Task.Delay(500);
+        await AppDriver.PauseAsync(500);
         TestContext.WriteLine($"after PageUp: {string.Join(",", app.PillNames())}, active status {string.Join(",", app.Pills().Select(p => p.Current.ItemStatus))}");
         await AppDriver.WaitAsync(
             () => string.Join(",", app.PillNames()) == "a tab,b tab,c tab",
@@ -2088,7 +2088,7 @@ public sealed partial class AcceptanceTests
 
         AppDriver.Click(app.Pills()[0]);
         await app.ChordAsync(0x21, ctrl: true, shift: true, until: () => true);
-        await Task.Delay(200);
+        await AppDriver.PauseAsync(200);
         Assert.AreEqual("a tab,b tab,c tab", string.Join(",", app.PillNames()), "PageUp at the left end changes nothing");
     }
 
@@ -2116,7 +2116,7 @@ public sealed partial class AcceptanceTests
             await app.WaitFocusAsync("ConfirmCancelButton", "Cancel is the default");
             app.ConfirmCancel();
             await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the question closes");
-            await Task.Delay(300);
+            await AppDriver.PauseAsync(300);
             Assert.AreEqual(before, page.Text(), "Cancel sends nothing");
 
             await page.RunAsync(
@@ -2205,7 +2205,7 @@ public sealed partial class AcceptanceTests
 
         await using (AppDriver app = await StartAsync(noticeEnv))
         {
-            await Task.Delay(1000);
+            await AppDriver.PauseAsync(1000);
             Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is noticed only once");
         }
     }
@@ -2215,7 +2215,7 @@ public sealed partial class AcceptanceTests
     {
         await using AppDriver app = await StartAsync();
         app.Resize(900, 520);
-        await Task.Delay(ResizeDebounceMs + 100);
+        await AppDriver.PauseAsync(ResizeDebounceMs + 100);
         await app.OpenSettingsAsync();
         await AppDriver.WaitAsync(() => app.IsShown("SettingsCard"), Short, "the settings card");
 
@@ -2503,7 +2503,7 @@ public sealed partial class AcceptanceTests
                 SetClipboardText("echo r-$((5+5))");
                 await page.RightClickAsync(rx, ry, shift: true);
                 await AppDriver.WaitAsync(() => page.SelectionText().Length == 0, Short, "the first Shift+right-click clears the selection");
-                await Task.Delay(500);
+                await AppDriver.PauseAsync(500);
                 Assert.IsFalse(await page.ContainsAsync("echo r-"), "the clearing press does not paste");
                 Assert.AreEqual("alpha beta-gamma", ClipboardText()?.Trim(), "the press confirmed the marked text's copy");
 
@@ -2523,7 +2523,7 @@ public sealed partial class AcceptanceTests
                 await AppDriver.WaitAsync(() => !app.IsShown("RightClickPastesCheck"), Short, "back to the tab");
                 SetClipboardText("echo w-$((7+8))");
                 await page.RightClickAsync(rx, ry);
-                await Task.Delay(500);
+                await AppDriver.PauseAsync(500);
                 Assert.IsFalse(await page.ContainsAsync("echo w-"), "with the setting off, a plain right-click does not paste");
 
                 // Shift+right-click still pastes, one line at once.
@@ -2547,7 +2547,7 @@ public sealed partial class AcceptanceTests
                 await page.WaitForAsync("echo m-");
 
                 // A negative check: give a wrongly executed line time to print.
-                await Task.Delay(500);
+                await AppDriver.PauseAsync(500);
                 Assert.IsFalse(await page.ContainsAsync("n-6"), "a pasted line break must not execute");
                 await page.EnterAsync();
                 await page.WaitForAsync("n-6");
@@ -2590,14 +2590,14 @@ public sealed partial class AcceptanceTests
                 Assert.AreEqual("pi5.lan:22/x-y", page.SelectionText().Trim(), "the double-click's selection");
                 await page.RightClickAsync(ex, ey);
                 await AppDriver.WaitAsync(() => page.SelectionText().Length == 0, Short, "the first plain right-click clears the selection");
-                await Task.Delay(700);
+                await AppDriver.PauseAsync(700);
                 Assert.AreEqual("pi5.lan:22/x-y", ClipboardText()?.Trim(), "the clearing press re-copied the selection");
                 Assert.IsNull(app.Find("PasteBoxText"), "the clearing press opens no box");
 
                 // The plain right-click that pastes: nothing is selected now.
                 SetClipboardText("echo s-$((6+6))\necho t-$((7+7))");
                 await page.RightClickAsync(ex, ey);
-                await Task.Delay(700);
+                await AppDriver.PauseAsync(700);
                 Assert.IsNull(app.Find("PasteBoxText"), "no box, the setting sends it straight");
                 Assert.IsTrue(await page.ContainsAsync("echo s-"), "the paste reached the terminal");
                 Assert.IsFalse(await page.ContainsAsync("t-14"), "still bracketed");
@@ -3316,7 +3316,7 @@ public sealed partial class AcceptanceTests
         // disposed when it succeeds instead of being kept (PLAN.md 3.1).
         relay.Release();
         await AppDriver.WaitAsync(() => relay.Open == 0, Short, "the cancelled connection disposed after the late success");
-        await Task.Delay(3000); // negative window: a cancelled connect never comes back
+        await AppDriver.PauseAsync(3000); // negative window: a cancelled connect never comes back
         Assert.IsFalse(app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), "no connection after Cancel");
     }
 
@@ -3422,7 +3422,7 @@ public sealed partial class AcceptanceTests
         await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the encrypted key logs in");
         Assert.IsFalse(term.Text().Contains("fixture-passphrase", StringComparison.Ordinal), "the passphrase is not in the scrollback");
-        await Task.Delay(500); // negative window: a passphrase must never bring the save offer
+        await AppDriver.PauseAsync(500); // negative window: a passphrase must never bring the save offer
         Assert.IsFalse(app.IsShown("SaveOfferSave"), "a passphrase is never offered for saving");
         Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:2222"), "a passphrase is never stored");
     }
@@ -3523,7 +3523,7 @@ public sealed partial class AcceptanceTests
         await term.EnterAsync();
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the reconnect");
-        await Task.Delay(500); // negative window: a target marked never must not offer again
+        await AppDriver.PauseAsync(500); // negative window: a target marked never must not offer again
         Assert.IsFalse(app.IsShown("SaveOfferSave"), "no offer for a target marked never");
 
         // Ask again, from the editor, clears the mark and brings the offer back.
@@ -3619,17 +3619,17 @@ public sealed partial class AcceptanceTests
         (double fx, double fy) = page.CellCenter("file:///C:/Windows/win.ini", 8);
         await page.MouseAsync(Term.WmLButtonDown, fx, fy, 1 | 8);
         await page.MouseAsync(Term.WmLButtonUp, fx, fy, 8);
-        await Task.Delay(500);
+        await AppDriver.PauseAsync(500);
         StringAssert.Contains(File.ReadAllText(opened), "https://example.com/x");
         Assert.IsFalse(File.ReadAllText(opened).Contains("file:", StringComparison.Ordinal), "file: never opens");
 
         await page.MouseAsync(Term.WmLButtonDown, x, y, 1);
         await page.MouseAsync(Term.WmLButtonUp, x, y, 0);
-        await Task.Delay(500);
+        await AppDriver.PauseAsync(500);
         Assert.IsFalse(File.ReadAllText(opened).Contains("example.com/x\nhttps", StringComparison.Ordinal), "a plain click opens nothing");
 
         await page.RunAsync("printf '\\e[?1000h'; cat -v");
-        await Task.Delay(300);
+        await AppDriver.PauseAsync(300);
         (double tx, double ty) = page.CellCenter("https://example.com/x", 6);
         await page.MouseAsync(Term.WmLButtonDown, tx, ty, 1 | 8);
         await page.MouseAsync(Term.WmLButtonUp, tx, ty, 8);
@@ -3735,7 +3735,7 @@ public sealed partial class AcceptanceTests
             "the whole link is underlined");
 
         await page.KeyAsync(0x11, 0x1D);
-        await Task.Delay(500); // negative window: Ctrl is a modifier and must keep the underline
+        await AppDriver.PauseAsync(500); // negative window: Ctrl is a modifier and must keep the underline
         Assert.IsTrue(
             AllCellsDiffer(urlLineCells, page.CaptureVisible("https://example.com/x"), urlCells),
             "Ctrl keeps the underline");
@@ -3832,7 +3832,7 @@ public sealed partial class AcceptanceTests
 
         (double ux, double uy) = page.CellCenter("https://example.com/x", 6);
         await page.MouseAsync(Term.WmMouseMove, ux, uy, 0);
-        await Task.Delay(1000); // negative window: twice the tip's delay
+        await AppDriver.PauseAsync(1000); // negative window: twice the tip's delay
         Assert.IsNull(app.Find("LinkTip"), "a detected URL has no tooltip");
 
         (double fx, double fy) = page.CellCenter("file link", 5);
@@ -3842,7 +3842,7 @@ public sealed partial class AcceptanceTests
             () => LastTraceLine(hoverTrace) == "cursor default",
             Short,
             "a link that cannot open has no hand");
-        await Task.Delay(1000); // negative window: twice the tip's delay
+        await AppDriver.PauseAsync(1000); // negative window: twice the tip's delay
         Assert.IsNull(app.Find("LinkTip"), "a link that cannot open has no tooltip");
 
         (ox, oy) = page.CellCenter("click here", 3);
@@ -4160,7 +4160,7 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(20),
             "both background RDP tabs say asks");
 
-        await Task.Delay(1000); // negative window: a tab that is not shown must not open a dialog
+        await AppDriver.PauseAsync(1000); // negative window: a tab that is not shown must not open a dialog
         Assert.IsNull(app.Find("RdpLoginDialog"), "no dialog for a background tab");
 
         AppDriver.Click(app.Pills()[0]);
@@ -4188,7 +4188,7 @@ public sealed partial class AcceptanceTests
         int waiting = Array.FindLastIndex(app.Pills(), pill => pill.Current.ItemStatus.Contains("asks", StringComparison.Ordinal));
         AppDriver.Click(app.CloseTabButtons()[waiting]);
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the waiting tab closes");
-        await Task.Delay(1000);
+        await AppDriver.PauseAsync(1000);
         Assert.IsNull(app.Find("RdpLoginDialog"), "a tab closed while it waits opens nothing");
     }
 
@@ -4280,7 +4280,7 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(20),
             "the background RDP tab says asks");
 
-        await Task.Delay(1000); // negative window: a tab that is not shown must not open a page
+        await AppDriver.PauseAsync(1000); // negative window: a tab that is not shown must not open a page
         Assert.IsNull(app.Find("RdpHostKeyDialog"), "no page for a background tab");
 
         AppDriver.Click(app.Pills()[0]);
@@ -4667,7 +4667,7 @@ public sealed partial class AcceptanceTests
 
         // A start with no arguments only brings the window forward.
         Assert.AreEqual(0, await app.StartSecondCopyAsync(), "the second copy exits");
-        await Task.Delay(500); // negative window: no tab appears
+        await AppDriver.PauseAsync(500); // negative window: no tab appears
         Assert.AreEqual(1, app.Pills().Length, "no new tab");
         Assert.AreEqual(1, MainWindowCount(app), "no second window");
 
@@ -5071,7 +5071,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("Delete", app.Text("DrawerQuestionYes"));
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("DrawerQuestionCancel"), Short, "Escape cancels the question");
-        await Task.Delay(300); // negative window: Escape must not delete the session in this time
+        await AppDriver.PauseAsync(300); // negative window: Escape must not delete the session in this time
         Assert.IsNotNull(app.DrawerSessionRow("a (2)"), "Escape keeps the session");
         Assert.IsTrue(app.IsShown("SessionDrawer"), "and keeps the drawer");
 
@@ -5378,7 +5378,7 @@ public sealed partial class AcceptanceTests
                 AppDriver.Click(app.CloseTabButtons()[^1]);
                 Assert.AreEqual($"close {floodTitle}?", await app.WaitConfirmAsync());
                 app.ConfirmYes();
-                await Task.Delay(3000);
+                await AppDriver.PauseAsync(3000);
                 Assert.IsFalse(app.HasExited, $"the app ended when a flooding tab was closed (round {round})");
                 await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the closed tab gone");
             }
@@ -6275,7 +6275,7 @@ public sealed partial class AcceptanceTests
             "the connection through the jump");
         StringAssert.Contains(app.Text("StatusLine"), " · via jump hop");
         Assert.IsFalse(term.Text().Contains(Password, StringComparison.Ordinal), "the jump password is not in the scrollback");
-        await Task.Delay(500); // negative window: the jump's password is never offered for saving
+        await AppDriver.PauseAsync(500); // negative window: the jump's password is never offered for saving
         Assert.IsFalse(app.IsShown("SaveOfferSave"), "the jump password is never offered for saving");
     }
 
@@ -6563,7 +6563,7 @@ public sealed partial class AcceptanceTests
         Term term = await app.ActiveTerminalAsync();
         (int start, _) = Grid(app);
         await term.WheelAsync(up: true, ctrl: false);
-        await Task.Delay(300);
+        await AppDriver.PauseAsync(300);
         Assert.AreEqual(start, Grid(app).Columns, "a wheel without Ctrl leaves the font alone");
 
         await term.WheelAsync(up: true, ctrl: true);
@@ -6706,7 +6706,7 @@ public sealed partial class AcceptanceTests
                 break;
             }
 
-            await Task.Delay(100);
+            await AppDriver.PauseAsync(100);
         }
 
         Assert.IsFalse(
@@ -6871,7 +6871,7 @@ public sealed partial class AcceptanceTests
             // is the shell's: bash completes `ech`, and the focus stays put.
             await page.TypeAsync("ech");
             await page.TabAsync();
-            await Task.Delay(300); // negative window: Tab must not move the focus out in this time
+            await AppDriver.PauseAsync(300); // negative window: Tab must not move the focus out in this time
             AutomationElement focused = AutomationElement.FocusedElement;
             Assert.AreEqual(page.Hwnd, app.FocusedHwnd(),
                 $"Tab moved the focus out of the terminal, to {focused.Current.ControlType.ProgrammaticName} '{focused.Current.Name}' ({focused.Current.AutomationId})");
@@ -6888,7 +6888,7 @@ public sealed partial class AcceptanceTests
             AppDriver.Click(duplicate);
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
             Term copy = await app.ActiveTerminalAsync();
-            await Task.Delay(500); // negative window: the copy must not ask
+            await AppDriver.PauseAsync(500); // negative window: the copy must not ask
             Assert.IsFalse(copy.Text().Contains("Password:", StringComparison.Ordinal), "the duplicated tab does not ask");
             await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the duplicated tab connects");
             await copy.RunAsync("echo copy-$((1+1))");
@@ -6920,7 +6920,7 @@ public sealed partial class AcceptanceTests
             StringAssert.Contains(app.Get("ConfirmText").Current.HelpText, "close", "the question is readable");
             AssertQuestionHangsUnderTheCaptionButtons(app);
             app.ConfirmCancel();
-            await Task.Delay(300);
+            await AppDriver.PauseAsync(300);
             Assert.IsFalse(app.HasExited);
             app.Close();
             _ = await app.WaitConfirmAsync();
@@ -6958,7 +6958,7 @@ public sealed partial class AcceptanceTests
         // copy is connected (shared) and no pill ever asks.
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").Contains("shared with", StringComparison.Ordinal), Short, "the shared copy");
-        await Task.Delay(500); // negative window: the copy must not ask
+        await AppDriver.PauseAsync(500); // negative window: the copy must not ask
         Assert.IsFalse(
             app.Pills().Any(pill => pill.Current.ItemStatus.Contains("asks", StringComparison.Ordinal)),
             "the copy does not ask for the passphrase");
@@ -6995,7 +6995,7 @@ public sealed partial class AcceptanceTests
                 $"status '{app.Text("StatusLine")}', message '{app.Text("MessageLine")}'",
                 ex);
         }
-        await Task.Delay(500); // negative window: the copy of the copy must not ask
+        await AppDriver.PauseAsync(500); // negative window: the copy of the copy must not ask
         Assert.IsFalse(
             app.Pills().Any(pill => pill.Current.ItemStatus.Contains("asks", StringComparison.Ordinal)),
             "the copy of the copy does not ask either");
@@ -7047,7 +7047,7 @@ public sealed partial class AcceptanceTests
             // it on screen, hiding the placement under test. The resize happens
             // before the WINCH trap is set, so it is not what the test watches.
             app.Resize(1200, 700);
-            await Task.Delay(ResizeDebounceMs + 500);
+            await AppDriver.PauseAsync(ResizeDebounceMs + 500);
 
             await page.RunAsync("trap 'echo winch-$((40+2))' WINCH; echo size-before; stty size");
             string before = await SizeAfterAsync(page, "size-before");
@@ -7071,7 +7071,7 @@ public sealed partial class AcceptanceTests
                 Math.Abs((window.Bottom - drawer.Bottom) / scale - 2) <= 3,
                 $"the drawer reaches the content area's bottom, {(window.Bottom - drawer.Bottom) / scale:0} DIP above it");
 
-            await Task.Delay(ResizeDebounceMs + 500); // past the 300 ms resize debounce
+            await AppDriver.PauseAsync(ResizeDebounceMs + 500); // past the 300 ms resize debounce
             await app.HideDrawerAsync();
             Assert.AreEqual("off", app.Get("DrawerButton").Current.ItemStatus);
             await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the terminal's keyboard focus");
@@ -7185,7 +7185,7 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => DrawerNames(app) == "c,a,b", Short, "c back at the top");
             Assert.AreEqual("c,a,b", SavedNames(app), "the file keeps the drawer's order");
             await app.ChordAsync(0x26, alt: true, until: () => true);
-            await Task.Delay(200); // negative window: the top row cannot move
+            await AppDriver.PauseAsync(200); // negative window: the top row cannot move
             Assert.AreEqual("c,a,b", DrawerNames(app), "Alt+Up on the top row does nothing");
         }
 
@@ -7525,7 +7525,7 @@ public sealed partial class AcceptanceTests
         await RealInput.DragAsync(app.DrawerSessionRow("web-a")!, InRow(app.DrawerSessionRow("web-nas"), 0.25), IntPtr.Zero, async () =>
         {
             await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, Short, "the drag");
-            await Task.Delay(300); // a negative window: no line shows
+            await AppDriver.PauseAsync(300); // a negative window: no line shows
             line = app.Find("DrawerDropLine") is not null;
         });
         await AppDriver.WaitAsync(() => SessionFolder(app, "web-a") == "home", Short, "web-a is in home");
@@ -7601,7 +7601,7 @@ public sealed partial class AcceptanceTests
             await RealInput.KeyAsync(0x1B); // Escape
             await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is null, Short, "Escape ends the drag");
         });
-        await Task.Delay(300); // a negative window: letting go does nothing
+        await AppDriver.PauseAsync(300); // a negative window: letting go does nothing
         Assert.AreEqual("one,s1,two,s2,three,s3", DrawerNames(app), "the drawer is open and no folder closed");
         Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
 
@@ -7611,7 +7611,7 @@ public sealed partial class AcceptanceTests
         bool ghost = true;
         await RealInput.DragAsync(arrow, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
         {
-            await Task.Delay(300); // a negative window: no drag starts
+            await AppDriver.PauseAsync(300); // a negative window: no drag starts
             ghost = app.Find("DrawerDragGhost") is not null;
         });
         Assert.IsFalse(ghost, "the arrow starts no drag");
@@ -7646,7 +7646,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.DrawerSessionRow("x3") is null, Short, "the filtered rows");
         await RealInput.DragAsync(app.DrawerFolderRow("two")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, () =>
             AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "clear the filter to move folders", Short, "the refusal"));
-        await Task.Delay(300); // a negative window: letting go must not clear the message
+        await AppDriver.PauseAsync(300); // a negative window: letting go must not clear the message
         Assert.AreEqual("clear the filter to move folders", app.Text("DrawerMessage"), "the refusal stays after letting go");
         Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
         app.SetValue("DrawerFilter", "");
@@ -7711,7 +7711,7 @@ public sealed partial class AcceptanceTests
             for (int attempt = 1; attempt <= 3 && !dragged; attempt++)
             {
                 app.BringToFront();
-                await Task.Delay(150);
+                await AppDriver.PauseAsync(150);
                 AutomationElement? dc = app.DrawerSessionRow("dc");
                 Assert.IsNotNull(
                     dc,
@@ -7757,7 +7757,7 @@ public sealed partial class AcceptanceTests
                 for (int attempt = 1; attempt <= 3 && !started; attempt++)
                 {
                     app.BringToFront();
-                    await Task.Delay(150);
+                    await AppDriver.PauseAsync(150);
                     Rect from = app.DrawerSessionRow("pi")!.Current.BoundingRectangle;
                     Rect to = target();
                     await app.DragAsync(
@@ -7789,7 +7789,7 @@ public sealed partial class AcceptanceTests
 
             Rect tree = app.Get("DrawerTree").Current.BoundingRectangle;
             await DragPiToAsync(() => new Rect(tree.X + (tree.Width / 2) - 1, tree.Bottom - 12, 2, 2));
-            await Task.Delay(300);
+            await AppDriver.PauseAsync(300);
             Assert.AreEqual("home", SessionFolder(app, "pi"), "letting go below the rows moves nothing");
             Assert.IsFalse(app.IsShown("DrawerNoFolderBar"), "the bar is gone after the drag");
 
@@ -8063,7 +8063,7 @@ public sealed partial class AcceptanceTests
         for (int attempt = 1; attempt <= 3; attempt++)
         {
             app.BringToFront();
-            await Task.Delay(150);
+            await AppDriver.PauseAsync(150);
             await app.DragAsync(app.Pills()[index], dx);
             if (await OrderReachedAsync(app, expected, TimeSpan.FromSeconds(5)))
             {
@@ -8158,7 +8158,7 @@ public sealed partial class AcceptanceTests
             // Posted mouse input needs the app's own window in front; a real
             // press would activate it, a posted one cannot.
             app.BringToFront();
-            await Task.Delay(200);
+            await AppDriver.PauseAsync(200);
 
             // A press on × that moves reorders nothing and closes nothing.
             await app.DragAsync(app.CloseTabButtons()[0], 60);
@@ -8204,7 +8204,7 @@ public sealed partial class AcceptanceTests
             // and the tab now at index 1, the fixture-address one, is shown. With
             // Tabs unmoved it would be the localhost tab.
             AppDriver.Click(app.Pills()[1]);
-            await Task.Delay(200);
+            await AppDriver.PauseAsync(200);
             string middleTitle = app.PillTitle(1);
             AppDriver.Click(app.CloseTabButtons()[1]);
             Assert.AreEqual($"close {middleTitle}?", await app.WaitConfirmAsync());
@@ -8242,7 +8242,7 @@ public sealed partial class AcceptanceTests
                 }
 
                 app.BringToFront();
-                await Task.Delay(200);
+                await AppDriver.PauseAsync(200);
                 Rect held = app.Pills()[0].Current.BoundingRectangle;
                 Rect end = app.Pills()[2].Current.BoundingRectangle;
                 await app.DragAsync(
@@ -8316,10 +8316,10 @@ public sealed partial class AcceptanceTests
         // A resize does not re-scroll the strip (only a selection does): only
         // + must still be reachable, at both sizes.
         app.Resize(1278, 800);
-        await Task.Delay(ResizeDebounceMs + 100);
+        await AppDriver.PauseAsync(ResizeDebounceMs + 100);
         AssertPlusReachable(app, 13);
         app.Resize(900, 520);
-        await Task.Delay(ResizeDebounceMs + 100);
+        await AppDriver.PauseAsync(ResizeDebounceMs + 100);
         AssertPlusReachable(app, 13);
 
         // Selecting the first tab scrolls it into view.
@@ -8492,12 +8492,12 @@ public sealed partial class AcceptanceTests
         await RealInput.DoubleClickAsync(app.CloseTabButtons()[0], app.MainWindowHandle);
         await AppDriver.WaitAsync(
             () => app.Text("ConfirmText") == $"close {firstTitle}?", Short, "the close question");
-        await Task.Delay(500); // negative window: the second click must not confirm or close the tab
+        await AppDriver.PauseAsync(500); // negative window: the second click must not confirm or close the tab
         Assert.AreEqual(3, app.Pills().Length, "the second click did not close the tab");
         Assert.IsTrue(app.IsShown("ConfirmText"), "the card is still up");
         Assert.IsFalse(IsMaximized(app), "the second click did not maximize the window");
 
-        await Task.Delay((int)GetDoubleClickTime() + 100); // negative window: past the card's guard
+        await AppDriver.PauseAsync((int)GetDoubleClickTime() + 100); // negative window: past the card's guard
         // The card is a popup of the app, so it, not the main window, has the foreground.
         await RealInput.ClickAsync(
             app.FindAnywhere(new PropertyCondition(AutomationElement.AutomationIdProperty, "ConfirmCancelButton"))!,
@@ -8745,7 +8745,7 @@ public sealed partial class AcceptanceTests
 
         // The same question again must not queue a second copy.
         await app.ChordAsync(0x57, ctrl: true, shift: true);
-        await Task.Delay(500); // negative window: no second copy may join the line
+        await AppDriver.PauseAsync(500); // negative window: no second copy may join the line
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => app.Text("ConfirmText") == $"close {firstTitle}?", Short, "the first question comes back");
 
@@ -8781,7 +8781,7 @@ public sealed partial class AcceptanceTests
 
         // Settings' modal disables the window: the card waits behind it.
         await app.OpenSettingsAsync();
-        await Task.Delay(1000); // negative window: no question may show behind Settings
+        await AppDriver.PauseAsync(1000); // negative window: no question may show behind Settings
         Assert.IsFalse(app.IsShown("ConfirmText"), "no question shows behind Settings");
         app.Invoke("CancelSettingsButton");
         Assert.AreEqual($"close {title}?", await app.WaitConfirmAsync(), "the question opens when Settings closes");
@@ -8875,7 +8875,7 @@ public sealed partial class AcceptanceTests
                 // Rows 0-2: the marker, then the prompt with the cursor.
                 TerminalPixels shot = await page.CaptureAsync("blink-2", 0, 0);
                 frames.Add(string.Concat(Enumerable.Range(0, 40).Select(c => shot.Cell(c, 0) + shot.Cell(c, 1) + shot.Cell(c, 2))));
-                await Task.Delay(250);
+                await AppDriver.PauseAsync(250);
             }
 
             Assert.AreEqual(animations, frames.Count > 1, $"{frames.Count} distinct frames");
@@ -9026,7 +9026,7 @@ public sealed partial class AcceptanceTests
         // The drawer fits at 900 × 520, its footer on screen. A resize closes
         // the drawer, so it is opened after it.
         app.Resize(900, 520);
-        await Task.Delay(ResizeDebounceMs + 100);
+        await AppDriver.PauseAsync(ResizeDebounceMs + 100);
         await app.ShowDrawerAsync();
         await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is not null, Short, "the drawer's rows");
         Assert.IsFalse(app.Get("DrawerNewSession").Current.IsOffscreen, "the footer at 900 × 520");
@@ -9125,7 +9125,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer a third time");
         await app.WaitFocusAsync("DrawerFilter", "the filter a third time");
         await app.TypeIntoFocusAsync("zzz", enter: true);
-        await Task.Delay(400); // negative window: Enter on no match must open nothing in this time
+        await AppDriver.PauseAsync(400); // negative window: Enter on no match must open nothing in this time
         Assert.IsTrue(app.IsShown("SessionDrawer"), "Enter on no match keeps the drawer");
         Assert.AreEqual(1, app.Pills().Length, "and opens nothing");
         StringAssert.Contains(app.Text("DrawerEmpty"), "no session matches");
@@ -9248,11 +9248,11 @@ public sealed partial class AcceptanceTests
 
         // A sheet is not light-dismissed: a click outside and a window move leave it up.
         await app.ClickMainAsync(100, 100);
-        await Task.Delay(50); // negative window: the sheet must stay open
+        await AppDriver.PauseAsync(50); // negative window: the sheet must stay open
         app.Resize(1100, 700);
-        await Task.Delay(ResizeDebounceMs + 100);
+        await AppDriver.PauseAsync(ResizeDebounceMs + 100);
         app.Resize(1280, 800);
-        await Task.Delay(ResizeDebounceMs + 100);
+        await AppDriver.PauseAsync(ResizeDebounceMs + 100);
         Assert.IsTrue(app.IsShown("ImportSheet"), "the sheet survives a click outside and a window move");
         Assert.AreEqual(5, app.Get("ImportList").FindAll(
             TreeScope.Descendants,
@@ -9276,7 +9276,7 @@ public sealed partial class AcceptanceTests
         app.Get("ImportFolderField").SetFocus();
         await app.WaitFocusAsync("ImportFolderField", "the folder field");
         await app.EscapeAsync();
-        await Task.Delay(300);
+        await AppDriver.PauseAsync(300);
         Assert.IsTrue(app.IsShown("ImportSheet"), "Escape in a field keeps the sheet");
         Assert.AreEqual(5, app.Get("ImportList").FindAll(
             TreeScope.Descendants,
@@ -9663,7 +9663,7 @@ public sealed partial class AcceptanceTests
             () => app.Text("StatusLine").Contains("clipboard shared", StringComparison.Ordinal),
             TimeSpan.FromSeconds(30),
             "the second connection");
-        await Task.Delay(500);
+        await AppDriver.PauseAsync(500);
         Assert.IsFalse(app.IsShown("ConfirmText"), "the clipboard notice is shown once");
     }
 
@@ -9716,7 +9716,7 @@ public sealed partial class AcceptanceTests
             while (watch.Elapsed < TimeSpan.FromSeconds(4)) // negative window: no timed retry and no retry wording
             {
                 reconnecting |= app.Text("StatusLine").Contains("reconnecting", StringComparison.Ordinal);
-                await Task.Delay(50);
+                await AppDriver.PauseAsync(50);
             }
 
             Assert.AreEqual(before + 1, Volatile.Read(ref accepts), "one attempt, no timed retries");
@@ -9781,9 +9781,9 @@ public sealed partial class AcceptanceTests
         }
 
         await app.ShowDrawerAsync();
-        await Task.Delay(500); // the drawer stays open long enough to resize the desktop if it would
+        await AppDriver.PauseAsync(500); // the drawer stays open long enough to resize the desktop if it would
         await app.HideDrawerAsync();
-        await Task.Delay(2000);
+        await AppDriver.PauseAsync(2000);
         Assert.AreEqual(rdpStatus, app.Text("StatusLine"), "the drawer did not resize the remote desktop");
         Assert.IsFalse(app.Text("StatusLine").Contains("resizing", StringComparison.Ordinal), "never resizing");
 
@@ -9912,7 +9912,7 @@ public sealed partial class AcceptanceTests
                 break;
             }
 
-            await Task.Delay(250);
+            await AppDriver.PauseAsync(250);
         }
 
         string remote = Fixture("rdp_size.sh").Trim();
@@ -9993,7 +9993,7 @@ public sealed partial class AcceptanceTests
         await app.WaitFocusAsync("PasswordField", "the password box takes the focus");
 
         // The stored credential must not reach the control: no certificate dialog.
-        await Task.Delay(TimeSpan.FromSeconds(3));
+        await AppDriver.PauseAsync((int)TimeSpan.FromSeconds(3).TotalMilliseconds);
         Assert.IsNull(app.Dialog(), "no certificate dialog for an unsaved form");
 
         app.SetValue("PasswordField", Password);
@@ -10191,7 +10191,7 @@ public sealed partial class AcceptanceTests
             "the clipboard is shared");
 
         // The default test profile has already noticed the clipboard.
-        await Task.Delay(2000);
+        await AppDriver.PauseAsync(2000);
         Assert.IsFalse(app.IsShown("ConfirmText"), "the default test profile has already noticed the clipboard");
     }
 
@@ -10244,7 +10244,7 @@ public sealed partial class AcceptanceTests
                 break;
             }
 
-            await Task.Delay(200);
+            await AppDriver.PauseAsync(200);
         }
 
         Note($"domain user: connected={connected} ended={ended} status='{status}' " +
@@ -10397,7 +10397,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Pills().Length == 0 && app.IsShown("EmptyNewConnection"), Short, "the rdp tab closed");
         for (int i = 0; i < 50 && IsPortOpen(tunnelPort); i++)
         {
-            await Task.Delay(100);
+            await AppDriver.PauseAsync(100);
         }
 
         Assert.IsFalse(IsPortOpen(tunnelPort), "closing the tab closes the tunnel");
@@ -10625,7 +10625,7 @@ public sealed partial class AcceptanceTests
         StringAssert.StartsWith(status, "connecting to 127.0.0.1 via slow");
 
         // One Connect click opens one tunnel while it is still opening.
-        await Task.Delay(TimeSpan.FromSeconds(1));
+        await AppDriver.PauseAsync((int)TimeSpan.FromSeconds(1).TotalMilliseconds);
         Assert.AreEqual(1, relay.Accepted, "the same click cannot start a second tunnel");
 
         // The other tab keeps the app up. The connecting tab may not ask.
@@ -10750,7 +10750,7 @@ public sealed partial class AcceptanceTests
                 break;
             }
 
-            await Task.Delay(250);
+            await AppDriver.PauseAsync(250);
         }
 
         string trace = TraceText(tracePath);
@@ -10791,7 +10791,7 @@ public sealed partial class AcceptanceTests
                 break;
             }
 
-            await Task.Delay(250);
+            await AppDriver.PauseAsync(250);
         }
 
         string legBTrace = TraceText(tracePath);
@@ -10858,7 +10858,7 @@ public sealed partial class AcceptanceTests
                 nextLogOff = watch.Elapsed + TimeSpan.FromSeconds(2);
             }
 
-            await Task.Delay(200);
+            await AppDriver.PauseAsync(200);
         }
 
         string trace = TraceText(tracePath);
@@ -10924,7 +10924,7 @@ public sealed partial class AcceptanceTests
                 break;
             }
 
-            await Task.Delay(250);
+            await AppDriver.PauseAsync(250);
         }
 
         string trace = TraceText(tracePath);
@@ -11149,7 +11149,7 @@ public sealed partial class AcceptanceTests
                 stable = string.Empty;
             }
 
-            await Task.Delay(150);
+            await AppDriver.PauseAsync(150);
         }
 
         throw new TimeoutException(
@@ -11504,7 +11504,7 @@ public sealed partial class AcceptanceTests
                 _ = app.Text("StatusLine");
                 slowestUi = Math.Max(slowestUi, ui.ElapsedMilliseconds);
                 peak = Math.Max(peak, app.WorkingSetMb());
-                await Task.Delay(500);
+                await AppDriver.PauseAsync(500);
             }
 
             Assert.IsTrue(await page.ContainsAsync("big-22"), "50 MB did not finish in 3 minutes");
@@ -11532,9 +11532,9 @@ public sealed partial class AcceptanceTests
 
             // An endless flood: memory must level off, and Ctrl+C must land fast.
             await page.RunAsync("yes flood-line-with-some-width-to-it");
-            await Task.Delay(3000);
+            await AppDriver.PauseAsync(3000);
             double early = app.WorkingSetMb();
-            await Task.Delay(7000);
+            await AppDriver.PauseAsync(7000);
             double late = app.WorkingSetMb();
             watch.Restart();
             await page.CtrlAsync('c');

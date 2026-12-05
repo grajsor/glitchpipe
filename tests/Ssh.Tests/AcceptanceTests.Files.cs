@@ -244,7 +244,7 @@ public sealed partial class AcceptanceTests
         await app.ChordAsync(0x09, ctrl: true);
         await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus == "on", Short, "the file tab");
         await app.KeyAsync(0x51);
-        await Task.Delay(300); // A negative window: the command line must not get a new q.
+        await AppDriver.PauseAsync(300); // A negative window: the command line must not get a new q.
         Assert.AreEqual(0, Occurrences(console.Text(), "> q"), "the command line did not get the key");
         Assert.IsTrue(PaneHasKeyboard(app, "RemoteFiles"), "the pane has the keyboard");
     }
@@ -508,9 +508,9 @@ public sealed partial class AcceptanceTests
             Assert.IsFalse(app.IsShown("ConfirmText"), "no question: rm is not a copy");
             await page.TypeAsync("echo still-$((5+5))\r");
             await page.WaitForAsync("still-10", TimeSpan.FromSeconds(10));
-            await Task.Delay(2000); // A negative window: rm has had time to go on if closing the tab did not stop it.
+            await AppDriver.PauseAsync(2000); // A negative window: rm has had time to go on if closing the tab did not stop it.
             long first = Left(ssh, $"{remote}/big");
-            await Task.Delay(1000); // A negative window, the same check again.
+            await AppDriver.PauseAsync(1000); // A negative window, the same check again.
             long second = Left(ssh, $"{remote}/big");
             Assert.IsGreaterThan(0, second, "some files were still there when the tab closed");
             Assert.AreEqual(first, second, "the rm stopped with the tab");
@@ -564,7 +564,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         await OpenFilesTabAsync(app);
         app.Resize(900, 520);
-        await Task.Delay(ResizeDebounceMs + 100);
+        await AppDriver.PauseAsync(ResizeDebounceMs + 100);
 
         Rect window = app.Window.Current.BoundingRectangle;
         Rect local = app.Get("LocalPane").Current.BoundingRectangle;
@@ -1115,7 +1115,7 @@ public sealed partial class AcceptanceTests
             _ = Process.Start("explorer.exe", $"\"{dragged}\"");
             for (int i = 0; i < 100 && explorer is null; i++)
             {
-                await Task.Delay(200);
+                await AppDriver.PauseAsync(200);
                 explorer = AutomationElement.RootElement
                     .FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ClassNameProperty, "CabinetWClass"))
                     .Cast<AutomationElement>()

@@ -595,11 +595,14 @@ there instead of the test folder, so a failed gate keeps it; the driver sets it
 only when the test process has it. The same folder's `driver-waits.txt` carries
 the driver's own waits, one line each: `<time> <test> <kind> <ms> <what>`, where
 `kind` is `start` (the app launch), `wait` (`AppDriver.WaitAsync`), `connect`
-(`PressConnectAsync`), `terminal` (`Term.WaitForAsync`) or `chord`
-(`WaitForChordMarker`, `what` = `marker <n>`), and a timed-out wait ends its
-line with ` (timed out)`. The `start` line is written when the launch has
-finished, so it follows the waits that launch made; `<test>` is the name the
-last launch in the process set, so a test that starts two apps has both its
+(`PressConnectAsync`), `terminal` (`Term.WaitForAsync`), `chord`
+(`WaitForChordMarker`, `what` = `marker <n>`), `pause` (a test's fixed pause,
+`AppDriver.PauseAsync`, `what` = the pause's `file:line`) or `dispose` (the
+whole of `AppDriver.DisposeAsync`: the close and the wait for the process), and
+a timed-out `wait`, `terminal` or `chord` ends its line with ` (timed out)`.
+The `start` line is written when the launch has finished, so it follows the
+waits that launch made; `<test>` is the name the last launch in the process set
+(cleared to `?` after a dispose), so a test that starts two apps has both its
 apps' waits named by the later one. The tests' own `Task.Delay` calls are not in it: the
 file is read against them, as the time a test has that no wait explains. It is
 written only when the variable is set, and a line that cannot be written is

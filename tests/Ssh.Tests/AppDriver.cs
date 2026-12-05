@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -2301,6 +2302,7 @@ internal sealed class AppDriver : IAsyncDisposable
     private void WaitForChordMarker(long marker, TimeSpan timeout)
     {
         long began = AppDriver.CountTime || WaitTrace.Path is not null ? Stopwatch.GetTimestamp() : 0;
+        bool timedOut = false;
         try
         {
             var watch = Stopwatch.StartNew();
@@ -2316,6 +2318,11 @@ internal sealed class AppDriver : IAsyncDisposable
                 Thread.Sleep(5);
             }
         }
+        catch (TimeoutException)
+        {
+            timedOut = true;
+            throw;
+        }
         finally
         {
             if (AppDriver.CountTime || WaitTrace.Path is not null)
@@ -2323,7 +2330,8 @@ internal sealed class AppDriver : IAsyncDisposable
                 WaitTrace.Add(
                     "chord",
                     (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds,
-                    $"marker {marker}");
+                    $"marker {marker}",
+                    timedOut);
             }
         }
     }
@@ -2692,14 +2700,39 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (!_process.HasExited)
+        long began = Stopwatch.GetTimestamp();
+        try
         {
-            _process.Kill(entireProcessTree: true);
-            await _process.WaitForExitAsync();
-        }
+            if (!_process.HasExited)
+            {
+                _process.Kill(entireProcessTree: true);
+                await _process.WaitForExitAsync();
+            }
 
-        _process.Dispose();
-        DeleteCredentials(CredentialPrefix);
+            _process.Dispose();
+            DeleteCredentials(CredentialPrefix);
+        }
+        finally
+        {
+            // The close is part of a test's time too; the name is cleared after
+            // it, so a wait before the next test's launch is not named after
+            // this one.
+            WaitTrace.Add("dispose", (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds, WaitTrace.Test);
+            WaitTrace.Test = "?";
+        }
+    }
+
+    /// <summary>
+    /// A test's fixed pause, traced: one <c>pause</c> line with this statement's
+    /// file and line, so a nightly can say how much of a test's time is the
+    /// pauses it makes. The pause itself is unchanged, and a trace that cannot
+    /// be written never fails the test.
+    /// </summary>
+    public static async Task PauseAsync(int milliseconds, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        long began = Stopwatch.GetTimestamp();
+        await Task.Delay(milliseconds);
+        WaitTrace.Add("pause", (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds, $"{Path.GetFileName(file)}:{line}");
     }
 
     // ------------------------------------------------------- saved passwords
