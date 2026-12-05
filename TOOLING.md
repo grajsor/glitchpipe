@@ -546,7 +546,9 @@ focus step was reached at all: `focus queue` (the card opened, before the step
 is queued), `focus question-callback` (the queued Input-priority step starting,
 with `waited=<ms>` since `focus queue`), `focus still-queued after=<ms>` (a
 second later, from a one-shot `DispatcherTimer` at `Normal` priority, only when
-the queued step has still not run), each `focus question` line (the Win32
+the queued step has still not run), each `focus question-open` line (the card
+taking the keyboard as it opens, before the step is queued) and
+`focus question` line (the queued second try; the Win32
 focus, the message queue's input types, the active and foreground windows, the
 card's popup and the main window,
 whether `SetFocus` on the popup succeeded, and whether Cancel has the keyboard),

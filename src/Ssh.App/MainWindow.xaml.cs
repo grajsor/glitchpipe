@@ -1044,6 +1044,28 @@ public partial class MainWindow : Window
         BringQuestionCardToTop(); // at once: WPF opens a popup above every app
         _confirmShownAt = Environment.TickCount64;
         PlaceQuestionCard();
+        // The popup's window exists by now, so the card takes the keyboard
+        // right here instead of waiting for a queued step the UI thread can
+        // starve while it answers UI Automation (nightly 249, run 253: queued,
+        // never dispatched, with nothing waiting in the input queue). Only
+        // while this app is in front — its main window, or the card's own popup
+        // when it already has the keyboard: at startup the window's own
+        // activation is still pending, and taking the focus into the popup
+        // first left the app in the background for the rest of the run
+        // (Focus_returns_after_a_question_or_a_notice), while a question asked
+        // with another app in front must not bring this one forward. The
+        // queued step below is then the second try.
+        IntPtr main = new WindowInteropHelper(this).Handle;
+        IntPtr popup = PopupHandle();
+        IntPtr foreground = GetForegroundWindow();
+        if (foreground == main || foreground == popup)
+        {
+            TakeQuestionFocus(current, "question-open");
+        }
+        else
+        {
+            TraceFocus("question-open", popup, "skipped=not-foreground");
+        }
         long queuedAt = Environment.TickCount64;
         bool ran = false;
         DispatcherTimer? stillQueued = null;
@@ -1080,8 +1102,15 @@ public partial class MainWindow : Window
                 TraceFocus("question-callback", PopupHandle(), string.Create(
                     CultureInfo.InvariantCulture,
                     $"waited={Environment.TickCount64 - queuedAt}"));
-                BringQuestionCardToTop();
-                TakeQuestionFocus(current);
+                // Second try only: a late run must not take the keyboard from a
+                // later question, or from whatever the user went to after
+                // answering this one.
+                if (ReferenceEquals(_shownQuestion, current) && QuestionPopup.IsOpen)
+                {
+                    BringQuestionCardToTop();
+                    TakeQuestionFocus(current, "question");
+                }
+
                 AutomationPeer? peer = UIElementAutomationPeer.FromElement(ConfirmText) ?? UIElementAutomationPeer.CreatePeerForElement(ConfirmText);
                 peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
             });
@@ -1200,9 +1229,11 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Takes the Win32 focus into the card (a popup is a window of its own)
-    /// and then focuses its default control.
+    /// and then focuses its default control. <paramref name="label"/> names the
+    /// attempt in the trace: <c>question-open</c> when the card opens, or
+    /// <c>question</c> from the queued second try.
     /// </summary>
-    private void TakeQuestionFocus(Question question)
+    private void TakeQuestionFocus(Question question, string label)
     {
         IntPtr popup = PopupHandle();
         string setFocus = "setfocus=none";
@@ -1224,7 +1255,7 @@ public partial class MainWindow : Window
             _ = ConfirmCancelButton.Focus();
         }
 
-        TraceFocus("question", popup, setFocus);
+        TraceFocus(label, popup, setFocus);
         _ = Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => TraceFocus("question-idle", popup));
     }
 
