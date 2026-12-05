@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -1162,9 +1163,15 @@ public partial class MainWindow : Window
     /// </summary>
     private void TakeQuestionFocus(Question question)
     {
-        if (PresentationSource.FromVisual(ConfirmText) is HwndSource source && source.Handle != IntPtr.Zero)
+        IntPtr popup = PresentationSource.FromVisual(ConfirmText) is HwndSource source ? source.Handle : IntPtr.Zero;
+        string setFocus = "setfocus=none";
+        if (popup != IntPtr.Zero)
         {
-            _ = SetFocus(source.Handle);
+            IntPtr previous = SetFocus(popup);
+            int error = Marshal.GetLastWin32Error();
+            // SetFocus returns the window that had the focus: NULL is still a
+            // success when no window had it, and only an error is a failure.
+            setFocus = previous != IntPtr.Zero || error == 0 ? "setfocus=ok" : $"setfocus=failed err={error}";
         }
 
         if (!question.ShowCancel)
@@ -1175,6 +1182,35 @@ public partial class MainWindow : Window
         {
             _ = ConfirmCancelButton.Focus();
         }
+
+        TraceFocus("question", popup, setFocus);
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => TraceFocus("question-idle", popup));
+    }
+
+    /// <summary>True while the question card is up, so the terminal must not take the keyboard.</summary>
+    public bool QuestionCardOpen => QuestionPopup.IsOpen;
+
+    /// <summary>
+    /// One line for the focus trace: where the keyboard is (the Win32 focus, the
+    /// active and foreground windows) and the card's own state, so a question
+    /// that does not get the keyboard says who has it (nightly 249). Written
+    /// only with <c>SSH_KEY_TRACE</c> set, and a trace that cannot be written
+    /// never breaks the app.
+    /// </summary>
+    private void TraceFocus(string label, IntPtr popup, string? setFocus = null)
+    {
+        string? path = Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } given ? given : null;
+        if (path is null)
+        {
+            return;
+        }
+
+        IntPtr main = new WindowInteropHelper(this).Handle;
+        AppendKeyTrace(path, string.Create(
+            CultureInfo.InvariantCulture,
+            $"{DateTime.Now:O} focus {label} {(setFocus is null ? string.Empty : setFocus + " ")}" +
+            $"focus=0x{GetFocus():X} active=0x{GetActiveWindow():X} foreground=0x{GetForegroundWindow():X} " +
+            $"popup=0x{popup:X} main=0x{main:X} cancel={ConfirmCancelButton.IsKeyboardFocused}"));
     }
 
     /// <summary>
@@ -1290,8 +1326,17 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern uint GetDoubleClickTime();
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr SetFocus(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetFocus();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetActiveWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
 
     // ---------------------------------------------------------------- tabs
 
