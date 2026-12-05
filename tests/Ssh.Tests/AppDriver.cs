@@ -169,8 +169,14 @@ internal sealed class AppDriver : IAsyncDisposable
         string? testName = null,
         IReadOnlyList<string>? args = null)
     {
-        long began = AppDriver.CountTime ? Stopwatch.GetTimestamp() : 0;
-        void Elapsed() => AddTime(ref _startMs, ref _startCount, (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+        WaitTrace.Test = testName ?? "?";
+        long began = AppDriver.CountTime || WaitTrace.Path is not null ? Stopwatch.GetTimestamp() : 0;
+        void Elapsed()
+        {
+            long elapsed = (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+            AddTime(ref _startMs, ref _startCount, elapsed);
+            WaitTrace.Add("start", elapsed, WaitTrace.Test);
+        }
         var info = new ProcessStartInfo(exe) { UseShellExecute = false };
         foreach (string argument in args ?? [])
         {
@@ -1119,7 +1125,8 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public static async Task WaitAsync(Func<bool> condition, TimeSpan timeout, string what)
     {
-        long began = AppDriver.CountTime ? Stopwatch.GetTimestamp() : 0;
+        long began = AppDriver.CountTime || WaitTrace.Path is not null ? Stopwatch.GetTimestamp() : 0;
+        bool timedOut = false;
         try
         {
             var watch = Stopwatch.StartNew();
@@ -1148,11 +1155,18 @@ internal sealed class AppDriver : IAsyncDisposable
 
             throw new TimeoutException($"timed out after {timeout.TotalSeconds:0} s waiting for {what}");
         }
+        catch (TimeoutException)
+        {
+            timedOut = true;
+            throw;
+        }
         finally
         {
-            if (CountTime)
+            if (CountTime || WaitTrace.Path is not null)
             {
-                AddTime(ref _waitMs, ref _waitCount, (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+                long elapsed = (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+                AddTime(ref _waitMs, ref _waitCount, elapsed);
+                WaitTrace.Add("wait", elapsed, what, timedOut);
             }
         }
     }
@@ -1567,7 +1581,7 @@ internal sealed class AppDriver : IAsyncDisposable
     /// </summary>
     public async Task<string> PressConnectAsync(bool expectConnected = true, string target = "")
     {
-        long began = AppDriver.CountTime ? Stopwatch.GetTimestamp() : 0;
+        long began = AppDriver.CountTime || WaitTrace.Path is not null ? Stopwatch.GetTimestamp() : 0;
         try
         {
             string before = Text("MessageLine");
@@ -1618,9 +1632,11 @@ internal sealed class AppDriver : IAsyncDisposable
         }
         finally
         {
-            if (CountTime)
+            if (CountTime || WaitTrace.Path is not null)
             {
-                AddTime(ref _connectMs, ref _connectCount, (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+                long elapsed = (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+                AddTime(ref _connectMs, ref _connectCount, elapsed);
+                WaitTrace.Add("connect", elapsed, target.Length > 0 ? target : "connect");
             }
         }
     }
@@ -2268,17 +2284,31 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>Waits for the app's marker line, queued after the chord key and every modifier key-up.</summary>
     private void WaitForChordMarker(long marker, TimeSpan timeout)
     {
-        var watch = Stopwatch.StartNew();
-        string needle = $"chord-marker {marker}";
-        while (!TraceContains(needle))
+        long began = AppDriver.CountTime || WaitTrace.Path is not null ? Stopwatch.GetTimestamp() : 0;
+        try
         {
-            if (watch.Elapsed >= timeout)
+            var watch = Stopwatch.StartNew();
+            string needle = $"chord-marker {marker}";
+            while (!TraceContains(needle))
             {
-                throw new TimeoutException(
-                    $"the app did not drain the chord's key-ups within {timeout.TotalSeconds:0} s (marker {marker}); key trace: {KeyTracePath}");
-            }
+                if (watch.Elapsed >= timeout)
+                {
+                    throw new TimeoutException(
+                        $"the app did not drain the chord's key-ups within {timeout.TotalSeconds:0} s (marker {marker}); key trace: {KeyTracePath}");
+                }
 
-            Thread.Sleep(5);
+                Thread.Sleep(5);
+            }
+        }
+        finally
+        {
+            if (AppDriver.CountTime || WaitTrace.Path is not null)
+            {
+                WaitTrace.Add(
+                    "chord",
+                    (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds,
+                    $"marker {marker}");
+            }
         }
     }
 
@@ -3124,7 +3154,8 @@ internal sealed class Term
 
     public async Task WaitForAsync(string marker, TimeSpan? timeout = null)
     {
-        long began = AppDriver.CountTime ? Stopwatch.GetTimestamp() : 0;
+        long began = AppDriver.CountTime || WaitTrace.Path is not null ? Stopwatch.GetTimestamp() : 0;
+        bool timedOut = false;
         try
         {
             var watch = Stopwatch.StartNew();
@@ -3151,11 +3182,18 @@ internal sealed class Term
             string tail = string.Join('\n', Text().TrimEnd().Split('\n').TakeLast(15));
             throw new TimeoutException($"'{marker}' not in the terminal after {limit.TotalSeconds:0} s. Tail:\n{tail}");
         }
+        catch (TimeoutException)
+        {
+            timedOut = true;
+            throw;
+        }
         finally
         {
-            if (AppDriver.CountTime)
+            if (AppDriver.CountTime || WaitTrace.Path is not null)
             {
-                AppDriver.AddTime(ref AppDriver._terminalWaitMs, ref AppDriver._terminalWaitCount, (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+                long elapsed = (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+                AppDriver.AddTime(ref AppDriver._terminalWaitMs, ref AppDriver._terminalWaitCount, elapsed);
+                WaitTrace.Add("terminal", elapsed, marker, timedOut);
             }
         }
     }
