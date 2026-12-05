@@ -76,6 +76,18 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
 
   Raised by the user on 2026-12-04.
 
+- **Reconnect and Edit session in a more convenient place.** When a tab is
+  disconnected or its connection is refused, Reconnect and Edit session sit at
+  the bottom right, in the status line's gutter, far from where the eye is.
+  Place them where the user is already looking, for example beside the message
+  in the terminal area or under the tab's pill. To settle when picked up: the
+  place, and how it reads beside the keyboard path (`r` in the terminal).
+  Raised by the user on 2026-12-05.
+
+- **Redesign the logo.** The app's icon (`src/Ssh.App/app.ico`) looks like a
+  copy of PowerShell's. Give it a look of its own: the icon, the taskbar and
+  jump list, and anywhere else it shows. Raised by the user on 2026-12-05.
+
 ## Questions
 
 ## Done
