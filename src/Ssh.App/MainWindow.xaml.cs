@@ -66,6 +66,7 @@ public partial class MainWindow : Window
     {
         _commandTargets = commandTargets ?? [];
         InitializeComponent();
+        StartupTrace.Mark("xaml-done");
         DataContext = this;
         TraceKeys();
         ClipboardWatch.Start(this);
@@ -96,6 +97,7 @@ public partial class MainWindow : Window
 
         Loaded += async (_, _) =>
         {
+            StartupTrace.Mark("loaded");
             ShowCrashNotice();
             await WaitForQuestionsAsync();
             await OpenStartupTabsAsync();
