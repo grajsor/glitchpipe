@@ -569,17 +569,23 @@ is the one it was recorded at (for a timer's operation, the raised one) and
 `waited=` counts from when the operation could first run: its post, or — for a
 `DispatcherTimer`'s operation, posted at `Inactive` — the raise that makes it
 due, so a timer's tick on time is no stall. It also carries the launch's
-`startup` lines, once each: `startup phase=on-startup ms=…` (the first statement
-of `App.OnStartup`), `before-window` (just before the main window is made),
-`xaml-done` (right after the window's `InitializeComponent`), `window-built`
-(just after `new MainWindow`), `show-called` (just before `window.Show()`),
-`loaded` (the window's first `Loaded`), `show-returned` (right after
-`window.Show()`; `loaded` can precede it, because `Show()` raises `Loaded`),
-`window-shown` (the window's first `ContentRendered`) and `first-idle` (an
-operation queued at `ApplicationIdle` from that `ContentRendered`), where `ms`
-counts from the process's own start, so a test's first waits can be read against
-its app starting up; with `SSH_KEY_TRACE` unset not one is written and nothing is
-measured. It also carries `ui-load`, once a second while the
+`startup` lines, each phase at most once per process: `startup phase=on-startup
+ms=…` (the first statement of `App.OnStartup`), `before-window` (just before the
+main window is made), `xaml-done` (right after the window's
+`InitializeComponent`), `window-built` (just after `new MainWindow`),
+`show-called` (just before `window.Show()`), `loaded` (the window's first
+`Loaded`), `show-returned` (right after `window.Show()`; `loaded` can precede it,
+because `Show()` raises `Loaded`), `crash-notice-done` (right after
+`ShowCrashNotice()` in that `Loaded`), `questions-waited` (after
+`await WaitForQuestionsAsync()`), `startup-tabs-done` (after
+`await OpenStartupTabsAsync()`), `window-shown` (the window's first
+`ContentRendered`), `first-terminal` (the first terminal control's own window,
+in `SessionView`), `first-idle` (an operation queued at `ApplicationIdle` from
+that `ContentRendered`) and `jumplist-done` (right after
+`JumpListBuilder.Refresh()`), where `ms` counts from the process's own start, so
+a test's first waits can be read against its app starting up. The ones after
+`loaded` can come after `show-returned`, because the handler awaits; with
+`SSH_KEY_TRACE` unset not one is written and nothing is measured. It also carries `ui-load`, once a second while the
 trace is on: `ui-load uia-calls=<n> uia-ms=<ms> ui-ms=<ms>` is the UI Automation
 calls answered on the UI thread in that second (how many and how long), and the
 time spent in top-level dispatcher operations; raw window messages (input,
@@ -646,7 +652,7 @@ code can already read or replace those files.
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
 | `SSH_PRESS_TRACE=<file>` | appends every mouse message the terminal filter sees (message, window class and parent chain, times, extra info, whether the app's own `PostPick` claimed it), every mouse-up decision, every completed copy, and each overlay's open and window-press decision |
 | `SSH_CLIPBOARD_TRACE=<file>` | appends every clipboard write's length and reason (never the text) |
-| `SSH_KEY_TRACE=<file>` | appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, each terminal/WPF key or char decision with `ScrolledBack` before and after, and the focus trace (`focus queue`, `focus question-callback`, `focus still-queued`, `focus question-open`, `focus question`, `focus question-idle`, `focus terminal`), and each operation queued at `Input` or lower that waited 200 ms or more (`stall priority=… waited=… from=…`); the key and focus lines also carry the queue's `input=0x…`; the launch's nine `startup phase=on-startup\|before-window\|xaml-done\|window-built\|show-called\|loaded\|show-returned\|window-shown\|first-idle ms=…` lines (`ms` since the process started); `ui-load uia-calls=… uia-ms=… ui-ms=…` once a second |
+| `SSH_KEY_TRACE=<file>` | appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, each terminal/WPF key or char decision with `ScrolledBack` before and after, and the focus trace (`focus queue`, `focus question-callback`, `focus still-queued`, `focus question-open`, `focus question`, `focus question-idle`, `focus terminal`), and each operation queued at `Input` or lower that waited 200 ms or more (`stall priority=… waited=… from=…`); the key and focus lines also carry the queue's `input=0x…`; the launch's `startup phase=… ms=…` lines (`ms` since the process started; each phase once per process: `on-startup`, `before-window`, `xaml-done`, `window-built`, `show-called`, `loaded`, `show-returned`, `crash-notice-done`, `questions-waited`, `startup-tabs-done`, `window-shown`, `first-terminal`, `first-idle`, `jumplist-done`); `ui-load uia-calls=… uia-ms=… ui-ms=…` once a second |
 | `SSH_KEY_TRACE_DIR=<dir>` | when the test process has it, every app's key trace is `<dir>\<test>-<n>.txt` instead of the test folder, so it survives the test; the driver also appends its waits to `<dir>\driver-waits.txt` (`<time> <test> <kind> <ms> <what>`, `kind` = `start`/`wait`/`connect`/`terminal`/`chord`/`pause`/`dispose`, ` (timed out)` on a timeout) |
 | `SSH_DRAG_TRACE=<file>` | appends every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 

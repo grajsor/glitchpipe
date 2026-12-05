@@ -99,8 +99,11 @@ public partial class MainWindow : Window
         {
             StartupTrace.Mark("loaded");
             ShowCrashNotice();
+            StartupTrace.Mark("crash-notice-done");
             await WaitForQuestionsAsync();
+            StartupTrace.Mark("questions-waited");
             await OpenStartupTabsAsync();
+            StartupTrace.Mark("startup-tabs-done");
         };
     }
 

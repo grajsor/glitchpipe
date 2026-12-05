@@ -19,13 +19,16 @@ internal static class StartupTrace
     private static readonly string? Path =
         Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } trace ? trace : null;
 
+    /// <summary>The phases already written: a phase is written once per process, on the UI thread.</summary>
+    private static readonly HashSet<string> Written = new(StringComparer.Ordinal);
+
     /// <summary>The process's own start, read on the first mark only, so a phase costs one handle.</summary>
     private static DateTime? _startedAt;
 
-    /// <summary>One phase of this launch; does nothing without the key trace.</summary>
+    /// <summary>One phase of this launch, at most once per process; does nothing without the key trace.</summary>
     public static void Mark(string phase)
     {
-        if (Path is null)
+        if (Path is null || !Written.Add(phase))
         {
             return;
         }
