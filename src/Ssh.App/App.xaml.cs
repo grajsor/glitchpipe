@@ -88,6 +88,15 @@ public partial class App : Application, IDisposable
             // The first copy is not listening: this one starts as a normal window.
         }
 
+        // With the key trace on, every queued operation at Input or lower that
+        // waited 200 ms or more adds a `stall` line to the same file, so a slow
+        // nightly can say how much test time goes to stalled UI work and where
+        // (nightly 249). Without SSH_KEY_TRACE nothing is installed.
+        if (Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } keyTrace)
+        {
+            DispatcherStallTrace.Install(Dispatcher, keyTrace);
+        }
+
         ParsedCommandLine commandLine = CommandLine.Parse(
             e.Args,
             name =>
