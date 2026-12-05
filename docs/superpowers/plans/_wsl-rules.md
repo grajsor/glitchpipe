@@ -72,9 +72,10 @@ removed.
 - **"Can't be automated"** only with the missing message or API named,
   after trying the route the plan gives.
 - **Run only the tests this plan names.** This overrides the
-  superpowers skills' own test runs: executing-plans' suite runs and
-  finishing-a-development-branch are **not used** in this round (never
-  merge). The round ends when the last task is pushed.
+  superpowers skills' own test runs: executing-plans' suite runs, its
+  final whole-branch review and finishing-a-development-branch are **not
+  used** in this round (never merge). The development machine vets the
+  round. The round ends when the last task is pushed.
 - **Never stop early on your own judgment.** Do not end a round to save
   context, time or effort, or because the rest "looks too big". The round
   ends only when the last task is pushed, or by the stop rule above (with
