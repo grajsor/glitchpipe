@@ -7540,6 +7540,8 @@ public sealed partial class AcceptanceTests
         });
         Assert.IsFalse(ghost, "the arrow starts no drag");
         Assert.AreEqual("one,two,three", SavedFolders(app), "nothing moved");
+        Assert.AreEqual("one,s1,two,s2,three,s3", DrawerNames(app), "a press on the arrow closes no other folder");
+        await DrawerStillAsync(app);
 
         await RealInput.DragAsync(app.DrawerFolderRow("three")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
         {

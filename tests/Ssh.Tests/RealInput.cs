@@ -200,6 +200,7 @@ internal static class RealInput
         (int x, int y) = Center(from);
         int targetX = (int)Math.Round(to.X);
         int targetY = (int)Math.Round(to.Y);
+        bool released = false;
         try
         {
             MoveTo(x, y);
@@ -222,6 +223,7 @@ internal static class RealInput
             }
 
             Press(LeftUp);
+            released = true;
             if (afterDrop is not null)
             {
                 // Shift is still down here: the drop is read after the button goes up.
@@ -235,7 +237,10 @@ internal static class RealInput
                 PressKey(0x10, down: false);
             }
 
-            Press(LeftUp);
+            if (!released)
+            {
+                Press(LeftUp);
+            }
         }
     }
 
