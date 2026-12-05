@@ -10,7 +10,7 @@ plain commit step (the agent loses track of its todo list after a few tasks,
 and a reminder only at the top of the plan is forgotten too):
 
 ```markdown
-- [ ] **Last step:** commit `<message>`, push, and mark this task done in the
+- [ ] **Last step:** commit `<message>` together with `<X>-RESULT.md`, push, and mark this task done in the
   todo list. Then read the next task in this plan and mark it as in progress.
 ```
 
@@ -40,8 +40,9 @@ removed.
   `$env:SSH_ACCEPTANCE = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"; $env:SSH_KEY_TRACE_DIR = "<a folder outside the test folders>"`,
   then `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter "Name=<Test>"`.
   Republish after every app change, sabotages included.
-- **Report:** `<X>-RESULT.md` (scratch, replaced each round). Push after
-  every task.
+- **Report:** `<X>-RESULT.md`, committed on the branch with every task's
+  commit and pushed with it; it is the only place the runs are seen. Its
+  content is replaced each round, and the file is removed at merge.
 - **Commits:** one per task with the message given. Stage files by name. No
   attribution trailer of any kind (no `Co-Authored-By`).
 - **Never change `external/terminal/` or `external/sshnet/`** <unless this
