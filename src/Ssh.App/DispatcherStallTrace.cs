@@ -9,18 +9,21 @@ namespace Ssh.App;
 /// <summary>
 /// <c>SSH_KEY_TRACE</c>'s <c>stall</c> line: every operation queued at
 /// <see cref="DispatcherPriority.Input"/> or lower that waited 200 ms or more
-/// before it started, with the <c>Ssh.App</c> frame that posted it, so a slow
-/// nightly can say how much of its test time goes to stalled UI work and where
-/// (nightly 249). Installed only when the key trace is on; a trace that cannot
-/// be written never breaks the app.
+/// before it could first run, with the <c>Ssh.App</c> frame that posted it, so
+/// a slow nightly can say how much of its test time goes to stalled UI work and
+/// where (nightly 249). Installed only when the key trace is on; a trace that
+/// cannot be written never breaks the app.
 /// </summary>
-internal static class DispatcherStallTrace
+public static class DispatcherStallTrace
 {
     /// <summary>A wait shorter than this is on time and gets no line.</summary>
     private const long StallMilliseconds = 200;
 
-    /// <summary>One queued operation: when it was posted and by which method.</summary>
-    private readonly record struct Pending(long PostedAt, string From);
+    /// <summary>
+    /// One queued operation: when it could first run, at which priority, and by
+    /// which method.
+    /// </summary>
+    private readonly record struct Pending(long PostedAt, DispatcherPriority Priority, string From);
 
     /// <summary>
     /// Times each operation this dispatcher queues at <c>Input</c> or lower and
@@ -45,7 +48,33 @@ internal static class DispatcherStallTrace
                 return;
             }
 
-            pending[operation] = new Pending(Environment.TickCount64, Poster());
+            pending[operation] = new Pending(Environment.TickCount64, operation.Priority, Poster());
+        };
+
+        // A timer posts its operation at Inactive and raises it when it comes
+        // due, so that raise re-times its wait from the due moment, not from
+        // the post; a later raise of an operation already counted keeps its
+        // time, so a timer stopped and restarted during a burst cannot hide a
+        // real wait. One raised above Input leaves the table, as one posted
+        // there never entered it.
+        dispatcher.Hooks.OperationPriorityChanged += (_, args) =>
+        {
+            DispatcherOperation operation = args.Operation;
+            if (operation.Priority > DispatcherPriority.Input)
+            {
+                _ = pending.TryRemove(operation, out Pending _);
+                return;
+            }
+
+            if (pending.TryGetValue(operation, out Pending entry) &&
+                entry.Priority == DispatcherPriority.Inactive)
+            {
+                pending[operation] = entry with
+                {
+                    PostedAt = Environment.TickCount64,
+                    Priority = operation.Priority,
+                };
+            }
         };
 
         dispatcher.Hooks.OperationStarted += (_, args) =>
@@ -61,11 +90,7 @@ internal static class DispatcherStallTrace
                 return;
             }
 
-            // The priority it started at: a changed priority does not move the
-            // posted time, so the line shows where it ran and the wait still
-            // counts from the post (a raised operation's wait includes the
-            // time it spent at the raised priority).
-            Append(path, args.Operation.Priority, waited, entry.From);
+            Append(path, entry.Priority, waited, entry.From);
         };
 
         // An aborted operation gets no line, and leaves nothing behind.

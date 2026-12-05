@@ -18,6 +18,7 @@ public partial class App : Application, IDisposable
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        StartupTrace.Mark("on-startup");
         base.OnStartup(e);
         _ = SetCurrentProcessExplicitAppUserModelID(JumpListBuilder.AppId);
         DispatcherUnhandledException += (_, args) =>
@@ -109,7 +110,9 @@ public partial class App : Application, IDisposable
                 return loaded.Sessions.FirstOrDefault(session =>
                     string.Equals(session.Name, name, StringComparison.OrdinalIgnoreCase));
             });
+        StartupTrace.Mark("before-window");
         var window = new MainWindow(commandLine.Targets);
+        StartupTrace.Mark("window-built");
         window.StartupCommand = commandLine;
         MainWindow = window;
         if (size is { } s)
@@ -141,7 +144,9 @@ public partial class App : Application, IDisposable
             PlaceOnPrimaryWorkArea(window);
         }
 
+        StartupTrace.Mark("show-called");
         window.Show();
+        StartupTrace.Mark("show-returned");
 
         if (_instance.IsFirst)
         {

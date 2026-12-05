@@ -66,16 +66,18 @@ public partial class MainWindow : Window
     {
         _commandTargets = commandTargets ?? [];
         InitializeComponent();
+        StartupTrace.Mark("xaml-done");
         DataContext = this;
         TraceKeys();
         ClipboardWatch.Start(this);
         _ = new TabStripDrag(TabStrip, MoveTab);
         _questions.Changed += ShowCurrentQuestion;
         IsEnabledChanged += (_, _) => ShowCurrentQuestion();
-        TabStrip.SizeChanged += (_, _) => { RequestStripLayout(); PlaceQuestionCard(); };
-        StripArea.SizeChanged += (_, _) => { RequestStripLayout(); PlaceQuestionCard(); };
-        LocationChanged += (_, _) => PlaceQuestionCard();
-        SizeChanged += (_, _) => PlaceQuestionCard();
+        ContentRendered += OnFirstContentRendered;
+        TabStrip.SizeChanged += (_, _) => { RequestStripLayout(); RequestQuestionCardPlacement(); };
+        StripArea.SizeChanged += (_, _) => { RequestStripLayout(); RequestQuestionCardPlacement(); };
+        LocationChanged += (_, _) => RequestQuestionCardPlacement(moved: true);
+        SizeChanged += (_, _) => RequestQuestionCardPlacement();
         _drawerContent = new SessionDrawer();
         _drawer = new Overlay(this, ContentArea, _drawerContent, OverlayKind.Drawer)
         {
@@ -95,10 +97,25 @@ public partial class MainWindow : Window
 
         Loaded += async (_, _) =>
         {
+            StartupTrace.Mark("loaded");
             ShowCrashNotice();
             await WaitForQuestionsAsync();
             await OpenStartupTabsAsync();
         };
+    }
+
+    /// <summary>
+    /// The key trace's <c>window-shown</c> phase, once, then its
+    /// <c>first-idle</c> one queued at the idle priority: the earliest moment
+    /// the app is on screen and has no queued work left (nightly 259).
+    /// </summary>
+    private void OnFirstContentRendered(object? sender, EventArgs e)
+    {
+        ContentRendered -= OnFirstContentRendered;
+        StartupTrace.Mark("window-shown");
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.ApplicationIdle,
+            () => StartupTrace.Mark("first-idle"));
     }
 
     /// <summary>
@@ -296,19 +313,24 @@ public partial class MainWindow : Window
         }
 
 
-        // The fixed buttons at the strip's right end: the scroll arrows (while
-        // shown), + and the tab menu.
+        // The fixed buttons at the strip's right end: + and the tab menu, and
+        // the scroll arrows while they are shown.
+        bool arrowShown = TabScrollLeft.Visibility == Visibility.Visible;
+        double arrowSpace = TabScrollLeft.Width + TabScrollLeft.Margin.Left + TabScrollLeft.Margin.Right +
+            TabScrollRight.Width + TabScrollRight.Margin.Left + TabScrollRight.Margin.Right;
         double plus = StripButtons.ActualWidth + StripButtons.Margin.Left + StripButtons.Margin.Right;
         if (plus <= 0)
         {
             plus = StripButtons.DesiredSize.Width + StripButtons.Margin.Left + StripButtons.Margin.Right;
         }
 
-        double forPills = Math.Max(0, available - plus);
-        if (Math.Abs(TabStripScroller.MaxWidth - forPills) > 0.5)
-        {
-            TabStripScroller.MaxWidth = forPills;
-        }
+        // The room the pills would have without the arrows. It is the same in
+        // both arrow states, so the arrows' own visibility cannot change the
+        // decision that shows them: with "the strip is scrollable" as the test,
+        // the two states differed by the arrows' 52 DIP, each one chose the
+        // other, and the strip re-laid itself out ~100 times a second while a
+        // question was open (VM run 265).
+        double withoutArrows = Math.Max(0, available - (arrowShown ? plus - arrowSpace : plus));
 
         var chrome = new List<double>(TabInfos.Count);
         foreach (TabInfo info in TabInfos)
@@ -326,6 +348,20 @@ public partial class MainWindow : Window
             // inside the clipping box; the pill's chrome is what the box
             // (not the overflowing text) leaves of the pill.
             chrome.Add(Math.Max(0, container.ActualWidth - TitleBoxWidth(title)));
+        }
+
+        // The arrows show only while the titles cannot fit at MinTitle
+        // (PLAN.md 7): below that the pills fill the space they are given, and a
+        // couple of pixels of rounding were enough to make "scrollable" true.
+        bool scrolls = TabStripLayout.Overflows(withoutArrows, chrome);
+        Visibility arrows = scrolls ? Visibility.Visible : Visibility.Collapsed;
+        TabScrollLeft.Visibility = arrows;
+        TabScrollRight.Visibility = arrows;
+
+        double forPills = scrolls ? Math.Max(0, withoutArrows - arrowSpace) : withoutArrows;
+        if (Math.Abs(TabStripScroller.MaxWidth - forPills) > 0.5)
+        {
+            TabStripScroller.MaxWidth = forPills;
         }
 
         double width = TabStripLayout.TitleWidth(forPills, chrome);
@@ -377,6 +413,49 @@ public partial class MainWindow : Window
         return title.ActualWidth;
     }
 
+    private bool _questionPlacementQueued;
+
+    /// <summary>True while a placement runs: the layout it forces must not ask for another.</summary>
+    private bool _placingQuestionCard;
+
+    /// <summary>Set by a move: the card's offsets do not make WPF follow it, so it needs the nudge.</summary>
+    private bool _questionCardMoved;
+
+    /// <summary>
+    /// Asks for one placement of the open card at the end of the current
+    /// layout burst: a resize, move or scroll arrives many times while the
+    /// window drags or the strip changes, and each placement runs
+    /// <c>UpdateLayout</c> (nightly 259: 1 177 queued operations in one test).
+    /// <c>Loaded</c> runs after layout and before render, so the card still
+    /// lands in the same frame.
+    /// </summary>
+    private void RequestQuestionCardPlacement(bool moved = false)
+    {
+        // A move is remembered even while one of the others is queued: a size
+        // and a move can arrive in one burst, and the placement that follows
+        // must still nudge (or the Relative popup keeps its screen place).
+        _questionCardMoved |= moved;
+
+        // A placement runs UpdateLayout and BringIntoView, which raise the same
+        // size and scroll events again; asking from inside one of them would
+        // queue the next placement and keep the UI thread above Input in a loop
+        // (VM diagnosis, run 262: 973 placements, all changed=False, while
+        // ui-ms was 940 for ten seconds).
+        if (!QuestionPopup.IsOpen || _questionPlacementQueued || _placingQuestionCard)
+        {
+            return;
+        }
+
+        _questionPlacementQueued = true;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            _questionPlacementQueued = false;
+            bool nudge = _questionCardMoved;
+            _questionCardMoved = false;
+            PlaceQuestionCard(nudge);
+        });
+    }
+
     /// <summary>One press of a scroll arrow moves the tabs this far: a full-width title.</summary>
     private const double TabScrollStep = 120;
 
@@ -387,22 +466,15 @@ public partial class MainWindow : Window
     /// </summary>
     private void TabStripScroller_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
-        double arrows = TabScrollLeft.Width + TabScrollLeft.Margin.Left + TabScrollRight.Width + TabScrollRight.Margin.Left;
-        bool shown = TabScrollLeft.Visibility == Visibility.Visible;
-        bool overflow = shown
-            ? TabStripScroller.ExtentWidth > TabStripScroller.ViewportWidth + arrows + 0.5
-            : TabStripScroller.ScrollableWidth > 0.5;
-        if (overflow != shown)
-        {
-            Visibility visibility = overflow ? Visibility.Visible : Visibility.Collapsed;
-            TabScrollLeft.Visibility = visibility;
-            TabScrollRight.Visibility = visibility;
-            RequestStripLayout();
-        }
-
+        // The arrows' visibility is decided by UpdateStripLayout from the room
+        // the pills have at MinTitle, not from here: this event fires on every
+        // layout change, including the ones the arrows themselves cause.
         SetArrowAtEnd(TabScrollLeft, TabStripScroller.HorizontalOffset <= 0.5);
         SetArrowAtEnd(TabScrollRight, TabStripScroller.HorizontalOffset >= TabStripScroller.ScrollableWidth - 0.5);
-        PlaceQuestionCard();
+        if (e.HorizontalChange != 0 || e.ExtentWidthChange != 0 || e.ViewportWidthChange != 0)
+        {
+            RequestQuestionCardPlacement();
+        }
     }
 
     /// <summary>
@@ -979,7 +1051,7 @@ public partial class MainWindow : Window
         bool fresh = !ReferenceEquals(_shownQuestion, current) || !QuestionPopup.IsOpen;
         if (!fresh)
         {
-            PlaceQuestionCard();
+            PlaceQuestionCard(nudge: false);
             return;
         }
 
@@ -1031,7 +1103,7 @@ public partial class MainWindow : Window
         TraceFocus("queue", PopupHandle());
         BringQuestionCardToTop(); // at once: WPF opens a popup above every app
         _confirmShownAt = Environment.TickCount64;
-        PlaceQuestionCard();
+        PlaceQuestionCard(nudge: false);
         // The popup's window exists by now, so the card takes the keyboard
         // right here instead of waiting for a queued step the UI thread can
         // starve while it answers UI Automation (nightly 249, run 253: queued,
@@ -1168,7 +1240,7 @@ public partial class MainWindow : Window
     /// inside the window; a question with no tab ends 10 DIP inside the
     /// window's right edge.
     /// </summary>
-    private void PlaceQuestionCard()
+    private void PlaceQuestionCard(bool nudge)
     {
         Question? current = _questions.Current;
         if (!QuestionPopup.IsOpen || current is null || QuestionPopup.Child is not FrameworkElement card)
@@ -1176,6 +1248,19 @@ public partial class MainWindow : Window
             return;
         }
 
+        _placingQuestionCard = true;
+        try
+        {
+            PlaceQuestionCardCore(current, card, nudge);
+        }
+        finally
+        {
+            _placingQuestionCard = false;
+        }
+    }
+
+    private void PlaceQuestionCardCore(Question current, FrameworkElement card, bool nudge)
+    {
         card.UpdateLayout();
         double windowWidth = Root.ActualWidth;
         double maximum = windowWidth - 10 - card.ActualWidth;
@@ -1205,10 +1290,11 @@ public partial class MainWindow : Window
         QuestionPopup.VerticalOffset = Root.RowDefinitions[0].ActualHeight + 4;
 
         // A Relative popup keeps its screen place when the window moves; the
-        // same offsets do not make WPF re-position it, so nudge them once.
+        // same offsets do not make WPF re-position it, so nudge them once. Only
+        // a move needs it: after a size or scroll change the place itself moved.
         // Compared with the clamped place: a card pushed in from the right
         // edge must follow the window too.
-        if (unchanged)
+        if (nudge && unchanged)
         {
             QuestionPopup.HorizontalOffset = placed + 0.5;
             QuestionPopup.HorizontalOffset = placed;

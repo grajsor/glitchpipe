@@ -565,9 +565,21 @@ one line for each operation the app queued at `Input` priority or lower that
 waited 200 ms or more before it started, with the `Ssh.App` frame that posted
 it (`MainWindow.ShowCurrentQuestion`, or `(framework)` when none is), so a slow
 run can say how much of its time goes to stalled UI work and where. `priority=`
-is the one it started at and `waited=` counts from the post, so an operation
-whose priority was raised after posting shows the raised one and its wait
-includes the raised time. It also carries `ui-load`, once a second while the
+is the one it was recorded at (for a timer's operation, the raised one) and
+`waited=` counts from when the operation could first run: its post, or — for a
+`DispatcherTimer`'s operation, posted at `Inactive` — the raise that makes it
+due, so a timer's tick on time is no stall. It also carries the launch's
+`startup` lines, once each: `startup phase=on-startup ms=…` (the first statement
+of `App.OnStartup`), `before-window` (just before the main window is made),
+`xaml-done` (right after the window's `InitializeComponent`), `window-built`
+(just after `new MainWindow`), `show-called` (just before `window.Show()`),
+`loaded` (the window's first `Loaded`), `show-returned` (right after
+`window.Show()`; `loaded` can precede it, because `Show()` raises `Loaded`),
+`window-shown` (the window's first `ContentRendered`) and `first-idle` (an
+operation queued at `ApplicationIdle` from that `ContentRendered`), where `ms`
+counts from the process's own start, so a test's first waits can be read against
+its app starting up; with `SSH_KEY_TRACE` unset not one is written and nothing is
+measured. It also carries `ui-load`, once a second while the
 trace is on: `ui-load uia-calls=<n> uia-ms=<ms> ui-ms=<ms>` is the UI Automation
 calls answered on the UI thread in that second (how many and how long), and the
 time spent in top-level dispatcher operations; raw window messages (input,
@@ -580,7 +592,23 @@ whole run, and its time is reported in the second that operation ends, so one
 line can show `ui-ms` above 1000.
 `SSH_KEY_TRACE_DIR=<dir>` keeps each app's trace as `<test>-<n>.txt`
 there instead of the test folder, so a failed gate keeps it; the driver sets it
-only when the test process has it.
+only when the test process has it. The same folder's `driver-waits.txt` carries
+the driver's own waits, one line each: `<time> <test> <kind> <ms> <what>`, where
+`kind` is `start` (the app launch), `wait` (`AppDriver.WaitAsync`), `connect`
+(`PressConnectAsync`), `terminal` (`Term.WaitForAsync`), `chord`
+(`WaitForChordMarker`, `what` = `marker <n>`), `pause` (a test's fixed pause,
+`AppDriver.PauseAsync`, `what` = the pause's `file:line`) or `dispose` (the
+whole of `AppDriver.DisposeAsync`: the close and the wait for the process), and
+a timed-out `wait`, `terminal` or `chord` ends its line with ` (timed out)`.
+The `start` line is written when the launch has finished, so it follows the
+waits that launch made; `<test>` is the name the last launch in the process set
+(cleared to `?` after a dispose), so a test that starts two apps has both its
+apps' waits named by the later one. A test's own pauses are in it as `pause`
+lines where they go through `AppDriver.PauseAsync` (the two acceptance files);
+`Task.Delay` calls in other test files are not, and the file is read against
+them as the time a test has that no wait explains. It is written only when the
+variable is set, and a line that cannot be written is dropped, never a test
+failure.
 
 Posted drags: the driver posts to the app's topmost top-level window at the
 press point (a drawer row's popup, not the main window under it), attaches the
@@ -618,8 +646,8 @@ code can already read or replace those files.
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
 | `SSH_PRESS_TRACE=<file>` | appends every mouse message the terminal filter sees (message, window class and parent chain, times, extra info, whether the app's own `PostPick` claimed it), every mouse-up decision, every completed copy, and each overlay's open and window-press decision |
 | `SSH_CLIPBOARD_TRACE=<file>` | appends every clipboard write's length and reason (never the text) |
-| `SSH_KEY_TRACE=<file>` | appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, each terminal/WPF key or char decision with `ScrolledBack` before and after, and the focus trace (`focus queue`, `focus question-callback`, `focus still-queued`, `focus question-open`, `focus question`, `focus question-idle`, `focus terminal`), and each operation queued at `Input` or lower that waited 200 ms or more (`stall priority=… waited=… from=…`); the key and focus lines also carry the queue's `input=0x…`; `ui-load uia-calls=… uia-ms=… ui-ms=…` once a second |
-| `SSH_KEY_TRACE_DIR=<dir>` | when the test process has it, every app's key trace is `<dir>\<test>-<n>.txt` instead of the test folder, so it survives the test |
+| `SSH_KEY_TRACE=<file>` | appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, each terminal/WPF key or char decision with `ScrolledBack` before and after, and the focus trace (`focus queue`, `focus question-callback`, `focus still-queued`, `focus question-open`, `focus question`, `focus question-idle`, `focus terminal`), and each operation queued at `Input` or lower that waited 200 ms or more (`stall priority=… waited=… from=…`); the key and focus lines also carry the queue's `input=0x…`; the launch's nine `startup phase=on-startup\|before-window\|xaml-done\|window-built\|show-called\|loaded\|show-returned\|window-shown\|first-idle ms=…` lines (`ms` since the process started); `ui-load uia-calls=… uia-ms=… ui-ms=…` once a second |
+| `SSH_KEY_TRACE_DIR=<dir>` | when the test process has it, every app's key trace is `<dir>\<test>-<n>.txt` instead of the test folder, so it survives the test; the driver also appends its waits to `<dir>\driver-waits.txt` (`<time> <test> <kind> <ms> <what>`, `kind` = `start`/`wait`/`connect`/`terminal`/`chord`/`pause`/`dispose`, ` (timed out)` on a timeout) |
 | `SSH_DRAG_TRACE=<file>` | appends every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 
 A run that is killed skips that cleanup: remove the leftovers with

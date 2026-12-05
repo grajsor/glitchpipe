@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -169,8 +170,14 @@ internal sealed class AppDriver : IAsyncDisposable
         string? testName = null,
         IReadOnlyList<string>? args = null)
     {
-        long began = AppDriver.CountTime ? Stopwatch.GetTimestamp() : 0;
-        void Elapsed() => AddTime(ref _startMs, ref _startCount, (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+        WaitTrace.Test = testName ?? "?";
+        long began = AppDriver.CountTime || WaitTrace.Path is not null ? Stopwatch.GetTimestamp() : 0;
+        void Elapsed()
+        {
+            long elapsed = (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+            AddTime(ref _startMs, ref _startCount, elapsed);
+            WaitTrace.Add("start", elapsed, WaitTrace.Test);
+        }
         var info = new ProcessStartInfo(exe) { UseShellExecute = false };
         foreach (string argument in args ?? [])
         {
@@ -252,15 +259,20 @@ internal sealed class AppDriver : IAsyncDisposable
             await WaitAsync(
                 () =>
                 {
+                    // The window's own handle first: the handle exists before UI
+                    // Automation lists the window under the desktop, so a launch
+                    // need not wait for the next 250 ms poll.
+                    process.Refresh();
+                    IntPtr handle = process.MainWindowHandle;
+                    if (handle != IntPtr.Zero && AutomationElement.FromHandle(handle) is { } byHandle && IsAppWindow(byHandle, strip))
+                    {
+                        window = byHandle;
+                        return true;
+                    }
+
                     foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
                     {
-                        // Early in startup UI Automation can list a pane inside
-                        // the window (the tab strip's scroller, no window handle
-                        // of its own) as a top-level element; only a real
-                        // window will do.
-                        if (top.Current.ControlType == ControlType.Window &&
-                            top.Current.NativeWindowHandle != 0 &&
-                            top.FindFirst(TreeScope.Descendants, strip) is not null)
+                        if (IsAppWindow(top, strip))
                         {
                             window = top;
                             return true;
@@ -309,6 +321,17 @@ internal sealed class AppDriver : IAsyncDisposable
         Elapsed();
         return driver;
     }
+
+    /// <summary>
+    /// True when the element is the app's real window: a window with a handle
+    /// and a tab strip. Early in startup UI Automation can list a pane inside
+    /// the window (the tab strip's scroller, no window handle of its own) as a
+    /// top-level element; only a real window will do.
+    /// </summary>
+    private static bool IsAppWindow(AutomationElement element, PropertyCondition strip) =>
+        element.Current.ControlType == ControlType.Window &&
+        element.Current.NativeWindowHandle != 0 &&
+        element.FindFirst(TreeScope.Descendants, strip) is not null;
 
     /// <summary>One of the traces beside the key trace: same path, its own suffix.</summary>
     private static string TracePathFor(string keyTracePath, string suffix) =>
@@ -1119,7 +1142,8 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public static async Task WaitAsync(Func<bool> condition, TimeSpan timeout, string what)
     {
-        long began = AppDriver.CountTime ? Stopwatch.GetTimestamp() : 0;
+        long began = AppDriver.CountTime || WaitTrace.Path is not null ? Stopwatch.GetTimestamp() : 0;
+        bool timedOut = false;
         try
         {
             var watch = Stopwatch.StartNew();
@@ -1148,11 +1172,18 @@ internal sealed class AppDriver : IAsyncDisposable
 
             throw new TimeoutException($"timed out after {timeout.TotalSeconds:0} s waiting for {what}");
         }
+        catch (TimeoutException)
+        {
+            timedOut = true;
+            throw;
+        }
         finally
         {
-            if (CountTime)
+            if (CountTime || WaitTrace.Path is not null)
             {
-                AddTime(ref _waitMs, ref _waitCount, (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+                long elapsed = (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+                AddTime(ref _waitMs, ref _waitCount, elapsed);
+                WaitTrace.Add("wait", elapsed, what, timedOut);
             }
         }
     }
@@ -1567,7 +1598,7 @@ internal sealed class AppDriver : IAsyncDisposable
     /// </summary>
     public async Task<string> PressConnectAsync(bool expectConnected = true, string target = "")
     {
-        long began = AppDriver.CountTime ? Stopwatch.GetTimestamp() : 0;
+        long began = AppDriver.CountTime || WaitTrace.Path is not null ? Stopwatch.GetTimestamp() : 0;
         try
         {
             string before = Text("MessageLine");
@@ -1618,9 +1649,11 @@ internal sealed class AppDriver : IAsyncDisposable
         }
         finally
         {
-            if (CountTime)
+            if (CountTime || WaitTrace.Path is not null)
             {
-                AddTime(ref _connectMs, ref _connectCount, (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+                long elapsed = (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+                AddTime(ref _connectMs, ref _connectCount, elapsed);
+                WaitTrace.Add("connect", elapsed, target.Length > 0 ? target : "connect");
             }
         }
     }
@@ -2268,17 +2301,38 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>Waits for the app's marker line, queued after the chord key and every modifier key-up.</summary>
     private void WaitForChordMarker(long marker, TimeSpan timeout)
     {
-        var watch = Stopwatch.StartNew();
-        string needle = $"chord-marker {marker}";
-        while (!TraceContains(needle))
+        long began = AppDriver.CountTime || WaitTrace.Path is not null ? Stopwatch.GetTimestamp() : 0;
+        bool timedOut = false;
+        try
         {
-            if (watch.Elapsed >= timeout)
+            var watch = Stopwatch.StartNew();
+            string needle = $"chord-marker {marker}";
+            while (!TraceContains(needle))
             {
-                throw new TimeoutException(
-                    $"the app did not drain the chord's key-ups within {timeout.TotalSeconds:0} s (marker {marker}); key trace: {KeyTracePath}");
-            }
+                if (watch.Elapsed >= timeout)
+                {
+                    throw new TimeoutException(
+                        $"the app did not drain the chord's key-ups within {timeout.TotalSeconds:0} s (marker {marker}); key trace: {KeyTracePath}");
+                }
 
-            Thread.Sleep(5);
+                Thread.Sleep(5);
+            }
+        }
+        catch (TimeoutException)
+        {
+            timedOut = true;
+            throw;
+        }
+        finally
+        {
+            if (AppDriver.CountTime || WaitTrace.Path is not null)
+            {
+                WaitTrace.Add(
+                    "chord",
+                    (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds,
+                    $"marker {marker}",
+                    timedOut);
+            }
         }
     }
 
@@ -2646,14 +2700,39 @@ internal sealed class AppDriver : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (!_process.HasExited)
+        long began = Stopwatch.GetTimestamp();
+        try
         {
-            _process.Kill(entireProcessTree: true);
-            await _process.WaitForExitAsync();
-        }
+            if (!_process.HasExited)
+            {
+                _process.Kill(entireProcessTree: true);
+                await _process.WaitForExitAsync();
+            }
 
-        _process.Dispose();
-        DeleteCredentials(CredentialPrefix);
+            _process.Dispose();
+            DeleteCredentials(CredentialPrefix);
+        }
+        finally
+        {
+            // The close is part of a test's time too; the name is cleared after
+            // it, so a wait before the next test's launch is not named after
+            // this one.
+            WaitTrace.Add("dispose", (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds, WaitTrace.Test);
+            WaitTrace.Test = "?";
+        }
+    }
+
+    /// <summary>
+    /// A test's fixed pause, traced: one <c>pause</c> line with this statement's
+    /// file and line, so a nightly can say how much of a test's time is the
+    /// pauses it makes. The pause itself is unchanged, and a trace that cannot
+    /// be written never fails the test.
+    /// </summary>
+    public static async Task PauseAsync(int milliseconds, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        long began = Stopwatch.GetTimestamp();
+        await Task.Delay(milliseconds);
+        WaitTrace.Add("pause", (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds, $"{Path.GetFileName(file)}:{line}");
     }
 
     // ------------------------------------------------------- saved passwords
@@ -3124,7 +3203,8 @@ internal sealed class Term
 
     public async Task WaitForAsync(string marker, TimeSpan? timeout = null)
     {
-        long began = AppDriver.CountTime ? Stopwatch.GetTimestamp() : 0;
+        long began = AppDriver.CountTime || WaitTrace.Path is not null ? Stopwatch.GetTimestamp() : 0;
+        bool timedOut = false;
         try
         {
             var watch = Stopwatch.StartNew();
@@ -3151,11 +3231,18 @@ internal sealed class Term
             string tail = string.Join('\n', Text().TrimEnd().Split('\n').TakeLast(15));
             throw new TimeoutException($"'{marker}' not in the terminal after {limit.TotalSeconds:0} s. Tail:\n{tail}");
         }
+        catch (TimeoutException)
+        {
+            timedOut = true;
+            throw;
+        }
         finally
         {
-            if (AppDriver.CountTime)
+            if (AppDriver.CountTime || WaitTrace.Path is not null)
             {
-                AppDriver.AddTime(ref AppDriver._terminalWaitMs, ref AppDriver._terminalWaitCount, (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+                long elapsed = (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+                AppDriver.AddTime(ref AppDriver._terminalWaitMs, ref AppDriver._terminalWaitCount, elapsed);
+                WaitTrace.Add("terminal", elapsed, marker, timedOut);
             }
         }
     }
