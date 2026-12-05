@@ -1666,6 +1666,103 @@ internal sealed class AppDriver : IAsyncDisposable
         }
     }
 
+    /// <summary>Where the machine's real pointer is, and the main window's rectangle, in screen pixels.</summary>
+    public string RealPointerReport()
+    {
+        _ = GetWindowRect(MainWindowHandle, out WindowRect window);
+        string rect = $"window ({window.Left}, {window.Top}, {window.Right}, {window.Bottom})";
+        return GetCursorPos(out CursorPoint point)
+            ? $"real pointer ({point.X}, {point.Y}), {rect}"
+            : $"real pointer unknown, {rect}";
+    }
+
+    private const uint MonitorDefaultToNearest = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public WindowRect Monitor;
+        public WindowRect Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(CursorPoint point, uint flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+    /// <summary>
+    /// Moves the main window off the machine's real pointer; the pointer itself
+    /// never moves. A posted hover cannot hold while the real pointer is over
+    /// the window: opening the tip's popup makes Windows post a WM_MOUSEMOVE at
+    /// the real pointer, which lands on another cell and clears the hover.
+    /// What matters is that the real pointer is not over a terminal cell; off
+    /// the whole window is the simple way to be sure of that.
+    /// </summary>
+    public void MoveOffRealPointer()
+    {
+        if (!GetCursorPos(out CursorPoint pointer) ||
+            !GetWindowRect(MainWindowHandle, out WindowRect window) ||
+            pointer.X < window.Left || pointer.X >= window.Right ||
+            pointer.Y < window.Top || pointer.Y >= window.Bottom)
+        {
+            return;
+        }
+
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(MonitorFromPoint(pointer, MonitorDefaultToNearest), ref info))
+        {
+            throw new AssertFailedException($"cannot read the real pointer's monitor: {RealPointerReport()}");
+        }
+
+        int width = window.Right - window.Left;
+        int height = window.Bottom - window.Top;
+        int left = window.Left;
+        int top = window.Top;
+        bool fits = false;
+
+        // Right of the pointer first, then below it; both keep the window's
+        // top-left corner (where the tests' text is) on the work area.
+        int rightLeft = pointer.X + 16;
+        if (KeepsOnScreen(rightLeft, top, width, height, info.Work))
+        {
+            left = rightLeft;
+            fits = true;
+        }
+        else
+        {
+            int belowTop = pointer.Y + 16;
+            if (KeepsOnScreen(left, belowTop, width, height, info.Work))
+            {
+                top = belowTop;
+                fits = true;
+            }
+        }
+
+        if (!fits)
+        {
+            throw new AssertFailedException($"no room to move the window off the real pointer: {RealPointerReport()}");
+        }
+
+        Move(left, top);
+
+        if (GetWindowRect(MainWindowHandle, out WindowRect moved) &&
+            pointer.X >= moved.Left && pointer.X < moved.Right &&
+            pointer.Y >= moved.Top && pointer.Y < moved.Bottom)
+        {
+            throw new AssertFailedException($"the window is still under the real pointer: {RealPointerReport()}");
+        }
+    }
+
+    /// <summary>True when 640 × 420 of the window at (left, top) stays on the work area.</summary>
+    private static bool KeepsOnScreen(int left, int top, int width, int height, WindowRect work) =>
+        left >= work.Left && top >= work.Top &&
+        Math.Min(left + width, work.Right) - left >= 640 &&
+        Math.Min(top + height, work.Bottom) - top >= 420;
+
     public void Close()
     {
         _closing = true;
