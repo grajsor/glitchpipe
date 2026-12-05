@@ -574,7 +574,10 @@ time spent in top-level dispatcher operations; raw window messages (input,
 paint) are not counted, and a second with nothing to report writes no line. The
 two times overlap — a remembered call can itself be a top-level operation, and a
 nested call's time is already inside its parent's — so they are never added to
-each other.
+each other. An operation that runs a nested message loop — a file dialog
+(`ShowDialog`), a drag (`DoDragDrop`) — counts as one top-level operation for its
+whole run, and its time is reported in the second that operation ends, so one
+line can show `ui-ms` above 1000.
 `SSH_KEY_TRACE_DIR=<dir>` keeps each app's trace as `<test>-<n>.txt`
 there instead of the test folder, so a failed gate keeps it; the driver sets it
 only when the test process has it.

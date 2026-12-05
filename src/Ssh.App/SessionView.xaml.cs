@@ -5622,19 +5622,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             $"{DateTime.Now:O} paste decision={decision} length={length} scrolled={ScrolledBack()}"));
     }
 
-    private static void AppendKeyTrace(string line)
-    {
-        try
-        {
-            File.AppendAllText(KeyTracePath!, line + "\n");
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
-    }
+    private static void AppendKeyTrace(string line) => KeyTraceFile.Append(KeyTracePath!, line);
 
     private int ScrolledBack() => _terminal is null ? 0 : TerminalNative.ScrolledBack(_terminal);
 

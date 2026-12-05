@@ -142,19 +142,7 @@ public partial class MainWindow : Window
     /// <summary>The driver's no-op message; its trace line proves the posted keys ahead of it were drained.</summary>
     private const uint ChordMarkerMessage = 0x8001;
 
-    private static void AppendKeyTrace(string path, string line)
-    {
-        try
-        {
-            File.AppendAllText(path, line + "\n");
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
-    }
+    private static void AppendKeyTrace(string path, string line) => KeyTraceFile.Append(path, line);
 
     // ---------------------------------------------------------------- drawer
 

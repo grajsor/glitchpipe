@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
-using System.IO;
 using System.Threading;
 using System.Windows.Threading;
 
@@ -159,15 +158,6 @@ internal static class UiLoadTrace
         string line = string.Create(
             CultureInfo.InvariantCulture,
             $"{DateTime.Now:O} ui-load uia-calls={calls} uia-ms={uiaMilliseconds} ui-ms={uiMilliseconds}");
-        try
-        {
-            File.AppendAllText(path, line + "\n");
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
+        KeyTraceFile.Append(path, line);
     }
 }

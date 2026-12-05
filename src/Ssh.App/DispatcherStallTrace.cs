@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
-using System.IO;
 using System.Reflection;
 using System.Windows.Threading;
 
@@ -121,15 +120,6 @@ internal static class DispatcherStallTrace
         string line = string.Create(
             CultureInfo.InvariantCulture,
             $"{DateTime.Now:O} stall priority={priority} waited={waited} from={from}");
-        try
-        {
-            File.AppendAllText(path, line + "\n");
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
+        KeyTraceFile.Append(path, line);
     }
 }
