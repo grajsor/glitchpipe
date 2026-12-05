@@ -3751,7 +3751,7 @@ public sealed partial class AcceptanceTests
         {
             Assert.Fail("leaving takes the underline away; " +
                 DiffReport(urlLine, page.CaptureVisible("https://example.com/x"), [0, 6, 20, 21, 22]) +
-                "; hover trace: " + string.Join(" | ", File.Exists(hoverTrace) ? File.ReadAllLines(hoverTrace).TakeLast(5) : []));
+                "; hover trace: " + TraceTail(hoverTrace, 5).Replace("\n", " | ", StringComparison.Ordinal));
         }
 
         await page.MouseAsync(Term.WmMouseMove, lx, ly, 0);
@@ -3805,7 +3805,8 @@ public sealed partial class AcceptanceTests
 
         (double ox, double oy) = page.CellCenter("click here", 3);
         await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
-        await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "an OSC 8 link shows where it goes");
+        await WaitForLinkTipAsync(
+            app, hoverTrace, $"the link 'click here' at column 3 (x={ox:0}, y={oy:0})", "an OSC 8 link shows where it goes");
         Assert.AreEqual(
             "https://osc.example/y · Ctrl+click to open",
             app.Get("LinkTip").Current.Name,
@@ -3842,13 +3843,15 @@ public sealed partial class AcceptanceTests
 
         (ox, oy) = page.CellCenter("click here", 3);
         await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
-        await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "the tip comes back");
+        await WaitForLinkTipAsync(
+            app, hoverTrace, $"the link 'click here' at column 3 (x={ox:0}, y={oy:0})", "the tip comes back");
         await page.MouseAsync(0x2A3, 0, 0, 0); // WM_MOUSELEAVE
         await AppDriver.WaitAsync(() => app.Find("LinkTip") is null, Short, "leaving hides the tip");
 
         (ox, oy) = page.CellCenter("click here", 3);
         await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
-        await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "the tip before the tab change");
+        await WaitForLinkTipAsync(
+            app, hoverTrace, $"the link 'click here' at column 3 (x={ox:0}, y={oy:0})", "the tip before the tab change");
 
         await app.OpenNewConnectionAsync();
         _ = await app.ConnectAsync(Modern, password: Password);
@@ -3857,9 +3860,26 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(app.Pills()[0]);
         await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the first tab is back");
         await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
-        await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "the tip on the first tab again");
+        await WaitForLinkTipAsync(
+            app, hoverTrace, "the link 'click here' on the first tab", "the tip on the first tab again");
         AppDriver.Click(app.Pills()[1]);
         await AppDriver.WaitAsync(() => app.Find("LinkTip") is null, Short, "changing the tab hides the tip");
+    }
+
+    /// <summary>A LinkTip wait's timeout, plus the hover trace and the cell the mouse was moved to.</summary>
+    private static async Task WaitForLinkTipAsync(AppDriver app, string hoverTrace, string where, string what)
+    {
+        try
+        {
+            await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, what);
+        }
+        catch (TimeoutException exception)
+        {
+            string trace = TraceTail(hoverTrace, 5);
+            throw new AssertFailedException(
+                $"{exception.Message}{Environment.NewLine}the mouse was over {where}; the last five hover trace lines:" +
+                $"{Environment.NewLine}{trace}");
+        }
     }
 
     private static TerminalPixels Shot(Term page, string reference) =>
@@ -7240,14 +7260,20 @@ public sealed partial class AcceptanceTests
         {
             first.SetValue("TargetField", Modern);
             first.SelectAuth("password");
-            first.Get("FormName").SetFocus();
-            await first.WaitFocusAsync("FormName", "the name field");
-            await first.TypeIntoFocusAsync("before", enter: false);
+            await SetNameTypedAsync(first, "before");
+            string firstForm = FormState(first);
             first.Invoke("SaveSessionButton");
-            await AppDriver.WaitAsync(
-                () => File.Exists(first.SessionsPath) && File.ReadAllText(first.SessionsPath).Contains("\"before\"", StringComparison.Ordinal),
-                Short,
-                "the name typed into the form is saved");
+            try
+            {
+                await AppDriver.WaitAsync(
+                    () => File.Exists(first.SessionsPath) && File.ReadAllText(first.SessionsPath).Contains("\"before\"", StringComparison.Ordinal),
+                    Short,
+                    "the name typed into the form is saved");
+            }
+            catch (TimeoutException exception)
+            {
+                throw new AssertFailedException(SaveState(first, exception, firstForm));
+            }
             Assert.IsFalse(first.Text("StatusLine").StartsWith("connect", StringComparison.Ordinal), "Save does not connect");
             // The pending form's status line is gone once Save closes it: a tab
             // is the observable a Save that started a connect would add.
@@ -7273,8 +7299,16 @@ public sealed partial class AcceptanceTests
         await SetNameTypedAsync(app, "new");
         app.SetValue("FormFolder", "home");
         Assert.AreEqual("home", app.Value("FormFolder"), "the form has the folder");
+        string newForm = FormState(app);
         app.Invoke("SaveSessionButton");
-        await app.WaitSavedAsync("new");
+        try
+        {
+            await app.WaitSavedAsync("new");
+        }
+        catch (TimeoutException exception)
+        {
+            throw new AssertFailedException(SaveState(app, exception, newForm));
+        }
         Assert.AreEqual("b,a,new", SavedNames(app), "the saved order");
         await app.ShowDrawerAsync();
         await AppDriver.WaitAsync(
@@ -7287,6 +7321,44 @@ public sealed partial class AcceptanceTests
         app.Get("FormName").SetFocus();
         await app.WaitFocusAsync("FormName", "the name field");
         await app.TypeIntoFocusAsync(name, enter: false);
+        await AppDriver.WaitAsync(() => app.Value("FormName") == name, Short, "the typed name");
+    }
+
+    /// <summary>A save wait's timeout, plus the form before Save and as it is when the wait runs out.</summary>
+    private static string SaveState(AppDriver app, TimeoutException exception, string beforeSave)
+    {
+        string saved = File.Exists(app.SessionsPath) ? SavedNames(app) : "none";
+        return $"{exception.Message}{Environment.NewLine}" +
+            $"before Save:{Environment.NewLine}{beforeSave}{Environment.NewLine}" +
+            $"at the timeout:{Environment.NewLine}{FormState(app)}{Environment.NewLine}" +
+            $"saved sessions: {saved}";
+    }
+
+    /// <summary>The save dialog's shown state, as a save wait's failure message reports it.</summary>
+    private static string FormState(AppDriver app) =>
+        $"FormName: '{FieldValue(app, "FormName")}'{Environment.NewLine}" +
+        $"MessageLine: '{app.Text("MessageLine")}'{Environment.NewLine}" +
+        $"StatusLine: '{app.Text("StatusLine")}'";
+
+    /// <summary>An element's value when it is in the tree, without the dialog guard <see cref="AppDriver.Get"/> applies.</summary>
+    private static string FieldValue(AppDriver app, string automationId)
+    {
+        try
+        {
+            AutomationElement? element = app.Find(automationId);
+            if (element is null)
+            {
+                return "(not shown)";
+            }
+
+            return element.TryGetCurrentPattern(ValuePattern.Pattern, out object? pattern)
+                ? ((ValuePattern)pattern).Current.Value
+                : element.Current.Name;
+        }
+        catch (ElementNotAvailableException)
+        {
+            return "(not available)";
+        }
     }
 
     [TestMethod]
@@ -10895,12 +10967,33 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Find("SettingsCard") is null, Short, "the settings card closed");
     }
 
-    private static string TraceText(string path) => File.Exists(path) ? File.ReadAllText(path) : "(no trace file)";
+    /// <summary>A trace file's text; shares the file with the app, which may be appending to it.</summary>
+    private static string TraceText(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return "(no trace file)";
+        }
+
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
 
     /// <summary>The last <paramref name="lines"/> trace lines, optionally only those holding a fragment.</summary>
+    /// <remarks>Only for failure messages: a file it cannot read becomes a note, so the real failure still shows.</remarks>
     private static string TraceTail(string path, int lines, string? fragment = null)
     {
-        string text = TraceText(path);
+        string text;
+        try
+        {
+            text = TraceText(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return $"(trace not readable: {exception.Message})";
+        }
+
         if (text == "(no trace file)")
         {
             return text;
