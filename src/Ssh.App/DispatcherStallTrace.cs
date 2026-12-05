@@ -52,9 +52,11 @@ public static class DispatcherStallTrace
         };
 
         // A timer posts its operation at Inactive and raises it when it comes
-        // due, so its wait counts from that raise, not from the post. One
-        // raised above Input leaves the table, as one posted there never
-        // entered it.
+        // due, so that raise re-times its wait from the due moment, not from
+        // the post; a later raise of an operation already counted keeps its
+        // time, so a timer stopped and restarted during a burst cannot hide a
+        // real wait. One raised above Input leaves the table, as one posted
+        // there never entered it.
         dispatcher.Hooks.OperationPriorityChanged += (_, args) =>
         {
             DispatcherOperation operation = args.Operation;
@@ -64,7 +66,8 @@ public static class DispatcherStallTrace
                 return;
             }
 
-            if (pending.TryGetValue(operation, out Pending entry))
+            if (pending.TryGetValue(operation, out Pending entry) &&
+                entry.Priority == DispatcherPriority.Inactive)
             {
                 pending[operation] = entry with
                 {

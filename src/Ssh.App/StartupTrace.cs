@@ -17,6 +17,9 @@ internal static class StartupTrace
     private static readonly string? Path =
         Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } trace ? trace : null;
 
+    /// <summary>The process's own start, read on the first mark only, so a phase costs one handle.</summary>
+    private static DateTime? _startedAt;
+
     /// <summary>One phase of this launch; does nothing without the key trace.</summary>
     public static void Mark(string phase)
     {
@@ -26,7 +29,8 @@ internal static class StartupTrace
         }
 
         DateTime now = DateTime.Now;
-        long milliseconds = (long)(now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
+        _startedAt ??= Process.GetCurrentProcess().StartTime;
+        long milliseconds = (long)(now - _startedAt.Value).TotalMilliseconds;
         KeyTraceFile.Append(
             Path,
             string.Create(CultureInfo.InvariantCulture, $"{now:O} startup phase={phase} ms={milliseconds}"));

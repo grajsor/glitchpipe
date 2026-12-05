@@ -45,10 +45,11 @@ internal static class WaitTrace
             {
                 File.AppendAllText(path, line + "\n");
             }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
+            // The whole documented set of "this file cannot be written"
+            // failures: the trace lives wherever SSH_KEY_TRACE_DIR points, so a
+            // path the file APIs refuse must drop the line, never fail a test.
+            catch (Exception ex) when (
+                ex is IOException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException)
             {
             }
         }

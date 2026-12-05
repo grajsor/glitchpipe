@@ -565,10 +565,10 @@ one line for each operation the app queued at `Input` priority or lower that
 waited 200 ms or more before it started, with the `Ssh.App` frame that posted
 it (`MainWindow.ShowCurrentQuestion`, or `(framework)` when none is), so a slow
 run can say how much of its time goes to stalled UI work and where. `priority=`
-is the one it was recorded at and `waited=` counts from when the operation
-could first run: its post, or — for a `DispatcherTimer`'s operation, posted at
-`Inactive` — the raise that makes it due, so a timer's tick on time is no
-stall. It also carries the launch's four `startup` lines, once each:
+is the one it was recorded at (for a timer's operation, the raised one) and
+`waited=` counts from when the operation could first run: its post, or — for a
+`DispatcherTimer`'s operation, posted at `Inactive` — the raise that makes it
+due, so a timer's tick on time is no stall. It also carries the launch's four `startup` lines, once each:
 `startup phase=on-startup ms=…` (the first statement of `App.OnStartup`),
 `window-built` (just after the main window is made), `window-shown` (the
 window's first `ContentRendered`) and `first-idle` (an operation queued at
@@ -593,7 +593,10 @@ the driver's own waits, one line each: `<time> <test> <kind> <ms> <what>`, where
 `kind` is `start` (the app launch), `wait` (`AppDriver.WaitAsync`), `connect`
 (`PressConnectAsync`), `terminal` (`Term.WaitForAsync`) or `chord`
 (`WaitForChordMarker`, `what` = `marker <n>`), and a timed-out wait ends its
-line with ` (timed out)`. The tests' own `Task.Delay` calls are not in it: the
+line with ` (timed out)`. The `start` line is written when the launch has
+finished, so it follows the waits that launch made; `<test>` is the name the
+last launch in the process set, so a test that starts two apps has both its
+apps' waits named by the later one. The tests' own `Task.Delay` calls are not in it: the
 file is read against them, as the time a test has that no wait explains. It is
 written only when the variable is set, and a line that cannot be written is
 dropped, never a test failure.
