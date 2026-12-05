@@ -244,16 +244,45 @@ add_host_principal "$(hostname -f 2>/dev/null || hostname)"
 /usr/sbin/kadmin.local -q "addprinc -pw $PASS sshtest" >/dev/null 2>&1 ||
   /usr/sbin/kadmin.local -q "cpw -pw $PASS sshtest" >/dev/null
 
-if [[ -s $OUT/kdc.pid ]] && kill -0 "$(cat "$OUT/kdc.pid")" 2>/dev/null; then
-  say "kdc already running (pid $(cat "$OUT/kdc.pid")) on 8888"
+# The pid of a daemon that already runs: its listening socket, else its
+# process. A copied out/ can hold a stale pid (or another checkout's); what is
+# running is what matters, not what the pid file says.
+running_pid() { # running_pid <comm> [port]
+  local comm=$1 port=${2:-} pid
+  if [[ -n $port ]] && (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+    exec 3>&- 2>/dev/null || true
+    exec 3<&- 2>/dev/null || true
+    pid="$(sudo ss -ltnpH "sport = :$port" 2>/dev/null |
+      sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+    [[ -n $pid ]] && { printf '%s\n' "$pid"; return 0; }
+  fi
+  pid="$(sudo pgrep -x "$comm" 2>/dev/null | head -n 1)"
+  [[ -n $pid ]] && { printf '%s\n' "$pid"; return 0; }
+  return 1
+}
+
+# One environment value of a pid: the KDC on 8888 carries the checkout's
+# KRB5_CONFIG, so another checkout's KDC is told apart instead of adopted.
+pid_env() { # pid_env <pid> <NAME>
+  sudo tr '\0' '\n' <"/proc/$1/environ" 2>/dev/null | sed -n "s/^$2=//p" | head -n 1
+}
+
+if kdc_pid=$(running_pid krb5kdc 8888); then
+  kdc_conf=$(pid_env "$kdc_pid" KRB5_CONFIG)
+  if [[ ${kdc_conf:-} != "$KRB/krb5.conf" ]]; then
+    die "a KDC on 8888 belongs to another checkout (${kdc_conf:-unknown config}); stop it with that checkout's tests/sshd/down.sh"
+  fi
+  echo "$kdc_pid" >"$OUT/kdc.pid"
+  say "kdc already running (pid $kdc_pid) on 8888"
 else
   /usr/sbin/krb5kdc -n >/dev/null 2>&1 &
   echo $! >"$OUT/kdc.pid"
   for i in $(seq 1 50); do
-    (exec 3<>/dev/tcp/127.0.0.1/8888) 2>/dev/null && break
     kill -0 "$(cat "$OUT/kdc.pid")" 2>/dev/null || die "kdc died while starting; see out/krb5/kdc.log"
+    (exec 3<>/dev/tcp/127.0.0.1/8888) 2>/dev/null && break
     sleep 0.1
   done
+  (exec 3<>/dev/tcp/127.0.0.1/8888) 2>/dev/null || die "kdc did not listen on 8888; see out/krb5/kdc.log"
   say "kdc up on 8888 (pid $(cat "$OUT/kdc.pid"))"
 fi
 
@@ -349,8 +378,14 @@ sudo install -o sshtest -g sshtest -m 755 "$PWD/xsession" /home/sshtest/.xsessio
 start_xrdp_process() { # start_xrdp_process <name> <wait-port|""> <command...>
   local name=$1 port=$2 pidfile="$OUT/$1.pid"
   shift 2
-  if [[ -s $pidfile ]] && sudo kill -0 "$(cat "$pidfile")" 2>/dev/null; then
-    say "$name already running (pid $(cat "$pidfile"))"
+  local running
+  if running=$(running_pid "$name" "$port"); then
+    echo "$running" >"$pidfile"
+    if [[ -n $port ]]; then
+      say "$name already running (pid $running) on $port"
+    else
+      say "$name already running (pid $running)"
+    fi
     return 0
   fi
   rm -f "$pidfile" "$OUT/$name.log"
