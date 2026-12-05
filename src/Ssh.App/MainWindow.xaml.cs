@@ -1047,7 +1047,7 @@ public partial class MainWindow : Window
         // The popup's window exists by now, so the card takes the keyboard
         // right here instead of waiting for a queued step the UI thread can
         // starve while it answers UI Automation (nightly 249, run 253: queued,
-        // never dispatched, with nothing waiting in the input queue). Only
+        // never dispatched, with no key or mouse input waiting). Only
         // while this app is in front — its main window, or the card's own popup
         // when it already has the keyboard: at startup the window's own
         // activation is still pending, and taking the focus into the popup
@@ -1411,8 +1411,8 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern IntPtr GetFocus();
 
-    /// <summary>winuser.h <c>QS_INPUT</c>: <c>QS_MOUSE | QS_KEY</c>.</summary>
-    private const uint QsInput = 0x0007;
+    /// <summary>winuser.h <c>QS_INPUT</c> (Windows 8 and later): <c>QS_MOUSE | QS_KEY | QS_RAWINPUT | QS_TOUCH | QS_POINTER</c>.</summary>
+    private const uint QsInput = 0x1C07;
 
     [DllImport("user32.dll")]
     private static extern uint GetQueueStatus(uint flags);

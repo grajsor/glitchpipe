@@ -557,7 +557,8 @@ whether `SetFocus` on the popup succeeded, and whether Cancel has the keyboard),
 its `focus question-idle` snapshot from the app's idle queue, and each
 `focus terminal` line (which caller is about to give the terminal the keyboard,
 whether that tab is active, and whether the question card is open). Every line
-also carries `input=0x…`, Win32 `GetQueueStatus(QS_INPUT)`: the high word is the
+also carries `input=0x…`, Win32 `GetQueueStatus(QS_INPUT)` (`0x1C07`: keys, mouse,
+raw input, touch and pointer): the high word is the
 input types waiting in the thread's queue now, the low word those that arrived
 since the last check.
 `SSH_KEY_TRACE_DIR=<dir>` keeps each app's trace as `<test>-<n>.txt`
