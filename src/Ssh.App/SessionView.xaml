@@ -661,6 +661,7 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock x:Name="StatusText"
                        Grid.Column="0"
@@ -669,6 +670,13 @@
                        Text="not connected"
                        automation:AutomationProperties.AutomationId="StatusLine"
                        automation:AutomationProperties.LiveSetting="Polite" />
+            <TextBlock x:Name="StatusLatency"
+                       Grid.Column="1"
+                       Style="{StaticResource Status}"
+                       Margin="8,0,0,0"
+                       VerticalAlignment="Center"
+                       Visibility="Collapsed"
+                       automation:AutomationProperties.AutomationId="StatusLatency" />
             <StackPanel x:Name="FindBar"
                         Grid.Column="0"
                         Orientation="Horizontal"
@@ -709,7 +717,7 @@
                         Click="FindClose_Click" />
             </StackPanel>
             <StackPanel x:Name="SaveOffer"
-                        Grid.Column="1"
+                        Grid.Column="2"
                         Orientation="Horizontal"
                         VerticalAlignment="Center"
                         Visibility="Collapsed">
@@ -744,7 +752,7 @@
                         automation:AutomationProperties.AutomationId="SaveOfferNever" />
             </StackPanel>
             <StackPanel x:Name="StatusLinks"
-                        Grid.Column="1"
+                        Grid.Column="2"
                         Orientation="Horizontal"
                         VerticalAlignment="Center"
                         Visibility="Collapsed">
@@ -763,7 +771,7 @@
                         automation:AutomationProperties.AutomationId="StatusEditSession" />
             </StackPanel>
             <Button x:Name="CancelConnectButton"
-                    Grid.Column="1"
+                    Grid.Column="2"
                     Content="Cancel"
                     Style="{StaticResource Button.Bar}"
                     MinWidth="80"

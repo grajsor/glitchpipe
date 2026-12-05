@@ -6360,6 +6360,10 @@ public sealed partial class AcceptanceTests
             () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
             Short,
             "the startup session");
+        await AppDriver.WaitAsync(
+            () => Regex.IsMatch(app.Text("StatusLatency"), @"^(<1|\d+) ms$"),
+            TimeSpan.FromSeconds(12),
+            "the round trip in the status line");
 
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));

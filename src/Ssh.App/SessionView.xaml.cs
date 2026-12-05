@@ -163,6 +163,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private static readonly TimeSpan RetryInterval = SecondsFromEnvironment("SSH_RECONNECT_INTERVAL", 15);
     private static readonly TimeSpan RetryGiveUp = SecondsFromEnvironment("SSH_RECONNECT_GIVEUP", 300);
     private DispatcherTimer? _retryTimer;
+
+    // The status line's round-trip figure: every 5 s while the tab is in front
+    // (PLAN.md 3.1, the status line).
+    private DispatcherTimer? _latencyTimer;
     private readonly DispatcherTimer _findTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly DispatcherTimer _linkTipTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private bool _findOpen;
@@ -2265,6 +2269,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         Session? session = _session;
         _session = null;
+        StopLatencyTimer();
 
         // The tunnel goes first, then the control, before its host is removed.
         DisposeRdpTunnel();
@@ -3029,6 +3034,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _bridge.Session = session;
         _connected = true;
         HasConnected = true;
+        StartLatencyTimer();
         SetConnecting(false);
         ResetActivity();
         RefreshActivityMark();
@@ -5811,6 +5817,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             Session? session = _session;
             _session = null;
+            StopLatencyTimer();
             if (session is not null)
             {
                 session.ForwardsChanged -= OnForwardsChanged;
@@ -6080,6 +6087,45 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             return text;
         }
+    }
+
+    /// <summary>
+    /// Reads the connected session's round trip every 5 s, and hides the figure
+    /// when Windows has none, the tab is not in front, or there is no session.
+    /// </summary>
+    private void StartLatencyTimer()
+    {
+        if (_latencyTimer is null)
+        {
+            _latencyTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = TimeSpan.FromSeconds(5) };
+            _latencyTimer.Tick += (_, _) => ShowLatency();
+        }
+
+        ShowLatency();
+        _latencyTimer.Start();
+    }
+
+    private void StopLatencyTimer()
+    {
+        _latencyTimer?.Stop();
+        StatusLatency.Text = string.Empty;
+        StatusLatency.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowLatency()
+    {
+        if (!IsVisible || _session is not { } session || session.RoundTrip is not { } roundTrip)
+        {
+            StatusLatency.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        string figure = roundTrip < TimeSpan.FromMilliseconds(1)
+            ? "<1 ms"
+            : $"{roundTrip.TotalMilliseconds:0} ms";
+        string to = session.RoundTripTo;
+        StatusLatency.Text = to.Length > 0 ? $"{figure} to {to}" : figure;
+        StatusLatency.Visibility = Visibility.Visible;
     }
 
     private void SetStatus(string text, Brush brush, string? full = null)
