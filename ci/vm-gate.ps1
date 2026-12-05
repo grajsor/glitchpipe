@@ -45,7 +45,8 @@ try {
     # A VM with VBS running is 3.5 times slower: the run would time out and
     # measure the VM, not the app.
     if ($Mode -ne 'build-only') { & (Join-Path $repo 'ci\assert-no-vbs.ps1') }
-    # Every build of the exe unpacks itself (170 MB) into %TEMP% on its first
+    # Every build of the exe unpacks itself (about 176 MB, 212 MB with
+    # ReadyToRun) into %TEMP% on its first
     # start and never deletes it: 119 copies filled the VM's disk on 2026-12-03.
     Remove-Item (Join-Path $env:TEMP '.net\Ssh.App') -Recurse -Force -ErrorAction SilentlyContinue
 

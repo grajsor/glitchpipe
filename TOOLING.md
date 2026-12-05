@@ -237,17 +237,19 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 - `PublishReadyToRun` precompiles the app's own managed assemblies (and the
   patched `SSH.NET.dll`) to native code, so they are not JIT-compiled while the
   app starts: a warm launch reaches `window-shown` 89 ms sooner (504 ms against
-  593 ms, five-launch medians on this box, 2026-12-05). It costs 13 822 154 bytes (13.2 MiB) in the
+  593 ms, five-launch medians on this box, 2026-12-05). It costs 13 822 844 bytes (13.2 MiB) in the
   exe (82.4 → 96.2 MB; 78.6 → 91.7 MiB) and makes the first start of a build
-  slower, because the bigger bundle is extracted (`window-shown` 1 627 ms cold
-  against 1 171 ms).
+  slower, because the bigger bundle is extracted (`window-shown` 1 919 ms cold
+  against 1 399 ms), and the first publish after adding the flag costs about
+  half a minute more (37–46 s against 7 s), because the crossgen compiler is
+  restored and run.
 - `IncludeAllContentForSelfExtract` is required on .NET 11 WPF single-file: the
   C++/CLI `DirectWriteForwarder.dll` does not load from inside the bundle
   (upstream [dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842), open,
   Priority:1, not fixed as of 2026-11-25). It also carries the terminal's native
   `Microsoft.Terminal.Control.dll`. The whole bundle is extracted to
-  `%TEMP%\.net\Ssh.App\<hash>` on the first start of a build, about 170 MB each,
-  and .NET never deletes old ones. Each start of the app deletes the copies no
+  `%TEMP%\.net\Ssh.App\<hash>` on the first start of a build, about 176 MB each
+  (212 MB with ReadyToRun), and .NET never deletes old ones. Each start of the app deletes the copies no
   one has started for a day (`UnpackedCopies`), and on the build VM each gate and
   focus run clears the folder first (`ci\vm-gate.ps1`, `ci\vm-focus.ps1`). The SDK warns
   (`NETSDK1244`); that is expected. If the bug is fixed in a runtime pack
@@ -256,7 +258,11 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 - The folder then holds exactly one file, `Ssh.App.exe` (91.7 MiB with
   ReadyToRun on 2026-12-05 and 78.4 MiB on 2026-11-30 without it, both
   compressed; 178.4 MiB without compression, measured before ReadyToRun).
-- **Single-file compression, measured 2026-11-29:** kept. The exe is
+- **Single-file compression, measured 2026-11-29:** kept. With ReadyToRun
+  (2026-12-05) the bundle extracts 471 files (211,662,520 bytes), of which
+  `Ssh.App.r2r.dll` is 116,338,688 — the app's and SSH.NET's code precompiled
+  into one composite image. The measurement below is from before ReadyToRun.
+  The exe is
   82,202,195 bytes (78.4 MiB) in the final build (82,136,976 when measured)
   against 187,035,010 bytes (178.4 MiB) plain, 56.1
   % smaller. The bundle extracts the same 470 files (175,511,563 bytes); its
