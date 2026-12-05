@@ -1130,9 +1130,10 @@ public sealed partial class AcceptanceTests
             Point toExplorerOverRemote = new(remotePane.Left + 250, remotePane.Top + 200);
             _ = SetWindowPos(explorerHandle, HwndTopmost, (int)localPane.Left, (int)localPane.Top, 500, 400, SwpNoActivate);
 
-            SelectRow(app, "RemoteFiles", "pack/");
-            ((SelectionItemPattern)Row(app, "RemoteFiles", "one.txt").GetCurrentPattern(SelectionItemPattern.Pattern)).AddToSelection();
-            Assert.AreEqual(2, SelectedCount(app, "RemoteFiles"), "two server rows are marked");
+            SelectRow(app, "RemoteFiles", "one.txt");
+            RealInput.BringToForeground(window);
+            await RealInput.ClickAsync(Row(app, "RemoteFiles", "pack/"), window, ctrl: true);
+            await AppDriver.WaitAsync(() => SelectedCount(app, "RemoteFiles") == 2, Short, "two server rows are marked");
             await WaitExplorerAtAsync(explorerHandle, toExplorerOverLocal);
             RealInput.BringToForeground(window);
             await RealInput.DragAsync(

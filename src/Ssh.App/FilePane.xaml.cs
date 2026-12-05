@@ -757,16 +757,18 @@ public partial class FilePane : UserControl
             return;
         }
 
+        // The arrows and a click select the row they reach: Insert marks that row.
+        bool reached = !_marking && !_cursor.IsUp && List.SelectedItems.Count == 1;
         _syncing = true;
         try
         {
-            if (List.SelectedItems.Contains(_cursor))
-            {
-                List.SelectedItems.Remove(_cursor);
-            }
-            else
+            if (!List.SelectedItems.Contains(_cursor))
             {
                 List.SelectedItems.Add(_cursor);
+            }
+            else if (!reached)
+            {
+                List.SelectedItems.Remove(_cursor);
             }
 
             int index = _rows.IndexOf(_cursor);
