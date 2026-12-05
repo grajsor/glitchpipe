@@ -947,10 +947,8 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => !app.IsShown("FilesName"), Short, "the name row gone");
 
             SelectRow(app, "RemoteFiles", "new/");
-            await app.KeyAsync(0x2D); // Insert: mark new/ off, cursor keep
+            await app.KeyAsync(0x2D); // Insert: mark new/, cursor keep
             await app.KeyAsync(0x2D); // Insert: mark keep
-            await app.KeyAsync(0x26); // Up: cursor new/
-            await app.KeyAsync(0x2D); // Insert: mark new/ again
             await app.KeyAsync(0x5D); // VK_APPS: the menu key, which does not move the focus
             AutomationElement rename = await app.WaitMenuItemAsync("Rename", Short);
             AutomationElement delete = await app.WaitMenuItemAsync("Delete", Short);
@@ -1133,8 +1131,7 @@ public sealed partial class AcceptanceTests
             _ = SetWindowPos(explorerHandle, HwndTopmost, (int)localPane.Left, (int)localPane.Top, 500, 400, SwpNoActivate);
 
             SelectRow(app, "RemoteFiles", "pack/");
-            FocusRow(app, "RemoteFiles", "one.txt");
-            await app.KeyAsync(0x2D); // Insert: mark one.txt
+            ((SelectionItemPattern)Row(app, "RemoteFiles", "one.txt").GetCurrentPattern(SelectionItemPattern.Pattern)).AddToSelection();
             Assert.AreEqual(2, SelectedCount(app, "RemoteFiles"), "two server rows are marked");
             await WaitExplorerAtAsync(explorerHandle, toExplorerOverLocal);
             RealInput.BringToForeground(window);
@@ -1490,6 +1487,18 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(IsSelected(app, "LocalFiles", "a"), "a stays marked");
             Assert.IsTrue(IsSelected(app, "LocalFiles", "b"), "b stays marked");
             Assert.IsFalse(IsSelected(app, "LocalFiles", "d"), "d is not marked");
+
+            // The arrows select the row they reach; Insert there marks it, and again unmarks it.
+            SelectRow(app, "LocalFiles", "c");
+            await app.KeyAsync(0x28); // VK_DOWN
+            await AppDriver.WaitAsync(() => SelectedCount(app, "LocalFiles") == 1 && IsSelected(app, "LocalFiles", "d"), Short, "Down selects d");
+            await app.KeyAsync(0x2D); // VK_INSERT
+            await AppDriver.WaitAsync(() => HasFocus(app, "LocalFiles", "e"), Short, "the keyboard on e");
+            Assert.IsTrue(IsSelected(app, "LocalFiles", "d"), "Insert marks the row the arrow selected");
+            await app.KeyAsync(0x26); // VK_UP
+            await AppDriver.WaitAsync(() => HasFocus(app, "LocalFiles", "d"), Short, "the keyboard back on d");
+            await app.KeyAsync(0x2D); // VK_INSERT
+            await AppDriver.WaitAsync(() => !IsSelected(app, "LocalFiles", "d"), Short, "Insert unmarks a marked row");
 
             SelectRow(app, "LocalFiles", "a");
             await app.ChordAsync(0x28, shift: true, until: () => IsSelected(app, "LocalFiles", "b"));

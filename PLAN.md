@@ -1702,7 +1702,8 @@ not end the rest of its folder, `Stop` empties the queue, an F5 during a copy
 joins it, and closing the tab closes the channel off the UI thread. A selected
 link is resolved to its target's kind, size and time; a planted part link is
 removed as a link. A pane is the one in use only after a key or a click; Insert
-marks and moves down; a re-read keeps the selection, the keyboard row and the
+marks and moves down, also from a row the arrows or a click selected, and Insert
+on a marked row unmarks it; a re-read keeps the selection, the keyboard row and the
 scroll; typing searches names as Windows does; a local listing asks for a link
 target only on a reparse point; the window's close question counts terminal
 tabs; a file tab closed while it reconnects disposes what it opened; F5 in the
