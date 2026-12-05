@@ -3805,7 +3805,8 @@ public sealed partial class AcceptanceTests
 
         (double ox, double oy) = page.CellCenter("click here", 3);
         await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
-        await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "an OSC 8 link shows where it goes");
+        await WaitForLinkTipAsync(
+            app, hoverTrace, $"the link 'click here' at column 3 (x={ox:0}, y={oy:0})", "an OSC 8 link shows where it goes");
         Assert.AreEqual(
             "https://osc.example/y · Ctrl+click to open",
             app.Get("LinkTip").Current.Name,
@@ -3842,13 +3843,15 @@ public sealed partial class AcceptanceTests
 
         (ox, oy) = page.CellCenter("click here", 3);
         await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
-        await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "the tip comes back");
+        await WaitForLinkTipAsync(
+            app, hoverTrace, $"the link 'click here' at column 3 (x={ox:0}, y={oy:0})", "the tip comes back");
         await page.MouseAsync(0x2A3, 0, 0, 0); // WM_MOUSELEAVE
         await AppDriver.WaitAsync(() => app.Find("LinkTip") is null, Short, "leaving hides the tip");
 
         (ox, oy) = page.CellCenter("click here", 3);
         await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
-        await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "the tip before the tab change");
+        await WaitForLinkTipAsync(
+            app, hoverTrace, $"the link 'click here' at column 3 (x={ox:0}, y={oy:0})", "the tip before the tab change");
 
         await app.OpenNewConnectionAsync();
         _ = await app.ConnectAsync(Modern, password: Password);
@@ -3857,9 +3860,28 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(app.Pills()[0]);
         await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the first tab is back");
         await page.MouseAsync(Term.WmMouseMove, ox, oy, 0);
-        await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, "the tip on the first tab again");
+        await WaitForLinkTipAsync(
+            app, hoverTrace, "the link 'click here' on the first tab", "the tip on the first tab again");
         AppDriver.Click(app.Pills()[1]);
         await AppDriver.WaitAsync(() => app.Find("LinkTip") is null, Short, "changing the tab hides the tip");
+    }
+
+    /// <summary>A LinkTip wait's timeout, plus the hover trace and the cell the mouse was moved to.</summary>
+    private static async Task WaitForLinkTipAsync(AppDriver app, string hoverTrace, string where, string what)
+    {
+        try
+        {
+            await AppDriver.WaitAsync(() => app.Find("LinkTip") is not null, Short, what);
+        }
+        catch (TimeoutException exception)
+        {
+            string trace = File.Exists(hoverTrace)
+                ? string.Join(Environment.NewLine, File.ReadAllLines(hoverTrace).TakeLast(5))
+                : "(no hover trace)";
+            throw new AssertFailedException(
+                $"{exception.Message}{Environment.NewLine}the mouse was over {where}; the last five hover trace lines:" +
+                $"{Environment.NewLine}{trace}");
+        }
     }
 
     private static TerminalPixels Shot(Term page, string reference) =>
