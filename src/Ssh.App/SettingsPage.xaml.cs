@@ -208,4 +208,26 @@ public partial class SettingsPage : UserControl
             Live.Announce(SettingsMessage);
         }
     }
+
+    /// <summary>Picks the wake program (PLAN.md 3.14); the folder of the one set, if any, comes first.</summary>
+    private void BrowseWakeProgram_Click(object sender, RoutedEventArgs e)
+    {
+        string current = WakeProgramField.Text.Trim();
+        string? folder = current.Length > 0 ? Path.GetDirectoryName(current) : null;
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            CheckFileExists = true,
+            Filter = "Programs (*.exe)|*.exe|All files|*.*",
+        };
+        if (folder is { Length: > 0 } && Directory.Exists(folder))
+        {
+            dialog.InitialDirectory = folder;
+        }
+
+        Window? owner = Window.GetWindow(this);
+        if ((owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner)) == true)
+        {
+            WakeProgramField.Text = dialog.FileName;
+        }
+    }
 }

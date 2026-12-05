@@ -571,11 +571,10 @@ public sealed class LayoutTests
         AssertSameWidth(app, Name, "InterfaceFontCombo");
         AssertSameWidth(app, Choice, "TabTitleCombo", "TabFontWidthCombo", "CompressionDefaultCombo");
         AssertSameWidth(app, Number, "TerminalFontSizeField", "KeepAliveDefaultField", "ClickDriftField", "ScrollbackLinesField");
-        AssertSameWidth(app, ValueColumn, "WakeProgramField");
 
         double scale = Scale(app);
         double right = DialogValueEdgeX(app, "SettingsDialog") + (ValueColumn * scale);
-        foreach (string id in new[] { "TerminalFontSizeField", "TabFontWidthCombo", "DefaultDelimitersButton" })
+        foreach (string id in new[] { "TerminalFontSizeField", "TabFontWidthCombo", "DefaultDelimitersButton", "BrowseWakeProgramButton" })
         {
             Assert.AreEqual(right, Bounds(app, id).Right, scale, $"{id} ends at the value edge");
         }
