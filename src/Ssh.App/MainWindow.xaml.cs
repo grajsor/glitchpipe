@@ -1044,14 +1044,42 @@ public partial class MainWindow : Window
         BringQuestionCardToTop(); // at once: WPF opens a popup above every app
         _confirmShownAt = Environment.TickCount64;
         PlaceQuestionCard();
+        long queuedAt = Environment.TickCount64;
+        bool ran = false;
+        DispatcherTimer? stillQueued = null;
+        if (FocusTracePath is not null)
+        {
+            // One shot, ticking once after a second, at a priority above the
+            // focus step's own: it says the step was queued and still had not
+            // run, which a question that never gets the keyboard needs to show
+            // (nightly 249). A trace-only object: never created without it.
+            var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(1000) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                if (!ran)
+                {
+                    TraceFocus("still-queued", PopupHandle(), string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"after={Environment.TickCount64 - queuedAt}"));
+                }
+            };
+            timer.Start();
+            stillQueued = timer;
+        }
+
         try
         {
             _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
             {
+                ran = true;
+                stillQueued?.Stop();
                 // Before TakeQuestionFocus: this line says the queued focus step
                 // ran at all, which is what a question that never gets the
                 // keyboard has to show (nightly 249).
-                TraceFocus("question-callback", PopupHandle());
+                TraceFocus("question-callback", PopupHandle(), string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"waited={Environment.TickCount64 - queuedAt}"));
                 BringQuestionCardToTop();
                 TakeQuestionFocus(current);
                 AutomationPeer? peer = UIElementAutomationPeer.FromElement(ConfirmText) ?? UIElementAutomationPeer.CreatePeerForElement(ConfirmText);
@@ -1228,7 +1256,8 @@ public partial class MainWindow : Window
         AppendKeyTrace(FocusTracePath, string.Create(
             CultureInfo.InvariantCulture,
             $"{DateTime.Now:O} focus {label} {(setFocus is null ? string.Empty : setFocus + " ")}" +
-            $"focus=0x{GetFocus():X} active=0x{GetActiveWindow():X} foreground=0x{GetForegroundWindow():X} " +
+            $"focus=0x{GetFocus():X} input=0x{GetQueueStatus(QsInput):X} " +
+            $"active=0x{GetActiveWindow():X} foreground=0x{GetForegroundWindow():X} " +
             $"popup=0x{popup:X} main=0x{main:X} cancel={ConfirmCancelButton.IsKeyboardFocused}"));
     }
 
@@ -1350,6 +1379,12 @@ public partial class MainWindow : Window
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetFocus();
+
+    /// <summary>winuser.h <c>QS_INPUT</c>: <c>QS_MOUSE | QS_KEY</c>.</summary>
+    private const uint QsInput = 0x0007;
+
+    [DllImport("user32.dll")]
+    private static extern uint GetQueueStatus(uint flags);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetActiveWindow();
