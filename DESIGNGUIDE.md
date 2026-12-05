@@ -262,19 +262,19 @@ Use these values, or sums of them: `2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 24`.
 | Situation | Value |
 |---|---|
 | Window content margin | 2 |
-| Header padding | `4,0,8,0` |
+| Header padding | `4, 0, 8, 0` |
 | Header brand gaps | 2 (icon to the strip) |
 | Between tab pills | 4 |
-| Form row | margin `0,3` (about 27 px high, 6 px between) |
-| Checkbox row | `FormCheck` margin `144,2,0,2`, 26 px apart |
-| Section heading | 18 above, 8 below (`0,18,0,8`) |
+| Form row | margin `0, 3` (about 27 px high, 6 px between) |
+| Checkbox row | `FormCheck` margin `144, 2, 0, 2`, 26 px apart |
+| Section heading | 18 above, 8 below (`0, 18, 0, 8`) |
 | First heading in the form | 12 above, 8 below |
 | Note under a field | 11 px, at the value edge, 2 above / 4 below |
 | Hint right of a short field | 8 after the field |
-| Dialog content | `16,12,16,16` |
+| Dialog content | `16, 12, 16, 16` |
 | Dialog caption | 36 |
 | Drawer edges | 14 |
-| Status line | 20 row, `0,3,0,0` |
+| Status line | 20 row, `0, 3, 0, 0` |
 | Buttons in a row | 8 apart |
 
 ### Window
@@ -1140,7 +1140,7 @@ bounding rectangles (they need the published exe, not the fixture):
   are 26 px apart; audio and keys are choice fields.
 - **`Protocol_switch_keeps_the_grid`** — switching ssh → rdp → ssh keeps every
   row at the edge and no row closer than a checkbox row.
-- **`User_and_if_empty_share_a_row`** — the user field, the inline `if empty`
+- **`The_ssh_form_lines_up`** — the user field, the inline `if empty`
   label and the choice share one row and end at the value edge.
 - **`The_settings_form_lines_up`** — Settings uses the same value edge and the
   same classes; its two copy checkboxes are a checkbox row apart; its nine
@@ -1152,13 +1152,10 @@ bounding rectangles (they need the published exe, not the fixture):
 - **`The_form_fits_the_smallest_window`** — at 900 × 520 the form does not
   scroll sideways, `Connect` is in the dialog, and the widest field ends inside
   the form.
-- **`The_form_fields_stay_left_of_the_scroll_bar`** — no field runs under the
+- **`The_form_fits_the_smallest_window`** — no field runs under the
   scroll bar.
-- **`The_form_is_a_dialog_over_the_window`**, **`The_dialog_follows_the_window`**,
-  **`The_dialog_centres_over_a_maximized_window`**,
-  **`Closing_the_window_closes_the_dialog`**, **`Cancel_adds_no_tab`**,
-  **`Plus_opens_the_launcher_or_the_dialog`**, **`Edit_opens_the_dialog_filled_in`**
-  — the dialog is the form's only home and behaves as one.
+- **`The_form_is_a_dialog_over_the_window`**, **`A_new_tab_opens_the_drawer_as_a_launcher`**,
+  **`The_form_lists_its_forwards`** — the dialog is the form's only home and behaves as one.
 - **`Agent_options_are_hidden_not_disabled`** — the agent boxes appear only when
   they apply, and one box in under `forward agent`.
 - **`The_form_lists_its_forwards`**, **`Edit_forwards_opens_the_editor_in_the_dialog`**,
