@@ -397,6 +397,35 @@ public sealed partial class Session : IAsyncDisposable
     /// <summary>Display form used in messages: <c>host:22</c> or <c>[host]:2222</c>.</summary>
     public static string DisplayHost(string host, int port) => port == 22 ? $"{host}:{port}" : $"[{host}]:{port}";
 
+    /// <summary>
+    /// One plain TCP connect to <paramref name="host"/>:<paramref name="port"/>,
+    /// closed at once: null when the port answers, or the check was cancelled;
+    /// otherwise the message a connect gives. Never throws for network errors.
+    /// </summary>
+    public static async Task<string?> ProbeAsync(string host, int port, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        using var client = new TcpClient();
+        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutSource.CancelAfter(timeout);
+        try
+        {
+            await client.ConnectAsync(host, port, timeoutSource.Token).ConfigureAwait(false);
+            return null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (OperationCanceledException)
+        {
+            return $"timed out connecting to {DisplayHost(host, port)}";
+        }
+        catch (SocketException ex)
+        {
+            return DescribeSocket(ex, host, port);
+        }
+    }
+
     public static (string User, string Host, int Port) ParseTarget(string target)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(target);
