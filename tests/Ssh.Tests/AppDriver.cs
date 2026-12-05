@@ -337,18 +337,30 @@ internal sealed class AppDriver : IAsyncDisposable
     private static string TracePathFor(string keyTracePath, string suffix) =>
         Path.ChangeExtension(keyTracePath, suffix);
 
-    /// <summary>The app's key trace: a persistent folder when the gate sets one, else the test folder.</summary>
+    /// <summary>
+    /// The app's key trace: a persistent folder when the gate sets one, else
+    /// the test folder. Every launch gets a file of its own, so a test process,
+    /// or two in a row, can never count an earlier launch's lines.
+    /// </summary>
     private static string KeyTracePathFor(string directory, string? testName)
     {
-        if (Environment.GetEnvironmentVariable("SSH_KEY_TRACE_DIR") is not { Length: > 0 } traceDir)
+        string folder = directory;
+        string stem = "key-trace";
+        if (Environment.GetEnvironmentVariable("SSH_KEY_TRACE_DIR") is { Length: > 0 } traceDir)
         {
-            return Path.Combine(directory, "key-trace.txt");
+            Directory.CreateDirectory(traceDir);
+            folder = traceDir;
+            stem = string.Concat((testName is { Length: > 0 } ? testName : "app")
+                .Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
         }
 
-        Directory.CreateDirectory(traceDir);
-        string name = string.Concat((testName is { Length: > 0 } ? testName : "app")
-            .Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
-        return Path.Combine(traceDir, $"{name}-{Interlocked.Increment(ref _traceCounter)}.txt");
+        int n = Interlocked.Increment(ref _traceCounter);
+        while (Directory.EnumerateFiles(folder, $"{stem}-{n}.*").Any())
+        {
+            n++;
+        }
+
+        return Path.Combine(folder, $"{stem}-{n}.txt");
     }
 
     // ------------------------------------------------------------------ WPF
