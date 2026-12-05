@@ -565,9 +565,10 @@ one line for each operation the app queued at `Input` priority or lower that
 waited 200 ms or more before it started, with the `Ssh.App` frame that posted
 it (`MainWindow.ShowCurrentQuestion`, or `(framework)` when none is), so a slow
 run can say how much of its time goes to stalled UI work and where. `priority=`
-is the one it started at and `waited=` counts from the post, so an operation
-whose priority was raised after posting shows the raised one and its wait
-includes the raised time. It also carries `ui-load`, once a second while the
+is the one it was recorded at and `waited=` counts from when the operation
+could first run: its post, or — for a `DispatcherTimer`'s operation, posted at
+`Inactive` — the raise that makes it due, so a timer's tick on time is no
+stall. It also carries `ui-load`, once a second while the
 trace is on: `ui-load uia-calls=<n> uia-ms=<ms> ui-ms=<ms>` is the UI Automation
 calls answered on the UI thread in that second (how many and how long), and the
 time spent in top-level dispatcher operations; raw window messages (input,
