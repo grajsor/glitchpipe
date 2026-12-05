@@ -46,8 +46,9 @@ try {
     # measure the VM, not the app.
     if ($Mode -ne 'build-only') { & (Join-Path $repo 'ci\assert-no-vbs.ps1') }
     # Every build of the exe unpacks itself (about 176 MB, 212 MB with
-    # ReadyToRun) into %TEMP% on its first
-    # start and never deletes it: 119 copies filled the VM's disk on 2026-12-03.
+    # ReadyToRun, which only nightly and development builds use) into %TEMP%
+    # on its first start and never deletes it: 119 copies filled the VM's disk
+    # on 2026-12-03.
     Remove-Item (Join-Path $env:TEMP '.net\Ssh.App') -Recurse -Force -ErrorAction SilentlyContinue
 
     $global:LASTEXITCODE = 0

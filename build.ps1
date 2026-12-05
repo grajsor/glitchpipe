@@ -17,6 +17,8 @@
 # the fixture is WSL as before.
 # The exe is self-contained single-file win-x64 (see TOOLING.md "Publish" for why
 # IncludeAllContentForSelfExtract is required on .NET 11 WPF).
+# Release builds (-Version) are published without ReadyToRun; every other build
+# is precompiled with it.
 #
 #   .\build.ps1 -Version 261129.1           # stamp a release tag: Product version 261129.1, file version 26.1129.1
 #   .\build.ps1 -Acceptance -Full -Version 261129.1 -Release   # and, if green, publish it as a Forgejo release
@@ -195,14 +197,20 @@ if (-not $NoTest) {
     }
 }
 
+# Release builds (-Version) are published plain, to keep the download small;
+# every other build is precompiled (ReadyToRun), for faster launches.
+# [string[]] keeps the single element an array: an `if` value is unrolled to a
+# plain string, which `@r2rArgs` would then spread one character at a time.
+[string[]]$r2rArgs = if ($Version) { @() } else { @('-p:PublishReadyToRun=true') }
+
 Invoke-Phase 'publish' {
     $publish = Join-Path $PSScriptRoot 'artifacts\publish'
     dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
         -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
-        -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=true `
+        -p:EnableCompressionInSingleFile=true `
         -p:DebugType=None -p:DebugSymbols=false `
         "-p:BuildTime=$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" `
-        -o $publish @versionArgs
+        -o $publish @versionArgs @r2rArgs
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 
     $exes = @(Get-ChildItem $publish -Filter *.exe)

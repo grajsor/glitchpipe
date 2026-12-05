@@ -232,6 +232,8 @@ dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained
 icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 ```
 
+`build.ps1` passes `-p:PublishReadyToRun=true` only when no `-Version` is given.
+
 - `BuildTime` is the publish's UTC time; the About box shows it as local time
   (`AppVersion.BuildTime`).
 - `PublishReadyToRun` precompiles the app's own managed assemblies (and the
@@ -242,7 +244,10 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   slower, because the bigger bundle is extracted (`window-shown` 1 919 ms cold
   against 1 399 ms), and the first publish after adding the flag costs about
   half a minute more (37–46 s against 7 s), because the crossgen compiler is
-  restored and run.
+  restored and run. Nightly, focus and development builds are precompiled;
+  release builds (`-Version`, and so every tag the gate builds) are plain,
+  because a user starts the app once per session while the tests launch it
+  249 times a night.
 - `IncludeAllContentForSelfExtract` is required on .NET 11 WPF single-file: the
   C++/CLI `DirectWriteForwarder.dll` does not load from inside the bundle
   (upstream [dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842), open,
@@ -255,9 +260,10 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   (`NETSDK1244`); that is expected. If the bug is fixed in a runtime pack
   update, drop the property and republish, keeping in mind that the cheap
   manifest fix would leave two or three DLLs beside the exe.
-- The folder then holds exactly one file, `Ssh.App.exe` (91.7 MiB with
-  ReadyToRun on 2026-12-05 and 78.4 MiB on 2026-11-30 without it, both
-  compressed; 178.4 MiB without compression, measured before ReadyToRun).
+- The folder then holds exactly one file, `Ssh.App.exe`: 96,195,016 bytes
+  (91.7 MiB) for a precompiled build, 82,373,091 bytes (78.6 MiB) for a release
+  build (`-Version`), both measured 2026-12-05, compressed; 178.4 MiB without
+  compression, measured before ReadyToRun.
 - **Single-file compression, measured 2026-11-29:** kept. With ReadyToRun
   (2026-12-05) the bundle extracts 471 files (211,662,520 bytes), of which
   `Ssh.App.r2r.dll` is 116,338,688 — the app's and SSH.NET's code precompiled
