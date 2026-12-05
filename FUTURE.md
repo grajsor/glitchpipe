@@ -62,21 +62,14 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   copy of PowerShell's. Give it a look of its own: the icon, the taskbar and
   jump list, and anywhere else it shows. Raised by the user on 2026-12-05.
 
-- **Wake a sleeping host from its tab (wake-on-LAN).** The user's RDP host at
-  home sleeps; today they leave the app, run a wake package in PowerShell, then
-  come back and press Reconnect. A saved session gets an optional MAC address
-  (and, if needed, the broadcast address or port for the magic packet). A tab
-  whose host does not answer offers **Wake** beside Reconnect: it sends the
-  wake-on-LAN magic packet, waits for the port to answer (the port check from
-  `3dbba07`), then reconnects. To settle when picked up: where the MAC comes
-  from (typed, or read from the ARP cache while the host is awake), whether
-  to wake on every connect or only on demand, and how it works through a
-  jump host (the packet must be sent on the host's own network). Raised by the
-  user on 2026-12-05.
-
 ## Questions
 
 ## Done
+
+- **Wake a sleeping host (wake-on-LAN)** (wake-on-lan, merged 2026-12-05). A
+  session's wake MAC (typed, or Look up from the ARP table) and wait; when its
+  port does not answer, connecting runs the wake program setting (gowake) or
+  sends the magic packet itself, then waits for the port. Direct sessions only.
 
 - **Latency in the status line, without sending probes** (rdp-card-latency,
   merged in `553b849`, 2026-12-05). SSH tabs show the lowest round trip Windows
