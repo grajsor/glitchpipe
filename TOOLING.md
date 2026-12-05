@@ -610,8 +610,9 @@ each other. An operation that runs a nested message loop — a file dialog
 (`ShowDialog`), a drag (`DoDragDrop`) — counts as one top-level operation for its
 whole run, and its time is reported in the second that operation ends, so one
 line can show `ui-ms` above 1000.
-`SSH_KEY_TRACE_DIR=<dir>` keeps each app's trace as `<test>-<n>.txt`
-there instead of the test folder, so a failed gate keeps it; the driver sets it
+`SSH_KEY_TRACE_DIR=<dir>` keeps each app's trace as `<test>-<n>.txt` there
+instead of the test folder, `n` the first number with no file of that name yet
+(every launch gets its own file), so a failed gate keeps it; the driver sets it
 only when the test process has it. The same folder's `driver-waits.txt` carries
 the driver's own waits, one line each: `<time> <test> <kind> <ms> <what>`, where
 `kind` is `start` (the app launch), `wait` (`AppDriver.WaitAsync`), `connect`
@@ -667,7 +668,7 @@ code can already read or replace those files.
 | `SSH_PRESS_TRACE=<file>` | appends every mouse message the terminal filter sees (message, window class and parent chain, times, extra info, whether the app's own `PostPick` claimed it), every mouse-up decision, every completed copy, and each overlay's open and window-press decision |
 | `SSH_CLIPBOARD_TRACE=<file>` | appends every clipboard write's length and reason (never the text) |
 | `SSH_KEY_TRACE=<file>` | appends one `ssh-connect <user>@<host>:<port>` line per new SSH connection (before the connect, so failures count; the target's own host and port, not a jump tunnel's); appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, each terminal/WPF key or char decision with `ScrolledBack` before and after, and the focus trace (`focus queue`, `focus question-callback`, `focus still-queued`, `focus question-open`, `focus question`, `focus question-idle`, `focus terminal`), and each operation queued at `Input` or lower that waited 200 ms or more (`stall priority=… waited=… from=…`); the key and focus lines also carry the queue's `input=0x…`; the launch's `startup phase=… ms=…` lines (`ms` since the process started; each phase once per process: `on-startup`, `before-window`, `xaml-done`, `window-built`, `show-called`, `loaded`, `show-returned`, `crash-notice-done`, `questions-waited`, `startup-tabs-done`, `window-shown`, `first-terminal`, `first-idle`, `jumplist-done`); `ui-load uia-calls=… uia-ms=… ui-ms=…` once a second |
-| `SSH_KEY_TRACE_DIR=<dir>` | when the test process has it, every app's key trace is `<dir>\<test>-<n>.txt` instead of the test folder, so it survives the test; the driver also appends its waits to `<dir>\driver-waits.txt` (`<time> <test> <kind> <ms> <what>`, `kind` = `start`/`wait`/`connect`/`terminal`/`chord`/`pause`/`dispose`, ` (timed out)` on a timeout) |
+| `SSH_KEY_TRACE_DIR=<dir>` | when the test process has it, every app's key trace is `<dir>\<test>-<n>.txt` instead of the test folder (`n` the first number with no file of that name yet, so each launch has its own), so it survives the test; the driver also appends its waits to `<dir>\driver-waits.txt` (`<time> <test> <kind> <ms> <what>`, `kind` = `start`/`wait`/`connect`/`terminal`/`chord`/`pause`/`dispose`, ` (timed out)` on a timeout) |
 | `SSH_DRAG_TRACE=<file>` | appends every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 
 A run that is killed skips that cleanup: remove the leftovers with
