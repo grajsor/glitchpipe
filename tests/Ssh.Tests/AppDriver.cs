@@ -2788,7 +2788,12 @@ internal sealed class AppDriver : IAsyncDisposable
                 }
 
                 _ = GetWindowThreadProcessId(hwnd, out uint processId);
-                return $"'{WindowTitle(hwnd)}' (0x{hwnd:X}, pid {processId}: {ProcessName((int)processId)})";
+                // GetWindowText is empty for another process's window, which is
+                // exactly the case this line exists for (a system warning, a
+                // console): its class is what still tells them apart.
+                string title = WindowTitle(hwnd);
+                string window = title.Length > 0 ? $"'{title}'" : $"(no title) class '{WindowClass(hwnd)}'";
+                return $"{window} (0x{hwnd:X}, pid {processId}: {ProcessName((int)processId)})";
             }),
             ReadLine("ConfirmCancelButton", () =>
             {
@@ -2824,6 +2829,8 @@ internal sealed class AppDriver : IAsyncDisposable
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
         {
+            // ArgumentException: no such process (it exited since the read);
+            // InvalidOperationException: it exited before ProcessName; Win32Exception: no access.
             return $"(not available: {ex.GetType().Name})";
         }
     }
