@@ -4436,6 +4436,7 @@ public sealed partial class AcceptanceTests
         StringAssert.Contains(app.Text("StatusLine"), $"connection refused by [{FixtureHost.Address}]:2226", "the port check's message");
         Term closed = await app.ActiveTerminalAsync();
         Assert.IsFalse(closed.Text().Contains("Username:", StringComparison.Ordinal), "no user name is asked for a port that does not answer");
+        Assert.IsFalse(app.IsShown("RdpEndedCard"), "an ssh tab has no card");
     }
 
     [TestMethod]
@@ -6359,6 +6360,14 @@ public sealed partial class AcceptanceTests
             () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
             Short,
             "the startup session");
+        await AppDriver.WaitAsync(
+            () => Regex.IsMatch(app.Text("StatusLatency"), @"^(<1|\d+) ms$"),
+            TimeSpan.FromSeconds(12),
+            "the round trip in the status line");
+        await AppDriver.WaitAsync(
+            () => Regex.IsMatch(app.Find("StatusLatency")?.Current.HelpText ?? string.Empty, @"^smoothed (<1|\d+) ms$"),
+            Short,
+            "the smoothed round trip in the figure's tooltip");
 
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
@@ -6366,6 +6375,10 @@ public sealed partial class AcceptanceTests
         Term copy = await app.ActiveTerminalAsync();
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").Contains("shared with", StringComparison.Ordinal), Short, $"the shared status: '{app.Text("StatusLine")}'");
+        await AppDriver.WaitAsync(
+            () => Regex.IsMatch(app.Text("StatusLatency"), @"^(<1|\d+) ms$"),
+            Short,
+            "the copy's round trip in the status line");
         Assert.IsFalse(copy.Text().Contains("Password:", StringComparison.Ordinal), "the copy does not log in");
 
         Assert.AreEqual(1, app.SshConnects(2222), "no second connection");
@@ -10925,6 +10938,11 @@ public sealed partial class AcceptanceTests
         StringAssert.Contains(status, "jump host modern: ", "the jump is named in the status");
         Assert.IsTrue(disconnects <= 1, $"the control reports the dead tunnel at most once; trace:\n{trace}");
         Assert.IsFalse(app.HasExited, "the app is still up");
+        Assert.IsTrue(app.IsShown("RdpEndedCard"), "the ended rdp tab shows its card");
+        StringAssert.Contains(app.Text("RdpEndedText"), "jump host modern: ", "the card says why");
+        Assert.IsFalse(app.IsShown("RdpEndedCause"), "a tab through a jump host runs no port check");
+        app.Invoke("RdpEndedEdit");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null && !app.IsShown("RdpEndedCard"), Short, "Edit session opens the form and the card goes");
     }
 
     /// <summary>Opens a saved session the user's way: the drawer, the row menu, Open.</summary>

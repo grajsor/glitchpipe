@@ -365,6 +365,27 @@ public sealed partial class Session : IAsyncDisposable
     public string JumpDisplay { get; private set; } = string.Empty;
 
     /// <summary>
+    /// Windows' round trip on the connection: the jump host's when there is one
+    /// (the figure covers only the first hop), else the target's; null when it
+    /// is not connected or Windows has no figure. No probe is sent.
+    /// </summary>
+    public TimeSpan? RoundTrip => (_jumpClient ?? _client)?.RoundTrip;
+
+    /// <summary>
+    /// The lowest round trip Windows has measured on the connection (the same
+    /// hop as <see cref="RoundTrip"/>), close to what ping says; null when it
+    /// is not connected, Windows has no figure, or it has no sample.
+    /// </summary>
+    public TimeSpan? LowestRoundTrip => (_jumpClient ?? _client)?.LowestRoundTrip;
+
+    /// <summary>
+    /// Where <see cref="RoundTrip"/> is measured to: the jump host's name, or
+    /// <c>proxy</c> through a proxy; empty for a direct connection.
+    /// </summary>
+    public string RoundTripTo =>
+        _jumpClient is not null ? JumpDisplay : _options.Proxy is not null ? "proxy" : string.Empty;
+
+    /// <summary>
     /// True while a tunnel opened by <see cref="OpenTunnelAsync"/> still has its
     /// jump connection. The tab asks it when the RDP control ends a tunneled
     /// connection: when the jump is already gone, the end belongs to the jump

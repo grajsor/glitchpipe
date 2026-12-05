@@ -127,6 +127,76 @@ index 243d83d..f86e40a 100644
              }
          }
  
+@@ -36,6 +36,68 @@
+         /// The current session.
+         /// </value>
+         internal ISession? Session { get; private set; }
++
++        /// <summary>
++        /// Gets the network round trip Windows measures on this client's
++        /// connection (<c>SIO_TCP_INFO</c>), or <see langword="null"/> when it
++        /// is not connected or Windows has no figure (fkshh).
++        /// </summary>
++        public TimeSpan? RoundTrip
++        {
++            get
++            {
++                return ReadTcpInfo(20);
++            }
++        }
++
++        /// <summary>
++        /// Gets the lowest network round trip Windows has measured on this
++        /// client's connection (<c>MinRttUs</c>), close to what ping says, or
++        /// <see langword="null"/> when it is not connected, Windows has no
++        /// figure, or it has no sample (fkshh).
++        /// </summary>
++        public TimeSpan? LowestRoundTrip
++        {
++            get
++            {
++                if (ReadTcpInfo(24) is not { } lowest ||
++                    lowest == TimeSpan.Zero ||
++                    lowest == TimeSpan.FromMicroseconds(uint.MaxValue))
++                {
++                    return null;
++                }
++
++                return lowest;
++            }
++        }
++
++        private TimeSpan? ReadTcpInfo(int offset)
++        {
++            if (Session is not Session { IsConnected: true } connected || connected.Socket is not { } socket)
++            {
++                return null;
++            }
++
++            var info = new byte[128];
++            try
++            {
++                _ = socket.IOControl(unchecked((int)0xD8000027), BitConverter.GetBytes(0), info);
++            }
++            catch (SocketException)
++            {
++                return null;
++            }
++            catch (ObjectDisposedException)
++            {
++                return null;
++            }
++            catch (PlatformNotSupportedException)
++            {
++                return null;
++            }
++
++            return TimeSpan.FromMicroseconds(BitConverter.ToUInt32(info, offset));
++        }
+ 
+         /// <summary>
+         /// Gets the factory for creating new services.
+
 diff --git a/src/Renci.SshNet/ChannelLimits.cs b/src/Renci.SshNet/ChannelLimits.cs
 new file mode 100644
 index 0000000..c450b2a
@@ -1731,6 +1801,26 @@ index ac548b2..932ef7c 100644
          /// <summary>
          /// Creates a "forwarded-tcpip" SSH channel.
          /// </summary>
+@@ -210,6 +210,18 @@
+         /// Holds connection socket.
+         /// </summary>
+         private Socket _socket;
++
++        /// <summary>
++        /// Gets the connection socket, for the round-trip reader (fkshh); null
++        /// before the first connect and after a disconnect.
++        /// </summary>
++        internal Socket Socket
++        {
++            get
++            {
++                return _socket;
++            }
++        }
+ 
+         private ArrayBuffer _receiveBuffer = new(4 * 1024);
+         private byte[] _sendBuffer = new byte[4 * 1024];
+
 diff --git a/src/Renci.SshNet/Sftp/Responses/SftpNameResponse.cs b/src/Renci.SshNet/Sftp/Responses/SftpNameResponse.cs
 index a7e6b8e..f9ab527 100644
 --- a/src/Renci.SshNet/Sftp/Responses/SftpNameResponse.cs
@@ -2413,7 +2503,7 @@ index 47fd8a1..11d3d46 100644
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.11",
++  "version": "2026.0.1-fkshh.13",
    "assemblyVersion": {
      "precision": "revision"
    },

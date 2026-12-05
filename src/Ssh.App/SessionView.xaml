@@ -612,10 +612,61 @@
             <ContentControl x:Name="RdpHost" />
         </Border>
 
+        <!-- An ended rdp tab: why, with Reconnect and Edit session, in the
+             middle of the tab's area (PLAN.md 3.13). The button row takes a
+             third button later. -->
+        <local:ExposedBorder x:Name="RdpEndedCard"
+                Grid.Row="0"
+                Style="{StaticResource Card}"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                MaxWidth="480"
+                Padding="16"
+                Panel.ZIndex="20"
+                Visibility="Collapsed"
+                PreviewKeyDown="RdpEndedCard_PreviewKeyDown"
+                automation:AutomationProperties.Name="the tab ended"
+                automation:AutomationProperties.AutomationId="RdpEndedCard">
+            <StackPanel>
+                <TextBlock x:Name="RdpEndedTitle"
+                           FontSize="15"
+                           Foreground="{StaticResource Fg}"
+                           TextWrapping="Wrap"
+                           automation:AutomationProperties.AutomationId="RdpEndedTitle" />
+                <TextBlock x:Name="RdpEndedCause"
+                           Margin="0,6,0,0"
+                           Foreground="{StaticResource Fg}"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed"
+                           automation:AutomationProperties.AutomationId="RdpEndedCause" />
+                <TextBlock x:Name="RdpEndedText"
+                           Margin="0,6,0,0"
+                           Foreground="{StaticResource Dim}"
+                           TextWrapping="Wrap"
+                           automation:AutomationProperties.AutomationId="RdpEndedText" />
+                <StackPanel x:Name="RdpEndedButtons" Orientation="Horizontal" Margin="0,14,0,0">
+                    <Button x:Name="RdpEndedReconnect"
+                            Content="Reconnect"
+                            Style="{StaticResource Button.Small}"
+                            Click="StatusReconnect_Click"
+                            automation:AutomationProperties.Name="Reconnect"
+                            automation:AutomationProperties.AutomationId="RdpEndedReconnect" />
+                    <Button x:Name="RdpEndedEdit"
+                            Content="Edit Session…"
+                            Style="{StaticResource Button.Small}"
+                            Margin="8,0,0,0"
+                            Click="StatusEditSession_Click"
+                            automation:AutomationProperties.Name="Edit Session"
+                            automation:AutomationProperties.AutomationId="RdpEndedEdit" />
+                </StackPanel>
+            </StackPanel>
+        </local:ExposedBorder>
+
         <!-- ======= status line ======= -->
         <Grid Grid.Row="1" Margin="{StaticResource StatusBarMargin}" MinHeight="{StaticResource StatusBarHeight}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock x:Name="StatusText"
@@ -625,6 +676,13 @@
                        Text="not connected"
                        automation:AutomationProperties.AutomationId="StatusLine"
                        automation:AutomationProperties.LiveSetting="Polite" />
+            <TextBlock x:Name="StatusLatency"
+                       Grid.Column="1"
+                       Style="{StaticResource Status}"
+                       Margin="8,0,0,0"
+                       VerticalAlignment="Center"
+                       Visibility="Collapsed"
+                       automation:AutomationProperties.AutomationId="StatusLatency" />
             <StackPanel x:Name="FindBar"
                         Grid.Column="0"
                         Orientation="Horizontal"
@@ -665,7 +723,7 @@
                         Click="FindClose_Click" />
             </StackPanel>
             <StackPanel x:Name="SaveOffer"
-                        Grid.Column="1"
+                        Grid.Column="2"
                         Orientation="Horizontal"
                         VerticalAlignment="Center"
                         Visibility="Collapsed">
@@ -700,7 +758,7 @@
                         automation:AutomationProperties.AutomationId="SaveOfferNever" />
             </StackPanel>
             <StackPanel x:Name="StatusLinks"
-                        Grid.Column="1"
+                        Grid.Column="2"
                         Orientation="Horizontal"
                         VerticalAlignment="Center"
                         Visibility="Collapsed">
@@ -719,7 +777,7 @@
                         automation:AutomationProperties.AutomationId="StatusEditSession" />
             </StackPanel>
             <Button x:Name="CancelConnectButton"
-                    Grid.Column="1"
+                    Grid.Column="2"
                     Content="Cancel"
                     Style="{StaticResource Button.Bar}"
                     MinWidth="80"

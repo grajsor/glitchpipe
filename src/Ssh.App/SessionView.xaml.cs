@@ -12,6 +12,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -163,6 +164,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private static readonly TimeSpan RetryInterval = SecondsFromEnvironment("SSH_RECONNECT_INTERVAL", 15);
     private static readonly TimeSpan RetryGiveUp = SecondsFromEnvironment("SSH_RECONNECT_GIVEUP", 300);
     private DispatcherTimer? _retryTimer;
+
+    // The status line's round-trip figure: every 5 s for every connected SSH
+    // tab (PLAN.md 3.1, the status line).
+    private DispatcherTimer? _latencyTimer;
     private readonly DispatcherTimer _findTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly DispatcherTimer _linkTipTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private bool _findOpen;
@@ -236,6 +241,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private string _rdpVia = string.Empty;
     private bool _rdpClipboard;
     private SavedSession? _rdpSession;
+
+    /// <summary>The ended RDP attempt's own message, for the card's text (not the status line's).</summary>
+    private string _rdpEndReason = string.Empty;
+
+    /// <summary>The ended card's port check, cancelled by Reconnect, Edit Session…, a new connect and disposal.</summary>
+    private CancellationTokenSource? _rdpCauseCheck;
     private string _sharedWith = string.Empty;
     private string? _rdpSaveTarget;
     private string _rdpConnectedStatus = string.Empty;
@@ -1150,6 +1161,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _bridge.Session = shared;
         _connected = true;
         HasConnected = true;
+        StartLatencyTimer();
         SetConnecting(false);
         ClearBadge();
         ShowMessage(string.Empty, "Dim");
@@ -1416,8 +1428,100 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void CancelDialog_Click(object sender, RoutedEventArgs e) => _dialog?.RequestCancel();
 
     /// <summary>An ended tab's status row: Reconnect and Edit Session… (design 10).</summary>
-    private void ShowStatusLinks(bool show) =>
+    private void ShowStatusLinks(bool show)
+    {
+        if (!show)
+        {
+            CancelRdpCauseCheck();
+        }
+
         StatusLinks.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+
+        // An ended RDP tab says why in the middle of its area too (PLAN.md 3.13).
+        bool card = show && IsRdp;
+        RdpEndedCard.Visibility = card ? Visibility.Visible : Visibility.Collapsed;
+        if (card)
+        {
+            RdpEndedTitle.Text = TabTitle;
+            ShowRdpEndedText(_rdpEndReason.Length > 0 ? ReasonText.ForCard(_rdpEndReason) : StatusText.Text);
+            RdpEndedReconnect.Focus();
+        }
+    }
+
+    /// <summary>
+    /// The card's text as runs: plain text in the card's own colour, each list
+    /// item's digits in white and its <c>)</c> in the accent (PLAN.md 3.13).
+    /// </summary>
+    private void ShowRdpEndedText(string text)
+    {
+        RdpEndedText.Inlines.Clear();
+        foreach ((string run, ReasonPart part) in ReasonText.Parts(text))
+        {
+            if (part != ReasonPart.Plain)
+            {
+                RdpEndedText.Inlines.Add(new Run(run)
+                {
+                    Foreground = (Brush)FindResource(part == ReasonPart.Number ? "Bright" : "Acc"),
+                });
+                continue;
+            }
+
+            string[] lines = run.Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (i > 0)
+                {
+                    RdpEndedText.Inlines.Add(new LineBreak());
+                }
+
+                string line = lines[i].TrimEnd('\r');
+                if (line.Length > 0)
+                {
+                    RdpEndedText.Inlines.Add(new Run(line));
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The direct RDP tab's port check after a failed end: its result is the
+    /// card's cause line. A late result never lands on another attempt's card.
+    /// </summary>
+    private async void StartRdpCauseCheck(string host, int port)
+    {
+        CancelRdpCauseCheck();
+        var check = new CancellationTokenSource();
+        _rdpCauseCheck = check;
+        string? cause = await Session.ProbeAsync(host, port, TimeSpan.FromSeconds(3), check.Token);
+        if (cause is null || !ReferenceEquals(_rdpCauseCheck, check) || RdpEndedCard.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        RdpEndedCause.Text = cause;
+        RdpEndedCause.Visibility = Visibility.Visible;
+    }
+
+    private void CancelRdpCauseCheck()
+    {
+        _rdpCauseCheck?.Cancel();
+        _rdpCauseCheck?.Dispose();
+        _rdpCauseCheck = null;
+        RdpEndedCause.Text = string.Empty;
+        RdpEndedCause.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>Escape leaves the card; the status line's buttons stay (PLAN.md 3.13).</summary>
+    private void RdpEndedCard_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape)
+        {
+            return;
+        }
+
+        RdpEndedCard.Visibility = Visibility.Collapsed;
+        e.Handled = true;
+    }
 
     /// <summary>The session ended but the surface stays: the status says why and offers the two ways on.</summary>
     private void ShowEnded(string reason, string badge, Brush brush)
@@ -1471,6 +1575,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void ShowTerminalSurface()
     {
+        _rdpEndReason = string.Empty;
         ShowStatusLinks(false);
         if (_dialog is null)
         {
@@ -2241,6 +2346,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         Session? session = _session;
         _session = null;
+        StopLatencyTimer();
+        CancelRdpCauseCheck();
 
         // The tunnel goes first, then the control, before its host is removed.
         DisposeRdpTunnel();
@@ -3005,6 +3112,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _bridge.Session = session;
         _connected = true;
         HasConnected = true;
+        StartLatencyTimer();
         SetConnecting(false);
         ResetActivity();
         RefreshActivityMark();
@@ -3706,6 +3814,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 Failed: true);
         }
 
+        bool wasConnected = _connected;
         _connected = false;
         _connecting = false;
         ResetActivity();
@@ -3723,9 +3832,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             ShowMessage(end.Message, "Dim");
         }
 
+        _rdpEndReason = end.Message;
         SetStatus($"disconnected · {end.Message}", end.Failed ? BadBrush : DimBrush);
         _awaitingReconnect = true;
         ShowStatusLinks(true);
+        if (end.Failed && !wasConnected && _rdpJumpName.Length == 0 && _rdpSession is { } ended && ended.Proxy.Length == 0)
+        {
+            StartRdpCauseCheck(ended.Host, ended.Port);
+        }
+
         if (!askAgain || _rdpTunnel is not { TunnelConnected: true })
         {
             DisposeRdpTunnel();
@@ -5787,6 +5902,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             Session? session = _session;
             _session = null;
+            StopLatencyTimer();
             if (session is not null)
             {
                 session.ForwardsChanged -= OnForwardsChanged;
@@ -6057,6 +6173,55 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return text;
         }
     }
+
+    /// <summary>
+    /// Reads the connected session's round trip every 5 s, and hides the figure
+    /// when Windows has none or there is no session. A tab behind keeps its
+    /// figure current, so it is right when the tab comes to the front.
+    /// </summary>
+    private void StartLatencyTimer()
+    {
+        if (_latencyTimer is null)
+        {
+            _latencyTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = TimeSpan.FromSeconds(5) };
+            _latencyTimer.Tick += (_, _) => ShowLatency();
+        }
+
+        ShowLatency();
+        _latencyTimer.Start();
+    }
+
+    private void StopLatencyTimer()
+    {
+        _latencyTimer?.Stop();
+        StatusLatency.Text = string.Empty;
+        StatusLatency.ToolTip = null;
+        AutomationProperties.SetHelpText(StatusLatency, string.Empty);
+        StatusLatency.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowLatency()
+    {
+        if (_session is not { } session || session.LowestRoundTrip is not { } lowest)
+        {
+            StatusLatency.Text = string.Empty;
+            StatusLatency.ToolTip = null;
+            AutomationProperties.SetHelpText(StatusLatency, string.Empty);
+            StatusLatency.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        string figure = LatencyFigure(lowest);
+        string to = session.RoundTripTo;
+        StatusLatency.Text = to.Length > 0 ? $"{figure} to {to}" : figure;
+        string smoothed = session.RoundTrip is { } roundTrip ? $"smoothed {LatencyFigure(roundTrip)}" : string.Empty;
+        StatusLatency.ToolTip = smoothed.Length > 0 ? smoothed : null;
+        AutomationProperties.SetHelpText(StatusLatency, smoothed);
+        StatusLatency.Visibility = Visibility.Visible;
+    }
+
+    private static string LatencyFigure(TimeSpan span) =>
+        span < TimeSpan.FromMilliseconds(1) ? "<1 ms" : $"{span.TotalMilliseconds:0} ms";
 
     private void SetStatus(string text, Brush brush, string? full = null)
     {
@@ -6446,4 +6611,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ApplyAuthVisibility();
         ShowMessage(string.Empty, "Dim");
     }
+}
+
+/// <summary>
+/// A Border UI Automation can see. A plain <see cref="Border"/> has no
+/// automation peer, so a test (or a screen reader) could not find the ended
+/// RDP tab's card by its <c>AutomationId</c> even though its children are in
+/// the tree (PLAN.md 3.13).
+/// </summary>
+public sealed class ExposedBorder : Border
+{
+    protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
 }
