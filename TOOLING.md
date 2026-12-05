@@ -541,7 +541,27 @@ marker, and whether the key reached the app. `SSH_KEY_TRACE` logs every key-down
 and the chord marker; it also logs each terminal key/char message's decision
 (`handled-…`, `pass`, `other-window`) with the control's `ScrolledBack` before
 and after, each WPF key handler decision, and each paste's decision and payload
-length. `SSH_KEY_TRACE_DIR=<dir>` keeps each app's trace as `<test>-<n>.txt`
+length. It also carries the focus trace, which says whether the question card's
+focus step was reached at all: `focus queue` (the card opened, before the step
+is queued), `focus question-callback` (the queued Input-priority step starting,
+with `waited=<ms>` since `focus queue`), `focus still-queued after=<ms>` (written
+a second later from a one-shot `DispatcherTimer` at `Normal` priority — created
+whenever this trace is on, writing its line only while the queued step has
+still not run), each `focus question-open` line (the card
+taking the keyboard as it opens, before the step is queued; `skipped=…` when
+this app is not in front and the queued second try decides) and
+`focus question` line (the queued second try; the Win32
+focus, the message queue's input types, the active and foreground windows, the
+card's popup and the main window,
+whether `SetFocus` on the popup succeeded, and whether Cancel has the keyboard),
+its `focus question-idle` snapshot from the app's idle queue, and each
+`focus terminal` line (which caller is about to give the terminal the keyboard,
+whether that tab is active, and whether the question card is open). Every line
+also carries `input=0x…`, Win32 `GetQueueStatus(QS_INPUT)` (`0x1C07`: keys, mouse,
+raw input, touch and pointer): the high word is the
+input types waiting in the thread's queue now, the low word those that arrived
+since the last check.
+`SSH_KEY_TRACE_DIR=<dir>` keeps each app's trace as `<test>-<n>.txt`
 there instead of the test folder, so a failed gate keeps it; the driver sets it
 only when the test process has it.
 
@@ -581,7 +601,7 @@ code can already read or replace those files.
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
 | `SSH_PRESS_TRACE=<file>` | appends every mouse message the terminal filter sees (message, window class and parent chain, times, extra info, whether the app's own `PostPick` claimed it), every mouse-up decision, every completed copy, and each overlay's open and window-press decision |
 | `SSH_CLIPBOARD_TRACE=<file>` | appends every clipboard write's length and reason (never the text) |
-| `SSH_KEY_TRACE=<file>` | appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, and each terminal/WPF key or char decision with `ScrolledBack` before and after |
+| `SSH_KEY_TRACE=<file>` | appends every key-down the app's UI thread sees (`WM_KEYDOWN`/`WM_SYSKEYDOWN`, its key and window), the chord marker, each terminal/WPF key or char decision with `ScrolledBack` before and after, and the focus trace (`focus queue`, `focus question-callback`, `focus still-queued`, `focus question-open`, `focus question`, `focus question-idle`, `focus terminal`), every line with the queue's `input=0x…` |
 | `SSH_KEY_TRACE_DIR=<dir>` | when the test process has it, every app's key trace is `<dir>\<test>-<n>.txt` instead of the test folder, so it survives the test |
 | `SSH_DRAG_TRACE=<file>` | appends every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 

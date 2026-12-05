@@ -853,7 +853,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         try
         {
-            Dispatcher.Invoke(FocusTerminal);
+            Dispatcher.Invoke(() => FocusTerminal());
         }
         catch (TaskCanceledException)
         {
@@ -4422,8 +4422,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ShowMessage($"{reason} · close this tab and open a new one", "Bad");
     }
 
-    private void FocusTerminal()
+    private void FocusTerminal([CallerMemberName] string caller = "")
     {
+        if (KeyTracePath is not null)
+        {
+            bool card = Window.GetWindow(this) is MainWindow window && window.QuestionCardOpen;
+            AppendKeyTrace(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{DateTime.Now:O} focus terminal caller={caller} active={IsActive} card={card}"));
+        }
+
         if (_terminal is null || !IsActive)
         {
             return;

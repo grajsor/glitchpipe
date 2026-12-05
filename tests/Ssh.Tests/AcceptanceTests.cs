@@ -1131,13 +1131,13 @@ public sealed partial class AcceptanceTests
 
         // Closing the window asks once with the count; No keeps it.
         app.Close();
-        Assert.AreEqual("1 session open · close it?", await app.WaitConfirmAsync());
+        Assert.AreEqual("1 session open · close it?", await app.WaitConfirmAsync(step: "the first close"));
         Assert.AreEqual("Close", app.Text("ConfirmYesButton"));
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "the close question to go");
         Assert.IsFalse(app.HasExited);
         app.Close();
-        _ = await app.WaitConfirmAsync();
+        _ = await app.WaitConfirmAsync(step: "the second close");
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.HasExited, Short, "the window to close");
     }

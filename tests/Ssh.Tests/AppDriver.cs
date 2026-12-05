@@ -1782,6 +1782,9 @@ internal sealed class AppDriver : IAsyncDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetForegroundWindow(IntPtr hwnd);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
     [DllImport("user32.dll", EntryPoint = "IsWindowVisible")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindowVisibleNative(IntPtr hwnd);
@@ -2729,18 +2732,107 @@ internal sealed class AppDriver : IAsyncDisposable
 
     /// <summary>
     /// Waits for a question in the header bar (the app's own prompt, not a
-    /// system dialog) and returns its text. Cancel must be the default.
+    /// system dialog) and returns its text. Cancel must be the default;
+    /// when Cancel does not get the keyboard, the failure says where the
+    /// keyboard is, and <paramref name="step"/> which wait it was.
     /// </summary>
-    public async Task<string> WaitConfirmAsync()
+    public async Task<string> WaitConfirmAsync(string? step = null)
     {
         await WaitAsync(() => IsShown("ConfirmCancelButton"), TimeSpan.FromSeconds(10), "the question in the header");
-        await WaitAsync(() => Get("ConfirmCancelButton").Current.HasKeyboardFocus, TimeSpan.FromSeconds(5), "Cancel as the default");
+        try
+        {
+            await WaitAsync(() => Get("ConfirmCancelButton").Current.HasKeyboardFocus, TimeSpan.FromSeconds(5), "Cancel as the default");
+        }
+        catch (TimeoutException ex)
+        {
+            string where = step is null ? string.Empty : $" at: {step}";
+            throw new AssertFailedException($"{ex.Message}{where}{Environment.NewLine}{KeyboardReport()}");
+        }
+
         if (Dialog() is not null)
         {
             throw new InvalidOperationException("a system dialog appeared instead of the header question");
         }
 
         return Text("ConfirmText");
+    }
+
+    /// <summary>
+    /// Where the keyboard was when a question's Cancel did not get it: the
+    /// focused element, the foreground window, the Cancel button's state and
+    /// the question's text, one line each. A read that fails says so on its
+    /// own line, so this report never replaces the failure it explains.
+    /// </summary>
+    private string KeyboardReport()
+    {
+        string[] lines =
+        [
+            ReadLine("focused element", () =>
+            {
+                AutomationElement? element = AutomationElement.FocusedElement;
+                if (element is null)
+                {
+                    return "none";
+                }
+
+                AutomationElement.AutomationElementInformation current = element.Current;
+                return $"{current.ControlType.ProgrammaticName} AutomationId='{current.AutomationId}' " +
+                    $"Name='{current.Name}' (pid {current.ProcessId}: {ProcessName(current.ProcessId)})";
+            }),
+            ReadLine("foreground window", () =>
+            {
+                IntPtr hwnd = GetForegroundWindow();
+                if (hwnd == IntPtr.Zero)
+                {
+                    return "none";
+                }
+
+                _ = GetWindowThreadProcessId(hwnd, out uint processId);
+                // GetWindowText is empty for another process's window, which is
+                // exactly the case this line exists for (a system warning, a
+                // console): its class is what still tells them apart.
+                string title = WindowTitle(hwnd);
+                string window = title.Length > 0 ? $"'{title}'" : $"(no title) class '{WindowClass(hwnd)}'";
+                return $"{window} (0x{hwnd:X}, pid {processId}: {ProcessName((int)processId)})";
+            }),
+            ReadLine("ConfirmCancelButton", () =>
+            {
+                AutomationElement button = Get("ConfirmCancelButton");
+                return $"enabled={button.Current.IsEnabled} keyboardFocusable={button.Current.IsKeyboardFocusable}";
+            }),
+            ReadLine("ConfirmText", () => $"'{Get("ConfirmText").Current.Name}'"),
+        ];
+
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>One report line, or why that one read could not be made.</summary>
+    private static string ReadLine(string what, Func<string> read)
+    {
+        try
+        {
+            return $"{what}: {read()}";
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return $"{what}: (not available: {ex.GetType().Name})";
+        }
+    }
+
+    /// <summary>A process name for the report; a process that has exited says so instead of throwing.</summary>
+    private static string ProcessName(int processId)
+    {
+        try
+        {
+            using Process process = Process.GetProcessById(processId);
+            return process.ProcessName;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+        {
+            // ArgumentException: no such process (it exited since the read);
+            // InvalidOperationException: it exited before ProcessName; Win32Exception: no access.
+            return $"(not available: {ex.GetType().Name})";
+        }
     }
 
     public void ConfirmYes() => Invoke("ConfirmYesButton");

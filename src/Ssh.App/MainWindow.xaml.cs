@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -1039,16 +1040,86 @@ public partial class MainWindow : Window
         }
 
         QuestionPopup.IsOpen = true;
+        TraceFocus("queue", PopupHandle());
         BringQuestionCardToTop(); // at once: WPF opens a popup above every app
         _confirmShownAt = Environment.TickCount64;
         PlaceQuestionCard();
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        // The popup's window exists by now, so the card takes the keyboard
+        // right here instead of waiting for a queued step the UI thread can
+        // starve while it answers UI Automation (nightly 249, run 253: queued,
+        // never dispatched, with no key or mouse input waiting). Only
+        // while this app is in front — its main window, or the card's own popup
+        // when it already has the keyboard: at startup the window's own
+        // activation is still pending, and taking the focus into the popup
+        // first left the app in the background for the rest of the run
+        // (Focus_returns_after_a_question_or_a_notice), while a question asked
+        // with another app in front must not bring this one forward. The
+        // queued step below is then the second try.
+        IntPtr main = new WindowInteropHelper(this).Handle;
+        IntPtr popup = PopupHandle();
+        IntPtr foreground = GetForegroundWindow();
+        if (foreground == main || foreground == popup)
         {
-            BringQuestionCardToTop();
-            TakeQuestionFocus(current);
-            AutomationPeer? peer = UIElementAutomationPeer.FromElement(ConfirmText) ?? UIElementAutomationPeer.CreatePeerForElement(ConfirmText);
-            peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-        });
+            TakeQuestionFocus(current, "question-open");
+        }
+        else
+        {
+            TraceFocus("question-open", popup, "skipped=not-foreground");
+        }
+        long queuedAt = Environment.TickCount64;
+        bool ran = false;
+        DispatcherTimer? stillQueued = null;
+        if (FocusTracePath is not null)
+        {
+            // One shot, ticking once after a second, at a priority above the
+            // focus step's own: it says the step was queued and still had not
+            // run, which a question that never gets the keyboard needs to show
+            // (nightly 249). A trace-only object: never created without it.
+            var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(1000) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                if (!ran)
+                {
+                    TraceFocus("still-queued", PopupHandle(), string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"after={Environment.TickCount64 - queuedAt}"));
+                }
+            };
+            timer.Start();
+            stillQueued = timer;
+        }
+
+        try
+        {
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                ran = true;
+                stillQueued?.Stop();
+                // Before TakeQuestionFocus: this line says the queued focus step
+                // ran at all, which is what a question that never gets the
+                // keyboard has to show (nightly 249).
+                TraceFocus("question-callback", PopupHandle(), string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"waited={Environment.TickCount64 - queuedAt}"));
+                // Second try only: a late run must not take the keyboard from a
+                // later question, or from whatever the user went to after
+                // answering this one.
+                if (ReferenceEquals(_shownQuestion, current) && QuestionPopup.IsOpen)
+                {
+                    BringQuestionCardToTop();
+                    TakeQuestionFocus(current, "question");
+                }
+
+                AutomationPeer? peer = UIElementAutomationPeer.FromElement(ConfirmText) ?? UIElementAutomationPeer.CreatePeerForElement(ConfirmText);
+                peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+            });
+        }
+        catch (InvalidOperationException)
+        {
+            // The dispatcher is shutting down; nothing can take the keyboard then.
+        }
+
         if (!current.WasShown)
         {
             current.WasShown = true;
@@ -1158,13 +1229,21 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Takes the Win32 focus into the card (a popup is a window of its own)
-    /// and then focuses its default control.
+    /// and then focuses its default control. <paramref name="label"/> names the
+    /// attempt in the trace: <c>question-open</c> when the card opens, or
+    /// <c>question</c> from the queued second try.
     /// </summary>
-    private void TakeQuestionFocus(Question question)
+    private void TakeQuestionFocus(Question question, string label)
     {
-        if (PresentationSource.FromVisual(ConfirmText) is HwndSource source && source.Handle != IntPtr.Zero)
+        IntPtr popup = PopupHandle();
+        string setFocus = "setfocus=none";
+        if (popup != IntPtr.Zero)
         {
-            _ = SetFocus(source.Handle);
+            IntPtr previous = SetFocus(popup);
+            int error = Marshal.GetLastWin32Error();
+            // SetFocus returns the window that had the focus: NULL is still a
+            // success when no window had it, and only an error is a failure.
+            setFocus = previous != IntPtr.Zero || error == 0 ? "setfocus=ok" : $"setfocus=failed err={error}";
         }
 
         if (!question.ShowCancel)
@@ -1175,6 +1254,42 @@ public partial class MainWindow : Window
         {
             _ = ConfirmCancelButton.Focus();
         }
+
+        TraceFocus(label, popup, setFocus);
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => TraceFocus("question-idle", popup));
+    }
+
+    /// <summary>True while the question card is up, so the terminal must not take the keyboard.</summary>
+    public bool QuestionCardOpen => QuestionPopup.IsOpen;
+
+    /// <summary>The card's popup window, or zero while the popup has no window yet.</summary>
+    private IntPtr PopupHandle() =>
+        PresentationSource.FromVisual(ConfirmText) is HwndSource source ? source.Handle : IntPtr.Zero;
+
+    private static readonly string? FocusTracePath =
+        Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } keyTrace ? keyTrace : null;
+
+    /// <summary>
+    /// One line for the focus trace: where the keyboard is (the Win32 focus, the
+    /// active and foreground windows) and the card's own state, so a question
+    /// that does not get the keyboard says who has it (nightly 249). Written
+    /// only with <c>SSH_KEY_TRACE</c> set, and a trace that cannot be written
+    /// never breaks the app.
+    /// </summary>
+    private void TraceFocus(string label, IntPtr popup, string? setFocus = null)
+    {
+        if (FocusTracePath is null)
+        {
+            return;
+        }
+
+        IntPtr main = new WindowInteropHelper(this).Handle;
+        AppendKeyTrace(FocusTracePath, string.Create(
+            CultureInfo.InvariantCulture,
+            $"{DateTime.Now:O} focus {label} {(setFocus is null ? string.Empty : setFocus + " ")}" +
+            $"focus=0x{GetFocus():X} input=0x{GetQueueStatus(QsInput):X} " +
+            $"active=0x{GetActiveWindow():X} foreground=0x{GetForegroundWindow():X} " +
+            $"popup=0x{popup:X} main=0x{main:X} cancel={ConfirmCancelButton.IsKeyboardFocused}"));
     }
 
     /// <summary>
@@ -1290,8 +1405,23 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern uint GetDoubleClickTime();
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr SetFocus(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetFocus();
+
+    /// <summary>winuser.h <c>QS_INPUT</c> (Windows 8 and later): <c>QS_MOUSE | QS_KEY | QS_RAWINPUT | QS_TOUCH | QS_POINTER</c>.</summary>
+    private const uint QsInput = 0x1C07;
+
+    [DllImport("user32.dll")]
+    private static extern uint GetQueueStatus(uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetActiveWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
 
     // ---------------------------------------------------------------- tabs
 
