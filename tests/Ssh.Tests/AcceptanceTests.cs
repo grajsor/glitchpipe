@@ -3751,7 +3751,7 @@ public sealed partial class AcceptanceTests
         {
             Assert.Fail("leaving takes the underline away; " +
                 DiffReport(urlLine, page.CaptureVisible("https://example.com/x"), [0, 6, 20, 21, 22]) +
-                "; hover trace: " + string.Join(" | ", File.Exists(hoverTrace) ? File.ReadAllLines(hoverTrace).TakeLast(5) : []));
+                "; hover trace: " + TraceTail(hoverTrace, 5).Replace("\n", " | ", StringComparison.Ordinal));
         }
 
         await page.MouseAsync(Term.WmMouseMove, lx, ly, 0);
@@ -3875,9 +3875,7 @@ public sealed partial class AcceptanceTests
         }
         catch (TimeoutException exception)
         {
-            string trace = File.Exists(hoverTrace)
-                ? string.Join(Environment.NewLine, File.ReadAllLines(hoverTrace).TakeLast(5))
-                : "(no hover trace)";
+            string trace = TraceTail(hoverTrace, 5);
             throw new AssertFailedException(
                 $"{exception.Message}{Environment.NewLine}the mouse was over {where}; the last five hover trace lines:" +
                 $"{Environment.NewLine}{trace}");
@@ -10969,12 +10967,33 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Find("SettingsCard") is null, Short, "the settings card closed");
     }
 
-    private static string TraceText(string path) => File.Exists(path) ? File.ReadAllText(path) : "(no trace file)";
+    /// <summary>A trace file's text; shares the file with the app, which may be appending to it.</summary>
+    private static string TraceText(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return "(no trace file)";
+        }
+
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
 
     /// <summary>The last <paramref name="lines"/> trace lines, optionally only those holding a fragment.</summary>
+    /// <remarks>Only for failure messages: a file it cannot read becomes a note, so the real failure still shows.</remarks>
     private static string TraceTail(string path, int lines, string? fragment = null)
     {
-        string text = TraceText(path);
+        string text;
+        try
+        {
+            text = TraceText(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return $"(trace not readable: {exception.Message})";
+        }
+
         if (text == "(no trace file)")
         {
             return text;
