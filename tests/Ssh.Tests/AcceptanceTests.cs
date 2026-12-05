@@ -4293,7 +4293,6 @@ public sealed partial class AcceptanceTests
     {
         const int closedPort = 2226;
         Assert.IsFalse(IsPortOpen(closedPort), $"{closedPort} is closed");
-        int logOffset = FixtureHost.ReadLog("modern.log").Length;
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
@@ -4326,8 +4325,8 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("MessageLine") == "password is empty", Short, "the empty form password");
         // The empty password leaves the focus in the password box, not on Connect.
         await app.WaitFocusAsync("PasswordField", "the password box's focus");
-        string log = FixtureHost.ReadLog("modern.log")[logOffset..];
-        Assert.IsFalse(log.Contains("Failed password for sshtest", StringComparison.Ordinal), $"a stale secret reached sshd:\n{log}");
+        Assert.AreEqual(0, app.SshConnects(2222), "no secret reached the server: nothing connected to 2222");
+        Assert.AreEqual(1, app.SshConnects(2226), "the closed port was tried once");
     }
 
     [TestCategory("Release")]
@@ -6309,7 +6308,6 @@ public sealed partial class AcceptanceTests
     public async Task A_wrong_jump_password_asks_again_and_three_end_the_tab()
     {
         SeedPasswordJump();
-        int offset = FixtureHost.ReadLog("kbd.log").Length;
         await using AppDriver app = await StartAsync();
         await OpenSavedSessionAsync(app, "inner");
         Term term = await app.ActiveTerminalAsync();
@@ -6330,17 +6328,8 @@ public sealed partial class AcceptanceTests
 
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab");
         StringAssert.Contains(app.Text("StatusLine"), "disconnected · login failed");
-        Assert.IsFalse(
-            FixtureHost.ReadLog("kbd.log")[offset..].Contains("Connection from", StringComparison.Ordinal),
-            "the target is never contacted");
+        Assert.AreEqual(0, app.SshConnects(2223), "the target is never contacted");
     }
-
-    /// <summary>
-    /// The fixture log: the local file on the WSL box, the remote one on the
-    /// build VM (whose fixture is the container; a local read there sees a
-    /// stale copy, VM run 99).
-    /// </summary>
-    private static string FixtureLog(string name) => FixtureHost.ReadLog(name);
 
     [TestCategory("Release")]
     [TestMethod]
@@ -10470,8 +10459,6 @@ public sealed partial class AcceptanceTests
                 new { name = "xrdp-tunnel", folder = "", host = "127.0.0.1", port = 3390, user = "sshtest", auth = "password", protocol = "rdp", jump = "hop", rdp = new { } },
             },
         }));
-        int logOffset = FixtureHost.ReadLog("modern.log").Length;
-
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("xrdp-tunnel");
         await AppDriver.WaitAsync(() => app.IsShown("RdpLoginDialog"), Short, "the first login dialog");
@@ -10492,11 +10479,7 @@ public sealed partial class AcceptanceTests
                   app.Text("StatusLine").Contains(" · via hop (:", StringComparison.Ordinal),
             TimeSpan.FromSeconds(30),
             "the rdp tab through the jump");
-        string log = FixtureHost.ReadLog("modern.log")[logOffset..];
-        Assert.AreEqual(
-            1,
-            log.Split('\n').Count(line => line.Contains("Accepted password for sshtest", StringComparison.Ordinal)),
-            $"one tunnel:\n{log}");
+        Assert.AreEqual(1, app.SshConnects(2222), "one tunnel");
     }
 
     [TestMethod]
@@ -11313,7 +11296,6 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task A_refused_key_on_open_asks_the_password_in_the_terminal()
     {
-        int logOffset = FixtureHost.ReadLog("modern.log").Length;
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         await using AppDriver app = await StartAsync();
         File.WriteAllText(app.SessionsPath, OneSession("refused", "sshtest", "key", Out("host_ed25519")));
@@ -11329,9 +11311,7 @@ public sealed partial class AcceptanceTests
         await term.TypeAsync(Password);
         await term.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password connects");
-        string log = FixtureHost.ReadLog("modern.log")[logOffset..];
-        Assert.AreEqual(1, log.Split('\n').Count(line => line.Contains("Accepted password for sshtest", StringComparison.Ordinal)), "one accepted password on the key's connection");
-        Assert.AreEqual(1, log.Split('\n').Count(line => line.Contains("Connection from ", StringComparison.Ordinal)), $"one connection for the key and its password:\n{log}");
+        Assert.AreEqual(1, app.SshConnects(2222), "one connection for the key and its password");
     }
     [TestMethod]
     public async Task Connect_form_key_field_lists_default_and_keys()
