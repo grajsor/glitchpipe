@@ -144,11 +144,23 @@
                 </DockPanel>
                 <DockPanel Style="{StaticResource FormRow}">
                     <TextBlock Text="wake program" Style="{StaticResource FormLabel}" />
-                    <TextBox x:Name="WakeProgramField"
-                             Width="{StaticResource FormValueWidth}"
-                             ToolTip="a program that wakes a host (gowake); it gets -mac, -check-host, -check-port and -skip-check. Empty sends the packet on this network"
-                             automation:AutomationProperties.Name="Wake program"
-                             automation:AutomationProperties.AutomationId="WakeProgramField" />
+                    <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="WakeProgramField"
+                                 ToolTip="a program that wakes a host (gowake); it gets -mac, -check-host, -check-port and -skip-check. Empty sends the packet on this network"
+                                 automation:AutomationProperties.Name="Wake program"
+                                 automation:AutomationProperties.AutomationId="WakeProgramField" />
+                        <Button Grid.Column="1"
+                                Content="Browse…"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Click="BrowseWakeProgram_Click"
+                                automation:AutomationProperties.Name="Browse for the wake program"
+                                automation:AutomationProperties.AutomationId="BrowseWakeProgramButton" />
+                    </Grid>
                 </DockPanel>
 
                 <!-- PLAN.md 6: copy and paste, as SecureCRT. -->

@@ -858,7 +858,7 @@ wait (5–600 s, 60 when empty). Connecting a direct session (no jump host, no
 proxy) whose port does not answer wakes the host: the tab shows
 `waking <host>…`, sends the magic packet, then shows
 `waking <host> · waiting up to <n> s` while it waits for the port. With a wake
-program set in Settings it runs that program (it gets `-mac`,
+program set in Settings (typed, or picked with **Browse…**) it runs that program (it gets `-mac`,
 `-check-host`, `-check-port` and `-skip-check`); without one the packet goes
 out on this network as a broadcast. When the port answers the tab connects as
 usual; when it does not, the tab ends
