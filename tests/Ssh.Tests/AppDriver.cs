@@ -258,15 +258,20 @@ internal sealed class AppDriver : IAsyncDisposable
             await WaitAsync(
                 () =>
                 {
+                    // The window's own handle first: the handle exists before UI
+                    // Automation lists the window under the desktop, so a launch
+                    // need not wait for the next 250 ms poll.
+                    process.Refresh();
+                    IntPtr handle = process.MainWindowHandle;
+                    if (handle != IntPtr.Zero && AutomationElement.FromHandle(handle) is { } byHandle && IsAppWindow(byHandle, strip))
+                    {
+                        window = byHandle;
+                        return true;
+                    }
+
                     foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, mine))
                     {
-                        // Early in startup UI Automation can list a pane inside
-                        // the window (the tab strip's scroller, no window handle
-                        // of its own) as a top-level element; only a real
-                        // window will do.
-                        if (top.Current.ControlType == ControlType.Window &&
-                            top.Current.NativeWindowHandle != 0 &&
-                            top.FindFirst(TreeScope.Descendants, strip) is not null)
+                        if (IsAppWindow(top, strip))
                         {
                             window = top;
                             return true;
@@ -315,6 +320,17 @@ internal sealed class AppDriver : IAsyncDisposable
         Elapsed();
         return driver;
     }
+
+    /// <summary>
+    /// True when the element is the app's real window: a window with a handle
+    /// and a tab strip. Early in startup UI Automation can list a pane inside
+    /// the window (the tab strip's scroller, no window handle of its own) as a
+    /// top-level element; only a real window will do.
+    /// </summary>
+    private static bool IsAppWindow(AutomationElement element, PropertyCondition strip) =>
+        element.Current.ControlType == ControlType.Window &&
+        element.Current.NativeWindowHandle != 0 &&
+        element.FindFirst(TreeScope.Descendants, strip) is not null;
 
     /// <summary>One of the traces beside the key trace: same path, its own suffix.</summary>
     private static string TracePathFor(string keyTracePath, string suffix) =>
