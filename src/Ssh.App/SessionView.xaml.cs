@@ -3105,6 +3105,27 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             SetConnecting(false);
             StopBusy();
             _rdpPendingSave = null;
+
+            // A changed key ends the tab the way every other failed connect
+            // does — failed pill, the reason on the status line, Reconnect and
+            // Edit Session — and then asks; a Reconnect asks again from
+            // RetryAsync, once its own ending has run (PLAN.md 2.1). It never
+            // leaves the form in the tab. An RDP tab's jump host never reaches
+            // this path: it keeps its hard failure.
+            if (ex.ChangedHostKey is { } changed)
+            {
+                _askedField = null;
+                _retryFailure = ex;
+                HideForm();
+                if (!retrying)
+                {
+                    EndWithoutDialog(ex.Message);
+                    AskReplaceChangedHostKey(changed);
+                }
+
+                return false;
+            }
+
             if (retrying)
             {
                 _retryFailure = ex;
@@ -3127,25 +3148,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 // host's refused login. A question that timed out keeps its own
                 // message on the status line.
                 ShowEnded("login failed", "failed", BadBrush);
-                return false;
-            }
-
-            // A changed key is a question, not a dead end (PLAN.md 2.1). The
-            // form's dialog disables the window the question card lives in, so
-            // it closes and the tab shows the failure on its own screen; the
-            // question is then the only thing waiting for an answer. An RDP
-            // tab's jump host never reaches this path: it keeps its hard failure.
-            if (ex.ChangedHostKey is { } changed)
-            {
-                _askedField = null;
-                HideForm();
-                TerminalCard.Visibility = Visibility.Collapsed;
-                RdpCard.Visibility = Visibility.Collapsed;
-                ConnectScreen.Visibility = Visibility.Visible;
-                SetBadge("failed", BadBrush);
-                ShowMessage(ex.Message, "Bad");
-                SetStatus("not connected", DimBrush);
-                AskReplaceChangedHostKey(changed);
                 return false;
             }
 
@@ -6461,12 +6463,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         string why = _retryFailure?.Message ?? StatusText.Text;
-        if (_retryFailure is { Retryable: false })
+        if (_retryFailure is { Retryable: false } refusedRetry)
         {
             // Refused (auth, host key): another try would only fail again.
             StopReconnect();
             _bridge.Show($"[reconnect refused: {why}]\r\n");
             ShowEnded(why, "failed", BadBrush);
+            if (refusedRetry.ChangedHostKey is { } changedKey)
+            {
+                // A Reconnect asks again, after the ending has taken its focus.
+                AskReplaceChangedHostKey(changedKey);
+            }
+
             return;
         }
 

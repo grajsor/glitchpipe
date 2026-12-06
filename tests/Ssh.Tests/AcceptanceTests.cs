@@ -527,13 +527,25 @@ public sealed partial class AcceptanceTests
         Random.Shared.NextBytes(other);
         File.WriteAllText(app.KnownHostsPath, $"[{FixtureHost.Address}]:2222 ssh-ed25519 {Convert.ToBase64String(other)}\n");
 
-        _ = await app.ConnectAsync(Modern, password: Password, expectConnected: false);
-        StringAssert.StartsWith(app.Text("MessageLine"), $"host key changed for [{FixtureHost.Address}]:2222 — server sent ED25519 SHA256:");
-        StringAssert.Contains(app.Text("MessageLine"), ", stored SHA256:");
+        app.SetValue("TargetField", Modern);
+        app.SelectAuth("password");
+        app.SetValue("PasswordField", Password);
+        app.Invoke("ConnectButton");
         string question = await app.WaitConfirmAsync("the replace question");
+        Assert.IsNull(app.Find("ConnectDialog"), "the form closed");
+        Assert.IsFalse(app.IsShown("TargetField"), "no form inline in the tab");
+        StringAssert.StartsWith(app.Text("StatusLine"), $"host key changed for [{FixtureHost.Address}]:2222 — server sent ED25519 SHA256:");
+        StringAssert.Contains(app.Text("StatusLine"), ", stored SHA256:");
+        StringAssert.EndsWith(AppDriver.PillText(app.Pills()[0]), "failed");
         StringAssert.Contains(question, $"the host key of [{FixtureHost.Address}]:2222 changed · stored SHA256:");
         StringAssert.EndsWith(question, "· replace the stored key?");
         await app.WaitFocusAsync("ConfirmCancelButton", "Cancel is the default");
+        app.ConfirmCancel();
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect") && app.IsShown("StatusEditSession"), Short, "Cancel leaves an ended tab");
+        Assert.IsFalse(app.IsShown("TargetField"), "still no form inline");
+        app.Invoke("StatusReconnect");
+        question = await app.WaitConfirmAsync("the question again after Reconnect");
+        StringAssert.EndsWith(question, "· replace the stored key?");
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Replace connects again");
         string[] lines = File.ReadAllLines(app.KnownHostsPath);
