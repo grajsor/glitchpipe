@@ -3945,10 +3945,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
-    /// Writes the RDP password the dialog offered once the server confirms the
-    /// logon, then forgets it either way (PLAN.md 3.13).
-    /// </summary>
-    /// <summary>
     /// Saves the RDP password the login page was told to keep; the reason when it
     /// could not be saved, null when it was or there was nothing to save (V20).
     /// </summary>

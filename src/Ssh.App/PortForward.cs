@@ -59,7 +59,6 @@ public sealed record PortForward(ForwardKind Kind, string BindHost, int BindPort
                 : $"{bind} on {server}{exposure} → {target}, reached from here";
     }
 
-    /// <summary>True for 127.0.0.0/8, ::1 and localhost; everything else is exposed.</summary>
     /// <summary>
     /// The URL a browser opens for this forward (V22): this machine's localhost
     /// for the loopback and the wildcard binds, otherwise the bind address itself,
@@ -77,6 +76,7 @@ public sealed record PortForward(ForwardKind Kind, string BindHost, int BindPort
         }
     }
 
+    /// <summary>True for 127.0.0.0/8, ::1 and localhost; everything else is exposed.</summary>
     public static bool IsLoopback(string bindHost)
     {
         ArgumentNullException.ThrowIfNull(bindHost);

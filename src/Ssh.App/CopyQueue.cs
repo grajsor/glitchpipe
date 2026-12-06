@@ -1055,11 +1055,6 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     }
 
     /// <summary>
-    /// Writes into the file that is there, so its owner and permissions stay
-    /// (PLAN.md 7.1). A stop or a failure leaves it incomplete, and the report
-    /// says so.
-    /// </summary>
-    /// <summary>
     /// Replaces the file that is there (V6). The new bytes go to the part file,
     /// which takes the old file's permissions (and its owner and group where the
     /// server allows), and a posix rename puts it in place in one step, so a
@@ -1189,6 +1184,12 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         return (short)mode;
     }
 
+    /// <summary>
+    /// The in-place path: writes into the file that is there, so its owner and
+    /// permissions stay (PLAN.md 7.1), for a link, a folder that cannot take the
+    /// part file, an owner the part cannot be given, or a rename the server
+    /// refuses. A stop or a failure leaves it incomplete, and the report says so.
+    /// </summary>
     private async Task UploadIntoExistingAsync(string localPath, string destination, FileEntry entry, FileWork work)
     {
         IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, string.Empty, entry.Size, work);
