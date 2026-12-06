@@ -361,31 +361,53 @@ public sealed class KnownHosts
 
         string lookup = LookupName(host, port);
         string? wantedType = keyType is null ? null : NormalizeKeyType(keyType);
-        var kept = new List<string>();
+        // The file as text with a BOM kept as its character: only the lines this
+        // removes change, every other byte goes back as it came (PLAN.md 2.1).
+        string text = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetString(File.ReadAllBytes(fullPath));
+        var kept = new StringBuilder();
         int removed = 0;
-        foreach (string rawLine in File.ReadAllLines(fullPath))
+        for (int start = 0; start < text.Length;)
         {
-            if (!TryRemoveFromLine(rawLine, lookup, wantedType, out string? rewritten))
+            int newline = text.IndexOf('\n', start);
+            int end = newline < 0 ? text.Length : newline + 1;
+            string line = text[start..end];
+            string ending = EndingOf(line);
+            string content = line[..^ending.Length];
+            if (!TryRemoveFromLine(content, lookup, wantedType, out string? rewritten))
             {
-                kept.Add(rawLine);
-                continue;
+                kept.Append(line);
+            }
+            else
+            {
+                removed++;
+                if (rewritten is not null)
+                {
+                    // A rewritten first line keeps the file's BOM character.
+                    if (start == 0 && text[0] == '\uFEFF')
+                    {
+                        kept.Append('\uFEFF');
+                    }
+
+                    kept.Append(rewritten).Append(ending);
+                }
             }
 
-            removed++;
-            if (rewritten is not null)
-            {
-                kept.Add(rewritten);
-            }
+            start = end;
         }
 
         if (removed > 0)
         {
-            string text = kept.Count == 0 ? string.Empty : string.Join("\n", kept) + "\n";
-            SafeFile.WriteAllText(fullPath, text);
+            SafeFile.WriteAllText(fullPath, kept.ToString());
         }
 
         return removed;
     }
+
+    /// <summary>A line's own ending: <c>\r\n</c>, <c>\n</c>, or nothing for a last line.</summary>
+    private static string EndingOf(string line) =>
+        line.EndsWith("\r\n", StringComparison.Ordinal) ? "\r\n"
+        : line.EndsWith('\n') ? "\n"
+        : string.Empty;
 
     /// <summary>
     /// One line against the host: its own names are taken out of the host list,

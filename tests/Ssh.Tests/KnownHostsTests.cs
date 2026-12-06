@@ -91,6 +91,13 @@ public sealed class KnownHostsTests
         writer.Replace("new.example", 22, "ssh-rsa", blob);
         Assert.AreEqual(KnownHostsState.Known, reader.Check("new.example", 22, "ssh-rsa", blob).State, "the replaced key is known");
         Assert.AreEqual(KnownHostsState.Known, reader.Check("keep.example", 22, "ssh-rsa", other).State, "and the other host's still is");
+
+        File.WriteAllText(path, "\uFEFF# crlf\r\nold.example ssh-ed25519 " + Convert.ToBase64String(blob) + "\r\nstay.example ssh-rsa " + Convert.ToBase64String(other));
+        Assert.AreEqual(1, writer.Remove("old.example", 22), "the CRLF line goes");
+        using (var keeping = new StreamReader(path, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: false))
+        {
+            Assert.AreEqual("\uFEFF# crlf\r\nstay.example ssh-rsa " + Convert.ToBase64String(other), keeping.ReadToEnd(), "the other lines keep their bytes: the BOM, CRLF, no final newline");
+        }
     }
 
     [TestMethod]
