@@ -38,7 +38,18 @@ public sealed record ExistingFile(string Name, string Folder, long SizeThere, Da
 public sealed record CopyItem(CopyDirection Direction, string FromFolder, FileEntry Entry, string ToFolder,
     string? ToName = null, bool Overwrite = false, FileWork Work = FileWork.Copy, bool Ask = false);
 
-public sealed record CopyProgress(string Name, string ToFolder, long Done, long Total, double BytesPerSecond, FileWork Work = FileWork.Copy);
+public sealed record CopyProgress(
+    string Name,
+    string ToFolder,
+    long Done,
+    long Total,
+    double BytesPerSecond,
+    FileWork Work = FileWork.Copy,
+    int FileNumber = 1,
+    int? FileCount = null,
+    long BatchDone = 0,
+    long? BatchTotal = null,
+    double BatchBytesPerSecond = 0);
 
 public sealed record CopyProblem(string Name, string Reason);
 
@@ -114,6 +125,13 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     /// <summary>Asks before a file that is there is replaced; null skips it as before.</summary>
     public Func<ExistingFile, CancellationToken, Task<ExistingAnswer>>? AskExisting { get; set; }
 
+    /// <summary>
+    /// Each request the queue makes on its copy channel: lstat, delete, an upload
+    /// (one, however many packets), set time, rename, create folder, chmod, chown.
+    /// A test seam (<c>LiveTests.Files.A_typed_copy_replaces</c> counts a new file's).
+    /// </summary>
+    public int ServerRequests { get; private set; }
+
     private readonly object _gate = new();
     private readonly Queue<Batch> _queue = new();
     private readonly SemaphoreSlim _confirmedSignal = new(0);
@@ -122,6 +140,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     private bool _running;
     private volatile bool _stopped;
     private SftpClient? _copy;
+    private Batch? _batch;
     private long _confirmed;
     private DateTime _lastReport;
     private Stopwatch _fileWatch = Stopwatch.StartNew();
@@ -300,6 +319,10 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
         try
         {
+            bool allFiles = batch.Items.All(item => item.Entry.Kind == FileKind.File);
+            batch.FileCount = allFiles ? batch.Items.Count : 0;
+            batch.FileTotal = allFiles ? batch.Items.Sum(item => item.Entry.Size) : 0;
+            _batch = batch;
             foreach (CopyItem item in batch.Items)
             {
                 if (_stopped)
@@ -325,6 +348,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
         finally
         {
+            _batch = null;
             lock (_gate)
             {
                 if (ReferenceEquals(_asking, asking))
@@ -352,6 +376,14 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         Justification = "Every exception is one file's failure; the rest of its folder goes on (PLAN.md 7.1).")]
     private async Task<bool> CopyEntryAsync(CopyItem item, Batch batch, CancellationToken askToken)
     {
+        // Every file of the batch, at any depth, counts once, whatever its outcome;
+        // the progress line's "file N" and "so far" come from here (PLAN.md 7.1).
+        bool file = item.Work != FileWork.Delete && item.Entry.Kind != FileKind.Folder;
+        if (file)
+        {
+            batch.FileNumber++;
+        }
+
         try
         {
             if (item.Direction == CopyDirection.ToServer && FileNames.WindowsProblem(item.Entry.Name) is { } problem)
@@ -388,6 +420,13 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             batch.Failed.Add(new CopyProblem(item.Entry.Name, OneLine(ex.Message)));
             DropChannel();
             return !IsGone(ex);
+        }
+        finally
+        {
+            if (file)
+            {
+                batch.DoneBefore += item.Entry.Size;
+            }
         }
     }
 
@@ -943,7 +982,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             }
 
             (long Size, DateTime Changed)? beforeUpload = work == FileWork.Move ? LocalSource(localPath) : null;
-            if (!await ReplaceExistingAsync(localPath, destination, entry, work, found).ConfigureAwait(false))
+            if (!await ReplaceExistingAsync(localPath, destination, toFolder, entry, work, found).ConfigureAwait(false))
             {
                 return; // stopped before the rename: the old file is whole
             }
@@ -963,11 +1002,12 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
         (long Size, DateTime Changed)? before = work == FileWork.Move ? LocalSource(localPath) : null;
         string part = destination + ".shh-part";
-        await DeleteRemoteFileAsync(part).ConfigureAwait(false);
         IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, toFolder, entry.Size, work);
         try
         {
-            await UploadAsync(localPath, part, canOverride: false, progress).ConfigureAwait(false);
+            // Created new: a stale part (a planted link included) is deleted and the
+            // upload made once more, and a link's target is never written.
+            await UploadNewFileAsync(localPath, part, progress).ConfigureAwait(false);
         }
         catch
         {
@@ -983,14 +1023,28 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         try
         {
             Channel().SetLastWriteTimeUtc(part, entry.Changed);
-            if (await RemoteAttributesAsync(destination).ConfigureAwait(false) is not null)
+            try
             {
-                await DeleteRemoteFileAsync(part).ConfigureAwait(false);
-                batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
-                return;
+                // The plain rename refuses a destination that is there, so it is
+                // the check; one lstat then says whether that is why it failed.
+                Channel().RenameFile(part, destination);
+            }
+            catch (SftpPermissionDeniedException)
+            {
+                throw; // the item's reason, as before
+            }
+            catch (SshException)
+            {
+                if (await RemoteAttributesAsync(destination).ConfigureAwait(false) is not null)
+                {
+                    await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+                    batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
+                    return;
+                }
+
+                throw;
             }
 
-            Channel().RenameFile(part, destination);
             batch.Written.Add(destination);
             if (work == FileWork.Move && await MoveLocalSourceAsync(localPath, entry, before, destination, batch).ConfigureAwait(false))
             {
@@ -1063,7 +1117,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     /// place instead, as before.
     /// </summary>
     /// <returns><see langword="false"/> when the copy was stopped before the rename.</returns>
-    private async Task<bool> ReplaceExistingAsync(string localPath, string destination, FileEntry entry, FileWork work, SftpFileAttributes found)
+    private async Task<bool> ReplaceExistingAsync(string localPath, string destination, string toFolder, FileEntry entry, FileWork work, SftpFileAttributes found)
     {
         // The destination must be writable at all before anything is sent:
         // opening it without truncating changes nothing, and a refusal (a 444
@@ -1075,7 +1129,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         if (found.IsSymbolicLink)
         {
             // A link keeps its identity as the path it is: write through it.
-            await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
+            await UploadIntoExistingAsync(localPath, destination, toFolder, entry, work).ConfigureAwait(false);
             return true;
         }
 
@@ -1093,7 +1147,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
         catch (SftpPermissionDeniedException)
         {
-            await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
+            await UploadIntoExistingAsync(localPath, destination, toFolder, entry, work).ConfigureAwait(false);
             return true;
         }
 
@@ -1102,11 +1156,11 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             if (!await AdoptIdentityAsync(part, found).ConfigureAwait(false))
             {
                 await DeleteRemoteFileAsync(part).ConfigureAwait(false);
-                await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
+                await UploadIntoExistingAsync(localPath, destination, toFolder, entry, work).ConfigureAwait(false);
                 return true;
             }
 
-            IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, string.Empty, entry.Size, work);
+            IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, toFolder, entry.Size, work);
             try
             {
                 await UploadAsync(localPath, part, canOverride: true, progress).ConfigureAwait(false);
@@ -1138,7 +1192,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                 // the rename here: the old file is written in place and keeps its
                 // own identity.
                 await DeleteRemoteFileAsync(part).ConfigureAwait(false);
-                await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
+                await UploadIntoExistingAsync(localPath, destination, toFolder, entry, work).ConfigureAwait(false);
             }
 
             return true;
@@ -1190,9 +1244,9 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     /// part file, an owner the part cannot be given, or a rename the server
     /// refuses. A stop or a failure leaves it incomplete, and the report says so.
     /// </summary>
-    private async Task UploadIntoExistingAsync(string localPath, string destination, FileEntry entry, FileWork work)
+    private async Task UploadIntoExistingAsync(string localPath, string destination, string toFolder, FileEntry entry, FileWork work)
     {
-        IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, string.Empty, entry.Size, work);
+        IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, toFolder, entry.Size, work);
         await UploadAsync(localPath, destination, canOverride: true, progress).ConfigureAwait(false);
 
         if (_stopped)
@@ -1206,21 +1260,42 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     private async Task UploadAsync(string localPath, string destination, bool canOverride, IProgress<UploadFileProgressReport> progress)
     {
         using var source = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var paced = new PacedStream(
-            source,
-            () => _pace.Limit,
-            () => Interlocked.Read(ref _confirmed),
-            () => _stopped,
-            _confirmedSignal);
+        var paced = Paced(source);
         try
         {
-            await Channel().UploadFileAsync(paced, destination, canOverride, progress, CancellationToken.None).ConfigureAwait(false);
+            await UploadPacedAsync(paced, destination, canOverride, progress).ConfigureAwait(false);
         }
         catch (Exception ex) when (canOverride && paced.WasRead)
         {
             throw new IncompleteCopyException(ex);
         }
     }
+
+    /// <summary>
+    /// A new file's part is created new, so an existing name — a planted link
+    /// included — fails before a byte of the source is read. The part is then
+    /// removed by its own name (never a link's target) and the upload made once more.
+    /// </summary>
+    private async Task UploadNewFileAsync(string localPath, string part, IProgress<UploadFileProgressReport> progress)
+    {
+        using var source = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var paced = Paced(source);
+        try
+        {
+            await UploadPacedAsync(paced, part, canOverride: false, progress).ConfigureAwait(false);
+        }
+        catch (Exception) when (!paced.WasRead)
+        {
+            await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+            await UploadPacedAsync(paced, part, canOverride: false, progress).ConfigureAwait(false);
+        }
+    }
+
+    private PacedStream Paced(Stream source) =>
+        new(source, () => _pace.Limit, () => Interlocked.Read(ref _confirmed), () => _stopped, _confirmedSignal);
+
+    private Task UploadPacedAsync(PacedStream paced, string destination, bool canOverride, IProgress<UploadFileProgressReport> progress) =>
+        Channel().UploadFileAsync(paced, destination, canOverride, progress, CancellationToken.None);
 
     private ConfirmingProgress ProgressFor(string name, string toFolder, long total, FileWork work)
     {
@@ -1241,7 +1316,11 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         });
     }
 
-    private SftpClient Channel() => _copy ??= server.OpenCopyChannel();
+    private SftpClient Channel()
+    {
+        ServerRequests++;
+        return _copy ??= server.OpenCopyChannel();
+    }
 
     private async Task PingAsync()
     {
@@ -1345,7 +1424,24 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
         _lastReport = now;
         double seconds = _fileWatch.Elapsed.TotalSeconds;
-        var progress = new CopyProgress(name, toFolder, done, total, seconds > 0 ? done / seconds : 0, work);
+        Batch? batch = _batch;
+        int fileNumber = batch?.FileNumber ?? 1;
+        int? fileCount = batch is { FileCount: > 0 } ? batch.FileCount : null;
+        long batchDone = (batch?.DoneBefore ?? 0) + done;
+        long? batchTotal = batch is { FileCount: > 0 } ? batch.FileTotal : null;
+        double batchSeconds = batch?.BatchWatch.Elapsed.TotalSeconds ?? 0;
+        var progress = new CopyProgress(
+            name,
+            toFolder,
+            done,
+            total,
+            seconds > 0 ? done / seconds : 0,
+            work,
+            fileNumber,
+            fileCount,
+            batchDone,
+            batchTotal,
+            batchSeconds > 0 ? batchDone / batchSeconds : 0);
         if (_caller is { } caller)
         {
             caller.Post(_ => Progressed?.Invoke(progress), null);
@@ -1382,6 +1478,21 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         public bool SkipAll { get; set; }
 
         public bool Stopped { get; set; }
+
+        /// <summary>The file being copied, 1-based, files only (PLAN.md 7.1).</summary>
+        public int FileNumber { get; set; }
+
+        /// <summary>The batch's file count when every item is a file; 0 when a folder is in it.</summary>
+        public int FileCount { get; set; }
+
+        /// <summary>The files' total size when <see cref="FileCount"/> is known.</summary>
+        public long FileTotal { get; set; }
+
+        /// <summary>The bytes of this batch's files finished before the current one.</summary>
+        public long DoneBefore { get; set; }
+
+        /// <summary>The batch's clock, for the progress line's speed and time left.</summary>
+        public Stopwatch BatchWatch { get; } = Stopwatch.StartNew();
 
         public List<CopyProblem> Skipped { get; } = [];
 

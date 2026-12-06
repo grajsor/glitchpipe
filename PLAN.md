@@ -1684,11 +1684,17 @@ The status is `connected · <host>`, then ` · N selected, <size>`.
 pane's folder, one file at a time, in the background; the progress row shows
 `<name> → <folder> · 61 % · 11 MB/s · 4 s left` with a × (Escape in a list also
 stops it), and when done `CopyReport.Summary`, with every skipped and failed
-name in its tooltip. A new file is `<name>.shh-part` until it is whole, then
+name in its tooltip. A batch of files counts the whole batch:
+`<name> → <folder> · file 12 of 340 · 1.2 of 4 GB · 3 min left`; when the
+batch has a folder in it the total is not known up front, so it says
+`<name> → <folder> · file 12 · 1.2 GB so far · 11.0 MB/s` instead of inventing
+one. A one-file copy keeps the line above. A new file is `<name>.shh-part` until it is whole, then
 renamed into place; a replaced server file is written to the part file too,
 with the old file's permissions (and owner and group, where the server allows),
 and renamed over the old one, so a failed or stopped copy leaves the old file
-whole. A link, a folder that cannot take the part file, an owner the server will not
+whole. A new file costs four requests (a check, the upload, its time, the
+rename); the rename itself refuses a name that appeared meanwhile; a stale part
+file is deleted and the upload made once more. A link, a folder that cannot take the part file, an owner the server will not
 set, or a rename the server refuses is written in place instead (decided
 before the upload, except the rename), and a failure there says `incomplete on
 the server`; an existing file asks first (F5, F6 and drags;
@@ -1733,7 +1739,8 @@ rules, a name Windows cannot hold is skipped, a folder that cannot be read is
 skipped with its contents, and a skipped folder takes its contents with it.
 While Explorer reads, the tab says `copying` and closing it asks
 `stop the copy and close <title>?`; a drag that skipped names shows them in the
-progress row when it ends. A lost connection gives Explorer an error, never a
+progress row when it ends. While it lists a dragged server folder for Explorer,
+the progress row says `reading <folder>…`. A lost connection gives Explorer an error, never a
 short file that looks whole.
 
 **A lost connection:** a 500 ms check says `connection lost · waiting for

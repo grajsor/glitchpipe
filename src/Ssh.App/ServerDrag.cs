@@ -83,6 +83,28 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
     /// <summary>Once, on any thread, when Explorer is done (or the drag is stopped).</summary>
     public event Action? Ended;
 
+    /// <summary>
+    /// The server folder the walk is listing now, or null when it is done (also
+    /// when it failed); raised on the walking thread, at most five times a
+    /// second, the first folder always (PLAN.md 7.1).
+    /// </summary>
+    public event Action<string?>? Listing;
+
+    private long _lastListing;
+
+    private void RaiseListing(string folder)
+    {
+        long now = Environment.TickCount64;
+        long last = Interlocked.Read(ref _lastListing);
+        if (last != 0 && now - last < 200)
+        {
+            return;
+        }
+
+        Interlocked.Exchange(ref _lastListing, now);
+        Listing?.Invoke(folder);
+    }
+
     /// <summary>DoDragDrop has returned: ends the drag unless Explorer is reading.</summary>
     public void Returned()
     {
@@ -308,13 +330,21 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
         var seen = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         // On the pool: a caller with a synchronization context (a test, or any
         // COM client that has one) must not deadlock on the awaits.
-        Task.Run(async () =>
+        try
         {
-            foreach (FileEntry entry in _entries)
+            Task.Run(async () =>
             {
-                await AddAsync(entry, string.Empty, _folder, items, seen).ConfigureAwait(false);
-            }
-        }).GetAwaiter().GetResult();
+                foreach (FileEntry entry in _entries)
+                {
+                    await AddAsync(entry, string.Empty, _folder, items, seen).ConfigureAwait(false);
+                }
+            }).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            Listing?.Invoke(null);
+        }
+
         return items;
     }
 
@@ -369,6 +399,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
             case FileKind.Folder:
                 string childFolder = relativeFolder.Length == 0 ? entry.Name : relativeFolder + "\\" + entry.Name;
                 string childPath = _files.Join(folderPath, entry.Name);
+                RaiseListing(childPath);
                 IReadOnlyList<FileEntry> children;
                 try
                 {

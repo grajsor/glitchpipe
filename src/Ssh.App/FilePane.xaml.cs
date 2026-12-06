@@ -81,6 +81,9 @@ public partial class FilePane : UserControl
     /// <summary>Explorer is reading a drag from the server's pane; the tab counts it as copying.</summary>
     public event Action<ServerDrag>? DraggedOut;
 
+    /// <summary>The folder a drag out is listing now, or null when its walk is done (PLAN.md 7.1).</summary>
+    public event Action<string?>? DragListing;
+
     public void Init(IFileSide side, bool local, string automationPrefix)
     {
         Side = side;
@@ -454,6 +457,7 @@ public partial class FilePane : UserControl
                     proxy = MarshalData(() =>
                     {
                         server = new ServerDrag(files, _dragFolder, [.. _dragSelected.Select(row => row.Entry)]);
+                        server.Listing += folder => Dispatcher.BeginInvoke(() => DragListing?.Invoke(folder));
                         return server;
                     });
                     int hr = OleDrag.Run(proxy, () =>

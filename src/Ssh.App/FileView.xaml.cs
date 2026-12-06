@@ -23,6 +23,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private CopyQueue? _queue;
     private RemoteFiles? _queueFiles;
     private bool _copying;
+    private bool _readingRow;
     private readonly List<ServerDrag> _drags = [];
     private FileWork _work = FileWork.Copy;
     private int _asks;
@@ -66,6 +67,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RemotePane.Activated += OnPaneActivated;
         LocalPane.DraggedOut += OnDraggedOut;
         RemotePane.DraggedOut += OnDraggedOut;
+        LocalPane.DragListing += OnDragListing;
+        RemotePane.DragListing += OnDragListing;
         LocalPane.KeyRequested += RunKey;
         RemotePane.KeyRequested += RunKey;
         RemotePane.FolderChanged += UpdatePrompt;
@@ -566,17 +569,36 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        string percent = progress.Total > 0
-            ? $"{(progress.Done * 100 / progress.Total).ToString(System.Globalization.CultureInfo.InvariantCulture)} %"
-            : string.Empty;
-        double megabytes = progress.BytesPerSecond / (1024 * 1024);
-        string speed = megabytes >= 1
-            ? $"{megabytes.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} MB/s"
-            : $"{(progress.BytesPerSecond / 1024).ToString("0", System.Globalization.CultureInfo.InvariantCulture)} KB/s";
-        string left = progress.BytesPerSecond > 0 && progress.Total > progress.Done
-            ? FileText.TimeLeft(TimeSpan.FromSeconds((progress.Total - progress.Done) / progress.BytesPerSecond))
-            : string.Empty;
-        ProgressText.Text = $"{progress.Name} → {progress.ToFolder} · {percent} · {speed} · {left}".TrimEnd(' ', '·');
+        ProgressText.Text = FileText.CopyLine(progress);
+    }
+
+    /// <summary>The drag's walk says which server folder it is listing, or that it is done.</summary>
+    private void OnDragListing(string? folder)
+    {
+        if (_copying)
+        {
+            return;
+        }
+
+        if (folder is null)
+        {
+            // The walk is over: the reading line goes even though Explorer may
+            // still be reading (the drag is in _drags then).
+            if (_readingRow)
+            {
+                _readingRow = false;
+                ProgressRow.Visibility = Visibility.Collapsed;
+                ProgressText.Text = string.Empty;
+                ProgressText.ToolTip = null;
+            }
+
+            return;
+        }
+
+        _readingRow = true;
+        ProgressRow.Visibility = Visibility.Visible;
+        StopButton.Visibility = Visibility.Collapsed;
+        ProgressText.Text = $"reading {FileWords.Visible(folder)}…";
     }
 
     /// <summary>Explorer started reading a drag: the tab counts as copying until it ends.</summary>

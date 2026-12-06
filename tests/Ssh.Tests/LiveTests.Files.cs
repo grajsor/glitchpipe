@@ -203,21 +203,48 @@ public sealed partial class LiveTests
                 await using (files)
                 {
                     var toServer = new CopyQueue(new LocalFiles(), files);
+                    var upReports = new List<CopyProgress>();
+                    toServer.Progressed += p =>
+                    {
+                        lock (upReports)
+                        {
+                            upReports.Add(p);
+                        }
+                    };
                     CopyReport there = await RunCopyAsync(
                         toServer,
                         [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("source", FileKind.Folder, 0, changed, false), remote)],
                         TimeSpan.FromSeconds(60));
                     Assert.AreEqual(3, there.Copied, there.Summary);
                     Assert.AreEqual(0, there.Failed.Count, there.Summary);
+                    lock (upReports)
+                    {
+                        Assert.IsTrue(upReports.All(p => p.FileNumber >= 1 && p.FileCount is null), $"a folder batch counts its files: {string.Join(", ", upReports.Select(p => p.FileNumber))}");
+                        Assert.AreEqual(3 * 1024 * 1024 + 4L, upReports.Max(p => p.BatchDone), "the batch's bytes, the nested file's included");
+                    }
+
                     Assert.AreEqual(string.Empty, RemoteRun($"find '{remote}/source' -name '*.shh-part'"), "no part on the server");
 
                     var toHere = new CopyQueue(new LocalFiles(), files);
+                    var downReports = new List<CopyProgress>();
+                    toHere.Progressed += p =>
+                    {
+                        lock (downReports)
+                        {
+                            downReports.Add(p);
+                        }
+                    };
                     CopyReport here = await RunCopyAsync(
                         toHere,
                         [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("source", FileKind.Folder, 0, changed, false), backup)],
                         TimeSpan.FromSeconds(60));
                     Assert.AreEqual(3, here.Copied, here.Summary);
                     Assert.AreEqual(0, here.Failed.Count, here.Summary);
+                    lock (downReports)
+                    {
+                        Assert.IsTrue(downReports.All(p => p.FileNumber >= 1 && p.FileCount is null), $"a folder batch counts its files coming back: {string.Join(", ", downReports.Select(p => p.FileNumber))}");
+                        Assert.AreEqual(3 * 1024 * 1024 + 4L, downReports.Max(p => p.BatchDone), "the batch's bytes coming back, the nested file's included");
+                    }
 
                     Assert.AreEqual(Sha(Path.Combine(source, "big.bin")), Sha(Path.Combine(backup, "source", "big.bin")), "the bytes");
                     Assert.AreEqual(0, new FileInfo(Path.Combine(backup, "source", "empty.bin")).Length);
@@ -764,11 +791,45 @@ public sealed partial class LiveTests
                 await using (files)
                 {
                     var queue = new CopyQueue(new LocalFiles(), files);
-                    RemoteRun($"mkdir -p '{remote}' && printf old > '{remote}/up.txt' && chmod 640 '{remote}/up.txt'");
+                    RemoteRun($"mkdir -p '{remote}'");
+
+                    // A new small file: four requests (check, upload, time, rename), not six.
+                    File.WriteAllText(Path.Combine(local, "fresh.txt"), "f");
+                    int requests = queue.ServerRequests;
+                    CopyReport fresh = await queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, local, new FileEntry("fresh.txt", FileKind.File, 1, DateTime.UtcNow, false), remote)])
+                        .WaitAsync(TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, fresh.Copied, fresh.Summary);
+                    Assert.AreEqual("f", RemoteRun($"cat '{remote}/fresh.txt'").Trim(), "the new file is on the server");
+                    Assert.AreEqual(4, queue.ServerRequests - requests, "a new small file costs four requests");
+
+                    RemoteRun($"printf stale > '{remote}/again.txt.shh-part'");
+                    File.WriteAllText(Path.Combine(local, "again.txt"), "a");
+                    int beforeAgain = queue.ServerRequests;
+                    CopyReport again = await queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, local, new FileEntry("again.txt", FileKind.File, 1, DateTime.UtcNow, false), remote)])
+                        .WaitAsync(TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, again.Copied, again.Summary);
+                    Assert.AreEqual("a", RemoteRun($"cat '{remote}/again.txt'").Trim(), "a stale part is replaced");
+                    Assert.AreEqual(6, queue.ServerRequests - beforeAgain, "a stale part costs a delete and a second upload");
+
+                    RemoteRun($"printf old > '{remote}/up.txt' && chmod 640 '{remote}/up.txt'");
+                    var replaceReports = new List<CopyProgress>();
+                    queue.Progressed += p =>
+                    {
+                        lock (replaceReports)
+                        {
+                            replaceReports.Add(p);
+                        }
+                    };
                     CopyReport there = await queue.Add(
                         [new CopyItem(CopyDirection.ToServer, local, new FileEntry("up.txt", FileKind.File, 3, DateTime.UtcNow, false), remote, Overwrite: true)])
                         .WaitAsync(TimeSpan.FromSeconds(30));
                     Assert.AreEqual(1, there.Copied, there.Summary);
+                    lock (replaceReports)
+                    {
+                        Assert.IsTrue(replaceReports.Any(p => p.Name == "up.txt" && p.ToFolder == remote), $"a replaced file's line names its folder: {string.Join(", ", replaceReports.Select(p => $"{p.Name}→'{p.ToFolder}'"))}");
+                    }
                     Assert.AreEqual("new", RemoteRun($"cat '{remote}/up.txt'").Trim(), "the new bytes are on the server");
                     Assert.AreEqual("640", RemoteRun($"stat -c %a '{remote}/up.txt'").Trim(), "the server keeps the mode");
 
@@ -827,12 +888,32 @@ public sealed partial class LiveTests
                         asked.Add(existing);
                         return Task.FromResult(answers.Dequeue());
                     };
+                    var askedProgress = new List<CopyProgress>();
+                    void OnAskedProgress(CopyProgress progress)
+                    {
+                        lock (askedProgress)
+                        {
+                            askedProgress.Add(progress);
+                        }
+                    }
+
+                    queue.Progressed += OnAskedProgress;
                     CopyReport askedReport = await queue.Add(
                         [
                             new CopyItem(CopyDirection.ToServer, askLocal, new FileEntry("a.txt", FileKind.File, 1, DateTime.UtcNow, false), $"{remote}/ask", Ask: true),
                             new CopyItem(CopyDirection.ToServer, askLocal, new FileEntry("b.txt", FileKind.File, 1, DateTime.UtcNow, false), $"{remote}/ask", Ask: true),
                             new CopyItem(CopyDirection.ToServer, askLocal, new FileEntry("c.txt", FileKind.File, 1, DateTime.UtcNow, false), $"{remote}/ask", Ask: true),
                         ]).WaitAsync(TimeSpan.FromSeconds(30));
+                    queue.Progressed -= OnAskedProgress;
+                    CopyProgress lastAsked;
+                    lock (askedProgress)
+                    {
+                        lastAsked = askedProgress.Last();
+                    }
+
+                    Assert.AreEqual(3, lastAsked.FileCount, "three files in the batch");
+                    Assert.AreEqual(3, lastAsked.FileNumber, "the last one is the third");
+                    Assert.AreEqual(3L, lastAsked.BatchTotal, "their sizes");
                     Assert.AreEqual(2, asked.Count, "asked twice: Skip, then Overwrite All");
                     Assert.AreEqual("a.txt", asked[0].Name, "the first file asked about");
                     Assert.AreEqual($"{remote}/ask", asked[0].Folder, "its folder");
@@ -2002,6 +2083,14 @@ public sealed partial class LiveTests
                     FileEntry toFolder = listed.Single(entry => entry.Name == "to-folder");
                     FileEntry big = listed.Single(entry => entry.Name == "big.bin");
                     var drag = new ServerDrag(files, remote, [a, pack, toFile, toFolder, big]);
+                    var walked = new List<string?>();
+                    drag.Listing += folder =>
+                    {
+                        lock (walked)
+                        {
+                            walked.Add(folder);
+                        }
+                    };
                     int ended = 0;
                     drag.Ended += () => Interlocked.Increment(ref ended);
 
@@ -2021,6 +2110,12 @@ public sealed partial class LiveTests
                     drag.Dropped = true;
 
                     string[] expanded = DescriptorNames(drag);
+                    lock (walked)
+                    {
+                        Assert.IsTrue(walked.Contains($"{remote}/pack"), $"the walk said which folder it read: {string.Join(", ", walked)}");
+                        Assert.IsNull(walked[^1], "and when it was done");
+                    }
+
                     Assert.AreEqual(5, expanded.Length, string.Join(" | ", expanded));
                     Assert.AreEqual("a.txt", expanded[0], "the first file");
                     Assert.AreEqual("pack", expanded[1], "the folder");

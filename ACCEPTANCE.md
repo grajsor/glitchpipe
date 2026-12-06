@@ -31,7 +31,7 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,069 tests (836 unit and live, 218 acceptance, 15 Windows
+The whole suite is 1,070 tests (837 unit and live, 218 acceptance, 15 Windows
 RDP); `-Full` runs the 218 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -429,6 +429,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **A real host of yours,** key or password: the first connection asks
       with its fingerprint and appends one line; a host known under another
       key type is announced as such.
+- [ ] **A drag of a deep server folder to Explorer:** while it lists the tree the progress row says `reading …` until Explorer starts copying, and the line goes once the listing is done.
 - [ ] **Kerberos through Windows** on a domain-joined logon against a domain
       host: `kerberos` connects without typing; a short name the domain does
       not know says to use the full name; `klist` on Windows shows a
