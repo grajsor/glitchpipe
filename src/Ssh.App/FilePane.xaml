@@ -45,6 +45,7 @@
                       SizeChanged="List_SizeChanged">
                 <ListView.ContextMenu>
                     <ContextMenu x:Name="RowMenu" Opened="RowMenu_Opened">
+                        <MenuItem x:Name="RowMenuEdit" Header="Edit" InputGestureText="F4" Tag="F4" Click="RowMenu_Click" />
                         <MenuItem x:Name="RowMenuCopy" Header="Copy" InputGestureText="F5" Tag="F5" Click="RowMenu_Click" />
                         <MenuItem x:Name="RowMenuMove" Header="Move" InputGestureText="F6" Tag="F6" Click="RowMenu_Click" />
                         <MenuItem x:Name="RowMenuRename" Header="Rename" InputGestureText="F2" Tag="F2" Click="RowMenu_Click" />

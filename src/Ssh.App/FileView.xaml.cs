@@ -22,6 +22,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private FilePane _activePane;
     private CopyQueue? _queue;
     private RemoteFiles? _queueFiles;
+    private ServerEdits? _edits;
+    private RemoteFiles? _editsFiles;
+    private string? _editStatus;
     private bool _copying;
     private bool _readingRow;
     private readonly List<ServerDrag> _drags = [];
@@ -80,6 +83,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RemotePane.Failed += message => ShowStatus(message, "Bad");
         PreviewKeyDown += OnPreviewKeyDown;
         RenameButton.Click += (_, _) => RunKey(Key.F2);
+        EditButton.Click += (_, _) => RunKey(Key.F4);
         CopyButton.Click += (_, _) => RunKey(Key.F5);
         MoveButton.Click += (_, _) => RunKey(Key.F6);
         NewFolderButton.Click += (_, _) => RunKey(Key.F7);
@@ -88,6 +92,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         NameField.LostKeyboardFocus += NameField_LostKeyboardFocus;
         StopButton.Click += (_, _) => StopOrClear();
         _activePane = RemotePane;
+        EditorLauncher.Failed += OnEditorFailed;
         _watch.Tick += async (_, _) => await WatchAsync().ConfigureAwait(true);
         _watch.Start();
         Loaded += async (_, _) =>
@@ -272,6 +277,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         CopyQueue? queue = _queue;
         _queue = null;
         RemoteFiles files = _files;
+        _edits?.Dispose();
+        _edits = null;
+        EditorLauncher.Failed -= OnEditorFailed;
         _ = Task.Run(async () =>
         {
             if (queue is not null)
@@ -293,6 +301,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 _ = Task.Run(() => old.CloseAsync());
             }
 
+            // The edits upload through this queue: a replaced one takes a new owner with it.
+            _edits?.Dispose();
+            _edits = null;
             _queue = new CopyQueue(new LocalFiles(), _files)
             {
                 Owner = new WindowInteropHelper(Window.GetWindow(this)).Handle,
@@ -305,6 +316,99 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         return _queue;
     }
+
+    /// <summary>The edits of this tab's server, on its queue and its host name (PLAN.md 7.1).</summary>
+    private ServerEdits Edits()
+    {
+        CopyQueue queue = Queue();
+        if (_edits is null || !ReferenceEquals(_editsFiles, _files))
+        {
+            _edits?.Dispose();
+            _edits = new ServerEdits(_files, queue, _files.Name)
+            {
+                Ask = AskEditAsync,
+                Status = OnEditStatus,
+            };
+            _editsFiles = _files;
+        }
+
+        return _edits;
+    }
+
+    /// <summary>An edit's line: the tab's status belongs to it while it is open.</summary>
+    private void OnEditStatus(string text, string? brush)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(() => OnEditStatus(text, brush));
+            return;
+        }
+
+        _editStatus = text;
+        ShowStatus(text, brush ?? "Dim");
+    }
+
+    /// <summary>F4: a server file opens in the editor here from its copy; a file here opens where it is.</summary>
+    private void EditSelection()
+    {
+        FilePane pane = _activePane;
+        IReadOnlyList<FileEntry> selected = pane.Selected;
+        if (selected.Count != 1)
+        {
+            ShowStatus("select one file to edit", "Warn");
+            return;
+        }
+
+        if (pane.Side is RemoteFiles)
+        {
+            _ = Edits().OpenAsync(pane.Folder, selected[0]);
+            return;
+        }
+
+        if (selected[0].Kind is not FileKind.File)
+        {
+            ShowStatus("only a file can be edited", "Warn");
+            return;
+        }
+
+        EditorLauncher.Open(Path.Combine(pane.Folder, selected[0].Name));
+    }
+
+    /// <summary>The edit's two questions, in the tab's card: the action or Cancel.</summary>
+    private async Task<bool> AskEditAsync(string question)
+    {
+        if (!IsActive)
+        {
+            SetAsks(true);
+            try
+            {
+                await WaitActiveAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            finally
+            {
+                SetAsks(false);
+            }
+        }
+
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = new Question
+        {
+            Text = question,
+            Action = question.Contains(" is no longer on ", StringComparison.Ordinal) ? "Put" : "Replace",
+            Tab = this,
+            Source = QuestionSource.App,
+            OnYes = () => answer.TrySetResult(true),
+            OnCancel = () => answer.TrySetResult(false),
+        };
+        bool added = false;
+        await Dispatcher.InvokeAsync(() =>
+        {
+            added = (Window.GetWindow(this) as MainWindow)?.Ask(asked) ?? false;
+        });
+        return added && await answer.Task.ConfigureAwait(true);
+    }
+
+    private void OnEditorFailed(string reason) => ShowStatus($"the editor did not start: {reason}", "Bad");
 
     /// <summary>F5 or F6: the active pane's selection to the other pane's folder (PLAN.md 7.1).</summary>
     private void CopySelection(FileWork work)
@@ -809,6 +913,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void UpdateStatus()
     {
+        // While a server file is being edited its line stays: the plan's text,
+        // not the connected line a reload of the panes would put back.
+        if (_edits is { AnyOpen: true } && _editStatus is { Length: > 0 } editLine)
+        {
+            ShowStatus(editLine, "Dim");
+            return;
+        }
+
         string status = $"connected · {_files.Name}";
         IReadOnlyList<FileEntry> selected = _activePane.Selected;
         if (selected.Count > 0)
@@ -846,6 +958,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             case Key.F2:
                 BeginName(NameMode.Rename);
+                return;
+            case Key.F4:
+                EditSelection();
                 return;
             case Key.F5:
                 CopySelection(FileWork.Copy);
@@ -1023,7 +1138,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (e.Key is Key.F2 or Key.F5 or Key.F6 or Key.F7 or Key.F8)
+        if (e.Key is Key.F2 or Key.F4 or Key.F5 or Key.F6 or Key.F7 or Key.F8)
         {
             e.Handled = true;
             RunKey(e.Key);

@@ -1,0 +1,390 @@
+using System.IO;
+using System.Security.Cryptography;
+
+namespace Ssh.App;
+
+/// <summary>
+/// A server file edited in a local editor (PLAN.md 7.1): F4 copies it to
+/// <c>&lt;root&gt;\&lt;8 hex&gt;\&lt;name&gt;</c>, opens it, and every save is uploaded back
+/// through the tab's <see cref="CopyQueue"/> — asking first when the server's
+/// file changed since it was opened or last uploaded, or is gone.
+/// </summary>
+public sealed class ServerEdits(RemoteFiles files, CopyQueue queue, string host) : IDisposable
+{
+    /// <summary>Files this big are refused: an accidental F4 on a disk image must not start a 4 GB download.</summary>
+    public const long MaxBytes = 64L * 1024 * 1024;
+
+    /// <summary>How long the copy must be quiet before a save is uploaded.</summary>
+    private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>How long the copy may stay locked by the editor before a save gives up.</summary>
+    private static readonly TimeSpan InUseWait = TimeSpan.FromSeconds(10);
+
+    private readonly Dictionary<string, Edit> _edits = new(StringComparer.Ordinal);
+    private bool _disposed;
+
+    /// <summary><c>SSH_EDIT_DIR</c> when set, else <c>%LOCALAPPDATA%\ssh\edit</c>.</summary>
+    public static string Root =>
+        Environment.GetEnvironmentVariable("SSH_EDIT_DIR") is { Length: > 0 } given
+            ? given
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ssh", "edit");
+
+    /// <summary>The question card, as FileView shows it: true is the action, false is Cancel.</summary>
+    public Func<string, Task<bool>>? Ask { get; set; }
+
+    /// <summary>Whether any edit is open; the tab's status line then belongs to it (PLAN.md 7.1).</summary>
+    public bool AnyOpen => _edits.Count > 0;
+
+    /// <summary>A line for the tab's status; the second word is its style.</summary>
+    public Action<string, string?>? Status { get; set; }
+
+    /// <summary>F4 on a server file: the copy in a new folder, opened in the editor; the same copy when it is already open.</summary>
+    public async Task OpenAsync(string folder, FileEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        string name = entry.Name;
+        string serverPath = files.Join(folder, name);
+        if (entry.Kind is not FileKind.File)
+        {
+            Say("only a file can be edited", "Warn");
+            return;
+        }
+
+        if (_edits.TryGetValue(serverPath, out Edit? open))
+        {
+            EditorLauncher.Open(open.Copy);
+            return;
+        }
+
+        if (entry.Size >= MaxBytes)
+        {
+            Say($"{FileWords.Visible(name)}: 64 MB or more · too big to edit here", "Bad");
+            return;
+        }
+
+        string editFolder = Path.Combine(Root, Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant());
+        string copy = Path.Combine(editFolder, name);
+        try
+        {
+            Directory.CreateDirectory(editFolder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Say($"{FileWords.Visible(name)}: {OneLine(ex.Message)}", "Bad");
+            return;
+        }
+
+        CopyReport report;
+        try
+        {
+            report = await queue.Add([new CopyItem(CopyDirection.ToHere, folder, entry, editFolder, Overwrite: true)]).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
+        {
+            Say($"{FileWords.Visible(name)}: {OneLine(ex.Message)}", "Bad");
+            return;
+        }
+
+        if (report.Copied == 0 || !File.Exists(copy))
+        {
+            string why = report.Failed.Count > 0 ? report.Failed[0].Reason
+                : report.Skipped.Count > 0 ? report.Skipped[0].Reason
+                : "it did not copy";
+            Say($"{FileWords.Visible(name)}: {OneLine(why)}", "Bad");
+            return;
+        }
+
+        var edit = new Edit
+        {
+            Name = name,
+            ServerFolder = folder,
+            ServerPath = serverPath,
+            Folder = editFolder,
+            Copy = copy,
+            Known = entry,
+        };
+        edit.Watcher = new FileSystemWatcher(editFolder, name)
+        {
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
+            EnableRaisingEvents = true,
+        };
+        edit.Watcher.Changed += (_, _) => Wake(edit);
+        edit.Watcher.Created += (_, _) => Wake(edit);
+        edit.Watcher.Renamed += (_, _) => Wake(edit);
+        edit.Watcher.Error += (_, _) => Wake(edit);
+        _edits[serverPath] = edit;
+        edit.Worker = Task.Run(() => WatchAsync(edit));
+        Say($"editing {FileWords.Visible(name)} · each save goes back to {host}", null);
+        EditorLauncher.Open(copy);
+    }
+
+    /// <summary>Deletes edit folders older than <paramref name="age"/>; never throws.</summary>
+    public static void CleanOld(string root, TimeSpan age)
+    {
+        try
+        {
+            if (!Directory.Exists(root))
+            {
+                return;
+            }
+
+            DateTime cutoff = DateTime.UtcNow - age;
+            foreach (string folder in Directory.EnumerateDirectories(root))
+            {
+                try
+                {
+                    if (Directory.GetLastWriteTimeUtc(folder) >= cutoff)
+                    {
+                        continue;
+                    }
+
+                    Directory.Delete(folder, recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Still in use or gone meanwhile: the next start tries again.
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // No edit folder to clean is not a failure.
+        }
+    }
+
+    public void Dispose()
+    {
+        Edit[] edits;
+        lock (_edits)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            edits = [.. _edits.Values];
+            _edits.Clear();
+        }
+
+        foreach (Edit edit in edits)
+        {
+            edit.Stopped = true;
+            edit.Wake.Dispose();
+            try
+            {
+                edit.Watcher.EnableRaisingEvents = false;
+                edit.Watcher.Dispose();
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException or ArgumentException)
+            {
+                // Already gone.
+            }
+
+            // A copy that matches the server's file holds nothing the editor added.
+            try
+            {
+                if (edit.Known.Size == new FileInfo(edit.Copy).Length)
+                {
+                    Directory.Delete(edit.Folder, recursive: true);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The copy stays for CleanOld.
+            }
+        }
+    }
+
+    /// <summary>A change was seen: the worker wakes, and returns here for each further change.</summary>
+    private static void Wake(Edit edit)
+    {
+        edit.Dirty = true;
+        try
+        {
+            edit.Wake.Release();
+        }
+        catch (SemaphoreFullException)
+        {
+            // A save is already waiting; it reads the flag.
+        }
+        catch (ObjectDisposedException)
+        {
+            // The tab closed.
+        }
+    }
+
+    /// <summary>One save at a time: a change during an upload starts one more after it, and the last bytes win.</summary>
+    private async Task WatchAsync(Edit edit)
+    {
+        while (!edit.Stopped)
+        {
+            try
+            {
+                await edit.Wake.WaitAsync().ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+
+            if (edit.Stopped || _disposed)
+            {
+                return;
+            }
+
+            // 500 ms of quiet, so a save that writes twice is one upload.
+            while (true)
+            {
+                edit.Dirty = false;
+                await Task.Delay(Quiet).ConfigureAwait(false);
+                if (!edit.Dirty || edit.Stopped)
+                {
+                    break;
+                }
+            }
+
+            // A failed save must not end the watch: the copy stays, and the
+            // next save tries again (PLAN.md 7.1).
+            try
+            {
+                await UploadAsync(edit).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Say($"{FileWords.Visible(edit.Name)}: not saved to {host} · {OneLine(ex.Message)}", "Bad");
+            }
+        }
+    }
+
+    private async Task UploadAsync(Edit edit)
+    {
+        string name = FileWords.Visible(edit.Name);
+        if (edit.Stopped || _disposed)
+        {
+            return;
+        }
+
+        FileEntry? copy = await ReadableCopyAsync(edit).ConfigureAwait(false);
+        if (copy is null)
+        {
+            Say($"{name}: not saved to {host} · the file is in use", "Bad");
+            return;
+        }
+
+        FileEntry? there;
+        try
+        {
+            there = await files.FindAsync(edit.ServerFolder, edit.Name).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
+        {
+            Say($"{name}: not saved to {host} · {OneLine(ex.Message)}", "Bad");
+            return;
+        }
+
+        string? question = there is null
+            ? $"{name} is no longer on {host} · put your copy there?"
+            : Math.Abs(there.Size - edit.Known.Size) > 0 || there.Changed != edit.Known.Changed
+                ? $"{name} changed on {host} since it was opened here · replace it with your copy?"
+                : null;
+        if (question is not null)
+        {
+            bool yes = Ask is { } ask && await ask(question).ConfigureAwait(true);
+            if (!yes)
+            {
+                return;
+            }
+        }
+
+        CopyReport report;
+        try
+        {
+            report = await queue.Add(
+                [new CopyItem(CopyDirection.ToServer, edit.Folder, copy, edit.ServerFolder, Overwrite: true)]).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
+        {
+            Say($"{name}: not saved to {host} · {OneLine(ex.Message)}", "Bad");
+            return;
+        }
+
+        if (report.Copied == 0 || report.Failed.Count > 0)
+        {
+            string why = report.Failed.Count > 0 ? report.Failed[0].Reason : "the upload did not happen";
+            Say($"{name}: not saved to {host} · {OneLine(why)}", "Bad");
+            return;
+        }
+
+        try
+        {
+            edit.Known = await files.FindAsync(edit.ServerFolder, edit.Name).ConfigureAwait(false) ?? copy;
+        }
+        catch (Exception ex) when (ex is IOException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
+        {
+            edit.Known = copy;
+        }
+
+        Say($"{name} saved to {host} · {DateTime.Now.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)}", "Ok");
+    }
+
+    /// <summary>The copy as a local entry, once the editor has let go of it (up to 10 s).</summary>
+    private static async Task<FileEntry?> ReadableCopyAsync(Edit edit)
+    {
+        DateTime deadline = DateTime.UtcNow + InUseWait;
+        do
+        {
+            try
+            {
+                if (LocalFiles.Entry(edit.Copy) is { Kind: FileKind.File } entry)
+                {
+                    using var stream = new FileStream(edit.Copy, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    return entry;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Still open by the editor: wait and try again.
+            }
+
+            await Task.Delay(500).ConfigureAwait(false);
+        }
+        while (DateTime.UtcNow < deadline && !edit.Stopped);
+
+        return null;
+    }
+
+    private void Say(string text, string? brush) => Status?.Invoke(text, brush);
+
+    private static string OneLine(string message)
+    {
+        string line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return line.Length == 0 ? "it did not work" : line;
+    }
+
+    /// <summary>One server file's edit: its copy, where, the server's entry, and its wake-up.</summary>
+    private sealed class Edit
+    {
+        public required string Name { get; init; }
+
+        public required string ServerFolder { get; init; }
+
+        public required string ServerPath { get; init; }
+
+        public required string Folder { get; init; }
+
+        public required string Copy { get; init; }
+
+        public required FileEntry Known { get; set; }
+
+        public FileSystemWatcher Watcher { get; set; } = null!;
+
+        public SemaphoreSlim Wake { get; } = new(0, 1);
+
+        public volatile bool Dirty;
+
+        public volatile bool Stopped;
+
+        public Task Worker { get; set; } = Task.CompletedTask;
+    }
+}

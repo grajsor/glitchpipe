@@ -674,6 +674,7 @@ public partial class FilePane : UserControl
                 {
                     "Copy" or "Move" or "Delete" => selected,
                     "Rename" => one,
+                    "Edit" => one && Selected[0].Kind is FileKind.File,
                     "New Folder" => !drives,
                     _ => item.IsEnabled,
                 };
@@ -693,6 +694,7 @@ public partial class FilePane : UserControl
         Key key = number switch
         {
             2 => Key.F2,
+            4 => Key.F4,
             5 => Key.F5,
             6 => Key.F6,
             7 => Key.F7,

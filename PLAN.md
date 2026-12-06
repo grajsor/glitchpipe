@@ -1729,11 +1729,31 @@ pill says `copying`, closing the tab asks `stop the copy and close <title>?`,
 and the window's close question counts running copies. The local pane works
 throughout.
 
-**Editing:** `F4 Edit` opens a server file in the editor from Settings (5,
-`editor`).
+**Editing:** `F4 Edit` (or `Edit` in the row menu) on a server file copies it
+to `<root>\<8 hex>\<name>` (`SSH_EDIT_DIR`, else `%LOCALAPPDATA%\ssh\edit`), one
+folder per file, opens it in the editor from Settings (5, `editor`) — Windows'
+app for the type when that is empty, Notepad when Windows has none — and says
+`editing <name> · each save goes back to <host>`. Every save is uploaded back
+through the tab's copy queue, with V6's safe replace, half a second after the
+copy goes quiet; one upload at a time, and a save during one starts one more, so
+the last bytes win. Before uploading, a server file that changed since it was
+opened or last uploaded (size or changed time) asks `<name> changed on <host>
+since it was opened here · replace it with your copy?`, and one that is gone
+asks `<name> is no longer on <host> · put your copy there?`; Cancel uploads
+nothing and the next save asks again. After an upload the line says
+`<name> saved to <host> · HH:mm:ss`; a failed one `<name>: not saved to <host> ·
+<reason>` in `Bad`, the copy stays and the next save tries again; a copy the
+editor still holds is tried every 500 ms for up to 10 s, then the line says
+`the file is in use`. F4 on a file already being edited opens the same copy
+again and downloads nothing; F4 in this PC's pane opens that file where it is,
+copying and watching nothing. A folder, a link or `..` says `only a file can be
+edited` in `Warn`; a file of 64 MB or more says `<name>: 64 MB or more · too big
+to edit here` in `Bad`; an editor that did not start says `the editor did not
+start: <reason>` in `Bad`. Edit copies older than a week are deleted at start,
+and closing the tab deletes each copy that still matches the server's file.
 
-**Renaming, moving and deleting:** the key row is `F2 Rename`, `F5 Copy`,
-`F6 Move`, `F7 New Folder`, `F8 Delete`. F2 and F7 replace it with a name
+**Renaming, moving and deleting:** the key row is `F2 Rename`, `F4 Edit`,
+`F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`. F2 and F7 replace it with a name
 field (`rename <name> to`, `new folder in <folder>`): Enter does it, Escape or
 losing the keyboard cancels, and the pane reloads with the new name selected.
 A refused name says `<name>: <reason>` in `Bad`.
@@ -1746,7 +1766,7 @@ A name that is a link by now is skipped `a link` by a move and removed as the
 link by a delete, at any depth; its target stays.
 A file already there is skipped `already there` when the move or copy would
 replace it unless the question answered `Overwrite`/`Overwrite All`. A
-right-click in a list opens `Copy`, `Move`, `Rename`, `Delete` and
+right-click in a list opens `Edit`, `Copy`, `Move`, `Rename`, `Delete` and
 `New Folder` with its key; dragging between the panes copies, with Shift
 moves, and a drop from Explorer onto the server's pane copies. While moving or
 deleting the pill says `moving`/`deleting` and the close question says

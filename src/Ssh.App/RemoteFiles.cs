@@ -104,6 +104,37 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     }
 
     /// <summary>
+    /// The entry for a name in a folder, or null when the server has no such
+    /// file: what an edit compares the server's copy against (PLAN.md 7.1).
+    /// </summary>
+    public async Task<FileEntry?> FindAsync(string folder, string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        SftpFileAttributes attributes;
+        try
+        {
+            attributes = await _browsing.GetAttributesAsync(Join(folder, name), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (SftpPathNotFoundException)
+        {
+            return null;
+        }
+
+        return new FileEntry(
+            name,
+            attributes.IsDirectory ? FileKind.Folder
+                : attributes.IsRegularFile ? FileKind.File
+                : FileKind.Other,
+            attributes.IsRegularFile ? (long)attributes.Size : 0,
+            attributes.LastWriteTimeUtc,
+            name.StartsWith('.'))
+        {
+            Details = Details(attributes),
+            Permissions = Permissions(attributes),
+        };
+    }
+
+    /// <summary>
     /// A selected link: its target's kind, size and time. A link to a folder, or
     /// to anything that is not a regular file, is skipped instead of followed.
     /// </summary>

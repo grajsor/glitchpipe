@@ -20,6 +20,9 @@ public partial class App : Application, IDisposable
     {
         StartupTrace.Mark("on-startup");
         base.OnStartup(e);
+
+        // Edit copies older than a week go; one still in use waits for the next start (PLAN.md 7.1).
+        ServerEdits.CleanOld(ServerEdits.Root, TimeSpan.FromDays(7));
         _ = SetCurrentProcessExplicitAppUserModelID(JumpListBuilder.AppId);
         DispatcherUnhandledException += (_, args) =>
         {
