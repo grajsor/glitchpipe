@@ -913,7 +913,7 @@ secret.
 | `folder` | trimmed, 0–40 characters, no control characters; empty is no folder. Empty or one of `folders`; folders compare ignoring case and the first spelling saved is kept |
 | `host` | 1–253 characters, what `Session.ParseTarget` accepts; IPv6 without brackets |
 | `port` | 1–65535, default 22 |
-| `user` | 0–64 characters; no whitespace, `@`, `:` or control characters. Empty: `askUser` decides (3.2) |
+| `user` | 0–64 characters; no whitespace, `:` or control characters; no `@` for an SSH session (an RDP user may be `user@domain`, 3.13). Empty: `askUser` decides (3.2) |
 | `askUser` | false: the Windows user name; true: ask. False when missing |
 | `auth` | `key`, `password`, `kerberos` or `agent` |
 | `keyPath` | for `key`: empty is `default`, else a path of at most 1024 characters as typed (`~` expanded at connect time). Empty for the others |

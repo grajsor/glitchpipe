@@ -102,6 +102,13 @@ public sealed class SessionValidationTests
             SavedSession.RdpCredentialTargetOf("bmr@corp.lan", "dc.lan", 3390));
         SavedSession session = Rdp() with { User = @"CORP\bmr" };
         Assert.AreEqual(SavedSession.RdpCredentialTargetOf(@"CORP\bmr", "dc.lan", 3389), session.RdpCredentialTarget);
+
+        Assert.IsTrue(SavedSession.TryValidate(Rdp() with { User = "bmr@corp.lan" }, out string rdpError), rdpError);
+        Assert.IsFalse(SavedSession.TryValidate(Rdp() with { User = "bmr:x" }, out string colonError));
+        Assert.AreEqual("user must be 0–64 characters without whitespace or :", colonError);
+        SavedSession ssh = new() { Name = "w", Host = "win.lan", User = "bmr@corp.lan" };
+        Assert.IsFalse(SavedSession.TryValidate(ssh, out string sshError));
+        Assert.AreEqual("user must be 0–64 characters without whitespace, @ or :", sshError);
     }
 
     [TestMethod]

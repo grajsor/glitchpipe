@@ -1,3 +1,4 @@
+using System.Text;
 using System.Windows;
 using System.Windows.Shell;
 
@@ -80,9 +81,44 @@ public static class JumpListBuilder
         Apply(RecentSessions.Load(), loaded.Sessions);
     }
 
-    public static string Quote(string name) =>
-        "\"" + name.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+    /// <summary>
+    /// <paramref name="name"/> as one Windows command-line argument, by the rules
+    /// <c>CommandLineToArgvW</c> parses: wrapped in quotes, a run of backslashes
+    /// doubled only where a quote (or the closing quote) follows it, and each
+    /// quote escaped.
+    /// </summary>
+    public static string Quote(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var quoted = new StringBuilder(name.Length + 2);
+        _ = quoted.Append('"');
+        int backslashes = 0;
+        foreach (char c in name)
+        {
+            if (c == '\\')
+            {
+                backslashes++;
+                continue;
+            }
 
+            if (c == '"')
+            {
+                // 2n+1 backslashes then the quote: n literal backslashes and a quote.
+                _ = quoted.Append('\\', (2 * backslashes) + 1).Append('"');
+            }
+            else
+            {
+                _ = quoted.Append('\\', backslashes).Append(c);
+            }
+
+            backslashes = 0;
+        }
+
+        // The run before the closing quote is doubled too, so it stays literal.
+        return quoted.Append('\\', 2 * backslashes).Append('"').ToString();
+    }
+
+    /// <summary>The inverse of <see cref="Quote"/>: one Windows argument read back.</summary>
     public static string Unquote(string? argument)
     {
         if (string.IsNullOrEmpty(argument))
@@ -90,10 +126,49 @@ public static class JumpListBuilder
             return string.Empty;
         }
 
-        string text = argument.Length >= 2 && argument[0] == '"' && argument[^1] == '"'
-            ? argument[1..^1]
-            : argument;
-        return text.Replace("\\\"", "\"", StringComparison.Ordinal).Replace("\\\\", "\\", StringComparison.Ordinal);
+        var text = new StringBuilder(argument.Length);
+        int index = 0;
+        while (index < argument.Length)
+        {
+            char c = argument[index];
+            if (c == '\\')
+            {
+                int backslashes = 0;
+                while (index < argument.Length && argument[index] == '\\')
+                {
+                    backslashes++;
+                    index++;
+                }
+
+                if (index < argument.Length && argument[index] == '"')
+                {
+                    // 2n backslashes and a quote: n backslashes, and the quote
+                    // still toggles; 2n+1: n backslashes and a literal quote.
+                    _ = text.Append('\\', backslashes / 2);
+                    if (backslashes % 2 == 1)
+                    {
+                        _ = text.Append('"');
+                        index++;
+                    }
+
+                    continue;
+                }
+
+                _ = text.Append('\\', backslashes);
+                continue;
+            }
+
+            if (c == '"')
+            {
+                index++; // quote mode toggles; Quote escapes every quote it keeps
+                continue;
+            }
+
+            _ = text.Append(c);
+            index++;
+        }
+
+        return text.ToString();
     }
 
     private static void Apply(RecentSessions recent, IReadOnlyList<SavedSession> all)
