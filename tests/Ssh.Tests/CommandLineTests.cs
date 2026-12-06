@@ -50,6 +50,9 @@ public sealed class CommandLineTests
         Assert.AreEqual(("u", "h", 2222), one.Target);
         CommandTarget two = Parse("SSH://u@h").Single();
         Assert.AreEqual(("u", "h", 22), two.Target);
+        Assert.AreEqual(("sshtest", "nas.lan", 2200), CommandLine.TypedTarget("ssh://sshtest@nas.lan:2200")!.Target);
+        Assert.IsNull(CommandLine.TypedTarget("nas"), "no @, not a target");
+        Assert.IsNotNull(CommandLine.TypedTarget("u:pw@h")!.Error, "a password is refused");
     }
 
     [TestMethod]

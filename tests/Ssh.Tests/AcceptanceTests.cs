@@ -6158,6 +6158,7 @@ public sealed partial class AcceptanceTests
         await app.SetFormForwardsAsync($"L {forward}:127.0.0.1:2222");
         using var x = new FakeXServer();
         app.SetValue("X11Field", $"127.0.0.1:{x.Number}");
+        app.SetValue("LoginCommandsField", "echo login-$((6*7))");
         string status = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
         StringAssert.Contains(status, " · env not accepted: FKSHH_NOT_ACCEPTED");
         StringAssert.Contains(status, $" · zlib · fwd L {forward}");
@@ -6171,6 +6172,7 @@ public sealed partial class AcceptanceTests
         }
 
         Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("login-42");
         await term.RunAsync("echo \"ui-$LC_FKSHH_UI\"");
         await term.WaitForAsync("ui-from the form");
         await app.ExitAsync();
@@ -6196,6 +6198,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("10", app.Value("KeepAliveField"));
         Assert.AreEqual("zlib", app.ComboSelection("CompressionCombo"));
         Assert.AreEqual("LC_FKSHH_UI=from the form\nFKSHH_NOT_ACCEPTED=1", app.Value("EnvironmentField"));
+        Assert.AreEqual("echo login-$((6*7))", app.Value("LoginCommandsField"));
         AutomationElement[] forwards = app.FormForwardRows();
         Assert.AreEqual(1, forwards.Length, "the form's one forward");
         Assert.AreEqual($"L {forward}:127.0.0.1:2222", forwards[0].Current.Name, "the form's forward");
@@ -6207,6 +6210,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("LC_FKSHH_UI=from the form\nFKSHH_NOT_ACCEPTED=1", row.GetProperty("environment").GetString());
         Assert.AreEqual($"L {forward}:127.0.0.1:2222", row.GetProperty("forwards").GetString());
         Assert.AreEqual($"127.0.0.1:{x.Number}", row.GetProperty("x11").GetString());
+        Assert.AreEqual("echo login-$((6*7))", row.GetProperty("loginCommands").GetString());
     }
 
     [TestMethod]
@@ -9041,6 +9045,19 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("DrawerEmpty"), Short, "the no-match state");
         StringAssert.Contains(app.Text("DrawerEmpty"), "no session matches");
         Assert.AreEqual(0, app.DrawerRows().Length);
+
+        // A refused target says why in the drawer's own words, and Enter opens nothing.
+        int pills = app.Pills().Length;
+        app.SetValue("DrawerFilter", "u:pw@h.example");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "a password cannot be typed here · type it in the tab", Short, "the drawer's own words");
+        app.Get("DrawerFilter").SetFocus();
+        await app.KeyAsync(0x0D);
+        await AppDriver.PauseAsync(1000); // a negative window: nothing may open
+        Assert.AreEqual(pills, app.Pills().Length, "a refused target opens no tab");
+        Assert.IsTrue(app.IsShown("SessionDrawer"), "the drawer stays");
+        app.SetValue("DrawerFilter", "u@[::1]:2222");
+        await AppDriver.WaitAsync(() => app.Text("DrawerEmpty") == "no session matches · Enter connects to u@[::1]:2222", Short, "an IPv6 host in brackets");
+        app.SetValue("DrawerFilter", string.Empty);
     }
 
     [TestMethod]
@@ -9201,6 +9218,8 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task A_new_tab_opens_the_drawer_as_a_launcher()
     {
+        Directory.CreateDirectory(Path.Combine(_directory, "keys"));
+        File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
         AppDriver.SavePasswordFor(_directory, $"sshtest@{FixtureHost.Address}:2222", Password);
@@ -9235,11 +9254,31 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, app.Pills().Length, "and opens nothing");
         StringAssert.Contains(app.Text("DrawerEmpty"), "no session matches");
 
+        // A target with no match: the empty line says what Enter does, and Enter connects (UX 5).
+        app.SetValue("DrawerFilter", $"sshtest@{FixtureHost.Address}:2222");
+        await AppDriver.WaitAsync(
+            () => app.Text("DrawerEmpty") == $"no session matches · Enter connects to sshtest@{FixtureHost.Address}:2222",
+            Short,
+            "the empty line names the target");
+        await app.WaitFocusAsync("DrawerFilter", "the filter keeps the keyboard");
+        await app.TypeIntoFocusAsync(string.Empty, enter: true);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the quick connect's tab");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the typed target connects");
+        Assert.AreEqual(FixtureHost.Address, app.PillTitle(1), "a typed tab is titled by its host");
+
+        // The quick connect closed the drawer; New Session's launcher opens it again.
+        ((InvokePattern)app.Get("NewTabButton").GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer for New Session");
+        await app.WaitFocusAsync("DrawerFilter", "the filter for New Session");
+
         // New Session opens the dialog with the host field focused.
         app.Invoke("DrawerNewSession");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "New Session opens the dialog");
         await WaitHostFieldFocusAsync(app);
-        Assert.AreEqual(1, app.Pills().Length, "New Session adds no tab");
+        Assert.AreEqual(2, app.Pills().Length, "New Session adds no tab (the launcher's tab and the quick connect's)");
 
         // With no saved sessions a new tab has no drawer and the host field focused.
         string other = Path.Combine(TempRoot, Guid.NewGuid().ToString("N"));

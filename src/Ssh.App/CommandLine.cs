@@ -17,6 +17,9 @@ public static class CommandLine
 {
     public const int MaxTargets = 16;
 
+    /// <summary>The command line's words for a typed password; the drawer words its own.</summary>
+    public const string PasswordRefusal = "a password cannot go on the command line · type it in the tab";
+
     public static ParsedCommandLine Parse(
         IReadOnlyList<string> args, Func<string, SavedSession?> findSaved)
     {
@@ -68,19 +71,16 @@ public static class CommandLine
                 continue;
             }
 
-            string target = argument.StartsWith("ssh://", StringComparison.OrdinalIgnoreCase)
-                ? argument["ssh://".Length..]
-                : argument;
-            int at = target.LastIndexOf('@');
-            if (at > 0 && target[..at].Contains(':', StringComparison.Ordinal))
+            if (TypedTarget(argument) is { } typed)
             {
-                targets.Add(Error("a password cannot go on the command line · type it in the tab"));
+                targets.Add(typed);
                 continue;
             }
 
+            // No '@': not a target at all, and the command line still says why.
             try
             {
-                (string user, string host, int port) = Session.ParseTarget(target);
+                (string user, string host, int port) = Session.ParseTarget(argument);
                 targets.Add(new CommandTarget(null, (user, host, port), null));
             }
             catch (SshConnectException ex)
@@ -90,6 +90,43 @@ public static class CommandLine
         }
 
         return new ParsedCommandLine(targets, openDrawer, newConnection);
+    }
+
+    /// <summary>
+    /// One typed <c>[ssh://]user@host[:port]</c>, the positional rule both the
+    /// command line and the drawer's filter use: <c>null</c> when the text has
+    /// no <c>@</c> (it is not a target at all), the error for a password or a
+    /// malformed target (PLAN.md 4.2, 7).
+    /// </summary>
+    public static CommandTarget? TypedTarget(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        string target = text.Trim();
+        if (target.StartsWith("ssh://", StringComparison.OrdinalIgnoreCase))
+        {
+            target = target["ssh://".Length..];
+        }
+
+        if (!target.Contains('@', StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        int at = target.LastIndexOf('@');
+        if (at > 0 && target[..at].Contains(':', StringComparison.Ordinal))
+        {
+            return Error(PasswordRefusal);
+        }
+
+        try
+        {
+            (string user, string host, int port) = Session.ParseTarget(target);
+            return new CommandTarget(null, (user, host, port), null);
+        }
+        catch (SshConnectException ex)
+        {
+            return Error(ex.Message);
+        }
     }
 
     private static CommandTarget Error(string message) => new(null, null, message);

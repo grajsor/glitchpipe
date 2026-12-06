@@ -232,6 +232,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool _usedSavedPassword;
 
     private Session? _session;
+
+    /// <summary>The shell's first output, so AFTER LOGIN can wait for the prompt (PLAN.md 3.4).</summary>
+    private TaskCompletionSource? _firstOutput;
+
+    /// <summary>What this tab's next shell types after login, from the form or the saved session.</summary>
+    private string _loginCommands = string.Empty;
+
+    /// <summary>The running AFTER LOGIN sequence; a new shell or a closed tab cancels it.</summary>
+    private CancellationTokenSource? _loginCommandsRun;
     private RdpView? _rdpView;
     private Session? _rdpTunnel;
     private Action<string>? _rdpTunnelLost;
@@ -1186,7 +1195,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // Duplicate never asks even when it must fall back to a new connection.
         _loginReuse = reuse;
         _session = shared;
+        _loginCommands = settings?.LoginCommands ?? string.Empty;
+        _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         shared.DataReceived += _bridge.Output;
+        shared.DataReceived += NoteShellFirstOutput;
         shared.Closed += OnSessionClosed;
         shared.Backlog.Full += () => _bridge.Show("\r\n[input backlog full · some input was not sent]\r\n");
         _bridge.Session = shared;
@@ -1198,6 +1210,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ShowMessage(string.Empty, "Dim");
         SetTitleParts(shared.User, shared.Host);
         UpdateConnectedStatus();
+        StartLoginCommands(shared, _loginCommands);
         // The view was added and selected a moment ago; showing the terminal
         // before its first layout leaves the native control hidden.
         UpdateLayout();
@@ -1221,6 +1234,55 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>A diagnostic line when a shared copy cannot adopt its shell.</summary>
     internal void ShowSharedFailure(string message) => ShowMessage($"shared copy failed: {message}", "Bad");
+
+    /// <summary>
+    /// A shell of this tab started: its AFTER LOGIN lines are typed once the
+    /// shell has printed something (or 2 s after it started, for a slow login
+    /// banner), one at a time, 200 ms apart, queued like typed keys
+    /// (PLAN.md 3.4). Once per shell.
+    /// </summary>
+    private void StartLoginCommands(Session session, string commands)
+    {
+        if (!SavedSession.TryParseLoginCommands(commands, out IReadOnlyList<string> lines, out _) || lines.Count == 0)
+        {
+            return;
+        }
+
+        _loginCommandsRun?.Cancel();
+        var run = new CancellationTokenSource();
+        _loginCommandsRun = run;
+        Task firstOutput = _firstOutput?.Task ?? Task.CompletedTask;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var window = CancellationTokenSource.CreateLinkedTokenSource(run.Token);
+                Task fallback = Task.Delay(TimeSpan.FromSeconds(2), window.Token);
+                await Task.WhenAny(firstOutput, fallback).ConfigureAwait(false);
+                window.Cancel();
+                for (int i = 0; i < lines.Count && !run.Token.IsCancellationRequested; i++)
+                {
+                    if (i > 0)
+                    {
+                        await Task.Delay(TimeSpan.FromMilliseconds(200), run.Token).ConfigureAwait(false);
+                    }
+
+                    session.Write(System.Text.Encoding.UTF8.GetBytes(lines[i] + "\r"), takeOwnership: true);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // The tab closed, or a new shell replaced this one.
+            }
+            catch (ObjectDisposedException)
+            {
+                // The session went away while the lines were waiting.
+            }
+        });
+    }
+
+    /// <summary>The shell printed: AFTER LOGIN need not wait out its 2 s window.</summary>
+    private void NoteShellFirstOutput(ReadOnlySpan<byte> data) => _firstOutput?.TrySetResult();
 
     /// <summary>The first tab's status counts its shared copies again.</summary>
     internal void RefreshSharedStatus() => UpdateConnectedStatus();
@@ -1710,6 +1772,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         KeepAliveField.Text = session.KeepAlive?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
         CompressionCombo.SelectedIndex = session.Compression switch { null => 0, true => 1, false => 2 };
         EnvironmentField.Text = session.Environment;
+        LoginCommandsField.Text = session.LoginCommands;
         SetFormForwards(session.Forwards);
         ProxyField.Text = session.Proxy;
         ProxyPasswordField.Clear();
@@ -1723,6 +1786,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         DelegateKerberosCheck.IsChecked = session.DelegateKerberos;
         ShowAdvanced(session.Protocol == SessionProtocol.Rdp ||
             session.DelegateKerberos || session.KeepAlive is not null || session.Compression is not null || session.Environment.Length > 0 ||
+            session.LoginCommands.Length > 0 ||
             session.Forwards.Length > 0 || session.Proxy.Length > 0 || session.Jump.Length > 0 || session.ForwardAgent ||
             session.X11.Length > 0 || session.WakeMac.Length > 0 || session.WakeWait is not null);
         StartupCheck.IsChecked = session.Startup;
@@ -1868,6 +1932,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             KeepAlive = rdp ? null : FormKeepAlive(),
             Compression = rdp ? null : FormCompression(),
             Environment = rdp ? string.Empty : EnvironmentField.Text,
+            LoginCommands = rdp ? string.Empty : LoginCommandsField.Text,
             Forwards = rdp ? string.Empty : FormForwardsText,
             Proxy = rdp ? string.Empty : ProxyField.Text,
             Jump = FormJump(),
@@ -2405,6 +2470,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     public void DisposeSession()
     {
         _disposed = true;
+        // A closed tab stops its AFTER LOGIN lines: nothing more is written (PLAN.md 3.4).
+        _loginCommandsRun?.Cancel();
+        _loginCommandsRun = null;
         _loginReuse = null;
         _pendingReuse = null;
         _pendingRdpLogin = null;
@@ -2436,6 +2504,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (_session is { } live)
         {
             live.DataReceived -= _bridge.Output;
+            live.DataReceived -= NoteShellFirstOutput;
             live.Closed -= OnSessionClosed;
             live.ForwardsChanged -= OnForwardsChanged;
         }
@@ -2611,12 +2680,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             KeepAlive = FormKeepAlive(),
             Compression = FormCompression(),
             Environment = EnvironmentField.Text,
+            LoginCommands = LoginCommandsField.Text,
             Forwards = FormForwardsText,
             Proxy = ProxyField.Text,
             ForwardAgent = AppSettings.Current.AgentForwarding && ForwardAgentCheck.IsChecked == true,
             ForwardAllAgentKeys = AppSettings.Current.AgentForwarding && ForwardAgentCheck.IsChecked == true && AgentAllKeysCheck.IsChecked == true,
             X11 = X11Field.Text,
         };
+
+        // A new shell replaces any AFTER LOGIN sequence still waiting on the old one.
+        _loginCommandsRun?.Cancel();
+        _loginCommands = advanced.LoginCommands;
         if (advanced.KeepAlive is < 0 or > AppSettings.MaxKeepAlive)
         {
             ShowAdvanced(true);
@@ -2647,6 +2721,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             ShowAdvanced(true);
             ShowMessage(environmentError, "Bad");
             EnvironmentField.Focus();
+            return false;
+        }
+
+        if (!SavedSession.TryParseLoginCommands(advanced.LoginCommands, out _, out string loginCommandsError))
+        {
+            ShowAdvanced(true);
+            ShowMessage(loginCommandsError, "Bad");
+            LoginCommandsField.Focus();
             return false;
         }
 
@@ -3184,7 +3266,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         auth.ProxyPassword = proxyPassword;
         _delegationAsked = auth is { Kind: AuthKind.Kerberos, DelegateKerberos: true };
         var session = new Session();
+        _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         session.DataReceived += _bridge.Output;
+        session.DataReceived += NoteShellFirstOutput;
         session.Closed += OnSessionClosed;
         session.Backlog.Full += () => _bridge.Show("\r\n[input backlog full · some input was not sent]\r\n");
 
@@ -3278,6 +3362,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ResetActivity();
         RefreshActivityMark();
         StopBusy();
+        StartLoginCommands(session, _loginCommands);
         PasswordField.Clear();
         _passphraseMode = false;
         ApplyAuthVisibility();

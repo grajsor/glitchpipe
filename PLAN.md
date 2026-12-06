@@ -342,6 +342,7 @@ them shown. Empty or `default` means the settings page's value.
 | keepalive | seconds between keepalives, 0 off, up to 3600; default 30 |
 | compression | `default`, `zlib` (`zlib@openssh.com` after login, as `ssh -C`), `off`; default off |
 | environment | `NAME=value` per line, at most 32; names `[A-Za-z_][A-Za-z0-9_]*`, values without control characters. Sent as `env` requests after `COLORTERM`; the server's `AcceptEnv` decides |
+| commands after login | up to 10 lines of 200 characters, typed into the shell in order after its first output (or 2 s), each with Enter; again for every new shell of the session |
 | forwards | section 3.5 |
 | proxy | section 3.8 |
 | jump host | section 3.9 |
@@ -940,6 +941,7 @@ secret.
 | `startup` | connect at startup (3.6); false when missing |
 | `keepAlive`, `compression` | null is the settings page's; else 0–3600 / true or false |
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
+| `loginCommands` | the AFTER LOGIN lines as in 3.4, joined with `\n`; empty is none |
 | `proxy` | as in 3.8; empty is none |
 | `jump` | another saved session's name, as in 3.9; empty is none |
 | `wakeMac` | the host's MAC for wake-on-LAN (3.14), canonical lower-case; empty is no wake |
@@ -964,8 +966,8 @@ secret.
 - New sessions, folders, duplicates and imports go to the bottom of their
   folder (or of the folder list); an import keeps its source's order.
 - An RDP session's SSH-only fields (terminal, key path, fonts, keepalive,
-  compression, environment, forwards, proxy, X11, agent and Kerberos
-  delegation) must be empty or default; the file is refused, not silently
+  compression, environment, login commands, forwards, proxy, X11, agent and
+  Kerberos delegation) must be empty or default; the file is refused, not silently
   changed. A jump host must be an `ssh` session, for either protocol.
 - A session's `folder` must be empty or listed in `folders`, and no folder may
   be listed twice; a file where either breaks is refused like a malformed one.
@@ -1041,8 +1043,14 @@ HelpText, where a test's timeout names it.
 - **A session row:** Enter or a double-click opens it. Right-click, the Menu key
   or `Shift+F10` give `Open`, `Open in New Tab`, `Edit`, `Duplicate`,
   `Move to`, `Sort A–Z`, `Sort Z–A`, `Delete`; `F2` edits and `Delete` deletes.
-  From the filter, Enter opens the first session of the result (nothing when
-  there is none) and Down moves the keyboard into the tree.
+  From the filter, Enter opens the first match; with no match, a
+  `user@host[:port]` connects to it in a new tab, as a command-line target does,
+  and the empty line says so (`no session matches · Enter connects to
+  u@h:2222`, an IPv6 host in brackets); with neither, nothing opens. A refused
+  target says why in the drawer's message line — `a password cannot be typed
+  here · type it in the tab` for a typed password, the parser's own words for
+  anything else — and Enter opens nothing. Down moves the keyboard into the
+  tree.
   - **Open** connects with the session's own settings, in a new tab, or in the
     place of the tab in front when that one has ended (its status line offers
     `Reconnect`, and it is not retrying on its own). The ended tab closes, with

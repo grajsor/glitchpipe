@@ -51,6 +51,13 @@ public partial class SessionDrawer : UserControl
     /// <summary>Open, Open in New Tab and Edit were asked for a session row.</summary>
     public event Action<SavedSession>? OpenRequested;
 
+    /// <summary>
+    /// Enter on the filter with no matching session, for a typed
+    /// <c>user@host[:port]</c>: MainWindow opens it as a command-line target
+    /// (PLAN.md 4.2). An <see cref="CommandTarget.Error"/> comes through too.
+    /// </summary>
+    public event Action<CommandTarget>? QuickConnectRequested;
+
     public event Action<SavedSession>? OpenInNewTabRequested;
 
     public event Action<SavedSession>? EditRequested;
@@ -128,17 +135,43 @@ public partial class SessionDrawer : UserControl
 
         bool empty = _rows.Count == 0 && _error is null;
         DrawerEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        CommandTarget? typed = empty ? CommandLine.TypedTarget(filter) : null;
         if (empty)
         {
-            DrawerEmpty.Text = filter.Trim().Length == 0 && _sessions.Count == 0
-                ? "no saved sessions yet · New Session or Import…"
-                : $"no session matches “{filter.Trim()}”";
+            DrawerEmpty.Text = typed?.Target is { } target
+                ? $"no session matches · Enter connects to {TargetText(target)}"
+                : filter.Trim().Length == 0 && _sessions.Count == 0
+                    ? "no saved sessions yet · New Session or Import…"
+                    : $"no session matches “{filter.Trim()}”";
         }
 
         if (_error is null)
         {
-            SetMessage(string.Empty, "Dim");
+            // A refused target (a password, a malformed host) says why while it is typed.
+            SetMessage(typed?.Error is { } error ? DrawerRefusal(error) : string.Empty, typed?.Error is null ? "Dim" : "Bad");
         }
+    }
+
+    /// <summary>
+    /// A refused target in the drawer's own words: a password is nothing the
+    /// drawer can take (there is no command line here), and a malformed target
+    /// keeps the parser's message (PLAN.md 4.2).
+    /// </summary>
+    private static string DrawerRefusal(string error) =>
+        error == CommandLine.PasswordRefusal
+            ? "a password cannot be typed here · type it in the tab"
+            : error;
+
+    /// <summary>
+    /// The target as the empty line names it: <c>user@host[:port]</c>, the port
+    /// only when it is not 22, and an IPv6 host in brackets.
+    /// </summary>
+    private static string TargetText((string User, string Host, int Port) target)
+    {
+        string host = target.Host.Contains(':', StringComparison.Ordinal) ? $"[{target.Host}]" : target.Host;
+        return target.Port == 22
+            ? $"{target.User}@{host}"
+            : $"{target.User}@{host}:{target.Port}";
     }
 
     private SessionTreeRow? FindSelected((SessionTreeRowKind Kind, string Folder, string Name)? before) =>
@@ -175,6 +208,12 @@ public partial class SessionDrawer : UserControl
             if (SessionTree.FirstSession(_rows) is { } session)
             {
                 OpenRequested?.Invoke(session);
+            }
+            else if (CommandLine.TypedTarget(DrawerFilter.Text) is { Error: null } typed)
+            {
+                // No matching session, but the text is a target: connect to it.
+                // A refused one stays here with its message (PLAN.md 4.2).
+                QuickConnectRequested?.Invoke(typed);
             }
         }
         else if (e.Key == Key.Down)

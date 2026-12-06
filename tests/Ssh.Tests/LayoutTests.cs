@@ -918,9 +918,9 @@ public sealed class LayoutTests
             "TerminalCombo", "FontCombo", "FormName", "FormFolder", "StartupCheck", "JumpCombo",
             "WakeMacField", "WakeWaitField",
             "KeepAliveField", "CompressionCombo", "ProxyField", "ProxyPasswordField", "FormForwardsList",
-            "EditForwardsButton", "ForwardsExposure", "X11Field", "EnvironmentField");
+            "EditForwardsButton", "ForwardsExposure", "X11Field", "EnvironmentField", "LoginCommandsField");
         AssertSameWidth(app, Choice, "ProtocolCombo", "UserField", "UserModeCombo", "AuthCombo", "TerminalCombo", "FormFolder", "CompressionCombo");
-        AssertSameWidth(app, Name, "PasswordField", "ProxyPasswordField", "FormName", "ProxyField", "JumpCombo", "EnvironmentField");
+        AssertSameWidth(app, Name, "PasswordField", "ProxyPasswordField", "FormName", "ProxyField", "JumpCombo", "EnvironmentField", "LoginCommandsField");
         AssertSameWidth(app, Number, "PortField", "FontSizeField", "KeepAliveField", "WakeWaitField");
         AssertSameWidth(app, ValueColumn, "FormForwardsList");
 

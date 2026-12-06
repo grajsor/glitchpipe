@@ -119,6 +119,9 @@ public sealed record SavedSession
     /// <summary><c>NAME=value</c> lines, sent as <c>env</c> requests (PLAN.md 3.4).</summary>
     public string Environment { get; init; } = string.Empty;
 
+    /// <summary>The <c>AFTER LOGIN</c> lines, typed into the shell in order (PLAN.md 3.4).</summary>
+    public string LoginCommands { get; init; } = string.Empty;
+
     /// <summary><see cref="PortForward"/> lines: <c>L 8080:host:80</c>, <c>R …</c>, <c>D 1080</c>.</summary>
     public string Forwards { get; init; } = string.Empty;
 
@@ -256,6 +259,51 @@ public sealed record SavedSession
     }
 
     private static string OneLine(string text) => text.Length > 40 ? text[..40] + "…" : text;
+
+    public const int MaxLoginCommandLines = 10;
+
+    public const int MaxLoginCommandLength = 200;
+
+    /// <summary>The one refusal an <c>AFTER LOGIN</c> field gets (PLAN.md 3.4).</summary>
+    private const string LoginCommandsRule = "after login: at most 10 lines of 200 characters, no control characters";
+
+    /// <summary>
+    /// The <c>AFTER LOGIN</c> lines: blank lines ignored, at most
+    /// <see cref="MaxLoginCommandLines"/>, each at most
+    /// <see cref="MaxLoginCommandLength"/> characters and without control
+    /// characters, so one line can never carry a second one.
+    /// </summary>
+    public static bool TryParseLoginCommands(string text, out IReadOnlyList<string> lines, out string error)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var parsed = new List<string>();
+        lines = parsed;
+        foreach (string raw in text.Split('\n'))
+        {
+            string line = raw.TrimEnd('\r');
+            if (line.Trim().Length == 0)
+            {
+                continue;
+            }
+
+            if (line.Length > MaxLoginCommandLength || line.Any(char.IsControl))
+            {
+                error = LoginCommandsRule;
+                return false;
+            }
+
+            parsed.Add(line);
+        }
+
+        if (parsed.Count > MaxLoginCommandLines)
+        {
+            error = LoginCommandsRule;
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
+    }
 
     /// <summary>
     /// <c>name (2)</c>, <c>name (3)</c>…: the first that <paramref name="isTaken"/>
@@ -461,6 +509,12 @@ public sealed record SavedSession
                 return false;
             }
 
+            if (session.LoginCommands.Trim().Length > 0)
+            {
+                error = "after login does not apply to an rdp session";
+                return false;
+            }
+
             if (session.KeyPath.Length > 0)
             {
                 error = "key path does not apply to an rdp session";
@@ -525,6 +579,7 @@ public sealed record SavedSession
         }
 
         if (!TryParseEnvironment(session.Environment, out _, out error) ||
+            !TryParseLoginCommands(session.LoginCommands, out _, out error) ||
             !PortForward.TryParseAll(session.Forwards, out _, out error) ||
             !ProxySetting.TryParse(session.Proxy, out _, out error) ||
             !X11Display.TryParse(session.X11, out _, out error))
@@ -585,6 +640,7 @@ public sealed record SavedSession
         Terminal = string.IsNullOrWhiteSpace(Terminal) ? TerminalTypes.Default : Terminal.Trim(),
         Font = Font.Trim(),
         Environment = Environment.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
+        LoginCommands = LoginCommands.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         Forwards = Forwards.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         Proxy = Proxy.Trim(),
         Jump = Jump.Trim(),
@@ -1305,6 +1361,7 @@ public sealed class SavedSessionStore
             KeepAlive = json.KeepAlive,
             Compression = json.Compression,
             Environment = json.Environment ?? string.Empty,
+            LoginCommands = json.LoginCommands ?? string.Empty,
             Forwards = json.Forwards ?? string.Empty,
             Proxy = json.Proxy ?? string.Empty,
             Jump = json.Jump ?? string.Empty,
@@ -1442,6 +1499,7 @@ public sealed class SavedSessionStore
         KeepAlive = session.KeepAlive,
         Compression = session.Compression,
         Environment = session.Environment,
+        LoginCommands = session.LoginCommands,
         Forwards = session.Forwards,
         Proxy = session.Proxy,
         Jump = session.Jump,
@@ -1500,6 +1558,8 @@ public sealed class SavedSessionStore
         public bool? Compression { get; init; }
 
         public string? Environment { get; init; }
+
+        public string? LoginCommands { get; init; }
 
         public string? Forwards { get; init; }
 
