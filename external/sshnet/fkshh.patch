@@ -230,6 +230,117 @@ index 0000000..c450b2a
 +        }
 +    }
 +}
+diff --git a/src/Renci.SshNet/Channels/Channel.cs b/src/Renci.SshNet/Channels/Channel.cs
+index 36fc69f..732fdf2 100644
+--- a/src/Renci.SshNet/Channels/Channel.cs
++++ b/src/Renci.SshNet/Channels/Channel.cs
+@@ -18,7 +18,8 @@ internal abstract class Channel : IChannel
+         private readonly Lock _serverWindowSizeLock = new Lock();
+         private readonly Lock _messagingLock = new Lock();
+         private readonly Lock _sendDataLock = new Lock();
+-        private readonly uint _initialWindowSize;
++        private readonly Lock _windowPaceLock = new Lock();
+         private readonly ISession _session;
+         private readonly ILogger _logger;
++        private uint _initialWindowSize;
+         private EventWaitHandle _channelClosedWaitHandle = new ManualResetEvent(initialState: false);
+@@ -28,6 +29,17 @@ internal abstract class Channel : IChannel
+         private uint? _remotePacketSize;
+         private bool _isDisposed;
+ 
++        /// <summary>
++        /// Holds a value indicating whether the local window is reopened by
++        /// what the reader consumed instead of on receipt (fkshh).
++        /// </summary>
++        private bool _paced;
++
++        /// <summary>
++        /// The bytes the reader has taken that are not yet reopened in the local window.
++        /// </summary>
++        private int _pacedConsumed;
++
+         /// <summary>
+         /// Holds a value indicating whether the SSH_MSG_CHANNEL_CLOSE has been sent to the remote party.
+         /// </summary>
+@@ -769,6 +781,19 @@ private void OnChannelFailure(object sender, MessageEventArgs<ChannelFailureMess
+ 
+         private void AdjustDataWindow(int count)
+         {
++            if (_paced)
++            {
++                // fkshh: a paced window is reopened by Consumed, when the reader
++                // has taken the bytes; receipt alone must not reopen it.
++                lock (_windowPaceLock)
++                {
++                    var size = LocalWindowSize;
++                    LocalWindowSize = size >= (uint)count ? size - (uint)count : 0U;
++                }
++
++                return;
++            }
++
+             LocalWindowSize -= (uint)count;
+ 
+             // Adjust window if window size is too low
+@@ -779,6 +804,58 @@ private void AdjustDataWindow(int count)
+             }
+         }
+ 
++        /// <summary>
++        /// Makes the local window follow the reader: it starts at
++        /// <paramref name="window"/> and is reopened only by
++        /// <see cref="Consumed(int)"/>. Call before the channel is opened.
++        /// </summary>
++        /// <param name="window">The window size, in bytes.</param>
++        /// <exception cref="InvalidOperationException">The channel is already open.</exception>
++        public void PaceWindow(uint window)
++        {
++            if (IsOpen)
++            {
++                throw new InvalidOperationException("The channel is already open; its window can no longer be paced.");
++            }
++
++            lock (_windowPaceLock)
++            {
++                _initialWindowSize = window;
++                LocalWindowSize = window;
++                _paced = true;
++            }
++        }
++
++        /// <summary>
++        /// Records bytes the reader has taken from a paced channel and reopens the
++        /// local window by them once a packet's worth has been consumed.
++        /// </summary>
++        /// <param name="count">The number of bytes read.</param>
++        public void Consumed(int count)
++        {
++            if (!_paced || count <= 0)
++            {
++                return;
++            }
++
++            uint reopened = 0;
++            lock (_windowPaceLock)
++            {
++                _pacedConsumed += count;
++                if (_pacedConsumed >= LocalPacketSize)
++                {
++                    reopened = (uint)_pacedConsumed;
++                    _pacedConsumed = 0;
++                    LocalWindowSize += reopened;
++                }
++            }
++
++            if (reopened > 0U)
++            {
++                SendMessage(new ChannelWindowAdjustMessage(RemoteChannelNumber, reopened));
++            }
++        }
++
+         /// <summary>
+         /// Determines the length of data that currently can be sent in a single message.
+         /// </summary>
 diff --git a/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs b/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
 index d14e027..50d0e32 100644
 --- a/src/Renci.SshNet/Channels/ChannelDirectTcpip.cs
@@ -2342,6 +2453,133 @@ index 947139f..a4d23f0 100644
                  handle = _sftpSession.RequestOpen(fullPath, flags);
              }
  
+diff --git a/src/Renci.SshNet/ShellStream.cs b/src/Renci.SshNet/ShellStream.cs
+index 2c7c52b..612ab4d 100644
+--- a/src/Renci.SshNet/ShellStream.cs
++++ b/src/Renci.SshNet/ShellStream.cs
+@@ -170,6 +170,41 @@ private ShellStream(ISession session, int bufferSize, bool noTerminal)
+             _noTerminal = noTerminal;
+         }
+ 
++        /// <summary>
++        /// Makes the channel's receive window follow this stream's reader (fkshh):
++        /// it starts at <paramref name="window"/> and is reopened only as bytes are
++        /// read from the buffer, so a reader that stops reading stops this shell's
++        /// output without holding the connection's other channels. Call before the
++        /// channel is opened.
++        /// </summary>
++        /// <param name="window">The window size, in bytes.</param>
++        /// <exception cref="InvalidOperationException">The channel is already open, or is not a channel that can be paced.</exception>
++        public void PaceReceiveWindow(uint window)
++        {
++            if (_channel is Channel channel)
++            {
++                channel.PaceWindow(window);
++                return;
++            }
++
++            throw new InvalidOperationException("This shell's channel does not support a paced receive window.");
++        }
++
++        /// <summary>
++        /// Drops <paramref name="count"/> bytes from the read buffer and tells the
++        /// channel the reader has taken them, which reopens a paced window.
++        /// </summary>
++        /// <param name="count">The number of bytes to drop.</param>
++        private void Discard(int count)
++        {
++            _readBuffer.Discard(count);
++
++            if (_channel is Channel channel)
++            {
++                channel.Consumed(count);
++            }
++        }
++
+         /// <summary>
+         /// Gets a value indicating whether the current stream supports reading.
+         /// </summary>
+@@ -401,7 +436,7 @@ public void Expect(TimeSpan timeout, int lookback, params ExpectAction[] expectA
+ 
+                         var returnText = GetString(readLength);
+ 
+-                        _readBuffer.Discard(readLength);
++                        Discard(readLength);
+ 
+                         return returnText;
+                     }
+@@ -494,7 +529,7 @@ public void Expect(TimeSpan timeout, int lookback, params ExpectAction[] expectA
+                         {
+                             var returnText = bufferText.Substring(0, match.Index + match.Length);
+ #endif
+-                            _readBuffer.Discard(_encoding.GetByteCount(returnText));
++                            Discard(_encoding.GetByteCount(returnText));
+ 
+                             expectAction.Action(returnText);
+ 
+@@ -670,7 +705,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
+                             // If there is \n before the \r, then return up to the \n
+                             var returnText = GetString(indexOfLf);
+ 
+-                            _readBuffer.Discard(indexOfLf + _lineFeedBytes.Length);
++                            Discard(indexOfLf + _lineFeedBytes.Length);
+ 
+                             return returnText;
+                         }
+@@ -679,7 +714,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
+                             // If we have \r\n, then consume both
+                             var returnText = GetString(indexOfCr);
+ 
+-                            _readBuffer.Discard(indexOfCr + _carriageReturnBytes.Length + _lineFeedBytes.Length);
++                            Discard(indexOfCr + _carriageReturnBytes.Length + _lineFeedBytes.Length);
+ 
+                             return returnText;
+                         }
+@@ -688,7 +723,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
+                             // Return up to the \r
+                             var returnText = GetString(indexOfCr);
+ 
+-                            _readBuffer.Discard(indexOfCr + _carriageReturnBytes.Length);
++                            Discard(indexOfCr + _carriageReturnBytes.Length);
+ 
+                             return returnText;
+                         }
+@@ -702,7 +737,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
+                         {
+                             var returnText = GetString(indexOfLf);
+ 
+-                            _readBuffer.Discard(indexOfLf + _lineFeedBytes.Length);
++                            Discard(indexOfLf + _lineFeedBytes.Length);
+ 
+                             return returnText;
+                         }
+@@ -714,7 +749,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
+                             ? null
+                             : GetString(_readBuffer.ActiveLength);
+ 
+-                        _readBuffer.Discard(_readBuffer.ActiveLength);
++                        Discard(_readBuffer.ActiveLength);
+ 
+                         return lastLine;
+                     }
+@@ -764,7 +799,7 @@ public string Read()
+             {
+                 var text = GetString(_readBuffer.ActiveLength);
+ 
+-                _readBuffer.Discard(_readBuffer.ActiveLength);
++                Discard(_readBuffer.ActiveLength);
+ 
+                 return text;
+             }
+@@ -799,7 +834,7 @@ private int Read(Span<byte> buffer)
+ 
+                 _readBuffer.ActiveReadOnlySpan.Slice(0, bytesRead).CopyTo(buffer);
+ 
+-                _readBuffer.Discard(bytesRead);
++                Discard(bytesRead);
+ 
+                 return bytesRead;
+             }
 diff --git a/src/Renci.SshNet/SshClient.cs b/src/Renci.SshNet/SshClient.cs
 index 331ccaf..4f17cc1 100644
 --- a/src/Renci.SshNet/SshClient.cs
@@ -2503,7 +2741,7 @@ index 47fd8a1..11d3d46 100644
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.13",
++  "version": "2026.0.1-fkshh.14",
    "assemblyVersion": {
      "precision": "revision"
    },

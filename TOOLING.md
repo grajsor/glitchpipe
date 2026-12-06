@@ -181,7 +181,8 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   file browser; fkshh.10 adds `SftpClient.LiteralPaths`, so an absolute path is
   sent as it is instead of being resolved through a link first; fkshh.11 keeps
   a listing's `ls -l` line (`SftpFileAttributes.LongName`), which SFTP v3
-  carries the owner's and group's names in). Changing the patch
+  carries the owner's and group's names in; fkshh.14 paces a shell channel's
+  window by what the app has read). Changing the patch
   means a new package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
   NuGet caches by id and version. When the script packs, it also writes

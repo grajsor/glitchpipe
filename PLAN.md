@@ -165,8 +165,9 @@ forward's channel holds the server's first bytes until the SOCKS reply is
 written; fkshh.4 bounds a forwarded channel's reads at 32 KiB, refuses a
 server channel with packet size 0, and runs forwarded channels on their own
 threads; fkshh.5 raises the server's open-failure reason for a direct-tcpip
-channel, so a forward can report a refused target), as package
-`SSH.NET 2026.0.1-fkshh.6`, the only source for SSH.NET
+channel, so a forward can report a refused target; fkshh.14 paces a shell
+channel's window by what the app has read), as package
+`SSH.NET 2026.0.1-fkshh.14`, the only source for SSH.NET
 (`nuget.config`). The patch is written to be offered upstream; what upstream
 takes leaves it.
 
@@ -1455,8 +1456,10 @@ defaults.
   `SetHistorySize(40,000)` keeps exactly 32,767 rows.
 - **Output path:** the session's reader thread feeds the control directly,
   which parses synchronously: that is the backpressure. No timer, queue or UI
-  hop. SSH.NET's receive thread is paused above 1 MiB unread, so a slow
-  terminal slows the server instead of filling memory. The reader owns one
+  hop. A shell's channel window is 1 MiB and is reopened only as the terminal
+  reads, so a slow terminal slows the server's output to that shell, holds at
+  most 1 MiB unread, and leaves the connection's other channels (the file tab,
+  forwards, other shells) running. The reader owns one
   64 KiB buffer and lends a `ReadOnlySpan<byte>` to the handler for the call;
   no handler keeps it. `TerminalBridge.Output` rents one `char[]`, decodes and
   builds exactly one string per chunk; it never copies the byte array.
