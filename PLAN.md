@@ -548,6 +548,9 @@ target, never the tunnel's `127.0.0.1` port.
 - **Messages name the hop:** `jump host hop: authentication failed: …` (not
   retried), `jump host hop could not reach [db]:22: …` (retried, like an
   unreachable server).
+- **Cancel while it connects:** while the jump host connects, Cancel (and
+  Escape in the tab) ends the attempt with `connect cancelled`, for an RDP
+  target too.
 - A session cannot be its own jump host; a jump host that is no longer saved
   says `jump host hop is not a saved session`.
 - The status line shows `via jump hop`. A lost jump connection loses the

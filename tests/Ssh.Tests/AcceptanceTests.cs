@@ -5403,6 +5403,30 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Pills().Length == 0, Short, "the connecting tab closed");
         Assert.IsFalse(app.HasExited, "the app is still up");
         await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(10), "the app closed its relay pair");
+
+        // An RDP connect through a jump host that does not answer can be cancelled too (V13).
+        File.WriteAllText(app.SessionsPath, $$"""
+            { "version": 3, "sessions": [
+              { "name": "hop-held", "folder": "", "host": "127.0.0.1", "port": {{relay.Port}}, "user": "sshtest",
+                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm-256color" },
+              { "name": "rdp-held", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
+                "auth": "password", "protocol": "rdp", "jump": "hop-held", "rdp": {} } ] }
+            """);
+        int accepted = relay.Accepted;
+        await app.ShowDrawerAsync(); // a fresh read of the file
+        await app.OpenSavedAsync("rdp-held");
+        await AppDriver.WaitAsync(() => relay.Accepted == accepted + 1, Short, "the jump host's connection");
+        Assert.IsTrue(app.IsShown("CancelConnectButton"), "Cancel while the rdp tab's jump host connects");
+        app.Invoke("CancelConnectButton");
+        // A tab opened from the drawer has no dialog: the cancel ends it the way
+        // every cancelled connect there ends, with the reason on its status line.
+        await AppDriver.WaitAsync(() => app.Text("StatusLine") == "connect cancelled", Short, "the rdp connect is cancelled");
+        Assert.IsFalse(app.IsShown("CancelConnectButton"), "the attempt is over");
+        Assert.IsTrue(app.IsShown("RdpEndedReconnect"), "the tab offers the ways on");
+        // A jump client that never finished connecting is SSH.NET's to close:
+        // its session is not reachable from Dispose until the connect returns, so
+        // the socket goes when its own connection timeout (10 s) does.
+        await AppDriver.WaitAsync(() => relay.Open == 0, TimeSpan.FromSeconds(25), "the jump connection is closed");
     }
 
     /// <summary>

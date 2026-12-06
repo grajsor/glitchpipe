@@ -1037,13 +1037,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             answer.TrySetResult(opened);
         }
 
-        window.Ask(
-            $"{TabTitle}: the key is on a network share ({path}) · open it?",
-            "Open",
-            () => Done(true),
-            () => Done(false),
-            near: this,
-            source: QuestionSource.App);
+        if (!window.Ask(
+                $"{TabTitle}: the key is on a network share ({path}) · open it?",
+                "Open",
+                () => Done(true),
+                () => Done(false),
+                near: this,
+                source: QuestionSource.App))
+        {
+            // The same question is already waiting for this tab: it answers for
+            // both, so this attempt ends now instead of waiting for ever (V7).
+            Done(false);
+        }
+
         return answer.Task;
     }
 
@@ -2772,8 +2778,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return false;
             }
 
+            // The question is part of the attempt: Connect is out of reach while
+            // it waits, and a cancelled answer leaves the tab connectable (V7).
+            SetConnecting(true);
             if (kind == PathKind.Network && !await AskNetworkKeyAsync(auth.KeyPath))
             {
+                SetConnecting(false);
                 ShowMessage("connect cancelled", "Dim");
                 ShowConnectScreen();
                 return false;
@@ -3677,9 +3687,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // The user and jump checks passed. The tunnel can take seconds, so the
         // tab shows the attempt now: a second click cannot start a second
         // tunnel, and a closed tab is caught after the await.
-        _connecting = true;
+        SetConnecting(true);
         _askedField = null;
-        ConnectButton.IsEnabled = false;
         SetBadge("connecting", AccBrush);
         ShowMessage(string.Empty, "Dim");
         SetStatus(
@@ -3704,26 +3713,52 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             else
             {
                 DisposeRdpTunnel();
+
+                // A fresh token for this attempt: Cancel in the tab, and Escape,
+                // end the connect while the jump host is connecting too (V13).
+                _connectCancel?.Dispose();
+                _connectCancel = new CancellationTokenSource();
+                CancellationToken tunnelCancel = _connectCancel.Token;
                 tunnel = new Session();
                 try
                 {
                     // Off the UI thread: the passphrase page waits for an answer, and
                     // a blocked UI thread could never open it (Review Focus 1).
-                    connectPort = await Task.Run(() => tunnel.OpenTunnelAsync(jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog));
+                    connectPort = await Task.Run(() => tunnel.OpenTunnelAsync(
+                        jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog, cancellationToken: tunnelCancel));
                     connectHost = "127.0.0.1";
                     via = $"{jump.Name} (:{connectPort})";
+                }
+                catch (OperationCanceledException)
+                {
+                    await DisposeSessionAsync(tunnel);
+                    SetConnecting(false);
+                    ClearBadge();
+                    ShowMessage("connect cancelled", "Dim");
+                    SetStatus("not connected", DimBrush);
+                    ShowConnectScreen();
+                    return false;
                 }
                 catch (SshConnectException ex)
                 {
                     await DisposeSessionAsync(tunnel);
-                    _connecting = false;
-                    ConnectButton.IsEnabled = true;
+                    SetConnecting(false);
                     ClearBadge();
                     if (ex.Cancelled)
                     {
                         // Cancel/Escape at the jump host's password page ends the
                         // tab as any cancelled login (PLAN.md 3.9).
                         CancelLogin();
+                        return false;
+                    }
+
+                    if (tunnelCancel.IsCancellationRequested && ex.InnerException is OperationCanceledException)
+                    {
+                        // The connect was cancelled underneath an exception that
+                        // wrapped it: same answer as the direct case.
+                        ShowMessage("connect cancelled", "Dim");
+                        SetStatus("not connected", DimBrush);
+                        ShowConnectScreen();
                         return false;
                     }
 
@@ -3767,8 +3802,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (password.Length == 0)
         {
             // The target's login waits with the tab free and its tunnel kept.
-            _connecting = false;
-            ConnectButton.IsEnabled = true;
+            SetConnecting(false);
             ClearBadge();
             bool canSave = session.Name.Length > 0 && user.Length > 0;
             AskRdpLogin(session, message: null, canSave);
@@ -3780,8 +3814,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default);
         if (RdpControl.RdpServerProblem() is { } controlProblem)
         {
-            _connecting = false;
-            ConnectButton.IsEnabled = true;
+            SetConnecting(false);
             ClearBadge();
             ShowMessage(controlProblem, "Bad");
             ShowConnectScreen();
@@ -3811,8 +3844,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (Exception ex) when (ex is InvalidOperationException or COMException or Win32Exception)
         {
-            _connecting = false;
-            ConnectButton.IsEnabled = true;
+            SetConnecting(false);
             SetBadge("failed", BadBrush);
             ShowMessage($"rdp could not start: {ex.Message}", "Bad");
             ShowConnectScreen();
@@ -3835,11 +3867,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             _connected = true;
             HasConnected = true;
-            _connecting = false;
             HideForm();
             ResetActivity();
             RefreshActivityMark();
-            ConnectButton.IsEnabled = true;
+            SetConnecting(false);
             StopBusy();
             ClearBadge();
             string status = text;
@@ -3955,10 +3986,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         bool wasConnected = _connected;
         _connected = false;
-        _connecting = false;
         ResetActivity();
         RefreshActivityMark();
-        ConnectButton.IsEnabled = true;
+        SetConnecting(false);
         StopBusy();
         if (end.Failed)
         {
