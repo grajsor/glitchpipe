@@ -150,6 +150,17 @@ public static class TerminalNative
     }
 
     /// <summary>
+    /// How many times the detected-URL patterns have been rebuilt for this
+    /// terminal. The test seam for V24: hovering over a still screen rescans
+    /// nothing; new output, a scroll or the other screen rescans once.
+    /// </summary>
+    public static int PatternScans(TerminalControl control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        return FkshhGetPatternScans(Handle(control));
+    }
+
+    /// <summary>
     /// Reads the selection and clears it in the same touch: upstream's
     /// TerminalGetSelection returns the buffer's text and calls ClearSelection
     /// (<see cref="GetSelection"/> is the patch's read that leaves the marker).
@@ -294,6 +305,9 @@ public static class TerminalNative
     // 0 no link, 1 a detected URL, 2 an OSC 8 link.
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     private static extern int FkshhSetHoveredCell(IntPtr terminal, int column, int row);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    private static extern int FkshhGetPatternScans(IntPtr terminal);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     private static extern IntPtr TerminalGetSelection(IntPtr terminal);

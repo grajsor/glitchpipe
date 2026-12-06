@@ -846,6 +846,52 @@ index 7210b40..41b43f8 100644
  
              return true;
          }
+diff --git a/src/Renci.SshNet/ForwardedPortLocal.cs b/src/Renci.SshNet/ForwardedPortLocal.cs
+index 9bf5c05..534f1f5 100644
+--- a/src/Renci.SshNet/ForwardedPortLocal.cs
++++ b/src/Renci.SshNet/ForwardedPortLocal.cs
+@@ -39,6 +39,13 @@ public class ForwardedPortLocal : ForwardedPort
+         /// </summary>
+         public uint Port { get; private set; }
+ 
++        /// <summary>
++        /// Gets or sets the filter that decides whether an accepted connection is forwarded; a
++        /// connection it refuses is closed before any channel is opened. Null forwards every
++        /// connection.
++        /// </summary>
++        public Func<IPEndPoint, bool> AcceptFilter { get; set; }
++
+         /// <summary>
+         /// Gets a value indicating whether port forwarding is started.
+         /// </summary>
+@@ -281,6 +288,27 @@ private void ProcessAccept(Socket clientSocket)
+                 return;
+             }
+ 
++            // fkshh.15: the optional filter decides whether this connection is
++            // forwarded; a refused one is closed before any channel is opened.
++            if (AcceptFilter is not null)
++            {
++                bool accepted;
++                try
++                {
++                    accepted = AcceptFilter((IPEndPoint)clientSocket.RemoteEndPoint);
++                }
++                catch (Exception)
++                {
++                    accepted = false;
++                }
++
++                if (!accepted)
++                {
++                    CloseClientSocket(clientSocket);
++                    return;
++                }
++            }
++
+             // capture the countdown event that we're adding a count to, as we need to make sure that we'll be signaling
+             // that same instance; the instance field for the countdown event is re-initialized when the port is restarted
+             // and at that time there may still be pending requests
 diff --git a/src/Renci.SshNet/ForwardingGate.cs b/src/Renci.SshNet/ForwardingGate.cs
 new file mode 100644
 index 0000000..3c7b4d2
@@ -2741,7 +2787,7 @@ index 47fd8a1..11d3d46 100644
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.14",
++  "version": "2026.0.1-fkshh.15",
    "assemblyVersion": {
      "precision": "revision"
    },

@@ -1,9 +1,11 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using Ssh.App;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Ssh.Tests;
@@ -1152,6 +1154,23 @@ public sealed partial class LiveTests
             string? banner = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
             Assert.IsNotNull(banner, "the tunnel forwarded the kbd sshd's banner");
             StringAssert.StartsWith(banner, "SSH-2.0-");
+
+            // Another program on this PC: Windows PowerShell connects to the tunnel and
+            // reads. It must get nothing through (V4); this test's own client above did.
+            string script =
+                $"$c = [Net.Sockets.TcpClient]::new('127.0.0.1', {port}); $s = $c.GetStream(); $s.ReadTimeout = 10000; " +
+                "$b = [byte[]]::new(64); try { $n = $s.Read($b, 0, 64) } catch { $n = -1 }; \"read=$n\"";
+            var start = new ProcessStartInfo("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script])
+            {
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            using Process other = Process.Start(start) ?? throw new AssertFailedException("powershell did not start");
+            string printed = (await other.StandardOutput.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(30))).Trim();
+            Match read = Regex.Match(printed, @"read=(-?\d+)");
+            Assert.IsTrue(read.Success, $"the other process said: {printed}");
+            Assert.IsTrue(int.Parse(read.Groups[1].Value, CultureInfo.InvariantCulture) <= 0, $"another process gets nothing through the tunnel: {printed}");
         }
         finally
         {

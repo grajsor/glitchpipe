@@ -167,8 +167,9 @@ written; fkshh.4 bounds a forwarded channel's reads at 32 KiB, refuses a
 server channel with packet size 0, and runs forwarded channels on their own
 threads; fkshh.5 raises the server's open-failure reason for a direct-tcpip
 channel, so a forward can report a refused target; fkshh.14 paces a shell
-channel's window by what the app has read), as package
-`SSH.NET 2026.0.1-fkshh.14`, the only source for SSH.NET
+channel's window by what the app has read; fkshh.15 lets a local forward
+refuse a connection (`ForwardedPortLocal.AcceptFilter`)), as package
+`SSH.NET 2026.0.1-fkshh.15`, the only source for SSH.NET
 (`nuget.config`). The patch is written to be offered upstream; what upstream
 takes leaves it.
 
@@ -534,6 +535,10 @@ the proxy, if there is one); the target is then dialled through a local
 forward on it and checked under its **own** name, so `known_hosts` gets the
 target, never the tunnel's `127.0.0.1` port.
 
+- The tunnel to the target listens on `127.0.0.1` and answers only connections
+  from GlitchPipe's own process (the SSH client and the RDP control); another
+  program or another user on this PC is refused before anything reaches the
+  jump host (fkshh.15).
 - **One hop.** The jump session's own jump host, proxy and advanced options
   are not used; its target, user and auth are.
 - **The jump host's own login asks in the tab,** before the target's: its
@@ -1396,7 +1401,10 @@ defaults.
   `<address> · Ctrl+click to open` after half a second. A link that cannot
   open (`file:`, `mailto:` and the rest above) is underlined but gets no hand
   and no tip. The underline and the tip go when the pointer leaves, a key other
-  than a modifier is pressed, the view scrolls, or the tab changes. A refused open says
+  than a modifier is pressed, the view scrolls, or the tab changes. The
+  detected links are found again only when the screen changed (new output, a
+  scroll, the other screen), so moving the pointer over a still screen costs
+  nothing. A refused open says
   `cannot open the link` in the status line, `Bad`.
 - **Zoom:** `Ctrl` with plus or minus (numpad or main row) or `Ctrl`+wheel
   makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back
@@ -1862,6 +1870,7 @@ same-user code can already read or replace those files. There is no code gate.
 | A forward opens a port to the network by accident | 127.0.0.1 unless an address is typed; any other bind is shown in the status line and the form, and turns the status `Warn` |
 | A proxy password leaks through the URL or the file | the URL takes no password; it is typed or in Credential Manager |
 | A jump host's tunnel gets trusted in place of the target | the target's host key is checked under the target's own name |
+| Another program on this PC uses a jump host's tunnel | the tunnel answers only this app's own process |
 | An RDP tab keeps the app alive after close | the tunnel and control are disposed before the tab is removed, on tab and window close; only a disposal from inside an RDP event is deferred |
 | A per-user registry entry substitutes a different RDP control | its InprocServer32 must be the system mstscax.dll; otherwise the tab refuses before the password |
 | A forwarded agent signs for whoever is root on the server | off by default, per session only, and shown in `Warn` in the status line while on |

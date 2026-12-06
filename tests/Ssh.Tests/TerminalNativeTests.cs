@@ -187,6 +187,20 @@ public sealed class TerminalNativeTests
         Assert.AreEqual(HoveredLink.Detected, host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 6, 0)), "back on the URL");
         host.Invoke(() => TerminalNative.ClearHoveredCell(host.Control));
         Assert.AreEqual("https://example.com/x", host.Invoke(() => TerminalNative.HyperlinkAt(host.Control, 6, 0)), "clearing the hover leaves the link itself");
+
+        // V24: an unchanged screen is not scanned again, however the pointer moves.
+        int scans = host.Invoke(() => TerminalNative.PatternScans(host.Control));
+        for (int column = 0; column < 30; column++)
+        {
+            host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, column, 0));
+            host.Invoke(() => TerminalNative.HyperlinkAt(host.Control, column, 0));
+        }
+
+        Assert.AreEqual(scans, host.Invoke(() => TerminalNative.PatternScans(host.Control)), "an unchanged screen is not scanned again");
+
+        host.Output("more https://new.example/z\r\n");
+        Assert.AreEqual(HoveredLink.Detected, host.Invoke(() => TerminalNative.SetHoveredCell(host.Control, 6, 2)), "a link printed later is found");
+        Assert.AreEqual(scans + 1, host.Invoke(() => TerminalNative.PatternScans(host.Control)), "one scan after the screen changed");
     }
 
     [TestMethod]
