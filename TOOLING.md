@@ -212,12 +212,15 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   the script fails if the linker used it for under 90 % of the functions. The
   script takes about
   three minutes from scratch and needs Visual Studio 2026 with the C++ desktop
-  tools, **C++ Universal Windows Platform tools**
-  (`Microsoft.VisualStudio.ComponentGroup.UWP.VC`) and **Windows SDK
-  10.0.26100**, plus access to GitHub, Microsoft's package feed
+  tools, **C++ Universal Windows Platform tools** — either the Visual Studio
+  component (`Microsoft.VisualStudio.ComponentGroup.UWP.VC`) or the Build Tools
+  one (`Microsoft.VisualStudio.ComponentGroup.UWP.BuildTools`) — and **Windows
+  SDK 10.0.26100**, plus access to GitHub, Microsoft's package feed
   (`pkgs.dev.azure.com/shine-oss`) and nuget.org. What it works around: it
   restores with the terminal repo's own `NuGet.Config` only (this repository's
-  `packageSourceMapping` would otherwise apply), builds the proxy project first
+  `packageSourceMapping` would otherwise apply), adds nuget.org as a second
+  source for the WPF wrapper's restore (the .NET 8 targeting packs are there,
+  not in the terminal feed), builds the proxy project first
   (it generates `ITerminalHandoff.h`), and sets `_CL_=/WX-` because a newer
   compiler than Microsoft's warns on a few upstream lines.
 - **COM interop** with the Remote Desktop control is declared by hand (no
