@@ -575,7 +575,9 @@ agent.
   for it is forwarded and answered unchanged, and every other request — or
   another blob — gets `SSH_AGENT_FAILURE` without reaching the local agent.
   A frame over 256 KiB ends the channel; malformed or split frames never
-  forward a request.
+  forward a request. A forwarded RSA key signs only with
+  `rsa-sha2-256`/`rsa-sha2-512`: a request without those flags, or an answer
+  of another kind, is refused, as the app's own login does (2.3).
 - The `auth-agent-req@openssh.com` request goes before the shell; each
   `auth-agent@openssh.com` channel gets its own stream. A pipe that cannot be
   opened refuses that channel only. **At most 8 forwarded agent channels at
