@@ -9201,6 +9201,8 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task A_new_tab_opens_the_drawer_as_a_launcher()
     {
+        Directory.CreateDirectory(Path.Combine(_directory, "keys"));
+        File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
         AppDriver.SavePasswordFor(_directory, $"sshtest@{FixtureHost.Address}:2222", Password);
@@ -9235,11 +9237,31 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, app.Pills().Length, "and opens nothing");
         StringAssert.Contains(app.Text("DrawerEmpty"), "no session matches");
 
+        // A target with no match: the empty line says what Enter does, and Enter connects (UX 5).
+        app.SetValue("DrawerFilter", $"sshtest@{FixtureHost.Address}:2222");
+        await AppDriver.WaitAsync(
+            () => app.Text("DrawerEmpty") == $"no session matches · Enter connects to sshtest@{FixtureHost.Address}:2222",
+            Short,
+            "the empty line names the target");
+        await app.WaitFocusAsync("DrawerFilter", "the filter keeps the keyboard");
+        await app.TypeIntoFocusAsync(string.Empty, enter: true);
+        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the quick connect's tab");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            "the typed target connects");
+        Assert.AreEqual(FixtureHost.Address, app.PillTitle(1), "a typed tab is titled by its host");
+
+        // The quick connect closed the drawer; New Session's launcher opens it again.
+        ((InvokePattern)app.Get("NewTabButton").GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer for New Session");
+        await app.WaitFocusAsync("DrawerFilter", "the filter for New Session");
+
         // New Session opens the dialog with the host field focused.
         app.Invoke("DrawerNewSession");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "New Session opens the dialog");
         await WaitHostFieldFocusAsync(app);
-        Assert.AreEqual(1, app.Pills().Length, "New Session adds no tab");
+        Assert.AreEqual(2, app.Pills().Length, "New Session adds no tab (the launcher's tab and the quick connect's)");
 
         // With no saved sessions a new tab has no drawer and the host field focused.
         string other = Path.Combine(TempRoot, Guid.NewGuid().ToString("N"));

@@ -1041,8 +1041,11 @@ HelpText, where a test's timeout names it.
 - **A session row:** Enter or a double-click opens it. Right-click, the Menu key
   or `Shift+F10` give `Open`, `Open in New Tab`, `Edit`, `Duplicate`,
   `Move to`, `Sort A–Z`, `Sort Z–A`, `Delete`; `F2` edits and `Delete` deletes.
-  From the filter, Enter opens the first session of the result (nothing when
-  there is none) and Down moves the keyboard into the tree.
+  From the filter, Enter opens the first match; with no match, a
+  `user@host[:port]` connects to it in a new tab, as a command-line target does,
+  and the empty line says so (`no session matches · Enter connects to
+  u@h:2222`); with neither, nothing opens. Down moves the keyboard into the
+  tree.
   - **Open** connects with the session's own settings, in a new tab, or in the
     place of the tab in front when that one has ended (its status line offers
     `Reconnect`, and it is not retrying on its own). The ended tab closes, with
