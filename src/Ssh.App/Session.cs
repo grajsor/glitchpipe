@@ -1639,6 +1639,10 @@ public sealed partial class Session : IAsyncDisposable
             JumpPassphraseUsed = jumpPassphrase;
             JumpPasswordUsed = jumpPassword;
             var tunnel = new ForwardedPortLocal("127.0.0.1", 0, host, (uint)port);
+
+            // V4: only this app's own process may use the tunnel. Another program
+            // (or user) is refused before a channel reaches the jump host.
+            tunnel.AcceptFilter = LoopbackOwner.IsThisProcess;
             Volatile.Write(ref _tunnelRefusal, null);
             tunnel.Exception += (_, e) => Volatile.Write(ref _tunnelRefusal, OneLine(e.Exception.Message));
             _jumpClient.AddForwardedPort(tunnel);
