@@ -290,8 +290,35 @@ public partial class MainWindow : Window
     /// <c>+</c> stays pinned at its right end (PLAN.md 7).
     /// </summary>
     private bool _stripLayoutPending;
+    private int _stripLayoutRetries;
 
+    /// <summary>How many "not laid out yet" passes one strip layout may queue (V15).</summary>
+    private const int MaxStripLayoutRetries = 10;
+
+    /// <summary>An event (a tab added, removed or moved, a resize, a title, the font) asks for a pass.</summary>
     private void RequestStripLayout()
+    {
+        _stripLayoutRetries = 0;
+        QueueStripLayout();
+    }
+
+    /// <summary>
+    /// One more pass for a strip that was not laid out yet. A pill that never gets
+    /// a width would re-queue itself for ever, so the retries since the last
+    /// complete pass are capped (V15).
+    /// </summary>
+    private void RetryStripLayout()
+    {
+        if (_stripLayoutRetries >= MaxStripLayoutRetries)
+        {
+            return;
+        }
+
+        _stripLayoutRetries++;
+        QueueStripLayout();
+    }
+
+    private void QueueStripLayout()
     {
         if (_stripLayoutPending)
         {
@@ -311,7 +338,7 @@ public partial class MainWindow : Window
         double available = StripArea.ActualWidth;
         if (available <= 0)
         {
-            RequestStripLayout();
+            RetryStripLayout();
             return;
         }
 
@@ -343,7 +370,7 @@ public partial class MainWindow : Window
                 container.ActualWidth <= 0 ||
                 title.ActualWidth <= 0)
             {
-                RequestStripLayout(); // not laid out yet: try again after this pass
+                RetryStripLayout(); // not laid out yet: try again after this pass
                 return;
             }
 
@@ -372,6 +399,9 @@ public partial class MainWindow : Window
         {
             PillTitleWidth = width;
         }
+
+        // A complete pass: the next "not laid out yet" starts with a fresh budget.
+        _stripLayoutRetries = 0;
     }
 
     /// <summary>

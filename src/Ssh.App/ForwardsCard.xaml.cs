@@ -359,7 +359,7 @@ public partial class ForwardsCard : UserControl
         if (sender is FrameworkElement { Tag: ForwardRow row } &&
             row.Forward.Kind == ForwardKind.Local)
         {
-            _ = LinkOpener.Open($"http://localhost:{row.Forward.BindPort}/");
+            _ = LinkOpener.Open(row.Forward.OpenUrl);
         }
     }
 

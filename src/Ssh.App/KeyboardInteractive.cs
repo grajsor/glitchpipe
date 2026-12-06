@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Renci.SshNet.Common;
@@ -58,8 +59,21 @@ public sealed class KeyboardInteractivePolicy
     /// <summary>One line, no control characters, at most 80 characters.</summary>
     public static string PromptText(string text)
     {
-        string one = new(text.Select(c => char.IsControl(c) ? ' ' : c).ToArray());
-        one = Regex.Replace(one, "\\s+", " ").Trim();
+        ArgumentNullException.ThrowIfNull(text);
+        var shown = new StringBuilder(text.Length);
+        foreach (char c in text)
+        {
+            if (FileWords.IsDirectionMark(c))
+            {
+                _ = shown.Append("\\u").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                _ = shown.Append(char.IsControl(c) ? ' ' : c);
+            }
+        }
+
+        string one = Regex.Replace(shown.ToString(), "\\s+", " ").Trim();
         return one.Length <= MaxPrompt ? one : one[..MaxPrompt];
     }
 
@@ -77,6 +91,14 @@ public sealed class KeyboardInteractivePolicy
         {
             if (c == '\r')
             {
+                continue;
+            }
+
+            if (FileWords.IsDirectionMark(c))
+            {
+                // Shown, never obeyed: the server's text cannot reorder the
+                // app's own questions (V10).
+                _ = clean.Append("\\u").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
                 continue;
             }
 

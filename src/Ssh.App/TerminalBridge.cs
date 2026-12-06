@@ -310,13 +310,14 @@ public sealed class VtModes
                 _state = State.SosPmApc;
                 break;
             case 'c':
-                // RIS: a full reset turns every mode off.
+                // RIS: a full reset turns every mode off, the alternate screen too (V11).
                 _x10 = false;
                 _normal = false;
                 _buttonEvent = false;
                 _anyEvent = false;
                 SgrMouse = false;
                 BracketedPaste = false;
+                AlternateScreen = false;
                 _state = State.Ground;
                 break;
             default:

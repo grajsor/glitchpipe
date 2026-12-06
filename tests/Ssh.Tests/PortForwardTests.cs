@@ -66,6 +66,10 @@ public sealed class PortForwardTests
         Assert.AreEqual("L 0.0.0.0:8080", new PortForward(ForwardKind.Local, "0.0.0.0", 8080, "host", 80).Display);
         Assert.AreEqual("R 0.0.0.0:9000", new PortForward(ForwardKind.Remote, "0.0.0.0", 9000, "host", 80).Display);
         Assert.AreEqual("D [::]:1080", new PortForward(ForwardKind.Dynamic, "::", 1080).Display);
+        Assert.AreEqual("http://localhost:8080/", new PortForward(ForwardKind.Local, "127.0.0.1", 8080, "web", 80).OpenUrl);
+        Assert.AreEqual("http://localhost:8080/", new PortForward(ForwardKind.Local, "0.0.0.0", 8080, "web", 80).OpenUrl, "a wildcard bind opens here");
+        Assert.AreEqual("http://192.168.1.5:8080/", new PortForward(ForwardKind.Local, "192.168.1.5", 8080, "web", 80).OpenUrl, "a forward bound to one address opens that address");
+        Assert.AreEqual("http://[fe80::1]:8080/", new PortForward(ForwardKind.Local, "fe80::1", 8080, "web", 80).OpenUrl);
     }
 
     [TestMethod]

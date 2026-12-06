@@ -118,7 +118,8 @@ The form's authentication `method` is one of:
   keyboard-interactive fallback answers its first hidden prompt with the same
   password; every further prompt is asked in the terminal, echoed ones showing
   what is typed and hidden ones nothing, and the server's instruction text is
-  printed above them as plain text. Cancel or Escape refuses the method
+  printed above them as plain text: direction marks are shown as `\uXXXX`,
+  never obeyed. Cancel or Escape refuses the method
   (`authentication failed: keyboard-interactive was cancelled`); no answer
   within 120 s of printing it says `authentication failed: no answer within
   120 s`. A connect from the connection dialog asks in the terminal too: the
@@ -405,7 +406,9 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   2026-11-30, section 4): each row is its sentence and, under it, its OpenSSH
   line in 11 px, with `Remove` at the right and vertically centred on the pair,
   a 1 px rule between rows, and the list never scrolls sideways. Live rows add
-  the state after ` · ` in its colour and `Open in browser` for `L`. Its add
+  the state after ` · ` in its colour and `Open in browser` for `L`
+  (`http://localhost:<port>/`, or the bind address for a forward bound to one
+  address). Its add
   grid has `direction` (`local → server`, `server → local`, `SOCKS proxy`),
   `port`, then ` to `
   and the target (prefilled `127.0.0.1:<port>`, hidden for SOCKS), or `or a

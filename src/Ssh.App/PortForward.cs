@@ -60,6 +60,23 @@ public sealed record PortForward(ForwardKind Kind, string BindHost, int BindPort
     }
 
     /// <summary>True for 127.0.0.0/8, ::1 and localhost; everything else is exposed.</summary>
+    /// <summary>
+    /// The URL a browser opens for this forward (V22): this machine's localhost
+    /// for the loopback and the wildcard binds, otherwise the bind address itself,
+    /// since the forward does not listen on localhost then.
+    /// </summary>
+    public string OpenUrl
+    {
+        get
+        {
+            bool wildcard = BindHost.Length == 0 || BindHost is "*" or "0.0.0.0" or "::";
+            string host = IsLoopback(BindHost) || wildcard
+                ? "localhost"
+                : BindHost.Contains(':') ? $"[{BindHost}]" : BindHost;
+            return $"http://{host}:{BindPort}/";
+        }
+    }
+
     public static bool IsLoopback(string bindHost)
     {
         ArgumentNullException.ThrowIfNull(bindHost);

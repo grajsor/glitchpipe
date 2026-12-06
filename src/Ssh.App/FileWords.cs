@@ -128,6 +128,15 @@ public static class FileWords
     }
 
     /// <summary>
+    /// Whether <paramref name="c"/> is a direction mark: the bidi overrides and
+    /// the line and paragraph separators that reorder what is read next (V10).
+    /// </summary>
+    public static bool IsDirectionMark(char c) =>
+        c is '\u2028' or '\u2029' or '\u200E' or '\u200F' ||
+        (c >= '\u202A' && c <= '\u202E') ||
+        (c >= '\u2066' && c <= '\u2069');
+
+    /// <summary>
     /// Control characters and direction marks are shown, never obeyed: <c>\x1B</c>,
     /// <c>\u202E</c>.
     /// </summary>
@@ -141,9 +150,7 @@ public static class FileWords
             {
                 builder.Append("\\x").Append(((int)character).ToString("X2", CultureInfo.InvariantCulture));
             }
-            else if (character is '\u2028' or '\u2029' or '\u200E' or '\u200F' ||
-                (character >= '\u202A' && character <= '\u202E') ||
-                (character >= '\u2066' && character <= '\u2069'))
+            else if (IsDirectionMark(character))
             {
                 builder.Append("\\u").Append(((int)character).ToString("X4", CultureInfo.InvariantCulture));
             }
