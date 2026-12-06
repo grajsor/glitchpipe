@@ -203,21 +203,48 @@ public sealed partial class LiveTests
                 await using (files)
                 {
                     var toServer = new CopyQueue(new LocalFiles(), files);
+                    var upReports = new List<CopyProgress>();
+                    toServer.Progressed += p =>
+                    {
+                        lock (upReports)
+                        {
+                            upReports.Add(p);
+                        }
+                    };
                     CopyReport there = await RunCopyAsync(
                         toServer,
                         [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("source", FileKind.Folder, 0, changed, false), remote)],
                         TimeSpan.FromSeconds(60));
                     Assert.AreEqual(3, there.Copied, there.Summary);
                     Assert.AreEqual(0, there.Failed.Count, there.Summary);
+                    lock (upReports)
+                    {
+                        Assert.IsTrue(upReports.All(p => p.FileNumber >= 1 && p.FileCount is null), $"a folder batch counts its files: {string.Join(", ", upReports.Select(p => p.FileNumber))}");
+                        Assert.AreEqual(3 * 1024 * 1024 + 4L, upReports.Max(p => p.BatchDone), "the batch's bytes, the nested file's included");
+                    }
+
                     Assert.AreEqual(string.Empty, RemoteRun($"find '{remote}/source' -name '*.shh-part'"), "no part on the server");
 
                     var toHere = new CopyQueue(new LocalFiles(), files);
+                    var downReports = new List<CopyProgress>();
+                    toHere.Progressed += p =>
+                    {
+                        lock (downReports)
+                        {
+                            downReports.Add(p);
+                        }
+                    };
                     CopyReport here = await RunCopyAsync(
                         toHere,
                         [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("source", FileKind.Folder, 0, changed, false), backup)],
                         TimeSpan.FromSeconds(60));
                     Assert.AreEqual(3, here.Copied, here.Summary);
                     Assert.AreEqual(0, here.Failed.Count, here.Summary);
+                    lock (downReports)
+                    {
+                        Assert.IsTrue(downReports.All(p => p.FileNumber >= 1 && p.FileCount is null), $"a folder batch counts its files coming back: {string.Join(", ", downReports.Select(p => p.FileNumber))}");
+                        Assert.AreEqual(3 * 1024 * 1024 + 4L, downReports.Max(p => p.BatchDone), "the batch's bytes coming back, the nested file's included");
+                    }
 
                     Assert.AreEqual(Sha(Path.Combine(source, "big.bin")), Sha(Path.Combine(backup, "source", "big.bin")), "the bytes");
                     Assert.AreEqual(0, new FileInfo(Path.Combine(backup, "source", "empty.bin")).Length);

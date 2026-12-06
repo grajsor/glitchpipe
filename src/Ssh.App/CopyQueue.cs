@@ -331,20 +331,10 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                     break;
                 }
 
-                if (item.Entry.Kind == FileKind.File)
-                {
-                    batch.FileNumber++;
-                }
-
                 if (!await CopyEntryAsync(item, batch, asking.Token).ConfigureAwait(false))
                 {
                     Complete(batch);
                     return false;
-                }
-
-                if (item.Entry.Kind == FileKind.File)
-                {
-                    batch.DoneBefore += item.Entry.Size;
                 }
             }
 
@@ -386,6 +376,14 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         Justification = "Every exception is one file's failure; the rest of its folder goes on (PLAN.md 7.1).")]
     private async Task<bool> CopyEntryAsync(CopyItem item, Batch batch, CancellationToken askToken)
     {
+        // Every file of the batch, at any depth, counts once, whatever its outcome;
+        // the progress line's "file N" and "so far" come from here (PLAN.md 7.1).
+        bool file = item.Work != FileWork.Delete && item.Entry.Kind != FileKind.Folder;
+        if (file)
+        {
+            batch.FileNumber++;
+        }
+
         try
         {
             if (item.Direction == CopyDirection.ToServer && FileNames.WindowsProblem(item.Entry.Name) is { } problem)
@@ -422,6 +420,13 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             batch.Failed.Add(new CopyProblem(item.Entry.Name, OneLine(ex.Message)));
             DropChannel();
             return !IsGone(ex);
+        }
+        finally
+        {
+            if (file)
+            {
+                batch.DoneBefore += item.Entry.Size;
+            }
         }
     }
 
