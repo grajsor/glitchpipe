@@ -466,6 +466,20 @@
                                                      automation:AutomationProperties.Name="Environment"
                                                      automation:AutomationProperties.AutomationId="EnvironmentField" />
                                         </DockPanel>
+
+                                        <TextBlock Text="AFTER LOGIN" Style="{StaticResource SectionHeading}" />
+                                        <DockPanel Style="{StaticResource FormRow}">
+                                            <TextBlock Text="commands" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
+                                            <TextBox x:Name="LoginCommandsField"
+                                                     Width="{StaticResource NameWidth}"
+                                                     HorizontalAlignment="Left"
+                                                     MinHeight="54"
+                                                     AcceptsReturn="True"
+                                                     VerticalScrollBarVisibility="Auto"
+                                                     ToolTip="typed into the shell after login, one line each, in order"
+                                                     automation:AutomationProperties.Name="Commands after login"
+                                                     automation:AutomationProperties.AutomationId="LoginCommandsField" />
+                                        </DockPanel>
                                     </StackPanel>
                                 </StackPanel>
                             </StackPanel>

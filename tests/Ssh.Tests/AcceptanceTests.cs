@@ -6158,6 +6158,7 @@ public sealed partial class AcceptanceTests
         await app.SetFormForwardsAsync($"L {forward}:127.0.0.1:2222");
         using var x = new FakeXServer();
         app.SetValue("X11Field", $"127.0.0.1:{x.Number}");
+        app.SetValue("LoginCommandsField", "echo login-$((6*7))");
         string status = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
         StringAssert.Contains(status, " · env not accepted: FKSHH_NOT_ACCEPTED");
         StringAssert.Contains(status, $" · zlib · fwd L {forward}");
@@ -6171,6 +6172,7 @@ public sealed partial class AcceptanceTests
         }
 
         Term term = await app.ActiveTerminalAsync();
+        await term.WaitForAsync("login-42");
         await term.RunAsync("echo \"ui-$LC_FKSHH_UI\"");
         await term.WaitForAsync("ui-from the form");
         await app.ExitAsync();
@@ -6196,6 +6198,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("10", app.Value("KeepAliveField"));
         Assert.AreEqual("zlib", app.ComboSelection("CompressionCombo"));
         Assert.AreEqual("LC_FKSHH_UI=from the form\nFKSHH_NOT_ACCEPTED=1", app.Value("EnvironmentField"));
+        Assert.AreEqual("echo login-$((6*7))", app.Value("LoginCommandsField"));
         AutomationElement[] forwards = app.FormForwardRows();
         Assert.AreEqual(1, forwards.Length, "the form's one forward");
         Assert.AreEqual($"L {forward}:127.0.0.1:2222", forwards[0].Current.Name, "the form's forward");
@@ -6207,6 +6210,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("LC_FKSHH_UI=from the form\nFKSHH_NOT_ACCEPTED=1", row.GetProperty("environment").GetString());
         Assert.AreEqual($"L {forward}:127.0.0.1:2222", row.GetProperty("forwards").GetString());
         Assert.AreEqual($"127.0.0.1:{x.Number}", row.GetProperty("x11").GetString());
+        Assert.AreEqual("echo login-$((6*7))", row.GetProperty("loginCommands").GetString());
     }
 
     [TestMethod]

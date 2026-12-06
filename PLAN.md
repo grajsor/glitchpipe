@@ -342,6 +342,7 @@ them shown. Empty or `default` means the settings page's value.
 | keepalive | seconds between keepalives, 0 off, up to 3600; default 30 |
 | compression | `default`, `zlib` (`zlib@openssh.com` after login, as `ssh -C`), `off`; default off |
 | environment | `NAME=value` per line, at most 32; names `[A-Za-z_][A-Za-z0-9_]*`, values without control characters. Sent as `env` requests after `COLORTERM`; the server's `AcceptEnv` decides |
+| commands after login | up to 10 lines of 200 characters, typed into the shell in order after its first output (or 2 s), each with Enter; again for every new shell of the session |
 | forwards | section 3.5 |
 | proxy | section 3.8 |
 | jump host | section 3.9 |
@@ -940,6 +941,7 @@ secret.
 | `startup` | connect at startup (3.6); false when missing |
 | `keepAlive`, `compression` | null is the settings page's; else 0–3600 / true or false |
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
+| `loginCommands` | the AFTER LOGIN lines as in 3.4, joined with `\n`; empty is none |
 | `proxy` | as in 3.8; empty is none |
 | `jump` | another saved session's name, as in 3.9; empty is none |
 | `wakeMac` | the host's MAC for wake-on-LAN (3.14), canonical lower-case; empty is no wake |
@@ -964,8 +966,8 @@ secret.
 - New sessions, folders, duplicates and imports go to the bottom of their
   folder (or of the folder list); an import keeps its source's order.
 - An RDP session's SSH-only fields (terminal, key path, fonts, keepalive,
-  compression, environment, forwards, proxy, X11, agent and Kerberos
-  delegation) must be empty or default; the file is refused, not silently
+  compression, environment, login commands, forwards, proxy, X11, agent and
+  Kerberos delegation) must be empty or default; the file is refused, not silently
   changed. A jump host must be an `ssh` session, for either protocol.
 - A session's `folder` must be empty or listed in `folders`, and no folder may
   be listed twice; a file where either breaks is refused like a malformed one.
