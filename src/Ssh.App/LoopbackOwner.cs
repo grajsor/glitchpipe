@@ -36,38 +36,51 @@ internal static class LoopbackOwner
             return false;
         }
 
-        IntPtr table = Marshal.AllocHGlobal(size);
-        try
+        // The table grows between the size query and the read whenever another
+        // connection opens; the failed read reports the size it needs, so try
+        // again with that size a few times before refusing the client.
+        for (int attempt = 0; attempt < 5; attempt++)
         {
-            result = GetExtendedTcpTable(table, ref size, false, AfInet, TcpTableOwnerPidConnections, 0);
-            if (result != 0)
+            IntPtr table = Marshal.AllocHGlobal(size);
+            try
             {
+                result = GetExtendedTcpTable(table, ref size, false, AfInet, TcpTableOwnerPidConnections, 0);
+                if (result == ErrorInsufficientBuffer)
+                {
+                    continue;
+                }
+
+                if (result != 0)
+                {
+                    return false;
+                }
+
+                int rows = Marshal.ReadInt32(table);
+                int rowSize = Marshal.SizeOf<TcpRow>();
+                for (int i = 0; i < rows; i++)
+                {
+                    var row = Marshal.PtrToStructure<TcpRow>(IntPtr.Add(table, sizeof(int) + (i * rowSize)));
+
+                    // The port is held in network byte order in the low 16 bits, so its
+                    // two bytes read as a little-endian value are the port, swapped.
+                    int port = BinaryPrimitives.ReverseEndianness((ushort)row.LocalPort);
+                    if (row.LocalAddress == address &&
+                        port == client.Port &&
+                        row.OwningPid == (uint)Environment.ProcessId)
+                    {
+                        return true;
+                    }
+                }
+
                 return false;
             }
-
-            int rows = Marshal.ReadInt32(table);
-            int rowSize = Marshal.SizeOf<TcpRow>();
-            for (int i = 0; i < rows; i++)
+            finally
             {
-                var row = Marshal.PtrToStructure<TcpRow>(IntPtr.Add(table, sizeof(int) + (i * rowSize)));
-
-                // The port is held in network byte order in the low 16 bits, so its
-                // two bytes read as a little-endian value are the port, swapped.
-                int port = BinaryPrimitives.ReverseEndianness((ushort)row.LocalPort);
-                if (row.LocalAddress == address &&
-                    port == client.Port &&
-                    row.OwningPid == (uint)Environment.ProcessId)
-                {
-                    return true;
-                }
+                Marshal.FreeHGlobal(table);
             }
+        }
 
-            return false;
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(table);
-        }
+        return false;
     }
 
     [DllImport("iphlpapi.dll", SetLastError = true)]
