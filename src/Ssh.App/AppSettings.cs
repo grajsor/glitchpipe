@@ -60,6 +60,9 @@ public sealed record AppSettings
     /// <summary>A program that wakes a host (PLAN.md 3.14); empty sends the packet on this network.</summary>
     public string WakeProgram { get; init; } = string.Empty;
 
+    /// <summary>The program a server file opens in with F4; empty is Windows' app for its type (PLAN.md 5, 7.1).</summary>
+    public string Editor { get; init; } = string.Empty;
+
     /// <summary>History lines for terminals created after a change; open tabs keep theirs.</summary>
     public int ScrollbackLines { get; init; } = DefaultScrollbackLines;
 

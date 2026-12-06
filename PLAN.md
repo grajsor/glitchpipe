@@ -1339,6 +1339,7 @@ settings are written to `%APPDATA%\ssh\settings.json`:
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
+| `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none (7.1) |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
 | `clickDriftPixels` | 5 | pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; 0–50 |
 | `rightClickPastes` | true | a plain right-click pastes (`Shift`+right-click always does) when nothing is selected; off means only `Shift`+right-click does; a press on a marked selection clears it first |
@@ -1727,6 +1728,9 @@ panes reload; nothing is selected in the receiving pane. While copying the
 pill says `copying`, closing the tab asks `stop the copy and close <title>?`,
 and the window's close question counts running copies. The local pane works
 throughout.
+
+**Editing:** `F4 Edit` opens a server file in the editor from Settings (5,
+`editor`).
 
 **Renaming, moving and deleting:** the key row is `F2 Rename`, `F5 Copy`,
 `F6 Move`, `F7 New Folder`, `F8 Delete`. F2 and F7 replace it with a name
