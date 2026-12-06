@@ -282,6 +282,12 @@ public sealed partial class Session : IAsyncDisposable
     /// <summary>True while another session shares this one's connection (PLAN.md 3.6).</summary>
     public bool IsShared => _shared is { Count: > 1 };
 
+    /// <summary>
+    /// Bytes the shell has received that the terminal has not read yet (a test
+    /// seam for the paced window, PLAN.md 6).
+    /// </summary>
+    public long UnreadOutput => _shell?.Length ?? 0;
+
     /// <summary>How many sessions, this one included, run on the connection.</summary>
     public int SharedCount => _shared?.Count ?? 1;
 

@@ -2460,6 +2460,11 @@ public sealed partial class LiveTests
                 // wait for the assertion below, which gets its own timeouts.
                 await Task.Delay(TimeSpan.FromSeconds(1));
 
+                // The window caps what waits unread: 1 MiB, plus at most one packet in flight.
+                long unread = session.UnreadOutput;
+                Assert.IsTrue(unread > 512 * 1024, $"the server filled the window while the reader was held ({unread} bytes)");
+                Assert.IsTrue(unread <= (1024 * 1024) + (64 * 1024), $"unread output stays within the window ({unread} bytes)");
+
                 // The file tab's way in, on the same connection, while the shell's reader is held.
                 string? refusal = null;
                 RemoteFiles? files = await Task.Run(() => session.OpenFiles(out refusal)).WaitAsync(TimeSpan.FromSeconds(10));
