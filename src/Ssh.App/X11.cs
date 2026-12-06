@@ -168,6 +168,7 @@ public sealed class X11GateStream : Stream
     {
         TcpClient? client = null;
         NetworkStream? server = null;
+        bool handedOver = false;
         try
         {
             while (true)
@@ -215,10 +216,25 @@ public sealed class X11GateStream : Stream
                         return;
                     }
 
+                    // fkshh: the X connection can end while the dial is in flight;
+                    // a late X server is closed at once and never gets the setup.
+                    lock (_gate)
+                    {
+                        if (_ended)
+                        {
+                            return;
+                        }
+                    }
+
                     server = client.GetStream();
                     server.Write(setup);
                     server.Write(rest);
-                    _ = _server.TrySetResult(server);
+                    if (!_server.TrySetResult(server))
+                    {
+                        return; // End() already answered the read; the finally closes both
+                    }
+
+                    handedOver = true;
                     continue;
                 }
 
@@ -231,8 +247,9 @@ public sealed class X11GateStream : Stream
         }
         finally
         {
-            if (server is null)
+            if (!handedOver)
             {
+                server?.Dispose();
                 client?.Dispose();
             }
         }
