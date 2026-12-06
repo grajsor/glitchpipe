@@ -183,7 +183,9 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   a listing's `ls -l` line (`SftpFileAttributes.LongName`), which SFTP v3
   carries the owner's and group's names in; fkshh.14 paces a shell channel's
   window by what the app has read; fkshh.15 lets a local forward refuse a
-  connection (`ForwardedPortLocal.AcceptFilter`)). Changing the patch
+  connection (`ForwardedPortLocal.AcceptFilter`); fkshh.16 gives back at once
+  the window a paced channel's extended data uses, and a window adjust from a
+  read never throws). Changing the patch
   means a new package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
   NuGet caches by id and version. When the script packs, it also writes

@@ -231,10 +231,10 @@ index 0000000..c450b2a
 +    }
 +}
 diff --git a/src/Renci.SshNet/Channels/Channel.cs b/src/Renci.SshNet/Channels/Channel.cs
-index 36fc69f..732fdf2 100644
+index 36fc69f..36754ce 100644
 --- a/src/Renci.SshNet/Channels/Channel.cs
 +++ b/src/Renci.SshNet/Channels/Channel.cs
-@@ -18,7 +18,8 @@ internal abstract class Channel : IChannel
+@@ -18,9 +18,10 @@ internal abstract class Channel : IChannel
          private readonly Lock _serverWindowSizeLock = new Lock();
          private readonly Lock _messagingLock = new Lock();
          private readonly Lock _sendDataLock = new Lock();
@@ -244,6 +244,8 @@ index 36fc69f..732fdf2 100644
          private readonly ILogger _logger;
 +        private uint _initialWindowSize;
          private EventWaitHandle _channelClosedWaitHandle = new ManualResetEvent(initialState: false);
+         private EventWaitHandle _channelServerWindowAdjustWaitHandle = new ManualResetEvent(initialState: false);
+         private uint? _remoteWindowSize;
 @@ -28,6 +29,17 @@ internal abstract class Channel : IChannel
          private uint? _remotePacketSize;
          private bool _isDisposed;
@@ -262,7 +264,22 @@ index 36fc69f..732fdf2 100644
          /// <summary>
          /// Holds a value indicating whether the SSH_MSG_CHANNEL_CLOSE has been sent to the remote party.
          /// </summary>
-@@ -769,6 +781,19 @@ private void OnChannelFailure(object sender, MessageEventArgs<ChannelFailureMess
+@@ -393,6 +405,14 @@ protected virtual void OnExtendedData(byte[] data, uint dataTypeCode)
+         {
+             AdjustDataWindow(data.Length);
+ 
++            if (_paced)
++            {
++                // fkshh: extended data (a server's stderr sent apart) is never read
++                // by ShellStream, so give its share of the window back at once
++                // instead of waiting for a reader that never comes.
++                Consumed(data.Length);
++            }
++
+             ExtendedDataReceived?.Invoke(this, new ChannelExtendedDataEventArgs(LocalChannelNumber, data, dataTypeCode));
+         }
+ 
+@@ -769,6 +789,19 @@ private void OnChannelFailure(object sender, MessageEventArgs<ChannelFailureMess
  
          private void AdjustDataWindow(int count)
          {
@@ -282,7 +299,7 @@ index 36fc69f..732fdf2 100644
              LocalWindowSize -= (uint)count;
  
              // Adjust window if window size is too low
-@@ -779,6 +804,58 @@ private void AdjustDataWindow(int count)
+@@ -779,6 +812,67 @@ private void AdjustDataWindow(int count)
              }
          }
  
@@ -334,7 +351,16 @@ index 36fc69f..732fdf2 100644
 +
 +            if (reopened > 0U)
 +            {
-+                SendMessage(new ChannelWindowAdjustMessage(RemoteChannelNumber, reopened));
++                try
++                {
++                    SendMessage(new ChannelWindowAdjustMessage(RemoteChannelNumber, reopened));
++                }
++                catch (Exception ex) when (ex is SshConnectionException or ObjectDisposedException or SocketException or InvalidOperationException)
++                {
++                    // fkshh: the connection died while the reader drained its last
++                    // bytes; the read returns them and the session's own close path
++                    // reports the end, so the lost window no longer matters.
++                }
 +            }
 +        }
 +
@@ -2787,7 +2813,7 @@ index 47fd8a1..11d3d46 100644
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.15",
++  "version": "2026.0.1-fkshh.16",
    "assemblyVersion": {
      "precision": "revision"
    },
