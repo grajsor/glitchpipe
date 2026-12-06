@@ -9824,6 +9824,11 @@ public sealed partial class AcceptanceTests
             await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RECONNECT_INTERVAL"] = "1" });
             await AppDriver.WaitAsync(() => app.Pills().Length == 1, TimeSpan.FromSeconds(20), "the startup RDP tab");
             await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), TimeSpan.FromSeconds(20), "the failed RDP tab's links");
+
+            // The startup connect failed, so the ended card's cause check connects once;
+            // count it before taking the "before" counts, or it could land after them.
+            await AppDriver.WaitAsync(() => Volatile.Read(ref bareConnects) == 1, Short, "the startup failure's cause check");
+
             int before = Volatile.Read(ref rdpConnects);
             int bareBefore = Volatile.Read(ref bareConnects);
 
