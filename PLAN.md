@@ -165,8 +165,9 @@ forward's channel holds the server's first bytes until the SOCKS reply is
 written; fkshh.4 bounds a forwarded channel's reads at 32 KiB, refuses a
 server channel with packet size 0, and runs forwarded channels on their own
 threads; fkshh.5 raises the server's open-failure reason for a direct-tcpip
-channel, so a forward can report a refused target), as package
-`SSH.NET 2026.0.1-fkshh.6`, the only source for SSH.NET
+channel, so a forward can report a refused target; fkshh.14 paces a shell
+channel's window by what the app has read), as package
+`SSH.NET 2026.0.1-fkshh.14`, the only source for SSH.NET
 (`nuget.config`). The patch is written to be offered upstream; what upstream
 takes leaves it.
 
@@ -607,7 +608,12 @@ server on this PC (VcXsrv, X410), reached at TCP port 6000 + the number, as
   through `xauth`. Each `x11` channel the server then opens must start with
   that cookie: only then is the local X server dialled, with the cookie
   stripped, so it sees an ordinary local client. Anything else closes the
-  channel without reaching the X server.
+  channel without reaching the X server. Every shell on one connection (a
+  shared Duplicate) sends the same cookie.
+- **Off the connection's own thread.** The X server is dialled and written to
+  off the connection's own thread: an X server that is not running, or slow,
+  never holds up the terminal or the file tab. More than 16 MiB waiting for the
+  X server closes that X connection.
 - At most **16** open X11 channels per session. The 17th factory call gets a
   stream that ends at once, closing that channel without touching the
   display; a slot is released when the channel stream is disposed. This is the
@@ -907,7 +913,7 @@ secret.
 | `folder` | trimmed, 0–40 characters, no control characters; empty is no folder. Empty or one of `folders`; folders compare ignoring case and the first spelling saved is kept |
 | `host` | 1–253 characters, what `Session.ParseTarget` accepts; IPv6 without brackets |
 | `port` | 1–65535, default 22 |
-| `user` | 0–64 characters; no whitespace, `@`, `:` or control characters. Empty: `askUser` decides (3.2) |
+| `user` | 0–64 characters; no whitespace, `:` or control characters; no `@` for an SSH session (an RDP user may be `user@domain`, 3.13). Empty: `askUser` decides (3.2) |
 | `askUser` | false: the Windows user name; true: ask. False when missing |
 | `auth` | `key`, `password`, `kerberos` or `agent` |
 | `keyPath` | for `key`: empty is `default`, else a path of at most 1024 characters as typed (`~` expanded at connect time). Empty for the others |
@@ -1454,8 +1460,10 @@ defaults.
   `SetHistorySize(40,000)` keeps exactly 32,767 rows.
 - **Output path:** the session's reader thread feeds the control directly,
   which parses synchronously: that is the backpressure. No timer, queue or UI
-  hop. SSH.NET's receive thread is paused above 1 MiB unread, so a slow
-  terminal slows the server instead of filling memory. The reader owns one
+  hop. A shell's channel window is 1 MiB and is reopened only as the terminal
+  reads, so a slow terminal slows the server's output to that shell, holds at
+  most 1 MiB unread, and leaves the connection's other channels (the file tab,
+  forwards, other shells) running. The reader owns one
   64 KiB buffer and lends a `ReadOnlySpan<byte>` to the handler for the call;
   no handler keeps it. `TerminalBridge.Output` rents one `char[]`, decodes and
   builds exactly one string per chunk; it never copies the byte array.
@@ -1483,7 +1491,10 @@ defaults.
   tab, Duplicate opens a second shell on the same connection** (no login, no
   jump host crossed again): its status says `shared with <first title>` and
   the first's `shared with N more`; its `Forwards…` is disabled (`forwards
-  belong to <first title>`); closing the first keeps the connection while any
+  belong to <first title>`); agent and X11 forwarding carry over: the copy asks
+  the server for its own agent and X11 forwarding, and the connection answers
+  every forwarded channel once, with the first shell's key and cookie; closing
+  the first keeps the connection while any
   tab on it lives, a lost connection ends every tab on it, and a server that
   refuses another shell (`SSH_MAX_SHARED_SHELLS` forces it) makes the copy
   connect anew with `new connection: …`. An unconnected SSH tab and every RDP

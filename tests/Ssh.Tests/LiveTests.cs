@@ -1440,6 +1440,24 @@ public sealed partial class LiveTests
                 string listed = output.Text;
                 Assert.AreEqual(1, listed.Split('\n').Count(line => line.Contains("ssh-ed25519", StringComparison.Ordinal) || line.Contains("ssh-rsa", StringComparison.Ordinal)), "one forwarded identity");
                 StringAssert.Contains(listed, "Failed to remove all identities");
+
+                Session? shared = session.OpenSharedShell(120, 40, out string? refusal);
+                Assert.IsNotNull(shared, refusal);
+                await using (shared)
+                {
+                    var sharedOut = new ShellCapture();
+                    shared.DataReceived += data => sharedOut.Append(data.ToArray());
+                    await WriteAsync(shared, "ssh-add -L; echo shared-$((4+5))\r");
+                    Assert.IsTrue(await sharedOut.WaitForAsync("shared-9", TimeSpan.FromSeconds(15)), sharedOut.Text);
+                    Assert.AreEqual(
+                        1,
+                        sharedOut.Text.Split('\n').Count(line => line.Contains("ssh-ed25519", StringComparison.Ordinal) || line.Contains("ssh-rsa", StringComparison.Ordinal)),
+                        "the shared shell's agent offers the session's key");
+                }
+
+                await WriteAsync(session, "ssh-add -L >/dev/null; echo still-$((5+6))\r");
+                Assert.IsTrue(await output.WaitForAsync("still-11", TimeSpan.FromSeconds(15)), "the connection survives both shells' agent channels");
+                Assert.IsTrue(session.IsConnected);
                 return true;
             }
         });
@@ -1611,6 +1629,23 @@ public sealed partial class LiveTests
             {
                 Assert.AreEqual(1, x.Setups.Count, "the wrong cookie was not passed on");
             }
+
+            Session? shared = session.OpenSharedShell(120, 40, out string? refusal);
+            Assert.IsNotNull(shared, refusal);
+            await using (shared)
+            {
+                var sharedOut = new ShellCapture();
+                shared.DataReceived += data => sharedOut.Append(data.ToArray());
+                await WriteAsync(shared, "xdpyinfo >/dev/null 2>&1; echo xshared-$((4+4))\r");
+                Assert.IsTrue(await sharedOut.WaitForAsync("xshared-8", TimeSpan.FromSeconds(20)), sharedOut.Text);
+                lock (x.Setups)
+                {
+                    CollectionAssert.AreEqual(new[] { (0, 0), (0, 0) }, x.Setups.ToArray(), "the shared shell's X client got through with the connection's cookie");
+                }
+            }
+
+            await WriteAsync(session, "echo xstill-$((5+5))\r");
+            Assert.IsTrue(await output.WaitForAsync("xstill-10", TimeSpan.FromSeconds(15)), "the connection survives both shells' X11 channels");
         }
 
         // kbd.conf keeps X11Forwarding at its default, no.
@@ -2363,6 +2398,54 @@ public sealed partial class LiveTests
             // The leak this guards against held 64 MB here; 16 MB leaves room
             // for unrelated allocations without hiding it.
             Assert.IsTrue(retained < 16 * 1024 * 1024, $"{retained / (1024 * 1024)} MB still held after delivery");
+        }
+    }
+
+    [TestMethod]
+    public async Task A_slow_terminal_leaves_the_connection_free()
+    {
+        RequireFixture();
+        (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, PasswordAuth());
+        await using (session)
+        {
+            using var release = new ManualResetEventSlim(false);
+            int held = 0;
+            // A terminal that stops reading: the session's reader waits here.
+            session.DataReceived += _ =>
+            {
+                Interlocked.Exchange(ref held, 1);
+                release.Wait();
+            };
+
+            try
+            {
+                await WriteAsync(session, "head -c 8000000 /dev/zero | tr '\\0' x; echo; echo flood-$((7*8))\r");
+                await AppDriver.WaitAsync(() => Volatile.Read(ref held) == 1, TimeSpan.FromSeconds(10), "the reader is held");
+
+                // The reader is held, so the shell's unread output grows until the
+                // server stops: that is the state V5 describes, and it takes the
+                // flood a moment to reach it. This is a fixed setup window, not a
+                // wait for the assertion below, which gets its own timeouts.
+                await Task.Delay(TimeSpan.FromSeconds(1));
+
+                // The file tab's way in, on the same connection, while the shell's reader is held.
+                string? refusal = null;
+                RemoteFiles? files = await Task.Run(() => session.OpenFiles(out refusal)).WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.IsNotNull(files, refusal);
+                await using (files)
+                {
+                    IReadOnlyList<FileEntry> listed = await files.ListAsync("/").WaitAsync(TimeSpan.FromSeconds(5));
+                    Assert.IsTrue(listed.Count > 0, "the files list while the shell's reader is held");
+                }
+            }
+            finally
+            {
+                // A failed run must not leave the session's reader held for the rest of the run.
+                release.Set();
+            }
+
+            Assert.IsTrue(await output.WaitForAsync("flood-56", TimeSpan.FromSeconds(60)), "the flood arrives whole once the reader goes on");
+            Assert.IsTrue(session.IsConnected);
         }
     }
 

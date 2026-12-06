@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Shell;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
@@ -49,7 +50,35 @@ public sealed class JumpListTests
         Assert.AreEqual(@"""nas""", JumpListBuilder.Quote("nas"));
         Assert.AreEqual("nas", JumpListBuilder.Unquote(JumpListBuilder.Quote("nas")));
         Assert.AreEqual("a \"b\"", JumpListBuilder.Unquote(JumpListBuilder.Quote("a \"b\"")));
+
+        foreach (string name in new[] { @"CORP\dc", @"a\b\c", @"ops\", "x\"y", @"q\""z", "plain" })
+        {
+            string argument = JumpListBuilder.Quote(name);
+            Assert.AreEqual(name, ParsedByWindows(argument), $"Windows reads {argument} back as {name}");
+            Assert.AreEqual(name, JumpListBuilder.Unquote(argument), $"Unquote reads {argument} back as {name}");
+        }
     }
+
+    /// <summary>One argument as Windows' own command-line parser reads it (<c>CommandLineToArgvW</c>).</summary>
+    private static string ParsedByWindows(string argument)
+    {
+        IntPtr argv = CommandLineToArgvW("app.exe " + argument, out int count);
+        Assert.AreEqual(2, count, $"Windows reads {argument} as {count} arguments");
+        try
+        {
+            return Marshal.PtrToStringUni(Marshal.ReadIntPtr(argv, IntPtr.Size)) ?? string.Empty;
+        }
+        finally
+        {
+            _ = LocalFree(argv);
+        }
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CommandLineToArgvW(string commandLine, out int argumentCount);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr LocalFree(IntPtr handle);
 
     [TestMethod]
     public void Each_exe_file_has_its_own_jump_list()

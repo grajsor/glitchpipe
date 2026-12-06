@@ -407,10 +407,13 @@ public sealed record SavedSession
         }
 
         string user = session.User.Trim();
-        if (user.Length > 64 || user.Any(char.IsWhiteSpace) ||
-            user.IndexOfAny(['@', ':']) >= 0 || user.Any(char.IsControl))
+        bool rdpUser = session.Protocol == SessionProtocol.Rdp;
+        if (user.Length > 64 || user.Any(char.IsWhiteSpace) || user.Contains(':') ||
+            user.Any(char.IsControl) || (!rdpUser && user.Contains('@')))
         {
-            error = "user must be 0–64 characters without whitespace, @ or :";
+            error = rdpUser
+                ? "user must be 0–64 characters without whitespace or :"
+                : "user must be 0–64 characters without whitespace, @ or :";
             return false;
         }
 

@@ -148,4 +148,26 @@ public sealed class X11Tests
         Assert.AreEqual(16, X11GateStream.NewCookie().Length);
         Assert.AreNotEqual(Convert.ToHexString(X11GateStream.NewCookie()), Convert.ToHexString(X11GateStream.NewCookie()), "fresh each time");
     }
+
+    [TestMethod]
+    public async Task A_dead_x_server_never_holds_the_writer()
+    {
+        // A port nothing listens on: Windows takes about two seconds to refuse it.
+        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        probe.Start();
+        int port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        Assert.IsTrue(port > 6000, "an ephemeral port maps to a display number");
+
+        byte[] cookie = X11GateStream.NewCookie();
+        using var gate = new X11GateStream(new X11Display("127.0.0.1", port - 6000, 0), cookie);
+        byte[] packet = Setup(little: true, "MIT-MAGIC-COOKIE-1", cookie);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        gate.Write(packet, 0, packet.Length);
+        watch.Stop();
+        Assert.IsTrue(watch.Elapsed < TimeSpan.FromMilliseconds(300), $"the write waited {watch.Elapsed} for the X server");
+
+        int read = await gate.ReadAsync(new byte[1], 0, 1).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.AreEqual(0, read, "a refused X server ends the channel");
+    }
 }

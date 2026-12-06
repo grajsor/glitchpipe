@@ -187,12 +187,12 @@ public sealed partial class Session : IAsyncDisposable
     private static readonly string[] DefaultKeyNames = ["id_rsa", "id_ecdsa", "id_ed25519"];
 
     /// <summary>
-    /// Bytes ShellStream may hold unread before SSH.NET's receive thread is
-    /// paused. SSH.NET adjusts the channel window on receipt whatever the
-    /// reader does, so pausing that thread (and with it TCP) is the only
-    /// backpressure there is.
+    /// A shell channel's receive window: the server may send this much before the
+    /// terminal has read it, and it is reopened only as the terminal reads
+    /// (fkshh.14). A slow terminal therefore holds back only its own shell; the
+    /// connection's other channels keep running.
     /// </summary>
-    private const int MaxUnreadBytes = 1024 * 1024;
+    private const uint ReceiveWindow = 1024 * 1024;
 
     private static readonly System.Buffers.SearchValues<char> NotInHost =
         System.Buffers.SearchValues.Create(" \t,*?!#|[]\"'\\/@");
@@ -357,6 +357,13 @@ public sealed partial class Session : IAsyncDisposable
     public bool AgentForwardedAllKeys { get; private set; }
 
     public bool AgentForwardedHasKey { get; private set; }
+
+    // The forwarding handlers belong to the client, not to one shell: a shared
+    // Duplicate registers them once with the first shell and then copies these
+    // (PLAN.md 3.6, 3.10 and 3.11).
+    private bool _agentAnswered;
+    private bool _x11Answered;
+    private byte[]? _x11Cookie;
 
     /// <summary>The server accepted X11 forwarding (asked for with <see cref="ConnectOptions.X11"/>).</summary>
     public bool X11Forwarded { get; private set; }
@@ -1012,15 +1019,9 @@ public sealed partial class Session : IAsyncDisposable
     /// <summary>Wires a shell: backpressure, errors, close, the reader, the writer and the monitor.</summary>
     private void StartShell(ShellStream shell)
     {
-        // Runs on SSH.NET's receive thread after the bytes were buffered: while
-        // the reader is behind, hold that thread so TCP pushes back on the server.
-        shell.DataReceived += (_, _) =>
-        {
-            while (shell.Length > MaxUnreadBytes && !_disposing)
-            {
-                Thread.Sleep(5);
-            }
-        };
+        // Backpressure is the shell channel's window, paced by the reader
+        // (fkshh.14): SSH.NET's receive thread never stops, so the connection's
+        // other channels keep running while the terminal is behind.
         shell.ErrorOccurred += (_, e) => _lastError = OneLine(e.Exception.Message);
         // SSH.NET raises this only for the server's channel close, never for a
         // broken connection: it is what tells an exit from a loss.
@@ -1081,6 +1082,10 @@ public sealed partial class Session : IAsyncDisposable
             HostKeyFingerprint = HostKeyFingerprint,
             ServerVersion = ServerVersion,
             CompressionAlgorithm = CompressionAlgorithm,
+            AuthenticatedKeyBlob = AuthenticatedKeyBlob,
+            _agentAnswered = _agentAnswered,
+            _x11Answered = _x11Answered,
+            _x11Cookie = _x11Cookie,
         };
         try
         {
@@ -2445,6 +2450,10 @@ public sealed partial class Session : IAsyncDisposable
         var shell = (ShellStream)constructor.Invoke([sshSession, ShellBufferSize, false]);
         try
         {
+            // The window opens only as the terminal reads (fkshh.14), so a slow
+            // terminal holds back this shell instead of the whole connection.
+            shell.PaceReceiveWindow(ReceiveWindow);
+
             FieldInfo? channelField = typeof(ShellStream).GetField(
                 "_channel",
                 BindingFlags.Instance | BindingFlags.NonPublic);
@@ -2500,11 +2509,16 @@ public sealed partial class Session : IAsyncDisposable
             {
                 if (_options.ForwardAllAgentKeys)
                 {
-                    client.ForwardAgent(() =>
+                    if (!_agentAnswered)
                     {
-                        _ = AgentChannels.TryOpen(SshAgent.OpenPipe, out Stream stream);
-                        return stream;
-                    });
+                        client.ForwardAgent(() =>
+                        {
+                            _ = AgentChannels.TryOpen(SshAgent.OpenPipe, out Stream stream);
+                            return stream;
+                        });
+                        _agentAnswered = true;
+                    }
+
                     AgentForwardedAllKeys = true;
                 }
                 else
@@ -2513,15 +2527,19 @@ public sealed partial class Session : IAsyncDisposable
                     bool held = key is not null && SshAgent.KeysFor([key]) is not null;
                     byte[][] allowed = held ? [key!] : [];
                     AgentForwardedHasKey = held;
-                    client.ForwardAgent(() =>
+                    if (!_agentAnswered)
                     {
-                        _ = AgentChannels.TryOpen(
-                            () => new ScopedAgentStream(
-                                allowed,
-                                request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60))),
-                            out Stream stream);
-                        return stream;
-                    });
+                        client.ForwardAgent(() =>
+                        {
+                            _ = AgentChannels.TryOpen(
+                                () => new ScopedAgentStream(
+                                    allowed,
+                                    request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60))),
+                                out Stream stream);
+                            return stream;
+                        });
+                        _agentAnswered = true;
+                    }
                 }
 
                 AgentForwarded = InvokeChannel(channelType, channel, "SendAgentForwardingRequest") is true;
@@ -2532,12 +2550,17 @@ public sealed partial class Session : IAsyncDisposable
             X11Forwarded = false;
             if (_options.X11 is { } display)
             {
-                byte[] cookie = X11GateStream.NewCookie();
-                client.ForwardX11(() =>
+                byte[] cookie = _x11Cookie ??= X11GateStream.NewCookie();
+                if (!_x11Answered)
                 {
-                    _ = _x11Budget.TryOpen(() => new X11GateStream(display, cookie), out Stream stream);
-                    return stream;
-                });
+                    client.ForwardX11(() =>
+                    {
+                        _ = _x11Budget.TryOpen(() => new X11GateStream(display, cookie), out Stream stream);
+                        return stream;
+                    });
+                    _x11Answered = true;
+                }
+
                 X11Forwarded = InvokeChannel(
                     channelType, channel, "SendX11ForwardingRequest", false, "MIT-MAGIC-COOKIE-1", X11GateStream.Hex(cookie), (uint)display.Screen) is true;
             }

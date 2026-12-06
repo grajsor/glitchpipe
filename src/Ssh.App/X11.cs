@@ -69,11 +69,19 @@ public sealed record X11Display(string Host, int Number, int Screen)
 public sealed class X11GateStream : Stream
 {
     private const string CookieName = "MIT-MAGIC-COOKIE-1";
+
+    /// <summary>What may wait for a slow X server before the X connection ends (PLAN.md 3.11).</summary>
+    private const int MaxQueued = 16 * 1024 * 1024;
+
     private readonly X11Display _display;
     private readonly byte[] _cookie;
     private readonly TaskCompletionSource<Stream?> _server = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly MemoryStream _setup = new();
-    private bool _open;
+    private readonly object _gate = new();
+    private readonly Queue<byte[]> _queue = new();
+    private int _queued;
+    private bool _workerStarted;
+    private bool _ended;
 
     public X11GateStream(X11Display display, byte[] cookie)
     {
@@ -115,53 +123,142 @@ public sealed class X11GateStream : Stream
         return server is null ? 0 : await server.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Bytes from the server's X client: the setup packet is checked first.</summary>
+    /// <summary>
+    /// Bytes from the server's X client. Never blocks (V23): they are queued and
+    /// a worker checks the setup, dials the X server and writes them in order.
+    /// </summary>
     public override void Write(byte[] buffer, int offset, int count)
     {
-        if (_open)
+        if (count <= 0)
         {
-            Stream server = _server.Task.Result!;
-            server.Write(buffer, offset, count);
             return;
         }
 
-        _setup.Write(buffer, offset, count);
-        if (!TryCheck(_setup.ToArray(), out byte[]? setup, out byte[]? rest))
+        bool overflow;
+        lock (_gate)
         {
-            return; // more of the setup packet to come
+            if (_ended)
+            {
+                return;
+            }
+
+            overflow = _queued + count > MaxQueued;
+            if (!overflow)
+            {
+                _queue.Enqueue(buffer.AsSpan(offset, count).ToArray());
+                _queued += count;
+                if (!_workerStarted)
+                {
+                    _workerStarted = true;
+                    _ = Task.Factory.StartNew(Pump, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                }
+
+                Monitor.Pulse(_gate);
+            }
         }
 
-        if (setup is null)
+        if (overflow)
         {
-            _ = _server.TrySetResult(null); // refused: Read ends, the channel closes
-            return;
+            End(); // an X server this far behind closes the X connection instead
         }
-
-        TcpClient client = new();
-        try
-        {
-            client.Connect(_display.Host, _display.Port);
-        }
-        catch (SocketException)
-        {
-            client.Dispose();
-            _ = _server.TrySetResult(null);
-            return;
-        }
-
-        NetworkStream stream = client.GetStream();
-        stream.Write(setup);
-        stream.Write(rest);
-        _open = true;
-        _ = _server.TrySetResult(stream);
     }
 
+    /// <summary>The worker: the setup packet first, then the dial, then the queued bytes in order.</summary>
+    private void Pump()
+    {
+        TcpClient? client = null;
+        NetworkStream? server = null;
+        try
+        {
+            while (true)
+            {
+                byte[] item;
+                lock (_gate)
+                {
+                    while (_queue.Count == 0 && !_ended)
+                    {
+                        Monitor.Wait(_gate);
+                    }
+
+                    if (_ended || _queue.Count == 0)
+                    {
+                        return;
+                    }
+
+                    item = _queue.Dequeue();
+                    _queued -= item.Length;
+                }
+
+                if (server is null)
+                {
+                    _setup.Write(item);
+                    byte[] data = _setup.ToArray();
+                    if (!TryCheck(data, out byte[]? setup, out byte[]? rest))
+                    {
+                        continue; // more of the setup packet to come
+                    }
+
+                    if (setup is null)
+                    {
+                        End(); // refused: Read ends, the channel closes
+                        return;
+                    }
+
+                    client = new TcpClient();
+                    try
+                    {
+                        client.Connect(_display.Host, _display.Port);
+                    }
+                    catch (SocketException)
+                    {
+                        End();
+                        return;
+                    }
+
+                    server = client.GetStream();
+                    server.Write(setup);
+                    server.Write(rest);
+                    _ = _server.TrySetResult(server);
+                    continue;
+                }
+
+                server.Write(item);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException)
+        {
+            End(); // the X server or the channel went away
+        }
+        finally
+        {
+            if (server is null)
+            {
+                client?.Dispose();
+            }
+        }
+    }
+
+    /// <summary>Ends this X connection: nothing more is queued, and Read reports 0.</summary>
+    private void End()
+    {
+        lock (_gate)
+        {
+            _ended = true;
+            _queued = 0;
+            _queue.Clear();
+            Monitor.PulseAll(_gate);
+        }
+
+        _ = _server.TrySetResult(null);
+        if (_server.Task.IsCompletedSuccessfully && _server.Task.Result is { } server)
+        {
+            server.Dispose();
+        }
+    }
+
+    /// <summary>Nothing to flush: the worker writes the queue, and waiting for it here would hold the caller.</summary>
     public override void Flush()
     {
-        if (_open)
-        {
-            _server.Task.Result!.Flush();
-        }
     }
 
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
@@ -172,12 +269,7 @@ public sealed class X11GateStream : Stream
     {
         if (disposing)
         {
-            _ = _server.TrySetResult(null);
-            if (_server.Task.Result is { } server)
-            {
-                server.Dispose();
-            }
-
+            End();
             _setup.Dispose();
         }
 
