@@ -610,6 +610,10 @@ server on this PC (VcXsrv, X410), reached at TCP port 6000 + the number, as
   stripped, so it sees an ordinary local client. Anything else closes the
   channel without reaching the X server. Every shell on one connection (a
   shared Duplicate) sends the same cookie.
+- **Off the connection's own thread.** The X server is dialled and written to
+  off the connection's own thread: an X server that is not running, or slow,
+  never holds up the terminal or the file tab. More than 16 MiB waiting for the
+  X server closes that X connection.
 - At most **16** open X11 channels per session. The 17th factory call gets a
   stream that ends at once, closing that channel without touching the
   display; a slot is released when the channel stream is disposed. This is the
