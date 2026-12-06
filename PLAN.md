@@ -168,8 +168,10 @@ server channel with packet size 0, and runs forwarded channels on their own
 threads; fkshh.5 raises the server's open-failure reason for a direct-tcpip
 channel, so a forward can report a refused target; fkshh.14 paces a shell
 channel's window by what the app has read; fkshh.15 lets a local forward
-refuse a connection (`ForwardedPortLocal.AcceptFilter`)), as package
-`SSH.NET 2026.0.1-fkshh.15`, the only source for SSH.NET
+refuse a connection (`ForwardedPortLocal.AcceptFilter`); fkshh.16 gives back
+at once the window a paced channel's extended data uses, and a window adjust
+from a read never throws), as package
+`SSH.NET 2026.0.1-fkshh.16`, the only source for SSH.NET
 (`nuget.config`). The patch is written to be offered upstream; what upstream
 takes leaves it.
 
@@ -1485,7 +1487,8 @@ defaults.
   hop. A shell's channel window is 1 MiB and is reopened only as the terminal
   reads, so a slow terminal slows the server's output to that shell, holds at
   most 1 MiB unread, and leaves the connection's other channels (the file tab,
-  forwards, other shells) running. The reader owns one
+  forwards, other shells) running. stderr a server sends apart from the terminal
+  output does not use up that window. The reader owns one
   64 KiB buffer and lends a `ReadOnlySpan<byte>` to the handler for the call;
   no handler keeps it. `TerminalBridge.Output` rents one `char[]`, decodes and
   builds exactly one string per chunk; it never copies the byte array.

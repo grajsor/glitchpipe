@@ -28,11 +28,14 @@
 # The control is linked with Microsoft's PGO profile for the release branch
 # ($PgoDatabase below, pinned by SHA-256), as Microsoft's own build is.
 #
-# Needs: Visual Studio 2026 (18) with the C++ desktop tools, "C++ Universal
-# Windows Platform tools" (Microsoft.VisualStudio.ComponentGroup.UWP.VC) and
-# Windows SDK 10.0.26100; the .NET SDK; network access to GitHub, Microsoft's
-# terminal package feed (pkgs.dev.azure.com/shine-oss) and nuget.org. About
-# three minutes from scratch. See TOOLING.md.
+# Needs: Visual Studio 2026 (18) with the C++ desktop tools and "C++ Universal
+# Windows Platform tools" — either the Visual Studio component
+# (Microsoft.VisualStudio.ComponentGroup.UWP.VC) or the Build Tools one
+# (Microsoft.VisualStudio.ComponentGroup.UWP.BuildTools) — and Windows SDK
+# 10.0.26100; the .NET SDK; network access to GitHub, Microsoft's terminal
+# package feed (pkgs.dev.azure.com/shine-oss) and nuget.org (the WPF wrapper's
+# restore takes the .NET 8 targeting packs from nuget.org). About three
+# minutes from scratch. See TOOLING.md.
 #
 #   .\external\terminal\build.ps1
 Set-StrictMode -Version Latest
@@ -61,8 +64,8 @@ function Fail([string] $text) { throw "external/terminal: $text" }
 # --- the tools ---------------------------------------------------------------
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 if (-not (Test-Path $vswhere)) { Fail 'Visual Studio is not installed (no vswhere.exe)' }
-$vs = & $vswhere -latest -products * -version '[18.0,19.0)' -requires Microsoft.VisualStudio.ComponentGroup.UWP.VC -property installationPath
-if (-not $vs) { Fail 'needs Visual Studio 2026 with "C++ Universal Windows Platform tools" (Microsoft.VisualStudio.ComponentGroup.UWP.VC)' }
+$vs = & $vswhere -latest -products * -version '[18.0,19.0)' -requiresAny -requires Microsoft.VisualStudio.ComponentGroup.UWP.VC Microsoft.VisualStudio.ComponentGroup.UWP.BuildTools -property installationPath
+if (-not $vs) { Fail 'needs Visual Studio 2026 with "C++ Universal Windows Platform tools": Microsoft.VisualStudio.ComponentGroup.UWP.VC (Visual Studio) or Microsoft.VisualStudio.ComponentGroup.UWP.BuildTools (Build Tools)' }
 if (-not (Test-Path "${env:ProgramFiles(x86)}\Windows Kits\10\Include\10.0.26100.0")) {
     Fail 'needs Windows SDK 10.0.26100 (Microsoft.VisualStudio.Component.Windows11SDK.26100)'
 }
@@ -138,7 +141,12 @@ try {
     # net8.0-windows only (the app is .NET 11); not strong-named (.NET Core
     # ignores strong names, and upstream only delay-signs with Microsoft's key).
     $wpf = 'src\cascadia\WpfTerminalControl\WpfTerminalControl.csproj'
-    dotnet restore $wpf --configfile NuGet.Config -p:TargetFrameworks=net8.0-windows | Out-Null
+    # The terminal's feed carries no .NET 8 targeting packs, and the app is .NET 11,
+    # so this restore takes them from nuget.org as a second source: the config's own
+    # sources stay, and nuget.org is added for this restore only.
+    [xml]$feedConfig = Get-Content -LiteralPath 'NuGet.Config'
+    $feedSources = @(foreach ($feed in @($feedConfig.configuration.packageSources.add)) { '--source'; $feed.value })
+    dotnet restore $wpf --configfile NuGet.Config @feedSources --source https://api.nuget.org/v3/index.json -p:TargetFrameworks=net8.0-windows | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail "the WPF wrapper's restore failed ($LASTEXITCODE)" }
     dotnet build $wpf -c Release --no-restore -nologo -v:m -p:TargetFrameworks=net8.0-windows -p:SignAssembly=false
     if ($LASTEXITCODE -ne 0) { Fail "the WPF wrapper failed to build ($LASTEXITCODE)" }

@@ -183,7 +183,9 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   a listing's `ls -l` line (`SftpFileAttributes.LongName`), which SFTP v3
   carries the owner's and group's names in; fkshh.14 paces a shell channel's
   window by what the app has read; fkshh.15 lets a local forward refuse a
-  connection (`ForwardedPortLocal.AcceptFilter`)). Changing the patch
+  connection (`ForwardedPortLocal.AcceptFilter`); fkshh.16 gives back at once
+  the window a paced channel's extended data uses, and a window adjust from a
+  read never throws). Changing the patch
   means a new package version in three places (the
   script's `$Version`, `version.json` in the patch, `Ssh.App.csproj`), because
   NuGet caches by id and version. When the script packs, it also writes
@@ -210,12 +212,15 @@ first run a plain `dotnet build ssh.slnx -c Release` works too.
   the script fails if the linker used it for under 90 % of the functions. The
   script takes about
   three minutes from scratch and needs Visual Studio 2026 with the C++ desktop
-  tools, **C++ Universal Windows Platform tools**
-  (`Microsoft.VisualStudio.ComponentGroup.UWP.VC`) and **Windows SDK
-  10.0.26100**, plus access to GitHub, Microsoft's package feed
+  tools, **C++ Universal Windows Platform tools** — either the Visual Studio
+  component (`Microsoft.VisualStudio.ComponentGroup.UWP.VC`) or the Build Tools
+  one (`Microsoft.VisualStudio.ComponentGroup.UWP.BuildTools`) — and **Windows
+  SDK 10.0.26100**, plus access to GitHub, Microsoft's package feed
   (`pkgs.dev.azure.com/shine-oss`) and nuget.org. What it works around: it
   restores with the terminal repo's own `NuGet.Config` only (this repository's
-  `packageSourceMapping` would otherwise apply), builds the proxy project first
+  `packageSourceMapping` would otherwise apply), adds nuget.org as a second
+  source for the WPF wrapper's restore (the .NET 8 targeting packs are there,
+  not in the terminal feed), builds the proxy project first
   (it generates `ITerminalHandoff.h`), and sets `_CL_=/WX-` because a newer
   compiler than Microsoft's warns on a few upstream lines.
 - **COM interop** with the Remote Desktop control is declared by hand (no
