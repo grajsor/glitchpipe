@@ -787,8 +787,9 @@ public sealed partial class LiveTests
                             [new CopyItem(CopyDirection.ToServer, local, new FileEntry("up.txt", FileKind.File, 3, DateTime.UtcNow, false), remote, Overwrite: true)])
                             .WaitAsync(TimeSpan.FromSeconds(30));
                         Assert.AreEqual(1, incomplete.Failed.Count, incomplete.Summary);
-                        StringAssert.Contains(incomplete.Failed[0].Reason, "incomplete on the server");
-                        Assert.AreEqual("0", RemoteRun($"stat -c %s '{remote}/up.txt'").Trim(), "the server's file is emptied");
+                        Assert.IsFalse(incomplete.Failed[0].Reason.Contains("incomplete", StringComparison.Ordinal), "the real reason: the old file was never touched");
+                        Assert.AreEqual("old", RemoteRun($"cat '{remote}/up.txt'").Trim(), "a failed replace leaves the old file whole");
+                        Assert.AreEqual(string.Empty, RemoteRun($"ls -a '{remote}' | grep shh-part || true").Trim(), "no part file is left");
                     }
 
                     RemoteRun($"chmod 444 '{remote}/up.txt'");

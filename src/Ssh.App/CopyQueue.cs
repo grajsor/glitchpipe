@@ -943,7 +943,11 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             }
 
             (long Size, DateTime Changed)? beforeUpload = work == FileWork.Move ? LocalSource(localPath) : null;
-            await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
+            if (!await ReplaceExistingAsync(localPath, destination, entry, work, found).ConfigureAwait(false))
+            {
+                return; // stopped before the rename: the old file is whole
+            }
+
             batch.Written.Add(destination);
             if (work == FileWork.Move && await MoveLocalSourceAsync(localPath, entry, beforeUpload, destination, batch).ConfigureAwait(false))
             {
@@ -1055,6 +1059,110 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     /// (PLAN.md 7.1). A stop or a failure leaves it incomplete, and the report
     /// says so.
     /// </summary>
+    /// <summary>
+    /// Replaces the file that is there (V6). The new bytes go to the part file,
+    /// which takes the old file's permissions (and its owner and group where the
+    /// server allows), and a posix rename puts it in place in one step, so a
+    /// failure or a stop before that leaves the old file whole. A link, an owner
+    /// the server will not set, or a server without posix rename is written in
+    /// place instead, as before.
+    /// </summary>
+    /// <returns><see langword="false"/> when the copy was stopped before the rename.</returns>
+    private async Task<bool> ReplaceExistingAsync(string localPath, string destination, FileEntry entry, FileWork work, SftpFileAttributes found)
+    {
+        // The destination must be writable at all before anything is sent:
+        // opening it without truncating changes nothing, and a refusal (a 444
+        // file) is the item's real reason, as before.
+        using (Channel().Open(destination, FileMode.Open, FileAccess.Write))
+        {
+        }
+
+        if (found.IsSymbolicLink)
+        {
+            // A link keeps its identity as the path it is: write through it.
+            await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
+            return true;
+        }
+
+        string part = destination + ".shh-part";
+        await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+        try
+        {
+            IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, string.Empty, entry.Size, work);
+            await UploadAsync(localPath, part, canOverride: false, progress).ConfigureAwait(false);
+            if (_stopped)
+            {
+                await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+                return false;
+            }
+
+            // The part stands in for the old file only if it can keep its owner
+            // and group; otherwise the old file is written into instead.
+            if (!await AdoptIdentityAsync(part, found).ConfigureAwait(false))
+            {
+                await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+                await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
+                return true;
+            }
+
+            // After the owner, since giving a file away clears the setuid bits.
+            Channel().ChangePermissions(part, ModeOf(found));
+            Channel().SetLastWriteTimeUtc(part, entry.Changed);
+            try
+            {
+                Channel().RenameFile(part, destination, isPosix: true);
+            }
+            catch (Exception ex) when (ex is NotSupportedException || (ex is SftpException { StatusCode: StatusCode.OperationUnsupported }))
+            {
+                // No posix-rename@openssh.com: the part cannot be moved over the
+                // file, so the old file is written in place and keeps its own.
+                await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+                await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
+            }
+
+            return true;
+        }
+        catch
+        {
+            await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>Gives the part the old file's owner and group; false when the server refuses.</summary>
+    private async Task<bool> AdoptIdentityAsync(string part, SftpFileAttributes found)
+    {
+        SftpFileAttributes fresh = await Channel().GetAttributesAsync(part, CancellationToken.None).ConfigureAwait(false);
+        if (fresh.UserId == found.UserId && fresh.GroupId == found.GroupId)
+        {
+            return true;
+        }
+
+        fresh.UserId = found.UserId;
+        fresh.GroupId = found.GroupId;
+        try
+        {
+            Channel().SetAttributes(part, fresh);
+            return true;
+        }
+        catch (Exception ex) when (ex is SftpException or NotSupportedException)
+        {
+            // Only root may give a file away: the old file keeps its owner
+            // because it is written into instead.
+            return false;
+        }
+    }
+
+    /// <summary>The old file's permission bits as <see cref="Renci.SshNet.SftpClient.ChangePermissions"/> takes them.</summary>
+    private static short ModeOf(SftpFileAttributes found)
+    {
+        int mode = (found.IsUIDBitSet ? 4000 : 0) + (found.IsGroupIDBitSet ? 2000 : 0) + (found.IsStickyBitSet ? 1000 : 0) +
+            (found.OwnerCanRead ? 400 : 0) + (found.OwnerCanWrite ? 200 : 0) + (found.OwnerCanExecute ? 100 : 0) +
+            (found.GroupCanRead ? 40 : 0) + (found.GroupCanWrite ? 20 : 0) + (found.GroupCanExecute ? 10 : 0) +
+            (found.OthersCanRead ? 4 : 0) + (found.OthersCanWrite ? 2 : 0) + (found.OthersCanExecute ? 1 : 0);
+        return (short)mode;
+    }
+
     private async Task UploadIntoExistingAsync(string localPath, string destination, FileEntry entry, FileWork work)
     {
         IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, string.Empty, entry.Size, work);

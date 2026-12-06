@@ -1664,7 +1664,13 @@ pane's folder, one file at a time, in the background; the progress row shows
 `<name> → <folder> · 61 % · 11 MB/s · 4 s left` with a × (Escape in a list also
 stops it), and when done `CopyReport.Summary`, with every skipped and failed
 name in its tooltip. A new file is `<name>.shh-part` until it is whole, then
-renamed into place; an existing file asks first (F5, F6 and drags; typed copies
+renamed into place; a replaced server file is written to the part file too,
+with the old file's permissions (and owner and group, where the server allows),
+and renamed over the old one, so a failed or stopped copy leaves the old file
+whole. A link, an owner the server will not set, or a server without
+`posix-rename@openssh.com` is written in place instead, and a failure there
+says `incomplete on the server`; an existing file asks first (F5, F6 and drags;
+typed copies
 overwrite) with `Overwrite`, `Skip`, `Overwrite All`, `Skip All` and `Cancel`,
 and an existing folder is continued into. A name Windows cannot hold is skipped with its
 reason, for a copy, a move and a delete alike; a selected link is followed to a file (a link to a folder is skipped
