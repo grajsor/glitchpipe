@@ -556,7 +556,9 @@ target, never the tunnel's `127.0.0.1` port.
   Escape in the tab) ends the attempt with `connect cancelled`, for an RDP
   target too.
 - A session cannot be its own jump host; a jump host that is no longer saved
-  says `jump host hop is not a saved session`.
+  says `jump host hop is not a saved session`. Renaming a jump host's session
+  renames it in the sessions that use it; deleting it asks
+  `delete hop? inner uses it as jump host` (or `N sessions use it`).
 - The status line shows `via jump hop`. A lost jump connection loses the
   target too, and reconnect dials both again.
 
@@ -1045,8 +1047,11 @@ HelpText, where a test's timeout names it.
   - **Duplicate** saves `NAME (2)`, sharing the target's saved password, and
     selects it.
   - **Delete** asks in the drawer's message line: `delete nas?` with `Delete`
-    and `Cancel`, Cancel the default (Escape too). It forgets the saved
-    password when no other session uses that target.
+    and `Cancel`, Cancel the default (Escape too). A session another one uses
+    as its jump host says `delete hop? inner uses it as jump host`
+    (`N sessions use it` for more), and deleting it leaves those sessions'
+    `jump` as it is (3.9). It forgets the saved password when no other session
+    uses that target.
 - **A folder header:** a click (or Enter) toggles it; right-click gives
   `Rename` (`F2` too), `Sort A–Z`, `Sort Z–A`, `Sort Folders A–Z` and
   `Delete Folder`. `Rename` turns the name into a field

@@ -2221,6 +2221,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             sessions.Add(session);
         }
 
+        // A renamed jump host is renamed where it is used, in the same write
+        // (V25): import already does that, and nothing else would say so until
+        // the session through it failed to connect.
+        if (originalName is { } previous && !string.Equals(previous, session.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            for (int at = 0; at < sessions.Count; at++)
+            {
+                if (at != index && string.Equals(sessions[at].Jump, previous, StringComparison.OrdinalIgnoreCase))
+                {
+                    sessions[at] = sessions[at] with { Jump = session.Name };
+                }
+            }
+        }
+
         try
         {
             _savedStore.Save(sessions);

@@ -6312,6 +6312,30 @@ public sealed partial class AcceptanceTests
         JsonElement inner = document.RootElement.GetProperty("sessions").EnumerateArray()
             .Single(row => row.GetProperty("name").GetString() == "inner");
         Assert.AreEqual("hop", inner.GetProperty("jump").GetString());
+
+        // Renaming hop renames inner's jump host in the same write (V25).
+        await app.EditSavedAsync("hop");
+        app.SetValue("FormName", "bastion");
+        app.Invoke("SaveSessionButton");
+        await app.WaitSavedAsync("bastion");
+        using (JsonDocument renamed = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
+        {
+            JsonElement follows = renamed.RootElement.GetProperty("sessions").EnumerateArray()
+                .Single(row => row.GetProperty("name").GetString() == "inner");
+            Assert.AreEqual("bastion", follows.GetProperty("jump").GetString(), "inner follows the rename");
+        }
+
+        // Deleting it says who uses it.
+        await app.ShowDrawerAsync();
+        AutomationElement bastion = app.DrawerSessionRow("bastion") ?? throw new InvalidOperationException("bastion is not in the drawer");
+        ((SelectionItemPattern)bastion.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        bastion.SetFocus();
+        await app.KeyAsync(0x2E); // VK_DELETE
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerQuestionCancel"), Short, "the delete question");
+        Assert.AreEqual("delete bastion? inner uses it as jump host", app.Text("DrawerMessage"));
+        Assert.IsTrue(app.Find("SessionDrawer")!.Current.BoundingRectangle.Contains(app.Find("DrawerMessage")!.Current.BoundingRectangle), "the question fits the drawer");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => !app.IsShown("DrawerQuestionCancel"), Short, "Escape keeps it");
     }
 
     /// <summary><c>hop</c> asks for its password; <c>inner</c> is a key session through it.</summary>
