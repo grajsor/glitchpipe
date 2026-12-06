@@ -1688,7 +1688,8 @@ name in its tooltip. A new file is `<name>.shh-part` until it is whole, then
 renamed into place; a replaced server file is written to the part file too,
 with the old file's permissions (and owner and group, where the server allows),
 and renamed over the old one, so a failed or stopped copy leaves the old file
-whole. A link, a folder that cannot take the part file, an owner the server will not
+whole. A new file costs four requests (a check, the upload, its time, the
+rename); the rename itself refuses a name that appeared meanwhile. A link, a folder that cannot take the part file, an owner the server will not
 set, or a rename the server refuses is written in place instead (decided
 before the upload, except the rename), and a failure there says `incomplete on
 the server`; an existing file asks first (F5, F6 and drags;

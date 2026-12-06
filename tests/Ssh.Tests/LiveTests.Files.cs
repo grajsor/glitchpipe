@@ -764,7 +764,19 @@ public sealed partial class LiveTests
                 await using (files)
                 {
                     var queue = new CopyQueue(new LocalFiles(), files);
-                    RemoteRun($"mkdir -p '{remote}' && printf old > '{remote}/up.txt' && chmod 640 '{remote}/up.txt'");
+                    RemoteRun($"mkdir -p '{remote}'");
+
+                    // A new small file: four requests (check, upload, time, rename), not six.
+                    File.WriteAllText(Path.Combine(local, "fresh.txt"), "f");
+                    int requests = queue.ServerRequests;
+                    CopyReport fresh = await queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, local, new FileEntry("fresh.txt", FileKind.File, 1, DateTime.UtcNow, false), remote)])
+                        .WaitAsync(TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, fresh.Copied, fresh.Summary);
+                    Assert.AreEqual("f", RemoteRun($"cat '{remote}/fresh.txt'").Trim(), "the new file is on the server");
+                    Assert.AreEqual(4, queue.ServerRequests - requests, "a new small file costs four requests");
+
+                    RemoteRun($"printf old > '{remote}/up.txt' && chmod 640 '{remote}/up.txt'");
                     CopyReport there = await queue.Add(
                         [new CopyItem(CopyDirection.ToServer, local, new FileEntry("up.txt", FileKind.File, 3, DateTime.UtcNow, false), remote, Overwrite: true)])
                         .WaitAsync(TimeSpan.FromSeconds(30));

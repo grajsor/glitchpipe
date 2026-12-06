@@ -114,6 +114,13 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     /// <summary>Asks before a file that is there is replaced; null skips it as before.</summary>
     public Func<ExistingFile, CancellationToken, Task<ExistingAnswer>>? AskExisting { get; set; }
 
+    /// <summary>
+    /// Each request the queue makes on its copy channel: lstat, delete, an upload
+    /// (one, however many packets), set time, rename, create folder, chmod, chown.
+    /// A test seam (<c>LiveTests.Files.A_typed_copy_replaces</c> counts a new file's).
+    /// </summary>
+    public int ServerRequests { get; private set; }
+
     private readonly object _gate = new();
     private readonly Queue<Batch> _queue = new();
     private readonly SemaphoreSlim _confirmedSignal = new(0);
@@ -963,11 +970,12 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
         (long Size, DateTime Changed)? before = work == FileWork.Move ? LocalSource(localPath) : null;
         string part = destination + ".shh-part";
-        await DeleteRemoteFileAsync(part).ConfigureAwait(false);
         IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, toFolder, entry.Size, work);
         try
         {
-            await UploadAsync(localPath, part, canOverride: false, progress).ConfigureAwait(false);
+            // The upload creates and truncates the part, so a stale one is
+            // replaced without a delete of its own (stage A).
+            await UploadAsync(localPath, part, canOverride: true, progress).ConfigureAwait(false);
         }
         catch
         {
@@ -983,14 +991,28 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         try
         {
             Channel().SetLastWriteTimeUtc(part, entry.Changed);
-            if (await RemoteAttributesAsync(destination).ConfigureAwait(false) is not null)
+            try
             {
-                await DeleteRemoteFileAsync(part).ConfigureAwait(false);
-                batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
-                return;
+                // The plain rename refuses a destination that is there, so it is
+                // the check; one lstat then says whether that is why it failed.
+                Channel().RenameFile(part, destination);
+            }
+            catch (SftpPermissionDeniedException)
+            {
+                throw; // the item's reason, as before
+            }
+            catch (SshException)
+            {
+                if (await RemoteAttributesAsync(destination).ConfigureAwait(false) is not null)
+                {
+                    await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+                    batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
+                    return;
+                }
+
+                throw;
             }
 
-            Channel().RenameFile(part, destination);
             batch.Written.Add(destination);
             if (work == FileWork.Move && await MoveLocalSourceAsync(localPath, entry, before, destination, batch).ConfigureAwait(false))
             {
@@ -1241,7 +1263,11 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         });
     }
 
-    private SftpClient Channel() => _copy ??= server.OpenCopyChannel();
+    private SftpClient Channel()
+    {
+        ServerRequests++;
+        return _copy ??= server.OpenCopyChannel();
+    }
 
     private async Task PingAsync()
     {
