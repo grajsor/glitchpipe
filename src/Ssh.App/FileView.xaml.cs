@@ -92,7 +92,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         NameField.LostKeyboardFocus += NameField_LostKeyboardFocus;
         StopButton.Click += (_, _) => StopOrClear();
         _activePane = RemotePane;
-        EditorLauncher.Failed += OnEditorFailed;
         _watch.Tick += async (_, _) => await WatchAsync().ConfigureAwait(true);
         _watch.Start();
         Loaded += async (_, _) =>
@@ -279,7 +278,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RemoteFiles files = _files;
         _edits?.Dispose();
         _edits = null;
-        EditorLauncher.Failed -= OnEditorFailed;
         _ = Task.Run(async () =>
         {
             if (queue is not null)
@@ -371,7 +369,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        EditorLauncher.Open(Path.Combine(pane.Folder, selected[0].Name));
+        EditorLauncher.Open(Path.Combine(pane.Folder, selected[0].Name), OnEditorFailed);
     }
 
     /// <summary>The edit's two questions, in the tab's card: the action or Cancel.</summary>

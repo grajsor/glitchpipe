@@ -56,7 +56,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
         if (_edits.TryGetValue(serverPath, out Edit? open))
         {
-            EditorLauncher.Open(open.Copy);
+            EditorLauncher.Open(open.Copy, EditorFailed);
             return;
         }
 
@@ -120,7 +120,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         _edits[serverPath] = edit;
         edit.Worker = Task.Run(() => WatchAsync(edit));
         Say($"editing {FileWords.Visible(name)} · each save goes back to {host}", null);
-        EditorLauncher.Open(copy);
+        EditorLauncher.Open(copy, EditorFailed);
     }
 
     /// <summary>Deletes edit folders older than <paramref name="age"/>; never throws.</summary>
@@ -373,6 +373,9 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     }
 
     private void Say(string text, string? brush) => Status?.Invoke(text, brush);
+
+    /// <summary>This tab's line, and only this tab's: the editor could not start.</summary>
+    private void EditorFailed(string reason) => Say($"the editor did not start: {reason}", "Bad");
 
     /// <summary>A copy's (length, last write): the pair a save changes, unlike a folder's time.</summary>
     private static (long Length, DateTime LastWriteUtc) Stamp(string path)

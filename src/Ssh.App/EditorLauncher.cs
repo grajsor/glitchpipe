@@ -19,10 +19,8 @@ public static class EditorLauncher
     /// <summary>Windows' "no association" for a shell execute of a file.</summary>
     private const int NoAssociation = 1155;
 
-    /// <summary>Raised on the UI thread, with the reason, when the editor could not start.</summary>
-    public static event Action<string>? Failed;
-
-    public static void Open(string path)
+    /// <summary>Opens <paramref name="path"/>; a failure is reported to this caller's <paramref name="failed"/> on the UI thread.</summary>
+    public static void Open(string path, Action<string>? failed = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
 
@@ -33,11 +31,11 @@ public static class EditorLauncher
             return;
         }
 
-        _ = Task.Run(() => Start(path));
+        _ = Task.Run(() => Start(path, failed));
     }
 
     /// <summary>Starts it off the UI thread; a failure is reported back on the UI thread.</summary>
-    private static void Start(string path)
+    private static void Start(string path, Action<string>? failed)
     {
         string editor = AppSettings.Current.Editor.Trim();
         string? failure = null;
@@ -65,9 +63,9 @@ public static class EditorLauncher
             failure = ex.Message;
         }
 
-        if (failure is not null && Application.Current is { } app)
+        if (failure is not null && failed is not null && Application.Current is { } app)
         {
-            app.Dispatcher.BeginInvoke(() => Failed?.Invoke(failure));
+            app.Dispatcher.BeginInvoke(() => failed(failure));
         }
     }
 }
