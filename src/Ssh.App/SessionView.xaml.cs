@@ -1666,6 +1666,49 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void StatusEditSession_Click(object sender, RoutedEventArgs e) => ShowForm();
 
+    /// <summary>
+    /// A changed host key, after its failure line: the stored and the new
+    /// fingerprint, Replace or Cancel (the default, as every question). Replace
+    /// forgets that host's stored key of that type, saves the new one and
+    /// connects again (PLAN.md 2.1).
+    /// </summary>
+    private void AskReplaceChangedHostKey(ChangedHostKey changed)
+    {
+        if (Window.GetWindow(this) is not MainWindow window)
+        {
+            return;
+        }
+
+        string display = Session.DisplayHost(changed.Host, changed.Port);
+        window.Ask(
+            $"{TabTitle}: the host key of {display} changed · stored {changed.Stored}, now {Session.FriendlyKeyType(changed.KeyType)} {changed.Offered} · replace the stored key?",
+            "Replace",
+            () => ReplaceChangedHostKeyAsync(changed),
+            near: this,
+            source: QuestionSource.App);
+    }
+
+    /// <summary>Replace: the stored key of that type becomes the server's, then connect again.</summary>
+    private async void ReplaceChangedHostKeyAsync(ChangedHostKey changed)
+    {
+        try
+        {
+            KnownHosts.For(KnownHostsPath).Replace(changed.Host, changed.Port, changed.KeyType, changed.KeyBlob);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ShowMessage($"known_hosts could not be written: {ex.Message}", "Bad");
+            return;
+        }
+
+        // Connects again as Reconnect does from the status line.
+        _awaitingReconnect = true;
+        _lostAt = DateTime.UtcNow;
+        _retryAttempt = 0;
+        ShowStatusLinks(false);
+        await RetryAsync();
+    }
+
     private void ShowTerminalSurface()
     {
         _rdpEndReason = string.Empty;
@@ -2998,6 +3041,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 // host's refused login. A question that timed out keeps its own
                 // message on the status line.
                 ShowEnded("login failed", "failed", BadBrush);
+                return false;
+            }
+
+            // A changed key is a question, not a dead end (PLAN.md 2.1). The
+            // form's dialog disables the window the question card lives in, so
+            // it closes and the tab shows the failure on its own screen; the
+            // question is then the only thing waiting for an answer. An RDP
+            // tab's jump host never reaches this path: it keeps its hard failure.
+            if (ex.ChangedHostKey is { } changed)
+            {
+                _askedField = null;
+                HideForm();
+                TerminalCard.Visibility = Visibility.Collapsed;
+                RdpCard.Visibility = Visibility.Collapsed;
+                ConnectScreen.Visibility = Visibility.Visible;
+                SetBadge("failed", BadBrush);
+                ShowMessage(ex.Message, "Bad");
+                SetStatus("not connected", DimBrush);
+                AskReplaceChangedHostKey(changed);
                 return false;
             }
 

@@ -133,6 +133,18 @@ public sealed class HostKeyQuestion
     public bool Accept { get; set; }
 }
 
+/// <summary>
+/// A host key that does not match the stored one: enough for the tab to word
+/// its question and to replace the entry (PLAN.md 2.1).
+/// </summary>
+public sealed record ChangedHostKey(
+    string Host,
+    int Port,
+    string KeyType,
+    byte[] KeyBlob,
+    string Offered,
+    string Stored);
+
 /// <summary>A connect failure already reduced to one user-facing line.</summary>
 public sealed class SshConnectException : Exception
 {
@@ -152,6 +164,12 @@ public sealed class SshConnectException : Exception
 
     /// <summary>The concrete encrypted key the user must unlock, when known.</summary>
     public string? KeyPath { get; init; }
+
+    /// <summary>
+    /// The key the server sent when it does not match the stored one, so the tab
+    /// can offer to replace it (PLAN.md 2.1); null for every other failure.
+    /// </summary>
+    public ChangedHostKey? ChangedHostKey { get; init; }
 
     /// <summary>
     /// The server refused the key but said a password (or keyboard-interactive)
@@ -213,6 +231,9 @@ public sealed partial class Session : IAsyncDisposable
     private bool _handlerFailed;
     private bool _writerFailed;
     private string? _hostKeyReject;
+
+    /// <summary>The changed key of this attempt, for the tab's Replace question.</summary>
+    private ChangedHostKey? _changedHostKey;
     private string? _lastError;
     private CancellationTokenSource? _monitor;
     private CancellationTokenSource? _tunnelMonitor;
@@ -918,6 +939,7 @@ public sealed partial class Session : IAsyncDisposable
         Columns = Math.Max(columns, 1);
         Rows = Math.Max(rows, 1);
         _hostKeyReject = null;
+        _changedHostKey = null;
         _lastError = null;
         PassphraseUsed = null;
         PasswordUsed = null;
@@ -999,7 +1021,10 @@ public sealed partial class Session : IAsyncDisposable
             DisposeKeys(keyFiles);
             client.Dispose();
             DisposeJump();
-            throw new SshConnectException(message, ex);
+            throw new SshConnectException(message, ex)
+            {
+                ChangedHostKey = _changedHostKey,
+            };
         }
 
         _keyFiles = keyFiles;
@@ -1506,6 +1531,7 @@ public sealed partial class Session : IAsyncDisposable
 
             case KnownHostsState.Changed:
                 e.CanTrust = false;
+                _changedHostKey = new ChangedHostKey(host, port, keyType, [.. e.HostKey], fingerprint, result.Fingerprint);
                 _hostKeyReject =
                     $"host key changed for {display} — server sent {friendly} {fingerprint}, stored {result.Fingerprint}";
                 return;
@@ -1672,6 +1698,7 @@ public sealed partial class Session : IAsyncDisposable
                 Retryable = ex.Retryable,
                 Cancelled = ex.Cancelled,
                 PasswordAllowed = ex.PasswordAllowed,
+                ChangedHostKey = ex.ChangedHostKey,
             };
         }
         catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException)
@@ -1925,6 +1952,7 @@ public sealed partial class Session : IAsyncDisposable
                 Cancelled = loginCancelled,
                 PasswordAllowed = passwordAllowed,
                 Retryable = IsRetryable(ex),
+                ChangedHostKey = _changedHostKey,
             };
         }
 
@@ -2240,7 +2268,8 @@ public sealed partial class Session : IAsyncDisposable
         }
     }
 
-    private static string FriendlyKeyType(string keyType) => keyType switch
+    /// <summary>The key type as the sentences name it: <c>ED25519</c>, <c>RSA</c>, …</summary>
+    public static string FriendlyKeyType(string keyType) => keyType switch
     {
         "ssh-ed25519" => "ED25519",
         var t when t.StartsWith("ecdsa-", StringComparison.Ordinal) => "ECDSA",

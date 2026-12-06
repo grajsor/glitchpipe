@@ -530,6 +530,21 @@ public sealed partial class AcceptanceTests
         _ = await app.ConnectAsync(Modern, password: Password, expectConnected: false);
         StringAssert.StartsWith(app.Text("MessageLine"), $"host key changed for [{FixtureHost.Address}]:2222 — server sent ED25519 SHA256:");
         StringAssert.Contains(app.Text("MessageLine"), ", stored SHA256:");
+        string question = await app.WaitConfirmAsync("the replace question");
+        StringAssert.Contains(question, $"the host key of [{FixtureHost.Address}]:2222 changed · stored SHA256:");
+        StringAssert.EndsWith(question, "· replace the stored key?");
+        await app.WaitFocusAsync("ConfirmCancelButton", "Cancel is the default");
+        app.ConfirmYes();
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Replace connects again");
+        string[] lines = File.ReadAllLines(app.KnownHostsPath);
+        Assert.AreEqual(1, lines.Length, "one line for the host");
+        Assert.IsFalse(lines[0].Contains(Convert.ToBase64String(other), StringComparison.Ordinal), "the old key is gone");
+        await app.ExitAsync();
+
+        // The legacy half needs a form again: the ended tab's own (added here;
+        // the old test went straight from one connect to the next).
+        app.Invoke("StatusEditSession");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the form on the ended tab");
         Assert.AreEqual(0, app.HostKeyPrompts);
 
         _ = await app.ConnectAsync(Legacy, password: Password, expectConnected: false);

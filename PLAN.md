@@ -36,7 +36,10 @@ to this file first.
   `n`/`no` declines, anything else asks again, and Escape or Ctrl+C declines.
   An RDP tab's jump host asks the same question in the tab's own RDP dialog,
   with **Cancel** as the default, and waits until the tab is shown.
-- A changed key is a hard failure with no override.
+- A changed key fails the connect, then asks in the tab's question card: the
+  stored and the new fingerprint, **Replace** or Cancel (the default). Replace
+  removes the host's stored key of that type, saves the new one and connects
+  again. An RDP tab's jump host keeps the hard failure.
 - Key types `known_hosts` already holds for a host are asked for first.
 - `@revoked` (including patterns) always wins; `@cert-authority` is ignored.
 - `known_hosts` stays OpenSSH-compatible: lowercase host, `[host]:port` when
