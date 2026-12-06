@@ -9778,7 +9778,11 @@ public sealed partial class AcceptanceTests
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        int accepts = 0;
+        // The RDP control sends its connection request at once; the ended card's
+        // cause check (PLAN.md 3.13) connects and sends nothing, and is not a
+        // reconnect. Count the two apart.
+        int rdpConnects = 0;
+        int bareConnects = 0;
         using var stop = new CancellationTokenSource();
         Task acceptLoop = Task.Run(async () =>
         {
@@ -9787,7 +9791,15 @@ public sealed partial class AcceptanceTests
                 try
                 {
                     using TcpClient client = await listener.AcceptTcpClientAsync(stop.Token);
-                    Interlocked.Increment(ref accepts);
+                    bool sent = client.Client.Poll(300_000, SelectMode.SelectRead) && client.Client.Available > 0;
+                    if (sent)
+                    {
+                        Interlocked.Increment(ref rdpConnects);
+                    }
+                    else
+                    {
+                        Interlocked.Increment(ref bareConnects);
+                    }
                     client.Client.LingerState = new LingerOption(true, 0);
                 }
                 catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
@@ -9812,10 +9824,11 @@ public sealed partial class AcceptanceTests
             await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RECONNECT_INTERVAL"] = "1" });
             await AppDriver.WaitAsync(() => app.Pills().Length == 1, TimeSpan.FromSeconds(20), "the startup RDP tab");
             await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), TimeSpan.FromSeconds(20), "the failed RDP tab's links");
-            int before = Volatile.Read(ref accepts);
+            int before = Volatile.Read(ref rdpConnects);
+            int bareBefore = Volatile.Read(ref bareConnects);
 
             app.Invoke("StatusReconnect");
-            await AppDriver.WaitAsync(() => Volatile.Read(ref accepts) == before + 1, Short, "one reconnect attempt");
+            await AppDriver.WaitAsync(() => Volatile.Read(ref rdpConnects) == before + 1, Short, "one reconnect attempt");
             bool reconnecting = false;
             var watch = Stopwatch.StartNew();
             while (watch.Elapsed < TimeSpan.FromSeconds(4)) // negative window: no timed retry and no retry wording
@@ -9824,7 +9837,8 @@ public sealed partial class AcceptanceTests
                 await AppDriver.PauseAsync(50);
             }
 
-            Assert.AreEqual(before + 1, Volatile.Read(ref accepts), "one attempt, no timed retries");
+            Assert.AreEqual(before + 1, Volatile.Read(ref rdpConnects), "one attempt, no timed retries");
+            Assert.AreEqual(bareBefore + 1, Volatile.Read(ref bareConnects), "the ended card's cause check connects once, and sends nothing");
             Assert.IsFalse(reconnecting, "the RDP tab never says reconnecting");
         }
         finally
