@@ -1000,9 +1000,9 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, toFolder, entry.Size, work);
         try
         {
-            // The upload creates and truncates the part, so a stale one is
-            // replaced without a delete of its own (stage A).
-            await UploadAsync(localPath, part, canOverride: true, progress).ConfigureAwait(false);
+            // Created new: a stale part (a planted link included) is deleted and the
+            // upload made once more, and a link's target is never written.
+            await UploadNewFileAsync(localPath, part, progress).ConfigureAwait(false);
         }
         catch
         {
@@ -1255,21 +1255,42 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     private async Task UploadAsync(string localPath, string destination, bool canOverride, IProgress<UploadFileProgressReport> progress)
     {
         using var source = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var paced = new PacedStream(
-            source,
-            () => _pace.Limit,
-            () => Interlocked.Read(ref _confirmed),
-            () => _stopped,
-            _confirmedSignal);
+        var paced = Paced(source);
         try
         {
-            await Channel().UploadFileAsync(paced, destination, canOverride, progress, CancellationToken.None).ConfigureAwait(false);
+            await UploadPacedAsync(paced, destination, canOverride, progress).ConfigureAwait(false);
         }
         catch (Exception ex) when (canOverride && paced.WasRead)
         {
             throw new IncompleteCopyException(ex);
         }
     }
+
+    /// <summary>
+    /// A new file's part is created new, so an existing name — a planted link
+    /// included — fails before a byte of the source is read. The part is then
+    /// removed by its own name (never a link's target) and the upload made once more.
+    /// </summary>
+    private async Task UploadNewFileAsync(string localPath, string part, IProgress<UploadFileProgressReport> progress)
+    {
+        using var source = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var paced = Paced(source);
+        try
+        {
+            await UploadPacedAsync(paced, part, canOverride: false, progress).ConfigureAwait(false);
+        }
+        catch (Exception) when (!paced.WasRead)
+        {
+            await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+            await UploadPacedAsync(paced, part, canOverride: false, progress).ConfigureAwait(false);
+        }
+    }
+
+    private PacedStream Paced(Stream source) =>
+        new(source, () => _pace.Limit, () => Interlocked.Read(ref _confirmed), () => _stopped, _confirmedSignal);
+
+    private Task UploadPacedAsync(PacedStream paced, string destination, bool canOverride, IProgress<UploadFileProgressReport> progress) =>
+        Channel().UploadFileAsync(paced, destination, canOverride, progress, CancellationToken.None);
 
     private ConfirmingProgress ProgressFor(string name, string toFolder, long total, FileWork work)
     {

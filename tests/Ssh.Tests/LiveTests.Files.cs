@@ -776,6 +776,16 @@ public sealed partial class LiveTests
                     Assert.AreEqual("f", RemoteRun($"cat '{remote}/fresh.txt'").Trim(), "the new file is on the server");
                     Assert.AreEqual(4, queue.ServerRequests - requests, "a new small file costs four requests");
 
+                    RemoteRun($"printf stale > '{remote}/again.txt.shh-part'");
+                    File.WriteAllText(Path.Combine(local, "again.txt"), "a");
+                    int beforeAgain = queue.ServerRequests;
+                    CopyReport again = await queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, local, new FileEntry("again.txt", FileKind.File, 1, DateTime.UtcNow, false), remote)])
+                        .WaitAsync(TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, again.Copied, again.Summary);
+                    Assert.AreEqual("a", RemoteRun($"cat '{remote}/again.txt'").Trim(), "a stale part is replaced");
+                    Assert.AreEqual(6, queue.ServerRequests - beforeAgain, "a stale part costs a delete and a second upload");
+
                     RemoteRun($"printf old > '{remote}/up.txt' && chmod 640 '{remote}/up.txt'");
                     CopyReport there = await queue.Add(
                         [new CopyItem(CopyDirection.ToServer, local, new FileEntry("up.txt", FileKind.File, 3, DateTime.UtcNow, false), remote, Overwrite: true)])
