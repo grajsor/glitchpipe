@@ -1086,23 +1086,47 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
         string part = destination + ".shh-part";
         await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+
+        // The empty part decides the path before a byte of the file is sent: a
+        // folder that cannot take a new file, or an owner the part cannot be
+        // given, means the old file is written into instead (V6's follow-up).
         try
         {
-            IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, string.Empty, entry.Size, work);
-            await UploadAsync(localPath, part, canOverride: false, progress).ConfigureAwait(false);
-            if (_stopped)
+            using (Channel().Create(part))
             {
-                await DeleteRemoteFileAsync(part).ConfigureAwait(false);
-                return false;
             }
+        }
+        catch (SftpPermissionDeniedException)
+        {
+            await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
+            return true;
+        }
 
-            // The part stands in for the old file only if it can keep its owner
-            // and group; otherwise the old file is written into instead.
+        try
+        {
             if (!await AdoptIdentityAsync(part, found).ConfigureAwait(false))
             {
                 await DeleteRemoteFileAsync(part).ConfigureAwait(false);
                 await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
                 return true;
+            }
+
+            IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, string.Empty, entry.Size, work);
+            try
+            {
+                await UploadAsync(localPath, part, canOverride: true, progress).ConfigureAwait(false);
+            }
+            catch (IncompleteCopyException ex) when (ex.InnerException is { } reason)
+            {
+                // The part is deleted below, so the old file is whole: the item's
+                // reason is the upload's own, never "incomplete on the server".
+                throw reason;
+            }
+
+            if (_stopped)
+            {
+                await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+                return false;
             }
 
             // After the owner, since giving a file away clears the setuid bits.
@@ -1112,10 +1136,12 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             {
                 Channel().RenameFile(part, destination, isPosix: true);
             }
-            catch (Exception ex) when (ex is NotSupportedException || (ex is SftpException { StatusCode: StatusCode.OperationUnsupported }))
+            catch (Exception ex) when (ex is SftpPermissionDeniedException or NotSupportedException ||
+                (ex is SftpException { StatusCode: StatusCode.OperationUnsupported }))
             {
-                // No posix-rename@openssh.com: the part cannot be moved over the
-                // file, so the old file is written in place and keeps its own.
+                // A server without posix-rename@openssh.com, or one that refuses
+                // the rename here: the old file is written in place and keeps its
+                // own identity.
                 await DeleteRemoteFileAsync(part).ConfigureAwait(false);
                 await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
             }

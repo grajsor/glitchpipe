@@ -772,6 +772,18 @@ public sealed partial class LiveTests
                     Assert.AreEqual("new", RemoteRun($"cat '{remote}/up.txt'").Trim(), "the new bytes are on the server");
                     Assert.AreEqual("640", RemoteRun($"stat -c %a '{remote}/up.txt'").Trim(), "the server keeps the mode");
 
+                    // A writable file in a folder the user cannot write: no part file can be made
+                    // there, so the file is written in place, as before V6.
+                    RemoteRun($"mkdir -p '{remote}/fixed' && printf old > '{remote}/fixed/up.txt' && chmod 664 '{remote}/fixed/up.txt' && chmod 555 '{remote}/fixed'");
+                    CopyReport inFixed = await queue.Add(
+                        [new CopyItem(CopyDirection.ToServer, local, new FileEntry("up.txt", FileKind.File, 3, DateTime.UtcNow, false), $"{remote}/fixed", Overwrite: true)])
+                        .WaitAsync(TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, inFixed.Copied, $"a file in a folder you cannot write is replaced in place: {inFixed.Summary}");
+                    Assert.AreEqual("new", RemoteRun($"cat '{remote}/fixed/up.txt'").Trim(), "the new bytes are in it");
+                    Assert.AreEqual("664", RemoteRun($"stat -c %a '{remote}/fixed/up.txt'").Trim(), "and it keeps its mode");
+                    Assert.AreEqual(string.Empty, RemoteRun($"ls -a '{remote}/fixed' | grep shh-part || true").Trim(), "no part file was made");
+                    RemoteRun($"chmod 755 '{remote}/fixed'");
+
                     RemoteRun($"printf old > '{remote}/up.txt'");
                     File.WriteAllText(Path.Combine(target, "up.txt"), "mine");
                     CopyReport here = await queue.Add(
@@ -853,7 +865,7 @@ public sealed partial class LiveTests
         }
         finally
         {
-            RemoteRun($"rm -rf '{remote}'");
+            RemoteRun($"chmod -R u+w '{remote}' 2>/dev/null; rm -rf '{remote}'");
         }
     }
 
