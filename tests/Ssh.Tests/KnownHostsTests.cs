@@ -98,6 +98,13 @@ public sealed class KnownHostsTests
         {
             Assert.AreEqual("\uFEFF# crlf\r\nstay.example ssh-rsa " + Convert.ToBase64String(other), keeping.ReadToEnd(), "the other lines keep their bytes: the BOM, CRLF, no final newline");
         }
+
+        File.WriteAllText(path, "\uFEFFold.example ssh-ed25519 " + Convert.ToBase64String(blob) + "\nstay.example ssh-rsa " + Convert.ToBase64String(other) + "\n");
+        Assert.AreEqual(1, writer.Remove("old.example", 22), "a first line after a BOM is an entry too");
+        using (var afterBom = new StreamReader(path, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: false))
+        {
+            Assert.AreEqual("\uFEFFstay.example ssh-rsa " + Convert.ToBase64String(other) + "\n", afterBom.ReadToEnd(), "the BOM stays when its line goes");
+        }
     }
 
     [TestMethod]

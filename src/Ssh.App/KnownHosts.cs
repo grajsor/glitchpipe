@@ -373,6 +373,15 @@ public sealed class KnownHosts
             string line = text[start..end];
             string ending = EndingOf(line);
             string content = line[..^ending.Length];
+            // The first line's BOM is not part of its host list: take it off to
+            // match, and write it back in front of what is kept — in front of
+            // the rewritten line, or alone when the line goes whole.
+            bool bom = start == 0 && content.Length > 0 && content[0] == '\uFEFF';
+            if (bom)
+            {
+                content = content[1..];
+            }
+
             if (!TryRemoveFromLine(content, lookup, wantedType, out string? rewritten))
             {
                 kept.Append(line);
@@ -380,14 +389,13 @@ public sealed class KnownHosts
             else
             {
                 removed++;
+                if (bom)
+                {
+                    kept.Append('\uFEFF');
+                }
+
                 if (rewritten is not null)
                 {
-                    // A rewritten first line keeps the file's BOM character.
-                    if (start == 0 && text[0] == '\uFEFF')
-                    {
-                        kept.Append('\uFEFF');
-                    }
-
                     kept.Append(rewritten).Append(ending);
                 }
             }
