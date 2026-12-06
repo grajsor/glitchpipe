@@ -259,7 +259,8 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   a typed one.
 - **Save** writes the form as that session (renaming it if the name changed)
   or, after New Session, as a new one. `save password` ticked with a typed
-  password saves it; unticked forgets it; ticked and empty keeps it. A changed
+  password saves it; unticked forgets it (for every session with that target,
+  as `Forget saved password` does); ticked and empty keeps it. A changed
   target moves a saved password, and switching away from password auth forgets
   it (unless another session uses that target). The password row's state says
   `saved · leave empty to use it` with `Forget saved password`, which deletes
@@ -1616,8 +1617,9 @@ defaults.
 
 The tab strip relayouts on add, remove, move, resize, a title change and a
 tab-font setting, coalesced to one loaded-priority pass; it does not use
-`LayoutUpdated`. `known_hosts` keeps one parsed snapshot keyed by existence,
-length and last-write time, and `Append` drops it. The drawer's filter waits
+`LayoutUpdated`. `known_hosts` keeps one parsed snapshot per file for the
+whole app, keyed by existence, length and last-write time, and `Append` drops
+it. The drawer's filter waits
 150 ms; Enter or Down applies the pending filter at once.
 
 - **One instance and the taskbar jump list:** one window per exe file in a

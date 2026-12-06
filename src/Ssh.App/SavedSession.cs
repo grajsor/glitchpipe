@@ -674,15 +674,21 @@ public sealed class SavedSessionStore
         }
 
         _cachedResult = Load();
-        _cachedStamp = Stamp();
+        // The stamp the read was taken under: a save that landed while it read
+        // then shows as a change next time instead of being hidden (V19).
+        _cachedStamp = stamp;
         return _cachedResult;
     }
 
     public SavedSessionLoadResult Load()
     {
-        if (!File.Exists(FilePath))
+        // The stamp is taken before the read and is what this load records: a
+        // save by another window between the two is then a change this window
+        // sees, instead of an old file under a new stamp (V19).
+        FileStamp before = Stamp();
+        if (!before.Exists)
         {
-            ResetState(new FileStamp(false, 0, default), error: null);
+            ResetState(before, error: null);
             return new SavedSessionLoadResult([], null, FileExists: false);
         }
 
@@ -692,7 +698,7 @@ public sealed class SavedSessionStore
             if (new FileInfo(FilePath).Length > MaxFileBytes)
             {
                 string tooLarge = $"{FileName} is too large (over 1 MiB)";
-                ResetState(Stamp(), tooLarge);
+                ResetState(before, tooLarge);
                 return new SavedSessionLoadResult([], tooLarge, FileExists: true);
             }
 
@@ -701,11 +707,11 @@ public sealed class SavedSessionStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             string message = $"could not read {FileName}: {ex.Message}";
-            ResetState(Stamp(), message);
+            ResetState(before, message);
             return new SavedSessionLoadResult([], message, FileExists: true);
         }
 
-        _loaded = Stamp();
+        _loaded = before;
         SessionFile? file;
         try
         {

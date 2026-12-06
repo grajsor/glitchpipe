@@ -1473,7 +1473,7 @@ public sealed partial class Session : IAsyncDisposable
         HostKeyAlgorithm = keyType;
         HostKeyFingerprint = fingerprint;
 
-        KnownHosts hosts = new(knownHostsPath);
+        KnownHosts hosts = KnownHosts.For(knownHostsPath);
         KnownHostsResult result;
         try
         {
@@ -2202,7 +2202,7 @@ public sealed partial class Session : IAsyncDisposable
 
     private static void PreferKnownHostKeyTypes(ConnectionInfo info, string host, int port, string knownHostsPath)
     {
-        IReadOnlySet<string> known = KnownTypesOrEmpty(new KnownHosts(knownHostsPath), host, port);
+        IReadOnlySet<string> known = KnownTypesOrEmpty(KnownHosts.For(knownHostsPath), host, port);
         if (known.Count == 0)
         {
             return;

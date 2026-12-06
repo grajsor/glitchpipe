@@ -3934,14 +3934,29 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// Writes the RDP password the dialog offered once the server confirms the
     /// logon, then forgets it either way (PLAN.md 3.13).
     /// </summary>
-    private void SaveRdpPasswordIfConfirmed()
+    /// <summary>
+    /// Saves the RDP password the login page was told to keep; the reason when it
+    /// could not be saved, null when it was or there was nothing to save (V20).
+    /// </summary>
+    private string? SaveRdpPasswordIfConfirmed()
     {
-        if (_rdpPendingSave is { Target.Length: > 0, Password.Length: > 0 } pending)
+        if (_rdpPendingSave is not { Target.Length: > 0, Password.Length: > 0 } pending)
         {
-            SavedPasswords.Write(pending.Target, pending.Password);
+            return null;
         }
 
         _rdpPendingSave = null;
+        try
+        {
+            SavedPasswords.Write(pending.Target, pending.Password);
+            return null;
+        }
+        catch (Win32Exception ex)
+        {
+            // A password over Credential Manager's limit, or a policy that
+            // refuses saving: the logon itself goes on.
+            return ex.Message;
+        }
     }
 
     private void OnRdpLoggedOn()
@@ -3951,7 +3966,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        SaveRdpPasswordIfConfirmed();
+        if (SaveRdpPasswordIfConfirmed() is { } notSaved)
+        {
+            // The logon worked; only the password was not kept.
+            SetStatus($"password not saved: {notSaved}", WarnBrush);
+            return;
+        }
+
         if (_rdpConnectedStatus.Length > 0)
         {
             SetStatus(_rdpConnectedStatus, _rdpConnectedBrush);
@@ -6567,11 +6588,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    private void AddRecent(string target)
+    /// <summary>The list with <paramref name="target"/> first, at most twenty.</summary>
+    private static List<string> WithTarget(List<string> recent, string target)
     {
-        // Other tabs write the same file: start from what is on disk, not from
-        // this tab's copy, or each tab would drop the others' targets.
-        List<string> recent = ReadRecentFile();
         _ = recent.RemoveAll(item => string.Equals(item, target, StringComparison.OrdinalIgnoreCase));
         recent.Insert(0, target);
         if (recent.Count > 20)
@@ -6579,7 +6598,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             recent.RemoveRange(20, recent.Count - 20);
         }
 
+        return recent;
+    }
+
+    private void AddRecent(string target)
+    {
         string typed = TargetField.Text;
+
+        // Other tabs write the same file: start from what is on disk, not from
+        // this tab's copy, or each tab would drop the others' targets.
+        List<string> recent = ReadRecentFile();
+        try
+        {
+            // The lock covers the read too: two tabs connecting at once would
+            // otherwise each write their own list and lose the other's (V16).
+            using (SafeFile.Lock(AppSettings.RecentPath))
+            {
+                recent = WithTarget(ReadRecentFile(), target);
+                SafeFile.WriteAllText(AppSettings.RecentPath, JsonSerializer.Serialize(recent));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A recent-target list is a convenience, never a connect blocker.
+            recent = WithTarget(recent, target);
+        }
+
         _recent.Clear();
         foreach (string item in recent)
         {
@@ -6587,15 +6631,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         TargetField.Text = typed;
-
-        try
-        {
-            SafeFile.WriteAllText(AppSettings.RecentPath, JsonSerializer.Serialize(recent));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // A recent-target list is a convenience, never a connect blocker.
-        }
 
         if (_linkedSession is { Name.Length: > 0 } savedSession)
         {
