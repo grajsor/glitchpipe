@@ -1835,6 +1835,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         StartupCheck.IsChecked = session.Startup;
         _passwordStateTarget = CredentialTargetOf(session);
         UpdatePasswordState(session);
+        UpdateHostKeyState();
         ApplyAuthVisibility();
         ApplyProtocolVisibility();
         _openingSaved = false;
@@ -1875,7 +1876,92 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => TargetField.Focus());
     }
 
-    private void TargetField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => SplitTargetField();
+    private void TargetField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        SplitTargetField();
+        UpdateHostKeyState();
+    }
+
+    private void PortField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => UpdateHostKeyState();
+
+    /// <summary>
+    /// The host row's state line: which key types <c>known_hosts</c> holds for
+    /// the form's host and port, with Forget (PLAN.md 3.1). Hidden for an RDP
+    /// session, and when the host has no entries.
+    /// </summary>
+    private void UpdateHostKeyState()
+    {
+        if (HostKeyStateRow is null)
+        {
+            return;
+        }
+
+        if (!TryHostKeyTarget(out string host, out int port))
+        {
+            HostKeyState.Text = string.Empty;
+            HostKeyStateRow.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        IReadOnlySet<string> types;
+        try
+        {
+            types = KnownHosts.For(KnownHostsPath).KnownTypes(host, port);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            HostKeyState.Text = string.Empty;
+            HostKeyStateRow.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        HostKeyState.Text = types.Count == 0
+            ? string.Empty
+            : "host keys known · " + string.Join(", ", types.Select(Session.FriendlyKeyType).Order(StringComparer.Ordinal));
+        HostKeyStateRow.Visibility = types.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>The form's host and port, when it names one.</summary>
+    private bool TryHostKeyTarget(out string host, out int port)
+    {
+        host = string.Empty;
+        port = 0;
+        if (IsRdp || !TryFormTarget(out string target, out _, split: false))
+        {
+            return false;
+        }
+
+        try
+        {
+            (_, host, port) = Session.ParseTarget(target);
+            return true;
+        }
+        catch (SshConnectException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Forget: every entry for the host and port goes at once, as Forget saved password does.</summary>
+    private void ForgetHostKeysButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!TryHostKeyTarget(out string host, out int port))
+        {
+            return;
+        }
+
+        try
+        {
+            KnownHosts.For(KnownHostsPath).Remove(host, port);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ShowMessage($"known_hosts could not be written: {ex.Message}", "Bad");
+            return;
+        }
+
+        UpdateHostKeyState();
+    }
 
     private void TerminalCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
         _terminalType = (TerminalCombo.SelectedItem as ComboBoxItem)?.Content as string ?? TerminalTypes.Default;
@@ -6982,6 +7068,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         FontRow.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         SshOnlyAdvancedPanel.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         ApplyAuthVisibility();
+        UpdateHostKeyState();
     }
 
     private void AuthCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)

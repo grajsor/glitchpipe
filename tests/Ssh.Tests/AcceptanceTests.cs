@@ -545,6 +545,10 @@ public sealed partial class AcceptanceTests
         // the old test went straight from one connect to the next).
         app.Invoke("StatusEditSession");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the form on the ended tab");
+        await AppDriver.WaitAsync(() => app.Text("HostKeyState") == "host keys known · ED25519", Short, "the form says which keys are known");
+        app.Invoke("ForgetHostKeysButton");
+        await AppDriver.WaitAsync(() => !app.IsShown("HostKeyStateRow"), Short, "forgotten at once");
+        Assert.AreEqual(0, File.ReadAllLines(app.KnownHostsPath).Length, "known_hosts holds no line for the host");
         Assert.AreEqual(0, app.HostKeyPrompts);
 
         _ = await app.ConnectAsync(Legacy, password: Password, expectConnected: false);

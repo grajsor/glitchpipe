@@ -57,6 +57,7 @@
                                              DockPanel.Dock="Right"
                                              Width="{StaticResource NumberWidth}"
                                              Text="22"
+                                             LostKeyboardFocus="PortField_LostKeyboardFocus"
                                              automation:AutomationProperties.Name="Port"
                                              automation:AutomationProperties.AutomationId="PortField" />
                                     <TextBlock DockPanel.Dock="Right" Text="port" Style="{StaticResource FieldLabel}" Margin="12,0,8,0" />
@@ -70,6 +71,24 @@
                                               automation:AutomationProperties.AutomationId="TargetField" />
                                     </DockPanel>
                                 </DockPanel>
+                                <!-- The host keys known_hosts holds for this host (PLAN.md 3.1). -->
+                                <StackPanel x:Name="HostKeyStateRow"
+                                            Orientation="Horizontal"
+                                            Margin="144,3,0,0"
+                                            Visibility="Collapsed">
+                                    <TextBlock x:Name="HostKeyState"
+                                               Style="{StaticResource Status}"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center"
+                                               automation:AutomationProperties.AutomationId="HostKeyState" />
+                                    <Button x:Name="ForgetHostKeysButton"
+                                            Content="Forget host keys"
+                                            Style="{StaticResource Button.Small}"
+                                            Margin="8,0,0,0"
+                                            Click="ForgetHostKeysButton_Click"
+                                            automation:AutomationProperties.Name="Forget host keys"
+                                            automation:AutomationProperties.AutomationId="ForgetHostKeysButton" />
+                                </StackPanel>
                                 <DockPanel Style="{StaticResource FormRow}">
                                     <TextBlock Text="user" Style="{StaticResource FormLabel}" />
                                     <!-- The user and "if empty" on one row (UI redo design 2, revised 2026-12-01). -->

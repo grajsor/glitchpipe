@@ -276,6 +276,10 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   the stored password at once (not on Save); `never offered` with `ask again`
   clears a save-offer Never mark. Both show when the password is saved and the
   target is also marked never.
+- The host row says which keys `known_hosts` holds for the host and port:
+  `host keys known · ED25519, RSA` with `Forget host keys`, which removes every
+  entry for that host at once (not on Save). No entries, no row. An ssh session
+  only.
 - **Save & Connect** saves, then connects with what was typed.
 - **After a failure:** the dialog stays; a field that is waiting for an answer
   keeps the keyboard, otherwise `Connect` has it, so Enter tries again. The
