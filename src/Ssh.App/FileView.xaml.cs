@@ -66,6 +66,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RemotePane.Activated += OnPaneActivated;
         LocalPane.DraggedOut += OnDraggedOut;
         RemotePane.DraggedOut += OnDraggedOut;
+        LocalPane.DragListing += OnDragListing;
+        RemotePane.DragListing += OnDragListing;
         LocalPane.KeyRequested += RunKey;
         RemotePane.KeyRequested += RunKey;
         RemotePane.FolderChanged += UpdatePrompt;
@@ -567,6 +569,31 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         ProgressText.Text = FileText.CopyLine(progress);
+    }
+
+    /// <summary>The drag's walk says which server folder it is listing, or that it is done.</summary>
+    private void OnDragListing(string? folder)
+    {
+        if (_copying)
+        {
+            return;
+        }
+
+        if (folder is null)
+        {
+            if (_drags.Count == 0)
+            {
+                ProgressRow.Visibility = Visibility.Collapsed;
+                ProgressText.Text = string.Empty;
+                ProgressText.ToolTip = null;
+            }
+
+            return;
+        }
+
+        ProgressRow.Visibility = Visibility.Visible;
+        StopButton.Visibility = Visibility.Collapsed;
+        ProgressText.Text = $"reading {FileWords.Visible(folder)}…";
     }
 
     /// <summary>Explorer started reading a drag: the tab counts as copying until it ends.</summary>

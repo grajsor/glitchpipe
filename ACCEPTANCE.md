@@ -429,6 +429,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **A real host of yours,** key or password: the first connection asks
       with its fingerprint and appends one line; a host known under another
       key type is announced as such.
+- [ ] **A drag of a deep server folder to Explorer:** while it lists the tree the progress row says `reading …` until Explorer starts copying.
 - [ ] **Kerberos through Windows** on a domain-joined logon against a domain
       host: `kerberos` connects without typing; a short name the domain does
       not know says to use the full name; `klist` on Windows shows a

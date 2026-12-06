@@ -1738,7 +1738,8 @@ rules, a name Windows cannot hold is skipped, a folder that cannot be read is
 skipped with its contents, and a skipped folder takes its contents with it.
 While Explorer reads, the tab says `copying` and closing it asks
 `stop the copy and close <title>?`; a drag that skipped names shows them in the
-progress row when it ends. A lost connection gives Explorer an error, never a
+progress row when it ends. While it lists a dragged server folder for Explorer,
+the progress row says `reading <folder>…`. A lost connection gives Explorer an error, never a
 short file that looks whole.
 
 **A lost connection:** a 500 ms check says `connection lost · waiting for

@@ -2034,6 +2034,14 @@ public sealed partial class LiveTests
                     FileEntry toFolder = listed.Single(entry => entry.Name == "to-folder");
                     FileEntry big = listed.Single(entry => entry.Name == "big.bin");
                     var drag = new ServerDrag(files, remote, [a, pack, toFile, toFolder, big]);
+                    var walked = new List<string?>();
+                    drag.Listing += folder =>
+                    {
+                        lock (walked)
+                        {
+                            walked.Add(folder);
+                        }
+                    };
                     int ended = 0;
                     drag.Ended += () => Interlocked.Increment(ref ended);
 
@@ -2053,6 +2061,12 @@ public sealed partial class LiveTests
                     drag.Dropped = true;
 
                     string[] expanded = DescriptorNames(drag);
+                    lock (walked)
+                    {
+                        Assert.IsTrue(walked.Contains($"{remote}/pack"), $"the walk said which folder it read: {string.Join(", ", walked)}");
+                        Assert.IsNull(walked[^1], "and when it was done");
+                    }
+
                     Assert.AreEqual(5, expanded.Length, string.Join(" | ", expanded));
                     Assert.AreEqual("a.txt", expanded[0], "the first file");
                     Assert.AreEqual("pack", expanded[1], "the folder");
