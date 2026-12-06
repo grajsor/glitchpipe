@@ -921,8 +921,23 @@ public partial class SessionDrawer : UserControl
         SetMessage($"duplicated as {name}", "Dim");
     }
 
-    private void AskDelete(SavedSession session) =>
-        Ask($"delete {session.Name}?", "Delete", () => Delete(session));
+    private void AskDelete(SavedSession session)
+    {
+        string[] users =
+        [
+            .. _sessions
+                .Where(item => !string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(item.Jump, session.Name, StringComparison.OrdinalIgnoreCase))
+                .Select(item => item.Name),
+        ];
+        string question = users.Length switch
+        {
+            0 => $"delete {session.Name}?",
+            1 => $"delete {session.Name}? {users[0]} uses it as jump host",
+            _ => $"delete {session.Name}? {users.Length} sessions use it as jump host",
+        };
+        Ask(question, "Delete", () => Delete(session));
+    }
 
     private void Delete(SavedSession session)
     {

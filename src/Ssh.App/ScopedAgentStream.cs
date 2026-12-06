@@ -300,16 +300,68 @@ public sealed class ScopedAgentStream : Stream
             !TryReadString(body, ref position, out _) ||
             position + 4 > body.Length)
         {
-            return [5];
+            return [AgentFailure];
         }
 
         if (!_allowed.Any(allowed => allowed.AsSpan().SequenceEqual(blob)))
         {
-            return [5];
+            return [AgentFailure];
+        }
+
+        // A forwarded RSA key signs only with SHA-2, as the app's own login does
+        // (PLAN.md 2.3): a request without the flags, or an answer of another
+        // kind, is refused here rather than passed on (V3).
+        uint flags = BinaryPrimitives.ReadUInt32BigEndian(body.AsSpan(position, 4));
+        bool rsa = IsRsa(blob);
+        if (rsa && (flags & (AgentRsaSha2_256 | AgentRsaSha2_512)) == 0)
+        {
+            return [AgentFailure];
         }
 
         byte[] answer = _exchange(body).GetAwaiter().GetResult();
-        return answer.Length > 0 ? answer : [5];
+        if (answer.Length == 0)
+        {
+            return [AgentFailure];
+        }
+
+        if (rsa && !SignsWith(answer, (flags & AgentRsaSha2_512) != 0 ? "rsa-sha2-512" : "rsa-sha2-256"))
+        {
+            return [AgentFailure];
+        }
+
+        return answer;
+    }
+
+    private const byte AgentFailure = 5;
+    private const byte AgentSignResponse = 14;
+    private const uint AgentRsaSha2_256 = 2;
+    private const uint AgentRsaSha2_512 = 4;
+
+    /// <summary>Whether the key blob's type is one whose signatures must be SHA-2.</summary>
+    private static bool IsRsa(byte[] blob)
+    {
+        int position = 0;
+        return TryReadString(blob, ref position, out byte[] type) &&
+            (type.AsSpan().SequenceEqual("ssh-rsa"u8) || type.AsSpan().SequenceEqual("ssh-rsa-cert-v01@openssh.com"u8));
+    }
+
+    /// <summary>Whether the agent's answer is a sign response signing with <paramref name="kind"/>.</summary>
+    private static bool SignsWith(byte[] answer, string kind)
+    {
+        if (answer.Length < 2 || answer[0] != AgentSignResponse)
+        {
+            return false;
+        }
+
+        int position = 1;
+        if (!TryReadString(answer, ref position, out byte[] signature))
+        {
+            return false;
+        }
+
+        int inner = 0;
+        return TryReadString(signature, ref inner, out byte[] format) &&
+            format.AsSpan().SequenceEqual(System.Text.Encoding.ASCII.GetBytes(kind));
     }
 
     private static byte[] FrameAnswer(byte[] body)

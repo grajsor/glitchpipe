@@ -706,7 +706,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        TerminalNative.SelectAll(_terminal);
+        _ = TerminalCall(() => TerminalNative.SelectAll(_terminal));
         FocusTerminal();
     }
 
@@ -731,7 +731,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         else
         {
             FindResult.Text = string.Empty;
-            TerminalNative.ClearFind(_terminal);
+            _ = TerminalCall(() => TerminalNative.ClearFind(_terminal));
         }
     }
 
@@ -746,13 +746,31 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _findTimer.Stop();
         if (_terminal is not null)
         {
-            TerminalNative.ClearFind(_terminal);
+            _ = TerminalCall(() => TerminalNative.ClearFind(_terminal));
         }
 
         FindResult.Text = string.Empty;
         FindBar.Visibility = Visibility.Collapsed;
         StatusText.Visibility = Visibility.Visible;
         FocusTerminal();
+    }
+
+    /// <summary>
+    /// Runs one of the terminal's own find or select-all calls. They turn the
+    /// control's HRESULT into an exception, which used to reach the dispatcher
+    /// and end the app; a failure is reported in the bar or ignored (V21).
+    /// </summary>
+    private static bool TerminalCall(Action call)
+    {
+        try
+        {
+            call();
+            return true;
+        }
+        catch (Exception ex) when (ex is ExternalException or ArgumentException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     private void RunFind(bool step, bool forward)
@@ -765,12 +783,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         string text = FindField.Text;
         if (text.Length == 0)
         {
-            TerminalNative.ClearFind(_terminal);
+            _ = TerminalCall(() => TerminalNative.ClearFind(_terminal));
             FindResult.Text = string.Empty;
             return;
         }
 
-        (int total, int current) = TerminalNative.Find(_terminal, text, forward, caseSensitive: false, step);
+        (int total, int current) = (0, 0);
+        if (!TerminalCall(() => (total, current) = TerminalNative.Find(_terminal, text, forward, caseSensitive: false, step)))
+        {
+            FindResult.Text = "find failed";
+            FindResult.Foreground = (Brush)FindResource("Bad");
+            return;
+        }
+
         if (total == 0)
         {
             FindResult.Text = "no match";
@@ -794,7 +819,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _findTimer.Stop();
             if (_terminal is not null)
             {
-                TerminalNative.ClearFind(_terminal);
+                _ = TerminalCall(() => TerminalNative.ClearFind(_terminal));
             }
 
             FindResult.Text = string.Empty;
@@ -1037,13 +1062,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             answer.TrySetResult(opened);
         }
 
-        window.Ask(
-            $"{TabTitle}: the key is on a network share ({path}) · open it?",
-            "Open",
-            () => Done(true),
-            () => Done(false),
-            near: this,
-            source: QuestionSource.App);
+        if (!window.Ask(
+                $"{TabTitle}: the key is on a network share ({path}) · open it?",
+                "Open",
+                () => Done(true),
+                () => Done(false),
+                near: this,
+                source: QuestionSource.App))
+        {
+            // The same question is already waiting for this tab: it answers for
+            // both, so this attempt ends now instead of waiting for ever (V7).
+            Done(false);
+        }
+
         return answer.Task;
     }
 
@@ -2190,6 +2221,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             sessions.Add(session);
         }
 
+        // A renamed jump host is renamed where it is used, in the same write
+        // (V25): import already does that, and nothing else would say so until
+        // the session through it failed to connect.
+        if (originalName is { } previous && !string.Equals(previous, session.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            for (int at = 0; at < sessions.Count; at++)
+            {
+                if (at != index && string.Equals(sessions[at].Jump, previous, StringComparison.OrdinalIgnoreCase))
+                {
+                    sessions[at] = sessions[at] with { Jump = session.Name };
+                }
+            }
+        }
+
         try
         {
             _savedStore.Save(sessions);
@@ -2772,8 +2817,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return false;
             }
 
+            // The question is part of the attempt: Connect is out of reach while
+            // it waits, and a cancelled answer leaves the tab connectable (V7).
+            SetConnecting(true);
             if (kind == PathKind.Network && !await AskNetworkKeyAsync(auth.KeyPath))
             {
+                SetConnecting(false);
                 ShowMessage("connect cancelled", "Dim");
                 ShowConnectScreen();
                 return false;
@@ -3677,9 +3726,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // The user and jump checks passed. The tunnel can take seconds, so the
         // tab shows the attempt now: a second click cannot start a second
         // tunnel, and a closed tab is caught after the await.
-        _connecting = true;
+        SetConnecting(true);
         _askedField = null;
-        ConnectButton.IsEnabled = false;
         SetBadge("connecting", AccBrush);
         ShowMessage(string.Empty, "Dim");
         SetStatus(
@@ -3704,26 +3752,52 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             else
             {
                 DisposeRdpTunnel();
+
+                // A fresh token for this attempt: Cancel in the tab, and Escape,
+                // end the connect while the jump host is connecting too (V13).
+                _connectCancel?.Dispose();
+                _connectCancel = new CancellationTokenSource();
+                CancellationToken tunnelCancel = _connectCancel.Token;
                 tunnel = new Session();
                 try
                 {
                     // Off the UI thread: the passphrase page waits for an answer, and
                     // a blocked UI thread could never open it (Review Focus 1).
-                    connectPort = await Task.Run(() => tunnel.OpenTunnelAsync(jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog));
+                    connectPort = await Task.Run(() => tunnel.OpenTunnelAsync(
+                        jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog, cancellationToken: tunnelCancel));
                     connectHost = "127.0.0.1";
                     via = $"{jump.Name} (:{connectPort})";
+                }
+                catch (OperationCanceledException)
+                {
+                    await DisposeSessionAsync(tunnel);
+                    SetConnecting(false);
+                    ClearBadge();
+                    ShowMessage("connect cancelled", "Dim");
+                    SetStatus("not connected", DimBrush);
+                    ShowConnectScreen();
+                    return false;
                 }
                 catch (SshConnectException ex)
                 {
                     await DisposeSessionAsync(tunnel);
-                    _connecting = false;
-                    ConnectButton.IsEnabled = true;
+                    SetConnecting(false);
                     ClearBadge();
                     if (ex.Cancelled)
                     {
                         // Cancel/Escape at the jump host's password page ends the
                         // tab as any cancelled login (PLAN.md 3.9).
                         CancelLogin();
+                        return false;
+                    }
+
+                    if (tunnelCancel.IsCancellationRequested && ex.InnerException is OperationCanceledException)
+                    {
+                        // The connect was cancelled underneath an exception that
+                        // wrapped it: same answer as the direct case.
+                        ShowMessage("connect cancelled", "Dim");
+                        SetStatus("not connected", DimBrush);
+                        ShowConnectScreen();
                         return false;
                     }
 
@@ -3767,8 +3841,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (password.Length == 0)
         {
             // The target's login waits with the tab free and its tunnel kept.
-            _connecting = false;
-            ConnectButton.IsEnabled = true;
+            SetConnecting(false);
             ClearBadge();
             bool canSave = session.Name.Length > 0 && user.Length > 0;
             AskRdpLogin(session, message: null, canSave);
@@ -3780,8 +3853,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default);
         if (RdpControl.RdpServerProblem() is { } controlProblem)
         {
-            _connecting = false;
-            ConnectButton.IsEnabled = true;
+            SetConnecting(false);
             ClearBadge();
             ShowMessage(controlProblem, "Bad");
             ShowConnectScreen();
@@ -3811,8 +3883,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (Exception ex) when (ex is InvalidOperationException or COMException or Win32Exception)
         {
-            _connecting = false;
-            ConnectButton.IsEnabled = true;
+            SetConnecting(false);
             SetBadge("failed", BadBrush);
             ShowMessage($"rdp could not start: {ex.Message}", "Bad");
             ShowConnectScreen();
@@ -3835,11 +3906,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             _connected = true;
             HasConnected = true;
-            _connecting = false;
             HideForm();
             ResetActivity();
             RefreshActivityMark();
-            ConnectButton.IsEnabled = true;
+            SetConnecting(false);
             StopBusy();
             ClearBadge();
             string status = text;
@@ -3875,17 +3945,28 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
-    /// Writes the RDP password the dialog offered once the server confirms the
-    /// logon, then forgets it either way (PLAN.md 3.13).
+    /// Saves the RDP password the login page was told to keep; the reason when it
+    /// could not be saved, null when it was or there was nothing to save (V20).
     /// </summary>
-    private void SaveRdpPasswordIfConfirmed()
+    private string? SaveRdpPasswordIfConfirmed()
     {
-        if (_rdpPendingSave is { Target.Length: > 0, Password.Length: > 0 } pending)
+        if (_rdpPendingSave is not { Target.Length: > 0, Password.Length: > 0 } pending)
         {
-            SavedPasswords.Write(pending.Target, pending.Password);
+            return null;
         }
 
         _rdpPendingSave = null;
+        try
+        {
+            SavedPasswords.Write(pending.Target, pending.Password);
+            return null;
+        }
+        catch (Win32Exception ex)
+        {
+            // A password over Credential Manager's limit, or a policy that
+            // refuses saving: the logon itself goes on.
+            return ex.Message;
+        }
     }
 
     private void OnRdpLoggedOn()
@@ -3895,7 +3976,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        SaveRdpPasswordIfConfirmed();
+        if (SaveRdpPasswordIfConfirmed() is { } notSaved)
+        {
+            // The logon worked; only the password was not kept.
+            SetStatus($"password not saved: {notSaved}", WarnBrush);
+            return;
+        }
+
         if (_rdpConnectedStatus.Length > 0)
         {
             SetStatus(_rdpConnectedStatus, _rdpConnectedBrush);
@@ -3955,10 +4042,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         bool wasConnected = _connected;
         _connected = false;
-        _connecting = false;
         ResetActivity();
         RefreshActivityMark();
-        ConnectButton.IsEnabled = true;
+        SetConnecting(false);
         StopBusy();
         if (end.Failed)
         {
@@ -6512,11 +6598,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    private void AddRecent(string target)
+    /// <summary>The list with <paramref name="target"/> first, at most twenty.</summary>
+    private static List<string> WithTarget(List<string> recent, string target)
     {
-        // Other tabs write the same file: start from what is on disk, not from
-        // this tab's copy, or each tab would drop the others' targets.
-        List<string> recent = ReadRecentFile();
         _ = recent.RemoveAll(item => string.Equals(item, target, StringComparison.OrdinalIgnoreCase));
         recent.Insert(0, target);
         if (recent.Count > 20)
@@ -6524,7 +6608,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             recent.RemoveRange(20, recent.Count - 20);
         }
 
+        return recent;
+    }
+
+    private void AddRecent(string target)
+    {
         string typed = TargetField.Text;
+
+        // Other tabs write the same file: start from what is on disk, not from
+        // this tab's copy, or each tab would drop the others' targets.
+        List<string> recent = ReadRecentFile();
+        try
+        {
+            // The lock covers the read too: two tabs connecting at once would
+            // otherwise each write their own list and lose the other's (V16).
+            using (SafeFile.Lock(AppSettings.RecentPath))
+            {
+                recent = WithTarget(ReadRecentFile(), target);
+                SafeFile.WriteAllText(AppSettings.RecentPath, JsonSerializer.Serialize(recent));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A recent-target list is a convenience, never a connect blocker.
+            recent = WithTarget(recent, target);
+        }
+
         _recent.Clear();
         foreach (string item in recent)
         {
@@ -6532,15 +6641,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         TargetField.Text = typed;
-
-        try
-        {
-            SafeFile.WriteAllText(AppSettings.RecentPath, JsonSerializer.Serialize(recent));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // A recent-target list is a convenience, never a connect blocker.
-        }
 
         if (_linkedSession is { Name.Length: > 0 } savedSession)
         {

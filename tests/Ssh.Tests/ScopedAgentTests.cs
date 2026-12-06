@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO;
+using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
 
@@ -48,14 +49,35 @@ public sealed class ScopedAgentTests
         return body.ToArray();
     }
 
-    private static byte[] SignRequest(byte[] blob, byte[] data = null!)
+    private static byte[] SignRequest(byte[] blob, byte[] data = null!, uint flags = 0)
     {
         using var body = new MemoryStream();
         body.WriteByte(13);
         WriteString(body, blob);
         WriteString(body, data ?? [9, 9]);
-        WriteUInt32(body, 0);
+        WriteUInt32(body, flags);
         return Frame(body.ToArray());
+    }
+
+    /// <summary>A public key blob whose type is <c>ssh-rsa</c>, then any key bytes.</summary>
+    private static byte[] RsaBlob()
+    {
+        using var blob = new MemoryStream();
+        WriteString(blob, Encoding.ASCII.GetBytes("ssh-rsa"));
+        blob.Write([1, 2, 3]);
+        return blob.ToArray();
+    }
+
+    /// <summary>An agent sign answer (SSH_AGENT_SIGN_RESPONSE) signing with <paramref name="kind"/>.</summary>
+    private static byte[] SignResponse(string kind)
+    {
+        using var signature = new MemoryStream();
+        WriteString(signature, Encoding.ASCII.GetBytes(kind));
+        WriteString(signature, [1, 2]);
+        using var answer = new MemoryStream();
+        answer.WriteByte(14);
+        WriteString(answer, signature.ToArray());
+        return answer.ToArray();
     }
 
     private static void WriteUInt32(Stream stream, uint value)
@@ -122,6 +144,26 @@ public sealed class ScopedAgentTests
         stream.Write(SignRequest(One));
         Assert.AreSequenceEqual(answer, ReadAnswer(stream));
         Assert.AreEqual(1, calls);
+
+        byte[] rsa = RsaBlob();
+        byte[] agentAnswer = SignResponse("rsa-sha2-512");
+        int rsaCalls = 0;
+        var scoped = new ScopedAgentStream([rsa], _ => { rsaCalls++; return Task.FromResult(agentAnswer); });
+
+        scoped.Write(SignRequest(rsa, flags: 0));
+        Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(scoped), "an RSA sign without SHA-2 flags is refused");
+        Assert.AreEqual(0, rsaCalls, "and never reaches the agent");
+
+        scoped.Write(SignRequest(rsa, flags: 4));
+        Assert.AreSequenceEqual(agentAnswer, ReadAnswer(scoped), "an rsa-sha2-512 request is signed");
+
+        agentAnswer = SignResponse("ssh-rsa");
+        scoped.Write(SignRequest(rsa, flags: 4));
+        Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(scoped), "an agent's SHA-1 answer is never passed on");
+
+        agentAnswer = SignResponse("rsa-sha2-512");
+        scoped.Write(SignRequest(rsa, flags: 2));
+        Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(scoped), "the answer must be the kind that was asked for");
     }
 
     [TestMethod]

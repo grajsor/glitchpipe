@@ -118,7 +118,8 @@ The form's authentication `method` is one of:
   keyboard-interactive fallback answers its first hidden prompt with the same
   password; every further prompt is asked in the terminal, echoed ones showing
   what is typed and hidden ones nothing, and the server's instruction text is
-  printed above them as plain text. Cancel or Escape refuses the method
+  printed above them as plain text: direction marks are shown as `\uXXXX`,
+  never obeyed. Cancel or Escape refuses the method
   (`authentication failed: keyboard-interactive was cancelled`); no answer
   within 120 s of printing it says `authentication failed: no answer within
   120 s`. A connect from the connection dialog asks in the terminal too: the
@@ -259,7 +260,8 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   a typed one.
 - **Save** writes the form as that session (renaming it if the name changed)
   or, after New Session, as a new one. `save password` ticked with a typed
-  password saves it; unticked forgets it; ticked and empty keeps it. A changed
+  password saves it; unticked forgets it (for every session with that target,
+  as `Forget saved password` does); ticked and empty keeps it. A changed
   target moves a saved password, and switching away from password auth forgets
   it (unless another session uses that target). The password row's state says
   `saved · leave empty to use it` with `Forget saved password`, which deletes
@@ -404,7 +406,9 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   2026-11-30, section 4): each row is its sentence and, under it, its OpenSSH
   line in 11 px, with `Remove` at the right and vertically centred on the pair,
   a 1 px rule between rows, and the list never scrolls sideways. Live rows add
-  the state after ` · ` in its colour and `Open in browser` for `L`. Its add
+  the state after ` · ` in its colour and `Open in browser` for `L`
+  (`http://localhost:<port>/`, or the bind address for a forward bound to one
+  address). Its add
   grid has `direction` (`local → server`, `server → local`, `SOCKS proxy`),
   `port`, then ` to `
   and the target (prefilled `127.0.0.1:<port>`, hidden for SOCKS), or `or a
@@ -548,8 +552,13 @@ target, never the tunnel's `127.0.0.1` port.
 - **Messages name the hop:** `jump host hop: authentication failed: …` (not
   retried), `jump host hop could not reach [db]:22: …` (retried, like an
   unreachable server).
+- **Cancel while it connects:** while the jump host connects, Cancel (and
+  Escape in the tab) ends the attempt with `connect cancelled`, for an RDP
+  target too.
 - A session cannot be its own jump host; a jump host that is no longer saved
-  says `jump host hop is not a saved session`.
+  says `jump host hop is not a saved session`. Renaming a jump host's session
+  renames it in the sessions that use it; deleting it asks
+  `delete hop? inner uses it as jump host` (or `N sessions use it`).
 - The status line shows `via jump hop`. A lost jump connection loses the
   target too, and reconnect dials both again.
 
@@ -572,7 +581,9 @@ agent.
   for it is forwarded and answered unchanged, and every other request — or
   another blob — gets `SSH_AGENT_FAILURE` without reaching the local agent.
   A frame over 256 KiB ends the channel; malformed or split frames never
-  forward a request.
+  forward a request. A forwarded RSA key signs only with
+  `rsa-sha2-256`/`rsa-sha2-512`: a request without those flags, or an answer
+  of another kind, is refused, as the app's own login does (2.3).
 - The `auth-agent-req@openssh.com` request goes before the shell; each
   `auth-agent@openssh.com` channel gets its own stream. A pipe that cannot be
   opened refuses that channel only. **At most 8 forwarded agent channels at
@@ -1036,8 +1047,11 @@ HelpText, where a test's timeout names it.
   - **Duplicate** saves `NAME (2)`, sharing the target's saved password, and
     selects it.
   - **Delete** asks in the drawer's message line: `delete nas?` with `Delete`
-    and `Cancel`, Cancel the default (Escape too). It forgets the saved
-    password when no other session uses that target.
+    and `Cancel`, Cancel the default (Escape too). A session another one uses
+    as its jump host says `delete hop? inner uses it as jump host`
+    (`N sessions use it` for more), and deleting it leaves those sessions'
+    `jump` as it is (3.9). It forgets the saved password when no other session
+    uses that target.
 - **A folder header:** a click (or Enter) toggles it; right-click gives
   `Rename` (`F2` too), `Sort A–Z`, `Sort Z–A`, `Sort Folders A–Z` and
   `Delete Folder`. `Rename` turns the name into a field
@@ -1471,7 +1485,9 @@ defaults.
   is refused, not queued, and the terminal says once
   `[input backlog full · some input was not sent]`; the message returns after
   the backlog drains below half. `TerminalBridge.Send` hands its already
-  encoded array over without a second copy. The UI thread never waits.
+  encoded array over without a second copy. The UI thread never waits. A
+  resize is sent by the same writer as the keys, in order with them; the
+  window never waits for the network to take it.
 - **Mode parser bound:** the app tracks mouse and paste modes itself. A CSI
   that cannot be a DECSET/DECRST (no `?` at entry, or an intermediate) is
   skipped to its final byte without being buffered, and a private sequence's
@@ -1609,8 +1625,9 @@ defaults.
 
 The tab strip relayouts on add, remove, move, resize, a title change and a
 tab-font setting, coalesced to one loaded-priority pass; it does not use
-`LayoutUpdated`. `known_hosts` keeps one parsed snapshot keyed by existence,
-length and last-write time, and `Append` drops it. The drawer's filter waits
+`LayoutUpdated`. `known_hosts` keeps one parsed snapshot per file for the
+whole app, keyed by existence, length and last-write time, and `Append` drops
+it. The drawer's filter waits
 150 ms; Enter or Down applies the pending filter at once.
 
 - **One instance and the taskbar jump list:** one window per exe file in a
@@ -1657,7 +1674,14 @@ pane's folder, one file at a time, in the background; the progress row shows
 `<name> → <folder> · 61 % · 11 MB/s · 4 s left` with a × (Escape in a list also
 stops it), and when done `CopyReport.Summary`, with every skipped and failed
 name in its tooltip. A new file is `<name>.shh-part` until it is whole, then
-renamed into place; an existing file asks first (F5, F6 and drags; typed copies
+renamed into place; a replaced server file is written to the part file too,
+with the old file's permissions (and owner and group, where the server allows),
+and renamed over the old one, so a failed or stopped copy leaves the old file
+whole. A link, a folder that cannot take the part file, an owner the server will not
+set, or a rename the server refuses is written in place instead (decided
+before the upload, except the rename), and a failure there says `incomplete on
+the server`; an existing file asks first (F5, F6 and drags;
+typed copies
 overwrite) with `Overwrite`, `Skip`, `Overwrite All`, `Skip All` and `Cancel`,
 and an existing folder is continued into. A name Windows cannot hold is skipped with its
 reason, for a copy, a move and a delete alike; a selected link is followed to a file (a link to a folder is skipped

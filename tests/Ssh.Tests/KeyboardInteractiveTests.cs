@@ -81,6 +81,7 @@ public sealed class KeyboardInteractiveTests
     public void Prompt_text_is_shown_safely()
     {
         Assert.AreEqual("Code: [31m fake", KeyboardInteractivePolicy.PromptText("Code:\u001b[31m\r\nfake"));
+        Assert.AreEqual("Code \\u202Eabc", KeyboardInteractivePolicy.PromptText("Code \u202Eabc"), "a direction mark is shown, not obeyed");
         string longPrompt = new('x', 300);
         string safe = KeyboardInteractivePolicy.PromptText(longPrompt);
         Assert.AreEqual(KeyboardInteractivePolicy.MaxPrompt, safe.Length);
@@ -92,6 +93,7 @@ public sealed class KeyboardInteractiveTests
     {
         string safe = KeyboardInteractivePolicy.LoginText("a\u001b[2Jb\r\nc");
         Assert.AreEqual("a [2Jb\nc", safe);
+        Assert.AreEqual("pay \\u202Etxt.exe\n\\u2066x", KeyboardInteractivePolicy.LoginText("pay \u202Etxt.exe\n\u2066x"), "direction marks are shown, not obeyed");
         Assert.IsFalse(safe.Contains('\u001b'), "ESC is never left in the text");
 
         string elevenLines = string.Join('\n', Enumerable.Range(1, 11));

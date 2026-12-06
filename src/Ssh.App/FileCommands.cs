@@ -1483,12 +1483,12 @@ public sealed class FileCommands(IFileDesk desk)
             item = "/";
         }
 
-        if (item == "/" || item == folder)
+        if (item == "/" || item == folderText)
         {
             return true;
         }
 
-        return folder.StartsWith(item + "/", StringComparison.Ordinal);
+        return (folderText + "/").StartsWith(item + "/", StringComparison.Ordinal);
     }
 
     private bool IsGone(Exception ex) =>

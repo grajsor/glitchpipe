@@ -60,6 +60,12 @@ public sealed class KnownHostsTests
         }
 
         Assert.AreEqual(1, hosts.ParseCount, "the unchanged file is parsed once");
+
+        KnownHosts shared = KnownHosts.For(path);
+        Assert.AreSame(shared, KnownHosts.For(path.ToUpperInvariant()), "one instance per file, whatever the case");
+        Assert.AreEqual(KnownHostsState.Known, shared.Check("example.com", 22, "ssh-ed25519", blob).State);
+        Assert.AreEqual(KnownHostsState.Known, KnownHosts.For(path).Check("example.com", 22, "ssh-ed25519", blob).State);
+        Assert.AreEqual(1, shared.ParseCount, "two checks through the shared instance parse the file once");
     }
 
     [TestMethod]

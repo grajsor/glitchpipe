@@ -1772,12 +1772,25 @@ public sealed partial class LiveTests
             }
 
             watch.Stop();
+
+            // The writer is now stuck on the frozen socket; a resize must not wait for it (V12).
+            // Run on the pool so that today's blocking Resize fails the test instead of hanging it;
+            // the blocked call returns when the session is disposed.
+            // The writer needs this moment to fill the frozen socket's buffers: only then does a
+            // window-change wait for the network, which is the state V12 describes.
+            await Task.Delay(TimeSpan.FromMilliseconds(300));
+            var resize = Stopwatch.StartNew();
+            bool returned = Task.Run(() => session.Resize(100, 30)).Wait(TimeSpan.FromSeconds(2));
+            resize.Stop();
             long growth = Process.GetCurrentProcess().PrivateMemorySize64 - before;
 
             Assert.IsTrue(refused > 0, "the queue refuses once it is full");
             Assert.AreEqual(1, raised, "the full message is raised once");
             Assert.IsTrue(growth < 32 * 1024 * 1024, $"private bytes grew by {growth / (1024 * 1024)} MiB");
             Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(2), $"writing took {watch.Elapsed}");
+            Assert.IsTrue(returned, "a resize returned while the connection is stalled");
+            Assert.IsTrue(resize.Elapsed < TimeSpan.FromMilliseconds(300), $"a resize waited {resize.Elapsed} for the stalled connection");
+            Assert.AreEqual(100u, session.Columns, "the new size is the session's at once");
         }
     }
 

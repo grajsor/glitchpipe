@@ -29,6 +29,8 @@ public sealed record KnownHostsResult(KnownHostsState State, string KeyType, str
 /// </summary>
 public sealed class KnownHosts
 {
+    private static readonly Dictionary<string, KnownHosts> Shared = new(StringComparer.OrdinalIgnoreCase);
+
     private readonly Lock _gate = new();
     private Snapshot? _snapshot;
 
@@ -45,6 +47,27 @@ public sealed class KnownHosts
     }
 
     public string Path { get; }
+
+    /// <summary>
+    /// The process's one instance for a known_hosts file (V9): every tab and every
+    /// connect shares the parsed snapshot, and the file is read once until it
+    /// changes. One path, whatever its case or its <c>..</c> segments.
+    /// </summary>
+    public static KnownHosts For(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        string full = System.IO.Path.GetFullPath(path);
+        lock (Shared)
+        {
+            if (!Shared.TryGetValue(full, out KnownHosts? hosts))
+            {
+                hosts = new KnownHosts(full);
+                Shared[full] = hosts;
+            }
+
+            return hosts;
+        }
+    }
 
     /// <summary>
     /// The name OpenSSH looks up and writes, bracketed with the port when it is
@@ -268,16 +291,21 @@ public sealed class KnownHosts
 
     private string[] Lines()
     {
-        Stamp stamp = CurrentStamp();
-        if (_snapshot is { } cached && cached.Stamp == stamp)
+        // The instance is shared between tabs now, so the snapshot is read and
+        // replaced under the lock whatever call chain got here (V9).
+        lock (_gate)
         {
-            return cached.Lines;
-        }
+            Stamp stamp = CurrentStamp();
+            if (_snapshot is { } cached && cached.Stamp == stamp)
+            {
+                return cached.Lines;
+            }
 
-        string[] lines = stamp.Exists ? File.ReadAllLines(Path) : [];
-        _snapshot = new Snapshot(stamp, lines);
-        ParseCount++;
-        return lines;
+            string[] lines = stamp.Exists ? File.ReadAllLines(Path) : [];
+            _snapshot = new Snapshot(stamp, lines);
+            ParseCount++;
+            return lines;
+        }
     }
 
     private Stamp CurrentStamp() => File.Exists(Path)

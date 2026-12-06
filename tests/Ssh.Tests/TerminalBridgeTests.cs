@@ -78,9 +78,13 @@ public sealed class TerminalBridgeTests
         modes.Feed("\u001b[38;2;1;2;3m\u001b[1000h"); // not private: not a mode
         Assert.AreEqual(MouseTracking.Normal, modes.Mouse);
 
+        modes.Feed("\u001b[?1049h");
+        Assert.IsTrue(modes.AlternateScreen);
+
         modes.Feed("\u001bc"); // RIS
         Assert.AreEqual(MouseTracking.None, modes.Mouse);
         Assert.IsFalse(modes.BracketedPaste);
+        Assert.IsFalse(modes.AlternateScreen, "RIS leaves the alternate screen");
 
         modes.Feed("[?1000h"); // no ESC: plain text
         Assert.AreEqual(MouseTracking.None, modes.Mouse);
