@@ -1440,6 +1440,24 @@ public sealed partial class LiveTests
                 string listed = output.Text;
                 Assert.AreEqual(1, listed.Split('\n').Count(line => line.Contains("ssh-ed25519", StringComparison.Ordinal) || line.Contains("ssh-rsa", StringComparison.Ordinal)), "one forwarded identity");
                 StringAssert.Contains(listed, "Failed to remove all identities");
+
+                Session? shared = session.OpenSharedShell(120, 40, out string? refusal);
+                Assert.IsNotNull(shared, refusal);
+                await using (shared)
+                {
+                    var sharedOut = new ShellCapture();
+                    shared.DataReceived += data => sharedOut.Append(data.ToArray());
+                    await WriteAsync(shared, "ssh-add -L; echo shared-$((4+5))\r");
+                    Assert.IsTrue(await sharedOut.WaitForAsync("shared-9", TimeSpan.FromSeconds(15)), sharedOut.Text);
+                    Assert.AreEqual(
+                        1,
+                        sharedOut.Text.Split('\n').Count(line => line.Contains("ssh-ed25519", StringComparison.Ordinal) || line.Contains("ssh-rsa", StringComparison.Ordinal)),
+                        "the shared shell's agent offers the session's key");
+                }
+
+                await WriteAsync(session, "ssh-add -L >/dev/null; echo still-$((5+6))\r");
+                Assert.IsTrue(await output.WaitForAsync("still-11", TimeSpan.FromSeconds(15)), "the connection survives both shells' agent channels");
+                Assert.IsTrue(session.IsConnected);
                 return true;
             }
         });
@@ -1611,6 +1629,23 @@ public sealed partial class LiveTests
             {
                 Assert.AreEqual(1, x.Setups.Count, "the wrong cookie was not passed on");
             }
+
+            Session? shared = session.OpenSharedShell(120, 40, out string? refusal);
+            Assert.IsNotNull(shared, refusal);
+            await using (shared)
+            {
+                var sharedOut = new ShellCapture();
+                shared.DataReceived += data => sharedOut.Append(data.ToArray());
+                await WriteAsync(shared, "xdpyinfo >/dev/null 2>&1; echo xshared-$((4+4))\r");
+                Assert.IsTrue(await sharedOut.WaitForAsync("xshared-8", TimeSpan.FromSeconds(20)), sharedOut.Text);
+                lock (x.Setups)
+                {
+                    CollectionAssert.AreEqual(new[] { (0, 0), (0, 0) }, x.Setups.ToArray(), "the shared shell's X client got through with the connection's cookie");
+                }
+            }
+
+            await WriteAsync(session, "echo xstill-$((5+5))\r");
+            Assert.IsTrue(await output.WaitForAsync("xstill-10", TimeSpan.FromSeconds(15)), "the connection survives both shells' X11 channels");
         }
 
         // kbd.conf keeps X11Forwarding at its default, no.

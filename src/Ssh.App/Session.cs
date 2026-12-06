@@ -358,6 +358,13 @@ public sealed partial class Session : IAsyncDisposable
 
     public bool AgentForwardedHasKey { get; private set; }
 
+    // The forwarding handlers belong to the client, not to one shell: a shared
+    // Duplicate registers them once with the first shell and then copies these
+    // (PLAN.md 3.6, 3.10 and 3.11).
+    private bool _agentAnswered;
+    private bool _x11Answered;
+    private byte[]? _x11Cookie;
+
     /// <summary>The server accepted X11 forwarding (asked for with <see cref="ConnectOptions.X11"/>).</summary>
     public bool X11Forwarded { get; private set; }
 
@@ -1081,6 +1088,10 @@ public sealed partial class Session : IAsyncDisposable
             HostKeyFingerprint = HostKeyFingerprint,
             ServerVersion = ServerVersion,
             CompressionAlgorithm = CompressionAlgorithm,
+            AuthenticatedKeyBlob = AuthenticatedKeyBlob,
+            _agentAnswered = _agentAnswered,
+            _x11Answered = _x11Answered,
+            _x11Cookie = _x11Cookie,
         };
         try
         {
@@ -2500,11 +2511,16 @@ public sealed partial class Session : IAsyncDisposable
             {
                 if (_options.ForwardAllAgentKeys)
                 {
-                    client.ForwardAgent(() =>
+                    if (!_agentAnswered)
                     {
-                        _ = AgentChannels.TryOpen(SshAgent.OpenPipe, out Stream stream);
-                        return stream;
-                    });
+                        client.ForwardAgent(() =>
+                        {
+                            _ = AgentChannels.TryOpen(SshAgent.OpenPipe, out Stream stream);
+                            return stream;
+                        });
+                        _agentAnswered = true;
+                    }
+
                     AgentForwardedAllKeys = true;
                 }
                 else
@@ -2513,15 +2529,19 @@ public sealed partial class Session : IAsyncDisposable
                     bool held = key is not null && SshAgent.KeysFor([key]) is not null;
                     byte[][] allowed = held ? [key!] : [];
                     AgentForwardedHasKey = held;
-                    client.ForwardAgent(() =>
+                    if (!_agentAnswered)
                     {
-                        _ = AgentChannels.TryOpen(
-                            () => new ScopedAgentStream(
-                                allowed,
-                                request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60))),
-                            out Stream stream);
-                        return stream;
-                    });
+                        client.ForwardAgent(() =>
+                        {
+                            _ = AgentChannels.TryOpen(
+                                () => new ScopedAgentStream(
+                                    allowed,
+                                    request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60))),
+                                out Stream stream);
+                            return stream;
+                        });
+                        _agentAnswered = true;
+                    }
                 }
 
                 AgentForwarded = InvokeChannel(channelType, channel, "SendAgentForwardingRequest") is true;
@@ -2532,12 +2552,17 @@ public sealed partial class Session : IAsyncDisposable
             X11Forwarded = false;
             if (_options.X11 is { } display)
             {
-                byte[] cookie = X11GateStream.NewCookie();
-                client.ForwardX11(() =>
+                byte[] cookie = _x11Cookie ??= X11GateStream.NewCookie();
+                if (!_x11Answered)
                 {
-                    _ = _x11Budget.TryOpen(() => new X11GateStream(display, cookie), out Stream stream);
-                    return stream;
-                });
+                    client.ForwardX11(() =>
+                    {
+                        _ = _x11Budget.TryOpen(() => new X11GateStream(display, cookie), out Stream stream);
+                        return stream;
+                    });
+                    _x11Answered = true;
+                }
+
                 X11Forwarded = InvokeChannel(
                     channelType, channel, "SendX11ForwardingRequest", false, "MIT-MAGIC-COOKIE-1", X11GateStream.Hex(cookie), (uint)display.Screen) is true;
             }

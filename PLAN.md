@@ -607,7 +607,8 @@ server on this PC (VcXsrv, X410), reached at TCP port 6000 + the number, as
   through `xauth`. Each `x11` channel the server then opens must start with
   that cookie: only then is the local X server dialled, with the cookie
   stripped, so it sees an ordinary local client. Anything else closes the
-  channel without reaching the X server.
+  channel without reaching the X server. Every shell on one connection (a
+  shared Duplicate) sends the same cookie.
 - At most **16** open X11 channels per session. The 17th factory call gets a
   stream that ends at once, closing that channel without touching the
   display; a slot is released when the channel stream is disposed. This is the
@@ -1483,7 +1484,10 @@ defaults.
   tab, Duplicate opens a second shell on the same connection** (no login, no
   jump host crossed again): its status says `shared with <first title>` and
   the first's `shared with N more`; its `Forwards…` is disabled (`forwards
-  belong to <first title>`); closing the first keeps the connection while any
+  belong to <first title>`); agent and X11 forwarding carry over: the copy asks
+  the server for its own agent and X11 forwarding, and the connection answers
+  every forwarded channel once, with the first shell's key and cookie; closing
+  the first keeps the connection while any
   tab on it lives, a lost connection ends every tab on it, and a server that
   refuses another shell (`SSH_MAX_SHARED_SHELLS` forces it) makes the copy
   connect anew with `new connection: …`. An unconnected SSH tab and every RDP
