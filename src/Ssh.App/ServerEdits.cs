@@ -106,6 +106,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             Folder = editFolder,
             Copy = copy,
             Known = entry,
+            Sent = Stamp(copy),
         };
         edit.Watcher = new FileSystemWatcher(editFolder, name)
         {
@@ -137,7 +138,17 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             {
                 try
                 {
-                    if (Directory.GetLastWriteTimeUtc(folder) >= cutoff)
+                    DateTime newest = Directory.GetLastWriteTimeUtc(folder);
+                    foreach (string file in Directory.EnumerateFiles(folder))
+                    {
+                        DateTime written = File.GetLastWriteTimeUtc(file);
+                        if (written > newest)
+                        {
+                            newest = written;
+                        }
+                    }
+
+                    if (newest >= cutoff)
                     {
                         continue;
                     }
@@ -185,10 +196,10 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 // Already gone.
             }
 
-            // A copy that matches the server's file holds nothing the editor added.
+            // Only a copy that still matches what was sent holds nothing the user added.
             try
             {
-                if (edit.Known.Size == new FileInfo(edit.Copy).Length)
+                if (File.Exists(edit.Copy) && Stamp(edit.Copy) == edit.Sent)
                 {
                     Directory.Delete(edit.Folder, recursive: true);
                 }
@@ -302,6 +313,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             }
         }
 
+        (long Length, DateTime LastWriteUtc) sending = Stamp(edit.Copy);
         CopyReport report;
         try
         {
@@ -321,6 +333,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             return;
         }
 
+        edit.Sent = sending;
         try
         {
             edit.Known = await files.FindAsync(edit.ServerFolder, edit.Name).ConfigureAwait(false) ?? copy;
@@ -361,6 +374,13 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
     private void Say(string text, string? brush) => Status?.Invoke(text, brush);
 
+    /// <summary>A copy's (length, last write): the pair a save changes, unlike a folder's time.</summary>
+    private static (long Length, DateTime LastWriteUtc) Stamp(string path)
+    {
+        var info = new FileInfo(path);
+        return (info.Length, info.LastWriteTimeUtc);
+    }
+
     private static string OneLine(string message)
     {
         string line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
@@ -381,6 +401,9 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         public required string Copy { get; init; }
 
         public required FileEntry Known { get; set; }
+
+        /// <summary>The copy's (length, last write) as last sent to the server; anything else is the user's work.</summary>
+        public (long Length, DateTime LastWriteUtc) Sent { get; set; }
 
         public FileSystemWatcher Watcher { get; set; } = null!;
 

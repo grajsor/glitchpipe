@@ -1034,6 +1034,20 @@ public sealed partial class AcceptanceTests
             await app.KeyAsync(0x73);
             await AppDriver.WaitAsync(() => File.ReadAllLines(opened).Length == 3, Short, "F4 here opens the editor");
             Assert.AreEqual(Path.Combine(local, "Note.txt"), File.ReadAllLines(opened)[2].Split('\t')[1], "a file here opens where it is");
+
+            // A copy whose save was cancelled is the user's work: closing the tab keeps it.
+            AppDriver.Click(app.Pills()[0]);
+            await page.RunAsync($"printf other2 > '{remote}/keep.txt' && printf 'ch%s\n' anged");
+            await page.WaitForAsync("changed", TimeSpan.FromSeconds(10));
+            AppDriver.Click(app.Pills()[1]);
+            File.WriteAllText(copy, "local"); // as long as "mine2", the last upload
+            await app.WaitConfirmAsync("the changed question before the close");
+            app.ConfirmCancel();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "nothing uploaded");
+            AppDriver.Click(app.CloseTabButtons()[1]);
+            await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the file tab closed");
+            Assert.IsTrue(File.Exists(copy), "a copy that was not uploaded stays when the tab closes");
+            Assert.AreEqual("local", File.ReadAllText(copy), "with the user's bytes");
         }
         finally
         {
