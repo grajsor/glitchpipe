@@ -66,6 +66,12 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   port, connecting) in the tab, where a failure then also lands. Raised by the
   user on 2026-12-06.
 
+- **Settings in the tab menu.** The ⌄ menu at the end of the pills ends with
+  `About`; add `Settings` just above it, opening the same settings page the
+  app has today. The menu's tests that list its items
+  (`Paste|Select All|…|Close Tab|About`) change with it. Raised by the user on
+  2026-12-06.
+
 ## Questions
 
 ## Done
