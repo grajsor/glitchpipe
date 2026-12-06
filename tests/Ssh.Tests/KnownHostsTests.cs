@@ -79,6 +79,18 @@ public sealed class KnownHostsTests
 
         writer.Append("new.example", 22, "ssh-ed25519", blob);
         Assert.AreEqual(KnownHostsState.Known, reader.Check("new.example", 22, "ssh-ed25519", blob).State);
+
+        byte[] other = Blob(7, 7, 7);
+        File.AppendAllText(path, $"# a comment\nnew.example,keep.example ssh-rsa {Convert.ToBase64String(other)}\n@revoked new.example ssh-dss {Convert.ToBase64String(other)}\n");
+        Assert.AreEqual(1, writer.Remove("new.example", 22, "ssh-ed25519"), "one ed25519 entry removed");
+        Assert.AreEqual(KnownHostsState.Unknown, reader.Check("new.example", 22, "ssh-ed25519", blob).State, "the removed key is unknown again");
+        Assert.AreEqual(KnownHostsState.Known, reader.Check("keep.example", 22, "ssh-rsa", other).State, "a shared line keeps its other host");
+        StringAssert.Contains(File.ReadAllText(path), "# a comment", "comments stay");
+        StringAssert.Contains(File.ReadAllText(path), "@revoked new.example", "revoked lines stay");
+
+        writer.Replace("new.example", 22, "ssh-rsa", blob);
+        Assert.AreEqual(KnownHostsState.Known, reader.Check("new.example", 22, "ssh-rsa", blob).State, "the replaced key is known");
+        Assert.AreEqual(KnownHostsState.Known, reader.Check("keep.example", 22, "ssh-rsa", other).State, "and the other host's still is");
     }
 
     [TestMethod]

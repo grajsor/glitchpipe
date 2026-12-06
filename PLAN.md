@@ -40,7 +40,9 @@ to this file first.
 - Key types `known_hosts` already holds for a host are asked for first.
 - `@revoked` (including patterns) always wins; `@cert-authority` is ignored.
 - `known_hosts` stays OpenSSH-compatible: lowercase host, `[host]:port` when
-  not 22, plain appends, existing lines never rewritten or reordered. Host
+  not 22, plain appends, existing lines never reordered, and rewritten only
+  when the user replaces or forgets a host's keys (2.1, 4.2): then only that
+  host's entries go, every other line stays byte for byte. Host
   names that would change a line's meaning are refused before connecting.
 - A new line is appended once, under a per-file lock with a re-read and an
   exact duplicate check, and flushed to disk; two concurrent first connects
