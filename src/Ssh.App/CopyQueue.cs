@@ -38,7 +38,18 @@ public sealed record ExistingFile(string Name, string Folder, long SizeThere, Da
 public sealed record CopyItem(CopyDirection Direction, string FromFolder, FileEntry Entry, string ToFolder,
     string? ToName = null, bool Overwrite = false, FileWork Work = FileWork.Copy, bool Ask = false);
 
-public sealed record CopyProgress(string Name, string ToFolder, long Done, long Total, double BytesPerSecond, FileWork Work = FileWork.Copy);
+public sealed record CopyProgress(
+    string Name,
+    string ToFolder,
+    long Done,
+    long Total,
+    double BytesPerSecond,
+    FileWork Work = FileWork.Copy,
+    int FileNumber = 1,
+    int? FileCount = null,
+    long BatchDone = 0,
+    long? BatchTotal = null,
+    double BatchBytesPerSecond = 0);
 
 public sealed record CopyProblem(string Name, string Reason);
 
@@ -129,6 +140,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     private bool _running;
     private volatile bool _stopped;
     private SftpClient? _copy;
+    private Batch? _batch;
     private long _confirmed;
     private DateTime _lastReport;
     private Stopwatch _fileWatch = Stopwatch.StartNew();
@@ -307,6 +319,10 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
         try
         {
+            bool allFiles = batch.Items.All(item => item.Entry.Kind == FileKind.File);
+            batch.FileCount = allFiles ? batch.Items.Count : 0;
+            batch.FileTotal = allFiles ? batch.Items.Sum(item => item.Entry.Size) : 0;
+            _batch = batch;
             foreach (CopyItem item in batch.Items)
             {
                 if (_stopped)
@@ -315,10 +331,20 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                     break;
                 }
 
+                if (item.Entry.Kind == FileKind.File)
+                {
+                    batch.FileNumber++;
+                }
+
                 if (!await CopyEntryAsync(item, batch, asking.Token).ConfigureAwait(false))
                 {
                     Complete(batch);
                     return false;
+                }
+
+                if (item.Entry.Kind == FileKind.File)
+                {
+                    batch.DoneBefore += item.Entry.Size;
                 }
             }
 
@@ -332,6 +358,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
         finally
         {
+            _batch = null;
             lock (_gate)
             {
                 if (ReferenceEquals(_asking, asking))
@@ -1371,7 +1398,24 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
 
         _lastReport = now;
         double seconds = _fileWatch.Elapsed.TotalSeconds;
-        var progress = new CopyProgress(name, toFolder, done, total, seconds > 0 ? done / seconds : 0, work);
+        Batch? batch = _batch;
+        int fileNumber = batch?.FileNumber ?? 1;
+        int? fileCount = batch is { FileCount: > 0 } ? batch.FileCount : null;
+        long batchDone = (batch?.DoneBefore ?? 0) + done;
+        long? batchTotal = batch is { FileCount: > 0 } ? batch.FileTotal : null;
+        double batchSeconds = batch?.BatchWatch.Elapsed.TotalSeconds ?? 0;
+        var progress = new CopyProgress(
+            name,
+            toFolder,
+            done,
+            total,
+            seconds > 0 ? done / seconds : 0,
+            work,
+            fileNumber,
+            fileCount,
+            batchDone,
+            batchTotal,
+            batchSeconds > 0 ? batchDone / batchSeconds : 0);
         if (_caller is { } caller)
         {
             caller.Post(_ => Progressed?.Invoke(progress), null);
@@ -1408,6 +1452,21 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         public bool SkipAll { get; set; }
 
         public bool Stopped { get; set; }
+
+        /// <summary>The file being copied, 1-based, files only (PLAN.md 7.1).</summary>
+        public int FileNumber { get; set; }
+
+        /// <summary>The batch's file count when every item is a file; 0 when a folder is in it.</summary>
+        public int FileCount { get; set; }
+
+        /// <summary>The files' total size when <see cref="FileCount"/> is known.</summary>
+        public long FileTotal { get; set; }
+
+        /// <summary>The bytes of this batch's files finished before the current one.</summary>
+        public long DoneBefore { get; set; }
+
+        /// <summary>The batch's clock, for the progress line's speed and time left.</summary>
+        public Stopwatch BatchWatch { get; } = Stopwatch.StartNew();
 
         public List<CopyProblem> Skipped { get; } = [];
 

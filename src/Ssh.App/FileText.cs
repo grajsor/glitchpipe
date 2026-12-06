@@ -103,6 +103,72 @@ public static class FileText
 
     private static bool HasControl(string text) => text.Any(char.IsControl);
 
+    /// <summary>
+    /// The progress row's text (PLAN.md 7.1): a one-file batch keeps the line it
+    /// has always had; a batch of files counts the whole batch; one with folders
+    /// says how far it has got without inventing a total.
+    /// </summary>
+    public static string CopyLine(CopyProgress progress)
+    {
+        string head = $"{progress.Name} → {progress.ToFolder}";
+        if (progress.FileCount is > 1)
+        {
+            string sizes = BatchSize(progress.BatchDone, progress.BatchTotal ?? progress.BatchDone);
+            string left = progress.BatchBytesPerSecond > 0 && progress.BatchTotal > progress.BatchDone
+                ? TimeLeft(TimeSpan.FromSeconds((progress.BatchTotal.Value - progress.BatchDone) / progress.BatchBytesPerSecond))
+                : string.Empty;
+            return Drop($"{head} · file {progress.FileNumber} of {progress.FileCount} · {sizes} · {left}");
+        }
+
+        if (progress.FileCount is null && progress.BatchDone > 0)
+        {
+            string soFarSpeed = progress.BatchBytesPerSecond > 0 ? Speed(progress.BatchBytesPerSecond) : string.Empty;
+            return Drop($"{head} · file {progress.FileNumber} · {Size(progress.BatchDone)} so far · {soFarSpeed}");
+        }
+
+        string percent = progress.Total > 0
+            ? $"{(progress.Done * 100 / progress.Total).ToString(CultureInfo.InvariantCulture)} %"
+            : string.Empty;
+        string leftOne = progress.BytesPerSecond > 0 && progress.Total > progress.Done
+            ? TimeLeft(TimeSpan.FromSeconds((progress.Total - progress.Done) / progress.BytesPerSecond))
+            : string.Empty;
+        return Drop($"{head} · {percent} · {Speed(progress.BytesPerSecond)} · {leftOne}");
+    }
+
+    private static string Drop(string line)
+    {
+        while (line.EndsWith(" · ", StringComparison.Ordinal))
+        {
+            line = line[..^3];
+        }
+
+        return line.TrimEnd(' ', '·');
+    }
+
+    private static string Speed(double bytesPerSecond)
+    {
+        double megabytes = bytesPerSecond / (1024 * 1024);
+        return megabytes >= 1
+            ? $"{megabytes.ToString("0.0", CultureInfo.InvariantCulture)} MB/s"
+            : $"{(bytesPerSecond / 1024).ToString("0", CultureInfo.InvariantCulture)} KB/s";
+    }
+
+    private static string BatchSize(long done, long total)
+    {
+        // The done part in the total's unit when the total is a gigabyte or more,
+        // so "1.2 of 4 GB" reads as one number.
+        if (total >= 1024L * 1024 * 1024)
+        {
+            const double Gibibyte = 1024.0 * 1024 * 1024;
+            return $"{Number(done / Gibibyte)} of {Number(total / Gibibyte)} GB";
+        }
+
+        return $"{Size(done)} of {Size(total)}";
+    }
+
+    private static string Number(double value) =>
+        value < 10 ? value.ToString("0.#", CultureInfo.InvariantCulture) : value.ToString("0", CultureInfo.InvariantCulture);
+
     public static string TimeLeft(TimeSpan time)
     {
         if (time <= TimeSpan.Zero)

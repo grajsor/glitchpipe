@@ -154,6 +154,21 @@ public sealed class FileRulesTests
         Assert.AreEqual(action, question.Value.Action);
     }
 
+    [TestMethod]
+    public void The_copy_line_counts_the_whole_batch()
+    {
+        var one = new CopyProgress("a.txt", "/srv", 61, 100, 11 * 1024 * 1024);
+        Assert.AreEqual("a.txt → /srv · 61 % · 11.0 MB/s · 0 s left", FileText.CopyLine(one), "one file: today's line");
+
+        var many = new CopyProgress("b.bin", "/srv", 0, 10, 1, FileWork.Copy, FileNumber: 12, FileCount: 340,
+            BatchDone: 1288490189, BatchTotal: 4294967296, BatchBytesPerSecond: 20 * 1024 * 1024);
+        Assert.AreEqual("b.bin → /srv · file 12 of 340 · 1.2 of 4 GB · 2 min left", FileText.CopyLine(many), "files: the whole batch");
+
+        var tree = new CopyProgress("c.log", "/srv/logs", 0, 10, 1, FileWork.Copy, FileNumber: 12,
+            BatchDone: 1288490189, BatchBytesPerSecond: 11 * 1024 * 1024);
+        Assert.AreEqual("c.log → /srv/logs · file 12 · 1.2 GB so far · 11.0 MB/s", FileText.CopyLine(tree), "folders: no invented total");
+    }
+
     private static string Names(IEnumerable<FileEntry> entries, FileSort by, bool descending) =>
         string.Join(",", FileEntry.Sorted(entries, by, descending).Select(entry => entry.Name));
 }

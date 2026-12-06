@@ -1684,7 +1684,11 @@ The status is `connected · <host>`, then ` · N selected, <size>`.
 pane's folder, one file at a time, in the background; the progress row shows
 `<name> → <folder> · 61 % · 11 MB/s · 4 s left` with a × (Escape in a list also
 stops it), and when done `CopyReport.Summary`, with every skipped and failed
-name in its tooltip. A new file is `<name>.shh-part` until it is whole, then
+name in its tooltip. A batch of files counts the whole batch:
+`<name> → <folder> · file 12 of 340 · 1.2 of 4 GB · 3 min left`; when the
+batch has a folder in it the total is not known up front, so it says
+`<name> → <folder> · file 12 · 1.2 GB so far · 11.0 MB/s` instead of inventing
+one. A one-file copy keeps the line above. A new file is `<name>.shh-part` until it is whole, then
 renamed into place; a replaced server file is written to the part file too,
 with the old file's permissions (and owner and group, where the server allows),
 and renamed over the old one, so a failed or stopped copy leaves the old file

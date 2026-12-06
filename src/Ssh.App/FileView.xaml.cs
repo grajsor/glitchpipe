@@ -566,17 +566,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        string percent = progress.Total > 0
-            ? $"{(progress.Done * 100 / progress.Total).ToString(System.Globalization.CultureInfo.InvariantCulture)} %"
-            : string.Empty;
-        double megabytes = progress.BytesPerSecond / (1024 * 1024);
-        string speed = megabytes >= 1
-            ? $"{megabytes.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} MB/s"
-            : $"{(progress.BytesPerSecond / 1024).ToString("0", System.Globalization.CultureInfo.InvariantCulture)} KB/s";
-        string left = progress.BytesPerSecond > 0 && progress.Total > progress.Done
-            ? FileText.TimeLeft(TimeSpan.FromSeconds((progress.Total - progress.Done) / progress.BytesPerSecond))
-            : string.Empty;
-        ProgressText.Text = $"{progress.Name} → {progress.ToFolder} · {percent} · {speed} · {left}".TrimEnd(' ', '·');
+        ProgressText.Text = FileText.CopyLine(progress);
     }
 
     /// <summary>Explorer started reading a drag: the tab counts as copying until it ends.</summary>

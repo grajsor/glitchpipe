@@ -839,12 +839,32 @@ public sealed partial class LiveTests
                         asked.Add(existing);
                         return Task.FromResult(answers.Dequeue());
                     };
+                    var askedProgress = new List<CopyProgress>();
+                    void OnAskedProgress(CopyProgress progress)
+                    {
+                        lock (askedProgress)
+                        {
+                            askedProgress.Add(progress);
+                        }
+                    }
+
+                    queue.Progressed += OnAskedProgress;
                     CopyReport askedReport = await queue.Add(
                         [
                             new CopyItem(CopyDirection.ToServer, askLocal, new FileEntry("a.txt", FileKind.File, 1, DateTime.UtcNow, false), $"{remote}/ask", Ask: true),
                             new CopyItem(CopyDirection.ToServer, askLocal, new FileEntry("b.txt", FileKind.File, 1, DateTime.UtcNow, false), $"{remote}/ask", Ask: true),
                             new CopyItem(CopyDirection.ToServer, askLocal, new FileEntry("c.txt", FileKind.File, 1, DateTime.UtcNow, false), $"{remote}/ask", Ask: true),
                         ]).WaitAsync(TimeSpan.FromSeconds(30));
+                    queue.Progressed -= OnAskedProgress;
+                    CopyProgress lastAsked;
+                    lock (askedProgress)
+                    {
+                        lastAsked = askedProgress.Last();
+                    }
+
+                    Assert.AreEqual(3, lastAsked.FileCount, "three files in the batch");
+                    Assert.AreEqual(3, lastAsked.FileNumber, "the last one is the third");
+                    Assert.AreEqual(3L, lastAsked.BatchTotal, "their sizes");
                     Assert.AreEqual(2, asked.Count, "asked twice: Skip, then Overwrite All");
                     Assert.AreEqual("a.txt", asked[0].Name, "the first file asked about");
                     Assert.AreEqual($"{remote}/ask", asked[0].Folder, "its folder");
