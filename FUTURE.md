@@ -58,6 +58,14 @@ a decision in PLAN.md, when it is picked up; until then it lives here.
   attached as `Ssh.App-<tag>.exe`. To settle when picked up: how the download
   is verified, since the exe is unsigned. Raised by the user on 2026-12-03.
 
+- **Save and connect should close the session form at once.** Today the
+  form stays open until the connection succeeds, so it looks as if nothing
+  happened. With a wake MAC it is worst: the form sits there for the whole
+  wake wait (15 seconds or more) before RDP starts. Close the form when
+  Save and connect is pressed and show the progress (waking, waiting for the
+  port, connecting) in the tab, where a failure then also lands. Raised by the
+  user on 2026-12-06.
+
 ## Questions
 
 ## Done
