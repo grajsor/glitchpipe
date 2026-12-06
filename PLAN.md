@@ -1750,7 +1750,10 @@ copying and watching nothing. A folder, a link or `..` says `only a file can be
 edited` in `Warn`; a file of 64 MB or more says `<name>: 64 MB or more · too big
 to edit here` in `Bad`; an editor that did not start says `the editor did not
 start: <reason>` in `Bad`. Edit copies older than a week are deleted at start,
-and closing the tab deletes each copy that still matches the server's file.
+and closing the tab deletes each copy that still matches the server's file. An
+edit goes on after the tab reconnects: its next save goes to the new
+connection. The edit's line gives way when a pane's selection changes, and when
+the connection is lost or comes back.
 
 **Renaming, moving and deleting:** the key row is `F2 Rename`, `F4 Edit`,
 `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`. F2 and F7 replace it with a name

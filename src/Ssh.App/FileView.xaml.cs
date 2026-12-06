@@ -23,8 +23,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private CopyQueue? _queue;
     private RemoteFiles? _queueFiles;
     private ServerEdits? _edits;
-    private RemoteFiles? _editsFiles;
     private string? _editStatus;
+    private string _editSelection = string.Empty;
     private bool _copying;
     private bool _readingRow;
     private readonly List<ServerDrag> _drags = [];
@@ -302,8 +302,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
 
             // The edits upload through this queue: a replaced one takes a new owner with it.
-            _edits?.Dispose();
-            _edits = null;
             _queue = new CopyQueue(new LocalFiles(), _files)
             {
                 Owner = new WindowInteropHelper(Window.GetWindow(this)).Handle,
@@ -317,25 +315,20 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         return _queue;
     }
 
-    /// <summary>The edits of this tab's server, on its queue and its host name (PLAN.md 7.1).</summary>
-    private ServerEdits Edits()
-    {
-        CopyQueue queue = Queue();
-        if (_edits is null || !ReferenceEquals(_editsFiles, _files))
+    /// <summary>
+    /// The edits of this tab, one per tab: they go on after a reconnect, asking
+    /// for the files and queue in use each time (PLAN.md 7.1).
+    /// </summary>
+    private ServerEdits Edits() =>
+        _edits ??= new ServerEdits(
+            () => Dispatcher.InvokeAsync(() => (_files, Queue())).Task,
+            _files.Name)
         {
-            _edits?.Dispose();
-            _edits = new ServerEdits(_files, queue, _files.Name)
-            {
-                Ask = AskEditAsync,
-                Status = OnEditStatus,
-            };
-            _editsFiles = _files;
-        }
+            Ask = AskEditAsync,
+            Status = OnEditStatus,
+        };
 
-        return _edits;
-    }
-
-    /// <summary>An edit's line: the tab's status belongs to it while it is open.</summary>
+    /// <summary>An edit's line: the tab's status belongs to it until the selection or the connection moves.</summary>
     private void OnEditStatus(string text, string? brush)
     {
         if (!Dispatcher.CheckAccess())
@@ -345,8 +338,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         _editStatus = text;
+        _editSelection = SelectionKey();
         ShowStatus(text, brush ?? "Dim");
     }
+
+    /// <summary>The active pane's folder and selection, as one key: the edit's line is about that many rows.</summary>
+    private string SelectionKey() =>
+        _activePane is { } pane
+            ? pane.Folder + "\u0001" + string.Join('\u0001', pane.Selected.Select(entry => entry.Name))
+            : string.Empty;
 
     /// <summary>F4: a server file opens in the editor here from its copy; a file here opens where it is.</summary>
     private void EditSelection()
@@ -814,14 +814,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             case FilesState.Connected:
                 if (_lastState != FilesState.Connected)
                 {
+                    // The connection is back: the edit's line gives way to the connected one.
+                    _editStatus = null;
                     UpdateStatus();
                 }
 
                 break;
             case FilesState.Waiting:
+                _editStatus = null;
                 ShowStatus($"connection lost · waiting for {Terminal.TabTitle} to reconnect", "Warn");
                 break;
             case FilesState.Gone:
+                _editStatus = null;
                 ShowStatus("connection lost · open Files (SFTP) from a connected tab", "Bad");
                 break;
             case FilesState.Reopen:
@@ -908,6 +912,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void OnPaneChanged(FilePane pane)
     {
+        // A selection the user moved gives the line back; a reload restoring the
+        // same selection does not (PLAN.md 7.1).
+        if (_editStatus is not null && !pane.Reloading &&
+            !string.Equals(SelectionKey(), _editSelection, StringComparison.Ordinal))
+        {
+            _editStatus = null;
+        }
+
         UpdateStatus();
     }
 

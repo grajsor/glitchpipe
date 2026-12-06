@@ -665,15 +665,33 @@ public sealed partial class AcceptanceTests
                 },
             },
         }));
-        await using AppDriver app = await StartAsync(env: new Dictionary<string, string> { ["SSH_RECONNECT_INTERVAL"] = "1" });
+        await using AppDriver app = await StartAsync(env: new Dictionary<string, string>
+        {
+            ["SSH_RECONNECT_INTERVAL"] = "1",
+            ["SSH_OPEN_EDITOR"] = Path.Combine(_directory, "opened.txt"),
+            ["SSH_EDIT_DIR"] = Path.Combine(_directory, "edit"),
+        });
         await app.OpenSavedAsync("relay");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        Term page = await app.ActiveTerminalAsync();
+
+        // A file being edited here survives the reconnect: its next save goes to the new connection.
+        // A folder of its own, so the pane has one row to find.
+        string folder = $"/tmp/acc-edit-{Guid.NewGuid():N}";
+        string name = $"acc-edit-{Guid.NewGuid():N}.txt";
+        string opened = Path.Combine(_directory, "opened.txt");
+        await page.RunAsync($"mkdir -p '{folder}' && printf before > '{folder}/{name}' && printf 'cre%s\n' ated");
+        await page.WaitForAsync("created", TimeSpan.FromSeconds(10));
         await OpenFilesTabAsync(app);
-        string folder = "/tmp";
         app.SetValue("RemotePath", folder);
         app.Get("RemotePath").SetFocus();
         await app.KeyAsync(0x0D);
         await AppDriver.WaitAsync(() => app.Value("RemotePath") == folder, Short, "the server's folder");
+        await AppDriver.WaitAsync(() => HasRow(app, "RemoteFiles", name), TimeSpan.FromSeconds(15), "the new file in the pane");
+        SelectRow(app, "RemoteFiles", name);
+        await app.KeyAsync(0x73); // F4
+        await AppDriver.WaitAsync(() => File.Exists(opened) && File.ReadAllText(opened).Length > 0, Short, "the editor opens");
+        string copy = File.ReadAllLines(opened)[0].Split('\t')[1];
 
         relay.Drop();
         await AppDriver.WaitAsync(
@@ -684,6 +702,12 @@ public sealed partial class AcceptanceTests
             () => VisibleStatus(app).StartsWith("connected", StringComparison.Ordinal) && app.Value("RemotePath") == folder,
             TimeSpan.FromSeconds(30),
             "the file tab comes back in the same folder");
+
+        File.WriteAllText(copy, "after");
+        await AppDriver.WaitAsync(() => VisibleStatus(app).StartsWith($"{name} saved to 127.0.0.1 · ", StringComparison.Ordinal), TimeSpan.FromSeconds(15), "a save after the reconnect goes to the server");
+        AppDriver.Click(app.Pills()[0]);
+        await page.RunAsync($"test \"$(cat '{folder}/{name}')\" = after && printf 'up%s\n' loaded; rm -rf '{folder}'");
+        await page.WaitForAsync("uploaded", TimeSpan.FromSeconds(15));
     }
 
     [TestCategory("Release")]

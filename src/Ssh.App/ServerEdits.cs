@@ -9,7 +9,7 @@ namespace Ssh.App;
 /// through the tab's <see cref="CopyQueue"/> — asking first when the server's
 /// file changed since it was opened or last uploaded, or is gone.
 /// </summary>
-public sealed class ServerEdits(RemoteFiles files, CopyQueue queue, string host) : IDisposable
+public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>> current, string host) : IDisposable
 {
     /// <summary>Files this big are refused: an accidental F4 on a disk image must not start a 4 GB download.</summary>
     public const long MaxBytes = 64L * 1024 * 1024;
@@ -29,6 +29,9 @@ public sealed class ServerEdits(RemoteFiles files, CopyQueue queue, string host)
             ? given
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ssh", "edit");
 
+    /// <summary>The tab's files and queue as they are now: a reconnect replaces both.</summary>
+    private Task<(RemoteFiles Files, CopyQueue Queue)> CurrentAsync() => current();
+
     /// <summary>The question card, as FileView shows it: true is the action, false is Cancel.</summary>
     public Func<string, Task<bool>>? Ask { get; set; }
 
@@ -42,6 +45,7 @@ public sealed class ServerEdits(RemoteFiles files, CopyQueue queue, string host)
     public async Task OpenAsync(string folder, FileEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        (RemoteFiles files, CopyQueue queue) = await CurrentAsync().ConfigureAwait(false);
         string name = entry.Name;
         string serverPath = files.Join(folder, name);
         if (entry.Kind is not FileKind.File)
@@ -265,6 +269,7 @@ public sealed class ServerEdits(RemoteFiles files, CopyQueue queue, string host)
             return;
         }
 
+        (RemoteFiles files, CopyQueue queue) = await CurrentAsync().ConfigureAwait(false);
         FileEntry? copy = await ReadableCopyAsync(edit).ConfigureAwait(false);
         if (copy is null)
         {
