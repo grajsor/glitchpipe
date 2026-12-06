@@ -982,7 +982,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             }
 
             (long Size, DateTime Changed)? beforeUpload = work == FileWork.Move ? LocalSource(localPath) : null;
-            if (!await ReplaceExistingAsync(localPath, destination, entry, work, found).ConfigureAwait(false))
+            if (!await ReplaceExistingAsync(localPath, destination, toFolder, entry, work, found).ConfigureAwait(false))
             {
                 return; // stopped before the rename: the old file is whole
             }
@@ -1117,7 +1117,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     /// place instead, as before.
     /// </summary>
     /// <returns><see langword="false"/> when the copy was stopped before the rename.</returns>
-    private async Task<bool> ReplaceExistingAsync(string localPath, string destination, FileEntry entry, FileWork work, SftpFileAttributes found)
+    private async Task<bool> ReplaceExistingAsync(string localPath, string destination, string toFolder, FileEntry entry, FileWork work, SftpFileAttributes found)
     {
         // The destination must be writable at all before anything is sent:
         // opening it without truncating changes nothing, and a refusal (a 444
@@ -1129,7 +1129,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         if (found.IsSymbolicLink)
         {
             // A link keeps its identity as the path it is: write through it.
-            await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
+            await UploadIntoExistingAsync(localPath, destination, toFolder, entry, work).ConfigureAwait(false);
             return true;
         }
 
@@ -1147,7 +1147,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
         }
         catch (SftpPermissionDeniedException)
         {
-            await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
+            await UploadIntoExistingAsync(localPath, destination, toFolder, entry, work).ConfigureAwait(false);
             return true;
         }
 
@@ -1156,11 +1156,11 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
             if (!await AdoptIdentityAsync(part, found).ConfigureAwait(false))
             {
                 await DeleteRemoteFileAsync(part).ConfigureAwait(false);
-                await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
+                await UploadIntoExistingAsync(localPath, destination, toFolder, entry, work).ConfigureAwait(false);
                 return true;
             }
 
-            IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, string.Empty, entry.Size, work);
+            IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, toFolder, entry.Size, work);
             try
             {
                 await UploadAsync(localPath, part, canOverride: true, progress).ConfigureAwait(false);
@@ -1192,7 +1192,7 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
                 // the rename here: the old file is written in place and keeps its
                 // own identity.
                 await DeleteRemoteFileAsync(part).ConfigureAwait(false);
-                await UploadIntoExistingAsync(localPath, destination, entry, work).ConfigureAwait(false);
+                await UploadIntoExistingAsync(localPath, destination, toFolder, entry, work).ConfigureAwait(false);
             }
 
             return true;
@@ -1244,9 +1244,9 @@ public sealed class CopyQueue(LocalFiles here, RemoteFiles server)
     /// part file, an owner the part cannot be given, or a rename the server
     /// refuses. A stop or a failure leaves it incomplete, and the report says so.
     /// </summary>
-    private async Task UploadIntoExistingAsync(string localPath, string destination, FileEntry entry, FileWork work)
+    private async Task UploadIntoExistingAsync(string localPath, string destination, string toFolder, FileEntry entry, FileWork work)
     {
-        IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, string.Empty, entry.Size, work);
+        IProgress<UploadFileProgressReport> progress = ProgressFor(entry.Name, toFolder, entry.Size, work);
         await UploadAsync(localPath, destination, canOverride: true, progress).ConfigureAwait(false);
 
         if (_stopped)

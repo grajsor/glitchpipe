@@ -814,10 +814,22 @@ public sealed partial class LiveTests
                     Assert.AreEqual(6, queue.ServerRequests - beforeAgain, "a stale part costs a delete and a second upload");
 
                     RemoteRun($"printf old > '{remote}/up.txt' && chmod 640 '{remote}/up.txt'");
+                    var replaceReports = new List<CopyProgress>();
+                    queue.Progressed += p =>
+                    {
+                        lock (replaceReports)
+                        {
+                            replaceReports.Add(p);
+                        }
+                    };
                     CopyReport there = await queue.Add(
                         [new CopyItem(CopyDirection.ToServer, local, new FileEntry("up.txt", FileKind.File, 3, DateTime.UtcNow, false), remote, Overwrite: true)])
                         .WaitAsync(TimeSpan.FromSeconds(30));
                     Assert.AreEqual(1, there.Copied, there.Summary);
+                    lock (replaceReports)
+                    {
+                        Assert.IsTrue(replaceReports.Any(p => p.Name == "up.txt" && p.ToFolder == remote), $"a replaced file's line names its folder: {string.Join(", ", replaceReports.Select(p => $"{p.Name}→'{p.ToFolder}'"))}");
+                    }
                     Assert.AreEqual("new", RemoteRun($"cat '{remote}/up.txt'").Trim(), "the new bytes are on the server");
                     Assert.AreEqual("640", RemoteRun($"stat -c %a '{remote}/up.txt'").Trim(), "the server keeps the mode");
 

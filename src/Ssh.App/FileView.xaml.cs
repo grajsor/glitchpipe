@@ -23,6 +23,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private CopyQueue? _queue;
     private RemoteFiles? _queueFiles;
     private bool _copying;
+    private bool _readingRow;
     private readonly List<ServerDrag> _drags = [];
     private FileWork _work = FileWork.Copy;
     private int _asks;
@@ -581,8 +582,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         if (folder is null)
         {
-            if (_drags.Count == 0)
+            // The walk is over: the reading line goes even though Explorer may
+            // still be reading (the drag is in _drags then).
+            if (_readingRow)
             {
+                _readingRow = false;
                 ProgressRow.Visibility = Visibility.Collapsed;
                 ProgressText.Text = string.Empty;
                 ProgressText.ToolTip = null;
@@ -591,6 +595,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
+        _readingRow = true;
         ProgressRow.Visibility = Visibility.Visible;
         StopButton.Visibility = Visibility.Collapsed;
         ProgressText.Text = $"reading {FileWords.Visible(folder)}…";
