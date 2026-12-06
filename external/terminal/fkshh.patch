@@ -2,7 +2,7 @@ diff --git a/src/cascadia/TerminalControl/HwndTerminal.cpp b/src/cascadia/Termin
 index 2b32d77..93978f4 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.cpp
 +++ b/src/cascadia/TerminalControl/HwndTerminal.cpp
-@@ -39,6 +39,10 @@ HWND HwndTerminal::TsfDataProvider::GetHwnd()
+@@ -39,6 +39,10 @@
      return _terminal->GetHwnd();
  }
  
@@ -13,7 +13,7 @@ index 2b32d77..93978f4 100644
  RECT HwndTerminal::TsfDataProvider::GetViewport()
  {
      const auto hwnd = GetHwnd();
-@@ -303,7 +307,7 @@ HRESULT HwndTerminal::Initialize()
+@@ -303,7 +307,7 @@
  
      _renderEngine = std::move(engine);
  
@@ -22,7 +22,7 @@ index 2b32d77..93978f4 100644
      _terminal->SetWriteInputCallback([=](std::wstring_view input) noexcept { _WriteTextToConnection(input); });
      _terminal->SetCopyToClipboardCallback([=](wil::zwstring_view text) noexcept { _CopyTextToSystemClipboard(text, {}, {}); });
      _renderer->EnablePainting();
-@@ -729,6 +733,272 @@ catch (...)
+@@ -729,6 +733,310 @@
      return false;
  }
  
@@ -199,6 +199,7 @@ index 2b32d77..93978f4 100644
 +
 +    const auto lock = publicTerminal->_terminal->LockForWriting();
 +    publicTerminal->_terminal->FkshhSetDetectUrls(enabled);
++    publicTerminal->_fkshhPatternsValid = false;
 +    return S_OK;
 +}
 +CATCH_RETURN()
@@ -221,7 +222,7 @@ index 2b32d77..93978f4 100644
 +        const auto lock = publicTerminal->_terminal->LockForWriting();
 +        if (publicTerminal->_terminal->FkshhDetectsUrls())
 +        {
-+            publicTerminal->_terminal->UpdatePatternsUnderLock();
++            publicTerminal->_fkshhUpdatePatternsUnderLock();
 +        }
 +
 +        uri = publicTerminal->_terminal->GetHyperlinkAtViewportPosition({ column, row });
@@ -263,7 +264,7 @@ index 2b32d77..93978f4 100644
 +    {
 +        if (publicTerminal->_terminal->FkshhDetectsUrls())
 +        {
-+            publicTerminal->_terminal->UpdatePatternsUnderLock();
++            publicTerminal->_fkshhUpdatePatternsUnderLock();
 +        }
 +
 +        id = publicTerminal->_terminal->GetHyperlinkIdAtViewportPosition({ column, row });
@@ -292,6 +293,43 @@ index 2b32d77..93978f4 100644
 +    return 0;
 +}
 +
++// fkshh: rebuilds the detected-URL patterns only when the screen changed since
++// the last rebuild: the buffer, its mutation id and the scroll offset (V24: an
++// unchanged screen, however much the pointer moves, costs no rescan).
++void HwndTerminal::_fkshhUpdatePatternsUnderLock()
++{
++    const auto& buffer = _terminal->GetTextBuffer();
++    const auto mutation = buffer.GetLastMutationId();
++    const auto offset = _terminal->GetScrollOffset();
++    if (_fkshhPatternsValid &&
++        _fkshhPatternsBuffer == &buffer &&
++        _fkshhPatternsMutation == mutation &&
++        _fkshhPatternsOffset == offset)
++    {
++        return;
++    }
++
++    _terminal->UpdatePatternsUnderLock();
++    _fkshhPatternsBuffer = &buffer;
++    _fkshhPatternsMutation = mutation;
++    _fkshhPatternsOffset = offset;
++    _fkshhPatternsValid = true;
++    ++_fkshhPatternScans;
++}
++
++// fkshh: how many times the patterns were rebuilt (a test seam, like
++// KnownHosts.ParseCount). Zero for a null terminal.
++int _stdcall FkshhGetPatternScans(void* terminal)
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal)
++    {
++        return 0;
++    }
++
++    return publicTerminal->_fkshhPatternScans;
++}
++
  // Returns the selected text in the terminal.
  const wchar_t* _stdcall TerminalGetSelection(void* terminal)
  try
@@ -307,7 +345,7 @@ index 68ffc73..347c4ec 100644
  #include "../../renderer/inc/FontInfoDesired.hpp"
  #include "../../types/IControlAccessibilityInfo.h"
  #include "../../tsf/Handle.h"
-@@ -58,6 +59,28 @@ __declspec(dllexport) void _stdcall TerminalRegisterWriteCallback(void* terminal
+@@ -58,6 +59,32 @@
  __declspec(dllexport) void _stdcall TerminalSendKeyEvent(void* terminal, WORD vkey, WORD scanCode, WORD flags, bool keyDown);
  __declspec(dllexport) void _stdcall TerminalSendCharEvent(void* terminal, wchar_t ch, WORD flags, WORD scanCode);
  __declspec(dllexport) void _stdcall TerminalSetFocused(void* terminal, bool focused);
@@ -333,10 +371,14 @@ index 68ffc73..347c4ec 100644
 +// hover (ControlCore::_updateHoveredCell). A negative column clears it. True
 +// when the cell holds a link (an OSC 8 link, or a detected URL).
 +__declspec(dllexport) int _stdcall FkshhSetHoveredCell(void* terminal, int column, int row);
++
++// fkshh: how many times the detected-URL patterns were rebuilt for this
++// terminal (the test seam; the app does not call it).
++__declspec(dllexport) int _stdcall FkshhGetPatternScans(void* terminal);
  };
  
  struct HwndTerminal : ::Microsoft::Console::Types::IControlAccessibilityInfo
-@@ -123,6 +146,17 @@ private:
+@@ -123,6 +150,25 @@
      TsfDataProvider _tsfDataProvider{ this };
      Microsoft::Console::TSF::Handle _tsfHandle;
  
@@ -351,10 +393,18 @@ index 68ffc73..347c4ec 100644
 +    til::point _fkshhHoveredStart{};
 +    til::point _fkshhHoveredStop{};
 +
++    // fkshh: what the detected-URL patterns were last built from: the buffer,
++    // its mutation id and the scroll offset (V24: only a changed screen rescans).
++    const TextBuffer* _fkshhPatternsBuffer{ nullptr };
++    uint64_t _fkshhPatternsMutation{ 0 };
++    int _fkshhPatternsOffset{ 0 };
++    bool _fkshhPatternsValid{ false };
++    int _fkshhPatternScans{ 0 };
++
      friend HRESULT _stdcall CreateTerminal(HWND parentHwnd, _Out_ void** hwnd, _Out_ void** terminal);
      friend HRESULT _stdcall TerminalTriggerResize(_In_ void* terminal, _In_ til::CoordType width, _In_ til::CoordType height, _Out_ til::size* dimensions);
      friend HRESULT _stdcall TerminalTriggerResizeWithDimension(_In_ void* terminal, _In_ til::size dimensions, _Out_ til::size* dimensionsInPixels);
-@@ -135,6 +169,15 @@ private:
+@@ -135,6 +181,20 @@
      friend void _stdcall TerminalSendCharEvent(void* terminal, wchar_t ch, WORD scanCode, WORD flags);
      friend void _stdcall TerminalSetTheme(void* terminal, TerminalTheme theme, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
      friend void _stdcall TerminalSetFocused(void* terminal, bool focused);
@@ -367,6 +417,11 @@ index 68ffc73..347c4ec 100644
 +    friend HRESULT _stdcall FkshhSetUrlDetection(void* terminal, bool enabled);
 +    friend const wchar_t* _stdcall FkshhGetHyperlinkAt(void* terminal, int column, int row);
 +    friend int _stdcall FkshhSetHoveredCell(void* terminal, int column, int row);
++    friend int _stdcall FkshhGetPatternScans(void* terminal);
++
++    // fkshh: rebuilds the detected-URL patterns when the screen changed since
++    // the last rebuild (V24: hovering a still screen costs no rescan).
++    void _fkshhUpdatePatternsUnderLock();
  
      void _UpdateFont(int newDpi);
      void _WriteTextToConnection(const std::wstring_view text) noexcept;
@@ -374,7 +429,7 @@ diff --git a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def b/s
 index 60ce76f..890e8ac 100644
 --- a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
 +++ b/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
-@@ -21,3 +21,15 @@ EXPORTS
+@@ -21,3 +21,16 @@
    TerminalTriggerResize
    TerminalTriggerResizeWithDimension
    TerminalUserScroll
@@ -382,6 +437,7 @@ index 60ce76f..890e8ac 100644
 +  ; fkshh
 +  FkshhClearSearch
 +  FkshhGetHyperlinkAt
++  FkshhGetPatternScans
 +  FkshhGetSelection
 +  FkshhSearch
 +  FkshhSelectAll
@@ -407,7 +463,7 @@ diff --git a/src/cascadia/TerminalCore/Terminal.hpp b/src/cascadia/TerminalCore/
 index f333054..6360ac5 100644
 --- a/src/cascadia/TerminalCore/Terminal.hpp
 +++ b/src/cascadia/TerminalCore/Terminal.hpp
-@@ -216,6 +216,14 @@ public:
+@@ -216,6 +216,14 @@
      bool IsSelectionActive() const noexcept override;
      bool IsBlockSelection() const noexcept override;
      void ClearSelection() override;

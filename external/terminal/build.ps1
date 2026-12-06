@@ -11,7 +11,7 @@
 # when) or to change fkshh.patch; then run the suite and commit bin/ with the
 # new $Tag/$Commit here.
 #
-# What the patch adds to the native DLL (ten exports; nothing upstream
+# What the patch adds to the native DLL (eleven exports; nothing upstream
 # changes behaviour), and the FkshhPgd link option below:
 #   FkshhSetHistorySize(lines)            history for terminals created after the call (was a literal 9001)
 #   FkshhSetWordDelimiters(term, chars)   the core's word delimiters (the WPF control never set them)
@@ -23,6 +23,7 @@
 #   FkshhSetUrlDetection(term, bool)      detect plain-text URLs (OSC 8 links are always known)
 #   FkshhGetHyperlinkAt(term, col, row)   the link at a visible cell, or null
 #   FkshhSetHoveredCell(term, col, row)   underline the link under the pointer, as Windows Terminal does on hover
+#   FkshhGetPatternScans(term)            how often the URL patterns were rebuilt (the test seam)
 #
 # The control is linked with Microsoft's PGO profile for the release branch
 # ($PgoDatabase below, pinned by SHA-256), as Microsoft's own build is.
