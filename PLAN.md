@@ -1046,7 +1046,10 @@ HelpText, where a test's timeout names it.
   From the filter, Enter opens the first match; with no match, a
   `user@host[:port]` connects to it in a new tab, as a command-line target does,
   and the empty line says so (`no session matches · Enter connects to
-  u@h:2222`); with neither, nothing opens. Down moves the keyboard into the
+  u@h:2222`, an IPv6 host in brackets); with neither, nothing opens. A refused
+  target says why in the drawer's message line — `a password cannot be typed
+  here · type it in the tab` for a typed password, the parser's own words for
+  anything else — and Enter opens nothing. Down moves the keyboard into the
   tree.
   - **Open** connects with the session's own settings, in a new tab, or in the
     place of the tab in front when that one has ended (its status line offers

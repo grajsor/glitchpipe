@@ -148,18 +148,31 @@ public partial class SessionDrawer : UserControl
         if (_error is null)
         {
             // A refused target (a password, a malformed host) says why while it is typed.
-            SetMessage(typed?.Error ?? string.Empty, typed?.Error is null ? "Dim" : "Bad");
+            SetMessage(typed?.Error is { } error ? DrawerRefusal(error) : string.Empty, typed?.Error is null ? "Dim" : "Bad");
         }
     }
 
     /// <summary>
-    /// The target as the empty line names it: <c>user@host[:port]</c>, the port
-    /// only when it is not 22.
+    /// A refused target in the drawer's own words: a password is nothing the
+    /// drawer can take (there is no command line here), and a malformed target
+    /// keeps the parser's message (PLAN.md 4.2).
     /// </summary>
-    private static string TargetText((string User, string Host, int Port) target) =>
-        target.Port == 22
-            ? $"{target.User}@{target.Host}"
-            : $"{target.User}@{target.Host}:{target.Port}";
+    private static string DrawerRefusal(string error) =>
+        error == CommandLine.PasswordRefusal
+            ? "a password cannot be typed here · type it in the tab"
+            : error;
+
+    /// <summary>
+    /// The target as the empty line names it: <c>user@host[:port]</c>, the port
+    /// only when it is not 22, and an IPv6 host in brackets.
+    /// </summary>
+    private static string TargetText((string User, string Host, int Port) target)
+    {
+        string host = target.Host.Contains(':', StringComparison.Ordinal) ? $"[{target.Host}]" : target.Host;
+        return target.Port == 22
+            ? $"{target.User}@{host}"
+            : $"{target.User}@{host}:{target.Port}";
+    }
 
     private SessionTreeRow? FindSelected((SessionTreeRowKind Kind, string Folder, string Name)? before) =>
         before is not { } want
@@ -196,9 +209,10 @@ public partial class SessionDrawer : UserControl
             {
                 OpenRequested?.Invoke(session);
             }
-            else if (CommandLine.TypedTarget(DrawerFilter.Text) is { } typed)
+            else if (CommandLine.TypedTarget(DrawerFilter.Text) is { Error: null } typed)
             {
                 // No matching session, but the text is a target: connect to it.
+                // A refused one stays here with its message (PLAN.md 4.2).
                 QuickConnectRequested?.Invoke(typed);
             }
         }

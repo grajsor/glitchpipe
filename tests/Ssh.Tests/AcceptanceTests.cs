@@ -9045,6 +9045,19 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("DrawerEmpty"), Short, "the no-match state");
         StringAssert.Contains(app.Text("DrawerEmpty"), "no session matches");
         Assert.AreEqual(0, app.DrawerRows().Length);
+
+        // A refused target says why in the drawer's own words, and Enter opens nothing.
+        int pills = app.Pills().Length;
+        app.SetValue("DrawerFilter", "u:pw@h.example");
+        await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "a password cannot be typed here · type it in the tab", Short, "the drawer's own words");
+        app.Get("DrawerFilter").SetFocus();
+        await app.KeyAsync(0x0D);
+        await AppDriver.PauseAsync(1000); // a negative window: nothing may open
+        Assert.AreEqual(pills, app.Pills().Length, "a refused target opens no tab");
+        Assert.IsTrue(app.IsShown("SessionDrawer"), "the drawer stays");
+        app.SetValue("DrawerFilter", "u@[::1]:2222");
+        await AppDriver.WaitAsync(() => app.Text("DrawerEmpty") == "no session matches · Enter connects to u@[::1]:2222", Short, "an IPv6 host in brackets");
+        app.SetValue("DrawerFilter", string.Empty);
     }
 
     [TestMethod]

@@ -17,6 +17,9 @@ public static class CommandLine
 {
     public const int MaxTargets = 16;
 
+    /// <summary>The command line's words for a typed password; the drawer words its own.</summary>
+    public const string PasswordRefusal = "a password cannot go on the command line · type it in the tab";
+
     public static ParsedCommandLine Parse(
         IReadOnlyList<string> args, Func<string, SavedSession?> findSaved)
     {
@@ -112,7 +115,7 @@ public static class CommandLine
         int at = target.LastIndexOf('@');
         if (at > 0 && target[..at].Contains(':', StringComparison.Ordinal))
         {
-            return Error("a password cannot go on the command line · type it in the tab");
+            return Error(PasswordRefusal);
         }
 
         try

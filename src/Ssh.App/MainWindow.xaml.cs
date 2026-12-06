@@ -212,8 +212,9 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Enter on the drawer's filter with no matching session: a typed
-    /// <c>user@host[:port]</c> opens as one command-line target does (a new
-    /// tab; an error ends the tab failed with its message) — PLAN.md 4.2.
+    /// <c>user@host[:port]</c> opens as one command-line target does, in a new
+    /// tab (PLAN.md 4.2). A refused target never reaches this: the drawer keeps
+    /// it with its message.
     /// </summary>
     private void QuickConnect(CommandTarget target)
     {

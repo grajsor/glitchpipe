@@ -2470,6 +2470,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     public void DisposeSession()
     {
         _disposed = true;
+        // A closed tab stops its AFTER LOGIN lines: nothing more is written (PLAN.md 3.4).
+        _loginCommandsRun?.Cancel();
+        _loginCommandsRun = null;
         _loginReuse = null;
         _pendingReuse = null;
         _pendingRdpLogin = null;
