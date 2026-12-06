@@ -1474,7 +1474,9 @@ defaults.
   is refused, not queued, and the terminal says once
   `[input backlog full · some input was not sent]`; the message returns after
   the backlog drains below half. `TerminalBridge.Send` hands its already
-  encoded array over without a second copy. The UI thread never waits.
+  encoded array over without a second copy. The UI thread never waits. A
+  resize is sent by the same writer as the keys, in order with them; the
+  window never waits for the network to take it.
 - **Mode parser bound:** the app tracks mouse and paste modes itself. A CSI
   that cannot be a DECSET/DECRST (no `?` at entry, or an intermediate) is
   skipped to its final byte without being buffered, and a private sequence's

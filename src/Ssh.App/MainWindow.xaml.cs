@@ -2130,7 +2130,11 @@ public partial class MainWindow : Window
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
                 {
+                    // TryShareShell already counted this shell and started its
+                    // reader: release it, or the connection outlives every tab (V14).
+                    await shared.DisposeAsync();
                     copy.ShowSharedFailure(ex.Message);
+                    view.RefreshSharedStatus();
                     return;
                 }
 

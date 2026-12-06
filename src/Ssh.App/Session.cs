@@ -221,6 +221,7 @@ public sealed partial class Session : IAsyncDisposable
     private readonly ManualResetEventSlim _shellExited = new();
     private readonly System.Threading.Channels.Channel<byte[]> _outgoing =
         System.Threading.Channels.Channel.CreateUnbounded<byte[]>(new() { SingleReader = true });
+    private int _sizePending;
 
     /// <summary>
     /// Raised on the session's reader thread, in order. A slow handler slows
@@ -1257,6 +1258,18 @@ public sealed partial class Session : IAsyncDisposable
             {
                 try
                 {
+                    if (Interlocked.Exchange(ref _sizePending, 0) == 1)
+                    {
+                        try
+                        {
+                            shell.ChangeWindowSize(Columns, Rows, Columns * CellPixelWidth, Rows * CellPixelHeight);
+                        }
+                        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or SshException or IOException or SocketException)
+                        {
+                            // The terminal may resize one last time while the session closes.
+                        }
+                    }
+
                     shell.Write(data, 0, data.Length);
                     // Write only fills ShellStream's buffer; Flush sends it.
                     shell.Flush();
@@ -1277,18 +1290,20 @@ public sealed partial class Session : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// The terminal was resized. The size is the session's at once, and the
+    /// window-change is sent by the writer, in order with the keys around it, so
+    /// a stalled connection never holds the window (V12).
+    /// </summary>
     public void Resize(uint columns, uint rows)
     {
         Columns = Math.Max(columns, 1);
         Rows = Math.Max(rows, 1);
-
-        try
+        if (Interlocked.Exchange(ref _sizePending, 1) == 0)
         {
-            _shell?.ChangeWindowSize(Columns, Rows, Columns * CellPixelWidth, Rows * CellPixelHeight);
-        }
-        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or SshException or IOException or SocketException)
-        {
-            // The terminal may resize one last time while the session closes.
+            // A marker with no bytes: the writer sends the latest size before the
+            // next item, and a burst of resizes queues one marker.
+            _ = _outgoing.Writer.TryWrite(Array.Empty<byte>());
         }
     }
 

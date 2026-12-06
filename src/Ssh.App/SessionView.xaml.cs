@@ -706,7 +706,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        TerminalNative.SelectAll(_terminal);
+        _ = TerminalCall(() => TerminalNative.SelectAll(_terminal));
         FocusTerminal();
     }
 
@@ -731,7 +731,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         else
         {
             FindResult.Text = string.Empty;
-            TerminalNative.ClearFind(_terminal);
+            _ = TerminalCall(() => TerminalNative.ClearFind(_terminal));
         }
     }
 
@@ -746,13 +746,31 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _findTimer.Stop();
         if (_terminal is not null)
         {
-            TerminalNative.ClearFind(_terminal);
+            _ = TerminalCall(() => TerminalNative.ClearFind(_terminal));
         }
 
         FindResult.Text = string.Empty;
         FindBar.Visibility = Visibility.Collapsed;
         StatusText.Visibility = Visibility.Visible;
         FocusTerminal();
+    }
+
+    /// <summary>
+    /// Runs one of the terminal's own find or select-all calls. They turn the
+    /// control's HRESULT into an exception, which used to reach the dispatcher
+    /// and end the app; a failure is reported in the bar or ignored (V21).
+    /// </summary>
+    private static bool TerminalCall(Action call)
+    {
+        try
+        {
+            call();
+            return true;
+        }
+        catch (Exception ex) when (ex is ExternalException or ArgumentException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     private void RunFind(bool step, bool forward)
@@ -765,12 +783,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         string text = FindField.Text;
         if (text.Length == 0)
         {
-            TerminalNative.ClearFind(_terminal);
+            _ = TerminalCall(() => TerminalNative.ClearFind(_terminal));
             FindResult.Text = string.Empty;
             return;
         }
 
-        (int total, int current) = TerminalNative.Find(_terminal, text, forward, caseSensitive: false, step);
+        (int total, int current) = (0, 0);
+        if (!TerminalCall(() => (total, current) = TerminalNative.Find(_terminal, text, forward, caseSensitive: false, step)))
+        {
+            FindResult.Text = "find failed";
+            FindResult.Foreground = (Brush)FindResource("Bad");
+            return;
+        }
+
         if (total == 0)
         {
             FindResult.Text = "no match";
@@ -794,7 +819,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _findTimer.Stop();
             if (_terminal is not null)
             {
-                TerminalNative.ClearFind(_terminal);
+                _ = TerminalCall(() => TerminalNative.ClearFind(_terminal));
             }
 
             FindResult.Text = string.Empty;
