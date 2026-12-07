@@ -113,7 +113,22 @@ try {
 
         & git worktree remove $wt.Path 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) {
-            Write-Warning "could not remove worktree $display; left in place"
+            # Git deletes what it can, fails on a file in use, and may still drop
+            # its record of the worktree: word the warning from what is left.
+            $wanted = ($wt.Path -replace '\\', '/').TrimEnd('/')
+            $listed = @(& git worktree list --porcelain) | Where-Object {
+                $_ -like 'worktree *' -and
+                [string]::Equals((($_.Substring(9)) -replace '\\', '/').TrimEnd('/'), $wanted, [StringComparison]::OrdinalIgnoreCase)
+            }
+            if (-not (Test-Path -LiteralPath $wt.Path)) {
+                Write-Warning "removed  $display  (git reported an error; branch $($wt.Branch) kept)"
+            }
+            elseif ($listed) {
+                Write-Warning "could not remove worktree $display; left in place"
+            }
+            else {
+                Write-Warning "partly removed $display`: something in it is in use, and it is no longer a git worktree; delete the folder by hand once that is closed"
+            }
             $failed++
             continue
         }
