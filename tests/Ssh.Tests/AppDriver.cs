@@ -132,6 +132,7 @@ internal sealed class AppDriver : IAsyncDisposable
 
         info.Environment[Ssh.App.SingleInstance.NameVariable] = _instanceName;
         info.Environment["SSH_KNOWN_HOSTS"] = Path.Combine(Directory_, "known_hosts");
+        info.Environment["SSH_RDP_KNOWN_HOSTS"] = Path.Combine(Directory_, "rdp_known_hosts");
         info.Environment["SSH_SESSIONS"] = Path.Combine(Directory_, "sessions.json");
         info.Environment["SSH_SETTINGS"] = Path.Combine(Directory_, "settings.json");
         info.Environment["SSH_WINDOW"] = Path.Combine(Directory_, "window.json");
@@ -184,6 +185,7 @@ internal sealed class AppDriver : IAsyncDisposable
             info.ArgumentList.Add(argument);
         }
         info.Environment["SSH_KNOWN_HOSTS"] = Path.Combine(directory, "known_hosts");
+        info.Environment["SSH_RDP_KNOWN_HOSTS"] = Path.Combine(directory, "rdp_known_hosts");
         info.Environment["SSH_SESSIONS"] = Path.Combine(directory, "sessions.json");
         info.Environment["SSH_SETTINGS"] = Path.Combine(directory, "settings.json");
         info.Environment["SSH_WINDOW"] = Path.Combine(directory, "window.json");
