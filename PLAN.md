@@ -282,11 +282,15 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   `host keys known · ED25519, RSA` with `Forget host keys`, which removes every
   entry for that host at once (not on Save). No entries, no row. An ssh session
   only.
-- **Save & Connect** saves, then connects with what was typed.
-- **After a failure:** the dialog stays; a field that is waiting for an answer
-  keeps the keyboard, otherwise `Connect` has it, so Enter tries again. The
-  same applies to an unexpected RDP end and to giving up a reconnect. A filled
-  target box is not focused by a failure.
+- **Save & Connect** saves, closes the dialog at once, then connects with what
+  was typed as the drawer's Open connects: progress and any question show in
+  the tab, and a failure ends the tab like Open's.
+- **After a failure:** Connect's failures keep the dialog; a field that is
+  waiting for an answer keeps the keyboard, otherwise `Connect` has it, so
+  Enter tries again. Save & Connect's failure is the tab's: `failed`, the
+  reason on the status line, `Reconnect` and `Edit Session`. The same applies
+  to an unexpected RDP end and to giving up a reconnect. A filled target box is
+  not focused by a failure.
 - **Cancel while connecting:** the dialog stays while a connect runs and
   Connect is disabled; its `Cancel` cancels the attempt (TCP, SSH, agent, shell
   or jump), closes the dialog and removes a tab that never connected. A
@@ -1362,6 +1366,7 @@ settings are written to `%APPDATA%\ssh\settings.json`:
 | `tabFont`, `tabFontWidth` | Segoe UI, `normal` (Windows Terminal's tab font) | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it. A font is a family name: `\`, `/` and `:` (and URI schemes) are refused as `font must be a font family name` |
 | `cursorShape` | `block` | the terminal cursor: `block`, `underline` or `bar`; an unknown value reads as `block` and the rest of the file is kept |
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
+| `colorScheme` | xterm | the terminal's palette: `xterm`, `campbell`, `oneHalfDark`, `solarizedDark` or `tango`, shown as display names with a 16-colour strip under the `colours` row; a change repaints every open terminal; an unknown value reads as `xterm` and the rest of the file is kept |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
@@ -1401,8 +1406,10 @@ defaults.
 
 ## 6. Terminal
 
-- **Colours:** the real xterm palette (`SessionView.MakeTheme`), never design
-  tokens. Default background `#000000`, foreground `#E5E5E5`.
+- **Colours:** the `colorScheme` setting picks the palette (`ColorSchemes`,
+  never design tokens), **xterm by default**; a change repaints every open
+  terminal, the file tab's command line included. xterm: background
+  `#000000`, foreground `#E5E5E5`.
 
   | ANSI | normal | bright |
   |---|---|---|
@@ -1577,8 +1584,8 @@ defaults.
   (whether or not it is active). It has Copy (a selection), Paste (connected),
   Select All (a terminal), Find… (a terminal, 6), Forwards… (a connected SSH
   tab, 3.5), Files (a connected SSH tab, 7.1), a separator, Reset Screen and Scrollback (a terminal), a separator,
-  Duplicate Tab and Close Tab. It ends with a separator and About, also on a file
-  tab and with no tab (then About is alone, without the separator); a pill's own
+  Duplicate Tab and Close Tab. It ends with a separator, Settings and About, also on a file
+  tab and with no tab (then it is only Settings and About, without the separator); a pill's own
   menu has no About. About opens a box with the app's name, who made it, the
   version, the build's date and time, and facts about the exe. Inapplicable items are collapsed, and separators
   collapse with the items around them. The items about what a tab shows (Copy,

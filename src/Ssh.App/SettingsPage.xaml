@@ -71,6 +71,26 @@
                     </ComboBox>
                 </DockPanel>
                 <DockPanel Style="{StaticResource FormRow}">
+                    <TextBlock Text="colours" Style="{StaticResource FormLabel}" />
+                    <ComboBox x:Name="ColorSchemeCombo"
+                              Width="{StaticResource ChoiceWidth}"
+                              HorizontalAlignment="Left"
+                              ToolTip="the terminal's ANSI palette; a change repaints every open terminal"
+                              SelectionChanged="ColorSchemeCombo_SelectionChanged"
+                              automation:AutomationProperties.Name="Colour scheme"
+                              automation:AutomationProperties.AutomationId="ColorSchemeCombo" />
+                </DockPanel>
+                <ItemsControl x:Name="ColorSchemeSwatches"
+                              Margin="144,3,0,0"
+                              automation:AutomationProperties.Name="colours of the scheme"
+                              automation:AutomationProperties.AutomationId="ColorSchemeSwatches">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+                <DockPanel Style="{StaticResource FormRow}">
                     <TextBlock Text="tab font" Style="{StaticResource FormLabel}" />
                     <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
                         <Grid.ColumnDefinitions>

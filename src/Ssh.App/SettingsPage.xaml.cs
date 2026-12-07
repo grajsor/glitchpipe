@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace Ssh.App;
 
@@ -12,6 +13,11 @@ public partial class SettingsPage : UserControl
     public SettingsPage()
     {
         InitializeComponent();
+        foreach (ColorScheme scheme in Enum.GetValues<ColorScheme>())
+        {
+            _ = ColorSchemeCombo.Items.Add(ColorSchemes.DisplayName(scheme));
+        }
+
         Loaded += (_, _) => FitForm();
         SizeChanged += (_, _) => FitForm();
     }
@@ -70,6 +76,7 @@ public partial class SettingsPage : UserControl
         Fill(InterfaceFontCombo, settings.InterfaceFont);
         Fill(TerminalFontCombo, settings.TerminalFont);
         TabTitleCombo.SelectedIndex = (int)settings.TabTitle;
+        ColorSchemeCombo.SelectedIndex = (int)settings.ColorScheme;
         Fill(TabFontCombo, settings.TabFont, InstalledFonts.All);
         TabFontWidthCombo.SelectedIndex = (int)settings.TabFontWidth;
         CursorShapeCombo.SelectedIndex = (int)settings.CursorShape;
@@ -160,6 +167,7 @@ public partial class SettingsPage : UserControl
             TabFont = TabFontCombo.SelectedItem as string ?? AppSettings.DefaultTabFont,
             TabFontWidth = TabFontWidthCombo.SelectedIndex >= 0 ? (TabFontWidth)TabFontWidthCombo.SelectedIndex : TabFontWidth.Condensed,
             CursorShape = CursorShapeCombo.SelectedIndex >= 0 ? (CursorShape)CursorShapeCombo.SelectedIndex : CursorShape.Block,
+            ColorScheme = ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm,
             CursorBlink = CursorBlinkCheck.IsChecked == true,
         };
         if (!AppSettings.TryValidate(settings, out string error))
@@ -191,6 +199,24 @@ public partial class SettingsPage : UserControl
     }
 
     private void DefaultDelimiters_Click(object sender, RoutedEventArgs e) => WordDelimitersField.Text = AppSettings.DefaultWordDelimiters;
+
+    private void ColorSchemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        ShowSwatches(ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm);
+
+    /// <summary>The chosen scheme's 16 ANSI colours as a strip under the row, before Save.</summary>
+    private void ShowSwatches(ColorScheme scheme)
+    {
+        ColorSchemeSwatches.ItemsSource = ColorSchemes.Palette(scheme).Colors
+            .Select(rgb => new Border
+            {
+                Width = 12,
+                Height = 12,
+                Margin = new Thickness(0, 0, 2, 0),
+                Background = new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb)),
+                ToolTip = $"#{rgb:X6}",
+            })
+            .ToArray();
+    }
 
     private void Page_PreviewKeyDown(object sender, KeyEventArgs e)
     {

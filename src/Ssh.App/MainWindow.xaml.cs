@@ -1773,6 +1773,8 @@ public partial class MainWindow : Window
 
     private void AboutMenu_Click(object sender, RoutedEventArgs e) => OpenAbout();
 
+    private void SettingsMenu_Click(object sender, RoutedEventArgs e) => OpenSettings();
+
     /// <summary>The tab menu's About: the box in the same modal window as Settings.</summary>
     private void OpenAbout()
     {
@@ -1970,6 +1972,7 @@ public partial class MainWindow : Window
             ShowTabItem(menu, "TabMenuDuplicate", false);
             ShowTabItem(menu, "TabMenuClose", true);
             ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
+            ShowTabItem(menu, "TabMenuSettings", menuButton);
             ShowTabItem(menu, "TabMenuAbout", menuButton);
             return;
         }
@@ -1987,6 +1990,7 @@ public partial class MainWindow : Window
         ShowTabItem(menu, "TabMenuDuplicate", tab);
         ShowTabItem(menu, "TabMenuClose", tab);
         ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
+        ShowTabItem(menu, "TabMenuSettings", menuButton);
         ShowTabItem(menu, "TabMenuAbout", menuButton);
     }
 
