@@ -94,7 +94,9 @@ public partial class SettingsPage : UserControl
         _lastPage = index;
         for (int i = 0; i < _pagePanels.Length; i++)
         {
-            _pagePanels[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
+            // Hidden, not Collapsed: every page takes the tallest page's space,
+            // so the dialog's height (and the category list) never moves.
+            _pagePanels[i].Visibility = i == index ? Visibility.Visible : Visibility.Hidden;
         }
     }
 

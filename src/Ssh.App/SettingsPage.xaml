@@ -200,7 +200,7 @@
                                 MaxWidth="{StaticResource FormGridWidth}"
                                 HorizontalAlignment="Left"
                                 Margin="0,0,0,12"
-                                Visibility="Collapsed">
+                                Visibility="Hidden">
                         <!-- PLAN.md 6: copy and paste, as SecureCRT. -->
                         <TextBlock Text="COPY AND PASTE" Style="{StaticResource SectionHeading}" />
                         <DockPanel Style="{StaticResource FormRow}">
@@ -284,7 +284,7 @@
                                 MaxWidth="{StaticResource FormGridWidth}"
                                 HorizontalAlignment="Left"
                                 Margin="0,0,0,12"
-                                Visibility="Collapsed">
+                                Visibility="Hidden">
                         <TextBlock Text="DEFAULTS" Style="{StaticResource SectionHeading}" />
                         <DockPanel Style="{StaticResource FormRow}">
                             <TextBlock Text="keepalive" Style="{StaticResource FormLabel}" />
@@ -345,7 +345,7 @@
                                 MaxWidth="{StaticResource FormGridWidth}"
                                 HorizontalAlignment="Left"
                                 Margin="0,0,0,12"
-                                Visibility="Collapsed">
+                                Visibility="Hidden">
                         <!-- PLAN.md 5, 7.1: the editor a server file opens in. -->
                         <DockPanel Style="{StaticResource FormRow}">
                             <TextBlock Text="editor" Style="{StaticResource FormLabel}" />

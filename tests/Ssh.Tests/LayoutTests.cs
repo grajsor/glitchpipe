@@ -597,8 +597,19 @@ public sealed class LayoutTests
         double scale = Scale(app);
         Assert.AreEqual(152, Bounds(app, "SettingsCategories").Width / scale, 1, "the category list is 152 wide");
 
+        Rect dialog = app.Get("SettingsDialog").Current.BoundingRectangle;
+        double listTop = Bounds(app, "SettingsCategories").Top;
+        void AssertSameDialog(string page)
+        {
+            Rect now = app.Get("SettingsDialog").Current.BoundingRectangle;
+            Assert.AreEqual(dialog.Top, now.Top, 1, $"the dialog does not move on {page}");
+            Assert.AreEqual(dialog.Height, now.Height, 1, $"the dialog keeps its height on {page}");
+            Assert.AreEqual(listTop, Bounds(app, "SettingsCategories").Top, 1, $"the list does not move on {page}");
+        }
+
         // Appearance
         await AppDriver.WaitAsync(() => app.IsShown("InterfaceFontCombo"), Short, "the Appearance page");
+        AssertSameDialog("Appearance");
         AssertStartsAtValueEdgeIn(
             app,
             "SettingsDialog",
@@ -617,6 +628,7 @@ public sealed class LayoutTests
         // Terminal
         app.Invoke("SettingsPageTerminal");
         await AppDriver.WaitAsync(() => app.IsShown("BellCombo"), Short, "the Terminal page");
+        AssertSameDialog("Terminal");
         AssertStartsAtValueEdgeIn(
             app,
             "SettingsDialog",
@@ -635,6 +647,7 @@ public sealed class LayoutTests
         // Connections
         app.Invoke("SettingsPageConnections");
         await AppDriver.WaitAsync(() => app.IsShown("KeepAliveDefaultField"), Short, "the Connections page");
+        AssertSameDialog("Connections");
         AssertStartsAtValueEdgeIn(
             app,
             "SettingsDialog",
@@ -646,9 +659,25 @@ public sealed class LayoutTests
         // Files
         app.Invoke("SettingsPageFiles");
         await AppDriver.WaitAsync(() => app.IsShown("EditorField"), Short, "the Files page");
+        AssertSameDialog("Files");
         AssertStartsAtValueEdgeIn(app, "SettingsDialog", "EditorField");
         Assert.AreEqual(right, Bounds(app, "BrowseEditorButton").Right, scale, "BrowseEditorButton ends at the value edge");
         AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "EditorField", minLabels: 1);
+
+        // The keyboard skips a page that is not shown: Tab from the last field
+        // goes to its button, then to the footer, never into a hidden page.
+        app.Get("EditorField").SetFocus();
+        await app.ChordAsync(0x09);
+        await AppDriver.WaitAsync(
+            () => AutomationElement.FocusedElement?.Current.AutomationId == "BrowseEditorButton",
+            Short,
+            "Tab from the editor goes to its Browse button");
+        await app.ChordAsync(0x09);
+        await AppDriver.WaitAsync(
+            () => AutomationElement.FocusedElement?.Current.AutomationId is
+                "DefaultsSettingsButton" or "CancelSettingsButton" or "ApplySettingsButton" or "OkSettingsButton",
+            Short,
+            "Tab from Browse goes to the footer");
     }
 
     [TestCategory("Release")]
