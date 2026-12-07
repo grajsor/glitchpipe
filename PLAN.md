@@ -285,6 +285,13 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
 - **Save & Connect** saves, closes the dialog at once, then connects with what
   was typed as the drawer's Open connects: progress and any question show in
   the tab, and a failure ends the tab like Open's.
+- **On a connected tab:** the tab menu's `Edit Session…` opens the form again
+  for the tab's own session. `Save` there saves and says ` · the font changes
+  now, the rest at the next connect`; `Connect` or `Save & Connect` asks
+  `reconnect <tab> with these settings?` (action `Reconnect`, Cancel the
+  default) instead of dropping the live connection. Cancel keeps the form and
+  the connection; Reconnect closes the form and connects again in the same tab
+  as the status line's `Reconnect` does.
 - **After a failure:** Connect's failures keep the dialog; a field that is
   waiting for an answer keeps the keyboard, otherwise `Connect` has it, so
   Enter tries again. Save & Connect's failure is the tab's: `failed`, the
@@ -1585,13 +1592,14 @@ defaults.
   (whether or not it is active). It has Copy (a selection), Paste (connected),
   Select All (a terminal), Find… (a terminal, 6), Forwards… (a connected SSH
   tab, 3.5), Files (a connected SSH tab, 7.1), a separator, Reset Screen and Scrollback (a terminal), a separator,
-  Duplicate Tab and Close Tab. It ends with a separator, Settings and About, also on a file
+  Duplicate Tab, Edit Session… and Close Tab. It ends with a separator, Settings and About, also on a file
   tab and with no tab (then it is only Settings and About, without the separator); a pill's own
   menu has no About. About opens a box with the app's name, who made it, the
   version, the build's date and time, and facts about the exe. Inapplicable items are collapsed, and separators
   collapse with the items around them. The items about what a tab shows (Copy,
-  Paste, Select All, Find…, Forwards…, Files, Reset Screen and Scrollback) make that
-  tab active first; Duplicate Tab and Close Tab act on it without switching.
+  Paste, Select All, Find…, Forwards…, Files, Reset Screen and Scrollback, Edit
+  Session…) make that tab active first; Duplicate Tab and Close Tab act on it
+  without switching.
   Escape closes either menu and gives the active terminal the keyboard. `Ctrl+Shift+T/W`,
   `Ctrl+Shift+D` to duplicate the active tab (nothing on a file tab),
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the

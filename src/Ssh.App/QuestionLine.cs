@@ -45,6 +45,12 @@ public sealed class Question
 
     /// <summary>True once the card has shown it.</summary>
     public bool WasShown { get; set; }
+
+    /// <summary>
+    /// Shows even while a modal dialog has the window disabled: the question a
+    /// user's action inside that dialog caused (the reconnect question).
+    /// </summary>
+    public bool AllowOverModal { get; init; }
 }
 
 /// <summary>

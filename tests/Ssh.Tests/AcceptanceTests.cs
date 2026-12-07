@@ -3197,7 +3197,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Close Tab|Settings|About", string.Join('|', items), "the connected tab's items");
+        Assert.AreEqual("Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Close Tab|Settings|About", string.Join('|', items), "the connected tab's items");
         int separators = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Separator)).Count;
         Assert.AreEqual(3, separators, "separators around Reset and before Settings");
         await CloseTabMenuAsync(app, menu);
@@ -3208,7 +3208,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Forwards…|Files (SFTP)|Reset Screen and Scrollback|Duplicate Tab|Edit Session…|Close Tab|Settings|About", string.Join('|', items), "a selection adds Copy");
         await CloseTabMenuAsync(app, menu);
 
         // No unconnected tab or RDP form exists any more: the form is a
@@ -3248,7 +3248,7 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(30),
             "the RDP tab connects");
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Close Tab|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
+        Assert.AreEqual("Duplicate Tab|Edit Session…|Close Tab|Settings|About", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
         string rdpTitle = app.PillTitle(0);
         AppDriver.Click(app.CloseTabButtons()[0]);
@@ -5242,6 +5242,21 @@ public sealed partial class AcceptanceTests
         app.SelectCombo("TerminalCombo", "xterm");
         app.Invoke("SaveConnectButton");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Save & Connect");
+        (IntPtr editMenu, _, _) = await TabMenuAsync(app);
+        AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
+        await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(editMenu), Short, "the menu closes before Edit Session");
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "Edit Session opens the form on a connected tab");
+        Assert.AreEqual("lab", app.Value("FormName"), "the tab's own session");
+        app.Invoke("SaveSessionButton");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine").EndsWith(" · the font changes now, the rest at the next connect", StringComparison.Ordinal), Short, "Save says when it applies");
+        app.Invoke("ConnectButton");
+        Assert.AreEqual("reconnect lab with these settings?", await app.WaitConfirmAsync("the reconnect question"), "Connect asks first");
+        app.ConfirmCancel();
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmCancelButton"), Short, "Cancel");
+        Assert.IsNotNull(app.Find("ConnectDialog"), "Cancel keeps the form");
+        StringAssert.StartsWith(app.Text("StatusLine"), "connected", "and the connection");
+        await app.EscapeAsync();
+        await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "Escape closes the form");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
             JsonElement row = document.RootElement.GetProperty("sessions")[0];

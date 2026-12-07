@@ -2372,6 +2372,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        if (IsConnected)
+        {
+            // The save is done; replacing a live connection is asked first.
+            AskReconnect();
+            return;
+        }
+
         // Save & Connect connects as Open does: the form closes at once, and
         // the tab carries progress, questions and failure (_connectFromForm is
         // also what decides where a question is asked).
@@ -2490,6 +2497,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         catch (Win32Exception ex)
         {
             message = $"saved {session.Name}, but {ex.Message}";
+        }
+
+        if (IsConnected)
+        {
+            message += " · the font changes now, the rest at the next connect";
         }
 
         _linkedSession = session;
@@ -2758,17 +2770,91 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private async void ConnectButton_Click(object sender, RoutedEventArgs e)
     {
-        _connectFromForm = true;
         if (IsPending)
         {
+            _connectFromForm = true;
             ConnectRequested?.Invoke();
             return;
         }
 
-        if (!IsConnected)
+        if (IsConnected)
         {
-            _ = await ConnectAsync();
+            // A live connection is only replaced once the user agrees.
+            AskReconnect();
+            return;
         }
+
+        _connectFromForm = true;
+        _ = await ConnectAsync();
+    }
+
+    /// <summary>
+    /// Connect or Save &amp; Connect on a connected tab: the tab's question asks
+    /// before the live connection is replaced. Cancel changes nothing; Reconnect
+    /// closes the form and connects again in this tab as Reconnect does.
+    /// </summary>
+    private void AskReconnect()
+    {
+        if (Window.GetWindow(this) is not MainWindow window)
+        {
+            return;
+        }
+
+        _ = window.Ask(new Question
+        {
+            Text = $"reconnect {TabTitle} with these settings?",
+            Action = "Reconnect",
+            OnYes = () => _ = ReconnectNowAsync(),
+            Tab = this,
+            Source = QuestionSource.User,
+            AllowOverModal = true,
+        });
+    }
+
+    /// <summary>Reconnect on demand: drop the live session, then connect again in this tab.</summary>
+    private async Task ReconnectNowAsync()
+    {
+        _connectFromForm = false;
+        HideForm();
+        if (IsRdp)
+        {
+            if (_rdpSession is { } rdpSession)
+            {
+                DisposeRdpView();
+                _connected = false;
+                ResetActivity();
+                RefreshActivityMark();
+                ShowStatusLinks(false);
+                _ = await ConnectRdpAsync(rdpSession);
+            }
+
+            return;
+        }
+
+        Session? old = _session;
+        if (old is not null)
+        {
+            // This end is the app's own: the tab is not ending, it is reconnecting.
+            old.Closed -= OnSessionClosed;
+            old.ForwardsChanged -= OnForwardsChanged;
+        }
+
+        _session = null;
+        _bridge.Session = null;
+        _connected = false;
+        if (old is not null)
+        {
+            await DisposeSessionAsync(old);
+        }
+
+        ResetActivity();
+        RefreshActivityMark();
+        ResetTerminalModes();
+        _awaitingReconnect = true;
+        _lostAt = DateTime.UtcNow;
+        _retryAttempt = 0;
+        ShowStatusLinks(false);
+        await RetryAsync();
     }
 
     /// <summary>The owner made this view a tab: connect now, as the form's Connect does while the dialog stays open.</summary>
@@ -6904,10 +6990,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             "Ok" => OkBrush,
             _ => DimBrush,
         };
-        if (IsConnected && text.Length > 0)
+        if (IsConnected && text.Length > 0 && !IsFormShown)
         {
-            // The message line is hidden while connected; the status line
-            // shows it until the next status update.
+            // No form is on screen while connected: the message line is hidden,
+            // and the status line shows the text until the next status update.
             SetStatus(text, brush);
             return;
         }

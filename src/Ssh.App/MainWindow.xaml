@@ -73,6 +73,9 @@
                       InputGestureText="Ctrl+Shift+D"
                       Click="DuplicateTabMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuDuplicate" />
+            <MenuItem Header="Edit Session…"
+                      Click="EditSessionMenu_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuEditSession" />
             <MenuItem Header="Close Tab"
                       InputGestureText="Ctrl+Shift+W"
                       Click="CloseTabMenu_Click"
