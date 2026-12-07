@@ -403,6 +403,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     public bool IsConnected => _connected;
 
+    /// <summary>True while a connect runs; a tab's first connect has no Edit Session….</summary>
+    internal bool IsConnecting => _connecting;
+
     /// <summary>The SSH terminal is showing, connected or after the connection was lost.</summary>
     internal bool TerminalShowing => _terminal is not null;
 

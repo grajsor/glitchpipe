@@ -1989,7 +1989,7 @@ public partial class MainWindow : Window
         ShowTabItem(menu, "TabMenuSeparator1", (copy || paste || selectAll || find || forwardsVisible || files) && reset);
         ShowTabItem(menu, "TabMenuSeparator2", copy || paste || selectAll || find || forwardsVisible || files || reset);
         ShowTabItem(menu, "TabMenuDuplicate", tab);
-        ShowTabItem(menu, "TabMenuEditSession", tab);
+        ShowTabItem(menu, "TabMenuEditSession", tab && !(view!.IsConnecting && !view.HasConnected));
         ShowTabItem(menu, "TabMenuClose", tab);
         ShowTabItem(menu, "TabMenuSeparator3", menuButton && hasTab);
         ShowTabItem(menu, "TabMenuSettings", menuButton);

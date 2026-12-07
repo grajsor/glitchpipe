@@ -286,7 +286,8 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   was typed as the drawer's Open connects: progress and any question show in
   the tab, and a failure ends the tab like Open's.
 - **On a connected tab:** the tab menu's `Edit Session…` opens the form again
-  for the tab's own session. `Save` there saves and says ` · the font changes
+  for the tab's own session (on an SSH or RDP tab; not on a tab that is still
+  making its first connection). `Save` there saves and says ` · the font changes
   now, the rest at the next connect`; `Connect` or `Save & Connect` asks
   `reconnect <tab> with these settings?` (action `Reconnect`, Cancel the
   default) instead of dropping the live connection. Cancel keeps the form and
