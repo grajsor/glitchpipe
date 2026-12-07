@@ -426,6 +426,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **The save offer on a real host:** after a password typed at `Password:`, the offer sits right of the status text with `Save`, `Not now` and `Never`; Save writes it, Not now hides it for this login, Never stops it for that user@host, and the terminal keeps the keyboard throughout.
 - [ ] **The Cylon busy line's look:** while connecting, the 2 px `Acc` sweep runs back and forth at the card's top edge and stops when the tab connects or fails; it is smooth at 100 % and 150 % DPI and stops with Windows' animation effects off.
 - [ ] **A colour scheme change:** with a connected terminal tab and a file tab's command line open, changing Settings → `colours` and pressing OK repaints both at once, without reconnecting; the 16-swatch strip under the row already shows the chosen palette before Save.
+- [ ] **Settings → Startup with real sessions:** move one up, OK, restart: the tabs open in the new order and the last one is active.
 - [ ] **`printf '\a'` in the active tab:** the tab flashes white over the terminal for about 120 ms, and a background tab that rings shows the bell mark on its pill.
 - [ ] **`beep` (or `flash and beep`) in Settings:** a bell sounds a short generated tone, not a Windows sound; `off` does neither the flash nor the tone.
 - [ ] **A bell while the app is behind another window:** its taskbar button flashes until the window comes forward.

@@ -527,6 +527,13 @@ internal sealed class AppDriver : IAsyncDisposable
         ["AgentForwardingCheck"] = "SettingsPageConnections",
         ["EditorField"] = "SettingsPageFiles",
         ["BrowseEditorButton"] = "SettingsPageFiles",
+        ["StartupList"] = "SettingsPageStartup",
+        ["StartupEmpty"] = "SettingsPageStartup",
+        ["StartupUpButton"] = "SettingsPageStartup",
+        ["StartupDownButton"] = "SettingsPageStartup",
+        ["StartupRemoveButton"] = "SettingsPageStartup",
+        ["StartupAddCombo"] = "SettingsPageStartup",
+        ["StartupAddButton"] = "SettingsPageStartup",
     };
 
     /// <summary>
@@ -590,6 +597,15 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     public string Text(string automationId) => Find(automationId)?.Current.Name ?? string.Empty;
+
+    /// <summary>A list's item names, in order (the Startup page's list).</summary>
+    public string[] ListItems(string automationId) =>
+    [
+        .. Get(automationId)
+            .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
+            .Cast<AutomationElement>()
+            .Select(item => item.Current.Name),
+    ];
 
     /// <summary>Waits until <paramref name="automationId"/> has the keyboard focus, so typing goes there.</summary>
     public Task WaitFocusAsync(string automationId, string what) =>

@@ -474,7 +474,12 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 ### 3.6 Connect at startup
 
 `connect at startup` is a session field. When the app starts, each such
-session opens in its own tab, in folder and name order: each tab is selected
+session opens in its own tab, in the order of Settings → Startup (its
+`startupOrder`: 1, 2, 3 …), then sessions without a place in folder-and-name
+order, so a file with no orders opens as before. Saving the session form keeps
+a startup session's place; a newly ticked session joins the end (any startup
+session without a place is numbered first, in its old order). Each tab is
+selected
 while its native terminal is prepared (a terminal created while its tab is in
 the background never gets WPF's `Loaded`), then the **right-most** tab is
 selected and all connections start concurrently, so a slow host does not hold
@@ -988,6 +993,7 @@ secret.
 | `terminal` | a value of 3.3; missing is `xterm-256color` |
 | `font`, `fontSize` | empty / 0 is the settings page's; else a family name and 6–36 |
 | `startup` | connect at startup (3.6); false when missing |
+| `startupOrder` | this session's place among the startup tabs, 1, 2, 3 …; 0 or missing is no place, and a bad or negative value reads as 0 while the rest of the file is kept (3.6, 5) |
 | `keepAlive`, `compression` | null is the settings page's; else 0–3600 / true or false |
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
 | `loginCommands` | the AFTER LOGIN lines as in 3.4, joined with `\n`; empty is none |
@@ -1367,13 +1373,24 @@ list and a 12 px gap, then the form's 144 + 500 grid — with its styles; the
 main window takes no input while it is open. The categories are **Appearance**
 (interface font, terminal font and size, tab title, colours and their swatches,
 tab font and width, cursor shape and blink), **Terminal** (`COPY AND PASTE`,
-`SCROLLBACK`, `BELL`), **Connections** (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`)
-and **Files** (the editor); only the chosen page shows. The first open in a run
+`SCROLLBACK`, `BELL`), **Connections** (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`),
+**Files** (the editor) and **Startup** (the sessions that connect at startup,
+in their order); only the chosen page shows. The first open in a run
 shows Appearance; later opens show the page that was showing when Settings last
 closed (this run only, never saved). The dialog keeps one size, the tallest
 page's, whichever page shows. `Ctrl+Tab` and `Ctrl+Shift+Tab` move to the
 next and previous page, wrapping; a Save with a refused value selects that
-value's page, focuses its field and shows the message. The settings are written
+value's page, focuses its field and shows the message.
+
+**Startup:** `CONNECT AT STARTUP` lists the startup sessions in the order their
+tabs open (left to right; the last is active), each as its name or
+`folder / name`, with `Up`, `Down` and `Remove` under it for the selected row
+and an `add` row (`Add`) for a saved session not in the list, appended at the
+end. Apply or OK writes the list to `sessions.json` only when it changed
+(`startupOrder` 1, 2, 3 … on the named sessions; every other session is off
+with no place, and the file's own order is kept). `Cancel`, Escape and × write
+nothing, and `Defaults` leaves the list alone. A sessions file that does not
+load says why in the list's place and writes no sessions. The settings are written
 to `%APPDATA%\ssh\settings.json`:
 
 | Setting | Default | Rule |

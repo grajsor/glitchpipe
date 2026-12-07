@@ -113,6 +113,7 @@ public sealed class Catalogue
                 ("SettingsPageTerminal", "06-settings-terminal"),
                 ("SettingsPageConnections", "06-settings-connections"),
                 ("SettingsPageFiles", "06-settings-files"),
+                ("SettingsPageStartup", "06-settings-startup"),
             })
             {
                 app.Invoke(page);

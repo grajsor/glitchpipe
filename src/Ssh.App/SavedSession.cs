@@ -95,6 +95,13 @@ public sealed record SavedSession
     /// <summary>Opened in its own tab and connected when the app starts (PLAN.md 3.6).</summary>
     public bool Startup { get; init; }
 
+    /// <summary>
+    /// This session's place in the startup tabs, 1, 2, 3 …; 0 means none. The
+    /// startup tabs open in this order; sessions with no place follow in the
+    /// folder-and-name order (PLAN.md 3.6).
+    /// </summary>
+    public int StartupOrder { get; init; }
+
     /// <summary>SSH or RDP (PLAN.md 3.13).</summary>
     public SessionProtocol Protocol { get; init; } = SessionProtocol.Ssh;
 
@@ -659,6 +666,37 @@ public sealed record SavedSessionLoadResult(
     public IReadOnlyList<string> Folders { get; init; } = [];
 }
 
+/// <summary>Reads a missing, bad or negative startup order as no place, keeping the rest of the file.</summary>
+internal sealed class StartupOrderConverter : JsonConverter<int?>
+{
+    public override int? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value) && value > 0)
+        {
+            return value;
+        }
+
+        if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+        {
+            reader.Skip();
+        }
+
+        return null;
+    }
+
+    public override void Write(Utf8JsonWriter writer, int? value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        if (value is > 0)
+        {
+            writer.WriteNumberValue(value.Value);
+            return;
+        }
+
+        writer.WriteNullValue();
+    }
+}
+
 /// <summary>
 /// Reads and writes <c>%APPDATA%\ssh\sessions.json</c>. The file is metadata
 /// only; <see cref="Ssh.App.SavedSession"/> has no secret fields. Version 4
@@ -682,6 +720,86 @@ public sealed class SavedSessionStore
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
+
+    /// <summary>
+    /// The startup tabs in the order they open: those with a place first, by it;
+    /// then those with none in today's folder-and-name order (PLAN.md 3.6). A tie
+    /// on the same place keeps that fallback order.
+    /// </summary>
+    public static IReadOnlyList<SavedSession> InStartupOrder(IReadOnlyList<SavedSession> all)
+    {
+        ArgumentNullException.ThrowIfNull(all);
+        return
+        [
+            .. all
+                .Where(session => session.Startup)
+                .OrderBy(session => session.StartupOrder > 0 ? 0 : 1)
+                .ThenBy(session => session.StartupOrder)
+                .ThenBy(session => session.Folder.Length == 0 ? 0 : 1)
+                .ThenBy(session => session.Folder, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(session => session.Name, StringComparer.OrdinalIgnoreCase),
+        ];
+    }
+
+    /// <summary>
+    /// The sessions with the named ones at 1 … n in the given order and every
+    /// other session not at startup with no place; a name with no session is
+    /// skipped. The list's own order is kept (PLAN.md 3.6).
+    /// </summary>
+    public static IReadOnlyList<SavedSession> WithStartupOrder(IReadOnlyList<SavedSession> all, IReadOnlyList<string> names)
+    {
+        ArgumentNullException.ThrowIfNull(all);
+        ArgumentNullException.ThrowIfNull(names);
+        var places = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        int next = 1;
+        foreach (string name in names)
+        {
+            if (all.Any(session => string.Equals(session.Name, name, StringComparison.OrdinalIgnoreCase)) &&
+                !places.ContainsKey(name))
+            {
+                places[name] = next++;
+            }
+        }
+
+        return
+        [
+            .. all.Select(session => places.TryGetValue(session.Name, out int place)
+                ? session with { Startup = true, StartupOrder = place }
+                : session with { Startup = false, StartupOrder = 0 }),
+        ];
+    }
+
+    /// <summary>
+    /// The sessions and the place a form save gives its session (PLAN.md 3.6):
+    /// the checkbox off leaves the list as it is with no place; a session
+    /// already at startup keeps its place as it is (0 included); otherwise every
+    /// startup session without a place is numbered first, in the order it opens,
+    /// so a newly ticked session joins the end.
+    /// </summary>
+    public static (IReadOnlyList<SavedSession> Sessions, int Order) StartupForForm(
+        IReadOnlyList<SavedSession> all,
+        string? originalName,
+        bool startup)
+    {
+        ArgumentNullException.ThrowIfNull(all);
+        if (!startup)
+        {
+            return (all, 0);
+        }
+
+        if (originalName is { Length: > 0 } name &&
+            all.FirstOrDefault(session => string.Equals(session.Name, name, StringComparison.OrdinalIgnoreCase)) is { Startup: true } before)
+        {
+            return (all, before.StartupOrder);
+        }
+
+        IReadOnlyList<SavedSession> numbered =
+            all.Any(session => session.Startup && session.StartupOrder == 0)
+                ? WithStartupOrder(all, [.. InStartupOrder(all).Select(session => session.Name)])
+                : all;
+        int highest = numbered.Count == 0 ? 0 : numbered.Max(session => session.StartupOrder);
+        return (numbered, highest + 1);
+    }
 
     private SavedSessionLoadResult? _cachedResult;
     private FileStamp? _cachedStamp;
@@ -1355,6 +1473,7 @@ public sealed class SavedSessionStore
                 }
                 : new RdpSettings(),
             Startup = json.Startup ?? false,
+            StartupOrder = json.StartupOrder ?? 0,
             AskUser = json.AskUser ?? false,
             Font = json.Font ?? string.Empty,
             FontSize = json.FontSize ?? 0,
@@ -1493,6 +1612,7 @@ public sealed class SavedSessionStore
             }
             : null,
         Startup = session.Startup,
+        StartupOrder = session.Startup && session.StartupOrder > 0 ? session.StartupOrder : null,
         AskUser = session.AskUser,
         Font = session.Font,
         FontSize = session.FontSize,
@@ -1581,6 +1701,10 @@ public sealed class SavedSessionStore
         public bool? DelegateKerberos { get; init; }
 
         public bool? Startup { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonConverter(typeof(StartupOrderConverter))]
+        public int? StartupOrder { get; init; }
 
         // Version 1 only.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

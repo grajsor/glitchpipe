@@ -6981,20 +6981,99 @@ public sealed partial class AcceptanceTests
                 new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
                 new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = true },
                 new { name = "c", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                new { name = "d", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = false },
             },
         }));
-        await using AppDriver app = await StartAsync();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "three startup tabs");
+
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "three startup tabs");
+            await AppDriver.WaitAsync(
+                () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(20),
+                "the right-most startup tab is active");
+            await AppDriver.WaitAsync(
+                () => app.Pills()[1].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
+                Short,
+                "every waiting tab says asks");
+            Term c = await app.ActiveTerminalAsync();
+            Assert.AreEqual(c.Hwnd, app.FocusedHwnd(), "the right-most tab's terminal has the keyboard");
+
+            // The Startup page orders them: today's order first, only d addable.
+            string Items() => string.Join(", ", app.ListItems("StartupList"));
+            AutomationElement Row(string name) => app.Get("StartupList").FindFirst(
+                TreeScope.Descendants,
+                new AndCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
+                    new PropertyCondition(AutomationElement.NameProperty, name)))
+                ?? throw new InvalidOperationException($"no Startup row {name}");
+            void SelectRow(string name) =>
+                ((SelectionItemPattern)Row(name).GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            string Selected() => ((SelectionPattern)app.Get("StartupList").GetCurrentPattern(SelectionPattern.Pattern))
+                .Current.GetSelection().FirstOrDefault()?.Current.Name ?? string.Empty;
+            bool Enabled(string id) => app.Get(id).Current.IsEnabled;
+
+            await app.OpenSettingsAsync();
+            app.Invoke("SettingsPageStartup");
+            await AppDriver.WaitAsync(() => app.IsShown("StartupList"), Short, "the Startup page");
+            Assert.AreEqual("a, b, c", Items(), "today's order");
+            Assert.AreEqual("d", string.Join(", ", app.ComboItems("StartupAddCombo")), "only a session not in the list");
+            Assert.IsFalse(Enabled("StartupUpButton"), "Up needs a selection");
+            Assert.IsFalse(Enabled("StartupDownButton"), "Down needs a selection");
+            Assert.IsFalse(Enabled("StartupRemoveButton"), "Remove needs a selection");
+
+            // Moving a row and then Escape: nothing is written.
+            SelectRow("c");
+            app.Invoke("StartupUpButton");
+            await AppDriver.WaitAsync(() => Items() == "a, c, b", Short, "c moved up once");
+            app.Invoke("StartupUpButton");
+            await AppDriver.WaitAsync(() => Items() == "c, a, b", Short, "c moved up twice");
+            Assert.AreEqual("c", Selected(), "the moved row stays selected");
+            Assert.IsFalse(Enabled("StartupUpButton"), "c is at the top");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => app.Find("SettingsDialog") is null, Short, "Escape closes Settings");
+            Assert.IsFalse(
+                File.ReadAllText(app.SessionsPath).Contains("startupOrder", StringComparison.Ordinal),
+                "Cancel writes nothing");
+            await app.OpenSettingsAsync();
+            await AppDriver.WaitAsync(() => app.IsShown("StartupList"), Short, "Settings opens on Startup");
+            Assert.AreEqual("a, b, c", Items(), "the old order after a cancel");
+
+            // The real order: c, a, b, then OK writes it.
+            SelectRow("c");
+            app.Invoke("StartupUpButton");
+            await AppDriver.WaitAsync(() => Items() == "a, c, b", Short, "c up once again");
+            app.Invoke("StartupUpButton");
+            await AppDriver.WaitAsync(() => Items() == "c, a, b", Short, "c up twice again");
+            SelectRow("b");
+            app.Invoke("StartupRemoveButton");
+            await AppDriver.WaitAsync(() => Items() == "c, a", Short, "b removed");
+            app.SelectCombo("StartupAddCombo", "b");
+            app.Invoke("StartupAddButton");
+            await AppDriver.WaitAsync(() => Items() == "c, a, b", Short, "b added at the end");
+            Assert.AreEqual("b", Selected(), "the added row is selected");
+            app.Invoke("OkSettingsButton");
+            await AppDriver.WaitAsync(() => app.Find("SettingsDialog") is null, Short, "OK closes Settings");
+            using (JsonDocument saved = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
+            {
+                JsonElement RowFor(string name) => saved.RootElement.GetProperty("sessions").EnumerateArray()
+                    .First(session => session.GetProperty("name").GetString() == name);
+                Assert.AreEqual(1, RowFor("c").GetProperty("startupOrder").GetInt32(), "c first");
+                Assert.AreEqual(2, RowFor("a").GetProperty("startupOrder").GetInt32(), "a second");
+                Assert.AreEqual(3, RowFor("b").GetProperty("startupOrder").GetInt32(), "b third");
+                Assert.IsFalse(RowFor("d").GetProperty("startup").GetBoolean(), "d is not at startup");
+                Assert.IsFalse(RowFor("d").TryGetProperty("startupOrder", out _), "d has no place");
+            }
+        }
+
+        // A start on the same folder opens c, a, b, and b is active.
+        await using AppDriver again = await StartAsync();
+        await AppDriver.WaitAsync(() => again.Pills().Length == 3, Short, "three startup tabs after the order");
+        Assert.AreEqual("c tab, a tab, b tab", string.Join(", ", again.PillNames()), "the new order");
         await AppDriver.WaitAsync(
-            () => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
+            () => again.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal),
             TimeSpan.FromSeconds(20),
-            "the right-most startup tab is active");
-        await AppDriver.WaitAsync(
-            () => app.Pills()[1].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
-            Short,
-            "every waiting tab says asks");
-        Term c = await app.ActiveTerminalAsync();
-        Assert.AreEqual(c.Hwnd, app.FocusedHwnd(), "the right-most tab's terminal has the keyboard");
+            "the right-most tab is active");
     }
 
     [TestCategory("Release")]
