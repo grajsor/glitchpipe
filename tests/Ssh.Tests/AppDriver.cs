@@ -495,7 +495,60 @@ internal sealed class AppDriver : IAsyncDisposable
     public AutomationElement Get(string automationId)
     {
         GuardFormElement(automationId);
+        ShowSettingsPage(automationId);
         return Find(automationId) ?? throw new InvalidOperationException($"{automationId} not found");
+    }
+
+    /// <summary>Each settings element's page in the category list (PLAN.md 5).</summary>
+    private static readonly Dictionary<string, string> SettingsElementPages = new(StringComparer.Ordinal)
+    {
+        ["InterfaceFontCombo"] = "SettingsPageAppearance",
+        ["TerminalFontCombo"] = "SettingsPageAppearance",
+        ["TerminalFontSizeField"] = "SettingsPageAppearance",
+        ["TabTitleCombo"] = "SettingsPageAppearance",
+        ["ColorSchemeCombo"] = "SettingsPageAppearance",
+        ["ColorSchemeSwatches"] = "SettingsPageAppearance",
+        ["TabFontCombo"] = "SettingsPageAppearance",
+        ["TabFontWidthCombo"] = "SettingsPageAppearance",
+        ["CursorShapeCombo"] = "SettingsPageAppearance",
+        ["CursorBlinkCheck"] = "SettingsPageAppearance",
+        ["WordDelimitersField"] = "SettingsPageTerminal",
+        ["DefaultDelimitersButton"] = "SettingsPageTerminal",
+        ["ClickDriftField"] = "SettingsPageTerminal",
+        ["RightClickPastesCheck"] = "SettingsPageTerminal",
+        ["EditMultiLinePasteCheck"] = "SettingsPageTerminal",
+        ["ScrollbackLinesField"] = "SettingsPageTerminal",
+        ["ScrollToBottomOnInputCheck"] = "SettingsPageTerminal",
+        ["BellCombo"] = "SettingsPageTerminal",
+        ["KeepAliveDefaultField"] = "SettingsPageConnections",
+        ["CompressionDefaultCombo"] = "SettingsPageConnections",
+        ["WakeProgramField"] = "SettingsPageConnections",
+        ["BrowseWakeProgramButton"] = "SettingsPageConnections",
+        ["AgentForwardingCheck"] = "SettingsPageConnections",
+        ["EditorField"] = "SettingsPageFiles",
+        ["BrowseEditorButton"] = "SettingsPageFiles",
+    };
+
+    /// <summary>
+    /// A settings field's page: while the settings card shows and the field is
+    /// on another page, select that page as a user clicking its category does,
+    /// and wait for the field to show. Nothing happens outside Settings.
+    /// </summary>
+    private void ShowSettingsPage(string automationId)
+    {
+        if (!SettingsElementPages.TryGetValue(automationId, out string? page) ||
+            Find("SettingsCard") is null ||
+            Find(page) is not { } item ||
+            ((SelectionItemPattern)item.GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected)
+        {
+            return;
+        }
+
+        Invoke(page);
+        WaitAsync(
+            () => Find(automationId) is { } shown && !shown.Current.IsOffscreen,
+            TimeSpan.FromSeconds(5),
+            $"{automationId}'s page").GetAwaiter().GetResult();
     }
 
     private static readonly HashSet<string> FormElementIds =

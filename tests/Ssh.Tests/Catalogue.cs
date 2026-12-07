@@ -107,8 +107,19 @@ public sealed class Catalogue
             await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, TimeSpan.FromSeconds(5), "the dialog closed");
 
             await app.OpenSettingsAsync();
-            await Task.Delay(400);
-            Shot(app, "06-settings");
+            foreach ((string page, string shot) in new[]
+            {
+                ("SettingsPageAppearance", "06-settings-appearance"),
+                ("SettingsPageTerminal", "06-settings-terminal"),
+                ("SettingsPageConnections", "06-settings-connections"),
+                ("SettingsPageFiles", "06-settings-files"),
+            })
+            {
+                app.Invoke(page);
+                await Task.Delay(300);
+                Shot(app, shot);
+            }
+
             await app.EscapeAsync();
             await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), TimeSpan.FromSeconds(5), "the settings card closed");
 
