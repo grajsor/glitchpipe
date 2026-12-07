@@ -567,9 +567,18 @@ internal sealed class AppDriver : IAsyncDisposable
     {
         GuardFormElement(automationId);
         var element = Get(automationId);
+        if (!element.TryGetCurrentPattern(InvokePattern.Pattern, out object? pattern) &&
+            element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object? select))
+        {
+            // A list item has no InvokePattern; the user's click on it selects it
+            // (the settings category list).
+            ((SelectionItemPattern)select).Select();
+            return;
+        }
+
         try
         {
-            ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            ((InvokePattern)pattern!).Invoke();
         }
         catch (ElementNotEnabledException ex)
         {

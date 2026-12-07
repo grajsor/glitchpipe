@@ -728,38 +728,32 @@ same control is the live tab's Forwards card:
 
 ### 7.5 The Settings dialog
 
-Catalogue: `06-settings.png`.
+Catalogue: `06-settings-appearance.png`, `06-settings-terminal.png`,
+`06-settings-connections.png`, `06-settings-files.png`.
 
 ```
-┌─ settings ────────────────────────────────────────────── × ─┐
-│ FONTS AND TABS                                              │
-│ interface font  [ Cascadia Mono ▾ ]                         │
-│ terminal font   [ Cascadia Mono ▾ ]  size [ 13 ]            │
-│ tab title       [ user@host ▾ ]                             │
-│ tab font        [ Segoe UI ▾ ]     width [ normal ▾ ]       │
-│ cursor          [ block ▾ ]                                 │
-│ blink           [x] blink the cursor                        │
-│ CONNECTION                                                  │
-│ keepalive       [ 30 ]  seconds, 0 for off                  │
-│ compression     [ default (off) ▾ ]                         │
-│ COPY AND PASTE                                              │
-│ word delimiters [ ,;:…                          ] [Default] │
-│ click drift     [ 3 ] pixels                                │
-│ [x] right-click pastes (Shift+right-click always does)      │
-│ [x] edit a paste with line breaks before it is sent         │
-│ SCROLLBACK                                                  │
-│ scrollback lines [ 10000 ]                                  │
-│ [x] scroll to the bottom when I type or paste               │
-│ AGENT FORWARDING                                            │
-│ [x] allow agent forwarding                                  │
-│ a server you forward to can sign with your agent's keys     │
-│ [Defaults]                         [Cancel] [Apply] [OK]    │
-└─────────────────────────────────────────────────────────────┘
+┌─ settings ────────────────────────────────────────────────────────── × ─┐
+│ Appearance   │ interface font  [ Cascadia Mono ▾ ]                      │
+│ Terminal     │ terminal font   [ Cascadia Mono ▾ ]  size [ 13 ]         │
+│ Connections  │ tab title       [ user@host ▾ ]                          │
+│ Files        │ colours         [ xterm ▾ ]                              │
+│              │                 ▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮                           │
+│              │ tab font        [ Segoe UI ▾ ]     width [ normal ▾ ]    │
+│              │ cursor          [ block ▾ ]                              │
+│              │ blink           [x] blink the cursor                     │
+│              │                                                          │
+│              │           [Defaults]          [Cancel] [Apply] [OK]      │
+└──────────────────────────────────────────────────────────────────────────┘
 ```
 
-The same modal dialog and the same 144 + 500 grid as the connection form, so
-its labels and values line up with the form's. Notes are `FieldNote`s at the
-value edge; checkboxes are `FormCheck`s; paired fields end at the value edge.
+The category list is 152 px wide with a 12 px gap, so the dialog is 164 px
+wider than the connection form; the page keeps the form's 144 + 500 grid and
+its styles, so its labels and values line up with the form's. Only the chosen
+page shows: Appearance (the rows above), Terminal (`COPY AND PASTE`,
+`SCROLLBACK`, `BELL`), Connections (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`) and
+Files (the editor). The selected item uses the drawer's selected-row look.
+Notes are `FieldNote`s at the value edge; checkboxes are `FormCheck`s; paired
+fields end at the value edge.
 `Apply` saves and stays, `OK` saves and closes, `Cancel`/Escape/`×` close
 without saving, `Defaults` fills the built-in values without writing them.
 
@@ -1123,7 +1117,9 @@ workflow with `catalogue` ticked.
 
 Every UI change in a future round ships its catalogue, and the vet looks at it.
 The current set: `01-new-form`, `02-new-advanced-a/b`, `03-ssh-edit-a/b`,
-`05-rdp-edit-a/b`, `06-settings`, `07-drawer`, `08-tab-menu`, `09-pill-menu`,
+`05-rdp-edit-a/b`, `06-settings-appearance`, `06-settings-terminal`,
+`06-settings-connections`, `06-settings-files`, `07-drawer`, `08-tab-menu`,
+`09-pill-menu`,
 `10-import`, `11-export`, `12-smallest-window-a/b`, `13-empty-state`,
 `14-ended-tab`, `15-form-forwards`, `16-forwards-editor`,
 `17-terminal-question`, `18-rdp-login`.

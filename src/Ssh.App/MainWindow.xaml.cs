@@ -1746,6 +1746,7 @@ public partial class MainWindow : Window
             RequestStripLayout();
         };
         var dialog = new ModalDialog(this, content, "settings", "SettingsDialog");
+        dialog.Width = FormMetrics.Width + SettingsPage.CategoriesWidth + SettingsPage.CategoriesGap;
         content.CloseRequested += dialog.RequestCancel;
         dialog.Cancelled += () => CloseSettings(dialog);
         _settingsDialog = dialog;

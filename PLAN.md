@@ -1362,9 +1362,18 @@ file was written.
 ## 5. Settings
 
 `⚙` in the drawer closes it and opens the **Settings dialog**: the same modal
-window as the connection form (3.1, 10), as wide as it, with the form's 144 + 500
-grid and its styles; the main window takes no input while it is open. The
-settings are written to `%APPDATA%\ssh\settings.json`:
+window as the connection form (3.1, 10), 164 wider than it — a 152 px category
+list and a 12 px gap, then the form's 144 + 500 grid — with its styles; the
+main window takes no input while it is open. The categories are **Appearance**
+(interface font, terminal font and size, tab title, colours and their swatches,
+tab font and width, cursor shape and blink), **Terminal** (`COPY AND PASTE`,
+`SCROLLBACK`, `BELL`), **Connections** (`DEFAULTS`, `WAKE`, `AGENT FORWARDING`)
+and **Files** (the editor); only the chosen page shows. The first open in a run
+shows Appearance; later opens show the page that was showing when Settings last
+closed (this run only, never saved). `Ctrl+Tab` and `Ctrl+Shift+Tab` move to the
+next and previous page, wrapping; a Save with a refused value selects that
+value's page, focuses its field and shows the message. The settings are written
+to `%APPDATA%\ssh\settings.json`:
 
 | Setting | Default | Rule |
 |---|---|---|
@@ -1409,8 +1418,9 @@ next connection. `Apply` stays open; `OK` does the same and closes the dialog.
 `Defaults` fills the built-in values without writing them; Apply or OK then
 saves them. `Cancel`, Escape and the dialog's × close it without saving, as does
 closing the main window; a click in the main window cannot, since the modal
-disables it. The keyboard starts on the interface font field and goes back to
-the active terminal when the dialog closes. A missing or invalid file means the
+disables it. The keyboard starts on the first field of the page that shows and
+goes back to the active terminal when the dialog closes. A missing or invalid
+file means the
 defaults.
 
 ## 6. Terminal

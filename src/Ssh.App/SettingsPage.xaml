@@ -10,288 +10,367 @@
              automation:AutomationProperties.AutomationId="SettingsCard">
     <!-- PLAN.md 5: app-wide settings; every session that says "default" uses them.
          The page is the body of the Settings dialog (spec 6, 10): the dialog has
-         the title and the frame, so the page is the form's 144 + 500 grid and the
+         the title and the frame, the category list sits 152 wide on the left and
+         the chosen page is the form's 144 + 500 grid on the right, above the
          footer, on the form's styles. -->
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <ScrollViewer x:Name="FormScroll"
-                      Grid.Row="0"
-                      VerticalScrollBarVisibility="Auto"
-                      HorizontalScrollBarVisibility="Disabled"
-                      FocusVisualStyle="{x:Null}"
-                      automation:AutomationProperties.Name="Settings form"
-                      automation:AutomationProperties.AutomationId="FormScroll">
-            <StackPanel MaxWidth="{StaticResource FormGridWidth}" HorizontalAlignment="Left" Margin="0,0,0,12">
-
-                <TextBlock Text="FONTS AND TABS" Style="{StaticResource SectionHeading}" />
-                <DockPanel Style="{StaticResource FormRow}">
-                    <TextBlock Text="interface font" Style="{StaticResource FormLabel}" />
-                    <ComboBox x:Name="InterfaceFontCombo"
-                              Width="{StaticResource NameWidth}"
-                              HorizontalAlignment="Left"
-                              automation:AutomationProperties.Name="Interface font"
-                              automation:AutomationProperties.AutomationId="InterfaceFontCombo" />
-                </DockPanel>
-                <DockPanel Style="{StaticResource FormRow}">
-                    <TextBlock Text="terminal font" Style="{StaticResource FormLabel}" />
-                    <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <ComboBox x:Name="TerminalFontCombo"
-                                  ToolTip="every session whose font is default"
-                                  automation:AutomationProperties.Name="Default terminal font"
-                                  automation:AutomationProperties.AutomationId="TerminalFontCombo" />
-                        <TextBlock Grid.Column="1" Text="size" Style="{StaticResource FieldLabel}" Margin="12,0,8,0" />
-                        <TextBox x:Name="TerminalFontSizeField"
-                                 Grid.Column="2"
-                                 Width="{StaticResource NumberWidth}"
-                                 ToolTip="points"
-                                 automation:AutomationProperties.Name="Default terminal font size"
-                                 automation:AutomationProperties.AutomationId="TerminalFontSizeField" />
-                    </Grid>
-                </DockPanel>
-                <DockPanel Style="{StaticResource FormRow}">
-                    <TextBlock Text="tab title" Style="{StaticResource FormLabel}" />
-                    <ComboBox x:Name="TabTitleCombo"
-                              Width="{StaticResource ChoiceWidth}"
-                              HorizontalAlignment="Left"
-                              ToolTip="what a tab says; a tab with no saved session shows user@host"
-                              automation:AutomationProperties.Name="Tab title"
-                              automation:AutomationProperties.AutomationId="TabTitleCombo">
-                        <ComboBoxItem Content="user@host" />
-                        <ComboBoxItem Content="user@name" />
-                        <ComboBoxItem Content="name" />
-                        <ComboBoxItem Content="host" />
-                    </ComboBox>
-                </DockPanel>
-                <DockPanel Style="{StaticResource FormRow}">
-                    <TextBlock Text="colours" Style="{StaticResource FormLabel}" />
-                    <ComboBox x:Name="ColorSchemeCombo"
-                              Width="{StaticResource ChoiceWidth}"
-                              HorizontalAlignment="Left"
-                              ToolTip="the terminal's ANSI palette; a change repaints every open terminal"
-                              SelectionChanged="ColorSchemeCombo_SelectionChanged"
-                              automation:AutomationProperties.Name="Colour scheme"
-                              automation:AutomationProperties.AutomationId="ColorSchemeCombo" />
-                </DockPanel>
-                <ItemsControl x:Name="ColorSchemeSwatches"
-                              Margin="144,3,0,0"
-                              automation:AutomationProperties.Name="colours of the scheme"
-                              automation:AutomationProperties.AutomationId="ColorSchemeSwatches">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                </ItemsControl>
-                <DockPanel Style="{StaticResource FormRow}">
-                    <TextBlock Text="bell" Style="{StaticResource FormLabel}" />
-                    <ComboBox x:Name="BellCombo"
-                              Width="{StaticResource ChoiceWidth}"
-                              HorizontalAlignment="Left"
-                              ToolTip="what a bell from the remote does"
-                              automation:AutomationProperties.Name="Bell"
-                              automation:AutomationProperties.AutomationId="BellCombo">
-                        <ComboBoxItem Content="off" />
-                        <ComboBoxItem Content="flash" />
-                        <ComboBoxItem Content="beep" />
-                        <ComboBoxItem Content="flash and beep" />
-                    </ComboBox>
-                </DockPanel>
-                <DockPanel Style="{StaticResource FormRow}">
-                    <TextBlock Text="tab font" Style="{StaticResource FormLabel}" />
-                    <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <ComboBox x:Name="TabFontCombo"
-                                  ToolTip="any installed font: a narrow one fits more of each title"
-                                  automation:AutomationProperties.Name="Tab font"
-                                  automation:AutomationProperties.AutomationId="TabFontCombo" />
-                        <TextBlock Grid.Column="1" Text="width" Style="{StaticResource FieldLabel}" Margin="12,0,8,0" />
-                        <ComboBox x:Name="TabFontWidthCombo"
-                                  Grid.Column="2"
-                                  Width="{StaticResource ChoiceWidth}"
-                                  ToolTip="where the font has it"
-                                  automation:AutomationProperties.Name="Tab font width"
-                                  automation:AutomationProperties.AutomationId="TabFontWidthCombo">
-                            <ComboBoxItem Content="normal" />
-                            <ComboBoxItem Content="semi-condensed" />
-                            <ComboBoxItem Content="condensed" />
-                        </ComboBox>
-                    </Grid>
-                </DockPanel>
-
-                <DockPanel Style="{StaticResource FormRow}">
-                    <TextBlock Text="cursor" Style="{StaticResource FormLabel}" />
-                    <ComboBox x:Name="CursorShapeCombo"
-                              Width="{StaticResource ChoiceWidth}"
-                              HorizontalAlignment="Left"
-                              ToolTip="the terminal's cursor shape"
-                              automation:AutomationProperties.Name="Cursor shape"
-                              automation:AutomationProperties.AutomationId="CursorShapeCombo">
-                        <ComboBoxItem Content="block" />
-                        <ComboBoxItem Content="underline" />
-                        <ComboBoxItem Content="bar" />
-                    </ComboBox>
-                </DockPanel>
-                <DockPanel Style="{StaticResource FormRow}">
-                    <TextBlock Text="blink" Style="{StaticResource FormLabel}" />
-                    <CheckBox x:Name="CursorBlinkCheck"
-                              Content="blink the cursor"
-                              ToolTip="steady when Windows' animation effects are off"
-                              automation:AutomationProperties.Name="Blink the cursor"
-                              automation:AutomationProperties.AutomationId="CursorBlinkCheck" />
-                </DockPanel>
-
-                <TextBlock Text="CONNECTION" Style="{StaticResource SectionHeading}" />
-                <DockPanel Style="{StaticResource FormRow}">
-                    <TextBlock Text="keepalive" Style="{StaticResource FormLabel}" />
-                    <StackPanel Orientation="Horizontal">
-                        <TextBox x:Name="KeepAliveDefaultField"
-                                 Width="{StaticResource NumberWidth}"
-                                 ToolTip="seconds between keepalives for every session whose keepalive is empty; 0 is off"
-                                 automation:AutomationProperties.Name="Default keepalive seconds"
-                                 automation:AutomationProperties.AutomationId="KeepAliveDefaultField" />
-                        <TextBlock Text="seconds, 0 for off" Style="{StaticResource FieldHint}" />
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="152" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <ListBox x:Name="SettingsCategories"
+                     Grid.Column="0"
+                     VerticalAlignment="Top"
+                     SelectionChanged="SettingsCategories_SelectionChanged"
+                     automation:AutomationProperties.Name="Settings categories"
+                     automation:AutomationProperties.AutomationId="SettingsCategories">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Height" Value="28" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="Background" Value="Transparent" />
+                        <Setter Property="Foreground" Value="{StaticResource Fg}" />
+                        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Row"
+                                            Background="{TemplateBinding Background}"
+                                            BorderBrush="Transparent"
+                                            BorderThickness="1"
+                                            CornerRadius="4">
+                                        <ContentPresenter Margin="8,0" VerticalAlignment="Center" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Row" Property="Background" Value="{StaticResource RowHover}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Row" Property="Background" Value="{StaticResource RowSel}" />
+                                        </Trigger>
+                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                            <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Acc}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBoxItem Content="Appearance"
+                             automation:AutomationProperties.AutomationId="SettingsPageAppearance" />
+                <ListBoxItem Content="Terminal"
+                             automation:AutomationProperties.AutomationId="SettingsPageTerminal" />
+                <ListBoxItem Content="Connections"
+                             automation:AutomationProperties.AutomationId="SettingsPageConnections" />
+                <ListBoxItem Content="Files"
+                             automation:AutomationProperties.AutomationId="SettingsPageFiles" />
+            </ListBox>
+            <ScrollViewer x:Name="FormScroll"
+                          Grid.Column="2"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          FocusVisualStyle="{x:Null}"
+                          automation:AutomationProperties.Name="Settings form"
+                          automation:AutomationProperties.AutomationId="FormScroll">
+                <Grid>
+                    <StackPanel x:Name="PageAppearance"
+                                MaxWidth="{StaticResource FormGridWidth}"
+                                HorizontalAlignment="Left"
+                                Margin="0,0,0,12">
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="interface font" Style="{StaticResource FormLabel}" />
+                            <ComboBox x:Name="InterfaceFontCombo"
+                                      Width="{StaticResource NameWidth}"
+                                      HorizontalAlignment="Left"
+                                      automation:AutomationProperties.Name="Interface font"
+                                      automation:AutomationProperties.AutomationId="InterfaceFontCombo" />
+                        </DockPanel>
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="terminal font" Style="{StaticResource FormLabel}" />
+                            <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="TerminalFontCombo"
+                                          ToolTip="every session whose font is default"
+                                          automation:AutomationProperties.Name="Default terminal font"
+                                          automation:AutomationProperties.AutomationId="TerminalFontCombo" />
+                                <TextBlock Grid.Column="1" Text="size" Style="{StaticResource FieldLabel}" Margin="12,0,8,0" />
+                                <TextBox x:Name="TerminalFontSizeField"
+                                         Grid.Column="2"
+                                         Width="{StaticResource NumberWidth}"
+                                         ToolTip="points"
+                                         automation:AutomationProperties.Name="Default terminal font size"
+                                         automation:AutomationProperties.AutomationId="TerminalFontSizeField" />
+                            </Grid>
+                        </DockPanel>
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="tab title" Style="{StaticResource FormLabel}" />
+                            <ComboBox x:Name="TabTitleCombo"
+                                      Width="{StaticResource ChoiceWidth}"
+                                      HorizontalAlignment="Left"
+                                      ToolTip="what a tab says; a tab with no saved session shows user@host"
+                                      automation:AutomationProperties.Name="Tab title"
+                                      automation:AutomationProperties.AutomationId="TabTitleCombo">
+                                <ComboBoxItem Content="user@host" />
+                                <ComboBoxItem Content="user@name" />
+                                <ComboBoxItem Content="name" />
+                                <ComboBoxItem Content="host" />
+                            </ComboBox>
+                        </DockPanel>
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="colours" Style="{StaticResource FormLabel}" />
+                            <ComboBox x:Name="ColorSchemeCombo"
+                                      Width="{StaticResource ChoiceWidth}"
+                                      HorizontalAlignment="Left"
+                                      ToolTip="the terminal's ANSI palette; a change repaints every open terminal"
+                                      SelectionChanged="ColorSchemeCombo_SelectionChanged"
+                                      automation:AutomationProperties.Name="Colour scheme"
+                                      automation:AutomationProperties.AutomationId="ColorSchemeCombo" />
+                        </DockPanel>
+                        <ItemsControl x:Name="ColorSchemeSwatches"
+                                      Margin="144,3,0,0"
+                                      automation:AutomationProperties.Name="colours of the scheme"
+                                      automation:AutomationProperties.AutomationId="ColorSchemeSwatches">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="tab font" Style="{StaticResource FormLabel}" />
+                            <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="TabFontCombo"
+                                          ToolTip="any installed font: a narrow one fits more of each title"
+                                          automation:AutomationProperties.Name="Tab font"
+                                          automation:AutomationProperties.AutomationId="TabFontCombo" />
+                                <TextBlock Grid.Column="1" Text="width" Style="{StaticResource FieldLabel}" Margin="12,0,8,0" />
+                                <ComboBox x:Name="TabFontWidthCombo"
+                                          Grid.Column="2"
+                                          Width="{StaticResource ChoiceWidth}"
+                                          ToolTip="where the font has it"
+                                          automation:AutomationProperties.Name="Tab font width"
+                                          automation:AutomationProperties.AutomationId="TabFontWidthCombo">
+                                    <ComboBoxItem Content="normal" />
+                                    <ComboBoxItem Content="semi-condensed" />
+                                    <ComboBoxItem Content="condensed" />
+                                </ComboBox>
+                            </Grid>
+                        </DockPanel>
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="cursor" Style="{StaticResource FormLabel}" />
+                            <ComboBox x:Name="CursorShapeCombo"
+                                      Width="{StaticResource ChoiceWidth}"
+                                      HorizontalAlignment="Left"
+                                      ToolTip="the terminal's cursor shape"
+                                      automation:AutomationProperties.Name="Cursor shape"
+                                      automation:AutomationProperties.AutomationId="CursorShapeCombo">
+                                <ComboBoxItem Content="block" />
+                                <ComboBoxItem Content="underline" />
+                                <ComboBoxItem Content="bar" />
+                            </ComboBox>
+                        </DockPanel>
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="blink" Style="{StaticResource FormLabel}" />
+                            <CheckBox x:Name="CursorBlinkCheck"
+                                      Content="blink the cursor"
+                                      ToolTip="steady when Windows' animation effects are off"
+                                      automation:AutomationProperties.Name="Blink the cursor"
+                                      automation:AutomationProperties.AutomationId="CursorBlinkCheck" />
+                        </DockPanel>
                     </StackPanel>
-                </DockPanel>
-                <DockPanel Style="{StaticResource FormRow}">
-                    <TextBlock Text="compression" Style="{StaticResource FormLabel}" />
-                    <ComboBox x:Name="CompressionDefaultCombo"
-                              Width="{StaticResource ChoiceWidth}"
-                              HorizontalAlignment="Left"
-                              ToolTip="for every session whose compression is default"
-                              automation:AutomationProperties.Name="Default compression"
-                              automation:AutomationProperties.AutomationId="CompressionDefaultCombo">
-                        <ComboBoxItem Content="off" />
-                        <ComboBoxItem Content="zlib" />
-                    </ComboBox>
-                </DockPanel>
-                <DockPanel Style="{StaticResource FormRow}">
-                    <TextBlock Text="wake program" Style="{StaticResource FormLabel}" />
-                    <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="WakeProgramField"
-                                 ToolTip="a program that wakes a host (gowake); it gets -mac, -check-host, -check-port and -skip-check. Empty sends the packet on this network"
-                                 automation:AutomationProperties.Name="Wake program"
-                                 automation:AutomationProperties.AutomationId="WakeProgramField" />
-                        <Button Grid.Column="1"
-                                Content="Browse…"
-                                Margin="8,0,0,0"
-                                VerticalAlignment="Center"
-                                Click="BrowseWakeProgram_Click"
-                                automation:AutomationProperties.Name="Browse for the wake program"
-                                automation:AutomationProperties.AutomationId="BrowseWakeProgramButton" />
-                    </Grid>
-                </DockPanel>
 
-                <!-- PLAN.md 5, 7.1: the editor a server file opens in. -->
-                <TextBlock Text="FILES" Style="{StaticResource SectionHeading}" />
-                <DockPanel Style="{StaticResource FormRow}">
-                    <TextBlock Text="editor" Style="{StaticResource FormLabel}" />
-                    <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="EditorField"
-                                 ToolTip="the program a server file opens in with F4; empty opens it in Windows' app for its type, Notepad when there is none"
-                                 automation:AutomationProperties.Name="Editor"
-                                 automation:AutomationProperties.AutomationId="EditorField" />
-                        <Button Grid.Column="1"
-                                Content="Browse…"
-                                Margin="8,0,0,0"
-                                VerticalAlignment="Center"
-                                Click="BrowseEditor_Click"
-                                automation:AutomationProperties.Name="Browse for the editor"
-                                automation:AutomationProperties.AutomationId="BrowseEditorButton" />
-                    </Grid>
-                </DockPanel>
+                    <StackPanel x:Name="PageTerminal"
+                                MaxWidth="{StaticResource FormGridWidth}"
+                                HorizontalAlignment="Left"
+                                Margin="0,0,0,12"
+                                Visibility="Collapsed">
+                        <!-- PLAN.md 6: copy and paste, as SecureCRT. -->
+                        <TextBlock Text="COPY AND PASTE" Style="{StaticResource SectionHeading}" />
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="word delimiters" Style="{StaticResource FormLabel}" />
+                            <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="WordDelimitersField"
+                                         ToolTip="characters that end a word for double-click and Shift+click; spaces always do"
+                                         automation:AutomationProperties.Name="Word delimiters"
+                                         automation:AutomationProperties.AutomationId="WordDelimitersField" />
+                                <Button Grid.Column="1"
+                                        Content="Default"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Click="DefaultDelimiters_Click"
+                                        ToolTip="every character but letters, digits and _, as SecureCRT"
+                                        automation:AutomationProperties.Name="Default word delimiters"
+                                        automation:AutomationProperties.AutomationId="DefaultDelimitersButton" />
+                            </Grid>
+                        </DockPanel>
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="click drift" Style="{StaticResource FormLabel}" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="ClickDriftField"
+                                         Width="{StaticResource NumberWidth}"
+                                         ToolTip="pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; more is a drag"
+                                         automation:AutomationProperties.Name="Click drift pixels"
+                                         automation:AutomationProperties.AutomationId="ClickDriftField" />
+                                <TextBlock Text="pixels" Style="{StaticResource FieldHint}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <CheckBox x:Name="RightClickPastesCheck"
+                                  Style="{StaticResource FormCheck}"
+                                  Content="right-click pastes (Shift+right-click always does)"
+                                  automation:AutomationProperties.AutomationId="RightClickPastesCheck" />
+                        <CheckBox x:Name="EditMultiLinePasteCheck"
+                                  Style="{StaticResource FormCheck}"
+                                  Content="edit a paste with line breaks before it is sent"
+                                  automation:AutomationProperties.AutomationId="EditMultiLinePasteCheck" />
 
-                <!-- PLAN.md 6: copy and paste, as SecureCRT. -->
-                <TextBlock Text="COPY AND PASTE" Style="{StaticResource SectionHeading}" />
-                <DockPanel Style="{StaticResource FormRow}">
-                    <TextBlock Text="word delimiters" Style="{StaticResource FormLabel}" />
-                    <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="WordDelimitersField"
-                                 ToolTip="characters that end a word for double-click and Shift+click; spaces always do"
-                                 automation:AutomationProperties.Name="Word delimiters"
-                                 automation:AutomationProperties.AutomationId="WordDelimitersField" />
-                        <Button Grid.Column="1"
-                                Content="Default"
-                                Margin="8,0,0,0"
-                                VerticalAlignment="Center"
-                                Click="DefaultDelimiters_Click"
-                                ToolTip="every character but letters, digits and _, as SecureCRT"
-                                automation:AutomationProperties.Name="Default word delimiters"
-                                automation:AutomationProperties.AutomationId="DefaultDelimitersButton" />
-                    </Grid>
-                </DockPanel>
-                <DockPanel Style="{StaticResource FormRow}">
-                    <TextBlock Text="click drift" Style="{StaticResource FormLabel}" />
-                    <StackPanel Orientation="Horizontal">
-                        <TextBox x:Name="ClickDriftField"
-                                 Width="{StaticResource NumberWidth}"
-                                 ToolTip="pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; more is a drag"
-                                 automation:AutomationProperties.Name="Click drift pixels"
-                                 automation:AutomationProperties.AutomationId="ClickDriftField" />
-                        <TextBlock Text="pixels" Style="{StaticResource FieldHint}" />
+                        <TextBlock Text="SCROLLBACK" Style="{StaticResource SectionHeading}" />
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="scrollback lines" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
+                            <StackPanel Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <TextBox x:Name="ScrollbackLinesField"
+                                         Width="{StaticResource NumberWidth}"
+                                         HorizontalAlignment="Left"
+                                         ToolTip="history kept by terminals created after this is saved"
+                                         automation:AutomationProperties.Name="Scrollback lines"
+                                         automation:AutomationProperties.AutomationId="ScrollbackLinesField" />
+                                <TextBlock Style="{StaticResource FieldNote}"
+                                           Margin="0,4,0,0">applies to new tabs<LineBreak />about 70 MB at 10,000 lines, 110 MB at 32,000</TextBlock>
+                            </StackPanel>
+                        </DockPanel>
+                        <CheckBox x:Name="ScrollToBottomOnInputCheck"
+                                  Style="{StaticResource FormCheck}"
+                                  Content="scroll to the bottom when I type or paste"
+                                  automation:AutomationProperties.AutomationId="ScrollToBottomOnInputCheck" />
+
+                        <TextBlock Text="BELL" Style="{StaticResource SectionHeading}" />
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="bell" Style="{StaticResource FormLabel}" />
+                            <ComboBox x:Name="BellCombo"
+                                      Width="{StaticResource ChoiceWidth}"
+                                      HorizontalAlignment="Left"
+                                      ToolTip="what a bell from the remote does"
+                                      automation:AutomationProperties.Name="Bell"
+                                      automation:AutomationProperties.AutomationId="BellCombo">
+                                <ComboBoxItem Content="off" />
+                                <ComboBoxItem Content="flash" />
+                                <ComboBoxItem Content="beep" />
+                                <ComboBoxItem Content="flash and beep" />
+                            </ComboBox>
+                        </DockPanel>
                     </StackPanel>
-                </DockPanel>
-                <CheckBox x:Name="RightClickPastesCheck"
-                          Style="{StaticResource FormCheck}"
-                          Content="right-click pastes (Shift+right-click always does)"
-                          automation:AutomationProperties.AutomationId="RightClickPastesCheck" />
-                <CheckBox x:Name="EditMultiLinePasteCheck"
-                          Style="{StaticResource FormCheck}"
-                          Content="edit a paste with line breaks before it is sent"
-                          automation:AutomationProperties.AutomationId="EditMultiLinePasteCheck" />
 
-                <TextBlock Text="SCROLLBACK" Style="{StaticResource SectionHeading}" />
-                <DockPanel Style="{StaticResource FormRow}">
-                    <TextBlock Text="scrollback lines" Style="{StaticResource FormLabel}" VerticalAlignment="Top" Margin="0,5,0,0" />
-                    <StackPanel Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
-                        <TextBox x:Name="ScrollbackLinesField"
-                                 Width="{StaticResource NumberWidth}"
-                                 HorizontalAlignment="Left"
-                                 ToolTip="history kept by terminals created after this is saved"
-                                 automation:AutomationProperties.Name="Scrollback lines"
-                                 automation:AutomationProperties.AutomationId="ScrollbackLinesField" />
+                    <StackPanel x:Name="PageConnections"
+                                MaxWidth="{StaticResource FormGridWidth}"
+                                HorizontalAlignment="Left"
+                                Margin="0,0,0,12"
+                                Visibility="Collapsed">
+                        <TextBlock Text="DEFAULTS" Style="{StaticResource SectionHeading}" />
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="keepalive" Style="{StaticResource FormLabel}" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="KeepAliveDefaultField"
+                                         Width="{StaticResource NumberWidth}"
+                                         ToolTip="seconds between keepalives for every session whose keepalive is empty; 0 is off"
+                                         automation:AutomationProperties.Name="Default keepalive seconds"
+                                         automation:AutomationProperties.AutomationId="KeepAliveDefaultField" />
+                                <TextBlock Text="seconds, 0 for off" Style="{StaticResource FieldHint}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="compression" Style="{StaticResource FormLabel}" />
+                            <ComboBox x:Name="CompressionDefaultCombo"
+                                      Width="{StaticResource ChoiceWidth}"
+                                      HorizontalAlignment="Left"
+                                      ToolTip="for every session whose compression is default"
+                                      automation:AutomationProperties.Name="Default compression"
+                                      automation:AutomationProperties.AutomationId="CompressionDefaultCombo">
+                                <ComboBoxItem Content="off" />
+                                <ComboBoxItem Content="zlib" />
+                            </ComboBox>
+                        </DockPanel>
+
+                        <TextBlock Text="WAKE" Style="{StaticResource SectionHeading}" />
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="wake program" Style="{StaticResource FormLabel}" />
+                            <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="WakeProgramField"
+                                         ToolTip="a program that wakes a host (gowake); it gets -mac, -check-host, -check-port and -skip-check. Empty sends the packet on this network"
+                                         automation:AutomationProperties.Name="Wake program"
+                                         automation:AutomationProperties.AutomationId="WakeProgramField" />
+                                <Button Grid.Column="1"
+                                        Content="Browse…"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Click="BrowseWakeProgram_Click"
+                                        automation:AutomationProperties.Name="Browse for the wake program"
+                                        automation:AutomationProperties.AutomationId="BrowseWakeProgramButton" />
+                            </Grid>
+                        </DockPanel>
+
+                        <TextBlock Text="AGENT FORWARDING" Style="{StaticResource SectionHeading}" />
+                        <CheckBox x:Name="AgentForwardingCheck"
+                                  Style="{StaticResource FormCheck}"
+                                  Content="allow agent forwarding"
+                                  automation:AutomationProperties.AutomationId="AgentForwardingCheck" />
                         <TextBlock Style="{StaticResource FieldNote}"
-                                   Margin="0,4,0,0">applies to new tabs<LineBreak />about 70 MB at 10,000 lines, 110 MB at 32,000</TextBlock>
+                                   Text="a server you forward to can sign with your agent's keys" />
                     </StackPanel>
-                </DockPanel>
-                <CheckBox x:Name="ScrollToBottomOnInputCheck"
-                          Style="{StaticResource FormCheck}"
-                          Content="scroll to the bottom when I type or paste"
-                          automation:AutomationProperties.AutomationId="ScrollToBottomOnInputCheck" />
 
-                <TextBlock Text="AGENT FORWARDING" Style="{StaticResource SectionHeading}" />
-                <CheckBox x:Name="AgentForwardingCheck"
-                          Style="{StaticResource FormCheck}"
-                          Content="allow agent forwarding"
-                          automation:AutomationProperties.AutomationId="AgentForwardingCheck" />
-                <TextBlock Style="{StaticResource FieldNote}"
-                           Text="a server you forward to can sign with your agent's keys" />
-
-            </StackPanel>
-        </ScrollViewer>
+                    <StackPanel x:Name="PageFiles"
+                                MaxWidth="{StaticResource FormGridWidth}"
+                                HorizontalAlignment="Left"
+                                Margin="0,0,0,12"
+                                Visibility="Collapsed">
+                        <!-- PLAN.md 5, 7.1: the editor a server file opens in. -->
+                        <DockPanel Style="{StaticResource FormRow}">
+                            <TextBlock Text="editor" Style="{StaticResource FormLabel}" />
+                            <Grid Width="{StaticResource FormValueWidth}" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="EditorField"
+                                         ToolTip="the program a server file opens in with F4; empty opens it in Windows' app for its type, Notepad when there is none"
+                                         automation:AutomationProperties.Name="Editor"
+                                         automation:AutomationProperties.AutomationId="EditorField" />
+                                <Button Grid.Column="1"
+                                        Content="Browse…"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Click="BrowseEditor_Click"
+                                        automation:AutomationProperties.Name="Browse for the editor"
+                                        automation:AutomationProperties.AutomationId="BrowseEditorButton" />
+                            </Grid>
+                        </DockPanel>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
         <Border x:Name="FooterBar"
                 Grid.Row="1"
                 BorderBrush="{StaticResource Line}"
