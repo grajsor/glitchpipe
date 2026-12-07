@@ -120,9 +120,12 @@ and [README.md](README.md) is for people using the app.
   branch is merged into `origin/master` and whose tree is clean, together with
   their merged local branches. Run it from the main checkout at the **start of
   a round, before creating or pulling that round's worktree** — merges happen
-  elsewhere, so a branch only looks merged after a fetch. `-WhatIf` lists the
-  plan first; dirty, unmerged, detached and locked worktrees are kept and the
-  reason is printed.
+  elsewhere, so a branch only looks merged after a fetch: run `git fetch` first,
+  the script does not. `-WhatIf` lists the plan first; dirty, unmerged,
+  detached and locked worktrees are kept and the reason is printed. Exit 1
+  means something could not be removed, including `partly removed … delete
+  the folder by hand once that is closed` (a file in it was in use); a kept
+  worktree is not an error.
 - **Never pipe a script into `ssh … bash -s` from Windows.** PowerShell sends
   CR LF and the remote shell fails on `fi\r`. Pass the script as ssh's command
   argument, or base64-encode it and decode on the other side.
