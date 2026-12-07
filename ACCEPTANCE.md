@@ -31,7 +31,7 @@ never starts (a locked desktop, where posted mouse input does not reach the
 app) is skipped (Inconclusive, with the reason). Once a drag starts, it is
 checked in full. The drags are on the "By hand" list either way.
 
-The whole suite is 1,071 tests (838 unit and live, 218 acceptance, 15 Windows
+The whole suite is 1,072 tests (839 unit and live, 218 acceptance, 15 Windows
 RDP); `-Full` runs the 218 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -425,6 +425,7 @@ keep your own `known_hosts` untouched, start the exe with
 - [ ] **Wake MAC Look up on the same LAN:** a saved session for a host on this LAN that is awake: `Look up` fills the wake MAC from Windows' ARP table; a host on another subnet (or asleep) leaves the field and says `not in the ARP table; connect once while it is awake`. Needs a real LAN, which the fixture does not have.
 - [ ] **The save offer on a real host:** after a password typed at `Password:`, the offer sits right of the status text with `Save`, `Not now` and `Never`; Save writes it, Not now hides it for this login, Never stops it for that user@host, and the terminal keeps the keyboard throughout.
 - [ ] **The Cylon busy line's look:** while connecting, the 2 px `Acc` sweep runs back and forth at the card's top edge and stops when the tab connects or fails; it is smooth at 100 % and 150 % DPI and stops with Windows' animation effects off.
+- [ ] **A colour scheme change:** with a connected terminal tab and a file tab's command line open, changing Settings → `colours` and pressing OK repaints both at once, without reconnecting; the 16-swatch strip under the row already shows the chosen palette before Save.
 - [ ] **Paste a password at `Password:`** (a password manager): the whole line is taken, Enter submits it, it logs on, and nothing of it is shown in the terminal.
 - [ ] **F4 with an empty `editor` setting:** on a server `.txt` the copy opens in Windows' app for the type, and a file type Windows has no app for opens in Notepad; a save reaches the server.
 - [ ] **F4 with a real editor** (Notepad, or vim): the save goes back to the server, `saved to <host>` appears, and a file changed on the server meanwhile asks before the copy replaces it.

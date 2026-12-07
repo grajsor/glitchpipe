@@ -1366,6 +1366,7 @@ settings are written to `%APPDATA%\ssh\settings.json`:
 | `tabFont`, `tabFontWidth` | Segoe UI, `normal` (Windows Terminal's tab font) | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it. A font is a family name: `\`, `/` and `:` (and URI schemes) are refused as `font must be a font family name` |
 | `cursorShape` | `block` | the terminal cursor: `block`, `underline` or `bar`; an unknown value reads as `block` and the rest of the file is kept |
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
+| `colorScheme` | xterm | the terminal's palette: `xterm`, `campbell`, `oneHalfDark`, `solarizedDark` or `tango`, shown as display names with a 16-colour strip under the `colours` row; a change repaints every open terminal; an unknown value reads as `xterm` and the rest of the file is kept |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `wakeProgram` | (empty) | a program that wakes a host (gowake); it gets `-mac`, `-check-host`, `-check-port` and `-skip-check`; empty sends the packet on this network |
@@ -1405,8 +1406,10 @@ defaults.
 
 ## 6. Terminal
 
-- **Colours:** the real xterm palette (`SessionView.MakeTheme`), never design
-  tokens. Default background `#000000`, foreground `#E5E5E5`.
+- **Colours:** the `colorScheme` setting picks the palette (`ColorSchemes`,
+  never design tokens), **xterm by default**; a change repaints every open
+  terminal, the file tab's command line included. xterm: background
+  `#000000`, foreground `#E5E5E5`.
 
   | ANSI | normal | bright |
   |---|---|---|

@@ -213,6 +213,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Ctrl+plus/minus and Ctrl+wheel, in points on top of the tab's size; per tab, never saved.</summary>
     private int _zoom;
     private (string Family, int Size) _appliedFont;
+    private ColorScheme _appliedScheme;
     private uint _columns = 120;
     private uint _rows = 40;
     private SavedSession? _linkedSession;
@@ -2298,10 +2299,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         (string Family, int Size) font = TerminalFont();
-        if (font != _appliedFont)
+        ColorScheme scheme = AppSettings.Current.ColorScheme;
+        if (font != _appliedFont || scheme != _appliedScheme)
         {
-            _terminal.SetTheme(MakeTheme(), font.Family, (short)font.Size, Colors.Black);
+            _terminal.SetTheme(MakeTheme(scheme), font.Family, (short)font.Size, ThemeBackground(scheme));
             _appliedFont = font;
+            _appliedScheme = scheme;
         }
     }
 
@@ -5022,9 +5025,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         // DESIGNGUIDE: Cascadia Mono at 13 px (10 pt) unless the session or
-        // the settings say otherwise; colours are real ANSI.
+        // the settings say otherwise; colours are the scheme's real ANSI.
         _appliedFont = TerminalFont();
-        terminal.SetTheme(MakeTheme(), _appliedFont.Family, (short)_appliedFont.Size, Colors.Black);
+        _appliedScheme = AppSettings.Current.ColorScheme;
+        terminal.SetTheme(MakeTheme(_appliedScheme), _appliedFont.Family, (short)_appliedFont.Size, ThemeBackground(_appliedScheme));
         terminal.Connection = _bridge;
         _bridge.Show(CursorStyleSequence);
         await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
@@ -5082,23 +5086,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    /// <summary>The standard xterm ANSI palette (PLAN.md 6), not design tokens.</summary>
-    internal static TerminalTheme MakeTheme() => new()
+    /// <summary>The theme the settings ask for (PLAN.md 6).</summary>
+    internal static TerminalTheme MakeTheme() => MakeTheme(AppSettings.Current.ColorScheme);
+
+    /// <summary>The scheme's background, foreground and ANSI colours 0–15, not design tokens (PLAN.md 6).</summary>
+    internal static TerminalTheme MakeTheme(ColorScheme scheme)
     {
-        DefaultBackground = Rgb(0x000000),
-        DefaultForeground = Rgb(0xE5E5E5),
-        DefaultSelectionBackground = Rgb(0x264F78),
-        // Reduced motion: no blinking cursor when Windows animations are off.
-        CursorStyle = CursorStyles.ThemeStyle(
-            AppSettings.Current.CursorShape,
-            AppSettings.Current.CursorBlink,
-            SystemParameters.ClientAreaAnimation),
-        ColorTable =
-        [
-            Rgb(0x000000), Rgb(0xCD0000), Rgb(0x00CD00), Rgb(0xCDCD00), Rgb(0x0000EE), Rgb(0xCD00CD), Rgb(0x00CDCD), Rgb(0xE5E5E5),
-            Rgb(0x7F7F7F), Rgb(0xFF0000), Rgb(0x00FF00), Rgb(0xFFFF00), Rgb(0x5C5CFF), Rgb(0xFF00FF), Rgb(0x00FFFF), Rgb(0xFFFFFF),
-        ],
-    };
+        (int background, int foreground, int[] colors) = ColorSchemes.Palette(scheme);
+        return new TerminalTheme
+        {
+            DefaultBackground = Rgb(background),
+            DefaultForeground = Rgb(foreground),
+            DefaultSelectionBackground = Rgb(0x264F78),
+            // Reduced motion: no blinking cursor when Windows animations are off.
+            CursorStyle = CursorStyles.ThemeStyle(
+                AppSettings.Current.CursorShape,
+                AppSettings.Current.CursorBlink,
+                SystemParameters.ClientAreaAnimation),
+            ColorTable = [.. colors.Select(Rgb)],
+        };
+    }
+
+    /// <summary>The scheme's background as a WPF colour, for <c>SetTheme</c>'s backdrop.</summary>
+    internal static Color ThemeBackground(ColorScheme scheme) => ToColor(ColorSchemes.Palette(scheme).Background);
+
+    /// <summary>0xRRGGBB as a WPF colour.</summary>
+    private static Color ToColor(int rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 
     /// <summary>
     /// DECSCUSR for the cursor the settings ask for; reduced motion (Windows

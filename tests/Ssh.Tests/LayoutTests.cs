@@ -565,15 +565,17 @@ public sealed class LayoutTests
         AssertStartsAtValueEdgeIn(
             app,
             "SettingsDialog",
-            "InterfaceFontCombo", "TerminalFontCombo", "TabTitleCombo", "TabFontCombo", "KeepAliveDefaultField",
+            "InterfaceFontCombo", "TerminalFontCombo", "TabTitleCombo", "ColorSchemeCombo", "TabFontCombo", "KeepAliveDefaultField",
             "CompressionDefaultCombo", "WakeProgramField", "EditorField", "WordDelimitersField", "ClickDriftField", "RightClickPastesCheck",
             "EditMultiLinePasteCheck", "ScrollbackLinesField", "ScrollToBottomOnInputCheck", "AgentForwardingCheck");
         AssertSameWidth(app, Name, "InterfaceFontCombo");
-        AssertSameWidth(app, Choice, "TabTitleCombo", "TabFontWidthCombo", "CompressionDefaultCombo");
+        AssertSameWidth(app, Choice, "TabTitleCombo", "TabFontWidthCombo", "CompressionDefaultCombo", "ColorSchemeCombo");
         AssertSameWidth(app, Number, "TerminalFontSizeField", "KeepAliveDefaultField", "ClickDriftField", "ScrollbackLinesField");
 
         double scale = Scale(app);
         double right = DialogValueEdgeX(app, "SettingsDialog") + (ValueColumn * scale);
+        Assert.AreEqual(DialogValueEdgeX(app, "SettingsDialog"), Bounds(app, "ColorSchemeSwatches").Left, scale, "the colours strip starts at the value edge");
+        Assert.IsTrue(Bounds(app, "ColorSchemeSwatches").Right <= right, "the colours strip ends inside the value column");
         foreach (string id in new[] { "TerminalFontSizeField", "TabFontWidthCombo", "DefaultDelimitersButton", "BrowseWakeProgramButton", "BrowseEditorButton" })
         {
             Assert.AreEqual(right, Bounds(app, id).Right, scale, $"{id} ends at the value edge");
@@ -584,8 +586,8 @@ public sealed class LayoutTests
             Bounds(app, "EditMultiLinePasteCheck").Top - Bounds(app, "RightClickPastesCheck").Top,
             scale,
             "the two copy checkboxes are a checkbox row apart");
-        // Settings has ten labels (the inline size/width sit right of the edge).
-        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "InterfaceFontCombo", minLabels: 10);
+        // Settings has eleven labels (the inline size/width sit right of the edge).
+        AssertLabelsNotClipped(app, "Cascadia Mono", "SettingsDialog", "InterfaceFontCombo", minLabels: 11);
     }
 
     [TestCategory("Release")]

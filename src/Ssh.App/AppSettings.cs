@@ -114,6 +114,10 @@ public sealed record AppSettings
     /// <summary>Whether the cursor blinks; reduced motion always means steady.</summary>
     public bool CursorBlink { get; init; } = true;
 
+    /// <summary>The terminal's ANSI palette; a bad value reads as xterm (PLAN.md 5).</summary>
+    [JsonConverter(typeof(ColorSchemeConverter))]
+    public ColorScheme ColorScheme { get; init; } = ColorScheme.Xterm;
+
     public static AppSettings Current { get; private set; } = new();
 
     public static string FilePath =>
