@@ -132,6 +132,7 @@ internal sealed class AppDriver : IAsyncDisposable
 
         info.Environment[Ssh.App.SingleInstance.NameVariable] = _instanceName;
         info.Environment["SSH_KNOWN_HOSTS"] = Path.Combine(Directory_, "known_hosts");
+        info.Environment["SSH_RDP_KNOWN_HOSTS"] = Path.Combine(Directory_, "rdp_known_hosts");
         info.Environment["SSH_SESSIONS"] = Path.Combine(Directory_, "sessions.json");
         info.Environment["SSH_SETTINGS"] = Path.Combine(Directory_, "settings.json");
         info.Environment["SSH_WINDOW"] = Path.Combine(Directory_, "window.json");
@@ -184,6 +185,7 @@ internal sealed class AppDriver : IAsyncDisposable
             info.ArgumentList.Add(argument);
         }
         info.Environment["SSH_KNOWN_HOSTS"] = Path.Combine(directory, "known_hosts");
+        info.Environment["SSH_RDP_KNOWN_HOSTS"] = Path.Combine(directory, "rdp_known_hosts");
         info.Environment["SSH_SESSIONS"] = Path.Combine(directory, "sessions.json");
         info.Environment["SSH_SETTINGS"] = Path.Combine(directory, "settings.json");
         info.Environment["SSH_WINDOW"] = Path.Combine(directory, "window.json");
@@ -1586,6 +1588,22 @@ internal sealed class AppDriver : IAsyncDisposable
 
         Click(DialogButton(dialog, "Yes"));
         await WaitAsync(() => Dialog() is null, TimeSpan.FromSeconds(10), "the certificate dialog to close");
+    }
+
+    /// <summary>
+    /// Answers the tab's first-use tunnel-certificate question with Trust, and
+    /// throws when the question on screen is not that one.
+    /// </summary>
+    public async Task TrustTunnelCertificateAsync(TimeSpan timeout)
+    {
+        await WaitAsync(() => IsShown("ConfirmCancelButton"), timeout, "the tunnel certificate question");
+        string text = await WaitConfirmAsync();
+        if (!text.Contains(" · trust it?", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"expected the tunnel certificate question: {text}");
+        }
+
+        ConfirmYes();
     }
 
     /// <summary>

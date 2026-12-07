@@ -248,6 +248,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private RdpTunnelFor? _rdpTunnelFor;
     private int _rdpConnectPort;
     private string _rdpVia = string.Empty;
+    private bool _rdpCertificatePinned;
     private bool _rdpClipboard;
     private SavedSession? _rdpSession;
 
@@ -3839,6 +3840,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
+        // Every connect decides this for itself: the same tab may be handed a
+        // direct session after a pinned one through a jump host, and level 0
+        // must never carry over to a connection the app did not check.
+        _rdpCertificatePinned = false;
         _rdpSession = session;
         (string user, string domain) = RdpDisplay.SplitUser(session.User);
         if (user.Length == 0)
@@ -4085,7 +4090,73 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _rdpClipboard = session.Rdp.Clipboard;
 
-        var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default);
+        if (jump is not null)
+        {
+            // The control would check 127.0.0.1, so the tab checks the real
+            // target itself through the tunnel while the control is not
+            // connected (PLAN.md 3.13).
+            RdpServerCertificate? read = await RdpProbe.ReadAsync(
+                connectPort,
+                session.Host,
+                _connectCancel?.Token ?? CancellationToken.None);
+            if (_disposed)
+            {
+                return false;
+            }
+
+            if (_connectCancel?.IsCancellationRequested == true)
+            {
+                SetConnecting(false);
+                ClearBadge();
+                ShowMessage("connect cancelled", "Dim");
+                SetStatus("not connected", DimBrush);
+                ShowConnectScreen();
+                DisposeRdpTunnel();
+                return false;
+            }
+
+            if (read is { } certificate)
+            {
+                (_, string jumpAddress, int jumpPort) = Session.ParseTarget(jump.Target);
+                var pins = new RdpPins(RdpPins.DefaultPath);
+                RdpServerCertificate? stored = pins.Find(session.Host, session.Port, jumpAddress, jumpPort);
+                bool first = stored is null;
+                if (first || !string.Equals(stored!.Fingerprint, certificate.Fingerprint, StringComparison.Ordinal))
+                {
+                    string asked = first
+                        ? $"{TabTitle}: first connection to {session.Host}:{session.Port} through {jump.Name} · certificate {certificate.Fingerprint} · trust it?"
+                        : $"{TabTitle}: the certificate of {session.Host}:{session.Port} through {jump.Name} changed · stored {stored!.Fingerprint}, now {certificate.Fingerprint} · replace the stored certificate?";
+                    if (!await AskRdpCertificateAsync(asked, first ? "Trust" : "Replace"))
+                    {
+                        if (!_disposed)
+                        {
+                            OnRdpEnded(new RdpEnd(
+                                first ? "certificate not trusted" : "certificate changed · not connecting",
+                                Failed: true));
+                        }
+
+                        return false;
+                    }
+
+                    try
+                    {
+                        pins.Save(session.Host, session.Port, jumpAddress, jumpPort, certificate);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+                    {
+                        OnRdpEnded(new RdpEnd($"the certificate pin could not be saved: {ex.Message}", Failed: true));
+                        return false;
+                    }
+                }
+
+                _rdpCertificatePinned = true;
+            }
+        }
+
+        var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default)
+        {
+            CertificateVerified = _rdpCertificatePinned,
+        };
         if (RdpControl.RdpServerProblem() is { } controlProblem)
         {
             SetConnecting(false);
@@ -4153,13 +4224,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 status += " · clipboard shared";
             }
 
-            if (_rdpVia.Length > 0)
+            if (_rdpVia.Length > 0 && !_rdpCertificatePinned)
             {
                 status += " · certificate not verified";
             }
 
             _rdpConnectedStatus = _rdpVia.Length > 0 ? $"{status} · via {_rdpVia}" : status;
-            _rdpConnectedBrush = _rdpVia.Length > 0 ? WarnBrush : DimBrush;
+            _rdpConnectedBrush = _rdpVia.Length > 0 && !_rdpCertificatePinned ? WarnBrush : DimBrush;
             SetStatus(_rdpConnectedStatus, _rdpConnectedBrush);
             if (_rdpClipboard && Window.GetWindow(this) is MainWindow window)
             {
@@ -4378,6 +4449,43 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // Only this event-path deferral stays: disposing inline would re-enter
         // the RDP control from inside its own event.
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => view.Dispose());
+    }
+
+    /// <summary>
+    /// The tunnel certificate question in the tab's card: true for Trust or
+    /// Replace, false for Cancel, Escape, a closed tab or no window.
+    /// </summary>
+    private async Task<bool> AskRdpCertificateAsync(string question, string action)
+    {
+        if (Window.GetWindow(this) is not MainWindow window)
+        {
+            return false;
+        }
+
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Done(bool accepted)
+        {
+            // A connect started from this tab's form keeps the form modal (and
+            // the window disabled) until it ends; step it aside so the card
+            // can open, and give it back once the question is answered.
+            ResumeDialogAfterPrompt();
+            answer.TrySetResult(accepted);
+        }
+
+        SuspendDialogForPrompt();
+        bool asked = window.Ask(
+            question,
+            action,
+            () => Done(true),
+            () => Done(false),
+            near: this,
+            source: QuestionSource.App);
+        if (!asked)
+        {
+            Done(false);
+        }
+
+        return await answer.Task;
     }
 
     /// <summary>

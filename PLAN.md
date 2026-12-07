@@ -730,9 +730,12 @@ reconnecting the jump); cancelling the target's login closes it.
   `clipboard shared`; the first such connection per window state shows in the
   header `clipboard shared with <host> · the remote desktop can read what you
   copy`, action `OK`, remembered as `rdpClipboardNoticed` in `window.json`.
-  An RDP connection through an SSH tunnel says `certificate not verified` in
-  `Warn`: the control checks the certificate against `127.0.0.1`, not the
-  remote name.
+  An RDP connection through an SSH tunnel whose certificate the app could not
+  read (the server has no TLS, or the read failed) says `certificate not
+  verified` in `Warn`: the control checks the certificate against
+  `127.0.0.1`, not the remote name. A certificate the app read through the
+  tunnel and trusts (below) is verified by the app instead, and the line says
+  no such thing.
 - **Saved fields:** name, folder, host, port (default 3389), user (`empty`
   always asks; `DOMAIN\user` and `user@domain` are typed as is), startup,
   `jump`, and `rdp`:
@@ -871,9 +874,12 @@ reconnecting the jump); cancelling the target's login closes it.
   `SSH_RDP_RESIZE=reconnect` is a test hook: it makes every resize take the
   reconnect path, as a server with no display-control channel would; it is not
   for normal use.
-- **Identity:** `AuthenticationLevel` is always 2. The control's certificate
-  warning is shown to the user and answered by the user; the app never lowers
-  the check and never ticks "don't ask again".
+- **Identity:** `AuthenticationLevel` is 2, and 0 only for an RDP connection
+  through a jump host whose certificate the app read itself through the tunnel
+  and whose stored pin matches: the app does the check before the control
+  connects (below). Everywhere else the control's certificate warning is still
+  shown to the user and answered by the user, and the app never ticks "don't
+  ask again".
 - **Through an SSH session:** `jump` must name an `ssh` session (an SSH session
   cannot jump through an RDP one, and an RDP session tunnels only through an
   SSH one; validation says `jump host must be an ssh session`). The tab opens
@@ -882,8 +888,28 @@ reconnecting the jump); cancelling the target's login closes it.
   as long as the tab's RDP connection: if the tunnel drops, the tab ends
   `failed` and the local port closes. The control has no separate
   certificate/NLA target name — `IMsRdpExtendedSettings` is only a generic
-  property bag — so the certificate warning shows the tunnel's `127.0.0.1` and
-  the user decides.
+  property bag — so before the control connects, the tab reads the target's
+  certificate through the tunnel: `RdpProbe` sends the X.224 connection
+  request and reads the negotiation response, and on TLS, CredSSP or hybrid
+  follows it with a TLS handshake (ten seconds at most, every certificate
+  accepted and kept, `TargetHost` the session's host). The probe's connection
+  is closed before the control connects. The certificate is pinned in
+  `rdp_known_hosts` beside `sessions.json` (`SSH_RDP_KNOWN_HOSTS` overrides it,
+  as the SSH file's variable does), one line per target and jump host:
+  `[host]:port via [jump]:port SHA256:… key-SHA256:…`, names as the sessions
+  have them; every other line, comments included, stays byte for byte, a
+  replaced pin keeps its place, and a new one is appended. No stored pin asks
+  in the tab's card `<tab>: first connection to host:port through jump ·
+  certificate SHA256:… · trust it?` (`Trust`); a different one asks
+  `<tab>: the certificate of host:port through jump changed · stored …, now …
+  · replace the stored certificate?` (`Replace`), and Cancel ends the tab
+  `disconnected · certificate not trusted` or `disconnected · certificate
+  changed · not connecting`. Trust and Replace save the pin, and only then
+  does the control connect with `AuthenticationLevel` 0, so Windows shows no
+  warning. A certificate the app could not read leaves today's level 2 and
+  `certificate not verified`. The control's own reconnects (an
+  auto-reconnect, a resize by reconnecting) go through the same tunnel with no
+  new probe: the probe before the connect is the check.
 
 ### 3.14 Wake a sleeping host
 
