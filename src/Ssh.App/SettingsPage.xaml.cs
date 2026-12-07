@@ -272,14 +272,17 @@ public partial class SettingsPage : UserControl
             return false;
         }
 
+        settings.ApplyInterfaceFont();
+        settings.ApplyTabFont();
+        Saved?.Invoke();
+
+        // The settings are applied before the sessions write, so a write that
+        // fails leaves them in force and only keeps the dialog open.
         if (!SaveStartup())
         {
             return false;
         }
 
-        settings.ApplyInterfaceFont();
-        settings.ApplyTabFont();
-        Saved?.Invoke();
         ShowMessage("saved", "Ok");
         return true;
     }
@@ -450,9 +453,11 @@ public partial class SettingsPage : UserControl
 
         var store = new SavedSessionStore();
         SavedSessionLoadResult loaded = store.Load();
-        if (loaded.Error is not null)
+        if (loaded.Error is { } readError)
         {
-            return true;
+            ShowMessage($"sessions could not be read: {readError}", "Bad");
+            SelectPage(4);
+            return false;
         }
 
         try
