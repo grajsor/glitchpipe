@@ -11101,6 +11101,9 @@ public sealed partial class AcceptanceTests
             """);
         AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
         string tracePath = Path.Combine(_directory, "rdp-trace.txt");
+        string LastLevel() => TraceText(tracePath)
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Last(line => line.Contains("authentication level", StringComparison.Ordinal));
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
 
         await OpenSavedSessionAsync(app, "xrdp-tunnel");
@@ -11110,6 +11113,7 @@ public sealed partial class AcceptanceTests
                   app.Text("StatusLine").Contains(" · via modern (:", StringComparison.Ordinal),
             TimeSpan.FromSeconds(30),
             "the rdp tunnel connection");
+        StringAssert.EndsWith(LastLevel(), "authentication level 0", "the pinned tunnel connection skips Windows' check");
         Assert.IsFalse(app.Text("StatusLine").Contains("certificate not verified", StringComparison.Ordinal), "a pinned certificate is verified");
         Match match = Regex.Match(app.Text("StatusLine"), @" · via modern \(:(\d+)\)");
         Assert.IsTrue(match.Success, app.Text("StatusLine"));
@@ -11156,6 +11160,40 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.IsShown("RdpEndedCause"), "a tab through a jump host runs no port check");
         app.Invoke("RdpEndedEdit");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null && !app.IsShown("RdpEndedCard"), Short, "Edit session opens the form and the card goes");
+
+        // The same tab, now direct: the form opened on the ended session is
+        // pointed at the fixture and its jump cleared, then Connect. (Open
+        // would not carry the pinned field: it adds a tab and removes the
+        // ended one. The form connects in place, which is the path the vet's
+        // finding describes.)
+        // The first automation Invoke right after the dialog appears can be
+        // lost while its peer comes up (seen: the button stayed "Show
+        // Advanced"); a second click is what a user would do.
+        await AppDriver.WaitAsync(() => app.IsShown("AdvancedButton"), Short, "the form's advanced button");
+        app.Invoke("AdvancedButton");
+        try
+        {
+            await AppDriver.WaitAsync(() => app.Find("JumpCombo") is not null, TimeSpan.FromSeconds(5), "the advanced options");
+        }
+        catch (TimeoutException)
+        {
+            app.Invoke("AdvancedButton");
+            await AppDriver.WaitAsync(() => app.Find("JumpCombo") is not null, Short, "the advanced options");
+        }
+
+        app.SelectCombo("JumpCombo", "none");
+        await AppDriver.WaitAsync(() => app.Find("JumpCombo") is not null, Short, "the advanced options");
+        app.SelectCombo("JumpCombo", "none");
+        app.SetValue("TargetField", FixtureHost.Address);
+        app.SetValue("PortField", "3390");
+        app.SetValue("PasswordField", Password);
+        app.Invoke("ConnectButton");
+        await AppDriver.WaitAsync(
+            () => app.AnswerRdpCertificateIfShown() is var _ && app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the direct session connects in the same tab (Windows may ask)");
+        Assert.AreEqual(1, app.Pills().Length, "it stayed in the same tab");
+        StringAssert.EndsWith(LastLevel(), "authentication level 2", "a direct connection in the same tab keeps Windows' check");
     }
 
     /// <summary>Opens a saved session the user's way: the drawer, the row menu, Open.</summary>

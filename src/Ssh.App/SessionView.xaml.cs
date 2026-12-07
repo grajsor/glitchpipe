@@ -3840,6 +3840,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
+        // Every connect decides this for itself: the same tab may be handed a
+        // direct session after a pinned one through a jump host, and level 0
+        // must never carry over to a connection the app did not check.
+        _rdpCertificatePinned = false;
         _rdpSession = session;
         (string user, string domain) = RdpDisplay.SplitUser(session.User);
         if (user.Length == 0)
@@ -4111,7 +4115,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return false;
             }
 
-            _rdpCertificatePinned = false;
             if (read is { } certificate)
             {
                 (_, string jumpAddress, int jumpPort) = Session.ParseTarget(jump.Target);

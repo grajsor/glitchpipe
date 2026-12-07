@@ -172,7 +172,9 @@ public sealed class RdpControl : AxHost
         // tab itself read and matched the certificate through the jump host,
         // so the control would otherwise warn about its own 127.0.0.1.
         advanced.EnableCredSspSupport = true;
-        advanced.AuthenticationLevel = connection.CertificateVerified ? 0 : 2;
+        int level = connection.CertificateVerified ? 0 : 2;
+        advanced.AuthenticationLevel = level;
+        RdpTrace.Write($"authentication level {level}");
         advanced.EnableAutoReconnect = true;
         advanced.MaxReconnectAttempts = MaxReconnectAttempts;
 
